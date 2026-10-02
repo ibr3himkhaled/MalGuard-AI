@@ -9,8 +9,15 @@ documentation.
 resolution was performed and none is claimed.
 
 This report records what was verified and what remains open. It does not
-request G11 approval: two blockers are listed in §7 and one CI configuration has
-never run on a runner.
+request G11 approval: see §7 and `M11_1_COMPLETION_REPORT.md`.
+
+> **Superseded in part by M11.1 (2026-10-03).** The Git blocker in §7 is now
+> resolved — the repository is under version control and the migration safeguard
+> is unblocked and test-pinned. M11.1 also found that the test suite could not run
+> on a clean checkout at all (65 of 1434 tests failing), which meant the G11 clause
+> "CI green on a clean checkout" was unreachable rather than merely unmet. That is
+> fixed and verified: 1074 passed, 360 skipped, 0 failed on a fresh clone. The CI
+> runner and Docker blockers in §7 remain open.
 
 ---
 
@@ -18,20 +25,21 @@ never run on a runner.
 
 | Area | Status |
 | --- | --- |
-| Migration source-control safeguard | Done (code), **blocked on Git** (§7) |
+| Migration source-control safeguard | Done — **resolved in M11.1**, git initialised, 456 files tracked, regression test-pinned |
 | Deployment documentation | Done — 4 documents created |
 | Document reference integrity | 47 references, 0 dangling |
-| CI pipeline | 7 jobs authored, **never executed on a runner** (§7) |
+| CI pipeline | 7 jobs authored, **still never executed on a runner** (§7, M11.1 §C) |
 | Ruff lint | Clean |
-| Ruff format | **115 files would change** — recorded deviation |
+| Ruff format | **118 files would change** — recorded deviation (M11.1 touched 3) |
 | Mypy (configured shipped scope) | Clean, 198 files |
-| Test suite | 1431 passed, 1 xfailed |
-| Coverage | 82.22% total, gate 70% |
+| Test suite | 1434 passed, 1 xfailed |
+| Coverage | 82 % total, gate 70 % — the deployment-present figure; see M11.1 §B4 |
+| Clean-checkout suite | **1074 passed, 360 skipped, 0 failed** — M11.1 §B |
 | Alembic chain and drift | Clean |
 | Subprocess behaviour coverage | worker.py 0% → 95% |
 | SEC-20 documentation | Done, including the unresolved-policy finding |
 | Accessibility audit | Done, **no conformance claimed**, 3 findings open |
-| Docker image rebuild | **Blocked** — daemon not running (§7) |
+| Docker image rebuild | **still blocked** — daemon not running (§7, M11.1 §D) |
 
 ---
 
@@ -74,13 +82,13 @@ the migration chain was *ignored*. That rule is removed, and
 | Check | Command | Result |
 | --- | --- | --- |
 | Lint | `ruff check .` | All checks passed |
-| Format | `ruff format --check .` | 115 files would change — deviation |
+| Format | `ruff format --check .` | 118 files would change — deviation |
 | Types | `mypy malguard config main.py scripts` | no issues, 198 files |
 | Frontend classes | `check_frontend_classes.py` | 279/279, 0 missing |
 | Risk classes | `check_risk_level_classes.py` | all four styled |
 | Migrations | `test_migration_matrix` + `test_migrate_verified` + `test_stale_schema_startup` + `test_migration_tracking` | 44 passed |
 | Security | `tests/integration/security` + isolation + `test_quarantine` | 309 passed |
-| Full suite | `pytest tests -q` | 1431 passed, 1 xfailed |
+| Full suite | `pytest tests -q` | 1434 passed, 1 xfailed |
 
 ### The format deviation
 
@@ -92,6 +100,10 @@ subjects.
 
 The CI step is `continue-on-error: true` so the count stays visible without
 turning CI permanently red. `ruff check` (lint) is unaffected and clean.
+
+M11.1 raised the count from 115 to 118: three test files it touched had
+pre-existing formatting drift and the change did not fix it. The deviation is
+the same one, not a new one, and the decision to leave it stands.
 
 ---
 
@@ -177,7 +189,7 @@ performed.
 
 ## 7. Blockers
 
-### 7.1 Not a Git repository
+### 7.1 RESOLVED in M11.1 — now a Git repository
 
 `D:\MalGuard` has no `.git` directory. Migration files are unignored and
 eligible for tracking, but they cannot be shown to be **committed**, and the
@@ -186,6 +198,20 @@ tree contains large data directories and initialising a repository is not a
 step to take unasked.
 
 **Needed:** the project placed under version control.
+
+> **Resolved 2026-10-03.** The repository is under version control on branch
+> `main`, HEAD `5240dc2`, 456 tracked files, no remote. `.gitignore` was
+> hardened to exclude the deployment (`data/`, `models/`, `datasets/`,
+> `uploads/`, `quarantine/`, `.env`, `.incident/`) while keeping every migration
+> revision and all three Alembic files trackable.
+>
+> Two defects surfaced only because the clean checkout was actually exercised.
+> An unanchored `models/` rule had excluded the source packages
+> `malguard/db/models/` and `malguard/ml/models/`, and an unanchored
+> `datasets/` had excluded `malguard/datasets/` — so the ORM was absent from the
+> baseline commit and a clone could not import it. Separately, 65 tests asserted
+> properties of the excluded deployment and failed on every fresh clone. Both are
+> fixed and pinned by tests. See `M11_1_COMPLETION_REPORT.md`.
 
 ### 7.2 CI has never run
 
@@ -199,6 +225,14 @@ possible.
 
 **Needed:** a remote to run CI against.
 
+> **M11.1, 2026-10-03 — still open, and one more defect found.** No remote was
+> created, as instructed. M11.1 inspected the workflow and found that the `test`
+> job did not set the isolation flags, while `docs/quality/CI_AND_TESTING.md`
+> stated that it did; fixed in `5240dc2`. That is still inspection, not
+> execution. The lock file is also Windows-resolved and the `test` job installs
+> it on `ubuntu-latest`, so dependency resolution on Linux remains untested and
+> is the most likely first-run failure.
+
 ### 7.3 Docker daemon unavailable
 
 `docker version` reports the daemon is not running, so the image cannot be
@@ -209,6 +243,13 @@ was built from, and the source changes since then do not affect the runtime —
 but the image has not been rebuilt and re-verified against the current tree.
 
 **Needed:** Docker running for a final rebuild and re-verification.
+
+> **M11.1, 2026-10-03 — still open.** Rechecked: `docker version` still reports
+> `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine`.
+> The existing image is not accepted as M11.1 evidence, since M11.1's clause is a
+> build from the clean checkout. Playwright is also absent from the project
+> virtualenv, so the browser and offline smoke checks cannot start even once the
+> daemon is up.
 
 ---
 
