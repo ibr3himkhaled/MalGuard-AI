@@ -1,0 +1,619 @@
+from __future__ import annotations
+
+import ast
+import hashlib
+import os
+import struct
+import time
+from pathlib import Path
+from typing import Any, Generator
+
+import pytest
+from fastapi.testclient import TestClient
+
+from malguard.api.server import app
+
+# Measure subprocess coverage. ``malguard/execution/worker.py`` does its work in
+# a real OS process, so the parent pytest process cannot see its lines at all --
+# it reported 0% while the protocol was in fact being exercised. The .pth hook in
+# site-packages starts coverage in any Python process that finds this variable,
+# and ``parallel = true`` in pyproject.toml lets each child write its own data
+# file for pytest-cov to combine.
+_COVERAGE_CONFIG = str(Path(__file__).resolve().parents[1] / "pyproject.toml")
+os.environ.setdefault("COVERAGE_PROCESS_START", _COVERAGE_CONFIG)
+
+PRODUCTION_HISTORY = Path("data/analyses.json")
+#: The live SQLite database. M7 replaced the JSON store, so this is the file a
+#: leak would show up in. It is allowed to be absent -- a deployment that has
+#: never been migrated has no database -- so only its existence and digest are
+#: asserted, never its presence.
+PRODUCTION_DATABASE = Path("data/malguard.db")
+
+#: The session-scoped database URL, published by ``isolated_test_storage`` so the
+#: per-test fixture can restore it after swapping in a private database.
+isolated_test_storage_database_url: str = ""
+
+TERMINAL_STATUSES = ("completed", "failed")
+
+#: Credentials for the accounts created in ``isolated_test_storage``. They live
+#: only in a temporary directory that is deleted with the session, and the
+#: store never receives the password itself -- only an Argon2id hash.
+ADMIN_USERNAME = "test-admin"
+ADMIN_PASSWORD = "test-only-passphrase-not-a-real-secret"
+ANALYST_USERNAME = "test-analyst"
+ANALYST_PASSWORD = "test-only-passphrase-not-a-real-secret"
+
+#: Methods that never need a CSRF token (mirrors malguard.security.csrf).
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
+
+
+def set_user_disabled(user_id: str, disabled: bool) -> None:
+    """Flip a user's ``disabled`` flag in the store, bypassing the API.
+
+    There is no endpoint for this on purpose, so tests that need to simulate
+    an administrator locking an account have to reach into the store.
+    """
+
+    def _apply(document: dict[str, Any]) -> bool:
+        for user in document.get("users", []):
+            if user.get("id") == user_id:
+                user["disabled"] = disabled
+                return True
+        return False
+
+    from malguard.security.store import SecureJsonStore
+    from malguard.security.user_store import user_store
+
+    assert SecureJsonStore(user_store.path).mutate(_apply), f"no such user: {user_id}"
+
+
+def wait_for_analysis(
+    client: TestClient,
+    analysis_id: str,
+    timeout: float = 60.0,
+    interval: float = 0.02,
+) -> dict:
+    """Poll until the analysis reaches a terminal status.
+
+    M4 moved parsing into worker processes, so ``POST /analyze`` returns while
+    the job is still ``queued``. Assertions that need a verdict must wait for it
+    the same way a browser does -- through the documented status endpoint.
+    """
+    deadline = time.monotonic() + timeout
+    last: dict | None = None
+    while time.monotonic() < deadline:
+        response = client.get(f"/api/v1/analyze/{analysis_id}")
+        if response.status_code == 200:
+            last = response.json()
+            if last.get("status") in TERMINAL_STATUSES:
+                return last
+        time.sleep(interval)
+    raise AssertionError(
+        f"analysis {analysis_id} never reached a terminal status within "
+        f"{timeout}s; last payload={last!r}"
+    )
+
+
+def _build_minimal_pe() -> bytes:
+    """Build a structurally valid PE32 image (DOS + COFF + optional + 1 section).
+
+    ``pefile`` parses it and ``thrember`` emits a real header/section block for
+    it, so feature extraction and inference are exercised on a genuine PE
+    rather than on an ``MZ`` placeholder.
+    """
+    e_lfanew = 0x80
+    opt_off = e_lfanew + 4 + 20
+    opt_size = 0xE0
+    headers_size = 0x200
+    sect_align = 0x1000
+    file_align = 0x200
+    sect_raw_ptr = 0x200
+    sect_raw_size = 0x200
+
+    buf = bytearray(sect_raw_ptr + sect_raw_size)
+    buf[0:2] = b"MZ"
+    struct.pack_into("<I", buf, 0x3C, e_lfanew)
+    buf[e_lfanew : e_lfanew + 4] = b"PE\0\0"
+
+    coff = e_lfanew + 4
+    struct.pack_into(
+        "<HHIIIHH",
+        buf,
+        coff,
+        0x014C,  # IMAGE_FILE_MACHINE_I386
+        1,  # NumberOfSections
+        0x60000000,  # TimeDateStamp
+        0,
+        0,
+        opt_size,
+        0x0102,  # EXECUTABLE_IMAGE | 32BIT_MACHINE
+    )
+
+    def _w(fmt: str, off: int, *vals: int) -> None:
+        struct.pack_into(fmt, buf, off, *vals)
+
+    o = opt_off
+    _w("<H", o + 0, 0x10B)  # PE32 magic
+    buf[o + 2] = 14
+    buf[o + 3] = 0
+    _w("<I", o + 4, 0x200)  # SizeOfCode
+    _w("<I", o + 8, 0x200)  # SizeOfInitializedData
+    _w("<I", o + 12, 0)
+    _w("<I", o + 16, 0x1000)  # AddressOfEntryPoint
+    _w("<I", o + 20, 0x1000)  # BaseOfCode
+    _w("<I", o + 24, 0x2000)  # BaseOfData
+    _w("<I", o + 28, 0x400000)  # ImageBase
+    _w("<I", o + 32, sect_align)
+    _w("<I", o + 36, file_align)
+    _w("<H", o + 40, 6)  # MajorOperatingSystemVersion
+    _w("<H", o + 42, 0)
+    _w("<H", o + 44, 0)
+    _w("<H", o + 46, 0)
+    _w("<H", o + 48, 6)  # MajorSubsystemVersion
+    _w("<H", o + 50, 0)
+    _w("<I", o + 52, 0)  # Win32VersionValue
+    _w("<I", o + 56, sect_align * 2)  # SizeOfImage
+    _w("<I", o + 60, headers_size)  # SizeOfHeaders
+    _w("<I", o + 64, 0)  # CheckSum
+    _w("<H", o + 68, 3)  # IMAGE_SUBSYSTEM_WINDOWS_CUI
+    _w("<H", o + 70, 0x8140)  # DYNAMIC_BASE | NX_COMPAT | TERMINAL_SERVER_AWARE
+    _w("<I", o + 72, 0x100000)
+    _w("<I", o + 76, 0x1000)
+    _w("<I", o + 80, 0x100000)
+    _w("<I", o + 84, 0x1000)
+    _w("<I", o + 88, 0)  # LoaderFlags
+    _w("<I", o + 92, 16)  # NumberOfRvaAndSizes
+
+    sect = opt_off + opt_size
+    buf[sect : sect + 8] = b".text\0\0\0"
+    _w("<I", sect + 8, 0x100)
+    _w("<I", sect + 12, sect_align)
+    _w("<I", sect + 16, sect_raw_size)
+    _w("<I", sect + 20, sect_raw_ptr)
+    _w("<I", sect + 36, 0x60000020)
+    for i in range(sect_raw_ptr, sect_raw_ptr + sect_raw_size, 4):
+        buf[i : i + 4] = b"\x90\x90\xc3\x00"
+    return bytes(buf)
+
+
+def _sha256(path: Path) -> str | None:
+    if not path.exists():
+        return None
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def drain_in_flight_analyses(timeout: float = 120.0) -> None:
+    """Block until no analysis job is still running.
+
+    ``AnalysisExecutor.launch`` hands work to a background thread that persists
+    its result when it finishes. A test that uploads and does not wait for the
+    terminal status therefore leaves a job running after the test function
+    returns.
+
+    That used to be survivable. It is no longer optional, because the *next*
+    test's ``with TestClient(app)`` runs the application lifespan, whose startup
+    step calls ``cleanup_orphaned_uploads()`` and deletes every file in the
+    upload directory. A job still running at that point reads a file that no
+    longer exists and dies with ``FileNotFoundError: upload no longer exists``.
+
+    So this is called at the end of *every* test, not just at session
+    teardown, and it raises rather than warns: a job that cannot be drained is
+    a harness bug that must fail loudly instead of poisoning a later test.
+    """
+    from malguard.execution.executor import analysis_executor
+
+    deadline = time.monotonic() + timeout
+    while analysis_executor.in_flight > 0:
+        if time.monotonic() > deadline:
+            raise AssertionError(
+                f"{analysis_executor.in_flight} analysis job(s) still running "
+                f"after {timeout:.0f}s; refusing to continue"
+            )
+        time.sleep(0.02)
+
+
+#: Kept as a private alias so existing call sites and any external harness keep
+#: working while the helper gained the per-test contract described above.
+_drain_in_flight_analyses = drain_in_flight_analyses
+
+
+@pytest.fixture(autouse=True)
+def per_test_job_isolation(
+    isolated_test_storage: Path, tmp_path: Path
+) -> Generator[Path, Any, None]:
+    """Give every test its own database, its own uploads, and no running jobs.
+
+    M7 fix for the cross-test interference recorded in M6 verification. Four
+    guarantees, in order of importance:
+
+    1. **Nothing outlives a test.** Jobs are drained on the way out *and* on the
+       way in, so a test can never inherit a job started by its predecessor. The
+       drain happens while this test's database is still the live one, so a job
+       that finishes late writes into the database that is about to be discarded
+       rather than into the next test's.
+    2. **A private database.** Each test gets a fresh SQLite file under its own
+       ``tmp_path``, created from the real schema. Sharing one database would
+       make every history/count assertion order-dependent, and a file (rather
+       than ``:memory:``) is required because the analysis runs on a background
+       thread -- an in-memory database is private to the connection that opened
+       it, so a worker thread would find no tables at all.
+    3. **A private upload directory.** Even if a future change reintroduced a
+       startup cleanup that wipes ``settings.upload_path``, it would only ever
+       reach files belonging to the test currently running.
+    4. **The worker subprocess agrees.** The M4 pool runs each analysis in a
+       child process, so ``MALGUARD_UPLOAD_DIR`` is redirected in the
+       environment as well as in-process. ``AnalysisJob.storage_path`` is an
+       absolute path carried in the job payload, so an already-dispatched job
+       keeps pointing at the right file.
+
+    Autouse function-scoped fixtures are set up before, and torn down after,
+    explicitly requested fixtures of the same scope. That ordering is what
+    makes this correct: ``client`` is torn down (and its app lifespan exited)
+    first, then the jobs are drained, then the database and directories are
+    discarded.
+    """
+    from config.settings import settings
+    from malguard.db.bootstrap import create_schema_if_absent
+    from malguard.db.session import use_database
+
+    # A job still running here belongs to a previous test and is a harness bug.
+    drain_in_flight_analyses()
+
+    original_upload_dir = settings.upload_dir
+    original_env_upload = os.environ.get("MALGUARD_UPLOAD_DIR")
+
+    uploads = tmp_path / "uploads"
+    uploads.mkdir(parents=True, exist_ok=True)
+    settings.upload_dir = str(uploads)
+    os.environ["MALGUARD_UPLOAD_DIR"] = str(uploads)
+
+    # The per-test database, built through the *production* creation path so the
+    # schema and the Alembic stamp are exactly what a real first run produces.
+    # Creating the tables with ``create_all`` alone would leave no
+    # ``alembic_version`` row, and the application's own startup guard would then
+    # refuse to start against it.
+    database = tmp_path / "malguard-test.db"
+    use_database(f"sqlite:///{database.as_posix()}")
+    create_schema_if_absent()
+
+    try:
+        yield uploads
+    finally:
+        drain_in_flight_analyses()
+        settings.upload_dir = original_upload_dir
+        if original_env_upload is None:
+            os.environ.pop("MALGUARD_UPLOAD_DIR", None)
+        else:
+            os.environ["MALGUARD_UPLOAD_DIR"] = original_env_upload
+        # Back to the session database, and drop the per-test file.
+        use_database(isolated_test_storage_database_url)
+        for suffix in ("", "-wal", "-shm"):
+            Path(str(database) + suffix).unlink(missing_ok=True)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def worker_pool_session() -> Generator[None, Any, None]:
+    """Keep one set of analysis worker processes for the whole session.
+
+    Every ``with TestClient(app)`` runs the application lifespan, which arms and
+    then disarms the pool. Booting a Python worker costs a process spawn plus
+    the analyzer imports, so teardown is deferred to the end of the session
+    rather than repeated for every test.
+    """
+    from malguard.execution.pool import analysis_pool
+
+    real_shutdown = analysis_pool.shutdown
+    analysis_pool.shutdown = lambda *args, **kwargs: None  # type: ignore[method-assign]
+    try:
+        yield
+    finally:
+        del analysis_pool.shutdown
+        real_shutdown(timeout=15.0)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def isolated_test_storage(tmp_path_factory: pytest.TempPathFactory) -> Generator[Path, Any, None]:
+    """Point every test-writable location at a temporary directory.
+
+    Without this the suite writes analysis rows into the real
+    ``data/malguard.db``, appends to ``data/analyses.json`` and drops
+    upload/report artefacts into the working tree. Production state is hashed
+    before and after the session so a leak fails the run.
+
+    Since M5 this also covers the security state (users, sessions, API tokens)
+    and lifts the rate limits. Tests that assert throttling lower the specific
+    setting themselves and reset the limiter, so the limit is exercised
+    deliberately rather than accidentally by suite volume.
+
+    Since M7 the analysis store is a database rather than a JSON file, so the
+    session also points the SQLAlchemy engine at a temporary SQLite file and
+    creates the schema. The per-test fixture then narrows that to one database
+    per test; the session database exists so that fixtures which need a database
+    outside a test's own lifetime (and the production-state assertions) have one.
+    """
+    from config.settings import settings
+    from malguard.db.bootstrap import create_schema_if_absent
+    from malguard.db.session import dispose_database, reset_database, use_database
+    from malguard.report.generator import report_generator
+    from malguard.security.api_tokens import api_token_store
+    from malguard.security.rate_limit import rate_limiter
+    from malguard.security.session_store import session_store
+    from malguard.security.user_store import user_store
+
+    global isolated_test_storage_database_url
+
+    before = _sha256(PRODUCTION_HISTORY)
+    before_db = _sha256(PRODUCTION_DATABASE)
+    tmp = tmp_path_factory.mktemp("malguard_isolated")
+
+    original_upload_dir = settings.upload_dir
+    original_report_dir = settings.report_dir
+    original_data_dir = settings.data_dir
+    original_database_url = settings.database_url
+    original_report_dir_singleton = report_generator.report_dir
+    original_users = user_store.path
+    original_sessions = session_store.path
+    original_tokens = api_token_store.path
+    original_env = {
+        name: os.environ.get(name)
+        for name in (
+            "MALGUARD_DATA_DIR",
+            "MALGUARD_UPLOAD_DIR",
+            "MALGUARD_REPORT_DIR",
+            "MALGUARD_DATABASE_URL",
+        )
+    }
+    original_limits = {
+        name: getattr(settings, name)
+        for name in (
+            "rate_limit_per_minute",
+            "login_rate_limit_per_minute",
+            "upload_rate_limit_per_minute",
+            "analysis_rate_limit_per_minute",
+            "report_rate_limit_per_minute",
+            "admin_rate_limit_per_minute",
+        )
+    }
+
+    settings.upload_dir = str(tmp / "uploads")
+    settings.report_dir = str(tmp / "reports")
+    settings.data_dir = str(tmp / "data")
+    report_generator.report_dir = tmp / "reports"
+    (tmp / "data").mkdir(parents=True, exist_ok=True)
+
+    # The session database. Set through both the setting and the environment:
+    # ``settings.database_url`` is read by anything that resolves a URL without
+    # going through the engine, and the environment covers the worker
+    # subprocesses, which import settings afresh.
+    session_database = tmp / "data" / "malguard.db"
+    session_url = f"sqlite:///{session_database.as_posix()}"
+    isolated_test_storage_database_url = session_url
+    settings.database_url = session_url
+
+    # The M4 worker pool launches each analysis in a *subprocess* that imports
+    # the settings from the environment. Redirecting the environment as well as
+    # the in-process attributes keeps a spawned worker from writing history back
+    # to the real ./data directory.
+    os.environ["MALGUARD_DATA_DIR"] = str(tmp / "data")
+    os.environ["MALGUARD_UPLOAD_DIR"] = str(tmp / "uploads")
+    os.environ["MALGUARD_REPORT_DIR"] = str(tmp / "reports")
+    os.environ["MALGUARD_DATABASE_URL"] = session_url
+    use_database(session_url)
+    create_schema_if_absent()
+
+    user_store.path = tmp / "data" / "users.json"
+    session_store.path = tmp / "data" / "sessions.json"
+    api_token_store.path = tmp / "data" / "api_tokens.json"
+    for name in original_limits:
+        setattr(settings, name, 100_000)
+    rate_limiter.reset()
+
+    # The shared bootstrap administrator, created once so that every
+    # function-scoped client can sign in without re-running first-run setup.
+    user_store.create(ADMIN_USERNAME, ADMIN_PASSWORD, "admin")
+    user_store.create(ANALYST_USERNAME, ANALYST_PASSWORD, "analyst")
+
+    try:
+        yield tmp
+    finally:
+        # Analysis runs on a background thread that writes history when it
+        # finishes. Restoring the production paths while such a job is still in
+        # flight is how test records used to land in data/analyses.json, so
+        # drain first and only then put the real paths back.
+        drain_in_flight_analyses()
+
+        settings.upload_dir = original_upload_dir
+        settings.report_dir = original_report_dir
+        settings.data_dir = original_data_dir
+        settings.database_url = original_database_url
+        # Drop the engine override as well as the setting. Restoring the setting
+        # alone would leave the process pointing at a temporary database that
+        # pytest is about to delete; ``reset_database`` clears the override and
+        # the following ``dispose_database`` releases the engine, so the session
+        # ends exactly as pristine as it started. The engine is built lazily and
+        # is never connected, so production is not touched here.
+        reset_database()
+        dispose_database()
+        report_generator.report_dir = original_report_dir_singleton
+        user_store.path = original_users
+        session_store.path = original_sessions
+        api_token_store.path = original_tokens
+        for name, value in original_env.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        for name, value in original_limits.items():
+            setattr(settings, name, value)
+        rate_limiter.reset()
+
+        after = _sha256(PRODUCTION_HISTORY)
+        assert before == after, (
+            f"test execution modified production analysis history at "
+            f"{PRODUCTION_HISTORY}: {before} -> {after}"
+        )
+        # A live SQLite database cannot be removed while it is open, and the
+        # production file is allowed to be *absent*, so this only fires when a
+        # test suite created or changed one.
+        if before_db is not None:
+            assert before_db == _sha256(PRODUCTION_DATABASE), (
+                f"test execution modified the production database at "
+                f"{PRODUCTION_DATABASE}: {before_db} -> {_sha256(PRODUCTION_DATABASE)}"
+            )
+
+
+@pytest.fixture(autouse=True)
+def clean_session_state() -> Generator[None, Any, None]:
+    """Start every test with no sessions and no API tokens.
+
+    The session store is process-wide, so without this a test that logs in
+    leaves a live session behind and the next test's session counts and
+    "revoke all" assertions become order-dependent.
+    """
+    from malguard.security.api_tokens import api_token_store
+    from malguard.security.rate_limit import rate_limiter
+    from malguard.security.session_store import session_store
+
+    session_store.path = session_store.path
+    session_store._store.mutate(lambda doc: doc.clear())
+    session_store._last_touch.clear()
+    api_token_store._store.mutate(lambda doc: doc.clear())
+    rate_limiter.reset()
+    yield
+
+
+def _login(client: TestClient, username: str, password: str) -> None:
+    """Sign in through the real login endpoint (cookie + CSRF, no shortcuts)."""
+    from config.settings import settings
+
+    token = client.get("/api/v1/auth/csrf").json()["csrf_token"]
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"username": username, "password": password},
+        headers={"X-CSRF-Token": token},
+    )
+    assert response.status_code == 200, (
+        f"fixture login failed: {response.status_code} {response.text}"
+    )
+    assert settings.session_cookie_name in client.cookies
+
+
+class CsrfTestClient(TestClient):
+    """A ``TestClient`` that behaves like the dashboard's JavaScript.
+
+    Every unsafe request automatically echoes the current CSRF token in the
+    ``X-CSRF-Token`` header. That keeps the existing suite exercising the real
+    cookie-plus-CSRF path instead of a test-only bypass, and means a genuine
+    CSRF regression fails these tests too.
+    """
+
+    def request(self, method: str, url: str, **kwargs: Any) -> Any:
+        from config.settings import settings
+
+        headers = dict(kwargs.pop("headers", None) or {})
+        if method.upper() not in _SAFE_METHODS and "X-CSRF-Token" not in headers:
+            token = self.cookies.get(settings.csrf_cookie_name)
+            if token:
+                headers["X-CSRF-Token"] = token
+        kwargs["headers"] = headers
+        return super().request(method, url, **kwargs)
+
+
+@pytest.fixture
+def client() -> Generator[TestClient, Any, None]:
+    """An authenticated admin client (the default for the whole suite)."""
+    with CsrfTestClient(app) as c:
+        _login(c, ADMIN_USERNAME, ADMIN_PASSWORD)
+        yield c
+
+
+@pytest.fixture
+def raw_client() -> Generator[TestClient, Any, None]:
+    """An authenticated client that does **not** auto-send the CSRF header.
+
+    Negative CSRF tests need to issue unsafe requests the way a cross-site
+    attacker would: the session cookie rides along automatically, but the
+    ``X-CSRF-Token`` header is absent. ``CsrfTestClient`` cannot express that
+    because it always adds the header.
+    """
+    with TestClient(app) as c:
+        _login(c, ADMIN_USERNAME, ADMIN_PASSWORD)
+        yield c
+
+
+@pytest.fixture
+def analyst_client() -> Generator[TestClient, Any, None]:
+    """A signed-in client holding the ``analyst`` role."""
+    with CsrfTestClient(app) as c:
+        _login(c, ANALYST_USERNAME, ANALYST_PASSWORD)
+        yield c
+
+
+@pytest.fixture
+def anonymous_client() -> Generator[TestClient, Any, None]:
+    """A client with no session at all, for rejection tests."""
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def training_pipeline() -> tuple:
+    """``(safe_float, flatten_features)`` loaded from the real training script.
+
+    The functions are extracted by AST so importing ``train_universal.py``
+    never executes its module-level training code. They are the reference the
+    shipped extractor is compared against.
+    """
+    script = Path(__file__).resolve().parents[1] / "train_universal.py"
+    tree = ast.parse(script.read_text(encoding="utf-8"))
+    namespace: dict[str, Any] = {"np": __import__("numpy")}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name in (
+            "safe_float",
+            "flatten_features",
+        ):
+            exec(compile(ast.Module([node], []), str(script), "exec"), namespace)
+    assert "flatten_features" in namespace, "training implementation not found"
+    return namespace["safe_float"], namespace["flatten_features"]
+
+
+@pytest.fixture
+def test_samples_dir() -> Path:
+    return Path(__file__).parent / "fixtures" / "samples"
+
+
+@pytest.fixture
+def sample_pe_bytes() -> bytes:
+    return b"MZ" + b"\x00" * 100
+
+
+@pytest.fixture
+def realistic_pe_bytes() -> bytes:
+    """A structurally valid PE32 image with a real header and one section."""
+    return _build_minimal_pe()
+
+
+@pytest.fixture
+def sample_pdf_bytes() -> bytes:
+    return b"%PDF-1.4" + b"\x00" * 100
+
+
+@pytest.fixture
+def sample_apk_bytes() -> bytes:
+    return b"PK\x03\x04" + b"\x00" * 100
+
+
+@pytest.fixture
+def sample_script_bytes() -> bytes:
+    return b'Write-Host "test"'
+
+
+@pytest.fixture
+def sample_archive_bytes() -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("test.txt", "hello")
+    return buf.getvalue()

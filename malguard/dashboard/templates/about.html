@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}About{% endblock %}
+{% block nav_about %}active{% endblock %}
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-8">
+    <div class="text-center py-8">
+        <h1 class="text-4xl font-bold text-surface-900 mb-2">MalGuard AI</h1>
+        <p class="text-lg text-surface-500">Static-analysis malware triage with machine-learning scoring</p>
+    </div>
+
+    <div class="card p-6">
+        <div class="flex items-center gap-2 mb-3">
+            <svg class="w-5 h-5 text-brand-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            <h2 class="text-xl font-semibold text-surface-900">Overview</h2>
+        </div>
+        <p class="text-surface-600 leading-relaxed">MalGuard extracts static features from an uploaded file, scores them with a rule-based risk engine, and — when the extracted feature vector is compatible with the registered model — additionally requests a machine-learning prediction. Analyses whose feature vector does not match the model schema are reported as <strong>inconclusive</strong> rather than scored.</p>
+    </div>
+
+    <div class="card p-6">
+        <div class="flex items-center gap-2 mb-4">
+            <svg class="w-5 h-5 text-brand-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
+            <h2 class="text-xl font-semibold text-surface-900">Technology Stack</h2>
+        </div>
+        <div class="grid grid-cols-2 gap-6">
+            <div>
+                <h3 class="text-sm font-semibold text-surface-900 mb-1">Backend</h3>
+                <p class="text-sm text-surface-500">FastAPI, SQLAlchemy, Python {{ runtime.python_version }}</p>
+            </div>
+            <div>
+                <h3 class="text-sm font-semibold text-surface-900 mb-1">Machine Learning</h3>
+                <p class="text-sm text-surface-500">XGBoost, Random Forest, LightGBM</p>
+            </div>
+            <div>
+                <h3 class="text-sm font-semibold text-surface-900 mb-1">Frontend</h3>
+                <p class="text-sm text-surface-500">Tailwind CSS, Chart.js, Jinja2</p>
+            </div>
+            <div>
+                <h3 class="text-sm font-semibold text-surface-900 mb-1">Reporting</h3>
+                <p class="text-sm text-surface-500">ReportLab</p>
+            </div>
+        </div>
+        <p class="text-xs text-surface-400 mt-4">Runtime values above are read from the running process, not written into the page.</p>
+    </div>
+
+    <div class="card p-6">
+        <div class="flex items-center gap-2 mb-4">
+            <svg class="w-5 h-5 text-brand-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+            <h2 class="text-xl font-semibold text-surface-900">Registered Model</h2>
+        </div>
+        {% if active_model %}
+        {% set _pm = (active_model.provenance or {}).get('metrics') or {} %}
+{# Resolved by the route through malguard.ml.metric_display: pooled figures are
+   withheld unless independently reproduced, so the headline tiles show a
+   reproduced per-format number or an em dash, never a class-C pooled value. #}
+{% set _acc = accuracy.value if accuracy and accuracy.displayable else none %}
+{% set _acc_scope = accuracy.scope if accuracy and accuracy.displayable else none %}
+{% set _acc_withheld = accuracy.reason_hidden if accuracy else 'no active model' %}
+{% set _auc = auc.value if auc and auc.displayable else none %}
+{% set _auc_withheld = auc.reason_hidden if auc else 'no active model' %}
+        <div class="grid grid-cols-4 gap-6 text-center">
+            <div>
+                {#-
+                    `or 0` here rendered a missing metric as a real 0.00% score.
+                    An unmeasured metric must read as unknown, not as zero.
+                -#}
+                <div class="text-3xl font-bold text-green-600">
+                    {%- if _acc is none -%}—{%- else -%}{{ '%.2f'|format(_acc * 100) }}%{%- endif -%}
+                </div>
+                <div class="text-sm text-surface-500 mt-1">Held-out accuracy</div>
+                <div class="text-xs text-surface-400">
+                    {%- if _acc_scope -%}{{ _acc_scope }}{%- else -%}not independently reproduced{%- endif -%}
+                </div>
+                {% if _acc_withheld %}
+                <div class="text-xs text-surface-400" title="{{ _acc_withheld }}">{{ _acc_withheld }}</div>
+                {% endif %}
+                <div class="text-xs text-surface-400">{{ active_model.name }} v{{ active_model.version }}</div>
+            </div>
+            <div>
+                <div class="text-3xl font-bold text-green-600">
+                    {%- if _auc is none -%}—{%- else -%}{{ '%.4f'|format(_auc) }}{%- endif -%}
+                </div>
+                <div class="text-sm text-surface-500 mt-1">ROC-AUC</div>
+                {% if _auc_withheld %}
+                <div class="text-xs text-surface-400" title="{{ _auc_withheld }}">{{ _auc_withheld }}</div>
+                {% endif %}
+                {% if _pm.get('test_auc_roc') %}
+                <div class="text-xs text-surface-400">
+                    pooled figure is
+                    {{ 'class ' ~ _pm['test_auc_roc'].get('evidence_class', '?') }}
+                </div>
+                {% endif %}
+            </div>
+            <div>
+                <div class="text-3xl font-bold text-brand-600">{{ feature_count if feature_count is not none else '—' }}</div>
+                <div class="text-sm text-surface-500 mt-1">Model input features</div>
+                <div class="text-xs text-surface-400">schema the model expects</div>
+            </div>
+            <div>
+                <div class="text-3xl font-bold text-brand-600">{{ format_count }}</div>
+                <div class="text-sm text-surface-500 mt-1">File types</div>
+                <div class="text-xs text-surface-400">{{ extension_count }} accepted extensions</div>
+            </div>
+        </div>
+        {% if _pm.get('pdf_test_accuracy') %}
+        <p class="text-xs text-surface-400 mt-4 text-center">
+            Independently reproduced per format:
+            PDF {{ '%.2f'|format(_pm['pdf_test_accuracy']['value'] * 100) }}%
+            {%- if _pm.get('apk_test_accuracy') and _pm['apk_test_accuracy'].get('value') is not none %},
+            APK {{ '%.2f'|format(_pm['apk_test_accuracy']['value'] * 100) }}%{% endif -%}
+        </p>
+        {% endif %}
+        {% else %}
+        <p class="text-sm text-surface-500">No active model is registered, so no performance metrics are available.</p>
+        {% endif %}
+        <p class="text-xs text-surface-400 mt-4">Values are read from the model registry metadata written when the model was trained.</p>
+    </div>
+
+    <div class="card p-6">
+        <div class="flex items-center gap-2 mb-4">
+            <svg class="w-5 h-5 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+            <h2 class="text-xl font-semibold text-surface-900">Capabilities</h2>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+            {% for cap in capabilities %}
+            <div class="flex items-center gap-2.5">
+                <svg class="w-5 h-5 text-green-500 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
+                <span class="text-sm text-surface-700">{{ cap }}</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <p class="text-center text-sm text-surface-400 py-4">Graduation Project &mdash; Cybersecurity & Machine Learning</p>
+</div>
+{% endblock %}

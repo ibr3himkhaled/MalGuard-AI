@@ -1,0 +1,320 @@
+from __future__ import annotations
+
+import secrets
+from pathlib import Path
+from typing import Literal
+
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+#: Values that are shipped anywhere in the tree and are therefore public
+#: knowledge. Treat them exactly like a missing secret.
+PLACEHOLDER_SECRETS = frozenset(
+    {
+        "",
+        "change-this-in-production",
+        "changeme",
+        "change_me",
+        "change-me",
+        "secret",
+        "insecure-default",
+        "malguard",
+    }
+)
+
+MIN_SECRET_LENGTH = 32
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_prefix="MALGUARD_",
+        case_sensitive=False,
+    )
+
+    env: Literal["development", "staging", "production"] = "development"
+    debug: bool = True
+    host: str = "0.0.0.0"
+    port: int = 8000
+
+    #: Signing key for session cookies and CSRF binding. No default on purpose:
+    #: an unset key is rejected outright in production and replaced by a
+    #: random per-process key in development (see ``_resolve_secret_key``).
+    secret_key: str = ""
+
+    #: M7 persistence. The default is a local SQLite file so a fresh checkout
+    #: runs with no external service. Set ``MALGUARD_DATABASE_URL`` to a
+    #: PostgreSQL DSN for deployment; the schema and queries are written to work
+    #: on both. The DSN itself is never logged or returned by the API.
+    database_url: str = ""
+    #: Seconds SQLite waits for a write lock before giving up. The M4 worker
+    #: pool keeps DB access in the API process, so contention is short, but a
+    #: busy timeout turns a transient collision into a short wait instead of an
+    #: "database is locked" error.
+    database_busy_timeout_ms: int = 5_000
+    #: WAL lets readers proceed during a write. Only meaningful for SQLite.
+    database_sqlite_wal: bool = True
+    #: Alembic configuration used by startup migration, the ``migrate_legacy``
+    #: command and the recovery tooling. Relative paths resolve against the
+    #: project root so a deployment can move the repository without editing code.
+    alembic_config_path: str = "alembic.ini"
+
+    #: M7 feature-vector storage. Off by default: a feature vector is a large,
+    #: derived artefact whose only consumer would be a future, *validated* SHAP
+    #: background distribution. Turning it on stores vectors; see
+    #: ``docs/ml/FEATURE_STORAGE.md`` before enabling it in production.
+    feature_storage_enabled: bool = False
+    #: Hard cap on stored vectors, enforced oldest-first. ``0`` means the cap is
+    #: disabled and retention is governed only by ``feature_retention_days``.
+    feature_storage_max_vectors: int = 10_000
+    #: Vectors older than this are pruned opportunistically. ``0`` disables
+    #: age-based pruning.
+    feature_retention_days: int = 90
+    #: Refuse a vector whose length disagrees with the feature schema instead of
+    #: storing a misaligned vector. Turning this off would let a schema-drifted
+    #: vector masquerade as comparable, so it is not a supported setting.
+    feature_storage_require_schema_match: bool = True
+
+    upload_dir: str = "./uploads"
+    quarantine_dir: str = "./quarantine"
+    model_dir: str = "./models"
+    dataset_dir: str = "./datasets"
+    report_dir: str = "./reports"
+    data_dir: str = "./data"
+
+    max_upload_size_mb: int = 200
+    max_archive_depth: int = 5
+    max_decompression_ratio: int = 100
+    analysis_timeout_seconds: int = 300
+
+    # --- M4: bounded execution (see docs/security/EXECUTION_ISOLATION.md) ---
+    # Worker processes running untrusted parsers. Sized for a 16 GB dev box:
+    # 2 x 2048 MB soft cap leaves >11 GB for the API process and the OS.
+    max_concurrent_analyses: int = 2
+    # Jobs allowed to wait for a free worker. Anything beyond is rejected with
+    # 429 instead of being buffered without limit.
+    max_queued_analyses: int = 8
+    # Soft per-worker RSS ceiling polled by the supervisor (psutil).
+    max_worker_memory_mb: int = 2048
+    # How long a worker may stay idle before the supervisor reclaims it.
+    worker_idle_timeout_seconds: int = 300
+
+    # --- M4: archive inspection budgets (truncating, never unbounded) ---
+    max_archive_entries: int = 10_000
+    max_total_extracted_mb: int = 512
+    archive_time_budget_seconds: float = 15.0
+
+    # --- M5: sessions, cookies and CSRF -------------------------------
+    #: Idle lifetime of a browser session before it must authenticate again.
+    session_ttl_seconds: int = 43_200  # 12 h
+    #: Hard ceiling on a session regardless of activity (also the cookie age).
+    session_absolute_ttl_seconds: int = 604_800  # 7 d
+    session_cookie_name: str = "malguard_session"
+    csrf_cookie_name: str = "malguard_csrf"
+    cookie_same_site: Literal["lax", "strict", "none"] = "lax"
+    #: Must be true for any HTTPS deployment. Development is plain HTTP.
+    cookie_secure: bool = False
+
+    # --- M5: CORS ------------------------------------------------------
+    #: Explicit allow-list, comma separated. "*" with credentials is refused.
+    cors_allowed_origins: str = "http://127.0.0.1:8000,http://localhost:8000"
+    cors_allow_credentials: bool = True
+
+    # --- M5: client identification ------------------------------------
+    #: Comma separated proxy addresses (IP or host) that may set
+    #: ``X-Forwarded-For``. Anything else is ignored, so a client cannot
+    #: spoof its way out of a rate limit.
+    trusted_proxies: str = ""
+
+    # --- M5: rate limits (requests per window, all enforced in memory) -
+    rate_limit_window_seconds: int = 60
+    #: Generic authenticated API reads. Sized for the dashboard's 300 ms poll.
+    rate_limit_per_minute: int = 600
+    login_rate_limit_per_minute: int = 5
+    upload_rate_limit_per_minute: int = 10
+    analysis_rate_limit_per_minute: int = 10
+    report_rate_limit_per_minute: int = 30
+    admin_rate_limit_per_minute: int = 10
+
+    # --- M5: first-run and API surface --------------------------------
+    #: Only ever honoured while the user store is empty. Creating the first
+    #: admin over HTTP otherwise is refused with 409.
+    enable_first_run_setup: bool = True
+    #: OpenAPI /docs /redoc expose the API surface; disable in production.
+    enable_openapi: bool = True
+
+    #: Run pending Alembic migrations when the application starts.
+    #:
+    #: Normally true, and the single path by which a schema change reaches a
+    #: database. Set false to start against a database that is deliberately
+    #: behind head without migrating it -- for example a production database
+    #: restored to a known-good older revision, where upgrading it is a separate
+    #: reviewed decision. The health endpoint reports the schema as not current,
+    #: so a process running against a stale schema is visible rather than
+    #: silently serving incompatible rows.
+    migrate_on_startup: bool = True
+
+    default_model_version: str = "latest"
+    ml_confidence_threshold: float = 0.5
+
+    log_level: str = "INFO"
+    log_file: str = "./logs/malguard.log"
+
+    # ------------------------------------------------------------- derived
+
+    @property
+    def upload_path(self) -> Path:
+        return Path(self.upload_dir)
+
+    @property
+    def quarantine_path(self) -> Path:
+        return Path(self.quarantine_dir)
+
+    @property
+    def model_path(self) -> Path:
+        return Path(self.model_dir)
+
+    @property
+    def dataset_path(self) -> Path:
+        return Path(self.dataset_dir)
+
+    @property
+    def report_path(self) -> Path:
+        return Path(self.report_dir)
+
+    @property
+    def data_path(self) -> Path:
+        return Path(self.data_dir)
+
+    @property
+    def database_path(self) -> Path:
+        """Filesystem location of the SQLite database.
+
+        Derived from ``data_dir``, so ``MALGUARD_DATA_DIR`` redirects it.
+
+        **This is only the SQLite fallback.** If :attr:`database_url` is set --
+        and ``.env`` used to set it to ``sqlite:///./data/malguard.db`` by
+        default -- then :attr:`sqlalchemy_url` returns that instead and every
+        component that actually connects (Alembic, FastAPI, the CLI, workers)
+        ignores this path entirely.
+
+        That silent override caused the 2026-09-29 production-database
+        incident: ``MALGUARD_DATA_DIR`` was set, ``database_path`` visibly moved
+        to a temp directory, and the migration still hit production. ``.env`` now
+        ships ``MALGUARD_DATABASE_URL`` **empty** so this path is live by
+        default, and :func:`config.database.resolve_database` is the single
+        place the precedence is decided and reported.
+
+        Do not reason about the target from this property. Call
+        :func:`config.database.resolve_database` and read ``.path``.
+        """
+        return self.data_path / "malguard.db"
+
+    @property
+    def alembic_ini_path(self) -> Path:
+        """Absolute path to the Alembic configuration.
+
+        Relative values resolve against the project root, which is the parent of
+        ``config/``. Resolving this way keeps the setting independent of the
+        process working directory, so ``pytest`` from a subdirectory and a
+        service started from ``/`` both find the same file.
+        """
+        candidate = Path(self.alembic_config_path)
+        if candidate.is_absolute():
+            return candidate
+        return Path(__file__).resolve().parent.parent / candidate
+
+    @property
+    def sqlalchemy_url(self) -> str:
+        """The URL actually handed to SQLAlchemy.
+
+        Kept for compatibility, but **prefer**
+        :func:`config.database.resolve_database`. This property cannot explain
+        *why* a target was chosen, and that is the information needed when a run
+        goes to the wrong database.
+
+        An explicit ``database_url`` wins, which is how a deployment points at
+        PostgreSQL. Note that "explicit" means set *anywhere*, including
+        ``.env`` -- which is exactly what made ``MALGUARD_DATA_DIR`` look
+        effective while being ignored. ``.env`` now ships this empty.
+        """
+        from config.database import resolve_database
+
+        return resolve_database(settings=self).url
+
+    @property
+    def users_path(self) -> Path:
+        return self.data_path / "users.json"
+
+    @property
+    def sessions_path(self) -> Path:
+        return self.data_path / "sessions.json"
+
+    @property
+    def api_tokens_path(self) -> Path:
+        return self.data_path / "api_tokens.json"
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_size_mb * 1024 * 1024
+
+    @property
+    def max_total_extracted_bytes(self) -> int:
+        return self.max_total_extracted_mb * 1024 * 1024
+
+    @property
+    def max_worker_memory_bytes(self) -> int:
+        return self.max_worker_memory_mb * 1024 * 1024
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
+
+    @property
+    def trusted_proxy_set(self) -> set[str]:
+        return {p.strip().lower() for p in self.trusted_proxies.split(",") if p.strip()}
+
+    # ------------------------------------------------------------ validation
+
+    @model_validator(mode="after")
+    def _resolve_secret_key(self) -> "Settings":
+        """Never ship a usable default secret.
+
+        Production fails closed with an actionable message that names the
+        variable but never echoes a value. Development falls back to a random
+        per-process key so sessions are still signed with 256 bits of entropy;
+        the trade-off (sessions die on restart) is logged, not silently taken.
+        """
+        key = (self.secret_key or "").strip()
+        weak = key.lower() in PLACEHOLDER_SECRETS or len(key) < MIN_SECRET_LENGTH
+        if weak:
+            if self.env == "production":
+                raise ValueError(
+                    "MALGUARD_SECRET_KEY is missing or is a known placeholder. "
+                    f"Set it to at least {MIN_SECRET_LENGTH} random characters "
+                    "(for example: python -m malguard.security.generate_secret). "
+                    "Refusing to start with an unsigned session secret."
+                )
+            self.secret_key = secrets.token_urlsafe(48)
+        else:
+            self.secret_key = key
+        return self
+
+    @model_validator(mode="after")
+    def _validate_cookie_and_cors(self) -> "Settings":
+        if self.cookie_same_site == "none" and not self.cookie_secure:
+            raise ValueError(
+                "MALGUARD_COOKIE_SAME_SITE=none requires MALGUARD_COOKIE_SECURE=true; "
+                "browsers reject SameSite=None cookies that are not Secure."
+            )
+        origins = self.cors_origins
+        if "*" in origins and self.cors_allow_credentials:
+            raise ValueError(
+                "MALGUARD_CORS_ALLOWED_ORIGINS must not contain '*' while "
+                "MALGUARD_CORS_ALLOW_CREDENTIALS is true: browsers refuse the "
+                "combination and it would defeat credentialed-request checks."
+            )
+        return self
+
+
+settings = Settings()

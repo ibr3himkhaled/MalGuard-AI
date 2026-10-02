@@ -1,0 +1,87 @@
+"""Single builder for the analysis presentation contract.
+
+Milestone M6 requires the API, the dashboard and the PDF to agree on the
+detection result, the risk score, the model identity and the explanation. The
+API and the dashboard previously each assembled their own
+:class:`AnalysisResponse` and had already drifted: the dashboard copy omitted
+``schema_id``, the risk ``score_basis`` and the explanation provenance, so the
+same analysis could render differently depending on which route served it.
+
+Both surfaces now call :func:`build_analysis_response`, so divergence is a
+structural impossibility rather than a review item.
+"""
+
+from __future__ import annotations
+
+from malguard.api.schemas import (
+    AnalysisResponse,
+    LocalExplanationSchema,
+    RiskFindingSchema,
+)
+from malguard.common.types import AnalysisResult
+
+
+def _severity_value(finding) -> str:
+    severity = finding.severity
+    return severity.value if hasattr(severity, "value") else str(severity)
+
+
+def _local_explanation(ml) -> LocalExplanationSchema | None:
+    if ml is None or ml.local_explanation is None:
+        return None
+    payload = ml.local_explanation
+    if not isinstance(payload, dict):
+        payload = payload.as_dict()
+    return LocalExplanationSchema(**payload)
+
+
+def build_analysis_response(analysis_id: str, result: AnalysisResult) -> AnalysisResponse:
+    ml = result.ml_result
+    risk = result.risk_result
+
+    return AnalysisResponse(
+        analysis_id=analysis_id,
+        status=result.status,
+        verdict=result.verdict,
+        file_name=result.file_name,
+        file_type=result.file_type,
+        file_size=result.file_size,
+        sha256=result.sha256,
+        is_malicious=result.is_malicious,
+        # ``RiskResult.score`` is a plain float for M6 back-compatibility and
+        # holds 0.0 for an unscored analysis. ``AnalysisResult.is_scored`` is
+        # the flag that distinguishes a measured zero, and it is what decides
+        # whether a score is reported at all. Passing ``risk.score``
+        # unconditionally would turn "never scored" into "scored zero" for
+        # every queued, failed and format-unsupported result.
+        risk_score=risk.score if result.is_scored else None,
+        is_scored=result.is_scored,
+        risk_level=risk.level,
+        risk_score_basis=risk.score_basis,
+        ml_prediction=ml.prediction if ml else None,
+        ml_confidence=ml.confidence if ml else None,
+        model_name=ml.model_name if ml else None,
+        model_version=ml.model_version if ml else None,
+        feature_schema_id=ml.feature_schema_id if ml else None,
+        schema_id=ml.schema_id if ml else None,
+        breakdown=[
+            RiskFindingSchema(
+                factor_name=f.factor_name,
+                contribution=f.contribution,
+                description=f.description,
+                severity=_severity_value(f),
+                category=f.category,
+                evidence=f.evidence,
+            )
+            for f in risk.breakdown
+        ],
+        feature_importance=ml.feature_importance if ml else {},
+        feature_importance_kind=ml.feature_importance_kind if ml else "unknown",
+        feature_importance_scope=ml.feature_importance_scope if ml else "global",
+        local_explanation=_local_explanation(ml),
+        explanation=result.explanation,
+        created_at=result.started_at.isoformat(),
+        completed_at=result.completed_at.isoformat() if result.completed_at else None,
+        error=result.error,
+        ml_error=result.ml_error,
+    )

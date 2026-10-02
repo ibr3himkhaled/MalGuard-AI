@@ -1,0 +1,464 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+from malguard.api.analysis_store import analysis_store
+from malguard.api.presentation import build_analysis_response
+from malguard.api.routes.health import SERVICE_VERSION
+from malguard.common.constants import ALL_EXTENSIONS, FileType
+from malguard.history.query import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    HistoryPage,
+    HistoryQuery,
+    InvalidHistoryQuery,
+    build_query,
+)
+from malguard.ml import metric_display
+from malguard.ml.compatibility import MODEL_COMPATIBILITY
+from malguard.ml.registry.model_registry import ModelRegistry
+from malguard.security.authorization import (
+    AuthorizationError,
+    authorize_analysis,
+    is_admin,
+)
+from malguard.security.headers import csp_nonce
+
+router = APIRouter(tags=["dashboard"])
+
+templates_dir = Path(__file__).parent / "templates"
+templates = Jinja2Templates(directory=str(templates_dir))
+# Inline <script>/<style> blocks in these templates are authorised by the CSP
+# nonce the SecurityHeadersMiddleware puts in the request state, rather than by
+# a blanket 'unsafe-inline'.
+templates.env.globals["csp_nonce"] = csp_nonce
+
+
+def footer_stats() -> dict:
+    """Runtime facts for the site footer -- never hard-code these values.
+
+    The accuracy figure is resolved through ``metric_display`` rather than read
+    straight off the sidecar. The active model's ``test_accuracy`` is a pooled
+    six-format figure at evidence class C: recorded during training, never
+    reproduced, and measured on 1,212,000 rows that are not on this machine.
+    Rendering it as a bare "96.22% test accuracy" gave it the authority of a
+    verified number in the most visible position on every page, so it is now
+    withheld unless there is a reproduced figure to show instead.
+    """
+    active = None
+    try:
+        for record in ModelRegistry().list_models("universal"):
+            if record.get("is_active"):
+                active = record
+                break
+    except Exception:
+        active = None
+    prov = (active or {}).get("provenance") or {}
+    accuracy = metric_display.generic_accuracy(prov.get("metrics") or {})
+    return {
+        "model_name": (active or {}).get("name"),
+        "model_version": (active or {}).get("version"),
+        "test_accuracy": accuracy.value if accuracy and accuracy.displayable else None,
+        "test_accuracy_scope": accuracy.scope if accuracy and accuracy.displayable else None,
+        "test_accuracy_evidence": (
+            accuracy.evidence_class if accuracy and accuracy.displayable else None
+        ),
+        "test_accuracy_withheld_reason": (
+            accuracy.reason_hidden if accuracy else "no model registered"
+        ),
+        "extension_count": len(ALL_EXTENSIONS),
+    }
+
+
+templates.env.globals["app_version"] = SERVICE_VERSION
+templates.env.globals["footer_stats"] = footer_stats
+#: Exposed to every template so pages can render the signed-in user and the
+#: "Sign out" control without each route having to pass it through.
+templates.env.globals["current_user"] = lambda request: getattr(
+    getattr(request, "state", None), "principal", None
+)
+templates.env.globals["csrf_token"] = lambda request: getattr(
+    getattr(request, "state", None), "csrf_token", ""
+)
+
+
+@router.get("/login", response_class=HTMLResponse)
+async def login_page(request: Request):
+    """Sign-in form.
+
+    Reachable without a session (see the policy table). An already
+    authenticated visitor is sent straight to the dashboard so the form never
+    becomes a way to re-authenticate mid-session.
+    """
+    from malguard.api.routes.auth import safe_next_redirect
+
+    principal = getattr(request.state, "principal", None)
+    if principal is not None:
+        return RedirectResponse(url=safe_next_redirect(request.query_params.get("next")))
+    return templates.TemplateResponse(
+        request,
+        "login.html",
+        {"next": safe_next_redirect(request.query_params.get("next"))},
+    )
+
+
+def _to_dict(aid: str, r) -> dict:
+    confidence = None
+    if r.ml_result and r.ml_result.confidence is not None:
+        confidence = round(r.ml_result.confidence * 100, 1)
+    return {
+        "id": aid,
+        "file_name": r.file_name,
+        "file_type": r.file_type,
+        "risk_level": r.risk_result.level,
+        # ``None`` rather than 0.0 when the analysis was never scored. The
+        # template renders this as "Not scored"; a 0 here would print "0/100"
+        # and read as a measurement.
+        "risk_score": r.risk_result.score if r.is_scored else None,
+        "is_scored": r.is_scored,
+        "risk_score_basis": r.risk_result.score_basis,
+        "verdict": r.verdict,
+        "is_malicious": r.is_malicious,
+        "confidence": confidence,
+        "model_name": r.ml_result.model_name if r.ml_result else None,
+        # An analysis with no ML result is not a failed one: unsupported file
+        # formats and inactive models both land here, and the UI must say which
+        # instead of implying a verdict came from a model.
+        "ml_supported": r.ml_result is not None,
+        "ml_error": r.ml_error,
+        "sha256": r.sha256,
+        # The store returns an aware ``datetime``, but this dict is also built
+        # from values that have round-tripped through JSON, where a timestamp
+        # arrives as text. Both shapes are rendered rather than assuming one,
+        # because a crash here takes down the whole dashboard.
+        "created_at": (
+            r.started_at.strftime("%Y-%m-%d %H:%M")
+            if hasattr(r.started_at, "strftime")
+            else str(r.started_at)[:16]
+        ),
+    }
+
+
+def _visible_history(request: Request, *, page_size: int = 100) -> HistoryQuery:
+    """A history query scoped to the signed-in principal.
+
+    Every dashboard read goes through here so that the stat tiles, the recent
+    list and the history table are all computed over the *same* rows. Building
+    the query from the principal in one place is what keeps a later change from
+    scoping the table but not the totals -- the shape of bug where the numbers
+    say 12 and the list shows 3.
+    """
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    return HistoryQuery(
+        owner_user_id=principal.user_id if principal else None,
+        include_all=is_admin(principal),
+        page=1,
+        page_size=page_size,
+    )
+
+
+@router.get("/dashboard", response_class=HTMLResponse)
+async def dashboard_index(request: Request):
+    query = _visible_history(request)
+    # ``history_counts`` is an aggregate, so the tiles describe the whole
+    # visible history at constant cost regardless of how large it grows.
+    counts = analysis_store.history_counts(query)
+    stats = {
+        "total": sum(counts.values()),
+        "malicious": counts.get("malicious", 0),
+        "benign": counts.get("benign", 0),
+        "inconclusive": counts.get("inconclusive", 0),
+        "failed": counts.get("failed", 0),
+    }
+
+    recent_page = analysis_store.history_page(replace(query, page_size=10))
+    recent = [_to_dict(aid, r) for aid, r in recent_page.items]
+
+    confidences = [
+        r.ml_result.confidence * 100
+        for _, r in recent_page.items
+        if r.ml_result and r.ml_result.confidence is not None
+    ]
+    # Labelled from the recent page only. The previous version averaged over
+    # every result ever stored, which made the figure move as history grew and
+    # could not be reproduced; the template names the sample size.
+    avg_confidence = round(sum(confidences) / len(confidences), 1) if confidences else None
+
+    risk_data = {"low": 0, "medium": 0, "high": 0, "critical": 0}
+    for _, r in recent_page.items:
+        level = r.risk_result.level
+        if level in risk_data:
+            risk_data[level] += 1
+
+    # A 10-day chart is drawn from a bounded window rather than from all of
+    # history. Loading every record to count ten days of them is the same
+    # unbounded read M10 removes from the history page. The cap is a page size
+    # rather than a silent "all": if a day ever holds more analyses than the
+    # cap, the chart covers the newest of them instead of the whole table.
+    today = datetime.now().date()
+    days = [today - timedelta(days=i) for i in range(9, -1, -1)]
+    window = analysis_store.history_page(
+        replace(
+            query,
+            page_size=MAX_PAGE_SIZE,
+            date_from=days[0].isoformat(),
+            date_to=today.isoformat(),
+        )
+    )
+    # The keys are the ``date`` objects themselves, not their ISO strings, so
+    # the label loop can format a real date instead of re-parsing text.
+    per_day: dict[object, dict[str, int]] = {day: {"total": 0, "malicious": 0} for day in days}
+    for _, r in window.items:
+        started = r.started_at
+        day = started.date() if hasattr(started, "date") else None
+        if day in per_day:
+            per_day[day]["total"] += 1
+            if r.verdict == "malicious":
+                per_day[day]["malicious"] += 1
+
+    return templates.TemplateResponse(
+        request,
+        "index.html",
+        {
+            "stats": stats,
+            "avg_confidence": avg_confidence,
+            "confidence_sample": len(confidences),
+            "recent": recent,
+            "recent_scope": "your 10 most recent analyses"
+            if not is_admin(getattr(getattr(request, "state", None), "principal", None))
+            else "the 10 most recent analyses across all users",
+            "detection_data": {
+                "labels": [day.strftime("%b %d") for day in days],
+                "total": [per_day[day]["total"] for day in days],
+                "malware": [per_day[day]["malicious"] for day in days],
+            },
+            "threat_data": risk_data,
+            "risk_scope_note": "Risk levels across the 10 most recent analyses",
+        },
+    )
+
+
+@router.get("/dashboard/upload", response_class=HTMLResponse)
+async def upload_page(request: Request):
+    from config.settings import settings
+    from malguard.common.constants import ALL_EXTENSIONS
+
+    return templates.TemplateResponse(
+        request,
+        "upload.html",
+        {
+            "max_upload_mb": settings.max_upload_size_mb,
+            "extensions": sorted(ALL_EXTENSIONS),
+        },
+    )
+
+
+#: File types offered as a server-side filter. Derived from the same enum the
+#: analyzer uses, so the list cannot drift from what the product recognises.
+HISTORY_FILE_TYPES: tuple[tuple[str, str], ...] = tuple(
+    (ft.value, ft.value.upper()) for ft in FileType if ft is not FileType.UNKNOWN
+)
+
+
+def _history_context(
+    request: Request, *, page_size: int = DEFAULT_PAGE_SIZE
+) -> tuple[list[dict], HistoryPage, HistoryQuery]:
+    """Run one scoped, validated, paginated history query for a page render.
+
+    ``/dashboard/history`` and ``/dashboard/reports`` are the same view, so they
+    share this. Both surfaces used to call :meth:`analysis_store.list` and
+    render every row; the filters were a client-side loop over the full result
+    set, which meant the browser downloaded the entire history to display twenty
+    of it.
+
+    An invalid parameter is *not* a 400 for a page render -- a bookmark with a
+    stale ``page=999`` should still show history. The bad value falls back to
+    the default and the query is built again, so the form the user sees always
+    reflects the query that actually ran.
+    """
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    params = request.query_params
+    known = frozenset(value for value, _ in HISTORY_FILE_TYPES)
+    # Ownership is decided here and is not derived from the query string.
+    owner_user_id = principal.user_id if principal else None
+    include_all = is_admin(principal)
+    try:
+        query = build_query(
+            params.get("page"),
+            params.get("page_size") or page_size,
+            known_file_types=known,
+            owner_user_id=owner_user_id,
+            include_all=include_all,
+            verdict=params.get("verdict"),
+            file_type=params.get("file_type"),
+            date_from=params.get("date_from"),
+            date_to=params.get("date_to"),
+            search=params.get("search"),
+        )
+    except InvalidHistoryQuery:
+        # A stale or hand-edited bookmark should still show history, not a 500.
+        # The retry drops every filter rather than re-validating them: passing
+        # the same raw values again would raise the identical error. Scoping
+        # still applies, so the fallback cannot widen what this user may see --
+        # only which rows within their own history are on the page.
+        query = build_query(
+            known_file_types=known,
+            owner_user_id=owner_user_id,
+            include_all=include_all,
+        )
+
+    page = analysis_store.history_page(query)
+    # A bookmark past the last page lands on the last page rather than an empty
+    # table, which is what "no results" would misleadingly suggest. The test is
+    # on the *page number*, not on ``page.items``: a past-the-end request
+    # returns no rows by definition, so guarding the correction on having rows
+    # would skip the correction exactly when it is needed.
+    if query.page > page.page_count and page.total:
+        query = replace(query, page=page.page_count)
+        page = analysis_store.history_page(query)
+    return [_to_dict(aid, r) for aid, r in page.items], page, query
+
+
+@router.get("/dashboard/reports", response_class=HTMLResponse)
+async def reports_page(request: Request):
+    analyses, page, query = _history_context(request)
+    return templates.TemplateResponse(
+        request,
+        "reports.html",
+        {
+            "analyses": analyses,
+            "page": page,
+            "query": query,
+            "file_type_options": HISTORY_FILE_TYPES,
+        },
+    )
+
+
+@router.get("/dashboard/history", response_class=HTMLResponse)
+async def history_page(request: Request):
+    analyses, page, query = _history_context(request)
+    return templates.TemplateResponse(
+        request,
+        "reports.html",
+        {
+            "analyses": analyses,
+            "page": page,
+            "query": query,
+            "file_type_options": HISTORY_FILE_TYPES,
+        },
+    )
+
+
+@router.get("/dashboard/about", response_class=HTMLResponse)
+async def about_page(request: Request):
+    import platform
+
+    from malguard.api.routes.health import SERVICE_VERSION
+    from malguard.common.constants import ALL_EXTENSIONS, FileType
+
+    registry = ModelRegistry()
+    active_model = None
+    for record in registry.list_models("universal"):
+        if record.get("is_active"):
+            active_model = record
+            break
+
+    # Headline tiles resolve through metric_display, preferring a reproduced
+    # per-format figure over the pooled one. The pooled six-format values are
+    # evidence class C and are withheld; the template explains why.
+    prov_metrics = ((active_model or {}).get("provenance") or {}).get("metrics") or {}
+    accuracy = metric_display.generic_accuracy(prov_metrics)
+    auc = metric_display.resolve(prov_metrics, "test_auc_roc")
+
+    return templates.TemplateResponse(
+        request,
+        "about.html",
+        {
+            "runtime": {
+                "python_version": platform.python_version(),
+                "app_version": SERVICE_VERSION,
+            },
+            "active_model": active_model,
+            "accuracy": accuracy,
+            "auc": auc,
+            "feature_count": len(active_model.get("feature_names", [])) if active_model else None,
+            "format_count": sum(1 for f in FileType if f is not FileType.UNKNOWN),
+            "extension_count": len(ALL_EXTENSIONS),
+            "capabilities": [
+                "PE File Analysis",
+                "APK Analysis",
+                "PDF Analysis",
+                "Script Analysis",
+                "Archive Analysis",
+                "ML Classification",
+                "Risk Engine",
+                "PDF Reports",
+                "Static Analysis",
+            ],
+        },
+    )
+
+
+@router.get("/dashboard/models", response_class=HTMLResponse)
+async def models_page(request: Request):
+    registry = ModelRegistry()
+    all_models = registry.list_models("universal")
+    all_models.sort(key=lambda m: m.get("name", ""))
+    return templates.TemplateResponse(
+        request,
+        "models.html",
+        {
+            "models": all_models,
+            "compatibility": MODEL_COMPATIBILITY.get("universal"),
+        },
+    )
+
+
+@router.get("/dashboard/analysis/{analysis_id}", response_class=HTMLResponse)
+async def analysis_detail(request: Request, analysis_id: str):
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    result = analysis_store.get(analysis_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+
+    # A detail page reached by guessing an id must obey the same ownership rule
+    # as the listing that links to it. 404 rather than 403: a 403 would confirm
+    # the id belongs to somebody, which is itself a disclosure.
+    try:
+        authorize_analysis(
+            principal,
+            analysis_id,
+            owner_id=analysis_store.owner_identity_of(analysis_id),
+        )
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=404, detail="Analysis not found") from exc
+
+    response = build_analysis_response(analysis_id, result)
+
+    top_features = (
+        dict(
+            sorted(
+                response.feature_importance.items(),
+                key=lambda x: x[1],
+                reverse=True,
+            )[:15]
+        )
+        if response.feature_importance
+        else {}
+    )
+
+    return templates.TemplateResponse(
+        request,
+        "analysis_detail.html",
+        {
+            "result": response,
+            "top_features": top_features,
+            "local": response.local_explanation,
+        },
+    )

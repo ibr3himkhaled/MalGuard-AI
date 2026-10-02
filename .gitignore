@@ -1,0 +1,124 @@
+﻿# Byte-compiled
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Tool caches
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Environment
+.env
+venv/
+.venv/
+
+# Storage
+#
+# Every rule here is anchored with a leading slash, and that is not cosmetic.
+# An unanchored "models/" matches at ANY depth, so it silently excluded the
+# source packages malguard/db/models/ (the SQLAlchemy ORM layer),
+# malguard/ml/models/ (the classifier wrappers), malguard/datasets/,
+# scripts/datasets/, tests/fixtures/models/ and docs/datasets/. The project had
+# no .git directory, so nothing caught it; the clean checkout at M11.1 failed
+# with "Module malguard.db has no attribute models" and 23 Ruff errors because
+# of it. Anchor the path when you mean only the repository root.
+#
+# The runtime data these directories hold is genuinely large or private:
+# models/ holds a 1.4 GB random_forest artefact, datasets/ the manifest and
+# corpus, data/ the production database and the users.json credential store.
+/uploads/
+/quarantine/
+/models/
+/datasets/
+/reports/
+/logs/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Live application state
+#
+# Not source. data/ holds the production SQLite database, the analysis history,
+# and users.json, which is the credential store: committing it would publish
+# Argon2id hashes and the usernames they belong to. This is ignored as a
+# directory rather than relying on the *.db rule below, because that rule does
+# not cover the WAL and shared-memory sidecars, and users.json is not a
+# database file at all.
+/data/
+
+# Database
+*.db
+*.sqlite3
+*.db-wal
+*.db-shm
+
+# Distribution
+/dist/
+/build/
+*.egg-info/
+
+# ML artifacts
+*.joblib
+*.pkl
+
+# Incident evidence
+#
+# .incident/ holds pre-recovery copies of the production database and a
+# users.json seed containing credential hashes and usernames. It exists so the
+# 2026-09-29 recovery is auditable; it is not source and must never be
+# published. See tests/integration/test_database_isolation.py, which documents
+# the incident artifact digests inline instead.
+/.incident/
+
+# Root scratch logs and training/notebook capture files
+#
+# Written by ad-hoc training and benchmark runs. They are transcripts of past
+# runs, not inputs to anything, and notebook_*/training_* leak absolute paths
+# from the machine that produced them. Kept out of the baseline so a reviewer
+# sees source rather than stale console output.
+*.log
+notebook_err.txt
+notebook_log.txt
+training_err.txt
+training_log.txt
+
+# Coverage data
+#
+# parallel = true in [tool.coverage.run] means each subprocess writes its own
+# .coverage.<host>.<pid>.<random> file for pytest-cov to combine. Those are
+# build products; only the report formats are useful.
+.coverage
+.coverage.*
+coverage.xml
+coverage.json
+htmlcov/
+.pytest_cache/
+
+# Playwright / browser automation output
+playwright-report/
+test-results/
+blob-report/
+.playwright/
+
+# Alembic
+#
+# There is deliberately NO rule ignoring malguard/db/migrations/versions/.
+#
+# It used to be ignored, which was wrong: an Alembic revision is the executable
+# form of a schema change, not a generated artifact. Ignoring it means a fresh
+# clone cannot build or upgrade any database, because the revisions that define
+# every table do not exist there, while alembic.ini still points script_location
+# at the directory. Nothing in the test suite would catch it either -- the tests
+# import the revisions from the working tree, so they pass on a developer
+# machine that has them and would fail on a clean checkout.
+#
+# The revisions are committed like any other source file. __pycache__/ above
+# still covers their compiled forms.

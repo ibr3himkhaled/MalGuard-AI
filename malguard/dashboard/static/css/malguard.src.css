@@ -1,0 +1,171 @@
+/*
+ * MalGuard dashboard stylesheet -- build source.
+ *
+ * Compiled to app.css by Tailwind 3.4.17. Do not edit app.css directly; edit
+ * this file and rebuild (command in tailwind.config.js).
+ *
+ * WHY NOTHING BELOW IS INSIDE @layer
+ * ----------------------------------
+ * Tailwind v3 tree-shakes rules placed in `@layer components` when it cannot
+ * find the class name in the content globs. That is not a hypothetical: the
+ * first build of this file dropped `.risk-critical`, `.risk-high`,
+ * `.risk-medium` and `.risk-low`, because `index.html` and `reports.html`
+ * compose those classes as `risk-{{ r.risk_level }}` and the scanner strips the
+ * Jinja expression. Under the old Play CDN the class was found by watching the
+ * live DOM at runtime, so the colours had always worked and the difference was
+ * invisible until the CDN was removed.
+ *
+ * Every rule below the Tailwind directives is therefore plain top-level CSS,
+ * which Tailwind passes through untouched. `scripts/check_risk_level_classes.py`
+ * and `scripts/check_frontend_classes.py` both fail the build if a class goes
+ * missing. Do not "tidy" these back into a @layer.
+ *
+ * The inline <style> blocks that used to live in base.html, login.html and
+ * upload.html are here now, which is what lets style-src drop the external
+ * origins -- see security/headers.py.
+ */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ------------------------------------------------------------------ fonts */
+/* Inter, self-hosted. Inter v20 is a *variable* font with a `wght` axis of
+   100..900, so these two subset files cover every weight the old Google Fonts
+   request asked for (400;500;600;700;800) and any weight added later -- 2 files
+   and ~133 KB instead of 5 static files. Verified with fontTools: the tables
+   include fvar/gvar/avar and the wght axis runs 100.0..900.0.
+   Files in ../fonts; licence in LICENSES/inter-OFL.txt (SIL OFL 1.1). */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../fonts/inter-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../fonts/inter-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* ------------------------------------------------------------------- base */
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background: #f8fafc;
+}
+
+/* -------------------------------------------------------------- components */
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #475569;
+  transition: all 0.15s;
+}
+.nav-link:hover {
+  background: #f1f5f9;
+  color: #1e293b;
+}
+.nav-link.active {
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.stat-card {
+  background: white;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  padding: 20px 24px;
+  position: relative;
+  overflow: hidden;
+}
+.stat-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+}
+.stat-card.blue::before { background: #3b82f6; }
+.stat-card.red::before { background: #ef4444; }
+.stat-card.green::before { background: #22c55e; }
+.stat-card.yellow::before { background: #eab308; }
+
+.card {
+  background: white;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.badge-malware { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+.badge-benign { background: #f0fdf4; color: #16a34a; border: 1px solid #bbf7d0; }
+.badge-suspicious { background: #fffbeb; color: #d97706; border: 1px solid #fde68a; }
+.badge-neutral { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+.badge-inconclusive { background: #f5f3ff; color: #7c3aed; border: 1px solid #ddd6fe; }
+
+/* Reached only through the Jinja-composed class `risk-{{ r.risk_level }}` --
+   see the tree-shaking note at the top of this file. Do not move these. */
+.risk-critical { color: #dc2626; }
+.risk-high { color: #ea580c; }
+.risk-medium { color: #d97706; }
+.risk-low { color: #16a34a; }
+
+.footer {
+  border-top: 1px solid #e2e8f0;
+  padding: 16px 0;
+  margin-top: 48px;
+}
+
+/* Indeterminate upload progress bar, from upload.html's former <style> block. */
+.progress-track {
+  position: relative;
+  overflow: hidden;
+}
+.progress-indeterminate {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  animation: indeterminate 1.2s ease-in-out infinite;
+}
+@keyframes indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(350%); }
+}
+
+/* ------------------------------------------------------------------ layout */
+/* Replacements for the static inline style="" attributes that used to force
+   'unsafe-inline' into style-src. The three *dynamic* style="" attributes that
+   remain (analysis_detail.html risk-bar and feature-importance widths) cannot
+   become classes -- the build scanner strips the Jinja, so it never sees the
+   finished class name. See STYLE_REQUIRES_UNSAFE_INLINE in security/headers.py. */
+.chart-frame {
+  height: 300px;
+}
+.chart-frame-tall {
+  height: 320px;
+  width: 100%;
+}

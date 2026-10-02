@@ -1,0 +1,149 @@
+[project]
+name = "malguard"
+version = "0.1.0"
+description = "Enterprise AI-Powered Malware Detection and Risk Analysis Platform"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [
+    {name = "MalGuard AI Team"},
+]
+
+dependencies = [
+    "fastapi>=0.109.0",
+    "uvicorn[standard]>=0.27.0",
+    "sqlalchemy>=2.0.25",
+    "psycopg2-binary>=2.9.9",
+    "alembic>=1.13.0",
+    "pydantic>=2.5.0",
+    "pydantic-settings>=2.1.0",
+    "python-magic>=0.4.27",
+    "lief>=0.14.1",
+    "androguard>=3.4.0",
+    "scikit-learn>=1.4.0",
+    "xgboost>=2.0.0",
+    "lightgbm>=4.3.0",
+    "shap>=0.44.0",
+    "reportlab>=4.0.0",
+    "jinja2>=3.1.2",
+    "python-multipart>=0.0.6",
+    "argon2-cffi>=23.1.0",
+    "celery>=5.3.4",
+    "py7zr>=0.21.0",
+    "rarfile>=4.1",
+    "aiofiles>=23.2.1",
+    "python-dotenv>=1.0.0",
+
+    # M11: these four were imported by shipped code but declared nowhere.
+    #
+    # They were present in the M9.2 audit .venv only because that lock was a
+    # `pip list` dump of a working environment, so it recorded the real closure
+    # by accident. Regenerating the lock from pyproject.toml alone produced an
+    # image that could not start: malguard/api/server.py imports
+    # malguard/execution/pool.py, which imports psutil, and the dataset
+    # adapters -- registered at startup, as the "Registered dataset:" lines in
+    # the container log show -- all import pandas.
+    #
+    # Declared explicitly rather than left to arrive transitively through
+    # scikit-learn and shap. Relying on a transitive import means a change to
+    # an unrelated dependency's own requirements can break the application at
+    # import time, with nothing in this file to explain why.
+    "numpy>=1.26",
+    "joblib>=1.3",
+    "pandas>=2.0",
+    # psutil is imported inside a try/except in pool.py and degrades to "no
+    # memory supervision" when absent. It is declared anyway: the fallback is
+    # silent, so an undeclared psutil turns off worker memory limiting without
+    # any signal that it happened.
+    "psutil>=5.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-cov>=4.1.0",
+    "pytest-asyncio>=0.23.0",
+    "ruff>=0.1.0",
+    "mypy>=1.8.0",
+    "httpx>=0.26.0",
+    "factory-boy>=3.3.0",
+    "hypothesis>=6.97.0",
+]
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["malguard*"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+# artifacts/ holds evidence, not source. M9.2 put a verbatim copy of the
+# recovered EMBER2024 thrember package there, and that copy carries 54 upstream
+# lint findings (29 in features.py, 18 in model.py, 5 in download.py, plus
+# bytecode). It is byte-preserved on purpose: it is the record of what the
+# vectorizer actually was, so reformatting it would destroy the evidence.
+# Excluding the tree keeps "ruff check ." meaning "our code" and leaves the
+# 110 pre-existing project findings visible instead of burying them.
+# extend-exclude, not exclude: assigning exclude replaces ruff's built-in
+# defaults, which makes the linter descend into .venv and report ~88k findings.
+extend-exclude = ["artifacts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+
+[tool.ruff.lint.per-file-ignores]
+# Alembic migration files are append-only history. They have already been applied
+# to the production database, so they are not edited to satisfy a linter: a
+# migration that is reformatted after the fact is a file whose content no longer
+# matches the content that ran. 46 of the 54 remaining E501 findings are in this
+# one file. It is excluded from lint style only, not from the type or test gates.
+"malguard/db/migrations/versions/*.py" = ["E501", "W291"]
+# Notebooks are excluded from line length for the ordinary reason: the cells are
+# transcribed prose and data literals that are less readable when wrapped, and a
+# wrapped cell is a cell that no longer runs. They are still checked for F-class
+# defects, which is where a notebook actually breaks.
+#
+# E402 and E702 are excluded because a notebook cell is not a module: the
+# `import ...; %matplotlib inline` cell and the `a = 1; b = 2` exploration cell
+# are the shape the work was done in, and splitting them changes the notebook
+# rather than fixing it. F-class findings in notebooks stay enforced.
+"*.ipynb" = ["E501", "E402", "E702"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = false
+ignore_missing_imports = true
+
+# Measured 2026-10-01 on 1354 tests: 80% statements, 77% branches.
+# fail_under is set at the M11 gate of 70 rather than at the measured number, so
+# a change that drops coverage fails the build instead of quietly lowering the
+# bar with it. Branch coverage is on because statement coverage alone was 80%
+# while branch coverage was 77% -- three points apart is the range where a
+# single untested branch family hides.
+[tool.coverage.run]
+branch = true
+source = ["malguard", "config"]
+# Analysis runs in a real subprocess (malguard/execution/worker.py), and the
+# parent pytest process cannot see the child's lines without this. A .pth hook in
+# site-packages calls coverage.process_startup() in every Python process when
+# COVERAGE_PROCESS_START is set; parallel mode is what lets each child write its
+# own data file and be combined afterwards. pytest-cov performs the combine, so
+# no extra tooling is needed. tests/conftest.py sets the env var.
+parallel = true
+
+[tool.coverage.report]
+fail_under = 70
+show_missing = true
+skip_covered = false
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@abstractmethod",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "--strict-markers"

@@ -1,0 +1,260 @@
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class RiskFindingSchema(BaseModel):
+    factor_name: str
+    contribution: float
+    description: str
+    severity: str
+    category: str
+    #: Provenance of the claim. "static_indicator" is an observed property of
+    #: the file; "model_signal" is a probabilistic model output and is never a
+    #: confirmed behaviour (milestone M6).
+    evidence: str = "static_indicator"
+
+
+class LocalExplanationSchema(BaseModel):
+    """Per-prediction explanation, with its own refusal state.
+
+    ``available`` is false whenever a verified local explanation could not be
+    produced; ``reason`` then states why. An empty contribution list is only
+    ever published alongside a reason, never as a silent stand-in.
+    """
+
+    available: bool
+    method: str
+    scope: str
+    unit: str
+    baseline: str
+    base_value: float
+    reference_output: float
+    total_contribution: float
+    additivity_error: float
+    verified: bool
+    omitted: int
+    contributions: list[dict[str, Any]]
+    reason: str | None = None
+
+
+class MLResultSchema(BaseModel):
+    prediction: int
+    confidence: float
+    model_name: str
+    model_version: str
+    feature_importance: dict[str, float]
+    #: "impurity", "coefficient" or "unknown". Required so a consumer can never
+    #: read an unsigned global ranking as a signed local attribution.
+    feature_importance_kind: str = "unknown"
+    #: Always "global": the ranking does not vary between inputs.
+    feature_importance_scope: str = "global"
+    local_explanation: LocalExplanationSchema | None = None
+
+
+class RiskResultSchema(BaseModel):
+    score: float
+    level: str
+    breakdown: list[RiskFindingSchema]
+    score_basis: str = "static analysis indicators only"
+    model_confidence: float | None = None
+
+
+class UploadResponse(BaseModel):
+    analysis_id: str
+    status: str
+    file_name: str
+    file_type: str
+    file_size: int
+    sha256: str
+    created_at: str
+    message: str
+
+
+class AnalysisResponse(BaseModel):
+    analysis_id: str
+    status: str
+    verdict: str = "inconclusive"
+    file_name: str
+    file_type: str
+    file_size: int
+    sha256: str
+    #: Legacy tri-state flag kept for API compatibility. ``None`` means no
+    #: verdict exists (failed, unsupported, or still processing) and must not
+    #: be read as "benign". ``verdict`` is authoritative.
+    is_malicious: bool | None
+    #: ``None`` means *no score was produced*, which is not the same as ``0``.
+    #: A queued, failed, or format-unsupported analysis has no risk
+    #: measurement at all. Typing this as a plain ``float`` forced those cases
+    #: to invent a zero, so a client could not distinguish a measured zero from
+    #: an absent one, and the history table printed "0/100" for an analysis
+    #: that had never been scored. See ``risk_score_basis`` for how to describe
+    #: a score that *was* produced.
+    risk_score: float | None
+    #: Whether ``risk_score`` is a measurement. ``risk_score`` being ``None``
+    #: already says "not measured", so this is partly redundant -- but it is the
+    #: same flag the history listing and the detail template branch on, and one
+    #: named discriminator is easier to use correctly than two rules inferred
+    #: from a nullable float.
+    is_scored: bool = True
+    risk_level: str
+    ml_prediction: int | None
+    ml_confidence: float | None
+    model_name: str | None
+    model_version: str | None = None
+    feature_schema_id: str | None = None
+    schema_id: str | None = None
+    breakdown: list[RiskFindingSchema]
+    #: Global, model-level importance ranking. See ``feature_importance_kind``
+    #: in :class:`MLResultSchema`; this is never a per-prediction explanation.
+    feature_importance: dict[str, Any]
+    feature_importance_kind: str = "unknown"
+    feature_importance_scope: str = "global"
+    local_explanation: LocalExplanationSchema | None = None
+    risk_score_basis: str = "static analysis indicators only"
+    explanation: str
+    created_at: str
+    completed_at: str | None
+    error: str | None
+    ml_error: str | None = None
+
+
+class ModelInfo(BaseModel):
+    name: str
+    version: str
+    file_type: str
+    created_at: str
+    metrics: dict[str, float] | None
+
+
+class ModelListResponse(BaseModel):
+    models: list[ModelInfo]
+
+
+class DatasetInfo(BaseModel):
+    """Dataset state as measured, not as assumed.
+
+    M8: ``num_samples`` is ``None`` when the count was never measured. The
+    previous schema forced an ``int``, which is why every adapter reported a
+    confident ``0`` for datasets holding gigabytes. ``file_count`` is the count
+    a stat-only probe really can produce, so it is a plain ``int``.
+
+    M9.1: ``num_samples`` is the count of **distinct samples**. It used to carry
+    the physical row count, which overstated ``ember2024_pdf`` by exactly 2x
+    because every record in that corpus appears twice. ``num_rows`` and
+    ``duplicate_multiplicity`` are published alongside so both numbers are
+    available and the difference is explicit.
+    """
+
+    name: str
+    version: str
+    file_type: str
+    num_samples: int | None = None
+    num_features: int
+    description: str
+    #: M9.1. Physical rows, including repeated records.
+    num_rows: int | None = None
+    #: M9.1. ``num_rows / num_samples``; ``2.0`` for the EMBER2024 corpus.
+    duplicate_multiplicity: float | None = None
+    #: M9.1. Why the two counts differ, in one sentence. ``None`` when the scan
+    #: did not reach far enough to know.
+    sample_count_note: str | None = None
+    #: True only when the dataset passed a real validation tier. This is *not*
+    #: "files exist": presence alone yields ``available``.
+    healthy: bool
+    #: Machine-readable verdict: available | missing | validation_pending |
+    #: validated | validation_failed | unsupported.
+    state: str
+    #: Deepest tier actually executed for this response.
+    tier_reached: str
+    file_count: int = 0
+    total_bytes: int | None = None
+    num_samples_known: bool = False
+    schema_id: str | None = None
+    truncated: bool = False
+    detected_layouts: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class DatasetListResponse(BaseModel):
+    datasets: list[DatasetInfo]
+
+
+class ReportResponse(BaseModel):
+    analysis_id: str
+    #: Relative download route. Deliberately *not* the absolute server-side
+    #: filesystem path (SEC-16).
+    report_url: str
+    file_name: str
+    generated_at: str
+
+
+class HistoryItemSchema(BaseModel):
+    """One row of analysis history, as a listing needs it.
+
+    A summary, not a full :class:`AnalysisResponse`. A history page renders
+    twenty rows; hydrating the risk breakdown, the model metadata and the
+    local explanation for each of them is work no listing uses, and it is the
+    reason the previous implementation was slow enough to need a limit at all.
+    """
+
+    analysis_id: str
+    file_name: str
+    file_type: str
+    file_size: int
+    sha256: str
+    verdict: str
+    is_malicious: bool | None
+    status: str
+    #: ``None`` means no score was produced. See :attr:`AnalysisResponse.risk_score`
+    #: for why this cannot be a plain ``float``.
+    risk_score: float | None
+    #: Whether ``risk_score`` is a measurement. A client that renders the number
+    #: must check this; a score of ``0.0`` and a score of ``None`` are different
+    #: facts and only one of them came from the risk engine.
+    is_scored: bool
+    risk_level: str
+    risk_score_basis: str
+    #: ``False`` when no compatible model produced a verdict -- an unsupported
+    #: format, an inactive model, or a schema mismatch. Distinct from a failure:
+    #: the analysis may still have produced a static risk score.
+    ml_available: bool
+    model_name: str | None = None
+    model_version: str | None = None
+    ml_error: str | None = None
+    started_at: str
+    completed_at: str | None = None
+    error: str | None = None
+    detail_url: str
+
+
+class HistoryPageSchema(BaseModel):
+    """A page of history plus the counts a pager needs to be honest.
+
+    ``total`` counts every row matching the filters *for this caller*, not the
+    rows on this page. The distinction is the whole point: a client that
+    reports ``len(items)`` as the total tells the user their history is smaller
+    than it is, and renders a pager that stops early.
+    """
+
+    items: list[HistoryItemSchema]
+    #: Rows matching the filters across all pages, ownership-scoped.
+    total: int
+    page: int
+    page_size: int
+    page_count: int
+    has_next: bool
+    has_previous: bool
+    #: Inclusive 1-based index of the first/last row on this page. ``0`` when
+    #: the page is empty.
+    first_item_number: int
+    last_item_number: int
+    #: Verdict tallies for the same filters with the verdict filter itself
+    #: removed, so a client can offer the other verdicts as one-click choices
+    #: without a second request.
+    verdict_counts: dict[str, int]
+    #: Echo of the effective filters, after validation. A client echoes these
+    #: rather than the raw request so a rejected value is never re-sent.
+    applied_filters: dict[str, str | None]

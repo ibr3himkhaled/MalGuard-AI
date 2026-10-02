@@ -1,0 +1,421 @@
+{
+  "api_raw_compatibility": "models/*.json keep their original shape. Consumers that read the raw sidecar still see the pooled values; the display layer withholds them via malguard.ml.metric_display.",
+  "defects_carried_forward": [
+    "TEST-SET MODEL SELECTION: the winner was chosen by max(auc_roc) on the test split itself, so the published test_auc_roc is the maximum of three optimistic estimates and is biased upward.",
+    "MISLABELLED: inference_speed_ms_per_sample is batch throughput over two full passes (predict then predict_proba) divided by the row count, not a per-sample latency."
+  ],
+  "generated_by": "scripts/audit/build_historical_metrics_overlay.py",
+  "models": {
+    "lightgbm": {
+      "artifact_sha256": "71cea658cb6f875882965f107915a1be33e2d88c6aaeccdb636f75a091ded5fe",
+      "confusion_total_matches_claim": true,
+      "is_active": false,
+      "n_features": 231,
+      "pooled_claimed_rows": 1212000,
+      "pooled_confusion_total": 1212000,
+      "pooled_distinct_samples": null,
+      "preserved_metrics": {
+        "inference_speed_ms_per_sample": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "D",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.005274083748115565,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_accuracy": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.949059405940594,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_auc_roc": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.9909164604668387,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_f1": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.9485282102756833,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_fn": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 37124,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_fp": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 24616,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_mcc": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.8983101815411431,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_precision": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.9585234510321959,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_recall": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.9387392739273928,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_tn": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 581384,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_tp": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 568876,
+          "verified": false,
+          "withheld_from_display": true
+        }
+      },
+      "sidecar_path": "models/lightgbm_v1.0.json",
+      "sidecar_sha256": "a3b757e956a3df48f4781c4701844c4ee8d42f4f626c2040ec9edb7fae453ca0"
+    },
+    "random_forest": {
+      "artifact_sha256": "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd",
+      "confusion_total_matches_claim": true,
+      "is_active": false,
+      "n_features": 231,
+      "pooled_claimed_rows": 1212000,
+      "pooled_confusion_total": 1212000,
+      "pooled_distinct_samples": null,
+      "preserved_metrics": {
+        "inference_speed_ms_per_sample": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "D",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.01788438094331093,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_accuracy": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.9621138613861386,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_auc_roc": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.9937885379537953,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_f1": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.9618191886889409,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_fn": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 27636,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_fp": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 18282,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_mcc": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.9243378452800627,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_precision": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.969358715218069,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_recall": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.9543960396039604,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_tn": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 587718,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_tp": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 578364,
+          "verified": false,
+          "withheld_from_display": true
+        }
+      },
+      "sidecar_path": "models/random_forest_v1.0.json",
+      "sidecar_sha256": "2446be610d3aad1ef53105c9662f93e7e319140b83f7c70f252feee34cffc4be"
+    },
+    "xgboost": {
+      "artifact_sha256": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+      "confusion_total_matches_claim": true,
+      "is_active": true,
+      "n_features": 231,
+      "pooled_claimed_rows": 1212000,
+      "pooled_confusion_total": 1212000,
+      "pooled_distinct_samples": null,
+      "preserved_metrics": {
+        "inference_speed_ms_per_sample": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "D",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.0017009495508552778,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_accuracy": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.9621848184818482,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_auc_roc": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.9944686695095253,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_f1": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.961926091825308,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_fn": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 27034,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_fp": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 18798,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_mcc": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.9244550183637873,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_precision": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.9685528067933165,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_recall": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 0.9553894389438944,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_tn": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 587202,
+          "verified": false,
+          "withheld_from_display": true
+        },
+        "test_tp": {
+          "cardinality_caveat": "Every row of the local apk and pdf corpora appears exactly twice, so the effective sample size for those two formats is half the row count and any confidence interval or power calculation based on rows overstates precision 2x. It is NOT established that the other four formats share this duplication: their data is absent. The pooled distinct-sample count is therefore unknown, not 606000.",
+          "original_scope": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+          "recorded_evidence_class": "C",
+          "unverifiable_reason": "Recorded by train_universal.py over a pooled 6-format test split and never independently reproduced. The in-repo harness covers apk and pdf only, so the other four formats and the pooled total cannot be recomputed here.",
+          "value": 578966,
+          "verified": false,
+          "withheld_from_display": true
+        }
+      },
+      "sidecar_path": "models/xgboost_v1.0.json",
+      "sidecar_sha256": "3a7c00ee2230b12ca8cda799a680123f4dd7e047536066262058f7920734fe54"
+    }
+  },
+  "note": "Historical record only. These values are preserved verbatim from the protected sidecars so the original results are not lost, and are kept out of every display because they cannot be verified on this machine. The sidecars themselves are unchanged; this file is additive.",
+  "pooled_scope": {
+    "cardinality_evidence": {
+      "apk": {
+        "distinct_samples": 48000,
+        "evidence": "docs/audit/evidence/m9_1/cardinality_verification.json",
+        "multiplicity": 2.0,
+        "physical_rows": 96000,
+        "pooled_row_share_verifiable": true
+      },
+      "dotnet": {
+        "distinct_samples": null,
+        "evidence": null,
+        "multiplicity": null,
+        "physical_rows": null,
+        "pooled_row_share_verifiable": false,
+        "reason": "dotnet corpus is not present on this machine"
+      },
+      "pdf": {
+        "distinct_samples": 12000,
+        "evidence": "docs/audit/evidence/m9_1/cardinality_verification.json",
+        "multiplicity": 2.0,
+        "physical_rows": 24000,
+        "pooled_row_share_verifiable": true
+      },
+      "pe": {
+        "distinct_samples": null,
+        "evidence": null,
+        "multiplicity": null,
+        "physical_rows": null,
+        "pooled_row_share_verifiable": false,
+        "reason": "datasets/ember2024/pe/raw is empty; no labelled PE data on this machine"
+      },
+      "win32": {
+        "distinct_samples": null,
+        "evidence": null,
+        "multiplicity": null,
+        "physical_rows": null,
+        "pooled_row_share_verifiable": false,
+        "reason": "win32 corpus is not present on this machine"
+      },
+      "win64": {
+        "distinct_samples": null,
+        "evidence": null,
+        "multiplicity": null,
+        "physical_rows": null,
+        "pooled_row_share_verifiable": false,
+        "reason": "win64 corpus is not present on this machine"
+      }
+    },
+    "claimed_rows": 1212000,
+    "distinct_samples": null,
+    "distinct_samples_reason": "Unknown. apk and pdf are confirmed duplicated 2x; the other four formats are absent and their multiplicity is not established, so the pooled distinct count cannot be derived.",
+    "formats": [
+      "apk",
+      "dotnet",
+      "pdf",
+      "pe",
+      "win32",
+      "win64"
+    ],
+    "formats_absent_locally": [
+      "dotnet",
+      "pe",
+      "win32",
+      "win64"
+    ],
+    "formats_present_locally": [
+      "apk",
+      "pdf"
+    ]
+  },
+  "schema": "malguard.historical_metrics_overlay/1",
+  "sidecars_mutated": false,
+  "source_sidecars_readonly": true
+}

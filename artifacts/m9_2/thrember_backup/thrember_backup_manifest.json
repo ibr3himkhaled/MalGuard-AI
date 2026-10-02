@@ -1,0 +1,150 @@
+{
+  "m9_2_step": "1 - preserved working installation",
+  "generated_utc": "2026-09-28",
+  "package": {
+    "name": "thrember",
+    "version": "0.1.0",
+    "summary": "EMBER feature version 3",
+    "requires_python": ">=3.10",
+    "declared_license_metadata_field": null,
+    "classifiers_license": [],
+    "home_page": null,
+    "project_urls": []
+  },
+  "install_record": {
+    "live_location": "D:\\MalGuard\\.venv\\Lib\\site-packages",
+    "installed_at": "D:\\MalGuard\\.venv\\Lib\\site-packages",
+    "installer": "pip",
+    "direct_url_json": {
+      "dir_info": {},
+      "url": "file:///C:/Users/Ibrahim/AppData/Local/Temp/ember2024/EMBER2024-main"
+    },
+    "wheel_metadata": [
+      "Wheel-Version: 1.0",
+      "Generator: setuptools (83.0.0)",
+      "Root-Is-Purelib: true",
+      "Tag: py3-none-any"
+    ],
+    "top_level": [
+      "thrember"
+    ],
+    "top_level_is_pure_python": true,
+    "wheel_tag": [
+      "Tag: py3-none-any"
+    ]
+  },
+  "requires_dist": [
+    "lightgbm>=4.5.0",
+    "pefile>=2024.8.26",
+    "polars>=1.8.2",
+    "scikit-learn>=1.5.1",
+    "tqdm>=4.66.5",
+    "signify>=0.7.1",
+    "huggingface_hub>=0.32.4",
+    "matplotlib>=3.10.3",
+    "lightgbm>=4.6.0"
+  ],
+  "environment": {
+    "python_version": "3.12.0 (tags/v3.12.0:0fb18b0, Oct  2 2023, 13:03:39) [MSC v.1935 64 bit (AMD64)]",
+    "python_version_short": "3.12.0",
+    "platform": "Windows-11-10.0.22631-SP0",
+    "machine": "AMD64",
+    "implementation": "CPython"
+  },
+  "backup_contents": {
+    "note": "verbatim copy of the working .venv installation; .pyc caches included but excluded from the source tree digest",
+    "source_files": [
+      {
+        "path": "thrember/__init__.py",
+        "bytes": 1151,
+        "sha256": "2d52b033c3338b7f23a48701a43486829130b2e5bc56aceb5eafe47140634ec2"
+      },
+      {
+        "path": "thrember/download.py",
+        "bytes": 2439,
+        "sha256": "1c9d3173275946fd1c0fd4406cfec522026c6fc9b45d5cbe921e57941c0b59d0"
+      },
+      {
+        "path": "thrember/features.py",
+        "bytes": 43142,
+        "sha256": "58a085e9ad307aa2c52e165985ff80db8fd5b763891c0cba2d1758a4825f7273"
+      },
+      {
+        "path": "thrember/model.py",
+        "bytes": 15376,
+        "sha256": "029f1ea9576ff7640082086c9f0e362ed42db14b7ea929c27aea567b6abdbef3"
+      },
+      {
+        "path": "thrember/pefile_warnings.txt",
+        "bytes": 4521,
+        "sha256": "a23a9d0a7a938b19390a75fe0eb024dbc9bad7a134bb1511a2913f365a52e5fb"
+      }
+    ],
+    "compiled_caches": [
+      {
+        "path": "thrember/__pycache__/__init__.cpython-312.pyc",
+        "bytes": 1031,
+        "sha256": "781e11aa05782ca93088b53b30850b15817ef75dec06ebd6a4c64f0e5c7e9f1d"
+      },
+      {
+        "path": "thrember/__pycache__/download.cpython-312.pyc",
+        "bytes": 3259,
+        "sha256": "9da4c562eec61f6a5fe5b82d0a80862848b2dff7ec82c58d3dcf00574bd89612"
+      },
+      {
+        "path": "thrember/__pycache__/features.cpython-312.pyc",
+        "bytes": 58076,
+        "sha256": "e769be246fef8df0929df8fca8ca22179d1a21f991ac7503c32b54ed3adbe855"
+      },
+      {
+        "path": "thrember/__pycache__/model.cpython-312.pyc",
+        "bytes": 19118,
+        "sha256": "f7dffd6074a898a4c1220f943d4b9a8fe6e587a22388dd3cb038750b959b4a09"
+      }
+    ],
+    "dist_info_files": [
+      {
+        "path": "thrember-0.1.0.dist-info/direct_url.json",
+        "bytes": 95,
+        "sha256": "f6849a7b1eeec577bb1d06fa45ad9f867cdc6c0e4f67960d2aaebd64063e29bf"
+      },
+      {
+        "path": "thrember-0.1.0.dist-info/INSTALLER",
+        "bytes": 4,
+        "sha256": "ceebae7b8927a3227e5303cf5e0f1f7b34bb542ad7250ac03fbcde36ec2f1508"
+      },
+      {
+        "path": "thrember-0.1.0.dist-info/licenses/LICENSE",
+        "bytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      {
+        "path": "thrember-0.1.0.dist-info/METADATA",
+        "bytes": 12778,
+        "sha256": "fba03dc4d856c81b162cf6c3389950637cbe93ebe7f9f04dacf2ae780de09f6b"
+      },
+      {
+        "path": "thrember-0.1.0.dist-info/RECORD",
+        "bytes": 1270,
+        "sha256": "04d3e011cb7a3dea0227fac5146559aa3da48a96f81b1a26b9f1dad0a19658ad"
+      },
+      {
+        "path": "thrember-0.1.0.dist-info/REQUESTED",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "thrember-0.1.0.dist-info/top_level.txt",
+        "bytes": 9,
+        "sha256": "3a446be1770ff7732edc633bfd8f5e94a240d92a1ba588268a063c844ededc9e"
+      },
+      {
+        "path": "thrember-0.1.0.dist-info/WHEEL",
+        "bytes": 91,
+        "sha256": "2b6eb4118ce7cd7b09601406aa623c553c4476265836f0d9c16f5c061f7efcc0"
+      }
+    ],
+    "source_tree_sha256": "bb1596065cd08028b9418b555a85b7fb62d9c4840ebfb18fe3b5b2a0f80c8d0e",
+    "source_file_count": 5
+  }
+}

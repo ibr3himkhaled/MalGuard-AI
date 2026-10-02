@@ -1,0 +1,202 @@
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+from malguard.common.types import FeatureVector
+from malguard.common.utils.logger import get_logger
+
+logger = get_logger("pe_features")
+
+SUSPICIOUS_APIS: set[str] = {
+    "CreateRemoteThread", "WriteProcessMemory", "ReadProcessMemory",
+    "VirtualAllocEx", "VirtualProtectEx", "CreateProcess",
+    "WinExec", "ShellExecute", "ShellExecuteEx",
+    "URLDownloadToFile", "URLDownloadToCacheFile",
+    "CreateService", "StartService", "RegCreateKey",
+    "RegSetValue", "CryptDecrypt", "CryptEncrypt",
+    "CreateNamedPipe", "ConnectNamedPipe", "Socket",
+    "connect", "send", "recv", "bind", "listen",
+    "LoadLibrary", "GetProcAddress", "LdrLoadDll",
+    "WriteFile", "DeleteFile", "MoveFile",
+    "GetTempPath", "GetTempFileNameA",
+    "IsDebuggerPresent", "CheckRemoteDebuggerPresent",
+    "NtSetInformationProcess", "NtQueryInformationProcess",
+    "OutputDebugString", "DebugBreak",
+}
+
+SUSPICIOUS_DLLS: set[str] = {
+    "ws2_32.dll", "wininet.dll", "urlmon.dll",
+    "ntdll.dll", "advapi32.dll", "crypt32.dll",
+}
+
+HIGH_ENTROPY_THRESHOLD = 6.0
+SECTION_ENTROPY_THRESHOLD = 7.0
+
+
+def _as_text(value: object) -> str:
+    """Decode a pefile name to ``str``.
+
+    pefile yields ``str | bytes | Any`` depending on how the binary was parsed:
+    an ASCII field arrives as ``str``, a field it decoded as UTF-16 arrives as
+    ``bytes``. Feature extraction keys on names, so normalising here keeps one
+    code path instead of making every consumer handle both.
+    """
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    if isinstance(value, str):
+        return value
+    return str(value)
+
+
+def _shannon_entropy(data: bytes) -> float:
+    if not data:
+        return 0.0
+    entropy = 0.0
+    for x in range(256):
+        p_x = data.count(x) / len(data)
+        if p_x > 0:
+            entropy += -p_x * math.log2(p_x)
+    return entropy
+
+
+def _compute_byte_histogram(data: bytes, buckets: int = 16) -> list[float]:
+    if not data:
+        return [0.0] * buckets
+    hist = [0.0] * buckets
+    bucket_size = 256 // buckets
+    for byte in data:
+        idx = byte // bucket_size
+        if idx >= buckets:
+            idx = buckets - 1
+        hist[idx] += 1
+    total = len(data)
+    return [round((count / total) * 100, 4) for count in hist]
+
+
+def _get_suspicious_api_count(imports: dict[str, list[str]]) -> int:
+    count = 0
+    for dll, apis in imports.items():
+        dll_lower = dll.lower()
+        if dll_lower in SUSPICIOUS_DLLS:
+            count += 2
+        for api in apis:
+            if api in SUSPICIOUS_APIS:
+                count += 1
+    return count
+
+
+def extract_pe_features(file_path: Path) -> FeatureVector:
+    if not file_path.exists():
+        logger.warning(f"File not found: {file_path}")
+        return {
+            "file_size": 0,
+            "entropy": 0.0,
+            "num_sections": 0,
+            "suspicious_api_count": 0,
+            "has_tls_callbacks": False,
+            "has_relocation": False,
+            "subsystem": 0,
+            "image_base": 0.0,
+            "section_max_entropy": 0.0,
+            "section_min_entropy": 0.0,
+            "num_imports": 0,
+            "num_exports": 0,
+            "has_debug": False,
+            "has_signature": False,
+            **{f"byte_histogram_{i}": 0.0 for i in range(16)},
+        }
+
+    features: FeatureVector = {
+        "file_size": file_path.stat().st_size,
+        "entropy": 0.0,
+        "num_sections": 0,
+        "suspicious_api_count": 0,
+        "has_tls_callbacks": False,
+        "has_relocation": False,
+        "subsystem": 0,
+        "image_base": 0.0,
+        "section_max_entropy": 0.0,
+        "section_min_entropy": 0.0,
+        "num_imports": 0,
+        "num_exports": 0,
+        "has_debug": False,
+        "has_signature": False,
+    }
+
+    for i in range(16):
+        features[f"byte_histogram_{i}"] = 0.0
+
+    try:
+        import lief
+    except ImportError:
+        logger.warning("LIEF not installed; returning basic PE features")
+        return features
+
+    try:
+        binary = lief.parse(str(file_path))
+        if binary is None:
+            logger.warning(f"LIEF returned None for {file_path}")
+            return features
+    except Exception as e:
+        logger.warning(f"LIEF failed to parse {file_path}: {e}")
+        return features
+
+    raw_data = file_path.read_bytes()
+    features["entropy"] = round(_shannon_entropy(raw_data), 4)
+
+    byte_hist = _compute_byte_histogram(raw_data, 16)
+    for i, val in enumerate(byte_hist):
+        features[f"byte_histogram_{i}"] = val
+
+    if hasattr(binary, "sections") and binary.sections:
+        features["num_sections"] = len(binary.sections)
+        entropies = []
+        for section in binary.sections:
+            section_data = section.content
+            if section_data:
+                entropies.append(_shannon_entropy(bytes(section_data)))
+        if entropies:
+            features["section_max_entropy"] = round(max(entropies), 4)
+            features["section_min_entropy"] = round(min(entropies), 4)
+
+    if hasattr(binary, "imports") and binary.imports:
+        imports_dict: dict[str, list[str]] = {}
+        for imp in binary.imports:
+            # pefile types imp.name as str | bytes | Any. Normalise to str here
+            # rather than letting bytes keys reach the dict: the suspicious-API
+            # lookup below is keyed on lowercase names, and a bytes key would
+            # never match a str name, silently zeroing the feature for a
+            # perfectly ordinary import table.
+            dll_name = _as_text(imp.name).lower()
+            imports_dict[dll_name] = [
+                name for name in (_as_text(e.name) for e in imp.entries) if name
+            ]
+        features["num_imports"] = len(imports_dict)
+        features["suspicious_api_count"] = _get_suspicious_api_count(imports_dict)
+
+    if hasattr(binary, "exported_functions") and binary.exported_functions:
+        features["num_exports"] = len(binary.exported_functions)
+
+    if hasattr(binary, "has_tls") and binary.has_tls:
+        features["has_tls_callbacks"] = True
+
+    if hasattr(binary, "data_directories"):
+        for dd in binary.data_directories:
+            if dd.type == lief.PE.DataDirectory.TYPES.BASE_RELOCATION_TABLE and dd.size > 0:
+                features["has_relocation"] = True
+                break
+
+    if hasattr(binary, "optional_header"):
+        oh = binary.optional_header
+        if hasattr(oh, "subsystem"):
+            features["subsystem"] = int(getattr(oh.subsystem, "value", 0))
+        features["image_base"] = float(oh.imagebase)
+
+    if hasattr(binary, "debug"):
+        features["has_debug"] = len(binary.debug) > 0
+
+    if hasattr(binary, "signatures"):
+        features["has_signature"] = binary.signatures is not None and len(binary.signatures) > 0
+
+    return features

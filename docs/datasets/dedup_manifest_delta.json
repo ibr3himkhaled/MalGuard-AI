@@ -1,0 +1,18 @@
+{
+  "before": {
+    "file_count": 336,
+    "total_bytes": 14409987092,
+    "canonical_digest": "0efe86cbe90bf8ad8f05fba3c7f09c48c442b5453b6c8ad4c4103063b6bed7bb",
+    "duplicate_groups": 129,
+    "duplicate_files": 322,
+    "redundant_bytes": 3612226926
+  },
+  "after": {
+    "file_count": 142,
+    "total_bytes": 10797760166,
+    "canonical_digest": "2b92489b50b9f15494bf1a7abc899f101e6bc406cf74056afcb55008d3a4a62d",
+    "duplicate_groups": 0,
+    "duplicate_files": 0,
+    "redundant_bytes": 0
+  }
+}

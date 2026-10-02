@@ -1,0 +1,284 @@
+{
+  "cases": {
+    "apk": {
+      "feature_count": 2568,
+      "file_types": [
+        "APK"
+      ],
+      "kind": "record",
+      "labels": [
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1
+      ],
+      "n_records": 12,
+      "nonzero_per_block": {
+        "authenticode": 0,
+        "byteentropy": 256,
+        "datadirectories": 0,
+        "exports": 0,
+        "general": 6,
+        "header": 0,
+        "histogram": 256,
+        "imports": 0,
+        "pefilewarnings": 0,
+        "richheader": 0,
+        "section": 0,
+        "strings": 130
+      },
+      "source": "artifacts/m9_2/fixtures/cases/apk_records.jsonl",
+      "vector_digest": "289967bc5050c46392ad45a4d2d923a9435977b8c5115891b216d2d50b1be958"
+    },
+    "bytes_mz_only": {
+      "feature_count": 2568,
+      "input_len": 2,
+      "input_sha256": "9b8db510ef42b8ed54a3712636fda55a4f8cfcd5493e20b74ab00cd4f3979f2d",
+      "kind": "byte",
+      "raises": null,
+      "source": "artifacts/m9_2/fixtures/cases/bytes_mz_only.bin",
+      "vector_digest": "bd77ea1fc4014a98de10f69a00f6bd8934c8422632bf63804fd02b06530cbbe4"
+    },
+    "bytes_non_pe_empty": {
+      "feature_count": null,
+      "input_len": 0,
+      "input_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "byte",
+      "raises": "IndexError: bytearray index out of range",
+      "source": "artifacts/m9_2/fixtures/cases/bytes_non_pe_empty.bin",
+      "vector_digest": null
+    },
+    "bytes_non_pe_pdf_magic": {
+      "feature_count": 2568,
+      "input_len": 520,
+      "input_sha256": "c9f2f6153ff2c916af92d6c5fe004bd47135512a5b61357a24576eb96cb4b543",
+      "kind": "byte",
+      "raises": null,
+      "source": "artifacts/m9_2/fixtures/cases/bytes_non_pe_pdf_magic.bin",
+      "vector_digest": "41fb3b06b06cef9fd6ee0fc9db8d57ad381d245b1e6b9e951adcbd0a1486c054"
+    },
+    "bytes_non_pe_random": {
+      "feature_count": 2568,
+      "input_len": 2048,
+      "input_sha256": "10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+      "kind": "byte",
+      "raises": null,
+      "source": "artifacts/m9_2/fixtures/cases/bytes_non_pe_random.bin",
+      "vector_digest": "e4c516d757f2543096656e04eea34fff42d6d438114691b0824f4edf01d5784d"
+    },
+    "bytes_non_pe_text": {
+      "feature_count": 2568,
+      "input_len": 592,
+      "input_sha256": "dd832d11809e4255b26e1464f2c3d528d1d2875ea9828db9edef101fba81c2c5",
+      "kind": "byte",
+      "raises": null,
+      "source": "artifacts/m9_2/fixtures/cases/bytes_non_pe_text.bin",
+      "vector_digest": "808bb8632b85d792950db653c4773d325e8fc115bcfc8b3d13aae57fe3c85c94"
+    },
+    "bytes_pe_header_only": {
+      "feature_count": 2568,
+      "input_len": 144,
+      "input_sha256": "8332503f2f3d637646621f0e021ee2d630c8db83971cd1f9753e3c884ce5689b",
+      "kind": "byte",
+      "raises": null,
+      "source": "artifacts/m9_2/fixtures/cases/bytes_pe_header_only.bin",
+      "vector_digest": "246a0ce7ff0cce4b9677b8788981f115e9686cc3b0121c6acac62ff7d3333ef3"
+    },
+    "bytes_pe_minimal": {
+      "feature_count": 2568,
+      "input_len": 1024,
+      "input_sha256": "d954219075479006a4ef17f93ff65e595ae5a0eb6ac557ceeff220a409b3ee4f",
+      "kind": "byte",
+      "raises": null,
+      "source": "artifacts/m9_2/fixtures/cases/bytes_pe_minimal.bin",
+      "vector_digest": "e3045b216661e4141432f14f250206f0eb0d69e245fc1c70812b886585a64d59"
+    },
+    "bytes_pe_sig_only": {
+      "feature_count": 2568,
+      "input_len": 4,
+      "input_sha256": "6444a337cedce2f444c10b050bd499a75264158b4343638d2d52857918a5b592",
+      "kind": "byte",
+      "raises": null,
+      "source": "artifacts/m9_2/fixtures/cases/bytes_pe_sig_only.bin",
+      "vector_digest": "dea1736fd65e7fa5334356a98fcf28d82ec388925aeae9eb553353e4814d40fa"
+    },
+    "bytes_pe_truncated_300": {
+      "feature_count": 2568,
+      "input_len": 300,
+      "input_sha256": "ae84b7e02da8866e116a0c46cb28c4bfc8730788a8b766e04f37e7382b853bb5",
+      "kind": "byte",
+      "raises": null,
+      "source": "artifacts/m9_2/fixtures/cases/bytes_pe_truncated_300.bin",
+      "vector_digest": "2237b55bc7754838e40e6c017b28e449976762646bf550a91463b44e0bc43d50"
+    },
+    "bytes_pe_truncated_64": {
+      "feature_count": 2568,
+      "input_len": 64,
+      "input_sha256": "3f33d4d0fa34054b4739ef12d032dbef7c159538714187f6f806289b6cef17e2",
+      "kind": "byte",
+      "raises": null,
+      "source": "artifacts/m9_2/fixtures/cases/bytes_pe_truncated_64.bin",
+      "vector_digest": "f60324110149a64cc14f47d767c32845dac4806ab8952e74d755233669a25a91"
+    },
+    "edge_empty_histograms": {
+      "feature_count": 2056,
+      "kind": "edge",
+      "raises": null,
+      "source": "artifacts/m9_2/fixtures/cases/edge_empty_histograms.jsonl",
+      "vector_digest": "b12c9883aeafe300820505d51f6d0101f5b3bc4ee0969437cd47dcd294905d14"
+    },
+    "edge_empty_strings_block": {
+      "feature_count": null,
+      "kind": "edge",
+      "raises": "KeyError: 'printables'",
+      "source": "artifacts/m9_2/fixtures/cases/edge_empty_strings_block.jsonl",
+      "vector_digest": null
+    },
+    "edge_many_sections_overflow": {
+      "feature_count": null,
+      "kind": "edge",
+      "raises": "TypeError: list indices must be integers or slices, not str",
+      "source": "artifacts/m9_2/fixtures/cases/edge_many_sections_overflow.jsonl",
+      "vector_digest": null
+    },
+    "edge_missing_pe_blocks_absent": {
+      "feature_count": null,
+      "kind": "edge",
+      "raises": "KeyError: 'header'",
+      "source": "artifacts/m9_2/fixtures/cases/edge_missing_pe_blocks_absent.jsonl",
+      "vector_digest": null
+    },
+    "edge_missing_pe_blocks_null": {
+      "feature_count": 2568,
+      "kind": "edge",
+      "raises": null,
+      "source": "artifacts/m9_2/fixtures/cases/edge_missing_pe_blocks_null.jsonl",
+      "vector_digest": "a349c08abde3ac2fc94d816d64b7ff3f58da01b23cc60fe149909bd6d0a9e85c"
+    },
+    "edge_unicode_strings": {
+      "feature_count": null,
+      "kind": "edge",
+      "raises": "TypeError: '>' not supported between instances of 'str' and 'int'",
+      "source": "artifacts/m9_2/fixtures/cases/edge_unicode_strings.jsonl",
+      "vector_digest": null
+    },
+    "pdf": {
+      "feature_count": 2568,
+      "file_types": [
+        "PDF"
+      ],
+      "kind": "record",
+      "labels": [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "n_records": 12,
+      "nonzero_per_block": {
+        "authenticode": 0,
+        "byteentropy": 104,
+        "datadirectories": 0,
+        "exports": 0,
+        "general": 6,
+        "header": 0,
+        "histogram": 256,
+        "imports": 0,
+        "pefilewarnings": 0,
+        "richheader": 0,
+        "section": 0,
+        "strings": 111
+      },
+      "source": "artifacts/m9_2/fixtures/cases/pdf_records.jsonl",
+      "vector_digest": "739e5210ba97d6eed72b81537c9dba81731169611e9fedfa4e2902d6d9d152a3"
+    }
+  },
+  "feature_block_order": [
+    "general",
+    "histogram",
+    "byteentropy",
+    "strings",
+    "header",
+    "section",
+    "imports",
+    "exports",
+    "datadirectories",
+    "richheader",
+    "authenticode",
+    "pefilewarnings"
+  ],
+  "feature_block_widths": [
+    {
+      "block": "general",
+      "width": 7
+    },
+    {
+      "block": "histogram",
+      "width": 256
+    },
+    {
+      "block": "byteentropy",
+      "width": 256
+    },
+    {
+      "block": "strings",
+      "width": 177
+    },
+    {
+      "block": "header",
+      "width": 74
+    },
+    {
+      "block": "section",
+      "width": 224
+    },
+    {
+      "block": "imports",
+      "width": 1282
+    },
+    {
+      "block": "exports",
+      "width": 129
+    },
+    {
+      "block": "datadirectories",
+      "width": 34
+    },
+    {
+      "block": "richheader",
+      "width": 33
+    },
+    {
+      "block": "authenticode",
+      "width": 8
+    },
+    {
+      "block": "pefilewarnings",
+      "width": 88
+    }
+  ],
+  "generated_by": "scripts/ml/build_vectorizer_reference.py",
+  "non_pe_width": 696,
+  "numpy": "2.4.6",
+  "pe_structural_width": 1872,
+  "python": "3.12.0",
+  "recorded_from": "the working MalGuard .venv (original thrember 0.1.0)",
+  "thrember_version": "0.1.0",
+  "total_feature_count": 2568
+}

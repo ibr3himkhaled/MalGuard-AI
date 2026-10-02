@@ -1,0 +1,400 @@
+{% extends "base.html" %}
+{% block title %}Upload File{% endblock %}
+{% block nav_upload %}active{% endblock %}
+{% block content %}
+<div class="max-w-3xl mx-auto space-y-6">
+    <div>
+        <h1 class="text-3xl font-bold text-surface-900">Upload File</h1>
+        <p class="text-surface-500 mt-1">Submit a file for static analysis and risk scoring</p>
+    </div>
+
+    <div class="card p-6">
+        <form id="uploadForm" enctype="multipart/form-data">
+            <div class="border-2 border-dashed border-surface-300 rounded-xl p-12 text-center hover:border-brand-400 transition-colors cursor-pointer bg-surface-50/50" id="dropZone">
+                <svg class="w-12 h-12 text-surface-400 mx-auto mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+                <p class="text-surface-700 font-medium text-lg">Drag &amp; drop your file here</p>
+                <p class="text-surface-500 mt-1">or <span class="text-brand-600 font-medium">click to browse</span></p>
+                {#
+                  The input stays in the tab order. It is visually hidden with
+                  the sr-only class rather than `display: none`, because a
+                  display:none input is unreachable by keyboard: the drop zone's
+                  click handler is not a control a keyboard or screen-reader user
+                  can operate, so "click to browse" would have been the only way
+                  in and it was not a button.
+                #}
+                <label for="fileInput" class="sr-only">Choose a file to analyse</label>
+                <input type="file" name="file" id="fileInput" class="sr-only" required>
+            </div>
+
+            <div id="fileInfo" class="hidden mt-4 bg-surface-50 rounded-xl p-4 border border-surface-200">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <svg class="w-5 h-5 text-brand-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                        <div>
+                            <div class="font-medium text-surface-900" id="fileName"></div>
+                            <div class="text-xs text-surface-500" id="fileSize"></div>
+                        </div>
+                    </div>
+                    {# No inline onclick: script-src carries a nonce and no
+                       'unsafe-inline', so an inline handler is refused by the
+                       browser and the button silently did nothing. #}
+                    <button type="button" id="clearBtn" class="text-surface-400 hover:text-surface-600" aria-label="Remove the selected file">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <button type="submit" id="submitBtn" class="w-full mt-6 bg-gradient-to-r from-brand-500 to-brand-600 hover:from-brand-600 hover:to-brand-700 text-white py-3.5 rounded-xl font-semibold text-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-sm">
+                <span id="btnText">Analyze File</span>
+                <svg id="btnSpinner" class="hidden animate-spin mx-auto h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+            </button>
+        </form>
+    </div>
+
+    {#
+      role="status" with aria-live: the stage text and badge are rewritten by
+      script as the analysis advances. Without a live region a screen reader
+      announces nothing, so there was no way to learn the analysis had finished
+      short of hunting for the change.
+    #}
+    <div id="progressSection" class="hidden card p-6" role="status" aria-live="polite" aria-atomic="true">
+        <div class="space-y-3">
+            <div class="flex items-center justify-between">
+                <span class="text-sm font-medium text-surface-700" id="progressStage">Queued</span>
+                <span class="badge" id="progressBadge">Queued</span>
+            </div>
+            <div class="progress-track w-full bg-surface-100 rounded-full h-2">
+                <div class="progress-indeterminate h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-600" id="progressBar"></div>
+            </div>
+            <div id="progressDetails" class="text-xs text-surface-500 space-y-1"></div>
+        </div>
+    </div>
+
+    <div class="card p-5">
+        <div class="flex items-center gap-2 mb-3">
+            <svg class="w-5 h-5 text-brand-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            <h3 class="font-semibold text-surface-900">Supported Formats</h3>
+        </div>
+        <div class="flex flex-wrap gap-2 mb-3">
+            {% for fmt in extensions %}
+            <span class="px-3 py-1.5 bg-surface-100 text-surface-700 rounded-lg text-sm font-medium border border-surface-200">{{ fmt }}</span>
+            {% endfor %}
+        </div>
+        <p class="text-xs text-surface-500">Max size: {{ max_upload_mb }} MB. Uploaded samples are deleted as soon as the analysis finishes; analysis metadata is retained in history.</p>
+    </div>
+
+    <div id="resultSection" class="hidden"></div>
+</div>
+{% endblock %}
+
+﻿{% block extra_scripts %}
+<script nonce="{{ csp_nonce(request) }}">
+/* Upload and progress flow.
+ *
+ * The polling itself lives in window.MalGuard.trackAnalysis so it can be
+ * exercised without a browser; this block is only the presentation around it.
+ * Every outcome it reports is one the server actually observed. The previous
+ * version redirected to the result page after a fixed number of attempts
+ * regardless of state, and swallowed every poll error, so a network failure was
+ * indistinguishable from a slow analysis and a timeout was presented as though
+ * the work had finished. */
+(function () {
+    'use strict';
+
+    var MG = window.MalGuard;
+    var dropZone = document.getElementById('dropZone');
+    var fileInput = document.getElementById('fileInput');
+    var fileInfo = document.getElementById('fileInfo');
+    var clearBtn = document.getElementById('clearBtn');
+    var submitBtn = document.getElementById('submitBtn');
+    var btnText = document.getElementById('btnText');
+    var btnSpinner = document.getElementById('btnSpinner');
+    var uploadForm = document.getElementById('uploadForm');
+    var progressSection = document.getElementById('progressSection');
+    var resultSection = document.getElementById('resultSection');
+
+    var POLL_INTERVAL_MS = 700;
+    var MAX_POLLS = 180;
+
+    /* Latches on the first submit. Disabling the button is not enough on its
+     * own: the form still has its own submit path, and a double click that
+     * lands before the browser applies :disabled would queue two analyses and
+     * leave the user watching one of them with no way to tell which. */
+    var submissionInFlight = false;
+    var activeAnalysisId = null;
+
+    var STATUS_LABELS = {
+        queued: 'Queued', processing: 'Processing',
+        completed: 'Completed', failed: 'Failed'
+    };
+    var STATUS_CLASSES = {
+        queued: 'badge badge-suspicious',
+        processing: 'badge badge-suspicious',
+        completed: 'badge badge-neutral',
+        failed: 'badge badge-malware'
+    };
+
+    function setBusy(busy) {
+        submitBtn.disabled = busy;
+        btnText.classList.toggle('hidden', busy);
+        btnSpinner.classList.toggle('hidden', !busy);
+        dropZone.classList.toggle('opacity-50', busy);
+        dropZone.classList.toggle('pointer-events-none', busy);
+    }
+
+    function formatBytes(b) {
+        if (!b) return '0 B';
+        var k = 1024, units = ['B', 'KB', 'MB', 'GB'];
+        var i = Math.floor(Math.log(b) / Math.log(k));
+        return parseFloat((b / Math.pow(k, i)).toFixed(1)) + ' ' + units[i];
+    }
+
+    function handleFileSelect() {
+        var file = fileInput.files[0];
+        if (!file) { clearFile(); return; }
+        document.getElementById('fileName').textContent = file.name;
+        document.getElementById('fileSize').textContent = formatBytes(file.size);
+        fileInfo.classList.remove('hidden');
+        submitBtn.disabled = false;
+    }
+
+    function clearFile() {
+        fileInput.value = '';
+        fileInfo.classList.add('hidden');
+        if (!submissionInFlight) submitBtn.disabled = true;
+    }
+
+    dropZone.addEventListener('click', function () { fileInput.click(); });
+    dropZone.addEventListener('dragover', function (e) {
+        e.preventDefault();
+        dropZone.classList.add('border-brand-500', 'bg-brand-50');
+    });
+    dropZone.addEventListener('dragleave', function () {
+        dropZone.classList.remove('border-brand-500', 'bg-brand-50');
+    });
+    dropZone.addEventListener('drop', function (e) {
+        e.preventDefault();
+        dropZone.classList.remove('border-brand-500', 'bg-brand-50');
+        if (e.dataTransfer.files.length > 0) {
+            fileInput.files = e.dataTransfer.files;
+            handleFileSelect();
+        }
+    });
+    fileInput.addEventListener('change', handleFileSelect);
+    clearBtn.addEventListener('click', clearFile);
+
+    function setStage(status, details) {
+        var label = STATUS_LABELS[status] || status || 'Queued';
+        document.getElementById('progressStage').textContent = label;
+        var badge = document.getElementById('progressBadge');
+        badge.textContent = label;
+        badge.className = STATUS_CLASSES[status] || 'badge badge-neutral';
+        if (details) {
+            var box = document.getElementById('progressDetails');
+            box.textContent = '';
+            details.forEach(function (line) {
+                var row = document.createElement('div');
+                /* textContent, not an HTML sink: file_name is attacker-supplied
+                 * and this is the one place on the page it is echoed back. */
+                row.textContent = line;
+                box.appendChild(row);
+            });
+        }
+    }
+
+    function resultUrl(analysisId) { return '/dashboard/analysis/' + analysisId; }
+
+    /* Every non-success state is announced with role="alert" so it interrupts a
+     * screen reader, and carries a real control rather than only a link: a user
+     * who cannot see the page still needs a way forward. */
+    function showNotice(options) {
+        resultSection.textContent = '';
+        resultSection.classList.remove('hidden');
+
+        var box = document.createElement('div');
+        box.className = options.tone === 'warn'
+            ? 'bg-amber-50 border border-amber-200 rounded-xl p-5'
+            : 'bg-red-50 border border-red-200 rounded-xl p-5';
+        box.setAttribute('role', 'alert');
+
+        var title = document.createElement('div');
+        title.className = 'font-medium ' + (options.tone === 'warn' ? 'text-amber-800' : 'text-red-800');
+        title.textContent = options.title;
+        box.appendChild(title);
+
+        var message = document.createElement('div');
+        message.className = 'text-sm mt-1 ' + (options.tone === 'warn' ? 'text-amber-700' : 'text-red-600');
+        message.textContent = options.message;
+        box.appendChild(message);
+
+        if (options.analysisId) {
+            var link = document.createElement('a');
+            link.href = resultUrl(options.analysisId);
+            link.className = 'inline-block mt-3 text-sm font-medium text-brand-600 hover:text-brand-700 underline';
+            link.textContent = 'Open the analysis result';
+            box.appendChild(link);
+        }
+
+        if (options.actionLabel && options.onAction) {
+            var action = document.createElement('button');
+            action.type = 'button';
+            action.className = 'mt-3 ml-3 text-sm font-medium text-brand-600 hover:text-brand-700 underline';
+            action.textContent = options.actionLabel;
+            action.addEventListener('click', options.onAction);
+            box.appendChild(action);
+        }
+
+        resultSection.appendChild(box);
+        /* Move focus to the notice. Without this a keyboard or screen-reader
+         * user gets no indication that anything happened, because the progress
+         * region is polite and may be ignored mid-update. */
+        box.setAttribute('tabindex', '-1');
+        box.focus();
+    }
+
+    async function fetchResult(analysisId) {
+        var res = await MG.csrfFetch('/api/v1/analyze/' + analysisId);
+        if (!res.ok) {
+            var body = null;
+            try { body = await res.json(); } catch (err) { body = null; }
+            throw new MG.HttpError(res.status, body);
+        }
+        return res.json();
+    }
+
+    async function followAnalysis(analysisId) {
+        activeAnalysisId = analysisId;
+        MG.rememberPending(analysisId);
+        setStage('processing', ['Checking progress\u2026']);
+
+        var outcome = await MG.trackAnalysis(analysisId, {
+            fetchResult: fetchResult,
+            intervalMs: POLL_INTERVAL_MS,
+            maxAttempts: MAX_POLLS,
+            onUpdate: function (body) {
+                setStage(body.status, [
+                    'File: ' + body.file_name,
+                    'Type: ' + body.file_type,
+                    body.status === 'processing' ? 'Analysis in progress' : ''
+                ].filter(Boolean));
+            }
+        });
+
+        submissionInFlight = false;
+        setBusy(false);
+
+        if (outcome.outcome === MG.OUTCOME.COMPLETED) {
+            MG.forgetPending();
+            window.location.href = resultUrl(analysisId);
+            return;
+        }
+
+        if (outcome.outcome === MG.OUTCOME.FAILED) {
+            /* The worker reached a terminal state. Show why, and keep the
+             * pending id so the link survives; the result page renders the
+             * failure properly. */
+            showNotice({
+                title: 'Analysis failed',
+                message: outcome.error
+                    ? 'The analysis engine stopped: ' + outcome.error
+                    : 'The analysis engine stopped before producing a result.',
+                analysisId: analysisId,
+                actionLabel: 'Try another file',
+                onAction: function () { MG.forgetPending(); activeAnalysisId = null; }
+            });
+            return;
+        }
+
+        if (outcome.outcome === MG.OUTCOME.UNAUTHORIZED) {
+            showNotice({
+                title: 'Session expired',
+                message: 'Sign in again to follow this analysis. It is still running on the server.',
+                analysisId: analysisId,
+                actionLabel: 'Sign in',
+                onAction: MG.redirectToLogin
+            });
+            return;
+        }
+
+        if (outcome.outcome === MG.OUTCOME.UNREACHABLE) {
+            showNotice({
+                title: 'Lost contact with the server',
+                message: outcome.error + ' The analysis may still be running \u2014 it has not been cancelled.',
+                analysisId: analysisId,
+                actionLabel: 'Check again',
+                onAction: function () { resultSection.classList.add('hidden'); followAnalysis(analysisId); }
+            });
+            return;
+        }
+
+        /* SLOW. Deliberately not a success and not a failure: the budget ran
+         * out while the server was still reporting work in progress. */
+        showNotice({
+            tone: 'warn',
+            title: 'Still running',
+            message: 'This is taking longer than usual. The analysis has not been cancelled and you can leave this page \u2014 it will appear in your history when it finishes.',
+            analysisId: analysisId,
+            actionLabel: 'Check again',
+            onAction: function () { resultSection.classList.add('hidden'); followAnalysis(analysisId); }
+        });
+    }
+
+    uploadForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        if (submissionInFlight) return;
+        if (!fileInput.files || fileInput.files.length === 0) {
+            showNotice({
+                title: 'No file selected',
+                message: 'Choose a file before starting an analysis.'
+            });
+            return;
+        }
+
+        submissionInFlight = true;
+        setBusy(true);
+        resultSection.classList.add('hidden');
+        progressSection.classList.remove('hidden');
+        setStage('queued', ['Uploading file\u2026']);
+
+        var formData = new FormData(uploadForm);
+        try {
+            var res = await MG.csrfFetch('/api/v1/analyze/analyze', {
+                method: 'POST', body: formData
+            });
+            var data = await res.json();
+            if (!res.ok) throw new Error(data.detail || 'The analysis could not be started.');
+            await followAnalysis(data.analysis_id);
+        } catch (err) {
+            submissionInFlight = false;
+            setBusy(false);
+            if (err && err.message === 'session_expired') {
+                /* csrfFetch has already sent the browser to /login. */
+                return;
+            }
+            progressSection.classList.add('hidden');
+            showNotice({
+                title: 'Analysis could not be started',
+                message: err && err.message ? err.message : 'The upload did not complete.'
+            });
+        }
+    });
+
+    /* Refresh recovery: an analysis accepted before the reload is still
+     * running, and the user would otherwise come back to a blank form with no
+     * indication that anything was in flight. */
+    (function resumeAfterRefresh() {
+        var pending = MG.recallPending();
+        if (!pending) return;
+        var confirmed = window.confirm(
+            'An analysis (' + pending + ') was still running when this page was reloaded.\n\n'
+            + 'Follow its progress again?'
+        );
+        if (confirmed) {
+            followAnalysis(pending);
+        } else {
+            MG.forgetPending();
+        }
+    })();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,288 @@
+"""Centralized request policy: who may call what.
+
+Every HTTP request is matched against :data:`POLICY` before it reaches a
+route handler. The table is the single place that decides whether an endpoint
+is public, needs any authenticated principal, or needs the ``admin`` role --
+so a new route cannot be "accidentally public": anything not matched
+explicitly under ``/api/`` or ``/dashboard/`` is denied.
+
+Two rules drive the table:
+
+* the frontend nav is presentation, not a control -- protection lives here, so
+  a direct API call is checked exactly like a page load;
+* the default for anything under a protected prefix is *deny*.
+
+Rate-limit bucket selection lives here too, so a new endpoint cannot forget to
+declare one.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Literal
+
+from config.settings import settings
+
+Access = Literal["public", "authenticated", "admin"]
+RateBucket = Literal["default", "login", "upload", "analysis", "report", "admin", "none"]
+
+#: Prefixes that are never public, whatever the table says.
+PROTECTED_PREFIXES = ("/api/", "/dashboard")
+
+#: Paths that are public by design and are served by the ASGI stack or the
+#: browser rather than by a FastAPI route, so the route-inventory test cannot
+#: discover them.
+AUXILIARY_PATHS: tuple[str, ...] = ("/static", "/favicon.ico")
+
+
+@dataclass(frozen=True)
+class Principal:
+    """The authenticated identity behind a request."""
+
+    user_id: str
+    username: str
+    role: str
+    #: ``session`` (cookie) or ``bearer`` (API token).
+    auth_method: str = "session"
+    session_id: str | None = None
+    token_id: str | None = None
+    scopes: tuple[str, ...] = field(default_factory=tuple)
+    ip: str | None = None
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
+
+    @property
+    def is_bearer(self) -> bool:
+        return self.auth_method == "bearer"
+
+    def public_view(self) -> dict:
+        return {
+            "id": self.user_id,
+            "username": self.username,
+            "role": self.role,
+            "auth_method": self.auth_method,
+        }
+
+
+@dataclass(frozen=True)
+class Rule:
+    method: str
+    path: str
+    access: Access
+    bucket: RateBucket = "default"
+    #: Force CSRF validation on an otherwise-anonymous endpoint. Needed for
+    #: login/setup, which establish credentials and therefore have no session
+    #: to bind a token to, but are still perfectly CSRF-able (login CSRF forces
+    #: a victim into an attacker's account).
+    csrf_required: bool = False
+    note: str = ""
+    _pattern: re.Pattern[str] | None = field(default=None, compare=False, repr=False)
+
+    def matches(self, method: str, path: str) -> bool:
+        if self.method != "*" and self.method != method:
+            return False
+        if self._pattern is not None:
+            return self._pattern.fullmatch(path) is not None
+        return path == self.path
+
+
+def _path_pattern(path: str) -> re.Pattern[str]:
+    """Compile a policy path, treating ``{param}`` as a single path segment."""
+    pattern = ""
+    for index, segment in enumerate(path.split("/")):
+        if index:
+            pattern += "/"
+        if segment.startswith("{") and segment.endswith("}"):
+            pattern += "[^/]+"
+        else:
+            pattern += re.escape(segment)
+    return re.compile(f"^{pattern}/?$")
+
+
+def _rule(
+    method: str,
+    path: str,
+    access: Access,
+    bucket: RateBucket = "default",
+    note: str = "",
+    *,
+    csrf_required: bool = False,
+):
+    return Rule(method, path, access, bucket, csrf_required, note, _path_pattern(path))
+
+
+# ---------------------------------------------------------------------- table
+# Ordered most-specific first; the first match wins. Keep this table the single
+# source of truth for endpoint protection (see docs/security/AUTHORIZATION.md).
+
+POLICY: tuple[Rule, ...] = (
+    # -- public: authentication endpoints -------------------------------
+    _rule("GET", "/login", "public", "none", "login form"),
+    _rule("GET", "/api/v1/auth/csrf", "public", "default", "CSRF bootstrap"),
+    _rule("POST", "/api/v1/auth/login", "public", "login", "password login", csrf_required=True),
+    _rule("POST", "/api/v1/auth/setup", "public", "login", "first-run setup", csrf_required=True),
+    # -- public: liveness only (no version, paths, counts or model names) --
+    _rule("GET", "/api/v1/health/live", "public", "none", "minimal liveness"),
+    # -- browser assets and the root redirect ---------------------------
+    _rule("GET", "/static", "public", "none", "static assets"),
+    _rule("GET", "/favicon.ico", "public", "none", "favicon"),
+    _rule("GET", "/", "public", "none", "redirect to dashboard"),
+    # -- authenticated: API documentation (absent when enable_openapi is off)
+    _rule("GET", "/docs", "authenticated", "default", "OpenAPI UI"),
+    _rule("GET", "/docs/oauth2-redirect", "authenticated", "default", "OAuth2 redirect"),
+    _rule("GET", "/redoc", "authenticated", "default", "ReDoc UI"),
+    _rule("GET", "/openapi.json", "authenticated", "default", "OpenAPI schema"),
+    # -- authenticated: health with operational detail -------------------
+    _rule("GET", "/api/v1/health", "authenticated", "default", "detailed health"),
+    _rule("GET", "/api/v1/auth/me", "authenticated", "default", "current principal"),
+    _rule("GET", "/api/v1/auth/sessions", "authenticated", "default", "own sessions"),
+    _rule("POST", "/api/v1/auth/logout", "authenticated", "default", "end session"),
+    _rule("POST", "/api/v1/auth/password", "authenticated", "login", "change password"),
+    # -- authenticated: API tokens (admin mints, admin revokes) ---------
+    _rule("GET", "/api/v1/auth/tokens", "authenticated", "default", "list own tokens"),
+    _rule("POST", "/api/v1/auth/tokens", "admin", "admin", "mint token"),
+    _rule("DELETE", "/api/v1/auth/tokens/{token_id}", "admin", "admin", "revoke token"),
+    # -- authenticated: analysis workflow -------------------------------
+    _rule("POST", "/api/v1/analyze/upload", "authenticated", "upload", "upload file"),
+    _rule("POST", "/api/v1/analyze/analyze", "authenticated", "analysis", "submit analysis"),
+    # M10: the history listing. Declared before the {analysis_id} wildcard
+    # below, as a matter of declaring the exact path first even though the
+    # wildcard cannot match it -- the two-segment and one-segment paths are
+    # distinct under _path_pattern, and matching on that is a subtlety worth
+    # not depending on.
+    _rule("GET", "/api/v1/analyze", "authenticated", "default", "analysis history"),
+    _rule("GET", "/api/v1/analyze/{analysis_id}", "authenticated", "default", "analysis result"),
+    _rule(
+        "GET",
+        "/api/v1/analyze/{analysis_id}/stream",
+        "authenticated",
+        "default",
+        "SSE progress",
+    ),
+    # -- authenticated: reports -----------------------------------------
+    _rule("GET", "/api/v1/reports/summary/download", "authenticated", "report", "summary PDF"),
+    _rule("GET", "/api/v1/reports/{analysis_id}", "authenticated", "report", "report metadata"),
+    _rule("GET", "/api/v1/reports/{analysis_id}/download", "authenticated", "report", "report PDF"),
+    # -- authenticated: model and dataset inventory ---------------------
+    _rule("GET", "/api/v1/models/compatibility", "authenticated", "default", "compat matrix"),
+    _rule("GET", "/api/v1/models", "authenticated", "default", "model list"),
+    # Must precede the {target_analyzer} wildcard below: match_rule is
+    # first-match, so a later literal route would be swallowed by it.
+    _rule(
+        "GET",
+        "/api/v1/models/provenance",
+        "authenticated",
+        "default",
+        "recorded metric evidence classes",
+    ),
+    # Admin-only: verifying binding re-hashes every artifact, including the
+    # 1.4 GB random forest. The recorded digest is readable by any
+    # authenticated caller; recomputing it is not.
+    _rule(
+        "GET",
+        "/api/v1/models/provenance/verify",
+        "admin",
+        "admin",
+        "re-hash artifacts to verify binding",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/models/{target_analyzer}",
+        "authenticated",
+        "default",
+        "models by target",
+    ),
+    _rule("GET", "/api/v1/datasets", "authenticated", "default", "dataset list"),
+    _rule("GET", "/api/v1/datasets/{name}", "authenticated", "default", "dataset detail"),
+    _rule(
+        "GET",
+        "/api/v1/datasets/{name}/inventory",
+        "authenticated",
+        "default",
+        "dataset inventory record",
+    ),
+    # Admin-only: deeper validation tiers read multi-gigabyte dataset content and
+    # are deliberately not available to a read-only authenticated caller.
+    _rule(
+        "GET",
+        "/api/v1/datasets/{name}/validate",
+        "admin",
+        "admin",
+        "run dataset validation tier",
+    ),
+    # -- admin: changes the system's verdict-producing behaviour ---------
+    _rule("POST", "/api/v1/models/activate", "admin", "admin", "switch active model"),
+    # -- authenticated: dashboard pages ----------------------------------
+    _rule("GET", "/dashboard", "authenticated", "default", "dashboard"),
+    _rule("GET", "/dashboard/upload", "authenticated", "default", "upload page"),
+    _rule("GET", "/dashboard/history", "authenticated", "default", "history page"),
+    _rule("GET", "/dashboard/reports", "authenticated", "default", "reports page"),
+    _rule("GET", "/dashboard/about", "authenticated", "default", "about page"),
+    _rule("GET", "/dashboard/models", "authenticated", "default", "models page"),
+    _rule("GET", "/dashboard/analysis/{analysis_id}", "authenticated", "default", "analysis page"),
+)
+
+#: Paths matched only as a prefix (static assets).
+#: Keyword arguments, because the positional order of ``Rule`` puts
+#: ``csrf_required`` (a bool) fifth: passing "static assets" positionally landed
+#: a truthy string in ``csrf_required`` and ``None`` in ``note``.
+PREFIX_RULES: tuple[Rule, ...] = (
+    Rule(
+        "GET",
+        "/static",
+        "public",
+        bucket="none",
+        note="static assets",
+    ),
+)
+
+#: Rate limit per bucket, in requests per ``rate_limit_window_seconds``.
+_BUCKET_SETTING = {
+    "login": "login_rate_limit_per_minute",
+    "upload": "upload_rate_limit_per_minute",
+    "analysis": "analysis_rate_limit_per_minute",
+    "report": "report_rate_limit_per_minute",
+    "admin": "admin_rate_limit_per_minute",
+    "default": "rate_limit_per_minute",
+}
+
+
+def _trailing_normalised(path: str) -> str:
+    if len(path) > 1 and path.endswith("/"):
+        return path.rstrip("/") or "/"
+    return path
+
+
+def match_rule(method: str, path: str) -> Rule | None:
+    """Return the policy rule for a request, or ``None`` when there is none.
+
+    ``None`` is the deny-by-default answer: the caller must reject the request
+    rather than let it through unauthenticated.
+    """
+    method = method.upper()
+    normalised = _trailing_normalised(path)
+    for rule in POLICY:
+        if rule.matches(method, normalised):
+            return rule
+    for rule in PREFIX_RULES:
+        if rule.matches(method, normalised) or normalised.startswith(rule.path + "/"):
+            return rule
+    return None
+
+
+def is_protected_path(path: str) -> bool:
+    return _trailing_normalised(path).startswith(PROTECTED_PREFIXES)
+
+
+def requires_admin(rule: Rule | None) -> bool:
+    return bool(rule and rule.access == "admin")
+
+
+def bucket_limit(bucket: RateBucket) -> int:
+    """Resolve a bucket to its configured requests-per-window allowance."""
+    if bucket == "none":
+        return 0
+    return int(getattr(settings, _BUCKET_SETTING[bucket]))

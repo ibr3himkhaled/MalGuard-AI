@@ -1,0 +1,81 @@
+# Build context exclusions.
+#
+# The build context is the repository root, and the repository root contains the
+# 10 GB corpora, 1.4 GB of model binaries, the production database, the
+# credential stores, and a live .env. Without this file, `COPY . .` in the old
+# Dockerfile put all of it into the build context, sent it to the daemon, and
+# copied it into the image -- which is how the image would have shipped a
+# customer database. The stages below also only COPY what they need, but the
+# context is the first line of defence and the cheap one.
+
+# Secrets and local configuration. Never in an image, at any layer.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# Production and local state. The container gets these as explicit read-only or
+# volume mounts, decided in docker-compose.yml, not baked in.
+data/
+models/
+datasets/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+users.json
+sessions.json
+api_tokens.json
+uploads/
+reports/
+logs/
+*.log
+
+# Incident evidence and checkpoints: 1.4 GB of forensic copies that must never
+# be reproducible from a build.
+.incident/
+checkpoints/
+*.pre-migrate.*
+
+# Virtual environments and build caches. Copying these overwrites the image's
+# own venv with the host's Windows one, which is the classic silent breakage.
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+node_modules/
+
+# Version control and CI
+.git/
+.gitignore
+.github/
+
+# Tests and their evidence. The image ships the application, not the suite.
+tests/
+conftest.py
+
+# Documentation and audit artefacts. README.md is deliberately kept: pip and
+# setuptools warn when a package's long description or metadata refers to a file
+# that is not in the tree, and that warning is easier to notice than a broken
+# link.
+docs/
+*.md
+!README.md
+LICENSE
+
+# Editor and OS noise
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

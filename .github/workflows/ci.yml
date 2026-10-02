@@ -1,0 +1,327 @@
+name: CI
+
+# Mirrors the checks that were actually run by hand for M11, in the order that
+# fails fastest. Every step here corresponds to a command whose result is
+# recorded in docs/quality/CI_AND_TESTING.md; nothing in this file is aspirational.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Set by the "Create venv" step. Declared here so every job that forgets it
+  # fails loudly instead of installing into the runner's system Python.
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  lint:
+    name: Ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # actions/setup-python installs into the runner tool cache; it does NOT
+      # create a virtualenv. pip --require-virtualenv refuses to install unless
+      # VIRTUAL_ENV points at one, so the venv has to be created explicitly.
+      # Without this step every job below fails with "not in a virtual environment".
+      - name: Create venv
+        run: |
+          python -m venv .venv
+          echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - run: python -m pip install --require-virtualenv -r requirements-toolchain.txt
+      - run: python -m pip install -e ".[dev]" --no-deps
+      # One command, no --fix. The lint job reports; fixing is a deliberate act.
+      # --fix previously removed the intentional `app` re-export from main.py.
+      - name: Ruff lint
+        run: python -m ruff check .
+      # Formatting is reported separately from lint so that a formatting-only
+      # diff cannot be confused with a lint regression.
+      #
+      # KNOWN DEVIATION, recorded in docs/quality/CI_AND_TESTING.md: the tree is
+      # not ruff-format clean. 105 .py files (plus Markdown code blocks and two
+      # Colab notebooks) would be reformatted. Reformatting them here was
+      # deliberately NOT done: it would bury the M11 changes under a cosmetic
+      # diff across the whole repository, in a codebase whose hand-aligned
+      # formatting carries explanatory comments that reflow would detach from
+      # their subjects.
+      #
+      # continue-on-error keeps the count visible and trending rather than
+      # turning CI permanently red or hiding the check. Remove this flag once
+      # the tree is formatted, and the step becomes blocking.
+      - name: Ruff format
+        continue-on-error: true
+        run: python -m ruff format --check .
+
+  types:
+    name: Mypy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Create venv
+        run: |
+          python -m venv .venv
+          echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - run: python -m pip install --require-virtualenv -r requirements-toolchain.txt
+      - run: python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
+      - run: python -m pip install -e ".[dev]" --no-deps
+      # The scope is the shipped code, not the tests. tests/ is excluded on
+      # purpose: it is the code that verifies mypy's own claims, and type errors
+      # in fixtures do not indicate a defect in the product.
+      #
+      # "mypy clean" therefore means: the shipped-code scope named above is clean.
+      # It does not mean the repository is free of type errors.
+      - name: Mypy
+        run: python -m mypy malguard config main.py scripts
+
+  frontend:
+    name: Frontend and security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Create venv
+        run: |
+          python -m venv .venv
+          echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - run: python -m pip install --require-virtualenv -r requirements-toolchain.txt
+      - run: python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
+      - run: python -m pip install -e ".[dev]" --no-deps
+
+      # Tailwind scans the templates as text, so a class composed from a Jinja
+      # expression (`risk-{{ r.risk_level }}`) is stripped from the build and the
+      # rule vanishes. These two checks are what stop that regressing silently.
+      - name: Risk-level classes survive the Tailwind build
+        run: python scripts/check_risk_level_classes.py
+      - name: No template class is missing from the stylesheet
+        run: python scripts/check_frontend_classes.py
+
+      # CSP: no inline event handlers, no external script/style origins. The
+      # failure mode this guards is a handler that the browser silently refuses
+      # to run, which looks like a dead button rather than a security error.
+      - name: Security headers, CSP and auth
+        run: >-
+          python -m pytest
+          tests/integration/security/
+          tests/integration/test_database_isolation.py
+          tests/integration/test_production_history_isolation.py
+          tests/unit/test_quarantine.py
+          -q
+
+  alembic:
+    name: Alembic
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Create venv
+        run: |
+          python -m venv .venv
+          echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - run: python -m pip install --require-virtualenv -r requirements-toolchain.txt
+      - run: python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
+      - run: python -m pip install -e ".[dev]" --no-deps
+
+      # Both isolation flags: this job writes databases, and nothing it creates
+      # may ever be mistaken for a real one.
+      - name: Isolation environment
+        run: |
+          echo "MALGUARD_REQUIRE_DISPOSABLE_DB=1" >> "$GITHUB_ENV"
+          echo "MALGUARD_REQUIRE_DISPOSABLE_STORES=1" >> "$GITHUB_ENV"
+          echo "MALGUARD_ENV=development" >> "$GITHUB_ENV"
+
+      - name: Revision chain loads and is linear
+        run: python -m alembic history
+
+      - name: Migration matrix on disposable databases
+        # Fresh, stale-populated and populated-copy paths, plus the refusal to
+        # stamp a populated database. See docs/deployment/DATABASE_OPERATIONS.md.
+        run: >-
+          python -m pytest
+          tests/integration/test_migration_matrix.py
+          tests/integration/test_migrate_verified.py
+          tests/integration/test_stale_schema_startup.py
+          tests/unit/test_migration_tracking.py
+          -q
+
+      # Fails when the ORM metadata and the migration chain have diverged, i.e.
+      # when a model changed without a migration being written.
+      - name: No schema drift between models and migrations
+        run: python -m alembic check
+
+  test:
+    name: Tests and coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Several pinned dependencies have no manylinux wheel for CPython 3.12 and
+      # build from source (lief, androguard, xgboost), so the build toolchain is
+      # a real prerequisite here rather than a convenience.
+      - name: Build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential git libmagic1
+      - name: Create venv
+        run: |
+          python -m venv .venv
+          echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - run: python -m pip install --require-virtualenv -r requirements-toolchain.txt
+      - run: python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
+      - run: python -m pip install -e ".[dev]" --no-deps
+
+      - name: Verify the vendored thrember wheel
+        # thrember is a local file: requirement, so pip cannot check it against
+        # an index. Pinning it by hash is the only thing standing between a
+        # swapped wheel and a silently altered feature extractor.
+        run: |
+          expected=412109e22110a1a5dbf8aeee5f667dc2a2cb3b1326307f3709321609dcaf3265
+          wheel=artifacts/m9_2/thrember_dist/thrember-0.1.0-py3-none-any.whl
+          actual=$(sha256sum "$wheel" | cut -d' ' -f1)
+          if [ "$actual" != "$expected" ]; then
+            echo "thrember wheel hash mismatch: expected $expected, got $actual"
+            exit 1
+          fi
+          echo "thrember wheel sha256 verified"
+
+      - name: Tests
+        run: python -m pytest tests/ -q --cov=malguard --cov=config --cov-branch
+
+      - name: Coverage report
+        if: always()
+        run: python -m coverage report -m
+
+      - name: Coverage XML
+        # The binary .coverage file is not reviewable in a PR diff; the XML is,
+        # and it is what a coverage service would ingest.
+        if: always()
+        run: python -m coverage xml
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: |
+            .coverage
+            coverage.xml
+          if-no-files-found: ignore
+
+  image:
+    name: Container build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t malguard:ci -f Dockerfile .
+
+      - name: The oscrypto OpenSSL 3 patch is applied and self-checking
+        # patches/ is deliberately not copied into the image, so the checker is
+        # mounted in. Running it here is what proves the build applied the patch
+        # rather than merely logging that it did.
+        run: |
+          docker run --rm --entrypoint python \
+            -v "$PWD/patches:/patches:ro" \
+            malguard:ci /patches/oscrypto_openssl3_version.py --check
+
+      - name: Nothing sensitive is baked in
+        run: |
+          docker run --rm --entrypoint sh malguard:ci -c '
+            rc=0
+            for p in /srv/app/data /srv/app/.env /srv/app/datasets /srv/app/tests \
+                     /srv/app/users.json /srv/data/malguard.db; do
+              if [ -e "$p" ]; then
+                echo "FAIL: $p is present in the image"
+                rc=1
+              fi
+            done
+            if [ "$(ls -A /root 2>/dev/null | wc -l)" != "0" ]; then
+              echo "FAIL: /root is not empty"
+              rc=1
+            fi
+            [ "$rc" = "0" ] && echo "no data, secrets, tests, or stray files in the image"
+            exit $rc'
+
+      - name: Runs unprivileged
+        run: |
+          uid=$(docker run --rm --entrypoint id malguard:ci -u)
+          if [ "$uid" = "0" ]; then
+            echo "FAIL: image runs as root"
+            exit 1
+          fi
+          echo "runtime uid=$uid"
+
+      - name: Feature extraction still produces a full vector
+        # The oscrypto patch exists because a silent failure here -- an empty
+        # feature vector for every PE -- is what the version-regex bug produced.
+        # Import checks and digest checks both pass with that bug present, so the
+        # only meaningful assertion is that a real PE still yields every required
+        # key. The PE is built by the test suite's own helper (not duplicated
+        # here) and mounted in, because tests/ is excluded from the image.
+        run: |
+          python - <<'PY'
+          import sys, pathlib
+          sys.path.insert(0, "tests")
+          import conftest
+          pathlib.Path("/tmp/minimal.pe").write_bytes(conftest._build_minimal_pe())
+          print("wrote /tmp/minimal.pe")
+          PY
+          docker run --rm --entrypoint python \
+            -e MALGUARD_SECRET_KEY=ci-verify-0123456789abcdef0123456789ab \
+            -v /tmp/minimal.pe:/tmp/minimal.pe:ro \
+            malguard:ci -c "
+          from malguard.ml.universal_features import (
+              extract_universal_features, required_feature_keys)
+          features = extract_universal_features(open('/tmp/minimal.pe','rb').read())
+          missing = required_feature_keys() - set(features)
+          print('feature_keys', len(features), 'required', len(required_feature_keys()))
+          assert not missing, sorted(missing)
+          "
+
+  gate:
+    name: M11 gate
+    runs-on: ubuntu-latest
+    # One place that says "everything above must pass". Needs all of them, so a
+    # green run cannot be reported while a job was skipped or cancelled.
+    needs: [lint, types, frontend, alembic, test, image]
+    if: always()
+    steps:
+      - name: Require every job to have succeeded
+        run: |
+          results="${{ toJSON(needs) }}"
+          echo "$results"
+          failed=$(echo "$results" | python -c "
+          import json,sys
+          needs=json.load(sys.stdin)
+          bad=[k for k,v in needs.items() if v.get('result')!='success']
+          print(' '.join(bad))
+          ")
+          if [ -n "$failed" ]; then
+            echo "FAIL: job(s) not successful: $failed"
+            exit 1
+          fi
+          echo "all M11 gate jobs succeeded"

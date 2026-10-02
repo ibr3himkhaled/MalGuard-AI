@@ -1,0 +1,479 @@
+"""Server-rendered history: pagination, filters, and what each cell claims.
+
+Two distinct classes of failure are pinned here.
+
+**Wrong numbers.** A page that repeats or drops rows, a total that counts rows
+the caller may not see, a filter that silently widens instead of narrowing.
+
+**Wrong claims.** This is the part a functional test rarely catches. An
+analysis with no risk measurement rendering "0/100" looks perfectly correct to
+a snapshot test and is a lie to a user. An unsupported format rendering a
+confident "Benign" is worse. These tests assert the *absence* of text, which
+is why the assertions are on the rendered HTML rather than on a dict.
+"""
+
+from __future__ import annotations
+
+import re  # noqa: F401  - used by the CSP assertion in TestOutputEscaping
+
+import pytest
+
+from malguard.api.analysis_store import AnalysisStore
+from malguard.common.constants import AnalysisStatus
+from malguard.common.types import AnalysisResult, MLResult, RiskResult
+
+
+@pytest.fixture
+def store() -> AnalysisStore:
+    from malguard.api.analysis_store import analysis_store
+
+    return analysis_store
+
+
+def _unscored(store: AnalysisStore, analysis_id: str, *, file_name: str) -> None:
+    """Seed a finished analysis whose risk engine never produced a score.
+
+    ``score=0.0`` with ``level='inconclusive'`` is what the store hands back for
+    an analysis that was never scored -- the M6 back-compatibility shim. The
+    ``scored`` flag on the row, not the number, is what distinguishes it.
+    """
+    store.create(
+        analysis_id,
+        file_name=file_name,
+        file_type="pe",
+        sha256=f"{abs(hash(analysis_id)) % (16**8):08x}" + "0" * 56,
+        file_size=16,
+    )
+    store.set_status(analysis_id, AnalysisStatus.PROCESSING.value)
+    started = store.get(analysis_id).started_at
+    store.save(
+        analysis_id,
+        AnalysisResult(
+            file_name=file_name,
+            file_type="pe",
+            sha256=store.get(analysis_id).sha256,
+            file_size=16,
+            is_malicious=None,
+            ml_result=None,
+            risk_result=RiskResult(
+                score=0.0, level="inconclusive", breakdown=[], score_basis="unscored"
+            ),
+            explanation="",
+            features={},
+            started_at=started,
+            completed_at=started,
+            status=AnalysisStatus.COMPLETED.value,
+        ),
+    )
+
+
+def _m5_id(username: str) -> str:
+    """The M5 user id for ``username``, the value a principal would carry."""
+    from malguard.security.user_store import user_store
+
+    record = user_store.get_by_username(username)
+    assert record is not None, f"fixture account {username!r} does not exist"
+    return str(record["id"])
+
+
+def _scored(
+    store: AnalysisStore,
+    analysis_id: str,
+    *,
+    file_name: str,
+    file_type: str = "pe",
+    score: float = 82.5,
+    level: str = "high",
+    sha256: str | None = None,
+    is_malicious: bool = True,
+) -> None:
+    store.create(
+        analysis_id,
+        file_name=file_name,
+        file_type=file_type,
+        sha256=sha256 or (analysis_id * 16)[:64],
+        file_size=16,
+    )
+    store.set_status(analysis_id, AnalysisStatus.PROCESSING.value)
+    started = store.get(analysis_id).started_at
+    store.save(
+        analysis_id,
+        AnalysisResult(
+            file_name=file_name,
+            file_type=file_type,
+            sha256=store.get(analysis_id).sha256,
+            file_size=16,
+            is_malicious=is_malicious,
+            # A record is only malicious or benign when a model actually
+            # predicted it -- ``AnalysisResult.verdict`` returns inconclusive
+            # whenever ``ml_result`` is absent, so a "scored" fixture without an
+            # ML prediction is a contradiction. This used to leave it None and
+            # rely on the old ``is_malicious``-based verdict; when the verdict
+            # rule was made authoritative these fixtures started rendering
+            # "Inconclusive" for rows the tests called malicious. The prediction
+            # is derived from ``is_malicious`` so the two fields cannot disagree.
+            ml_result=MLResult(
+                prediction=1 if is_malicious else 0,
+                confidence=0.91,
+                model_name="test-model",
+                model_version="test-1",
+            ),
+            risk_result=RiskResult(score=score, level=level, breakdown=[]),
+            explanation="",
+            features={},
+            started_at=started,
+            completed_at=started,
+            status=AnalysisStatus.COMPLETED.value,
+        ),
+    )
+
+
+class TestHistoryPageRenders:
+    def test_the_page_loads(self, client) -> None:
+        response = client.get("/dashboard/history")
+        assert response.status_code == 200
+
+    def test_an_empty_history_says_so_without_a_table(self, client, store: AnalysisStore) -> None:
+        assert store.count() == 0
+        html = client.get("/dashboard/history").text
+        assert "No reports yet." in html
+        assert "<table" not in html
+
+    def test_a_row_appears_with_its_link(self, client, store: AnalysisStore) -> None:
+        _scored(store, "row-1", file_name="invoice.exe")
+        html = client.get("/dashboard/history").text
+        assert "invoice.exe" in html
+        assert "/dashboard/analysis/row-1" in html
+
+    def test_no_client_side_filter_script_remains(self, client, store: AnalysisStore) -> None:
+        """The old page shipped a JS loop that hid rows after full download.
+
+        Its return is the visible history becoming the whole history in the
+        browser, so the test is on the absence of the function, not on whether
+        the filters happen to work.
+        """
+        _scored(store, "row-1", file_name="invoice.exe")
+        html = client.get("/dashboard/history").text
+        assert "function filterTable" not in html
+        assert "function clearFilters" not in html
+
+    def test_the_filter_controls_submit_to_the_server(self, client, store: AnalysisStore) -> None:
+        """A GET form is what makes the filters bookmarkable and shareable."""
+        _scored(store, "row-1", file_name="invoice.exe")
+        html = client.get("/dashboard/history").text
+        assert 'method="get"' in html
+        assert 'name="verdict"' in html
+        assert 'name="file_type"' in html
+        assert 'name="search"' in html
+        assert 'name="date_from"' in html
+        assert 'name="date_to"' in html
+
+    def test_the_count_reports_rows_not_pages(self, client, store: AnalysisStore) -> None:
+        for index in range(30):
+            _scored(store, f"row-{index:03d}", file_name=f"file{index:03d}.exe")
+        html = client.get("/dashboard/history?page_size=10").text
+        assert "of 30" in html
+
+
+class TestMissingScoresAreNotZeroes:
+    """The M10 honesty requirement, asserted on rendered output."""
+
+    def test_an_unscored_analysis_never_renders_a_zero(self, client, store: AnalysisStore) -> None:
+        _unscored(store, "unscored-1", file_name="never-scored.exe")
+        html = client.get("/dashboard/history").text
+        assert "0/100" not in html
+
+    def test_an_unscored_analysis_says_it_was_not_scored(
+        self, client, store: AnalysisStore
+    ) -> None:
+        _unscored(store, "unscored-1", file_name="never-scored.exe")
+        html = client.get("/dashboard/history").text
+        assert "Not scored" in html
+        assert "No risk measurement was produced" in html
+
+    def test_a_scored_analysis_still_shows_its_number(self, client, store: AnalysisStore) -> None:
+        _scored(store, "scored-1", file_name="measured.exe", score=82.5, level="high")
+        html = client.get("/dashboard/history").text
+        assert "82.5/100" in html
+
+    def test_the_dashboard_does_not_render_zero_for_unscored(
+        self, client, store: AnalysisStore
+    ) -> None:
+        """The dashboard's recent list had its own 0/100 fallback."""
+        _unscored(store, "unscored-1", file_name="never-scored.exe")
+        html = client.get("/dashboard").text
+        assert "0/100" not in html
+
+
+class TestUnsupportedMachineLearningIsNotClaimed:
+    def test_a_row_without_ml_says_no_verdict_available(self, client, store: AnalysisStore) -> None:
+        _unscored(store, "no-ml", file_name="oddfile.bin")
+        html = client.get("/dashboard/history").text
+        assert "No ML verdict available" in html
+
+    def test_a_row_with_ml_does_not_claim_absence_of_ml(self, client, store: AnalysisStore) -> None:
+        """Positive control: the marker is absent when ML genuinely ran.
+
+        Without this, the assertion above would also pass on a page where the
+        marker is never rendered at all -- which is exactly the state the code
+        was in before this test existed.
+        """
+        from malguard.common.types import MLResult
+
+        _unscored(store, "with-ml", file_name="real.exe")
+        record = store.get("with-ml")
+        store.save(
+            "with-ml",
+            AnalysisResult(
+                file_name="real.exe",
+                file_type="pe",
+                sha256=record.sha256,
+                file_size=16,
+                is_malicious=True,
+                ml_result=MLResult(
+                    prediction=1,
+                    confidence=0.91,
+                    model_name="universal",
+                    model_version="1.0",
+                ),
+                risk_result=RiskResult(score=90.0, level="critical", breakdown=[]),
+                explanation="",
+                features={},
+                started_at=record.started_at,
+                completed_at=record.started_at,
+                status=AnalysisStatus.COMPLETED.value,
+            ),
+        )
+
+        html = client.get("/dashboard/history").text
+        assert "No ML verdict available" not in html
+
+
+class TestServerSideFiltering:
+    def test_the_verdict_filter_narrows_the_rendered_rows(
+        self, client, store: AnalysisStore
+    ) -> None:
+        _scored(store, "bad-1", file_name="bad.exe", level="critical")
+        _unscored(store, "unknown-1", file_name="unknown.exe")
+
+        html = client.get("/dashboard/history?verdict=malicious").text
+        assert "bad.exe" in html
+        assert "unknown.exe" not in html
+
+    def test_the_file_type_filter_narrows_the_rendered_rows(
+        self, client, store: AnalysisStore
+    ) -> None:
+        _scored(store, "pe-1", file_name="prog.exe", file_type="pe")
+        _scored(store, "pdf-1", file_name="doc.pdf", file_type="pdf")
+
+        html = client.get("/dashboard/history?file_type=pdf").text
+        assert "doc.pdf" in html
+        assert "prog.exe" not in html
+
+    def test_search_finds_a_file_by_name(self, client, store: AnalysisStore) -> None:
+        _scored(store, "hit", file_name="payroll.xlsx")
+        _scored(store, "miss", file_name="payload.exe")
+
+        html = client.get("/dashboard/history?search=payroll").text
+        assert "payroll.xlsx" in html
+        assert "payload.exe" not in html
+
+    def test_search_does_not_expose_the_upload_path(self, client, store: AnalysisStore) -> None:
+        _scored(store, "one", file_name="a.exe")
+        html = client.get("/dashboard/history?search=quarantine").text
+        assert "a.exe" not in html
+
+    def test_a_wildcard_search_returns_nothing_rather_than_everything(
+        self, client, store: AnalysisStore
+    ) -> None:
+        """A LIKE term of ``%`` must not behave as a match-all."""
+        _scored(store, "one", file_name="a.exe")
+        _scored(store, "two", file_name="b.exe")
+        html = client.get("/dashboard/history?search=%25").text
+        assert "a.exe" not in html
+        assert "b.exe" not in html
+
+    def test_no_match_distinguishes_from_no_history(self, client, store: AnalysisStore) -> None:
+        _scored(store, "one", file_name="a.exe")
+        html = client.get("/dashboard/history?search=nothing-matches-this").text
+        assert "No analyses match these filters." in html
+        assert "No reports yet." not in html
+
+    def test_filters_survive_a_page_click(self, client, store: AnalysisStore) -> None:
+        for index in range(40):
+            _scored(store, f"bad-{index:03d}", file_name=f"bad{index:03d}.exe")
+        html = client.get("/dashboard/history?verdict=malicious&page_size=10&page=2").text
+        assert "verdict=malicious" in html
+
+    def test_an_invalid_filter_does_not_blank_the_page(self, client, store: AnalysisStore) -> None:
+        """A bad bookmark should fall back to the default view, not an error."""
+        _scored(store, "one", file_name="a.exe")
+        response = client.get("/dashboard/history?verdict=not-a-verdict")
+        assert response.status_code == 200
+        assert "a.exe" in response.text
+
+    def test_an_invalid_date_falls_back_to_the_default_range(
+        self, client, store: AnalysisStore
+    ) -> None:
+        _scored(store, "one", file_name="a.exe")
+        response = client.get("/dashboard/history?date_from=last-tuesday")
+        assert response.status_code == 200
+        assert "a.exe" in response.text
+
+
+class TestPaginationControls:
+    def test_only_one_page_of_rows_is_rendered(self, client, store: AnalysisStore) -> None:
+        # Newest first, so page 1 holds the *highest* indices: the last row
+        # created is the first row shown. Asserting the low indices here would
+        # test the sort order rather than the pagination.
+        for index in range(30):
+            _scored(store, f"row-{index:03d}", file_name=f"file{index:03d}.exe")
+        html = client.get("/dashboard/history?page_size=10&page=1").text
+        assert "file029.exe" in html
+        assert "file020.exe" in html
+        assert "file019.exe" not in html
+
+    def test_page_two_shows_the_next_slice(self, client, store: AnalysisStore) -> None:
+        for index in range(30):
+            _scored(store, f"row-{index:03d}", file_name=f"file{index:03d}.exe")
+        html = client.get("/dashboard/history?page_size=10&page=2").text
+        assert "file019.exe" in html
+        assert "file010.exe" in html
+        assert "file020.exe" not in html
+
+    def test_a_bookmark_past_the_end_lands_on_the_last_page(
+        self, client, store: AnalysisStore
+    ) -> None:
+        for index in range(15):
+            _scored(store, f"row-{index:03d}", file_name=f"file{index:03d}.exe")
+        response = client.get("/dashboard/history?page_size=10&page=99")
+        assert response.status_code == 200
+        assert "file000.exe" in response.text
+
+    def test_a_single_page_hides_the_pager(self, client, store: AnalysisStore) -> None:
+        _scored(store, "one", file_name="a.exe")
+        html = client.get("/dashboard/history?page_size=25").text
+        assert "History pagination" not in html
+
+    def test_the_current_page_is_marked_for_assistive_tech(
+        self, client, store: AnalysisStore
+    ) -> None:
+        for index in range(30):
+            _scored(store, f"row-{index:03d}", file_name=f"file{index:03d}.exe")
+        html = client.get("/dashboard/history?page_size=10&page=2").text
+        assert 'aria-current="page"' in html
+
+    def test_the_pager_is_labelled(self, client, store: AnalysisStore) -> None:
+        for index in range(30):
+            _scored(store, f"row-{index:03d}", file_name=f"file{index:03d}.exe")
+        html = client.get("/dashboard/history?page_size=10").text
+        assert 'aria-label="History pagination"' in html
+
+
+class TestCrossUserIsolationInTheBrowser:
+    """The signed-in ``client`` fixture is an **admin**, so it can see every
+    row by design. These tests sign in as the non-admin ``analyst_client`` and
+    assert the other account's rows stay hidden -- the case an admin would
+    pass no matter what the code did.
+    """
+
+    @staticmethod
+    def _attribute(analysis_id: str, username: str) -> None:
+        from sqlalchemy import select, update
+
+        from malguard.db.models import Analysis
+        from malguard.db.models.user import User
+        from malguard.db.session import session_scope
+
+        with session_scope() as db:
+            # The M7 identity mirror is written lazily by ``create`` when an
+            # account submits something, so a test that attributes a row by
+            # hand has to create that mirror first.
+            existing = (
+                db.execute(select(User.id).where(User.username == username)).scalars().first()
+            )
+            if existing is None:
+                db.add(
+                    User(
+                        external_id=_m5_id(username),
+                        username=username,
+                        role="analyst",
+                    )
+                )
+                db.flush()
+                existing = (
+                    db.execute(select(User.id).where(User.username == username)).scalars().first()
+                )
+            assert existing is not None
+            db.execute(
+                update(Analysis)
+                .where(Analysis.external_id == analysis_id)
+                .values(owner_username=username, owner_id=existing)
+            )
+
+    def test_an_analyst_does_not_see_the_admins_history_row(
+        self, analyst_client, store: AnalysisStore
+    ) -> None:
+        _scored(store, "admins-row", file_name="private.exe")
+        _scored(store, "shared-row", file_name="shared.exe")
+        self._attribute("admins-row", "test-admin")
+
+        html = analyst_client.get("/dashboard/history").text
+        assert "shared.exe" in html
+        assert "private.exe" not in html
+
+    def test_the_admin_still_sees_every_row(self, client, store: AnalysisStore) -> None:
+        """Positive control for the isolation test above."""
+        _scored(store, "admins-row", file_name="private.exe")
+        _scored(store, "shared-row", file_name="shared.exe")
+        self._attribute("admins-row", "test-admin")
+
+        html = client.get("/dashboard/history").text
+        assert "private.exe" in html
+        assert "shared.exe" in html
+
+    def test_a_guessed_detail_url_is_not_readable_by_another_user(
+        self, analyst_client, store: AnalysisStore
+    ) -> None:
+        _scored(store, "private", file_name="private.exe")
+        self._attribute("private", "test-admin")
+
+        response = analyst_client.get("/dashboard/analysis/private")
+        assert response.status_code == 404
+        assert "private.exe" not in response.text
+
+    def test_the_admin_can_open_that_detail_url(self, client, store: AnalysisStore) -> None:
+        _scored(store, "private", file_name="private.exe")
+        self._attribute("private", "test-admin")
+
+        response = client.get("/dashboard/analysis/private")
+        assert response.status_code == 200
+        assert "private.exe" in response.text
+
+    def test_the_hidden_row_is_absent_from_the_count_too(
+        self, analyst_client, store: AnalysisStore
+    ) -> None:
+        """A total that counts another user's rows leaks their activity."""
+        _scored(store, "admins-row", file_name="private.exe")
+        self._attribute("admins-row", "test-admin")
+
+        html = analyst_client.get("/dashboard/history").text
+        assert "of 1" not in html
+        assert "0 scans in history" in html
+
+
+class TestApiLevelIsolation:
+    def test_the_result_route_is_scoped_too(self, analyst_client, store: AnalysisStore) -> None:
+        _scored(store, "private", file_name="private.exe")
+        TestCrossUserIsolationInTheBrowser._attribute("private", "test-admin")
+
+        response = analyst_client.get("/api/v1/analyze/private")
+        assert response.status_code == 404
+        assert "private.exe" not in response.text
+
+    def test_the_report_route_is_scoped_too(self, analyst_client, store: AnalysisStore) -> None:
+        _scored(store, "private", file_name="private.exe")
+        TestCrossUserIsolationInTheBrowser._attribute("private", "test-admin")
+
+        response = analyst_client.get("/api/v1/reports/private/download")
+        assert response.status_code == 404

@@ -1,0 +1,193 @@
+from __future__ import annotations
+
+import zipfile
+from pathlib import Path
+
+from malguard.common.types import FeatureAccumulator, FeatureVector
+from malguard.common.utils.logger import get_logger
+from malguard.security.limits import ArchiveBudget, is_within_archive_depth
+
+logger = get_logger("archive_features")
+
+SUSPICIOUS_ARCHIVE_EXTS: set[str] = {
+    ".exe", ".dll", ".scr", ".ps1", ".bat", ".vbs",
+    ".js", ".jar", ".apk", ".docm", ".xlsm", ".pptm",
+    ".hta", ".msi", ".ocx", ".cpl", ".com",
+}
+
+SUSPICIOUS_FILENAMES: list[str] = [
+    "passwords", "confidential", "invoice", "receipt",
+    "document", "scan", "photo", "image", "report",
+    "statement", "secret", "key", "dump", "db",
+    "backup", "2024", "2025", "2026",
+]
+
+ARCHIVE_MEMBER_EXTS: set[str] = {".zip", ".rar", ".7z", ".tar", ".gz"}
+
+#: Archives are inspected, never unpacked, so the tree is walked exactly one
+#: level deep. ``settings.max_archive_depth`` is the hard cap on that depth and
+#: is checked explicitly rather than assumed.
+INSPECTION_DEPTH = 1
+
+
+class _Scan:
+    """Per-archive accumulators for one format's scan loop."""
+
+    def __init__(self, features: FeatureAccumulator) -> None:
+        self.features = features
+        self.suspicious_files: list[str] = []
+        self.exts: set[str] = set()
+        self.largest = 0
+
+    def account(self, name: str, size: int, budget: ArchiveBudget) -> bool:
+        """Charge one member against the budget. False means stop scanning."""
+        if not budget.within_time_budget():
+            return False
+        if not budget.count_entry(name, size):
+            return False
+        self.observe(name, size)
+        return True
+
+    def observe(self, name: str, size: int) -> None:
+        features = self.features
+        p = Path(name)
+        ext = p.suffix.lower()
+        self.exts.add(ext)
+
+        if ext in SUSPICIOUS_ARCHIVE_EXTS:
+            self.suspicious_files.append(name)
+            features["has_executable"] = ext in (".exe", ".dll", ".scr", ".msi")
+            features["has_script"] = ext in (".ps1", ".bat", ".vbs", ".js")
+
+        if _is_suspicious_filename(p.stem.lower()):
+            features["suspicious_filename_score"] += 1
+            features["has_suspicious_filename"] = True
+
+        if ext in ARCHIVE_MEMBER_EXTS:
+            features["nested_archive_depth"] += 1
+
+        if size > self.largest:
+            self.largest = size
+
+    def finish(self) -> None:
+        self.features["suspicious_file_count"] = len(self.suspicious_files)
+        self.features["num_extensions_unique"] = len(self.exts)
+        self.features["largest_file_size"] = self.largest
+
+
+def extract_archive_features(file_path: Path) -> FeatureVector:
+    try:
+        raw_size = file_path.stat().st_size
+    except OSError:
+        raw_size = 0
+
+    features: FeatureAccumulator = {
+        "file_size": raw_size,
+        "num_files": 0,
+        "num_dirs": 0,
+        "suspicious_file_count": 0,
+        "has_executable": False,
+        "has_script": False,
+        "nested_archive_depth": 0,
+        "max_nested_depth": 0,
+        "compression_ratio": 0.0,
+        "has_suspicious_filename": False,
+        "suspicious_filename_score": 0,
+        "num_extensions_unique": 0,
+        "largest_file_size": 0,
+        "total_uncompressed_size": 0,
+        "limits_truncated": False,
+        "truncated_reason": None,
+        "unsafe_path_count": 0,
+    }
+    budget = ArchiveBudget(raw_size)
+
+    if not is_within_archive_depth(INSPECTION_DEPTH):
+        features["limits_truncated"] = True
+        features["truncated_reason"] = "max_archive_depth"
+        return features
+
+    ext = file_path.suffix.lower()
+    scan = _Scan(features)
+
+    try:
+        if ext == ".zip":
+            _analyze_zip(file_path, scan, budget)
+        elif ext == ".rar":
+            _analyze_rar(file_path, scan, budget)
+        elif ext == ".7z":
+            _analyze_7z(file_path, scan, budget)
+        elif ext in (".tar", ".gz"):
+            _analyze_tar(file_path, scan, budget)
+    except Exception as e:
+        logger.warning(f"Archive analysis error for {file_path}: {e}")
+
+    scan.finish()
+    features["num_files"] = budget.entries
+    features["total_uncompressed_size"] = budget.total_uncompressed
+    features["limits_truncated"] = budget.truncated
+    features["truncated_reason"] = budget.reason
+    features["unsafe_path_count"] = budget.unsafe_paths
+    if budget.total_uncompressed > 0:
+        features["compression_ratio"] = round(budget.total_uncompressed / max(raw_size, 1), 2)
+
+    return features
+
+
+def _analyze_zip(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
+    with zipfile.ZipFile(path, "r") as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                scan.features["num_dirs"] += 1
+                continue
+            if not scan.account(info.filename, info.file_size, budget):
+                break
+
+
+def _analyze_rar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
+    try:
+        import rarfile
+        with rarfile.RarFile(path) as rf:
+            for info in rf.infolist():
+                if info.is_dir():
+                    scan.features["num_dirs"] += 1
+                    continue
+                if not scan.account(info.filename, info.file_size, budget):
+                    break
+    except ImportError:
+        logger.warning("rarfile not installed; skipping RAR analysis")
+    except Exception as e:
+        logger.warning(f"RAR analysis error: {e}")
+
+
+def _analyze_7z(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
+    try:
+        import py7zr
+        with py7zr.SevenZipFile(path, "r") as szf:
+            for name in szf.getnames():
+                if not scan.account(name, 0, budget):
+                    break
+    except ImportError:
+        logger.warning("py7zr not installed; skipping 7z analysis")
+    except Exception as e:
+        logger.warning(f"7z analysis error: {e}")
+
+
+def _analyze_tar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
+    import tarfile
+    try:
+        with tarfile.open(path, "r") as tf:
+            for member in tf:
+                if member.isdir():
+                    scan.features["num_dirs"] += 1
+                    continue
+                if not member.isfile():
+                    continue
+                if not scan.account(member.name, member.size, budget):
+                    break
+    except Exception as e:
+        logger.warning(f"TAR analysis error: {e}")
+
+
+def _is_suspicious_filename(stem: str) -> bool:
+    return any(keyword in stem for keyword in SUSPICIOUS_FILENAMES)

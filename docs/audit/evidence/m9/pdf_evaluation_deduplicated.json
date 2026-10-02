@@ -1,0 +1,238 @@
+{
+  "comparison": {
+    "all_within_tolerance": true,
+    "compared": 9,
+    "matched": 9,
+    "mismatched": [],
+    "not_recorded": [],
+    "pooled_sidecar_metrics": {
+      "keys": [
+        "test_accuracy",
+        "test_auc_roc",
+        "test_f1",
+        "test_fn",
+        "test_fp",
+        "test_mcc",
+        "test_precision",
+        "test_recall",
+        "test_tn",
+        "test_tp"
+      ],
+      "note": "These pooled 6-format metrics are NOT comparable to a single-format split and were deliberately not checked. They were recorded on 1,212,000 rows that are not on this machine. See docs/ml/METRIC_PROVENANCE.md."
+    },
+    "recorded_scope_audit": {
+      "distinct_samples": 12000,
+      "duplicate_rows": 12000,
+      "finding": "The recorded scope states 24,000 rows, but the split contains only 12,000 distinct samples: every row is present exactly twice. Metric point estimates are identical either way, so the reproduced values stand; the stated sample count is 2.0x the effective size and must not be used for confidence intervals or power claims.",
+      "inflation_factor": 2.0,
+      "recorded_row_count": 24000,
+      "recorded_scope": "EMBER2024 PDF held-out test split (24,000 rows)",
+      "row_count_is_inflated": true
+    },
+    "rows": [
+      {
+        "delta": 0.0,
+        "metric": "accuracy",
+        "recorded": 0.9423333333333334,
+        "recorded_evidence": "docs/audit/evidence/m3/heldout_split_metrics.json",
+        "recorded_evidence_class": "A",
+        "recorded_scope": "EMBER2024 PDF held-out test split (24,000 rows)",
+        "reproduced": 0.9423333333333334,
+        "status": "match",
+        "tolerance": 1e-06
+      },
+      {
+        "delta": 0.0,
+        "metric": "auc_roc",
+        "recorded": 0.9801176388888889,
+        "recorded_evidence": "docs/audit/evidence/m3/heldout_split_metrics.json",
+        "recorded_evidence_class": "A",
+        "recorded_scope": "EMBER2024 PDF held-out test split (24,000 rows)",
+        "reproduced": 0.9801176388888889,
+        "status": "match",
+        "tolerance": 1e-06
+      },
+      {
+        "delta": 0.0,
+        "metric": "mcc",
+        "recorded": 0.8868629431063326,
+        "recorded_evidence": "docs/audit/evidence/m3/heldout_split_metrics.json",
+        "recorded_evidence_class": "A",
+        "recorded_scope": "EMBER2024 PDF held-out test split (24,000 rows)",
+        "reproduced": 0.8868629431063326,
+        "status": "match",
+        "tolerance": 1e-06
+      },
+      {
+        "delta": 0.0,
+        "metric": "positives",
+        "recorded": 6000,
+        "reproduced": 6000.0,
+        "status": "match",
+        "tolerance": 0.0
+      },
+      {
+        "delta": 0.0,
+        "metric": "tp",
+        "recorded": 5443,
+        "reproduced": 5443.0,
+        "status": "match",
+        "tolerance": 0.0
+      },
+      {
+        "delta": 0.0,
+        "metric": "fp",
+        "recorded": 135,
+        "reproduced": 135.0,
+        "status": "match",
+        "tolerance": 0.0
+      },
+      {
+        "delta": 0.0,
+        "metric": "tn",
+        "recorded": 5865,
+        "reproduced": 5865.0,
+        "status": "match",
+        "tolerance": 0.0
+      },
+      {
+        "delta": 0.0,
+        "metric": "fn",
+        "recorded": 557,
+        "reproduced": 557.0,
+        "status": "match",
+        "tolerance": 0.0
+      },
+      {
+        "delta": 0.0,
+        "metric": "n",
+        "recorded": 12000,
+        "reproduced": 12000.0,
+        "status": "match",
+        "tolerance": 0.0
+      }
+    ],
+    "sidecar": "models/xgboost_v1.0.json",
+    "tolerances": {
+      "accuracy": 1e-06,
+      "auc_roc": 1e-06,
+      "f1": 1e-06,
+      "false_negative_rate": 1e-06,
+      "false_positive_rate": 1e-06,
+      "fn": 0.0,
+      "fp": 0.0,
+      "mcc": 1e-06,
+      "n": 0.0,
+      "negatives": 0.0,
+      "positives": 0.0,
+      "precision": 1e-06,
+      "recall": 1e-06,
+      "tn": 0.0,
+      "tp": 0.0,
+      "true_negative_rate": 0.0,
+      "true_positive_rate": 0.0
+    },
+    "undefined_locally": []
+  },
+  "confusion_matrix": {
+    "columns": "predicted",
+    "false_negative": 557,
+    "false_positive": 135,
+    "labels": [
+      "negative",
+      "positive"
+    ],
+    "matrix": [
+      [
+        5865,
+        135
+      ],
+      [
+        557,
+        5443
+      ]
+    ],
+    "rows": "true",
+    "true_negative": 5865,
+    "true_positive": 5443
+  },
+  "decision_threshold": 0.5,
+  "distinct_sample_digests": 12000,
+  "feature_schema_id": "d0382dd831d6348a",
+  "metrics": {
+    "accuracy": 0.9423333333333334,
+    "auc_roc": 0.9801176388888889,
+    "f1": 0.9402314734841941,
+    "false_negative_rate": 0.09283333333333334,
+    "false_positive_rate": 0.0225,
+    "fn": 557,
+    "fp": 135,
+    "mcc": 0.8868629431063326,
+    "n": 12000,
+    "negatives": 6000,
+    "positives": 6000,
+    "precision": 0.9757977769809968,
+    "recall": 0.9071666666666667,
+    "tn": 5865,
+    "tp": 5443,
+    "true_negative_rate": 0.9775,
+    "true_positive_rate": 0.9071666666666667
+  },
+  "model_artifact_sha256": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+  "model_name": "xgboost",
+  "model_version": "1.0",
+  "n": 12000,
+  "n_features": 231,
+  "negatives": 6000,
+  "positives": 6000,
+  "provenance": {
+    "deduplicated": true,
+    "elapsed_s": 4.3,
+    "flattener": "malguard.ml.universal_features.flatten_features",
+    "generated_utc": "2026-09-27T19:15:35+00:00",
+    "label_source_column": "label",
+    "numpy": "2.4.6",
+    "platform": "Windows-11-10.0.22631-SP0",
+    "python": "3.12.0",
+    "rows_dropped_as_duplicate": 12000,
+    "rows_read": 24000,
+    "script": "scripts/evaluation/evaluate_model.py",
+    "zero_filled_feature_keys": 456000
+  },
+  "repeated_samples": 12000,
+  "split_digest": "b7d040a417d79787a3e649cbeace91a2932b7af16109662004dd222ab9f018d3",
+  "split_file_digests": {
+    "datasets/ember2024/pdf/raw/2024-09-22_2024-09-28_PDF_test.jsonl": "18c1dc4bce72b8ee3ec09fc83bc99c325dc5598bd37e2620257dacf5b219faa9",
+    "datasets/ember2024/pdf/raw/2024-09-29_2024-10-05_PDF_test.jsonl": "d193306076f2c55fcc86c34c0951a2aac25c4f0f31edfb82f9d3ed717f92ecc9",
+    "datasets/ember2024/pdf/raw/2024-10-06_2024-10-12_PDF_test.jsonl": "835c0f9fdf43f3dc6d7e5d20ce10cc7e8cceccadb74281c0ad729626eef83a18",
+    "datasets/ember2024/pdf/raw/2024-10-13_2024-10-19_PDF_test.jsonl": "293dc06d83269470cd29e1ea602bc845e53d92fbdb42c9bc487b467192b0dfba",
+    "datasets/ember2024/pdf/raw/2024-10-20_2024-10-26_PDF_test.jsonl": "8dedc9ae77805ea4a1fa6b6c333bddf2891332a38e299ac099e3dc13d3c6216e",
+    "datasets/ember2024/pdf/raw/2024-10-27_2024-11-02_PDF_test.jsonl": "1d925899c971203a3367212df6ff8e05c0592bd079f52cf789fc12d580ac9783",
+    "datasets/ember2024/pdf/raw/2024-11-03_2024-11-09_PDF_test.jsonl": "b26ae18f1edabdd960b677138b614c2efe7b324f4acfbd3d2a1fbe6f525716bf",
+    "datasets/ember2024/pdf/raw/2024-11-10_2024-11-16_PDF_test.jsonl": "93b0ff93bba1ccb386e5ad1562a480b12ee4bbaa87c264b0f857b6aa996c25ea",
+    "datasets/ember2024/pdf/raw/2024-11-17_2024-11-23_PDF_test.jsonl": "841be5c086dd915a742ab14e8582ca6a81114b1aec90b12572bcc3cad67d4a15",
+    "datasets/ember2024/pdf/raw/2024-11-24_2024-11-30_PDF_test.jsonl": "39942a573ec5cf534007716ffb27f40714b10586058add76df2b9dc387ec7f8b",
+    "datasets/ember2024/pdf/raw/2024-12-01_2024-12-07_PDF_test.jsonl": "c4cf05357a78b3eb949ee993741327c3e7fef60ae31cf01e621af4407fe98497",
+    "datasets/ember2024/pdf/raw/2024-12-08_2024-12-14_PDF_test.jsonl": "7de392db8c11777fb14ec7898fdf99ab58caeca66495294cdafa997d8d7b8a9d"
+  },
+  "split_files": [
+    "datasets/ember2024/pdf/raw/2024-09-22_2024-09-28_PDF_test.jsonl",
+    "datasets/ember2024/pdf/raw/2024-09-29_2024-10-05_PDF_test.jsonl",
+    "datasets/ember2024/pdf/raw/2024-10-06_2024-10-12_PDF_test.jsonl",
+    "datasets/ember2024/pdf/raw/2024-10-13_2024-10-19_PDF_test.jsonl",
+    "datasets/ember2024/pdf/raw/2024-10-20_2024-10-26_PDF_test.jsonl",
+    "datasets/ember2024/pdf/raw/2024-10-27_2024-11-02_PDF_test.jsonl",
+    "datasets/ember2024/pdf/raw/2024-11-03_2024-11-09_PDF_test.jsonl",
+    "datasets/ember2024/pdf/raw/2024-11-10_2024-11-16_PDF_test.jsonl",
+    "datasets/ember2024/pdf/raw/2024-11-17_2024-11-23_PDF_test.jsonl",
+    "datasets/ember2024/pdf/raw/2024-11-24_2024-11-30_PDF_test.jsonl",
+    "datasets/ember2024/pdf/raw/2024-12-01_2024-12-07_PDF_test.jsonl",
+    "datasets/ember2024/pdf/raw/2024-12-08_2024-12-14_PDF_test.jsonl"
+  ],
+  "split_name": "EMBER2024 PDF held-out test split",
+  "threshold_source": "library_default",
+  "undefined": {},
+  "warnings": [
+    "12,000 of 24,000 rows in this split are exact repeats of another row (every EMBER2024 row is present twice). n=12,000 is the raw row count; the effective sample size is 12,000. Point estimates are unaffected, but any confidence interval computed from n is not. Re-run with --deduplicate for the effective count."
+  ]
+}

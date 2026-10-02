@@ -1,0 +1,269 @@
+"""Milestone M3: reproducible PE inference and honest file-type routing.
+
+Covers the original C1 defect (an inference-time feature schema that does not
+match the training schema) end to end, plus the routing rule that a model is
+never handed a file type outside its training population.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from malguard.ml.engine import MLEngine
+from malguard.ml.inference import InferenceService, UnsupportedFileType
+from malguard.ml.schema import FeatureSchemaMismatch
+from malguard.ml.universal_features import (
+    extract_raw_features,
+    extract_universal_features,
+    flatten_features,
+    required_feature_keys,
+)
+from malguard.ml.universal_schema import FEATURE_NAMES, OPTIONAL_KEYS, UNIVERSAL_SCHEMA
+
+#: The only features whose value comes from a non-numeric string, and so the
+#: only ones that cannot reproduce the salted ``hash()`` training used.
+STRING_DERIVED_FEATURES = frozenset({"machine", "subsystem"})
+
+MIME = {
+    "pe": "application/x-msdownload",
+    "apk": "application/octet-stream",
+    "pdf": "application/pdf",
+    "script": "text/plain",
+    "archive": "application/zip",
+}
+
+
+class _ModelStub:
+    """Minimal stand-in for a registered model with a configurable layout."""
+
+    name = "stub-universal"
+    version = "9.9"
+    target_analyzer = "universal"
+
+    def __init__(self, feature_names: list[str]) -> None:
+        self.feature_names = list(feature_names)
+        self.predict_calls = 0
+        self.last_vector = None
+
+    def predict(self, vector):
+        self.predict_calls += 1
+        self.last_vector = vector
+        return np.array([1])
+
+    def predict_proba(self, vector):
+        return np.array([[0.2, 0.8]])
+
+    def get_feature_importance(self):
+        return {}
+
+
+class _StubRegistry:
+    def __init__(self, model: _ModelStub) -> None:
+        self._model = model
+
+    def get_active_for_analyzer(self, target_analyzer: str):
+        return self._model
+
+    def load(self, model_name: str, model_version: str):
+        return self._model
+
+
+def _upload(client: TestClient, name: str, payload: bytes, mime: str) -> dict:
+    from tests.conftest import wait_for_analysis
+
+    created = client.post(
+        "/api/v1/analyze/upload",
+        files={"file": (name, payload, mime)},
+    )
+    assert created.status_code == 200, created.text
+    analysis_id = created.json()["analysis_id"]
+    fetched = client.get(f"/api/v1/analyze/{analysis_id}")
+    assert fetched.status_code == 200, fetched.text
+    queued = fetched.json()
+    assert queued["status"] in ("queued", "processing", "completed", "failed")
+    return wait_for_analysis(client, analysis_id)
+
+
+class TestPeInferenceIsOperational:
+    def test_pe_upload_reaches_the_model_and_returns_a_verdict(
+        self, client: TestClient, realistic_pe_bytes: bytes
+    ) -> None:
+        payload = _upload(
+            client, "realistic.exe", realistic_pe_bytes, MIME["pe"]
+        )
+
+        assert payload["file_type"] == "pe"
+        assert payload["verdict"] in ("malicious", "benign")
+        assert payload["ml_confidence"] is not None
+        assert 0.0 <= payload["ml_confidence"] <= 1.0
+        assert payload["model_name"] == "xgboost"
+        assert payload["model_version"]
+        assert payload["ml_error"] is None
+        assert payload["feature_schema_id"] == UNIVERSAL_SCHEMA.names_id
+        assert payload["schema_id"] == UNIVERSAL_SCHEMA.schema_id
+
+    def test_the_same_bytes_always_produce_the_same_score(
+        self, client: TestClient, realistic_pe_bytes: bytes
+    ) -> None:
+        first = _upload(client, "a.exe", realistic_pe_bytes, MIME["pe"])
+        second = _upload(client, "b.exe", realistic_pe_bytes, MIME["pe"])
+
+        assert first["ml_prediction"] == second["ml_prediction"]
+        assert first["ml_confidence"] == second["ml_confidence"]
+
+    def test_extracted_features_cover_every_required_key(
+        self, realistic_pe_bytes: bytes
+    ) -> None:
+        features = extract_universal_features(realistic_pe_bytes)
+        assert not (required_feature_keys() - set(features))
+        assert set(FEATURE_NAMES) <= set(features) | OPTIONAL_KEYS
+
+    def test_vector_matches_an_independently_generated_reference(
+        self, realistic_pe_bytes: bytes, training_pipeline
+    ) -> None:
+        """The vector the model scores must be the vector training built."""
+        _, training_flatten = training_pipeline
+        raw = extract_raw_features(realistic_pe_bytes)
+        assert raw, "raw extractor produced nothing for a structurally valid PE"
+
+        reference = training_flatten(raw)
+        ours = flatten_features(raw)
+
+        assert set(reference) == set(ours)
+        differing = {
+            key for key in reference if float(reference[key]) != float(ours[key])
+        }
+        assert differing <= STRING_DERIVED_FEATURES, sorted(differing)
+        assert not (required_feature_keys() - set(ours))
+
+    def test_optional_gap_is_zero_filled_not_rejected(
+        self, realistic_pe_bytes: bytes
+    ) -> None:
+        features = extract_universal_features(realistic_pe_bytes)
+        optional_key = next(iter(OPTIONAL_KEYS))
+        features.pop(optional_key, None)
+
+        result = InferenceService().predict(features, file_type="pe")
+
+        assert result.prediction in (0, 1)
+        assert 0.0 <= result.confidence <= 1.0
+
+    def test_extra_static_features_are_ignored_not_fatal(
+        self, realistic_pe_bytes: bytes
+    ) -> None:
+        """The PE analyzer merges static features in; extras must not break scoring."""
+        features = extract_universal_features(realistic_pe_bytes)
+        features["suspicious_api_count"] = 3
+        features["overlay_size"] = 128
+
+        result = InferenceService().predict(features, file_type="pe")
+        assert result.prediction in (0, 1)
+
+
+class TestRoutingRefusesUntrainedFormats:
+    def test_script_is_inconclusive_and_says_why(self, client: TestClient) -> None:
+        payload = _upload(
+            client,
+            "download.ps1",
+            b"Invoke-Expression $payload; Start-Process calc.exe",
+            MIME["script"],
+        )
+
+        assert payload["file_type"] == "script"
+        assert payload["verdict"] == "inconclusive"
+        assert payload["ml_confidence"] is None
+        assert payload["ml_prediction"] is None
+        assert payload["model_name"] is None
+        assert payload["ml_error"] is not None
+        assert "was not trained on 'script' files" in payload["ml_error"]
+        assert "pe, apk, pdf" in payload["ml_error"]
+
+    def test_static_findings_survive_the_refusal(self, client: TestClient) -> None:
+        payload = _upload(
+            client,
+            "cradle.ps1",
+            b"Invoke-Expression $payload; Start-Process calc.exe",
+            MIME["script"],
+        )
+
+        factors = [finding["factor_name"] for finding in payload["breakdown"]]
+        assert "Invoke-Expression (IEX)" in factors, factors
+
+    def test_archive_is_inconclusive_and_never_scored(
+        self, client: TestClient, sample_archive_bytes: bytes
+    ) -> None:
+        payload = _upload(client, "bundle.zip", sample_archive_bytes, MIME["archive"])
+
+        assert payload["file_type"] == "archive"
+        assert payload["verdict"] == "inconclusive"
+        assert payload["ml_confidence"] is None
+        assert payload["ml_prediction"] is None
+        assert "was not trained on 'archive' files" in payload["ml_error"]
+
+    @pytest.mark.parametrize("file_type", ["script", "archive", "unknown"])
+    def test_service_never_reaches_the_model_for_those_types(
+        self, file_type: str
+    ) -> None:
+        with pytest.raises(UnsupportedFileType):
+            InferenceService().predict({}, file_type=file_type)
+
+
+class TestC1Regression:
+    """A static-analysis-only feature vector must never be scored."""
+
+    def test_script_features_are_rejected_by_the_universal_contract(
+        self, tmp_path: Path
+    ) -> None:
+        from malguard.analyzers.script.features import extract_script_features
+
+        path = tmp_path / "sample.ps1"
+        path.write_bytes(b"Write-Host 'hi'")
+
+        features = extract_script_features(path)
+        assert features, "expected static script features"
+
+        with pytest.raises(FeatureSchemaMismatch) as excinfo:
+            MLEngine().predict(features, target_analyzer="universal")
+
+        assert "feature schema mismatch" in str(excinfo.value)
+
+    def test_reordered_model_never_scores(
+        self, realistic_pe_bytes: bytes
+    ) -> None:
+        """Reordering the contract silently permutes every feature (C1)."""
+
+        class _ReorderedModel(_ModelStub):
+            def __init__(self) -> None:
+                super().__init__(list(reversed(FEATURE_NAMES)))
+
+        model = _ReorderedModel()
+        engine = MLEngine(registry=_StubRegistry(model))
+
+        with pytest.raises(FeatureSchemaMismatch) as excinfo:
+            engine.predict(
+                extract_universal_features(realistic_pe_bytes),
+                target_analyzer="universal",
+            )
+
+        assert "contract order" in str(excinfo.value)
+        assert model.predict_calls == 0
+        assert model.last_vector is None
+
+    def test_reference_vector_is_what_the_model_scores(
+        self, realistic_pe_bytes: bytes, training_pipeline
+    ) -> None:
+        """Build the training-style vector and compare it with the model's."""
+        _, training_flatten = training_pipeline
+        raw = extract_raw_features(realistic_pe_bytes)
+        reference = training_flatten(raw)
+        ours = flatten_features(raw)
+
+        expected = np.array([reference.get(name, 0.0) for name in FEATURE_NAMES])
+        actual = np.array([ours.get(name, 0.0) for name in FEATURE_NAMES])
+
+        differing = np.flatnonzero(expected != actual)
+        assert set(FEATURE_NAMES[i] for i in differing) <= STRING_DERIVED_FEATURES

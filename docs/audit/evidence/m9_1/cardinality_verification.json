@@ -1,0 +1,1625 @@
+{
+  "summary": {
+    "method": {
+      "raw_byte_multiplicity": "sha256-free exact string equality of the raw line",
+      "canonical_multiplicity": "json.dumps(sort_keys=True, separators=(',',':')) equality",
+      "independence_note": "Does not import malguard.ml.splits; M9 used sample_digest (sha256 of canonical JSON). Agreement between raw-byte and canonical methods is the corroboration."
+    },
+    "corpus": {
+      "files": 128,
+      "physical_rows": 640000,
+      "distinct_canonical_samples": 320000,
+      "overall_multiplicity": 2.0,
+      "multiplicity_histogram": {
+        "2": 320000
+      }
+    },
+    "per_split": {
+      "train": {
+        "APK": {
+          "physical_rows": 416000,
+          "distinct_samples": 208000,
+          "multiplicity": 2.0,
+          "label_histogram_physical_rows": {
+            "0": 208000,
+            "1": 208000
+          },
+          "label_histogram_distinct_samples": {
+            "0": 104000,
+            "1": 104000
+          }
+        },
+        "PDF": {
+          "physical_rows": 104000,
+          "distinct_samples": 52000,
+          "multiplicity": 2.0,
+          "label_histogram_physical_rows": {
+            "0": 52000,
+            "1": 52000
+          },
+          "label_histogram_distinct_samples": {
+            "0": 26000,
+            "1": 26000
+          }
+        }
+      },
+      "test": {
+        "APK": {
+          "physical_rows": 96000,
+          "distinct_samples": 48000,
+          "multiplicity": 2.0,
+          "label_histogram_physical_rows": {
+            "0": 48000,
+            "1": 48000
+          },
+          "label_histogram_distinct_samples": {
+            "0": 24000,
+            "1": 24000
+          }
+        },
+        "PDF": {
+          "physical_rows": 24000,
+          "distinct_samples": 12000,
+          "multiplicity": 2.0,
+          "label_histogram_physical_rows": {
+            "0": 12000,
+            "1": 12000
+          },
+          "label_histogram_distinct_samples": {
+            "0": 6000,
+            "1": 6000
+          }
+        }
+      }
+    },
+    "cross_split_identical_samples": {
+      "APK": 0,
+      "PDF": 0
+    },
+    "cross_split_leakage_found": false,
+    "cross_format_identical_samples": 0,
+    "duplication_patterns": {
+      "two identical halves (file repeated end-to-end)": 128
+    },
+    "files_where_raw_and_canonical_disagree": 0,
+    "elapsed_seconds": 107.8
+  },
+  "per_file": [
+    {
+      "file": "apk/raw/2023-09-24_2023-09-30_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2023-10-01_2023-10-07_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2023-10-08_2023-10-14_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2023-10-15_2023-10-21_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2023-10-22_2023-10-28_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2023-10-29_2023-11-04_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2023-11-05_2023-11-11_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2023-11-12_2023-11-18_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2023-11-19_2023-11-25_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2023-11-26_2023-12-02_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2023-12-03_2023-12-09_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2023-12-10_2023-12-16_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2023-12-17_2023-12-23_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2023-12-24_2023-12-30_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2023-12-31_2024-01-06_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-01-07_2024-01-13_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-01-14_2024-01-20_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-01-21_2024-01-27_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-01-28_2024-02-03_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-02-04_2024-02-10_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-02-11_2024-02-17_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-02-18_2024-02-24_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-02-25_2024-03-02_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-03-03_2024-03-09_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-03-10_2024-03-16_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-03-17_2024-03-23_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-03-24_2024-03-30_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-03-31_2024-04-06_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-04-07_2024-04-13_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-04-14_2024-04-20_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-04-21_2024-04-27_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-04-28_2024-05-04_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-05-05_2024-05-11_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-05-12_2024-05-18_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-05-19_2024-05-25_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-05-26_2024-06-01_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-06-02_2024-06-08_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-06-09_2024-06-15_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-06-16_2024-06-22_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-06-23_2024-06-29_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-06-30_2024-07-06_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-07-07_2024-07-13_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-07-14_2024-07-20_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-07-21_2024-07-27_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-07-28_2024-08-03_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-08-04_2024-08-10_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-08-11_2024-08-17_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-08-18_2024-08-24_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-08-25_2024-08-31_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-09-01_2024-09-07_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-09-08_2024-09-14_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-09-15_2024-09-21_APK_train.jsonl",
+      "format": "APK",
+      "split": "train",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "pdf/raw/2023-09-24_2023-09-30_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2023-10-01_2023-10-07_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2023-10-08_2023-10-14_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2023-10-15_2023-10-21_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2023-10-22_2023-10-28_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2023-10-29_2023-11-04_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2023-11-05_2023-11-11_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2023-11-12_2023-11-18_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2023-11-19_2023-11-25_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2023-11-26_2023-12-02_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2023-12-03_2023-12-09_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2023-12-10_2023-12-16_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2023-12-17_2023-12-23_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2023-12-24_2023-12-30_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2023-12-31_2024-01-06_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-01-07_2024-01-13_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-01-14_2024-01-20_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-01-21_2024-01-27_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-01-28_2024-02-03_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-02-04_2024-02-10_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-02-11_2024-02-17_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-02-18_2024-02-24_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-02-25_2024-03-02_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-03-03_2024-03-09_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-03-10_2024-03-16_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-03-17_2024-03-23_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-03-24_2024-03-30_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-03-31_2024-04-06_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-04-07_2024-04-13_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-04-14_2024-04-20_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-04-21_2024-04-27_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-04-28_2024-05-04_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-05-05_2024-05-11_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-05-12_2024-05-18_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-05-19_2024-05-25_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-05-26_2024-06-01_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-06-02_2024-06-08_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-06-09_2024-06-15_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-06-16_2024-06-22_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-06-23_2024-06-29_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-06-30_2024-07-06_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-07-07_2024-07-13_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-07-14_2024-07-20_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-07-21_2024-07-27_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-07-28_2024-08-03_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-08-04_2024-08-10_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-08-11_2024-08-17_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-08-18_2024-08-24_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-08-25_2024-08-31_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-09-01_2024-09-07_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-09-08_2024-09-14_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-09-15_2024-09-21_PDF_train.jsonl",
+      "format": "PDF",
+      "split": "train",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "apk/raw/2024-09-22_2024-09-28_APK_test.jsonl",
+      "format": "APK",
+      "split": "test",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-09-29_2024-10-05_APK_test.jsonl",
+      "format": "APK",
+      "split": "test",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-10-06_2024-10-12_APK_test.jsonl",
+      "format": "APK",
+      "split": "test",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-10-13_2024-10-19_APK_test.jsonl",
+      "format": "APK",
+      "split": "test",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-10-20_2024-10-26_APK_test.jsonl",
+      "format": "APK",
+      "split": "test",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-10-27_2024-11-02_APK_test.jsonl",
+      "format": "APK",
+      "split": "test",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-11-03_2024-11-09_APK_test.jsonl",
+      "format": "APK",
+      "split": "test",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-11-10_2024-11-16_APK_test.jsonl",
+      "format": "APK",
+      "split": "test",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-11-17_2024-11-23_APK_test.jsonl",
+      "format": "APK",
+      "split": "test",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-11-24_2024-11-30_APK_test.jsonl",
+      "format": "APK",
+      "split": "test",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-12-01_2024-12-07_APK_test.jsonl",
+      "format": "APK",
+      "split": "test",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "apk/raw/2024-12-08_2024-12-14_APK_test.jsonl",
+      "format": "APK",
+      "split": "test",
+      "rows": 8000,
+      "distinct_canonical": 4000,
+      "multiplicity_histogram": {
+        "2": 4000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 4000
+    },
+    {
+      "file": "pdf/raw/2024-09-22_2024-09-28_PDF_test.jsonl",
+      "format": "PDF",
+      "split": "test",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-09-29_2024-10-05_PDF_test.jsonl",
+      "format": "PDF",
+      "split": "test",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-10-06_2024-10-12_PDF_test.jsonl",
+      "format": "PDF",
+      "split": "test",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-10-13_2024-10-19_PDF_test.jsonl",
+      "format": "PDF",
+      "split": "test",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-10-20_2024-10-26_PDF_test.jsonl",
+      "format": "PDF",
+      "split": "test",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-10-27_2024-11-02_PDF_test.jsonl",
+      "format": "PDF",
+      "split": "test",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-11-03_2024-11-09_PDF_test.jsonl",
+      "format": "PDF",
+      "split": "test",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-11-10_2024-11-16_PDF_test.jsonl",
+      "format": "PDF",
+      "split": "test",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-11-17_2024-11-23_PDF_test.jsonl",
+      "format": "PDF",
+      "split": "test",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-11-24_2024-11-30_PDF_test.jsonl",
+      "format": "PDF",
+      "split": "test",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-12-01_2024-12-07_PDF_test.jsonl",
+      "format": "PDF",
+      "split": "test",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    },
+    {
+      "file": "pdf/raw/2024-12-08_2024-12-14_PDF_test.jsonl",
+      "format": "PDF",
+      "split": "test",
+      "rows": 2000,
+      "distinct_canonical": 1000,
+      "multiplicity_histogram": {
+        "2": 1000
+      },
+      "pattern": "two identical halves (file repeated end-to-end)",
+      "raw_distinct": 1000
+    }
+  ]
+}

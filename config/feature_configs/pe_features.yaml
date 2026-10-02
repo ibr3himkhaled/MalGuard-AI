@@ -1,0 +1,63 @@
+name: pe_features
+description: PE file feature configuration
+
+features:
+  - name: file_size
+    type: int
+    description: File size in bytes
+
+  - name: entropy
+    type: float
+    description: Shannon entropy of the file
+
+  - name: num_sections
+    type: int
+    description: Number of PE sections
+
+  - name: suspicious_api_count
+    type: int
+    description: Count of suspicious imported APIs
+
+  - name: has_tls_callbacks
+    type: bool
+    description: Has TLS callbacks
+
+  - name: has_relocation
+    type: bool
+    description: Has relocation directory
+
+  - name: subsystem
+    type: int
+    description: PE subsystem value
+
+  - name: image_base
+    type: float
+    description: Image base address
+
+  - name: section_max_entropy
+    type: float
+    description: Maximum entropy across sections
+
+  - name: section_min_entropy
+    type: float
+    description: Minimum entropy across sections
+
+  - name: num_imports
+    type: int
+    description: Number of imported DLLs
+
+  - name: num_exports
+    type: int
+    description: Number of exported symbols
+
+  - name: has_debug
+    type: bool
+    description: Has debug directory
+
+  - name: has_signature
+    type: bool
+    description: Has digital signature
+
+  - name: byte_histogram_0_15
+    type: float
+    description: Byte value histogram bucket 0-15

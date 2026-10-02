@@ -1,0 +1,53 @@
+# MalGuard pinned build toolchain (M9.2)
+#
+# The installer is part of the environment. requirements.lock.txt pins what gets
+# installed, but not what reads the lock, and the two are not interchangeable:
+#
+#   Python 3.12.0 ensurepip ships pip 23.2.1 (Dec 2023)
+#   the audit environment runs  pip 26.1.2
+#
+# Those differ in a way that breaks the lock. pip 23.2.1 cannot parse the
+# hash-pinned local wheel that thrember requires, so
+#
+#   pip install -r requirements.lock.txt
+#
+# fails outright on a default fresh venv with
+#
+#   ERROR: Invalid requirement: 'thrember @ file:...whl'
+#
+# M9.2 hit this during clean-environment verification. Installing the lock is
+# only reproducible if the reader is pinned too, so this file exists and the
+# order matters.
+#
+# Bootstrap, from the repository root, with a fresh interpreter:
+#
+#   python -m venv .venv
+#
+#   .venv\Scripts\python -m pip install --require-virtualenv \
+#       -r requirements-toolchain.txt
+#
+#   .venv\Scripts\python -m pip install \
+#       -r requirements-toolchain.txt \
+#       -r requirements.lock.txt
+#
+# .venv\Scripts\python -m pip install -e ".[dev]" --no-deps
+#
+# The second command is the authoritative one; passing both files in a single
+# invocation lets pip resolve the lock against the pinned installer instead of
+# whatever ensurepip happened to provide. Use --require-virtualenv so a stray
+# run against a system interpreter cannot silently mutate a machine-wide
+# environment.
+#
+# setuptools is pinned because the editable install above builds from
+# pyproject.toml. It is a build dependency and is deliberately absent from
+# requirements.lock.txt, which describes the runtime closure only.
+# wheel is pinned for the same reason: the M9.2 recovery build of the thrember
+# wheel depends on it.
+#
+# These three are installer tooling, not application dependencies. Upgrading
+# them is a deliberate act with its own verification, not a side effect of
+# running pip install.
+
+pip==26.1.2
+setuptools==84.0.0
+wheel==0.45.1

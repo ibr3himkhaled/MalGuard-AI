@@ -1,0 +1,194 @@
+[
+  {
+    "file": "kernel32.dll",
+    "bytes": 815456,
+    "raw_keys": 13,
+    "flat_keys": 240,
+    "missing_required": [],
+    "diff_vs_reference": [
+      "machine",
+      "subsystem"
+    ],
+    "prediction": 0,
+    "confidence": 0.001651,
+    "model": "xgboost:1.0",
+    "schema_id": "9e8169dd826762ec",
+    "feature_schema_id": "d0382dd831d6348a"
+  },
+  {
+    "file": "ntdll.dll",
+    "bytes": 2187392,
+    "raw_keys": 13,
+    "flat_keys": 240,
+    "missing_required": [],
+    "diff_vs_reference": [
+      "machine",
+      "subsystem"
+    ],
+    "prediction": 0,
+    "confidence": 0.001309,
+    "model": "xgboost:1.0",
+    "schema_id": "9e8169dd826762ec",
+    "feature_schema_id": "d0382dd831d6348a"
+  },
+  {
+    "file": "cmd.exe",
+    "bytes": 323584,
+    "raw_keys": 13,
+    "flat_keys": 240,
+    "missing_required": [],
+    "diff_vs_reference": [
+      "machine",
+      "subsystem"
+    ],
+    "prediction": 0,
+    "confidence": 0.003559,
+    "model": "xgboost:1.0",
+    "schema_id": "9e8169dd826762ec",
+    "feature_schema_id": "d0382dd831d6348a"
+  },
+  {
+    "file": "shell32.dll",
+    "bytes": 8806864,
+    "raw_keys": 13,
+    "flat_keys": 240,
+    "missing_required": [],
+    "diff_vs_reference": [
+      "machine",
+      "subsystem"
+    ],
+    "prediction": 0,
+    "confidence": 0.001318,
+    "model": "xgboost:1.0",
+    "schema_id": "9e8169dd826762ec",
+    "feature_schema_id": "d0382dd831d6348a"
+  },
+  {
+    "file": "advapi32.dll",
+    "bytes": 728664,
+    "raw_keys": 13,
+    "flat_keys": 240,
+    "missing_required": [],
+    "diff_vs_reference": [
+      "machine",
+      "subsystem"
+    ],
+    "prediction": 0,
+    "confidence": 0.000603,
+    "model": "xgboost:1.0",
+    "schema_id": "9e8169dd826762ec",
+    "feature_schema_id": "d0382dd831d6348a"
+  },
+  {
+    "file": "user32.dll",
+    "bytes": 1778176,
+    "raw_keys": 13,
+    "flat_keys": 240,
+    "missing_required": [],
+    "diff_vs_reference": [
+      "machine",
+      "subsystem"
+    ],
+    "prediction": 0,
+    "confidence": 0.003761,
+    "model": "xgboost:1.0",
+    "schema_id": "9e8169dd826762ec",
+    "feature_schema_id": "d0382dd831d6348a"
+  },
+  {
+    "file": "ws2_32.dll",
+    "bytes": 476592,
+    "raw_keys": 13,
+    "flat_keys": 240,
+    "missing_required": [],
+    "diff_vs_reference": [
+      "machine",
+      "subsystem"
+    ],
+    "prediction": 0,
+    "confidence": 0.000839,
+    "model": "xgboost:1.0",
+    "schema_id": "9e8169dd826762ec",
+    "feature_schema_id": "d0382dd831d6348a"
+  },
+  {
+    "file": "crypt32.dll",
+    "bytes": 1464152,
+    "raw_keys": 13,
+    "flat_keys": 240,
+    "missing_required": [],
+    "diff_vs_reference": [
+      "machine",
+      "subsystem"
+    ],
+    "prediction": 0,
+    "confidence": 0.000475,
+    "model": "xgboost:1.0",
+    "schema_id": "9e8169dd826762ec",
+    "feature_schema_id": "d0382dd831d6348a"
+  },
+  {
+    "file": "ole32.dll",
+    "bytes": 1716304,
+    "raw_keys": 13,
+    "flat_keys": 240,
+    "missing_required": [],
+    "diff_vs_reference": [
+      "machine",
+      "subsystem"
+    ],
+    "prediction": 0,
+    "confidence": 0.002708,
+    "model": "xgboost:1.0",
+    "schema_id": "9e8169dd826762ec",
+    "feature_schema_id": "d0382dd831d6348a"
+  },
+  {
+    "file": "gdi32.dll",
+    "bytes": 179216,
+    "raw_keys": 13,
+    "flat_keys": 240,
+    "missing_required": [],
+    "diff_vs_reference": [
+      "machine",
+      "subsystem"
+    ],
+    "prediction": 0,
+    "confidence": 0.00105,
+    "model": "xgboost:1.0",
+    "schema_id": "9e8169dd826762ec",
+    "feature_schema_id": "d0382dd831d6348a"
+  },
+  {
+    "file": "where.exe",
+    "bytes": 61440,
+    "raw_keys": 13,
+    "flat_keys": 240,
+    "missing_required": [],
+    "diff_vs_reference": [
+      "machine",
+      "subsystem"
+    ],
+    "prediction": 0,
+    "confidence": 0.002362,
+    "model": "xgboost:1.0",
+    "schema_id": "9e8169dd826762ec",
+    "feature_schema_id": "d0382dd831d6348a"
+  },
+  {
+    "file": "notepad.exe",
+    "bytes": 364544,
+    "raw_keys": 13,
+    "flat_keys": 240,
+    "missing_required": [],
+    "diff_vs_reference": [
+      "machine",
+      "subsystem"
+    ],
+    "prediction": 0,
+    "confidence": 0.018242,
+    "model": "xgboost:1.0",
+    "schema_id": "9e8169dd826762ec",
+    "feature_schema_id": "d0382dd831d6348a"
+  }
+]

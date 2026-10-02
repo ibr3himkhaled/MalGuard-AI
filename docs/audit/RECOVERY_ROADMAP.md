@@ -1,0 +1,644 @@
+# RECOVERY ROADMAP — MalGuard AI
+
+**Audit date:** 2026-09-25
+**Status:** approved and in progress. **M1 (Stabilise) completed and Gate G1 passed on 2026-09-25. M2 (Honesty Pass) completed and Gate G2 passed on 2026-09-25. M3–M6 completed, gates passed. M7 (Persistence Decision) completed and Gate G7 passed on 2026-09-26. M8 (Dataset Recovery & Honesty) completed and Gate G8 closed on 2026-09-27. M9 (Reproducible ML) completed and Gate G9 closed on 2026-09-27** — one command regenerates the per-format recorded metrics from hash-verified data, delta 0.0; it also found that every corpus row is duplicated exactly twice (640,000 rows are 320,000 distinct samples) and that the training script is no longer re-runnable. **M9.1 (Sample-Count Remediation) completed on 2026-09-28** — `num_samples` now means distinct samples throughout, the legacy training script can no longer write to the production model directory, and the pooled 1,212,000-row metrics are preserved but marked unverified and withheld; full suite 1014 passed, all 6 production artifacts unchanged, no retrain. M9.1 does not authorise a retrain. **M10 (Frontend Completion) executed on 2026-09-28 and completed with two documented gaps; Gate G10 is NOT passed** — 3 of its 4 clauses are met (server-side pagination/filtering/search verified by 131 tests, no `Math.random` in templates, risk explanation rendered) and the fourth, "dashboard renders with the network disabled", is unmet because **FE-14 CDN vendoring was not delivered**, so Tailwind Play and Chart.js are still fetched from jsDelivr and `style-src` still permits `'unsafe-inline'`. FE-09 and FE-16 are partial. M10 also fixed a live cross-user report-disclosure vulnerability and two latent honesty bugs (`risk_score` conflating 0.0 with "never measured"; a `model_signal`/`model_output` CHECK/ORM/engine disagreement), full suite 1235 passed, all 8 protected artifacts unchanged, no browser verification performed. **M10.1 (Frontend Completion, Recovery & Hardening) completed on 2026-09-29; Gate G10 is now CLOSED on all four clauses** — FE-14 vendored every external frontend dependency (Tailwind compiled, Chart.js, Inter subsets self-hosted) and emptied all three CSP origin tuples; a production-database incident was recovered to an empty, verified, revision-`8c1d4f2a9b30` state (SHA-256 `06f2f6cc…d964949`); the stale-schema startup contract, the seed timestamp bug, and a credential-store isolation gap were fixed; the M10 migration was corrected after rehearsal on a populated copy showed it rewrote rows before widening its CHECK; a guarded 10,000-row history benchmark passed the 500 ms unfiltered p95 budget (admin p95 27.8 ms); and **the real-browser run found two silent script-load-order bugs that every static and Node layer had passed** — `MG.recallPending()` throwing on every upload page load, and the dashboard charts never drawing — both now fixed and pinned by 9 mutation-checked tests. Full suite **1306 passed**, production `malguard.db` and `users.json` unchanged. **A second browser pass later the same day found a third silent defect and closed the last CSP exception.** Removing `'unsafe-inline'` from `style-src` was supposed to be tidying, but a nonce in `style-src` causes `'unsafe-inline'` to be *ignored* — so the three `style="width: N%"` attributes that exception existed for had been refused all along, and every additivity and feature-importance bar on the result page was rendering at its default width (30 bars measured at two widths, 0 and 100) while the number printed beside it stayed correct. Nothing asserted that a bar was drawn. The widths now ride in a per-request nonce'd `<style>` block; `style-src` is `'self'` plus a nonce with no exception, pinned by two static tests and by a browser check that compares each bar's painted width against the share its own rule declares (worst drift 0.02px). Two further defects in earlier M10.1 code were found and fixed the same way: a bearer-authenticated request clobbered a live session's CSRF cookie, and a test fixture still encoded a verdict rule that had since been made authoritative. A second harness, `scripts/verify_browser_workflows.py`, now drives real Chrome through the complete upload-to-terminal-state path, the failed and never-scored presentations, interrupted-upload recovery, session expiry and re-login, two role-scoped sessions, and history filtering, deep pages and malformed input — 55/55 checks at 10,000 rows, deep page 398/403, 0 external requests, no page errors. Full suite **1322 passed**, production `malguard.db` and `users.json` unchanged by hash. M11 onward are still unexecuted.
+
+---
+
+## 0. Ground Rules for the Recovery Phase
+
+1. **Read-only audit is complete.** All 11 deliverables in `docs/audit/` were produced from the code as found; no application code was modified.
+2. **One milestone at a time**, each with an explicit verification gate that must pass before the next begins.
+3. **Every fix lands with a regression test.** A fix without a test that fails before and passes after does not count as done.
+4. **No new features until M5.** Credibility first.
+5. **Nothing is claimed in the UI that the system does not actually do** — this rule is enforced at M2 and re-checked at M12.
+
+---
+
+## Milestone Map
+
+| # | Milestone | Closes | Primary evidence of completion |
+| --- | --- | --- | --- |
+| M1 | Stabilise | C3, C4, M1, M2, M24, TST-3 | `pytest` green with 4 new regression tests |
+| M2 | Honesty pass | FE-01, FE-06, FE-07, FE-08, H11, H12, M17, M18, L13 | Manual page-by-page claim audit |
+| M3 | Feature-schema contract | **C1, C2**, ML-1, ML-3, M25, TST-1 | Contract test gate |
+| M4 | Execution isolation | **C6, C7**, SEC-02/03/07/08, M4 | 12 concurrent analyses, API stays responsive |
+| M5 | Security baseline | C5, SEC-04/05/06/13/15/21, H14 | Security test suite |
+| M6 | Explainability & verdicts | H1, H4, FE-04, FE-05, F-1, F-7 | Panels match their labels |
+| M7 | Persistence decision | H6, SEC-15, M19, M22 | Either DB wired or `db/` removed |
+| M8 | Dataset recovery & honesty | DS-1..DS-9, H2, F-11 | 10/10 adapters report true status — **gate closed 2026-09-27** |
+| M9 | Reproducible ML | H9, ML-5, ML-6, F-6 | One command regenerates recorded metrics — **gate closed 2026-09-27**; found 2× row duplication and a non-rerunnable pipeline |
+| M9.1 | Sample-count remediation | H9, ML-5 | Counts corrected at distinct/row level, training entry point contained — **closed 2026-09-28** |
+| M9.2 | Vectorizer recovery | H9, ML-5, F-6 | `thrember` recovered, hash-pinned, behaviourally verified; clean env 1054 passed — **closed 2026-09-28** |
+| M10 | Frontend completion | FE-09, FE-10, FE-11, FE-12, FE-13, FE-17, F-3 | History with pagination works — **met**; G10 as a whole **not** passed (FE-14 outstanding) |
+| M11 | Deployment & quality gates | SEC-11/12, M8, M9, M26–M29, L1, L2, TST-10 | `docker compose up` works; `ruff`+`mypy`+CI green |
+| M12 | Final review & demo prep | Everything remaining | Full regression + claim audit + report |
+
+### Live measurements and release blockers (recorded during M1 / M2)
+
+These are observed measurements, not hypothetical audit findings. They stay here
+until the milestone that owns them closes.
+
+- **C6 confirmed live.** During the M1 verification a `GET /api/v1/analyze/{id}`
+  issued at t = 597 ms did not return until t = 5407 ms — a **4.8 s event-loop
+  stall** caused by CPU-bound analysis running on the request/`BackgroundTasks`
+  path. Nothing in M1, M2 or M3 removes this; only **M4** does.
+- **Release blockers still open:** no authentication (C5 / SEC-01), no rate
+  limiting (SEC-06), no execution isolation (C7), no enforced analysis timeout
+  (`settings.analysis_timeout_seconds` is currently dead), and CORS configured
+  with `allow_origins=["*"]` plus `allow_credentials=True`.
+  **This system must not be described as production-ready while any of these are open.**
+- **Ordering constraint:** M4 (execution isolation) must land **before** the
+  application is run with concurrent production uploads. M6 stays a separate
+  milestone, but its explainability/verdict work must also be scheduled before
+  concurrent production traffic is enabled. **Both M4 and M6 are now complete**,
+  so this constraint is satisfied. **D3 persistence was closed by M7 on
+  2026-09-26** — the SQL path is live, migrated and verified. **`SEC-20`
+  (quarantine) is now the only open item from this list before production
+  traffic.**
+
+---
+
+## M1 — Stabilise (do first; nothing else is safe until this lands)
+
+**Scope**
+
+| Fix | File |
+| --- | --- |
+| `dangerous_perms` variable name | `malguard/risk/engine.py:93` |
+| Queued/processing state retrievable — return `202` + status, or expose `task_queue.get_status()` on its own route | `api/analysis_store.py:125`, `api/routes/analyze.py:226` |
+| Replace `except Exception: pass` with logged, surfaced failure | `api/routes/analyze.py:66-72` |
+| Add an `inconclusive`/`error` risk state so failed analyses are not scored `0.0 / low` | `risk/engine.py:246` |
+| Real dependency checks in `/api/v1/health` | `api/routes/health.py` |
+| Guard `setup_logging()` against duplicate handlers | `common/utils/logger.py:10-24` |
+| Delete the orphaned 37.5 MB upload in `uploads/` (audit artefact) + add a startup sweep | `uploads/` |
+
+**Tests to add:** regression for the `dangerous_permissions` path; queued-state retrievable; store round-trip; corrupted `analyses.json` handled loudly.
+
+**Gate G1:** `pytest -q` green including ≥4 new tests; `POST /upload` → `GET /{id}` returns a non-404 status while running; `risk_engine.compute({'dangerous_permissions': 3}, None)` no longer raises.
+
+---
+
+## M2 — Honesty Pass (pure removal/correction; low risk, high credibility)
+
+**Scope**
+
+- FE-01 XSS: replace `innerHTML` sinks with `textContent` (`upload.html:105,125,152`).
+- FE-06 `about.html`: correct Python version, drop Plotly/SHAP claims, use real accuracy (96.22 %) or remove the number, fix "2,381 PE Features", fix "5 Formats", drop the non-existent capabilities.
+- FE-07 `upload.html:65`: real size limit (200 MB), real retention behaviour, real extension list.
+- FE-08 `models.html:9,88`: correct training claim, remove reference to `scripts/train_all_models.py`.
+- H11/H12/M17/M18/L13: footer metric from the registry; format count from `ALL_EXTENSIONS`.
+- FE-04/FE-05 quick fix: **rename** the panels now ("Global Feature Importance (impurity-based)", "Model Feature Weights"); full SHAP wiring deferred to M6.
+- FE-02 quick fix: remove the "Ensemble: RF + XGBoost + LightGBM" string.
+
+**Gate G2:** every template string checked against a fact table (no metric, count, capability or limit hardcoded); XSS filename `<img src=x onerror=alert(1)>.exe` renders as literal text in the progress panel.
+
+---
+
+## M3 — Feature-Schema Contract (the central fix)
+
+**Scope**
+
+1. Define a `FeatureSchema` per analyzer: the exact ordered list of names it produces.
+2. Persist the required schema with the model (it already is — `models/*.json:feature_names`).
+3. `MLEngine._vectorize` **raises on mismatch** instead of zero-filling (`ml/engine.py:58-64`).
+4. Single evaluation site: remove the always-failing analyzer-level `predict()` calls, or make the pipeline the only caller.
+5. Route by compatibility: formats the model cannot serve return `inconclusive` (F-1), never a fabricated probability.
+6. Realign the PE analyzer to the model's 231-name schema (EMBER/thrember feature extraction) — or, if that is too large for M3, land steps 1–5 first so the system *refuses* rather than lies, and schedule the PE alignment as **M3b**.
+7. `target_analyzer` compatibility matrix exposed in the API and UI (F-4).
+
+**Tests:** the contract test from `TESTING_STRATEGY.md` §3 T-1, run in CI.
+
+**Gate G3:** uploading `Write-Host "hello world"` no longer yields `is_malicious=True`; unrelated `.exe`/`.zip` no longer produce byte-identical confidences; the contract test fails on a deliberately broken schema and passes on the fixed one.
+
+> **Decision point:** M3 is the largest single change. If the EMBER PE feature alignment proves too costly, the acceptable fallback is a system that reports `inconclusive` for formats it cannot serve. What is *not* acceptable is shipping C1.
+
+---
+
+## M4 — Execution Isolation
+
+**Scope**
+
+1. Move `_run_analysis` off the event loop into a bounded worker (`ProcessPoolExecutor` with `max_workers=N`, or a dedicated thread pool with a semaphore — Celery/Redis explicitly **not** required).
+2. Enforce `settings.analysis_timeout_seconds` (currently dead).
+3. Enforce `security/limits.py` constants.
+4. Chunked upload with early size abort (SEC-09); stop reading the whole body into RAM.
+5. Vectorise PE entropy/histogram with `numpy.bincount` (M4) — 256 full passes → 1 pass.
+6. Cache `get_feature_importance()` at registration (M5) — 50 ms → ~0.
+7. Cap `task_queue`/`analysis_store` growth (SEC-23).
+
+**Gate G4:** with 12 concurrent 37 MB uploads in flight, `GET /api/v1/health` responds in < 200 ms throughout; peak RSS bounded; a deliberately hanging analysis is terminated at the configured timeout; PE extraction for a 37.5 MB file well under the current 12.61 s.
+
+---
+
+## M5 — Security Baseline
+
+**Scope:** SEC-01 (API-key middleware), SEC-04 (CORS origin list), SEC-05 (fail-fast on default secret when `env=production`), SEC-06 (rate limiter), SEC-13 (security headers), SEC-15 (atomic `analyses.json` write), SEC-16/17 (path + `Content-Disposition`), SEC-18 (magic-byte detection), SEC-20 (quarantine wiring — now meaningful because M3 landed).
+
+**Tests:** auth rejection, rate-limit 429, CORS origin echo, XSS round-trip, artifact-hash verification.
+
+**Gate G5:** `pytest` security suite green; unauthenticated call to `/api/v1/analyze/upload` → 401; 31st request in a minute → 429; response headers include `X-Content-Type-Options` and a CSP.
+
+> **Status: COMPLETE — G5 PASS (4/4).** Report: `M5_COMPLETION_REPORT.md`.
+> 515 passed / 2 warnings, security suite 237 passed, coverage 69 %, M5-touched
+> scope lint-clean, 78/78 live checks against `uvicorn`, production history
+> byte-identical. All four G5 criteria verified.
+>
+> Nine defects were found and fixed during M5 verification, including four in the
+> final pass: **no security headers at all** (the fourth G5 criterion was
+> genuinely unmet), a **ReportLab markup-injection** sink in report generation,
+> a **report directory that was never created at write time**, and the
+> **absolute-path leak / uploader-echoing `Content-Disposition`** (SEC-16/17).
+>
+> **SEC-20 (quarantine) remains open and is deliberately deferred.** The audit
+> says "wire post-fix of C1" but never defines the trigger, and every plausible
+> trigger silently changes which files get analysed. `QuarantineManager` is
+> intact; closing it needs a decided trigger policy and belongs with M7/M8.
+> See `M5_COMPLETION_REPORT.md` §6 for the full limitation list, including
+> per-process rate limiting. The `'unsafe-inline'` once left in `style-src`
+> pending FE-14 vendoring **is now closed**: FE-14 delivered in M10.1, and the
+> last exception -- three `style="width: N%"` attributes whose values are
+> computed per finding -- was removed at the same time. Removing it exposed a
+> defect rather than causing one: a nonce in `style-src` causes
+> `'unsafe-inline'` to be *ignored*, so those attributes had been refused all
+> along and every data bar on the result page had been rendering at its default
+> width. Only measuring a bar in a real browser found it. `style-src` is now
+> `'self'` plus a nonce with no exception, pinned by two static tests and by the
+> declared-share-vs-painted-width check in `scripts/verify_browser_workflows.py`.
+
+---
+
+## M6 — Explainability & Verdicts
+
+**Scope:** wire `ml/explainability/shap_explainer.py` (TreeExplainer) **or** permanently drop the word SHAP everywhere; correct the ML-confidence description so it reports P(predicted class) (H4); implement F-1 verdict states; real entropy/size values in the detail panel (FE-05).
+
+> The M2 pass already renamed the panel away from SHAP and made the four verdict
+> states visible in the UI. The underlying explainability wiring still belongs to
+> M6, and M6 must be scheduled before concurrent production uploads are enabled
+> (see the ordering constraint in the Milestone Map).
+
+**Gate G6:** a benign file's explanation no longer reads "predicted malware"; every panel label matches the quantity it displays; signed contributions are genuinely signed.
+
+> **Status: COMPLETE - G6 PASS (3/3).** Report: `M6_COMPLETION_REPORT.md`.
+> 568 passed / 5 warnings, coverage 72 %, security suite 237 passed, M4 isolation
+> + security 261 passed, M6-scope lint clean, 40/40 live checks against `uvicorn`.
+>
+> The choice was to wire SHAP for real, not to drop the word: verified TreeSHAP
+> on registered tree models, in log-odds units with a disclosed zero-feature
+> baseline, additivity enforced. M3's D2 contract is intact — out-of-schema input
+> still refuses to be scored. The four verdict states (F-1) are implemented across
+> the store, API, dashboard and PDF, and ML confidence now reads as
+> P(predicted class) (H4).
+>
+> Nine further defects were found and fixed during verification, including
+> `generate_summary_pdf` averaging crashed analyses' `0.0` into the risk average
+> — the exact confusion the verdict contract exists to prevent. `SEC-20`
+> (quarantine) remains open, as at M5. D3 persistence stays deferred to M7.
+> See `M6_COMPLETION_REPORT.md` 6 for the full limitation list.
+
+---
+
+## M7 — Persistence Decision
+
+**Scope:** choose one —
+- **(a) Commit to SQL:** stop ignoring `malguard/db/migrations/versions/`, generate an initial migration, wire `analysis_store` through `get_db`, drop the JSON file store.
+- **(b) Delete the DB layer:** remove `malguard/db/**`, `alembic.ini`, the `database_url` setting, and the Postgres service from `docker-compose.yml`; keep (and harden) the JSON store with atomic writes + TTL.
+
+Also: persist features (M19) if explainability needs them across restarts; add retention policy (M22).
+
+**Gate G7:** exactly one persistence path exists and is tested; `docker-compose.yml` contains no unused service.
+
+> **Status: COMPLETE — G7 PASS (2/2).** Report: `M7_COMPLETION_REPORT.md`.
+> Option **(a)**, commit to SQL. 667 passed, 76 % coverage, M5 security 238
+> passed, M4 isolation + security 241 passed, M7-scope `ruff` and `mypy` clean,
+> `alembic check` reports no drift, and the production legacy file is
+> byte-identical after the full suite.
+>
+> The store kept its whole public API and `AnalysisResult` return type, so the
+> routes, the dashboard and the M4 executor were not rewritten — a dict became a
+> transactional schema. The JSON path survives only inside the one-shot importer,
+> and a test walks the AST of `analysis_store` to keep it that way. The initial
+> migration `1ec6034b4791` creates 16 application tables.
+>
+> The substantive result is that the honest answers M2 and M6 established are now
+> **representable**: `is_malicious` is nullable, `risk_assessments.scored`
+> separates "no score" from `0.0`, and `analyses.interrupted` distinguishes a
+> crash from a failure. None of those fit in a list of dicts.
+>
+> Migration of the 152 existing records was verified end to end against a copy:
+> validate → dry run (0 rows written) → import (152; 140 ML-backed, 12
+> static-only) → verify (0 mismatches) → idempotent re-import → rollback
+> (exactly 152, source untouched) → re-import. `legacy_imports` records the exact
+> ids written, so rollback cannot touch a row created after the import.
+>
+> M19 landed as optional, **off by default**, digest-anchored feature storage
+> with age and count retention (M22), and `/api/v1/health` now reports the
+> database including schema currency.
+>
+> Defects found and fixed during verification are listed in the report §5,
+> including a shutdown-ordering bug that left the SQLite file locked on Windows
+> and a real detached-instance bug in the feature vector reads.
+>
+> **G7's second criterion (`docker-compose.yml` contains no unused service) was
+> initially not met** and the check was nearly skipped: verifying it meant
+> grepping for actual use, which found `redis` still provisioned with an unused
+> `redis_url` setting, an unused dependency, and a `MALGUARD_REDIS_URL` line in
+> `.env` whose own comment read "declared, not used". All removed. `api` and `db`
+> remain, and `db` is now genuinely wired. **`SEC-20` (quarantine) remains open**,
+> as at M5 and M6: `QuarantineManager` is intact and `file_samples.quarantined`
+> now has somewhere to record the answer, but the trigger policy is still
+> undecided. `celery`/`aiofiles`/`python-magic` (M28) stay with M11. M8 remains the
+> milestone where the about page's accuracy claim has to become supportable or be
+> removed.
+
+---
+
+## M8 — Dataset Recovery & Honesty
+
+**Scope:** `DATASET_STRATEGY.md` D1 (de-duplicate ~9 GB, manifest, remove stale cache/nested dirs) → D2 (recover EMBER2024 PE) → D4 (wire `deduplicator`, fix or remove `balancer`); make `/api/v1/datasets` report real `validate()` status (H2) and build F-11.
+
+**Gate G8:** all 10 adapters report their true status; no byte-identical file pair remains; `datasets/MANIFEST.json` records SHA-256 + row count + label histogram per source.
+
+**Status: 3 of 3 met — G8 CLOSED 2026-09-27.** See `M8_FINAL_GATE_REPORT.md`
+and `datasets/DEDUPLICATION_REPORT.md`.
+
+- **Met — true status.** 10/10 adapters report a real state: 2 `available`
+  (`ember2024_apk`, `ember2024_pdf`), 8 `missing`. `available` is no longer
+  reachable as a verdict, `validation_pending` + `truncated` replace silent
+  partial passes, and unknown counts stay `null` end to end.
+- **Met — manifest.** 142/142 files hashed, **10,797,760,166 bytes**, plus a
+  `sources` block with per-source SHA-256, row count, and label histogram for
+  all 10 adapters. APK 512,000 rows (256k/256k); PDF 128,000 (64k/64k).
+  The APK/PDF counts were previously recorded as 1,024,000 and 384,000; those
+  figures counted each row twice under `apk/` and three times under `pdf/`
+  because the census walked the flat/ copies as well as `raw/`.
+- **Met — de-duplication.** **194** redundant files, **3,612,226,926 bytes**
+  (not the ~9 GB estimate), removed after an out-of-tree recovery copy was
+  written and re-verified. They came from `shutil.copy2` into
+  `ember2024/*/flat/`; `raw/` is canonical. The regenerated manifest now
+  reports **0 duplicate groups / 0 redundant bytes**, and the held-out
+  evaluation reproduces bit-for-bit. See `DEDUPLICATION_REPORT.md`.
+- **Also corrected:** M8 working notes said the collection was 13.4 GB and that
+  archives were unverified. Both were wrong; the collection is 14.4 GB and the
+  manifest now hashes archives by default (`--check` previously could not
+  detect a changed archive).
+- **Regression found and fixed while closing the gate:** the adapter copied all
+  64 raw splits into `flat/` *before* checking whether the `.dat` features
+  already existed, so any training preparation would have restored 2.6 GB of
+  duplicates. Vectorization now stages JSONL in a disposable directory and
+  keeps only the `.dat` output. Six regression tests pin it.
+- **Not done:** EMBER2024 PE is still not recovered; `balancer` is unwired and
+  `imblearn` is absent. Neither blocks G8.
+
+---
+
+## M9 — Reproducible ML
+
+**Scope:** F-6 evaluation entry point; training manifest (data hash, commit, hyperparameters, dependency versions) written next to every model; pin dependencies (lockfile); move `train_universal.py` off `E:/EMBER2024` and `D:/MalGuard/...`; delete or regenerate the 0-byte training logs; add the contract test for metrics.
+
+**Gate G9:** one documented command regenerates the metrics in `models/xgboost_v1.0.json` from hash-verified data (or the recorded metrics are replaced by what *can* be reproduced, with the old ones removed).
+
+**Status: gate met on the first branch — G9 CLOSED 2026-09-27.** See
+[`M9_COMPLETION_REPORT.md`](M9_COMPLETION_REPORT.md).
+
+```
+python -m scripts.evaluation.evaluate_model --model xgboost --format pdf --compare-sidecar
+python -m scripts.evaluation.evaluate_model --model xgboost --format apk --compare-sidecar
+```
+
+Both reproduce every comparable recorded metric with delta `0.0`, from
+hash-verified data, with a non-zero exit code on mismatch. The second branch
+(replacing unreproducible figures) was *not* needed for the per-format
+class-A metrics, and was **not** applied to the pooled ones — see below.
+
+- **Met — evaluation entry point.** `scripts/evaluation/evaluate_model.py`:
+  split files hash-verified before scoring, aggregate split digest, expected
+  file-count check, threshold recorded with its source, confusion cells named
+  and cross-checked against `n`, undefined metrics emitted as `null` with a
+  reason (never `0.0` via `zero_division`), tolerance-based comparison reported
+  both ways, environment versions captured. Exit `0` match / `1` mismatch / `2`
+  digest mismatch, so it is a CI gate.
+- **Met — the metrics are genuinely reproducible.** APK and PDF class-A keys in
+  `provenance.metrics` match exactly: APK accuracy `0.8788125`, AUC
+  `0.9532965442708333`, F1 `0.8769539925965097`, MCC `0.7579709196157741`;
+  PDF accuracy `0.9423333333333334`, AUC `0.9801176388888889`, F1
+  `0.9402314734841941`, MCC `0.8868629431063326`.
+- **Met — new finding, higher severity than expected: every row is duplicated
+  exactly twice.** All 128 files, `{2: N}` multiplicity with no exceptions, so
+  640,000 rows are **320,000 distinct samples**. Uniform weighting, so the point
+  estimates are unchanged (verified to `0.0`) and **M8's metric values stand**;
+  what is wrong is the sample count attached to them. Any CI or power figure
+  built on `n` is 2× off. M8's manifest counts rows and inherited this.
+  See `M9-LEAK-001` in `docs/ml/DATA_LEAKAGE_AUDIT.md`.
+- **Met — new finding: the pipeline is not re-runnable.** The feature schema is
+  inferred from `train_files[0]` (line 198). Only APK and PDF remain locally, and
+  those records carry 193 keys, so re-running today would build a **193-feature**
+  model incompatible with the shipped 231-feature contract. The 38 PE-only keys
+  (`dd_*`, `sec_*`, `vc_*`) came from formats that are gone. Recorded as P-1 in
+  `TRAINING_PIPELINE.md`; the line was deliberately **not** changed, because
+  altering it would change what the script produces relative to the artifacts it
+  must explain.
+- **Met — selection leakage confirmed in source.** `train_universal.py` picks
+  the winner with `max(results, key=auc_roc)` over test-split scores, then
+  activates it. The published `test_auc_roc` is the max of three optimistic
+  estimates. `M9-LEAK-002`. Was already in each sidecar's `provenance.defects`
+  from M8; M9 re-detects it mechanically from source so artifact and audit
+  cannot drift.
+- **Met — presentation now governed by one rule.**
+  `malguard/ml/metric_display.py`: class A/B may be shown with scope, class C/D
+  may not, pooled figures never render under a per-format label, and a generic
+  headline will not silently substitute a per-format number. Applied to the
+  footer, about page, models page and `/api/v1/models/`. Raw `metrics` blocks
+  are unchanged for existing consumers; a `display` block is added.
+- **Met — registry hardened.** `register()` refuses silent overwrite, refuses
+  overwrite of an *active* model, refuses `activate=True`, and requires full
+  provenance (`dataset_manifest_digest`, `code_commit`, `train_artifact_digest`,
+  `config_digest`, `feature_names`, `feature_schema_id`, `trained_at`,
+  `random_seed`). `register_experimental()` writes to `models/experiments/`
+  under a relaxed requirement.
+- **Fixed — `config_digest` was self-referential.** `asdict(self)` recursed
+  into nested configs, and the digest depended on a second, path-dependent
+  key exclusion. Same config, different digest, depending on the caller.
+  `validate_split_consistency` had the same class of bug: it compared `Path`
+  *names*, so `a/train.jsonl` and `b/train.jsonl` passed. Both fixed with tests.
+- **Scope items not done, stated plainly:** no lockfile, and
+  `train_universal.py` still hardcodes `E:/EMBER2024` and `D:/MalGuard/models`
+  — the second is the *production* model directory, written via `joblib.dump`
+  (line 411) with a hand-built sidecar (line 425) that contains no provenance.
+  The script imports `ModelRegistry` and uses only `activate()`/`list_models()`,
+  so **every M9 registry guard is bypassed by the existing pipeline.** The
+  guards protect a future entry point, not this one. The 0-byte logs were not
+  regenerated. Full requirements for a replacement entry point are specified in
+  `TRAINING_PIPELINE.md`; writing it is a retrain-adjacent change and was not
+  undertaken. G9 is about reproducing *metrics*, which is met.
+- **Explicitly not done:** the pooled 1,212,000-row figures were **not**
+  deleted or replaced. G9's second branch would license it, but deleting a
+  recorded number is a different decision from reproducing one, and it needs
+  explicit approval. They remain, labelled class C, and are withheld from
+  display. This supersedes the M8 note that removal "requires explicit
+  decision" — the decision has now been *deferred*, deliberately.
+- **Not done — PE.** `datasets/ember2024_pe/` does not exist and
+  `datasets/ember2024/pe/raw/` is empty. PE remains extractor
+  characterization only. See `docs/ml/PE_EVALUATION_STATUS.md`.
+- **Protected state held.** No retrain, no overwrite, no activation. All three
+  model binaries and all three sidecars match their pre-M9 SHA-256s; corpus
+  manifest digest unchanged at `2b92489b…` (142 files,
+  10,797,760,166 bytes). `flat/*.jsonl` count 0. Pre-M9 checkpoint
+  `E:\MalGuard_checkpoints\m9_start_20260927_055243.zip`
+  (`952f31f3ec8d6e7999a29a67456a498c228478c36d15808fb4cce603ca38b629`).
+- **Tests.** Full suite **922 passed, 0 failed**; 132 of those are new M9 tests
+  (19 of them against the real 10 GB corpus). `ruff` clean on all 13 M9 files.
+  `mypy` reports 5 errors, all pre-existing in untouched `middleware.py` and
+  `auth.py`; no M9 file has a type error.
+
+---
+
+## M9.1 — Sample-Count Remediation
+
+**Scope:** correct the inflated sample counts M9 found, contain the legacy
+training entry point, and record the pooled metrics honestly. **Completed
+2026-09-28.** Full detail in
+[`M9_1_COMPLETION_REPORT.md`](M9_1_COMPLETION_REPORT.md).
+
+M9 measured the 2x duplication but did not fix the reporting. M9.1 did. No
+retrain, no protected artifact touched, no M9 metric retracted.
+
+- **Counts corrected.** All 128 corpus files are two identical halves
+  (`files_where_raw_and_canonical_disagree = 0`), so `640,000` rows are
+  `320,000` distinct samples, multiplicity exactly 2.0, cross-split and
+  cross-format overlap 0, labels balanced at both levels. `num_samples` now
+  means distinct samples, with `num_rows`, `duplicate_multiplicity` and a prose
+  note published alongside. Corrected through
+  `malguard/datasets/validation.py`, `malguard/datasets/base.py`,
+  `malguard/common/types.py`, the health report, the dataset API,
+  `scripts/ml/stamp_provenance.py` and three dataset documents. Point
+  estimates are
+  unaffected; only claimed precision changes. See
+  [`docs/ml/DATASET_CARDINALITY_CORRECTION.md`](../ml/DATASET_CARDINALITY_CORRECTION.md).
+- **Training script contained.** `train_universal.py` had `E:/EMBER2024` for
+  input and wrote to `D:/MalGuard/models` — a routine run would have
+  overwritten the production models in place. Now: no hardcoded paths, output
+  isolated under `experiments/`, pre-existing output refused, production
+  activation gated behind `--allow-production-write`, `--dry-run` writes
+  nothing, missing features rejected instead of zero-filled (38 legitimately
+  optional PE-structural keys handled explicitly), recursive discovery after
+  the flat glob was found to match 0 of 52 files, train/test overlap refused.
+  Dry run on the real corpus: exit 0, nothing written, 231 features,
+  520,000 → 260,000 train and 120,000 → 60,000 test. See
+  [`docs/ml/TRAINING_ENTRYPOINT_SAFETY.md`](../ml/TRAINING_ENTRYPOINT_SAFETY.md).
+- **Pooled metrics preserved, not endorsed.** All 11 metrics per model over
+  `1,212,000` pooled rows are retained verbatim, marked unverified and
+  withheld, in `docs/audit/evidence/m9_1/historical_metrics.json` with a
+  `--check` mode. Distinct pooled count is unknown and is not estimated.
+- **Two defects deliberately left open.** Test-set model selection
+  (`train_universal.py:491` selects on test AUC, reported again at line 520)
+  cannot be fixed without a retrain; `scripts/ml/train_universal_safe.py`
+  remains a validation-only scaffold. Both are prerequisites for M10-scale
+  retraining, not M9.1 scope.
+- **Environment pinned, and the vectorizer gap now closed by M9.2.** At the time
+  of M9.1, `requirements.lock.txt` pinned 178 packages but `thrember==0.1.0` was
+  not on PyPI and was installed from a temp directory that no longer exists, so
+  it was unreinstallable and survived only in the existing `.venv`. Clean-env
+  suite at that point: 1001 passed, 7 failed, 6 errors — all 13 the PE/EMBER
+  extraction tests needing `thrember`. M9.2 recovered and pinned it; see
+  [M9.2](#m92--vectorizer-recovery) below. The `.venv` is no longer the only
+  environment that can regenerate EMBER2024 features.
+- **Verification.** Full suite **1014 passed, 0 failed, 0 errors**; 92 new
+  M9.1 tests (74 unit, 18 integration). `ruff` and `mypy` clean on all changed
+  files. Manifest 142/142 and 10,797,760,166 bytes with digest match; all 6
+  production model and sidecar SHA-256s unchanged. A regression introduced
+  during M9.1 — removing `safe_float`/`flatten_features` from the training
+  script and breaking the conftest parity fixture — was caught by the full
+  suite and fixed with delegating wrappers.
+
+---
+
+## M9.2 — Vectorizer Recovery
+
+**Scope:** recover the EMBER2024 `thrember` feature vectorizer immutably, prove it
+behaviourally identical to the original, and make the environment rebuildable.
+**Completed 2026-09-28.** Full detail in
+[`M9_2_COMPLETION_REPORT.md`](M9_2_COMPLETION_REPORT.md).
+
+M9.1 closed every defect it could reach except one: the vectorizer itself. This
+was the load-bearing one. No model could be re-evaluated, audited or retrained
+while the package that produces their features was uninstallable — and the
+failure was silent, because it imported fine.
+
+- **Source recovered, not substituted.** The surviving installation was backed
+  up first and verified against pip's own `RECORD` from both locations (24
+  comparisons, 0 mismatches). The original source was then diffed against that
+  backup: five modules, exact match. Pinned at
+  `0ef753e81d98bf209f71b03cd331dfc190b5b54d` on
+  `https://github.com/FutureComputing4AI/EMBER2024.git`; two commits carry
+  byte-identical sources, so the reference cannot drift. Rebuilt into a
+  vendored Apache-2.0 wheel, sha256 `412109e…`, payload byte-identical to the
+  original install.
+- **Compatibility proven behaviourally.** 18 reference cases record exact
+  float32 digests, counts, labels and raised exceptions, generated from the
+  *original* environment and reproduced in the clean one: 2568 features, 18
+  cases identical. Ordered layout pinned — 1872 PE-structural, 696 non-PE — plus
+  seven failure modes, because a more robust replacement is still an
+  incompatible one. This is not the 231-feature universal contract, which is a
+  derived order-sensitive projection (schema `9e8169dd826762ec`).
+- **Environment rebuilt from committed files.** Clean-environment suite
+  **1054 passed, 0 failed, 0 errors**, against M9.1's 1001/7/6. Isolation
+  verified rather than assumed: no project `.venv` on `sys.path`, user site
+  disabled, `thrember` resolved from the new venv.
+- **Three defects found that a passing install would have hidden.**
+  `androguard` was present with *no dist-info at all*, so M9.1's `pip list`
+  dump silently omitted a direct dependency that code actually imports. The
+  installer itself was unpinned, and Python 3.12's default pip 23.2.1 **cannot
+  parse the new lock at all** — found by running it, not by reasoning. And a
+  single pip `--hash` option silently forces `--require-hashes` mode on the whole
+  file, rejecting every unhashed PyPI pin; the local wheel digest is now
+  verified cryptographically instead, and catches a single flipped bit.
+- **Verification.** Compatibility suite 40 passed; vectorizer identity 10 files
+  identical / 7 expected differences / **0 unexpected**; lockfile audit 0
+  malformed with all 31 direct dependencies present; environment vs lock 0
+  mismatched; `ruff` and `mypy` clean on all M9.2 files; manifest 142/142; all
+  6 production model and sidecar SHA-256s unchanged. Zero new lint or type
+  findings.
+- **Deliberately not fixed.** The vectorizer's failure modes are pinned as the
+  contract rather than fixed, since models depend on them. `train_universal.py:491`
+  still selects on test AUC — unfixable without an authorised retrain.
+  `train_universal_safe.py` remains a validation-only scaffold. The pre-existing
+  121 ruff findings and 30 mypy errors are M11 work.
+- **Still unvalidated, and stated as such.** No local data for Win32, Win64,
+  .NET or ELF, and **no labelled PE evaluation set**. PE compatibility is proven;
+  PE accuracy is not measurable here and no figure is offered. The six-format
+  historical metrics stay unverified and withheld. Retraining is now *possible*
+  and still *unauthorised*; the preconditions are listed in the M9.2 report.
+
+---
+
+## M10 — Frontend Completion
+
+**Scope:** FE-09 real history view; FE-10 server-side pagination; FE-11 correct "Recent Scans" ordering; FE-12 implement or remove Date Range; FE-13 remove `Math.random()` sparkline; FE-17 `risk-unknown` styling + chart slice; FE-14 vendor CDN assets into the empty `static/`; FE-15 drop HTMX; FE-16 accessibility pass; FE-19 consistent error/loading states; FE-20 correct upload endpoint + version mismatch; FE-21 render the risk explanation that is already computed.
+
+**Gate G10:** history page paginates and filters server-side; `grep Math.random` returns nothing in templates; `grep explanation dashboard/templates/` returns a match; dashboard renders with the network disabled.
+
+**Status (2026-09-28): executed. G10 NOT passed — 3 of 4 clauses met.**
+
+| Clause | Result |
+| --- | --- |
+| History paginates and filters server-side | Met |
+| No `Math.random` in templates | Met |
+| Risk explanation rendered | Met |
+| Renders with the network disabled | **Not met — blocked on FE-14** |
+
+**Status (2026-09-29): M10.1 executed. G10 CLOSED — 4 of 4 clauses met.**
+
+| Clause | Result | Evidence |
+| --- | --- | --- |
+| History paginates and filters server-side | Met | 131 tests + guarded 10,000-row benchmark |
+| No `Math.random` in templates | Met | template scan |
+| Risk explanation rendered | Met | `RESULT_PRESENTATION.md` |
+| Renders with the network disabled | **Met** | real Chrome, 6/6 pages 200, **0** external requests; charts proven painted |
+
+M10.1 delivered FE-14 (every external frontend dependency vendored, all three
+CSP origin tuples emptied, `script-src` reduced to `'self'` + nonce), and then
+found and fixed things the roadmap had not anticipated:
+
+- **A production-database incident**, recovered to an empty, verified,
+  revision-`8c1d4f2a9b30` state. Production deliberately stays at M8.
+- **A migration defect** in `f1a7c93be204` that could never have succeeded on a
+  database with evidence rows — it rewrote `model_output` to `model_signal`
+  before widening the CHECK that permits those values. Found by rehearsing on a
+  *populated* copy, which is the only way it could be found. Fixed to widen →
+  rewrite → narrow, downgrade symmetric, 12 migration tests.
+- **A credential-store isolation gap.** `--database` redirects SQLite, but auth
+  is backed by `data/users.json`; a guarded benchmark's seed step wrote two
+  accounts into the production credential store, which would have bypassed
+  first-run state. `require_disposable_stores()` now refuses this. Accounts
+  deleted and `users.json` emptied.
+- **Two silent script-load-order bugs**, invisible to every static and Node
+  layer that had passed: `MG.recallPending()` threw on every upload page load
+  (resume-a-pending-upload was dead), and the dashboard's charts never drew
+  (`new Chart` ran before a `defer`red Chart.js). Only the real browser could
+  see these. Both fixed and pinned by 9 mutation-checked tests.
+- **The seed timestamp bug**, a `docs/frontend/_seed_manifest.json` credential
+  leak, the `MALGUARD_REQUIRE_DISPOSABLE_DB` semantics, and the
+  stale-schema startup contract (`MALGUARD_MIGRATE_ON_STARTUP`, default `false`).
+
+Full suite **1306 passed** at the time of this entry; production `malguard.db`
+and `users.json` unchanged by hash across every operation. Still open, and not
+claimed: migrating production to `f1a7c93be204` (separate authorisation), the
+first-run administrator, populated-history rendering in a browser, the terminal
+upload states in the UI, and browser-verified accessibility.
+
+Per-item disposition: FE-10, FE-11, FE-12, FE-13, FE-15, FE-17, FE-19, FE-20,
+FE-21, F-3 fixed. FE-09 partial (both routes still render `reports.html`).
+FE-16 partial (markup asserted in tests, never verified in a browser).
+**FE-14 not done**, and it is the sole blocker on the fourth clause plus the
+`style-src` `'unsafe-inline'` carry-over noted in §M5.
+
+> **Superseded on 2026-09-29, later the same day.** FE-14 was delivered in
+> M10.1 and `style-src` no longer carries `'unsafe-inline'`, so both of the
+> above are closed. The "still open" list is now down to two: the production
+> migration (separate authorisation) and the first-run administrator. Populated
+> history at 10,000 rows and the terminal upload states are now driven in real
+> Chrome by `scripts/verify_browser_workflows.py` (55/55 checks, deep page
+> 398/403, 0 external requests, no page errors). Browser-verified
+> accessibility remains genuinely open. See `M10_1_COMPLETION_REPORT.md`.
+
+M10 additionally found and fixed a cross-user report-disclosure vulnerability
+(`/api/v1/reports/{id}`, its download, and the summary PDF were readable by any
+authenticated user; the summary PDF contained every user's history), and two
+latent honesty defects — `risk_score` rendering `0.0` for analyses that were
+never scored, and a `risk_findings.evidence` CHECK/ORM/engine disagreement over
+`model_output` vs `model_signal` that would have failed at runtime.
+
+See `M10_COMPLETION_REPORT.md`, `docs/frontend/HISTORY_AND_PAGINATION.md`,
+`docs/frontend/RESULT_PRESENTATION.md`, and
+`docs/frontend/BROWSER_VERIFICATION.md`.
+
+---
+
+## M11 — Deployment & Quality Gates
+
+**Scope:** fix `Dockerfile` (build order, `.dockerignore`, non-root `USER`, `HEALTHCHECK`, Python version match); remove unused Postgres/Redis **or** the code that ignores them; install `ruff` + `mypy` and make them pass; add `.github/workflows/ci.yml` running `ruff`, `mypy`, `pytest --cov --cov-fail-under=70`; initialise git; add `README.md`; remove dead code (`ml/ensemble.py` or wire it, `ml/benchmarking`, `train_full_apk.py`, 0-byte logs, orphan `.pyc`, `malguard.egg-info`, empty `static/` subdirs, unused `python-magic`/`celery`/`redis`/`aiofiles` deps or use them).
+
+**Gate G11:** `docker compose up --build` serves a working dashboard; CI green on a clean checkout; `ruff check .` and `mypy malguard` clean; coverage ≥ 70 %.
+
+---
+
+## M12 — Final Review & Demo Preparation
+
+**Scope:**
+- Full regression run against the original functional checklist.
+- Re-run every reproduction probe from `GAP_ANALYSIS.md` and confirm each CRITICAL/HIGH is closed or explicitly accepted with justification.
+- Page-by-page claim audit (repeat of G2 against the final build).
+- Prepare the demonstration script: one benign file, one malicious file, one unsupported/inconclusive file — showing honest states for all three.
+- Write the final report: what was built, what was found, what was fixed, what remains, and the honest measured metrics.
+
+**Gate G12:** all 11 audit documents updated with a "resolved / accepted / deferred" status per finding ID; no CRITICAL finding left unaddressed.
+
+---
+
+## Risk Register for the Recovery Phase
+
+| Risk | Likelihood | Mitigation |
+| --- | --- | --- |
+| M3 (schema alignment) proves too large for the available time | **High** | Ship the *guard* first (refuse rather than lie) — acceptable outcome; align PE as M3b |
+| EMBER2024 PE data cannot be recovered | Medium | D3 fallback (BODMAS) or restrict the product to formats with data; document honestly |
+| Isolation refactor (M4) destabilises the working pipeline | Medium | Land behind a feature flag; keep the synchronous path until integration tests pass |
+| Scope creep into P2/P3 features | High | Rule 4 — no features before M5; gate every milestone |
+| Removing `db/` breaks an unnoticed dependency | **Retired** | M7 took option (a), not (b): the layer was wired up rather than deleted, so the risk did not materialise. The same uncertainty in reverse — removing JSON — was closed by a test that walks `analysis_store`'s AST and fails if a JSON import reappears. |
+| Corpus rows are duplicated 2× (M9-LEAK-001), inflating every published sample count | **High** — realised, and **remediated in M9.1** | `num_samples` now means distinct samples everywhere it is produced or published, with `num_rows`, `duplicate_multiplicity` and a prose note alongside, so the 2× inflation cannot recur. Effective `n` is 320,000, not 640,000; point estimates are unaffected and no M9 metric was retracted. The corpus bytes were deliberately not rewritten, since that would destroy the evidence for this finding and breach corpus custody. **Residual:** the corpus is still physically duplicated on disk; the fix is in reporting. Regenerating or formally accepting the duplication remains an open decision. |
+| `train_universal.py` silently bypasses the hardened registry (P-3) | Medium — **reduced in M9.1** | No longer writes to the production directory: hardcoded paths removed, output isolated under `experiments/`, pre-existing output refused, activation gated behind `--allow-production-write`, `--dry-run` fits and writes nothing. Silent feature drift is fixed too — missing features are rejected rather than zero-filled. **Residual and open:** the script still selects its winning model on the test split (`train_universal.py:491` vs. the report at line 520), so its test metrics remain optimistically biased, and it still hand-builds sidecars instead of using `ModelRegistry`. Both need a retrain, which is not authorised. `scripts/ml/train_universal_safe.py` is a validation-only scaffold, not yet a replacement. Do not run this script for real training. |
+| `thrember` (EMBER2024 feature extractor) cannot be reinstalled | **High** — realised | Not on PyPI; the audit copy was installed from a temp directory that has since been deleted, so it survives only inside the existing `.venv`. A clean venv reproduces the other 178 pinned packages exactly but fails 13 PE/EMBER extraction tests without it. **Consequence:** the environment is not fully reproducible, and the existing `.venv` is the only environment able to regenerate EMBER2024 features or models. Restoring it means re-cloning the EMBER2024 repository into durable storage, and must happen before any retrain is trusted. |
+
+---
+
+## What "Done" Means
+
+A defensible graduation deliverable is **not** a system that detects everything. It is a system that:
+
+1. Reports only what it can actually support, and says `inconclusive` otherwise.
+2. Does not freeze, crash, or expose itself when fed hostile input.
+3. Shows only claims it can reproduce from artifacts in the repository.
+4. Has tests that fail when any of the above regress.
+5. Documents precisely what was found and what remains.
+
+M1–M12 is scoped to produce exactly that.

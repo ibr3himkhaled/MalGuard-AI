@@ -1,0 +1,422 @@
+"""Which database will actually be used, and proof that it is safe to touch.
+
+Why this module exists
+-----------------------
+
+On 2026-09-29 an agent was told not to modify the production database. It set
+``MALGUARD_DATA_DIR`` to a temporary directory, ran ``alembic upgrade head``,
+and migrated the production database anyway.
+
+The cause was not a typo. It was that this project had **two settings that both
+claim to control the database, and the one that is documented as the isolation
+switch is silently overridden**:
+
+* ``.env`` ships ``MALGUARD_DATABASE_URL=sqlite:///./data/malguard.db``.
+* :attr:`Settings.sqlalchemy_url` returns ``database_url`` whenever it is
+  non-empty, and only falls back to ``data_dir``/``database_path`` otherwise.
+* Alembic, FastAPI, the CLI and every worker connect through
+  ``settings.sqlalchemy_url``.
+
+So ``MALGUARD_DATA_DIR`` was read faithfully into ``settings.data_dir`` -- the
+value visibly changed -- and then thrown away. The isolation switch worked; the
+database URL just ignored it. Nothing warned, because both settings were
+individually valid.
+
+The lesson encoded here is that **an environment variable being set is not
+evidence that it took effect**. A switch that can be overridden by a file on
+disk is not a switch. This module resolves the target once, names the input
+that decided it, and refuses to proceed when the answer is the production
+database unless the caller has explicitly said that is what it meant.
+
+Precedence (highest first)
+--------------------------
+
+1. ``MALGUARD_DATABASE_URL`` in the **process environment** -- an explicit
+   target the operator typed for this run.
+2. ``MALGUARD_DATA_DIR`` in the **process environment** -- isolate to a
+   directory, e.g. a test or benchmark run.
+3. ``database_url`` from **any settings source** (including ``.env``) -- the
+   deployment default, e.g. a PostgreSQL DSN.
+4. ``data_dir`` -> ``<data_dir>/malguard.db``.
+5. The built-in default ``<project>/data/malguard.db``.
+
+Rule 2 sits below rule 1 on purpose. A deployment that pins a PostgreSQL DSN in
+``.env`` and also sets ``MALGUARD_DATA_DIR`` for its upload scratch space must
+keep talking to PostgreSQL; silently switching it to SQLite would be its own
+incident. The supported way to isolate a run is therefore to set
+``MALGUARD_DATABASE_URL`` for that run, or to leave ``.env``'s value empty --
+which is what ``.env`` now does. ``DATABASE_URL`` is a stronger statement than
+``DATA_DIR`` and is treated as one.
+
+Fail-closed behaviour
+---------------------
+
+:func:`require_disposable` raises unless the resolved target is *provably* not
+the protected production database. It is deliberately hard to satisfy by
+accident: it compares resolved **canonical** paths, not strings, so ``./data``,
+``data\\malguard.db`` and an absolute path to the same file are all recognised.
+The one escape hatch, ``MALGUARD_ALLOW_PRODUCTION_DB``, exists for the incident
+response itself and is recorded in the audit report.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+#: Filename inside the data directory. Matches ``Settings.database_path``.
+DB_FILENAME = "malguard.db"
+
+#: The escape hatch. Deliberately awkward to set by accident.
+ALLOW_PRODUCTION_ENV = "MALGUARD_ALLOW_PRODUCTION_DB"
+
+#: Signals that the current run is a test/benchmark and must not touch
+#: production. Alembic and the seed script honour it; see ``require_disposable``.
+REQUIRE_DISPOSABLE_ENV = "MALGUARD_REQUIRE_DISPOSABLE_DB"
+
+
+class UnsafeDatabaseTargetError(RuntimeError):
+    """Raised when an operation would touch a database it must not touch.
+
+    This is a ``RuntimeError`` and not an ``AssertionError`` on purpose: it is
+    raised from Alembic's ``env.py`` and from scripts where ``-O`` strips
+    assertions, and a guard that can be compiled away is not a guard.
+    """
+
+
+@dataclass(frozen=True)
+class ResolvedDatabase:
+    """The one answer to "which database will this process use?"."""
+
+    url: str
+    #: Canonical filesystem path, or ``None`` for a non-SQLite URL (PostgreSQL).
+    path: Path | None
+    #: Which precedence rule decided this. Shown before every destructive run.
+    source: str
+    is_sqlite: bool
+
+    @property
+    def is_production_default(self) -> bool:
+        """True when this resolves to the protected ``<project>/data`` database."""
+        return self.path is not None and _canonical(self.path) == PRODUCTION_DB
+
+    @property
+    def is_protected_existing(self) -> bool:
+        """True when the target is the production database *and it already exists*.
+
+        This is the property that matters for a destructive operation. Creating
+        a database that is not there yet destroys nothing, so a fresh checkout
+        can run ``alembic upgrade head`` without ceremony. Rewriting a database
+        that holds real history does destroy something, so that needs explicit
+        authorisation even when the operator is deploying deliberately.
+        """
+        return self.is_production_default and self.path is not None and self.path.exists()
+
+    def describe(self) -> str:
+        lines = [
+            f"resolved database url : {self.url}",
+            f"  decided by          : {self.source}",
+        ]
+        if self.path is not None:
+            lines.append(f"  canonical path      : {self.path}")
+            exists = "yes" if self.path.exists() else "no (will be created)"
+            lines.append(f"  file exists         : {exists}")
+        else:
+            lines.append("  canonical path      : (not a SQLite file)")
+        lines.append(f"  production default  : {'YES' if self.is_production_default else 'no'}")
+        lines.append(f"  protected + existing: {'YES' if self.is_protected_existing else 'no'}")
+        return "\n".join(lines)
+
+
+def _canonical(path: Path) -> Path:
+    """Absolute, symlink-resolved, normalised path.
+
+    ``Path.resolve()`` collapses ``..`` and follows symlinks, so two spellings
+    of the same file compare equal. String comparison would not, which is how a
+    guard on ``"./data/malguard.db"`` gets bypassed by an absolute path.
+    """
+    return path.expanduser().resolve()
+
+
+PRODUCTION_DB: Path = _canonical(REPO_ROOT / "data" / DB_FILENAME)
+
+
+def _sqlite_url(path: Path) -> str:
+    # Absolute, so the URL does not depend on the process working directory.
+    # A relative URL is how "same command, different target" surprises happen.
+    return f"sqlite:///{_canonical(path).as_posix()}"
+
+
+def resolve_database(
+    *,
+    environ: Mapping[str, str] | None = None,
+    settings: Any = None,
+) -> ResolvedDatabase:
+    """Resolve the effective database target, naming the input that decided it.
+
+    ``settings`` is injected rather than imported so this is testable without
+    mutating process-wide state, and so the precedence rules can be asserted
+    directly. Pass ``None`` to use the real singleton.
+    """
+    env = os.environ if environ is None else environ
+
+    # 1. explicit URL typed into the process environment
+    explicit_url = env.get("MALGUARD_DATABASE_URL", "").strip()
+    if explicit_url:
+        return _from_url(explicit_url, "MALGUARD_DATABASE_URL (process environment)")
+
+    if settings is None:
+        from config.settings import settings as settings_singleton
+
+        settings = settings_singleton
+
+    # 2. explicit data directory typed into the process environment
+    env_data_dir = env.get("MALGUARD_DATA_DIR", "").strip()
+    if env_data_dir:
+        return ResolvedDatabase(
+            url=_sqlite_url(Path(env_data_dir) / DB_FILENAME),
+            path=_canonical(Path(env_data_dir) / DB_FILENAME),
+            source="MALGUARD_DATA_DIR (process environment)",
+            is_sqlite=True,
+        )
+
+    # 3. a database_url from any settings source, .env included
+    configured_url = str(getattr(settings, "database_url", "") or "").strip()
+    if configured_url:
+        return _from_url(
+            configured_url, "MALGUARD_DATABASE_URL (settings/.env) -- overrides MALGUARD_DATA_DIR"
+        )
+
+    # 4/5. data_dir, then the built-in default
+    data_dir = str(getattr(settings, "data_dir", "") or "").strip()
+    if data_dir:
+        return ResolvedDatabase(
+            url=_sqlite_url(Path(data_dir) / DB_FILENAME),
+            path=_canonical(Path(data_dir) / DB_FILENAME),
+            source="MALGUARD_DATA_DIR (settings)",
+            is_sqlite=True,
+        )
+    return ResolvedDatabase(
+        url=_sqlite_url(REPO_ROOT / "data" / DB_FILENAME),
+        path=PRODUCTION_DB,
+        source="built-in default",
+        is_sqlite=True,
+    )
+
+
+def _from_url(url: str, source: str) -> ResolvedDatabase:
+    """Parse a SQLAlchemy URL into a canonical filesystem path.
+
+    Delegated to :func:`sqlalchemy.engine.make_url` rather than hand-parsed.
+    Hand-parsing is subtly wrong and was wrong here: for
+    ``sqlite:///./data/malguard.db`` a naive ``url.split("://")[1]`` yields
+    ``/data/malguard.db``, which ``Path()`` reads as rooted at the *drive root*,
+    producing ``D:\\data\\malguard.db`` instead of ``D:\\MalGuard\\data\\malguard.db``.
+    The canonical path then does not match the production database, the
+    fail-closed guard compares equal to nothing, and it **does not fire** -- a
+    fail-open in the guard that was supposed to prevent exactly this incident.
+    SQLAlchemy already encodes the correct interpretation of every form
+    (``sqlite:///rel``, ``sqlite:////abs``, ``sqlite:///C:/win``, ``:memory:``),
+    so it is the only thing that should be decoding them.
+    """
+    from sqlalchemy.engine import make_url
+
+    try:
+        parsed = make_url(url)
+    except Exception as exc:  # noqa: BLE001 - surfaced to the operator verbatim
+        raise UnsafeDatabaseTargetError(
+            f"cannot parse database URL from {source}: {url!r} ({exc})"
+        ) from exc
+
+    if parsed.get_backend_name() != "sqlite":
+        return ResolvedDatabase(url=url, path=None, source=source, is_sqlite=False)
+
+    database = parsed.database
+    if not database or database == ":memory:":
+        return ResolvedDatabase(url=url, path=None, source=source, is_sqlite=True)
+
+    # SQLAlchemy treats a leading "//" as a POSIX absolute path, so
+    # ``sqlite:////C:/temp/b.db`` yields ``/C:/temp/b.db`` -- which ``Path``
+    # turns into the *drive-relative* ``C:temp\b.db``. That resolves against the
+    # current directory on C:, i.e. somewhere else entirely, so it would never
+    # match the production file and the guard would not fire. Operators write
+    # the four-slash form out of habit, so it is normalised here rather than
+    # left to resolve somewhere unexpected.
+    if re.match(r"^/[A-Za-z]:[\\/]", database):
+        database = database[1:]
+
+    raw = Path(database)
+    if not raw.is_absolute():
+        # Relative URLs resolve against the project root, matching the existing
+        # convention in Settings.alembic_ini_path, so the target does not depend
+        # on the process working directory.
+        raw = REPO_ROOT / raw
+    return ResolvedDatabase(
+        url=url,
+        path=_canonical(raw),
+        source=source,
+        is_sqlite=True,
+    )
+
+
+def _truthy(value: str | None) -> bool:
+    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def require_disposable(
+    resolved: ResolvedDatabase,
+    *,
+    purpose: str,
+    expect_path: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> ResolvedDatabase:
+    """Fail closed unless this run may write to the resolved database.
+
+    ``purpose`` names the operation, so the error says what was being attempted
+    rather than a generic refusal.
+
+    ``expect_path`` is the stronger form: the caller states the file it intends
+    to use and the resolved target must match it. This is what catches the
+    original class of failure -- the caller believes it redirected, the
+    configuration disagrees, and the mismatch is detected *before* a write
+    rather than after.
+    """
+    env = os.environ if environ is None else environ
+
+    if expect_path is not None and resolved.path is not None:
+        if _canonical(expect_path) != resolved.path:
+            raise UnsafeDatabaseTargetError(
+                f"refusing to {purpose}: the caller asked for "
+                f"{_canonical(expect_path)} but configuration resolves to "
+                f"{resolved.path}\n"
+                f"  source: {resolved.source}\n"
+                f"  Fix the configuration; do not bypass this check."
+            )
+
+    if resolved.is_protected_existing and not _truthy(env.get(ALLOW_PRODUCTION_ENV)):
+        raise UnsafeDatabaseTargetError(
+            f"refusing to {purpose} on the protected production database:\n"
+            f"  {resolved.path}  (exists, holds real analysis history)\n"
+            f"  source: {resolved.source}\n"
+            f"  Point the run at a disposable copy instead, for example:\n"
+            f"    $env:MALGUARD_DATABASE_URL = 'sqlite:///<temp>/malguard.db'\n"
+            f"  If the production database is genuinely the intended target, set "
+            f"{ALLOW_PRODUCTION_ENV}=1 and record why in the audit report."
+        )
+    if _truthy(env.get(REQUIRE_DISPOSABLE_ENV)) and not _truthy(env.get(ALLOW_PRODUCTION_ENV)):
+        # Only the production path is refused here. Refusing every target would
+        # make the flag refuse the disposable runs it exists to protect: it says
+        # "this run must not touch production", not "this run must not run". The
+        # check above already covers production-that-exists, so this one adds the
+        # case where production has not been created yet but is still the target.
+        if resolved.is_production_default:
+            raise UnsafeDatabaseTargetError(
+                f"refusing to {purpose}: {REQUIRE_DISPOSABLE_ENV} is set, so this run "
+                f"must use a disposable database, but the target resolves to "
+                f"the production database:\n"
+                f"  {resolved.path}\n"
+                f"  source: {resolved.source}\n"
+                f"  Point it somewhere temporary, for example:\n"
+                f"    $env:MALGUARD_DATA_DIR = '<temp>/data'\n"
+                f"  (Setting only MALGUARD_DATABASE_URL is not sufficient: the "
+                f"credential stores follow MALGUARD_DATA_DIR, not the SQLAlchemy target.)"
+            )
+    return resolved
+
+
+def assert_disposable_run(
+    purpose: str,
+    *,
+    expect_path: Path | None = None,
+    stream: Any = None,
+    resolved: ResolvedDatabase | None = None,
+) -> ResolvedDatabase:
+    """Resolve, print, verify -- the standard preamble for a destructive run.
+
+    Prints the effective target and its provenance *before* the operation, which
+    is the only way a human reviewing a transcript can tell which database was
+    actually used. Cheap, and it turns a silent redirect into a visible one.
+
+    ``resolved`` lets a caller that has *already* decided the target pass it in
+    rather than have it recomputed. That matters: a caller which selects a
+    target by some route other than the environment (an ``alembic -x url=``
+    override, say) and then lets this re-resolve from the environment gets two
+    different answers, and the guard ends up checking a file that is not the one
+    about to be opened. Resolve once, check that.
+    """
+    out = stream if stream is not None else sys.stderr
+    target = resolve_database() if resolved is None else resolved
+    print(f"[database] about to {purpose}", file=out)
+    print(target.describe(), file=out)
+    # Always enforced, not only in "declared destructive" mode.
+    # require_disposable refuses exactly two cases: the protected database
+    # already exists, or REQUIRE_DISPOSABLE_DB is set. A fresh checkout creates a
+    # new file and is unaffected; a deployment that rewrites the production
+    # database must say so explicitly. That is the fail-closed behaviour -- the
+    # default answer to "may I touch the production database?" is no.
+    return require_disposable(target, purpose=purpose, expect_path=expect_path)
+
+
+#: Files that hold credentials and are *not* in the database. These follow
+#: ``Settings.data_dir`` rather than the resolved SQLAlchemy target, so a run
+#: that redirected the database to a temporary directory can still write to
+#: production through them. On 2026-09-29 a benchmark aimed at a disposable
+#: database created ``data/users.json`` containing an admin account, because the
+#: database guard could not see it.
+CREDENTIAL_STORE_ENV = "MALGUARD_REQUIRE_DISPOSABLE_STORES"
+
+CREDENTIAL_STORES = ("users.json", "sessions.json", "api_tokens.json")
+
+
+def require_disposable_stores(
+    *,
+    purpose: str,
+    settings: Any = None,
+    environ: Mapping[str, str] | None = None,
+    stream: Any = None,
+) -> list[Path]:
+    """Refuse to run when the credential stores point at the production directory.
+
+    The database guard answers "which SQLite file will this run open?". This
+    answers the question it cannot: "which files will it also write?". A
+    disposable benchmark that creates users is still a run that touched
+    production if those users land in ``data/users.json``.
+
+    Redirected by ``MALGUARD_DATA_DIR``, the way a person would expect a
+    disposable run to behave. Checked rather than assumed, because a caller can
+    set ``MALGUARD_DATABASE_URL`` on its own and leave ``data_dir`` alone -- which
+    is exactly what happened.
+    """
+    env = os.environ if environ is None else environ
+    if settings is None:
+        from config.settings import settings as settings_singleton
+
+        settings = settings_singleton
+
+    out = stream if stream is not None else sys.stderr
+    data_dir = Path(str(getattr(settings, "data_dir", "") or "."))
+    data_dir = _canonical(data_dir)
+    production_dir = _canonical(REPO_ROOT / "data")
+
+    if data_dir == production_dir:
+        if _truthy(env.get(CREDENTIAL_STORE_ENV)) and not _truthy(env.get(ALLOW_PRODUCTION_ENV)):
+            raise UnsafeDatabaseTargetError(
+                f"refusing to {purpose}: {CREDENTIAL_STORE_ENV} is set, so the credential "
+                f"stores must be redirected, but they resolve inside {production_dir}\n"
+                f"  Point the run at a disposable data directory, for example:\n"
+                f"    $env:MALGUARD_DATA_DIR = '<temp>/data'\n"
+                f"  Redirecting the database alone is not enough: {', '.join(CREDENTIAL_STORES)} "
+                f"follow data_dir, not the SQLAlchemy target."
+            )
+        return [data_dir / name for name in CREDENTIAL_STORES]
+
+    paths = [data_dir / name for name in CREDENTIAL_STORES]
+    print(f"[database] credential stores in {data_dir}", file=out)
+    return paths

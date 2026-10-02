@@ -1,0 +1,176 @@
+{
+  "base": "http://127.0.0.1:8811",
+  "data_dir": "C:\\Users\\Ibrahim\\AppData\\Local\\Temp\\mg-verify-fvsuwksw",
+  "pages": {
+    "dashboard": {
+      "path": "/dashboard",
+      "status": 200,
+      "title": "MalGuard AI \u2014 Dashboard",
+      "h1": "Dashboard",
+      "text_length": 1157,
+      "new_console_errors": []
+    },
+    "upload": {
+      "path": "/dashboard/upload",
+      "status": 200,
+      "title": "MalGuard AI \u2014 Upload File",
+      "h1": "Upload File",
+      "text_length": 592,
+      "new_console_errors": []
+    },
+    "models": {
+      "path": "/dashboard/models",
+      "status": 200,
+      "title": "MalGuard AI \u2014 AI Models",
+      "h1": "AI Models",
+      "text_length": 4900,
+      "new_console_errors": []
+    },
+    "reports": {
+      "path": "/dashboard/reports",
+      "status": 200,
+      "title": "MalGuard AI \u2014 Reports & History",
+      "h1": "Reports & History",
+      "text_length": 3437,
+      "new_console_errors": []
+    },
+    "history": {
+      "path": "/dashboard/history",
+      "status": 200,
+      "title": "MalGuard AI \u2014 Reports & History",
+      "h1": "Reports & History",
+      "text_length": 3437,
+      "new_console_errors": []
+    },
+    "about": {
+      "path": "/dashboard/about",
+      "status": 200,
+      "title": "MalGuard AI \u2014 About",
+      "h1": "MalGuard AI",
+      "text_length": 1598,
+      "new_console_errors": []
+    }
+  },
+  "health": {
+    "status": "alive"
+  },
+  "login": "ok",
+  "charts": {
+    "chart_defined": true,
+    "canvases": {
+      "detectionChart": {
+        "instance": true,
+        "painted_pixels": 18458,
+        "width": 752,
+        "height": 300
+      },
+      "threatChart": {
+        "instance": true,
+        "painted_pixels": 36880,
+        "width": 339,
+        "height": 300
+      }
+    }
+  },
+  "external_requests": [],
+  "external_blocked": {
+    "dashboard": {
+      "status": 200,
+      "text_length": 1157,
+      "has_stylesheet": true,
+      "new_console_errors": []
+    },
+    "upload": {
+      "status": 200,
+      "text_length": 592,
+      "has_stylesheet": true,
+      "new_console_errors": []
+    },
+    "models": {
+      "status": 200,
+      "text_length": 4900,
+      "has_stylesheet": true,
+      "new_console_errors": []
+    },
+    "reports": {
+      "status": 200,
+      "text_length": 3437,
+      "has_stylesheet": true,
+      "new_console_errors": []
+    },
+    "history": {
+      "status": 200,
+      "text_length": 3437,
+      "has_stylesheet": true,
+      "new_console_errors": []
+    },
+    "about": {
+      "status": 200,
+      "text_length": 1598,
+      "has_stylesheet": true,
+      "new_console_errors": []
+    }
+  },
+  "context_offline": {
+    "dashboard": {
+      "status": 0,
+      "text_length": 0,
+      "error": "Error"
+    },
+    "upload": {
+      "status": 0,
+      "text_length": 0,
+      "error": "Error"
+    },
+    "models": {
+      "status": 0,
+      "text_length": 0,
+      "error": "Error"
+    },
+    "reports": {
+      "status": 0,
+      "text_length": 0,
+      "error": "Error"
+    },
+    "history": {
+      "status": 0,
+      "text_length": 0,
+      "error": "Error"
+    },
+    "about": {
+      "status": 0,
+      "text_length": 0,
+      "error": "Error"
+    }
+  },
+  "request_failures": [
+    "http://127.0.0.1:8811/dashboard :: net::ERR_INTERNET_DISCONNECTED",
+    "http://127.0.0.1:8811/dashboard/about :: net::ERR_INTERNET_DISCONNECTED",
+    "http://127.0.0.1:8811/dashboard/history :: net::ERR_INTERNET_DISCONNECTED",
+    "http://127.0.0.1:8811/dashboard/models :: net::ERR_INTERNET_DISCONNECTED",
+    "http://127.0.0.1:8811/dashboard/reports :: net::ERR_INTERNET_DISCONNECTED",
+    "http://127.0.0.1:8811/dashboard/upload :: net::ERR_INTERNET_DISCONNECTED"
+  ],
+  "console_errors": [
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "summary": {
+    "result": "PASS",
+    "pages_rendered": 6,
+    "pages_rendered_with_network_blocked": [
+      "about",
+      "dashboard",
+      "history",
+      "models",
+      "reports",
+      "upload"
+    ],
+    "external_requests": 0,
+    "non_200_pages": {},
+    "charts_bound_and_painted": true,
+    "painted_pixels": {
+      "detectionChart": 18458,
+      "threatChart": 36880
+    }
+  }
+}

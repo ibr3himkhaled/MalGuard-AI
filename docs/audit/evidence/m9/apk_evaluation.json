@@ -1,0 +1,238 @@
+{
+  "comparison": {
+    "all_within_tolerance": true,
+    "compared": 9,
+    "matched": 9,
+    "mismatched": [],
+    "not_recorded": [],
+    "pooled_sidecar_metrics": {
+      "keys": [
+        "test_accuracy",
+        "test_auc_roc",
+        "test_f1",
+        "test_fn",
+        "test_fp",
+        "test_mcc",
+        "test_precision",
+        "test_recall",
+        "test_tn",
+        "test_tp"
+      ],
+      "note": "These pooled 6-format metrics are NOT comparable to a single-format split and were deliberately not checked. They were recorded on 1,212,000 rows that are not on this machine. See docs/ml/METRIC_PROVENANCE.md."
+    },
+    "recorded_scope_audit": {
+      "distinct_samples": 48000,
+      "duplicate_rows": 48000,
+      "finding": "The recorded scope states 96,000 rows, but the split contains only 48,000 distinct samples: every row is present exactly twice. Metric point estimates are identical either way, so the reproduced values stand; the stated sample count is 2.0x the effective size and must not be used for confidence intervals or power claims.",
+      "inflation_factor": 2.0,
+      "recorded_row_count": 96000,
+      "recorded_scope": "EMBER2024 APK held-out test split (96,000 rows)",
+      "row_count_is_inflated": true
+    },
+    "rows": [
+      {
+        "delta": 0.0,
+        "metric": "accuracy",
+        "recorded": 0.8788125,
+        "recorded_evidence": "docs/audit/evidence/m3/heldout_split_metrics.json",
+        "recorded_evidence_class": "A",
+        "recorded_scope": "EMBER2024 APK held-out test split (96,000 rows)",
+        "reproduced": 0.8788125,
+        "status": "match",
+        "tolerance": 1e-06
+      },
+      {
+        "delta": 0.0,
+        "metric": "auc_roc",
+        "recorded": 0.9532965442708333,
+        "recorded_evidence": "docs/audit/evidence/m3/heldout_split_metrics.json",
+        "recorded_evidence_class": "A",
+        "recorded_scope": "EMBER2024 APK held-out test split (96,000 rows)",
+        "reproduced": 0.9532965442708333,
+        "status": "match",
+        "tolerance": 1e-06
+      },
+      {
+        "delta": 0.0,
+        "metric": "mcc",
+        "recorded": 0.7579709196157741,
+        "recorded_evidence": "docs/audit/evidence/m3/heldout_split_metrics.json",
+        "recorded_evidence_class": "A",
+        "recorded_scope": "EMBER2024 APK held-out test split (96,000 rows)",
+        "reproduced": 0.7579709196157741,
+        "status": "match",
+        "tolerance": 1e-06
+      },
+      {
+        "delta": 0.0,
+        "metric": "positives",
+        "recorded": 48000,
+        "reproduced": 48000.0,
+        "status": "match",
+        "tolerance": 0.0
+      },
+      {
+        "delta": 0.0,
+        "metric": "tp",
+        "recorded": 41458,
+        "reproduced": 41458.0,
+        "status": "match",
+        "tolerance": 0.0
+      },
+      {
+        "delta": 0.0,
+        "metric": "fp",
+        "recorded": 5092,
+        "reproduced": 5092.0,
+        "status": "match",
+        "tolerance": 0.0
+      },
+      {
+        "delta": 0.0,
+        "metric": "tn",
+        "recorded": 42908,
+        "reproduced": 42908.0,
+        "status": "match",
+        "tolerance": 0.0
+      },
+      {
+        "delta": 0.0,
+        "metric": "fn",
+        "recorded": 6542,
+        "reproduced": 6542.0,
+        "status": "match",
+        "tolerance": 0.0
+      },
+      {
+        "delta": 0.0,
+        "metric": "n",
+        "recorded": 96000,
+        "reproduced": 96000.0,
+        "status": "match",
+        "tolerance": 0.0
+      }
+    ],
+    "sidecar": "models/xgboost_v1.0.json",
+    "tolerances": {
+      "accuracy": 1e-06,
+      "auc_roc": 1e-06,
+      "f1": 1e-06,
+      "false_negative_rate": 1e-06,
+      "false_positive_rate": 1e-06,
+      "fn": 0.0,
+      "fp": 0.0,
+      "mcc": 1e-06,
+      "n": 0.0,
+      "negatives": 0.0,
+      "positives": 0.0,
+      "precision": 1e-06,
+      "recall": 1e-06,
+      "tn": 0.0,
+      "tp": 0.0,
+      "true_negative_rate": 0.0,
+      "true_positive_rate": 0.0
+    },
+    "undefined_locally": []
+  },
+  "confusion_matrix": {
+    "columns": "predicted",
+    "false_negative": 6542,
+    "false_positive": 5092,
+    "labels": [
+      "negative",
+      "positive"
+    ],
+    "matrix": [
+      [
+        42908,
+        5092
+      ],
+      [
+        6542,
+        41458
+      ]
+    ],
+    "rows": "true",
+    "true_negative": 42908,
+    "true_positive": 41458
+  },
+  "decision_threshold": 0.5,
+  "distinct_sample_digests": 48000,
+  "feature_schema_id": "d0382dd831d6348a",
+  "metrics": {
+    "accuracy": 0.8788125,
+    "auc_roc": 0.9532965442708333,
+    "f1": 0.8769539925965097,
+    "false_negative_rate": 0.13629166666666667,
+    "false_positive_rate": 0.10608333333333334,
+    "fn": 6542,
+    "fp": 5092,
+    "mcc": 0.7579709196157741,
+    "n": 96000,
+    "negatives": 48000,
+    "positives": 48000,
+    "precision": 0.8906122448979592,
+    "recall": 0.8637083333333333,
+    "tn": 42908,
+    "tp": 41458,
+    "true_negative_rate": 0.8939166666666667,
+    "true_positive_rate": 0.8637083333333333
+  },
+  "model_artifact_sha256": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+  "model_name": "xgboost",
+  "model_version": "1.0",
+  "n": 96000,
+  "n_features": 231,
+  "negatives": 48000,
+  "positives": 48000,
+  "provenance": {
+    "deduplicated": false,
+    "elapsed_s": 30.0,
+    "flattener": "malguard.ml.universal_features.flatten_features",
+    "generated_utc": "2026-09-27T19:16:07+00:00",
+    "label_source_column": "label",
+    "numpy": "2.4.6",
+    "platform": "Windows-11-10.0.22631-SP0",
+    "python": "3.12.0",
+    "rows_dropped_as_duplicate": 0,
+    "rows_read": 96000,
+    "script": "scripts/evaluation/evaluate_model.py",
+    "zero_filled_feature_keys": 3648000
+  },
+  "repeated_samples": 48000,
+  "split_digest": "519314356582038c2dc57294cee2890066b537ee0495e8683942bfed5e7c37e1",
+  "split_file_digests": {
+    "datasets/ember2024/apk/raw/2024-09-22_2024-09-28_APK_test.jsonl": "41135169d589ae5cccd61c6d13aad588df147ac35d2918da6db999c641d1b614",
+    "datasets/ember2024/apk/raw/2024-09-29_2024-10-05_APK_test.jsonl": "66e8b9cf44bc033eb5375bd36691d0753d795b8e62662f08b244e785123493df",
+    "datasets/ember2024/apk/raw/2024-10-06_2024-10-12_APK_test.jsonl": "e092754fdf63d2bcdaf4dfa3c4c33beadec0847a3176ab9af1ac5b146596fbbd",
+    "datasets/ember2024/apk/raw/2024-10-13_2024-10-19_APK_test.jsonl": "e706b29751f7e645c88e5be815b54cbbcab5e4ae3e15bdd744e36b3f517cde8d",
+    "datasets/ember2024/apk/raw/2024-10-20_2024-10-26_APK_test.jsonl": "925c05d857dfd60e6de418d97034801091186cfa743499570207b9e2758bb084",
+    "datasets/ember2024/apk/raw/2024-10-27_2024-11-02_APK_test.jsonl": "8def70e98d705bb5fea03bf92ced1f9bdd9157e4eae45bc099d17fb98bc618b5",
+    "datasets/ember2024/apk/raw/2024-11-03_2024-11-09_APK_test.jsonl": "1906f6a0ab817d79cc20fe76f01e134a4bd08546c563650ab61f033bbb977557",
+    "datasets/ember2024/apk/raw/2024-11-10_2024-11-16_APK_test.jsonl": "6db7e9d4d7a3da9f343d6f1b9b6727c533aaa44af84ac8fd21af54d0b56b9a02",
+    "datasets/ember2024/apk/raw/2024-11-17_2024-11-23_APK_test.jsonl": "da4634f50c4aa17d1a1546294c7ac115a5c2aec88a9d223df82e2792fc6b792b",
+    "datasets/ember2024/apk/raw/2024-11-24_2024-11-30_APK_test.jsonl": "cfdd0af725d1bf1ac836b0f1888f5e6953db88f7b50235f12d58564af775813d",
+    "datasets/ember2024/apk/raw/2024-12-01_2024-12-07_APK_test.jsonl": "25e23f6700a54ce544f33f482013c9e78148eaedec2a645561dc047df6cbe8f4",
+    "datasets/ember2024/apk/raw/2024-12-08_2024-12-14_APK_test.jsonl": "2563e575497e6683e455df8c9addea435a2ea8328bb5de080d8beede36bf0fb5"
+  },
+  "split_files": [
+    "datasets/ember2024/apk/raw/2024-09-22_2024-09-28_APK_test.jsonl",
+    "datasets/ember2024/apk/raw/2024-09-29_2024-10-05_APK_test.jsonl",
+    "datasets/ember2024/apk/raw/2024-10-06_2024-10-12_APK_test.jsonl",
+    "datasets/ember2024/apk/raw/2024-10-13_2024-10-19_APK_test.jsonl",
+    "datasets/ember2024/apk/raw/2024-10-20_2024-10-26_APK_test.jsonl",
+    "datasets/ember2024/apk/raw/2024-10-27_2024-11-02_APK_test.jsonl",
+    "datasets/ember2024/apk/raw/2024-11-03_2024-11-09_APK_test.jsonl",
+    "datasets/ember2024/apk/raw/2024-11-10_2024-11-16_APK_test.jsonl",
+    "datasets/ember2024/apk/raw/2024-11-17_2024-11-23_APK_test.jsonl",
+    "datasets/ember2024/apk/raw/2024-11-24_2024-11-30_APK_test.jsonl",
+    "datasets/ember2024/apk/raw/2024-12-01_2024-12-07_APK_test.jsonl",
+    "datasets/ember2024/apk/raw/2024-12-08_2024-12-14_APK_test.jsonl"
+  ],
+  "split_name": "EMBER2024 APK held-out test split",
+  "threshold_source": "library_default",
+  "undefined": {},
+  "warnings": [
+    "48,000 of 96,000 rows in this split are exact repeats of another row (every EMBER2024 row is present twice). n=96,000 is the raw row count; the effective sample size is 48,000. Point estimates are unaffected, but any confidence interval computed from n is not. Re-run with --deduplicate for the effective count."
+  ]
+}

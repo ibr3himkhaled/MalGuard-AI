@@ -1,0 +1,105 @@
+"""Explicit model-to-file-type compatibility matrix.
+
+A model may only be handed file types whose feature distribution it was
+trained and validated on. Anything outside that population is refused before
+any feature vector is built, so a probability can never be invented for a
+format the model has never seen.
+
+The matrix is the single source of truth for routing: the API, the dashboard
+and :class:`malguard.ml.inference.InferenceService` all read it from here.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from malguard.common.constants import FileType
+from malguard.ml.universal_schema import SCHEMA_VERSION
+
+#: Every file type MalGuard's detector can return.
+KNOWN_FILE_TYPES: tuple[str, ...] = (
+    FileType.PE.value,
+    FileType.APK.value,
+    FileType.PDF.value,
+    FileType.SCRIPT.value,
+    FileType.ARCHIVE.value,
+    FileType.UNKNOWN.value,
+)
+
+
+@dataclass(frozen=True)
+class ModelCompatibility:
+    """Which file types a model family is allowed to score."""
+
+    target_analyzer: str
+    supported_file_types: tuple[str, ...]
+    schema_version: str
+    rationale: str
+
+    @property
+    def unsupported_file_types(self) -> tuple[str, ...]:
+        return tuple(ft for ft in KNOWN_FILE_TYPES if ft not in self.supported_file_types)
+
+    def supports(self, file_type: str) -> bool:
+        return file_type in self.supported_file_types
+
+    def refusal_reason(self, file_type: str) -> str:
+        return (
+            f"model {self.target_analyzer!r} (schema {self.schema_version}) was not "
+            f"trained on {file_type!r} files; supported file types: "
+            f"{', '.join(self.supported_file_types)}"
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "target_analyzer": self.target_analyzer,
+            "schema_version": self.schema_version,
+            "supported_file_types": list(self.supported_file_types),
+            "unsupported_file_types": list(self.unsupported_file_types),
+            "rationale": self.rationale,
+        }
+
+
+UNIVERSAL_RATIONALE = (
+    "train_universal.py read EMBER2024 Win32/Win64/.NET, APK, PDF and ELF rows "
+    "through the byte-level thrember extractor, so pe, apk and pdf map onto that "
+    "population. `script` was never part of the training set, and an archive is "
+    "not an ELF, so neither may be scored."
+)
+
+MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {
+    "universal": ModelCompatibility(
+        target_analyzer="universal",
+        supported_file_types=(
+            FileType.PE.value,
+            FileType.APK.value,
+            FileType.PDF.value,
+        ),
+        schema_version=SCHEMA_VERSION,
+        rationale=UNIVERSAL_RATIONALE,
+    ),
+}
+
+
+def get_compatibility(target_analyzer: str) -> ModelCompatibility | None:
+    """Return the compatibility record for ``target_analyzer``, if any."""
+    return MODEL_COMPATIBILITY.get(target_analyzer)
+
+
+def is_supported(target_analyzer: str, file_type: str) -> bool:
+    record = MODEL_COMPATIBILITY.get(target_analyzer)
+    return bool(record and record.supports(file_type))
+
+
+def compatibility_matrix() -> list[dict[str, Any]]:
+    """Full matrix, including explicit per-file-type verdicts."""
+    rows: list[dict[str, Any]] = []
+    for record in MODEL_COMPATIBILITY.values():
+        row = record.as_dict()
+        row["file_types"] = {
+            file_type: ("supported" if record.supports(file_type) else "unsupported")
+            for file_type in KNOWN_FILE_TYPES
+        }
+        rows.append(row)
+    return rows

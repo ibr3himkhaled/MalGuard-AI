@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+from enum import Enum
+
+
+class FileType(str, Enum):
+    PE = "pe"
+    APK = "apk"
+    PDF = "pdf"
+    SCRIPT = "script"
+    ARCHIVE = "archive"
+    UNKNOWN = "unknown"
+
+
+class RiskLevel(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+    INCONCLUSIVE = "inconclusive"
+
+
+class AnalysisStatus(str, Enum):
+    QUEUED = "queued"
+    PROCESSING = "processing"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class Verdict(str, Enum):
+    """Final outcome of an analysis.
+
+    ``INCONCLUSIVE`` covers "no compatible model verdict exists" -- either the
+    analysis has not produced one yet, the feature schema did not match the
+    model, or machine-learning inference was unavailable.
+    """
+
+    MALICIOUS = "malicious"
+    BENIGN = "benign"
+    INCONCLUSIVE = "inconclusive"
+    FAILED = "failed"
+
+
+class MLModelType(str, Enum):
+    RANDOM_FOREST = "random_forest"
+    XGBOOST = "xgboost"
+    LIGHTGBM = "lightgbm"
+    LOGISTIC_REGRESSION = "logistic_regression"
+    SVM = "svm"
+
+
+class DatasetHealthStatus(str, Enum):
+    HEALTHY = "healthy"
+    DEGRADED = "degraded"
+    UNHEALTHY = "unhealthy"
+    UNKNOWN = "unknown"
+
+
+PE_EXTENSIONS: set[str] = {".exe", ".dll", ".sys", ".scr", ".ocx", ".cpl", ".com"}
+MSI_EXTENSIONS: set[str] = {".msi"}
+SCRIPT_EXTENSIONS: set[str] = {".ps1", ".bat", ".cmd", ".vbs", ".js", ".jse", ".wsf"}
+ARCHIVE_EXTENSIONS: set[str] = {".zip", ".rar", ".7z", ".tar", ".gz"}
+PDF_EXTENSIONS: set[str] = {".pdf"}
+APK_EXTENSIONS: set[str] = {".apk"}
+
+ALL_EXTENSIONS: set[str] = (
+    PE_EXTENSIONS
+    | MSI_EXTENSIONS
+    | SCRIPT_EXTENSIONS
+    | ARCHIVE_EXTENSIONS
+    | PDF_EXTENSIONS
+    | APK_EXTENSIONS
+)
+
+RISK_THRESHOLDS: dict[RiskLevel, int] = {
+    RiskLevel.LOW: 25,
+    RiskLevel.MEDIUM: 50,
+    RiskLevel.HIGH: 75,
+    RiskLevel.CRITICAL: 100,
+}
+
+#: Maximum share of the 0-100 risk score that a model prediction may occupy
+#: (milestone M6). The model contributes one bounded, explicitly-labelled
+#: signal; it may never scale the static-analysis evidence, and it may never
+#: reduce it. A benign prediction contributes nothing and suppresses nothing.
+ML_SIGNAL_MAX_WEIGHT: float = 0.30
+
+#: Retained for callers that want the model's own weighting expressed as a
+#: fraction of the score. Kept as an alias so the intent stays readable at the
+#: call site: this bounds *reliability-weighted* model signal, not severity.
+ML_WEIGHT: float = ML_SIGNAL_MAX_WEIGHT
+
+#: Evidence provenance for a risk factor. This is the distinction milestone M6
+#: exists to make visible: a model output is an opinion, an extracted property
+#: is an observation, and neither is confirmed malicious behavior.
+EVIDENCE_MODEL_SIGNAL: str = "model_signal"
+EVIDENCE_STATIC_INDICATOR: str = "static_indicator"
+
+#: Provenance for a per-prediction model attribution, surfaced separately from
+#: both the model signal and the static indicators.
+EVIDENCE_FEATURE_CONTRIBUTION: str = "feature_contribution"

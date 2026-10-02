@@ -1,0 +1,498 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, cast
+
+import joblib
+
+from config.settings import settings
+from malguard.common.utils.file_utils import safe_ensure_dir
+from malguard.ml.provenance import sha256_file, verify_binding
+
+
+class ModelRegistrationError(RuntimeError):
+    """A registration was refused. Never caught silently by callers."""
+
+
+#: Fields a production registration must carry. A model whose provenance cannot
+#: answer "which data, which config, which evaluation" cannot be audited, and an
+#: unauditable model in the production directory is worse than no model: it looks
+#: like evidence.
+REQUIRED_PROVENANCE = (
+    "dataset_manifest_digest",
+    "training_config",
+    "evaluation_report",
+    "trained_at",
+    "random_seed",
+    "feature_schema_sha256",
+)
+
+#: Registration refuses to write here unless explicitly told it may. Keeps
+#: experiment output out of the directory the inference service reads from.
+PRODUCTION_DIRNAME = "models"
+EXPERIMENT_DIRNAME = "experiments"
+
+
+class ModelRecord:
+    def __init__(
+        self,
+        name: str,
+        version: str,
+        model_type: str,
+        target_analyzer: str,
+        model: Any,
+        feature_names: list[str],
+        metrics: dict[str, float] | None = None,
+        file_path: str = "",
+        provenance: dict[str, Any] | None = None,
+    ) -> None:
+        self.name = name
+        self.version = version
+        self.model_type = model_type
+        self.target_analyzer = target_analyzer
+        self.model = model
+        self.feature_names = feature_names
+        self.metrics = metrics or {}
+        self.file_path = file_path
+        #: M8 evidence metadata: schema id, artifact digest, per-metric
+        #: evidence class. Absent on sidecars written before M8.
+        self.provenance = provenance or {}
+
+    @property
+    def worst_evidence_class(self) -> str:
+        """The weakest evidence class among this model's metrics."""
+        return self.provenance.get("worst_evidence_class", "unprovenanced")
+
+    def metric_evidence(self, metric: str) -> str | None:
+        """Evidence class for one metric, or None if unrecorded."""
+        entry = (self.provenance.get("metrics") or {}).get(metric)
+        return entry.get("evidence_class") if entry else None
+
+    def get_feature_importance(self) -> dict[str, float]:
+        if hasattr(self.model, "feature_importances_"):
+            importances = self.model.feature_importances_
+        elif hasattr(self.model, "coef_"):
+            importances = self.model.coef_[0] if self.model.coef_.ndim > 1 else self.model.coef_
+        else:
+            return {}
+        return {
+            name: float(imp)
+            for name, imp in zip(self.feature_names, importances)
+        }
+
+    def predict(self, X):
+        return self.model.predict(X)
+
+    def predict_proba(self, X):
+        return self.model.predict_proba(X)
+
+
+class ModelRegistry:
+    def __init__(
+        self,
+        model_dir: Path | None = None,
+        *,
+        production: bool | None = None,
+    ) -> None:
+        self.model_dir = model_dir or settings.model_path
+        safe_ensure_dir(self.model_dir)
+        self._cache: dict[str, ModelRecord] = {}
+        #: Whether this registry writes where the inference service reads. When
+        #: None, inferred from the directory name - which is a guess, so callers
+        #: that know better should say so explicitly rather than relying on it.
+        self._production = production
+
+    def is_production_dir(self) -> bool:
+        """True when this registry writes where the inference service reads."""
+        if self._production is not None:
+            return bool(self._production)
+        try:
+            return self.model_dir.resolve().name.lower() == PRODUCTION_DIRNAME
+        except OSError:  # pragma: no cover - unresolvable path
+            return False
+
+    def validate_registration(
+        self,
+        *,
+        name: str,
+        version: str,
+        feature_names: list[str],
+        provenance: dict[str, Any],
+    ) -> list[str]:
+        """What is missing before this model may be registered. Empty is a pass.
+
+        Returned as a list rather than raised so a caller can print the gaps
+        and a training script can choose to stop; :meth:`register` raises.
+        """
+        gaps: list[str] = []
+        if not name.strip():
+            gaps.append("name is empty")
+        if not version.strip():
+            gaps.append("version is empty")
+        if not feature_names:
+            gaps.append("feature_names is empty")
+        if len(set(feature_names)) != len(feature_names):
+            gaps.append("feature_names contains duplicates")
+
+        for field_name in REQUIRED_PROVENANCE:
+            if not provenance.get(field_name):
+                gaps.append(f"provenance.{field_name} not recorded")
+
+        # A schema digest that disagrees with the names it claims to describe
+        # means the sidecar and the vectoriser disagree about the input shape.
+        declared = provenance.get("feature_schema_sha256")
+        actual = hashlib.sha256("\n".join(feature_names).encode("utf-8")).hexdigest()
+        if declared and declared not in (actual, actual[:16]):
+            gaps.append(
+                f"provenance.feature_schema_sha256 {declared!r} does not match the "
+                f"feature_names digest {actual[:16]!r}"
+            )
+
+        eval_report = provenance.get("evaluation_report")
+        if isinstance(eval_report, dict) and not eval_report.get("dataset_identity"):
+            gaps.append(
+                "provenance.evaluation_report has no dataset_identity, so the "
+                "metrics cannot be tied to the data they were measured on"
+            )
+        return gaps
+
+    def register(
+        self,
+        model: Any,
+        name: str,
+        version: str,
+        model_type: str,
+        target_analyzer: str,
+        feature_names: list[str],
+        metrics: dict[str, float] | None = None,
+        activate: bool = False,
+        *,
+        provenance: dict[str, Any] | None = None,
+        overwrite: bool = False,
+        require_full_provenance: bool = True,
+    ) -> ModelRecord:
+        """Write a model and its sidecar. Refuses to clobber what already exists.
+
+        Three protections, each of which exists because its absence has already
+        cost this project something:
+
+        1. **No silent overwrite.** An existing ``<name>_v<version>`` pair is
+           never replaced unless ``overwrite=True``, and even then a model that
+           is currently active is refused outright - the inference service is
+           reading it. A retrained model gets a new version.
+        2. **Provenance or nothing.** In the production directory a registration
+           must carry every field in :data:`REQUIRED_PROVENANCE`. Recording a
+           metric with nothing tying it to a dataset is how the current
+           sidecars ended up quoting figures nobody can reproduce.
+        3. **No activation here.** ``activate=True`` is rejected; activation is a
+           separate, explicit call. Registering and going live are different
+           decisions and should not share one flag.
+        """
+        filename = f"{name}_v{version}.joblib"
+        model_path = self.model_dir / filename
+        metadata_path = model_path.with_suffix(".json")
+
+        if model_path.exists() or metadata_path.exists():
+            if not overwrite:
+                raise ModelRegistrationError(
+                    f"{filename} already exists in {self.model_dir}. Registering "
+                    f"would replace an artifact whose metrics are published in the "
+                    f"API and dashboard. Use a new version, or pass overwrite=True "
+                    f"if you are certain this is the same model lineage."
+                )
+            if self._is_active(name, version):
+                raise ModelRegistrationError(
+                    f"{name} v{version} is currently active for its analyzer. "
+                    f"Overwriting it would change served predictions without any "
+                    f"record of the change. Activate a different version first."
+                )
+
+        prov = dict(provenance or {})
+        if self.is_production_dir() and require_full_provenance:
+            gaps = self.validate_registration(
+                name=name, version=version,
+                feature_names=feature_names, provenance=prov,
+            )
+            if gaps:
+                raise ModelRegistrationError(
+                    f"refusing to register {name} v{version} into the production "
+                    f"model directory with incomplete provenance: "
+                    + "; ".join(gaps)
+                    + ". Register into an experimental directory instead, or "
+                    "record the missing fields."
+                )
+
+        if activate:
+            raise ModelRegistrationError(
+                "register(activate=True) is refused: activation is a separate "
+                "decision. Call activate(name, version, target_analyzer) "
+                "explicitly once the model has been reviewed."
+            )
+
+        joblib.dump(model, str(model_path))
+
+        # Provenance is recorded at write time, not bolted on later. The digest
+        # is of the artifact we just wrote, so a freshly registered model is
+        # bound from birth; without this, `register()` produces a sidecar that
+        # quotes metrics with nothing tying them to the file beside them.
+        #
+        # Metrics supplied by the caller are class C by definition: they are a
+        # training-time record nobody has independently reproduced. Saying so up
+        # front is what stops them silently reading as verified.
+        recorded = metrics or {}
+        ev_report = prov.get("evaluation_report")
+        extra = {k: v for k, v in prov.items()
+                 if k not in ("metrics", "defects", "to_reach_a",
+                              "evaluation_report", "split_description",
+                              "worst_evidence_class")}
+        provenance_block: dict[str, Any] = {
+            "artifact_sha256": sha256_file(model_path),
+            "n_features": len(feature_names),
+            "schema_id": hashlib.sha256(
+                "\n".join(feature_names).encode("utf-8")
+            ).hexdigest()[:16],
+            "split_description": prov.get("split_description", "not recorded"),
+            "worst_evidence_class": prov.get(
+                "worst_evidence_class", "D" if not recorded else "C"
+            ),
+            "defects": prov.get("defects") or [
+                "metrics recorded at registration time; never independently "
+                "reproduced"
+            ],
+            "to_reach_a": prov.get("to_reach_a") or [
+                "run scripts/evaluation/evaluate_model.py against a split "
+                "whose definition and digest are recorded in-repo"
+            ],
+            "metrics": prov.get("metrics") or {
+                key: {
+                    "value": value,
+                    "evidence_class": "C",
+                    "scope": "not recorded",
+                    "evidence": None,
+                    "note": "recorded at registration; not independently reproduced",
+                }
+                for key, value in recorded.items()
+            },
+            **extra,
+        }
+        if ev_report:
+            provenance_block["evaluation_report"] = ev_report
+
+        metadata: dict[str, Any] = {
+            "name": name,
+            "version": version,
+            "model_type": model_type,
+            "target_analyzer": target_analyzer,
+            "feature_names": feature_names,
+            "metrics": recorded,
+            "is_active": False,
+            "provenance": provenance_block,
+        }
+        metadata_path.write_text(json.dumps(metadata, indent=2))
+
+        record = ModelRecord(
+            name=name,
+            version=version,
+            model_type=model_type,
+            target_analyzer=target_analyzer,
+            model=model,
+            feature_names=feature_names,
+            metrics=recorded,
+            file_path=str(model_path),
+            provenance=cast("dict[str, Any]", metadata["provenance"]),
+        )
+        cache_key = f"{name}:{version}"
+        self._cache[cache_key] = record
+        return record
+
+    def register_experimental(
+        self,
+        model: Any,
+        name: str,
+        version: str,
+        model_type: str,
+        target_analyzer: str,
+        feature_names: list[str],
+        metrics: dict[str, float] | None = None,
+        *,
+        provenance: dict[str, Any] | None = None,
+    ) -> ModelRecord:
+        """Register into ``experiments/`` next to the production directory.
+
+        Same guarantees, relaxed provenance: an experiment is allowed to be
+        under-documented, but it is not allowed to be *served*. The artifact
+        lands outside the directory the inference service reads, and it is
+        never active.
+        """
+        exp_dir = self.model_dir.parent / EXPERIMENT_DIRNAME
+        safe_ensure_dir(exp_dir)
+        sub = ModelRegistry(exp_dir)
+        prov = dict(provenance or {})
+        prov.setdefault("registered_utc", datetime.now(timezone.utc).isoformat(
+            timespec="seconds"))
+        prov.setdefault("experimental", True)
+        prov.setdefault("worst_evidence_class", "D")
+        return sub.register(
+            model, name, version, model_type, target_analyzer, feature_names,
+            metrics, False,
+            provenance=prov,
+            overwrite=False,
+            require_full_provenance=False,
+        )
+
+    def _is_active(self, name: str, version: str) -> bool:
+        meta_path = self.model_dir / f"{name}_v{version}.json"
+        if not meta_path.exists():
+            return False
+        try:
+            return bool(json.loads(meta_path.read_text()).get("is_active"))
+        except (json.JSONDecodeError, OSError):
+            return False
+
+    def load(self, name: str, version: str = "latest") -> ModelRecord | None:
+        cache_key = f"{name}:{version}"
+        if cache_key in self._cache:
+            return self._cache[cache_key]
+
+        if version == "latest":
+            return self._load_latest(name)
+
+        model_path = self.model_dir / f"{name}_v{version}.joblib"
+        if not model_path.exists():
+            return None
+
+        metadata = self._load_metadata(model_path)
+        model = joblib.load(str(model_path))
+        provenance = metadata.get("provenance")
+        record = ModelRecord(
+            name=name,
+            version=version,
+            model_type=metadata.get("model_type", ""),
+            target_analyzer=metadata.get("target_analyzer", ""),
+            model=model,
+            feature_names=metadata.get("feature_names", []),
+            metrics=metadata.get("metrics"),
+            file_path=str(model_path),
+            provenance=provenance if isinstance(provenance, dict) else None,
+        )
+        self._cache[cache_key] = record
+        return record
+
+    def provenance_report(self) -> list[dict[str, Any]]:
+        """Provenance for every sidecar, **without loading any model**.
+
+        Deliberately reads the JSON sidecars directly. ``load()`` deserializes
+        the artifact, and the random forest in this repo is 1.4 GB, so a
+        provenance listing must never call it. The digest is recomputed from
+        disk, which is I/O over the artifact but stays far cheaper than
+        unpickling a tree of estimators.
+        """
+        report: list[dict[str, Any]] = []
+        for meta_path in sorted(self.model_dir.glob("*.json")):
+            metadata = json.loads(meta_path.read_text())
+            prov = metadata.get("provenance") or {}
+            artifact = meta_path.with_suffix(".joblib")
+            entry: dict[str, Any] = {
+                "name": metadata.get("name", meta_path.stem),
+                "version": str(metadata.get("version", "")),
+                "schema_id": prov.get("schema_id"),
+                "n_features": prov.get("n_features") or len(
+                    metadata.get("feature_names") or []
+                ),
+                "worst_evidence_class": prov.get("worst_evidence_class", "unprovenanced"),
+                "defects": prov.get("defects") or [],
+                "artifact_present": artifact.exists(),
+            }
+            if artifact.exists():
+                ok, detail = verify_binding(meta_path, artifact)
+                entry["artifact_bound"] = ok
+                entry["binding_detail"] = detail
+            report.append(entry)
+        return report
+
+    def verify_bindings(self) -> dict[str, bool]:
+        """Map of sidecar name -> whether its artifact digest still matches."""
+        out: dict[str, bool] = {}
+        for meta_path in sorted(self.model_dir.glob("*.json")):
+            artifact = meta_path.with_suffix(".joblib")
+            if not artifact.exists():
+                out[meta_path.name] = False
+                continue
+            ok, _ = verify_binding(meta_path, artifact)
+            out[meta_path.name] = ok
+        return out
+
+    def get_active_for_analyzer(self, target_analyzer: str) -> ModelRecord | None:
+        for meta_path in self.model_dir.glob("*.json"):
+            metadata = json.loads(meta_path.read_text())
+            if (
+                metadata.get("target_analyzer") == target_analyzer
+                and metadata.get("is_active")
+            ):
+                return self.load(
+                    metadata["name"], metadata["version"]
+                )
+        return None
+
+    def activate(self, name: str, version: str, target_analyzer: str) -> bool:
+        target_path = self.model_dir / f"{name}_v{version}.json"
+        if not target_path.exists():
+            return False
+
+        for meta_path in self.model_dir.glob("*.json"):
+            metadata = json.loads(meta_path.read_text())
+            if metadata.get("target_analyzer") == target_analyzer:
+                metadata["is_active"] = (meta_path == target_path)
+                meta_path.write_text(json.dumps(metadata, indent=2))
+
+        self._cache.clear()
+        return True
+
+    def deactivate_all(self, target_analyzer: str) -> None:
+        for meta_path in self.model_dir.glob("*.json"):
+            metadata = json.loads(meta_path.read_text())
+            if (
+                metadata.get("target_analyzer") == target_analyzer
+                and metadata.get("is_active")
+            ):
+                metadata["is_active"] = False
+                meta_path.write_text(json.dumps(metadata, indent=2))
+        self._cache.clear()
+
+    def get_active_name(self, target_analyzer: str) -> str | None:
+        for meta_path in self.model_dir.glob("*.json"):
+            metadata = json.loads(meta_path.read_text())
+            if (
+                metadata.get("target_analyzer") == target_analyzer
+                and metadata.get("is_active")
+            ):
+                return metadata.get("name")
+        return None
+
+    def list_models(self, target_analyzer: str | None = None) -> list[dict[str, Any]]:
+        models = []
+        for meta_path in self.model_dir.glob("*.json"):
+            metadata = json.loads(meta_path.read_text())
+            if target_analyzer and metadata.get("target_analyzer") != target_analyzer:
+                continue
+            models.append(metadata)
+        return models
+
+    def _load_latest(self, name: str) -> ModelRecord | None:
+        versions = []
+        for meta_path in self.model_dir.glob(f"{name}_v*.json"):
+            metadata = json.loads(meta_path.read_text())
+            versions.append((metadata["version"], meta_path))
+        if not versions:
+            return None
+        versions.sort(key=lambda x: x[0], reverse=True)
+        return self.load(name, versions[0][0])
+
+    def _load_metadata(self, model_path: Path) -> dict[str, Any]:
+        meta_path = model_path.with_suffix(".json")
+        if meta_path.exists():
+            return json.loads(meta_path.read_text())
+        return {}

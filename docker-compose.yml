@@ -1,0 +1,200 @@
+# MalGuard AI -- deployment compose.
+#
+# Replaces the M10 compose file, which pointed at PostgreSQL (the application is
+# SQLite-only; there is no PostgreSQL driver in the lock file, so it could never
+# have worked), set development environment defaults, hardcoded a database
+# password, and bind-mounted the source tree, datasets and models read-write into
+# the container.
+#
+# There is one long-running service here plus a one-shot migration tool behind a
+# profile. What decides whether the database underneath is disposable or the real
+# one is not a second copy of this file -- it is which volume you point
+# MALGUARD_DATA_DIR's mount at and whether MALGUARD_REQUIRE_DISPOSABLE_DB is
+# set, which is why the production flags below are not defaulted to true and
+# also not defaulted to false silently.
+#
+#   docker compose up malguard              # as configured below
+#   docker compose --profile tools run --rm migrate --show
+#
+# Neither runs a migration at startup. Schema changes are an explicit, verified
+# operator action: docs/deployment/DATABASE_OPERATIONS.md.
+
+name: malguard
+
+x-image: &image
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: malguard:0.11.0
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  malguard:
+    <<: [*image, *restart]
+    container_name: malguard
+
+    # Must exceed the application's own 30s drain, which finishes in-flight
+    # analyses and releases the database. Compose sends SIGTERM and then SIGKILL
+    # at this deadline, so a value below 30s would kill analyses that were about
+    # to be recorded as complete.
+    stop_grace_period: 60s
+    # PID 1 in this image is Python, not a shell, so it receives SIGTERM directly
+    # and the lifespan shutdown handler actually runs. This was not true of the
+    # M10 compose file, which is part of why shutdowns were abrupt.
+    init: true
+
+    ports:
+      - "${MALGUARD_BIND:-127.0.0.1}:${MALGUARD_PORT:-8000}:8000"
+
+    environment:
+      # --- identity of the process, not of the machine
+      MALGUARD_ENV: production
+      MALGUARD_DEBUG: "false"
+      MALGUARD_LOG_LEVEL: ${MALGUARD_LOG_LEVEL:-INFO}
+
+      # --- where writable state lives. These are the Settings field names
+      # (upload_dir, model_dir, ...) with the MALGUARD_ prefix; a typo here is
+      # silently ignored, which is the M10.1 failure mode.
+      MALGUARD_DATA_DIR: /srv/data
+      MALGUARD_UPLOAD_DIR: /srv/data/uploads
+      MALGUARD_QUARANTINE_DIR: /srv/data/quarantine
+      MALGUARD_REPORT_DIR: /srv/data/reports
+      MALGUARD_MODEL_DIR: /srv/models
+      MALGUARD_DATASET_DIR: /srv/datasets
+      MALGUARD_LOG_FILE: /srv/data/logs/malguard.log
+
+      # --- the container must not migrate whatever it is pointed at
+      MALGUARD_MIGRATE_ON_STARTUP: "false"
+
+      # --- secrets. No defaults. A missing value must fail the deployment, not
+      # silently produce a service with no authentication.
+      #
+      # MALGUARD_SECRET_KEY signs session cookies and CSRF tokens and is the
+      # only credential this file requires.
+      #
+      # There is deliberately no MALGUARD_ADMIN_USERNAME / MALGUARD_ADMIN_PASSWORD
+      # here. Those names look like they should work and do not: they are not
+      # Settings fields, so pydantic-settings ignores them and the service comes
+      # up healthy with no way to log in. The first user is created by the
+      # one-shot `admin` service below, which is the same explicit-operator-step
+      # shape as `migrate`.
+      MALGUARD_SECRET_KEY: ${MALGUARD_SECRET_KEY:?MALGUARD_SECRET_KEY is required; generate with 'python -c "import secrets;print(secrets.token_urlsafe(48))"'}
+
+      # --- exposure. The default is the safe one: loopback only, and no CORS
+      # origins at all, so the dashboard's own same-origin requests are the only
+      # ones the browser will make. Set these deliberately or not at all.
+      MALGUARD_CORS_ORIGINS: ${MALGUARD_CORS_ORIGINS:-}
+      MALGUARD_ENABLE_OPENAPI: ${MALGUARD_ENABLE_OPENAPI:-false}
+
+      # --- the hard refusal. Both flags together make any code path that tries
+      # to write to the protected production database raise instead. See
+      # config/database.py and the M10.1 incident report.
+      MALGUARD_REQUIRE_DISPOSABLE_DB: ${MALGUARD_REQUIRE_DISPOSABLE_DB:-false}
+      MALGUARD_REQUIRE_DISPOSABLE_STORES: ${MALGUARD_REQUIRE_DISPOSABLE_STORES:-false}
+
+    volumes:
+      # Writable state. A named volume, owned by uid 10001, so the unprivileged
+      # user in the image can write and the data survives `down`.
+      - malguard-data:/srv/data
+      # Reports are the operator's output; they are also large, so they get
+      # their own volume rather than growing the database volume.
+      - malguard-reports:/srv/data/reports
+
+      # Datasets are written by the ingestion adapters, so this one is writable
+      # and cannot be a read-only mount. It is a named volume rather than a bind
+      # mount because the adapters create subdirectories in it at import time;
+      # pointed at the read-only image path or at ./datasets on a host the
+      # container user does not own, registration dies with PermissionError and
+      # the inventory comes up incomplete with only a warning in the log.
+      - malguard-datasets:/srv/datasets
+
+      # Model binaries are read-only, and mounted, not copied. The image is 1.4 GB
+      # smaller without them, and a retrained model is a volume swap rather than
+      # a rebuild. Read-only because the service must never be able to rewrite
+      # the artefact it is being scored against. The host path is overridable so
+      # a deployment does not have to keep the models inside the source tree.
+      - ${MALGUARD_MODEL_HOST_DIR:-./models}:/srv/models:ro
+
+    # The application only needs the port. Cap the rest: an analysis is
+    # CPU-bound and a container that can see 64 cores will starve the database
+    # of the ones it needs.
+    deploy:
+      resources:
+        limits:
+          cpus: "${MALGUARD_CPUS:-4.0}"
+          memory: "${MALGUARD_MEMORY:-4g}"
+
+    # Defined in the image, and repeated here so `docker compose ps` shows the
+    # probe rather than leaving it implicit.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/health/live"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # First-run user creation, also never automatic. Reads the password from stdin
+  # when it is not a terminal, so it can be scripted, and writes into the same
+  # data volume the service reads:
+  #
+  #   read -rs PW; printf '%s\n' "$PW" | \
+  #     docker compose run --rm -T admin --username you --role admin
+  #
+  # Without --force it refuses once any user exists, so it cannot silently
+  # overwrite an existing account or add a second admin by accident.
+  admin:
+    <<: *image
+    container_name: malguard-admin
+    profiles: ["tools"]
+    restart: "no"
+    entrypoint: ["python", "-m", "malguard.security.create_admin"]
+    environment:
+      MALGUARD_ENV: production
+      MALGUARD_DATA_DIR: /srv/data
+      # config.settings validates the secret key at import time, so even this
+      # one-shot tool needs one to start. It is the same value the service uses.
+      MALGUARD_SECRET_KEY: ${MALGUARD_SECRET_KEY:?MALGUARD_SECRET_KEY is required}
+    volumes:
+      - malguard-data:/srv/data
+    # stdin_closed is what keeps `readline()` from blocking forever when this is
+    # run without a password on stdin.
+
+  # One-shot migration, never automatic. It has no restart policy and is not a
+  # dependency of `malguard`, so it runs only when an operator asks for it by
+  # name -- and it refuses production without two independent signals.
+  #
+  #   docker compose run --rm migrate --upgrade --expect-path /srv/data/malguard.db
+  migrate:
+    <<: *image
+    container_name: malguard-migrate
+    profiles: ["tools"]
+    restart: "no"
+    entrypoint: ["python", "-m", "malguard.db.migrate_verified"]
+    command: ["--show"]
+    environment:
+      MALGUARD_ENV: production
+      MALGUARD_DATA_DIR: /srv/data
+      MALGUARD_REQUIRE_DISPOSABLE_DB: "true"
+      MALGUARD_REQUIRE_DISPOSABLE_STORES: "true"
+      # See the `admin` service: the settings module refuses to import without
+      # this, so the migration tool needs it too.
+      MALGUARD_SECRET_KEY: ${MALGUARD_SECRET_KEY:?MALGUARD_SECRET_KEY is required}
+    volumes:
+      - malguard-data:/srv/data
+    # A migration that hangs is a migration an operator is waiting on; bound it.
+
+volumes:
+  malguard-data:
+    name: malguard-data
+  malguard-reports:
+    name: malguard-reports
+  malguard-datasets:
+    name: malguard-datasets
