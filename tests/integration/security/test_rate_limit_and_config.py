@@ -384,13 +384,24 @@ class TestSecretConfiguration:
         from config.settings import PLACEHOLDER_SECRETS
 
         root = Path(__file__).resolve().parents[3]
+        checked: list[str] = []
         for name in (".env", ".env.example"):
-            for line in (root / name).read_text(encoding="utf-8").splitlines():
+            path = root / name
+            if not path.is_file():
+                # .env is excluded by .gitignore and so is absent from a clean
+                # checkout; .env.example is tracked and is always checked.
+                continue
+            checked.append(name)
+            for line in path.read_text(encoding="utf-8").splitlines():
                 if line.startswith("MALGUARD_SECRET_KEY"):
                     value = line.partition("=")[2].strip().strip("\"'")
                     assert value == "" or value.lower() in PLACEHOLDER_SECRETS, (
                         f"{name} ships a value that looks like a real secret"
                     )
+        assert ".env.example" in checked, (
+            "the template env file is missing; this test would otherwise pass by "
+            "checking nothing at all"
+        )
 
     def test_session_signature_is_keyed_by_the_secret(self) -> None:
         from malguard.security.session_store import sign_sid, unsign_sid

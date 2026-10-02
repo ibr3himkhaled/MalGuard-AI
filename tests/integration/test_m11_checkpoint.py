@@ -23,6 +23,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import requires_production_state
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -61,6 +63,7 @@ def test_checkpoint_list_is_identical_to_the_isolation_baseline() -> None:
 
 
 @pytest.mark.parametrize("rel", sorted(PROTECTED_BASELINE))
+@requires_production_state
 def test_every_protected_artifact_still_matches(rel: str) -> None:
     path = REPO_ROOT / rel
     assert path.is_file(), f"{rel} is missing"
@@ -104,6 +107,7 @@ def test_checkpoint_never_copies_an_artifact(tmp_path: Path) -> None:
     assert biggest < 64 * 1024, f"checkpoint wrote {biggest} bytes; that is a copy, not a record"
 
 
+@requires_production_state
 def test_fast_mode_skips_the_corpora_and_says_so(tmp_path: Path) -> None:
     """A checkpoint that quietly omits the corpus must not look like one that did not."""
     out = _out(tmp_path)
@@ -116,6 +120,7 @@ def test_fast_mode_skips_the_corpora_and_says_so(tmp_path: Path) -> None:
     assert record["model_binaries"]["file_count"] == 3
 
 
+@requires_production_state
 def test_verify_mode_detects_drift(tmp_path: Path) -> None:
     """A checkpoint nobody can compare is not a checkpoint."""
     out = _out(tmp_path)

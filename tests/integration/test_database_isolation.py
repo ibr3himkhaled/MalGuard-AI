@@ -42,7 +42,10 @@ from config.database import (  # noqa: E402
     require_disposable,
     resolve_database,
 )
-from tests.conftest import missing_deployment_artifacts  # noqa: E402
+from tests.conftest import (  # noqa: E402
+    missing_deployment_artifacts,
+    requires_production_state,
+)
 
 #: data/malguard.db was deliberately replaced on 2026-09-29 under the authorized
 #: recovery: the previous file was the contaminated incident artifact
@@ -131,6 +134,7 @@ class TestDataDirRedirects:
 # --------------------------------------------------------------------------
 
 
+@requires_production_state
 class TestPrecedence:
     def test_database_url_beats_data_dir(self, tmp_path: Path) -> None:
         resolved = resolve_database(
@@ -211,6 +215,7 @@ class TestPrecedence:
 # --------------------------------------------------------------------------
 
 
+@requires_production_state
 class TestAlembicTarget:
     def test_alembic_migrates_the_redirected_database(self, tmp_path: Path) -> None:
         target = tmp_path / "isolated"
@@ -293,6 +298,7 @@ class TestAlembicTarget:
 # --------------------------------------------------------------------------
 
 
+@requires_production_state
 class TestSeedScriptRefusesProtectedPaths:
     SEED = REPO_ROOT / "scripts" / "seed_browser_env.py"
 
@@ -370,6 +376,7 @@ class TestSeedScriptRefusesProtectedPaths:
 # --------------------------------------------------------------------------
 
 
+@requires_production_state
 class TestFailClosed:
     def test_protected_existing_database_is_refused(self) -> None:
         resolved = resolve_database(

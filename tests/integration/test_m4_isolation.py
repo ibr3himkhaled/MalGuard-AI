@@ -27,6 +27,7 @@ from config.settings import settings
 from malguard.execution.contracts import AnalysisJob, limits_from_settings
 from malguard.execution.executor import analysis_executor
 from malguard.execution.pool import WorkerPool, _rss_bytes, analysis_pool
+from tests.conftest import requires_models
 
 WORKERS_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "workers"
 HANGING = WORKERS_DIR / "hanging_worker.py"
@@ -454,6 +455,7 @@ class TestSafetySafeguardsSurviveIsolation:
         factors = [f["factor_name"] for f in payload["breakdown"]]
         assert factors, "static risk findings must survive worker isolation"
 
+    @requires_models
     def test_feature_schema_contract_is_untouched_by_isolation(
         self, client: TestClient, realistic_pe_bytes: bytes
     ) -> None:

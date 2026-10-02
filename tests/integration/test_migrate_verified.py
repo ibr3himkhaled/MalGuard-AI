@@ -24,6 +24,7 @@ import pytest
 from malguard.db import migrate_verified as mv
 from malguard.db.bootstrap import bootstrap_database
 from malguard.db.session import reset_database, use_database
+from tests.conftest import requires_production_state
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROD_REVISION = "8c1d4f2a9b30"
@@ -106,6 +107,7 @@ def test_show_writes_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     assert db.read_bytes() == before
 
 
+@requires_production_state
 def test_refuses_production_without_the_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MALGUARD_ALLOW_PRODUCTION_DB", raising=False)
     monkeypatch.delenv("MALGUARD_DATABASE_URL", raising=False)
@@ -117,6 +119,7 @@ def test_refuses_production_without_the_flag(monkeypatch: pytest.MonkeyPatch) ->
     assert "--allow-production" in str(exc.value)
 
 
+@requires_production_state
 def test_one_signal_is_not_enough(monkeypatch: pytest.MonkeyPatch) -> None:
     """--allow-production alone must not do it; the env var alone must not either."""
     monkeypatch.delenv("MALGUARD_DATABASE_URL", raising=False)
@@ -350,6 +353,7 @@ def test_module_entry_point_runs_against_a_disposable_copy(
     assert f"current revision    : {PROD_REVISION}" in done.stdout
 
 
+@requires_production_state
 def test_bootstrap_still_guards_the_protected_database() -> None:
     """The new command must not have weakened the existing startup guard."""
     result = bootstrap_database()

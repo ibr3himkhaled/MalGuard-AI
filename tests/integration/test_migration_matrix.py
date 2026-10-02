@@ -30,6 +30,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import requires_production_state
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 
@@ -455,6 +457,7 @@ class TestDowngrade:
         assert integrity == "ok"
 
 
+@requires_production_state
 class TestGuardStillHolds:
     """The incident guard must apply to migrations run by these tests."""
 
