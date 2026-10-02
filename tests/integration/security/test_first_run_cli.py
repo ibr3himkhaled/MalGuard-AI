@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import ADMIN_PASSWORD, PRODUCTION_HISTORY
+from tests.conftest import ADMIN_PASSWORD, PRODUCTION_HISTORY, requires_production_state
 
 
 class TestProductionIsolation:
@@ -112,7 +112,14 @@ class TestProductionIsolation:
         )
         assert upload_dir.name == "uploads"
 
+    @requires_production_state
     def test_production_history_is_untouched_so_far(self) -> None:
+        """Skipped where there is no production history to have touched.
+
+        The hash of the live analyses.json is only knowable where analyses.json
+        is. Asserting it in a clean checkout would be asserting the absence of
+        the subject, which is not the same claim.
+        """
         from tests.conftest import _sha256
 
         digest = _sha256(PRODUCTION_HISTORY)

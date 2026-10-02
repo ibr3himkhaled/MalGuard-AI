@@ -43,6 +43,12 @@ from malguard.ml.explainability.local_explanation import (
     local_explainer,
 )
 from malguard.risk.engine import RiskEngine
+from tests.conftest import requires_models  # noqa: E402
+
+#: This module asserts properties of the shipped deployment, not of the
+#: source. The guard skips it where those artefacts are absent -- a clean
+#: checkout and every CI runner -- and asserts normally where they exist.
+pytestmark = requires_models
 
 # --------------------------------------------------------------------------
 # helpers

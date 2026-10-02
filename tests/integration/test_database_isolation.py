@@ -42,6 +42,7 @@ from config.database import (  # noqa: E402
     require_disposable,
     resolve_database,
 )
+from tests.conftest import missing_deployment_artifacts  # noqa: E402
 
 #: data/malguard.db was deliberately replaced on 2026-09-29 under the authorized
 #: recovery: the previous file was the contaminated incident artifact
@@ -422,8 +423,24 @@ class TestFailClosed:
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    bool(missing_deployment_artifacts(tuple(PROTECTED_BASELINE))),
+    reason=(
+        "the protected baseline is not present in this checkout. data/ and "
+        "models/ are excluded by .gitignore because data/ holds the production "
+        "database and the users.json credential store, and models/ holds a "
+        "1.4 GB artefact. On a clean checkout -- and on every CI runner -- there "
+        "is nothing here to have drifted."
+    ),
+)
 def test_protected_artifacts_are_unchanged() -> None:
-    """Runs last in this module: everything above may have tried to write."""
+    """Runs last in this module: everything above may have tried to write.
+
+    Absence is deliberately a skip rather than a pass. "There is no production
+    database on this machine" is not a statement that the production database is
+    unmodified; it is the absence of the subject. The hashes still have to match
+    wherever the deployment exists, which is where this test is worth running.
+    """
     drift = []
     for rel, expected in PROTECTED_BASELINE.items():
         path = REPO_ROOT / rel

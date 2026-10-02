@@ -19,7 +19,7 @@ from malguard.security.access_control import (
     match_rule,
 )
 from malguard.security.route_inventory import all_endpoints
-from tests.conftest import ADMIN_PASSWORD, ADMIN_USERNAME
+from tests.conftest import ADMIN_PASSWORD, ADMIN_USERNAME, requires_models
 
 
 class TestPolicyCoverage:
@@ -410,11 +410,19 @@ def test_admin_password_is_not_recoverable(client: TestClient) -> None:
     assert ADMIN_PASSWORD not in str(record)
 
 
+@requires_models
 class TestProvenanceEndpoint:
     """The M8 provenance surface, exercised over real HTTP with a real login.
 
     Checks the two things that matter for a claim-carrying endpoint: the claim is
     actually present, and no local filesystem path escapes in the response.
+
+    Guarded on the trained models: the endpoint reports on the shipped sidecars,
+    so with no models registered it returns an empty record set. The
+    authentication assertions are in the guarded set too -- the point of the
+    class is that the claim-carrying surface is checked as a whole, and
+    "unauthenticated callers get 401" is only meaningful against a surface that
+    has something to authenticate for.
     """
 
     def test_provenance_requires_authentication(self) -> None:

@@ -19,8 +19,91 @@ from malguard.api.server import app
 # site-packages starts coverage in any Python process that finds this variable,
 # and ``parallel = true`` in pyproject.toml lets each child write its own data
 # file for pytest-cov to combine.
-_COVERAGE_CONFIG = str(Path(__file__).resolve().parents[1] / "pyproject.toml")
-os.environ.setdefault("COVERAGE_PROCESS_START", _COVERAGE_CONFIG)
+REPO_ROOT = Path(__file__).resolve().parents[1]
+os.environ.setdefault("COVERAGE_PROCESS_START", str(REPO_ROOT / "pyproject.toml"))
+
+# ---------------------------------------------------------------------------
+# Deployment-artifact guards
+# ---------------------------------------------------------------------------
+#
+# The repository tracks source. It deliberately does not track the deployed
+# state: models/ and datasets/ hold the trained binaries and the manifest, and
+# data/ holds the production database, analyses.json and the users.json
+# credential store. .gitignore excludes all of them.
+#
+# That means a clean checkout -- and therefore every CI runner -- has no
+# production state, and a test that asserts *something about that state* cannot
+# run there. M11.1 measured this: 65 tests failed on a fresh clone, all of them
+# of this shape.
+#
+# The distinction that matters:
+#
+#   * a test asserting a property of the CODE runs everywhere, and must not be
+#     skipped;
+#   * a test asserting a property of a DEPLOYMENT -- that the shipped model
+#     sidecar says X, that the production database is at revision Y, that the
+#     dataset manifest covers every source -- can only run where that deployment
+#     exists.
+#
+# These guards implement the second kind by skipping, and only when the artifact
+# is genuinely absent. When it is present -- on a developer's machine or a
+# deployed environment -- the tests run and assert exactly as before. The point
+# is that absence is a skip, not a pass and not a failure: "there is no
+# production database here" is not evidence that the production database was
+# modified.
+
+#: Trained model binaries and their JSON sidecars.
+DEPLOYED_MODEL_FILES = (
+    "models/xgboost_v1.0.joblib",
+    "models/lightgbm_v1.0.joblib",
+    "models/random_forest_v1.0.joblib",
+    "models/xgboost_v1.0.json",
+    "models/lightgbm_v1.0.json",
+    "models/random_forest_v1.0.json",
+)
+
+#: The dataset manifest and its census.
+DEPLOYED_DATASET_FILES = ("datasets/MANIFEST.json",)
+
+#: Live production state.
+DEPLOYED_PRODUCTION_FILES = ("data/malguard.db", "data/analyses.json")
+
+
+def missing_deployment_artifacts(paths: tuple[str, ...] | None = None) -> list[str]:
+    """Names of the required deployment files that are not present."""
+    candidates = paths if paths is not None else (
+        DEPLOYED_MODEL_FILES + DEPLOYED_DATASET_FILES + DEPLOYED_PRODUCTION_FILES
+    )
+    return [p for p in candidates if not (REPO_ROOT / p).exists()]
+
+
+#: Importable, reusable guards for module-level ``pytestmark``.
+requires_models = pytest.mark.skipif(
+    bool(missing_deployment_artifacts(DEPLOYED_MODEL_FILES)),
+    reason=(
+        "trained model binaries are not present in this checkout. models/ is "
+        "excluded by .gitignore because it holds a 1.4 GB artefact; provision it "
+        "from the model store to run these assertions against a real deployment."
+    ),
+)
+
+requires_dataset_manifest = pytest.mark.skipif(
+    bool(missing_deployment_artifacts(DEPLOYED_DATASET_FILES)),
+    reason=(
+        "datasets/MANIFEST.json is not present in this checkout. datasets/ is "
+        "excluded by .gitignore; provision it from the dataset store."
+    ),
+)
+
+requires_production_state = pytest.mark.skipif(
+    bool(missing_deployment_artifacts(DEPLOYED_PRODUCTION_FILES)),
+    reason=(
+        "live production state (data/malguard.db, data/analyses.json) is not "
+        "present in this checkout. data/ is excluded by .gitignore because it "
+        "holds the production database and the users.json credential store."
+    ),
+)
+
 
 PRODUCTION_HISTORY = Path("data/analyses.json")
 #: The live SQLite database. M7 replaced the JSON store, so this is the file a

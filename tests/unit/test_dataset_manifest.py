@@ -20,6 +20,12 @@ from pathlib import Path
 import pytest
 
 from scripts.datasets.build_manifest import collect, collect_sources, main
+from tests.conftest import requires_dataset_manifest  # noqa: E402
+
+#: This module asserts properties of the shipped deployment, not of the
+#: source. The guard skips it where those artefacts are absent -- a clean
+#: checkout and every CI runner -- and asserts normally where they exist.
+pytestmark = requires_dataset_manifest
 
 
 @pytest.fixture

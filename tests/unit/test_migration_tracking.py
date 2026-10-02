@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import fnmatch
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -52,6 +53,25 @@ def _ignore_patterns() -> list[str]:
             continue
         patterns.append(line.rstrip("/"))
     return patterns
+
+
+def _is_ignored(rel: str) -> bool:
+    """Ask git itself, so the answer accounts for anchoring and depth.
+
+    Pattern-matching the file in Python would miss exactly the case this guards:
+    an unanchored ``models/`` matching ``malguard/db/models/``. Only git knows
+    how a rule interacts with the path's depth.
+    """
+    proc = subprocess.run(
+        ["git", "check-ignore", "-q", "--", rel],
+        cwd=REPO_ROOT,
+        capture_output=True,
+    )
+    if proc.returncode == 0:
+        return True
+    if proc.returncode == 1:
+        return False
+    pytest.skip(f"git check-ignore unavailable: {proc.stderr.decode(errors='replace').strip()}")
 
 
 class TestNotIgnored:
@@ -122,12 +142,47 @@ class TestCredentialsNotTracked:
     """
 
     def test_data_directory_is_ignored(self) -> None:
-        """data/ holds users.json -- the credential store -- and the live database."""
+        """data/ holds users.json -- the credential store -- and the live database.
+
+        Accepts the anchored form ``/data/``. The anchor is preferred: an
+        unanchored ``data/`` matches at any depth, which is the same class of
+        defect that excluded ``malguard/db/models/`` and ``malguard/ml/models/``
+        before the repository was under version control.
+        """
         patterns = _ignore_patterns()
-        assert "data" in patterns, (
+        assert {"data", "/data"} & set(patterns), (
             "data/ holds users.json (Argon2id hashes) and the production "
             "database; it must not be tracked"
         )
+
+    def test_storage_rules_are_anchored_to_the_repository_root(self) -> None:
+        """A storage rule must not match a same-named source package.
+
+        ``models/`` unanchored silently excluded malguard/db/models/ (the ORM)
+        and malguard/ml/models/ (the classifier wrappers); ``datasets/``
+        excluded malguard/datasets/ and docs/datasets/. A fresh clone then
+        failed to import the ORM at all. Each rule for a root-only directory has
+        to be written with a leading slash.
+        """
+        patterns = _ignore_patterns()
+        for name in ("models", "datasets", "uploads", "reports", "logs", "data"):
+            assert name not in patterns, (
+                f"'{name}/' is unanchored and also matches the source package "
+                f"malguard/{name}/ or docs/{name}/; write it as '/{name}/'"
+            )
+
+    def test_source_packages_named_like_storage_dirs_are_not_ignored(self) -> None:
+        """The concrete regression, asserted against the real tree."""
+        for rel in (
+            "malguard/db/models/__init__.py",
+            "malguard/ml/models/base.py",
+            "malguard/datasets/base.py",
+            "docs/datasets/DATASET_INVENTORY.md",
+        ):
+            assert not _is_ignored(rel), (
+                f"{rel} is source, but git check-ignore reports it as ignored. "
+                "The project cannot build from a clean checkout without it."
+            )
 
     def test_wal_sidecars_are_ignored(self) -> None:
         """*.db does not match data/malguard.db-wal or -shm."""

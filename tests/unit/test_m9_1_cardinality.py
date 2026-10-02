@@ -36,6 +36,12 @@ from malguard.datasets.validation import (
     validate_labels,
 )
 from malguard.ml.splits import audit_splits, sample_digest
+from tests.conftest import requires_models  # noqa: E402
+
+#: This module asserts properties of the shipped deployment, not of the
+#: source. The guard skips it where those artefacts are absent -- a clean
+#: checkout and every CI runner -- and asserts normally where they exist.
+pytestmark = requires_models
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OVERLAY = REPO_ROOT / "docs" / "audit" / "evidence" / "m9_1" / "historical_metrics.json"

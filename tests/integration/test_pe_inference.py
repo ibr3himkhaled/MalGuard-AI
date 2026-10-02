@@ -23,6 +23,12 @@ from malguard.ml.universal_features import (
     required_feature_keys,
 )
 from malguard.ml.universal_schema import FEATURE_NAMES, OPTIONAL_KEYS, UNIVERSAL_SCHEMA
+from tests.conftest import requires_models  # noqa: E402
+
+#: This module asserts properties of the shipped deployment, not of the
+#: source. The guard skips it where those artefacts are absent -- a clean
+#: checkout and every CI runner -- and asserts normally where they exist.
+pytestmark = requires_models
 
 #: The only features whose value comes from a non-numeric string, and so the
 #: only ones that cannot reproduce the salted ``hash()`` training used.

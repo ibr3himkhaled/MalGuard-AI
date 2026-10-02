@@ -166,6 +166,14 @@ class TestCredentialStoresAreRedirected:
     was protecting is not a database. These tests pin the follow-on guard.
     """
 
+    @pytest.mark.skipif(
+        not (REPO_ROOT / "data").is_dir(),
+        reason=(
+            "no production data/ directory in this checkout to refuse. data/ is "
+            "excluded by .gitignore, so on a clean checkout and on every CI runner "
+            "the redirect-away-from-production case has no subject."
+        ),
+    )
     def test_a_disposable_target_with_a_production_data_dir_is_refused(
         self, tmp_path: Path
     ) -> None:
@@ -287,6 +295,14 @@ class TestSeedTargetGuard:
         assert "the caller asked for" in combined, combined[-2000:]
         assert not elsewhere.exists(), "a refused seed must not create the file it named"
 
+    @pytest.mark.skipif(
+        not (REPO_ROOT / "data" / "malguard.db").exists(),
+        reason=(
+            "no production database in this checkout to refuse. data/ is excluded "
+            "by .gitignore, so the refusal has nothing to refuse on a clean "
+            "checkout or a CI runner."
+        ),
+    )
     def test_the_seed_refuses_production(self) -> None:
         """Both agreeing on the production path is still a refusal."""
         url = f"sqlite:///{(REPO_ROOT / 'data' / 'malguard.db').as_posix()}"

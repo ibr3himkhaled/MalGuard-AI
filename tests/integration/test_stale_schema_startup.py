@@ -186,6 +186,14 @@ class TestMigrateOnStartupTrue:
 
 
 class TestTheFlagIsNotAnEscapeHatch:
+    @pytest.mark.skipif(
+        not (Path(__file__).resolve().parents[2] / "data" / "malguard.db").exists(),
+        reason=(
+            "no production database in this checkout to refuse. data/ is excluded "
+            "by .gitignore, so on a clean checkout and on every CI runner there is "
+            "nothing at the protected path."
+        ),
+    )
     def test_production_is_still_refused_with_the_flag_off(self, monkeypatch) -> None:
         """Suppressing a migration must never suppress the safety guard.
 

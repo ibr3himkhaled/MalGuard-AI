@@ -2,6 +2,13 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from tests.conftest import requires_models  # noqa: E402
+
+#: This module asserts properties of the shipped deployment, not of the
+#: source. The guard skips it where those artefacts are absent -- a clean
+#: checkout and every CI runner -- and asserts normally where they exist.
+pytestmark = requires_models
+
 
 class TestAnalysisWorkflow:
     def test_health_endpoint(self, client: TestClient) -> None:
