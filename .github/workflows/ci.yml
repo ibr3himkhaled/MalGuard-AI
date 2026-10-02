@@ -208,9 +208,19 @@ jobs:
           fi
           echo "thrember wheel sha256 verified"
 
+      - name: Isolation environment
+        # Both isolation flags, as in the alembic job. The suite writes
+        # databases and credential stores; without these a job that somehow
+        # ended up pointed at a real path would have no guard to stop it. CI has
+        # no data/ or models/ to damage, so this is belt-and-braces -- but the
+        # point of the flag is that it is always on rather than remembered.
+        run: |
+          echo "MALGUARD_REQUIRE_DISPOSABLE_DB=1" >> "$GITHUB_ENV"
+          echo "MALGUARD_REQUIRE_DISPOSABLE_STORES=1" >> "$GITHUB_ENV"
+          echo "MALGUARD_ENV=development" >> "$GITHUB_ENV"
+
       - name: Tests
         run: python -m pytest tests/ -q --cov=malguard --cov=config --cov-branch
-
       - name: Coverage report
         if: always()
         run: python -m coverage report -m
