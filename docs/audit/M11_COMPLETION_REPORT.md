@@ -16,8 +16,23 @@ request G11 approval: see §7 and `M11_1_COMPLETION_REPORT.md`.
 > is unblocked and test-pinned. M11.1 also found that the test suite could not run
 > on a clean checkout at all (65 of 1434 tests failing), which meant the G11 clause
 > "CI green on a clean checkout" was unreachable rather than merely unmet. That is
-> fixed and verified: 1074 passed, 360 skipped, 0 failed on a fresh clone. The CI
-> runner and Docker blockers in §7 remain open.
+> fixed and verified: 1074 passed, 360 skipped, 0 failed on a fresh clone.
+>
+> **Second M11.1 pass, 2026-10-03.** The Docker blocker in §7.3 is now **closed**:
+> the daemon was started, the image was rebuilt from the clean checkout, and it was
+> verified — non-root uid 10001, no data/secrets/tests/datasets, thrember 9/9
+> against the pinned wheel, 228 feature keys with 0 missing, `docker compose up
+> --build` healthy and serving, all 180 tracked source files byte-identical to that
+> checkout, persistent storage surviving restart and `down`/`up`, lifespan
+> shutdown handler running to completion, and 6/6 dashboard pages rendering in real
+> Chrome with 0 external requests. Those 180 files equal the committed blobs for 33
+> of them; the other 147 differ only in line endings, because the clone had
+> `core.autocrlf=true` and the repository has no `.gitattributes` (M11.1 §D6, E7).
+> The CI blocker in §7.2 **remains open**: there is
+> still no remote, no provider credential and no runner, and creating one is out of
+> scope. **G11 is therefore still OPEN.** Coverage, which the first M11.1 pass
+> declined to claim, is now measured on a clean checkout at **77.93 %** against the
+> 70 % gate. See `M11_1_COMPLETION_REPORT.md`.
 
 ---
 
@@ -25,21 +40,21 @@ request G11 approval: see §7 and `M11_1_COMPLETION_REPORT.md`.
 
 | Area | Status |
 | --- | --- |
-| Migration source-control safeguard | Done — **resolved in M11.1**, git initialised, 456 files tracked, regression test-pinned |
+| Migration source-control safeguard | Done — **resolved in M11.1**, git initialised, 457 files tracked, regression test-pinned |
 | Deployment documentation | Done — 4 documents created |
 | Document reference integrity | 47 references, 0 dangling |
 | CI pipeline | 7 jobs authored, **still never executed on a runner** (§7, M11.1 §C) |
 | Ruff lint | Clean |
 | Ruff format | **118 files would change** — recorded deviation (M11.1 touched 3) |
 | Mypy (configured shipped scope) | Clean, 198 files |
-| Test suite | 1434 passed, 1 xfailed |
-| Coverage | 82 % total, gate 70 % — the deployment-present figure; see M11.1 §B4 |
+| Test suite | 1433 passed, 1 xfailed (1434 collected) |
+| Coverage | **81.65 %** with the deployment, **77.93 % on a clean checkout** — gate 70 % met on both (M11.1 §A, §B1) |
 | Clean-checkout suite | **1074 passed, 360 skipped, 0 failed** — M11.1 §B |
 | Alembic chain and drift | Clean |
 | Subprocess behaviour coverage | worker.py 0% → 95% |
 | SEC-20 documentation | Done, including the unresolved-policy finding |
 | Accessibility audit | Done, **no conformance claimed**, 3 findings open |
-| Docker image rebuild | **still blocked** — daemon not running (§7, M11.1 §D) |
+| Docker image rebuild | **DONE — verified** from the clean checkout; image matches that checkout 180/180, and the committed blobs up to line-ending normalisation (M11.1 §D6, §E7) |
 
 ---
 
@@ -88,7 +103,7 @@ the migration chain was *ignored*. That rule is removed, and
 | Risk classes | `check_risk_level_classes.py` | all four styled |
 | Migrations | `test_migration_matrix` + `test_migrate_verified` + `test_stale_schema_startup` + `test_migration_tracking` | 44 passed |
 | Security | `tests/integration/security` + isolation + `test_quarantine` | 309 passed |
-| Full suite | `pytest tests -q` | 1434 passed, 1 xfailed |
+| Full suite | `pytest tests -q` | 1433 passed, 1 xfailed (1434 collected) |
 
 ### The format deviation
 
@@ -232,8 +247,21 @@ possible.
 > execution. The lock file is also Windows-resolved and the `test` job installs
 > it on `ubuntu-latest`, so dependency resolution on Linux remains untested and
 > is the most likely first-run failure.
+>
+> **M11.1 second pass, 2026-10-03 — still open.** Re-checked and unchanged:
+> `git remote -v` is empty, `.git/config` has no `[remote]` section, the `gh` CLI
+> is not installed, and no `GITHUB_*`/`GITLAB_*`/`ACTIONS_*`/`RUNNER_*`/`CI`
+> environment variable is set. The missing external condition is a GitHub remote
+> plus push plus workflow dispatch, and creating one is outside what this phase
+> is authorised to do.
+>
+> One predicted risk *was* retired, though not on a runner: the entire lock file
+> resolved cleanly on `linux/amd64` during the Docker build, so the
+> Windows-resolved-lock concern is no longer the most likely first-run failure.
+> That is Debian-bookworm inside the image, not `ubuntu-latest` with its own
+> `apt-get` toolchain step, and it is still not a CI result.
 
-### 7.3 Docker daemon unavailable
+### 7.3 Docker daemon unavailable — RESOLVED in the second M11.1 pass
 
 `docker version` reports the daemon is not running, so the image cannot be
 rebuilt from the final tree. The previously built image
@@ -250,6 +278,42 @@ but the image has not been rebuilt and re-verified against the current tree.
 > build from the clean checkout. Playwright is also absent from the project
 > virtualenv, so the browser and offline smoke checks cannot start even once the
 > daemon is up.
+>
+> **M11.1 second pass, 2026-10-03 — CLOSED.** The daemon was found installed but
+> not started (Docker Desktop under `%LOCALAPPDATA%\Programs\DockerDesktop`, its
+> WSL2 `docker-desktop` distribution in state `Stopped`). It was started; server
+> 29.7.2, `linux/amd64`, overlayfs, cgroup v2. No MalGuard image pre-existed, so
+> the new one is unambiguous.
+>
+> Built from the clean checkout at `1daa820`:
+> `sha256:897591be94eaa45c5437a1f7b2b5949ca44bdc11ffae29ef60c48ce69910138a`,
+> 905,557,102 bytes, base `python@sha256:392307d2…`. Verified: uid 10001;
+> `/srv/app` holds only `alembic.ini`, `config`, `malguard`, `pyproject.toml`;
+> no data, `.env`, datasets, tests, scripts, docs or database; `/root` empty;
+> the oscrypto patch self-checks as applied; thrember matches the pinned wheel's
+> `RECORD` 9/9; 228 feature keys with 0 missing on a real PE. `docker compose
+> up --build` came up healthy and served `/api/v1/health/live` 200; storage
+> survived `restart` and `down`/`up`; the lifespan shutdown handler ran to
+> completion in 1.3 s of a 60 s grace (exit 143, not OOM-killed); and real Chrome
+> rendered 6/6 dashboard pages with **0** external requests, including with every
+> non-same-origin request aborted.
+>
+> The decisive check: **180/180** tracked files under `malguard/` and `config/`
+> in the image are byte-identical to the checkout that was the build context.
+> That is what separates "rebuilt from this tree" from "an image exists".
+>
+> Two honest caveats recorded rather than smoothed over. The build is
+> reproducible in content but **not in digest** (one `.pyc` embeds its build
+> mtime, and `Created` differs). And the image's bytes are **not** identical to
+> the committed blobs for 147 of the 180 files, differing only in line endings,
+> because the build clone had `core.autocrlf=true` and the repository has no
+> `.gitattributes` — so a Linux runner would build the same commit into a
+> different image. Both are recorded as deviations, not smoothed over. The
+> graceful drain also ran with 0 in-flight
+> workers, so the 30 s drain under load is still untested. Playwright was
+> installed into an isolated temp virtualenv, not added to the lock file, and the
+> browser driver was kept out of the repo so it could not disturb the
+> image↔commit correspondence.
 
 ---
 
@@ -262,6 +326,17 @@ but the image has not been rebuilt and re-verified against the current tree.
   no seccomp, namespace or chroot).
 - WCAG conformance at any level.
 - That any accessibility remediation has been applied.
+- Bit-reproducible image builds. The rebuild is reproducible in *content* — all
+  37,094 virtualenv files match except one `.pyc` whose embedded source mtime is
+  the build time — but not in digest, because that `.pyc` and the `Created`
+  timestamp differ between runs. Nor is the source layer portable across build
+  hosts: 147 of the 180 tracked files carry CRLF inside the image because the
+  build clone had `core.autocrlf=true` and the repo has no `.gitattributes`. M11.1
+  §D6, §D7, §E7.
+- Graceful drain under load. The shutdown handler was observed running to
+  completion, but with 0 in-flight workers, so the 30 s drain window is untested
+  against real work.
+- CI green. Nothing in this document is a runner result; see §7.2.
 
 ---
 
@@ -282,10 +357,13 @@ All 47 document references across the repository resolve.
 
 ## 10. Next steps
 
-1. Place the project under Git control; confirm the three revisions are tracked
-   and build the image from a clean checkout.
+1. ~~Place the project under Git control; confirm the three revisions are tracked
+   and build the image from a clean checkout.~~ **Done** — 457 files tracked, three
+   revisions committed, image built from a fresh clone.
 2. Run the pipeline on a runner; fix whatever runner-only failures appear.
-3. Rebuild and re-verify the image with the daemon available.
+   **Still the only blocker on G11.**
+3. ~~Rebuild and re-verify the image with the daemon available.~~ **Done** — see
+   §7.3 and M11.1 §D.
 4. Decide the SEC-20 trigger policy, then update `SECURITY_LIMITATIONS.md` §2.
 5. Apply F1–F4 from the accessibility audit; then make
    `check_contrast_ratios.py` a blocking gate.
