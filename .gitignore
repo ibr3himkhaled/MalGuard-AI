@@ -146,3 +146,13 @@ blob-report/
 !/experiments/*/*.json
 !/experiments/*/*.md
 !/experiments/*/*.joblib
+
+# M12.2: evidence written beside the run rather than inside it. The corpus
+# audit, the reproducibility probe, the paired tests and the incumbent
+# comparison are all cross-run analyses -- they read a run's cache but are not
+# part of any single run -- so they sit at the top level. The negations above
+# only match one directory deep, so without this line every one of them was
+# silently dropped while the reports cited them by path. Only `.json` is
+# re-included; the vectorised matrices are under `*/cache/` and stay excluded.
+!/experiments/*.json
+!/experiments/*.md

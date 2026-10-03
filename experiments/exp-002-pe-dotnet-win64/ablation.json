@@ -1,0 +1,1094 @@
+{
+  "arms": [
+    {
+      "arm": "v1_0_0",
+      "artifact_sha256": "d476c1e9040badba9e3fc8447900fda99b6c54b63a9f94ccd796931f4710e37a",
+      "challenge": {
+        "accuracy": 0.5767220902612826,
+        "average_precision": NaN,
+        "balanced_accuracy": NaN,
+        "confusion_matrix": {
+          "fn": 2673,
+          "fp": 0,
+          "tn": 0,
+          "tp": 3642
+        },
+        "f1": 0.7315456462789997,
+        "false_negative_rate": 0.4232779097387173,
+        "false_positive_rate": NaN,
+        "fn": 2673,
+        "fp": 0,
+        "interpretation": "every row is malicious, so precision is 1.0 by construction and ROC AUC is undefined (a single class); the number that matters is false_negative_rate, measured against samples ~70 antivirus products already failed to flag",
+        "mcc": NaN,
+        "n_negative": 0,
+        "n_positive": 6315,
+        "n_rows": 6315,
+        "negative_predictive_value": 0.0,
+        "precision": 1.0,
+        "recall": 0.5767220902612826,
+        "roc_auc": NaN,
+        "specificity": NaN,
+        "threshold": 0.5225427415901246,
+        "tn": 0,
+        "tp": 3642
+      },
+      "dataset_digest": "cec8892c7ad0076963d17515e8b34c45353e8f0f48584185e5acb32e3e4aa8dd",
+      "description": "the shipped v1.0.0 universal contract, byte-for-byte: the 231 names as the three production models were fitted, including the five columns that are 0.0 for every PE",
+      "elapsed_seconds": 234.0494487285614,
+      "isolates": "nothing (this is the floor)",
+      "n_features": 231,
+      "output_dir": "D:\\MalGuard\\experiments\\exp-002-pe-dotnet-win64-v1_0_0",
+      "pe_extractor": false,
+      "schema_id": "4e90a866324b0758",
+      "schema_version": "1.2.0",
+      "seed": 20261004,
+      "source_contract_id": "9e8169dd826762ec",
+      "split_fingerprint": "e38d1046d06bda0b6c513ef9aa97001e",
+      "test": {
+        "accuracy": 0.9753203738899447,
+        "average_precision": 0.9970259395613306,
+        "balanced_accuracy": 0.9753206134791986,
+        "by_subtype": {
+          "dotnet": {
+            "accuracy": 0.9722282454589428,
+            "average_precision": 0.9962096126037956,
+            "balanced_accuracy": 0.9722253647380896,
+            "confusion_matrix": {
+              "fn": 723,
+              "fp": 942,
+              "tn": 29011,
+              "tp": 29277
+            },
+            "f1": 0.9723509191451203,
+            "false_negative_rate": 0.0241,
+            "false_positive_rate": 0.031449270523820655,
+            "fn": 723,
+            "fp": 942,
+            "mcc": 0.9444813444997054,
+            "n_distinct_samples": 59953,
+            "n_negative": 29953,
+            "n_positive": 30000,
+            "n_rows": 59953,
+            "negative_predictive_value": 0.9756844016950292,
+            "precision": 0.9688275588206096,
+            "recall": 0.9759,
+            "roc_auc": 0.9961747509987869,
+            "specificity": 0.9685507294761794,
+            "threshold": 0.5225427415901246,
+            "tn": 29011,
+            "tp": 29277
+          },
+          "win64": {
+            "accuracy": 0.9768653171435,
+            "average_precision": 0.9974028478434644,
+            "balanced_accuracy": 0.9768654940298591,
+            "confusion_matrix": {
+              "fn": 1570,
+              "fp": 1206,
+              "tn": 58787,
+              "tp": 58430
+            },
+            "f1": 0.9767962820555686,
+            "false_negative_rate": 0.026166666666666668,
+            "false_positive_rate": 0.020102345273615256,
+            "fn": 1570,
+            "fp": 1206,
+            "mcc": 0.9537482037890769,
+            "n_distinct_samples": 119993,
+            "n_negative": 59993,
+            "n_positive": 60000,
+            "n_rows": 119993,
+            "negative_predictive_value": 0.973988104113856,
+            "precision": 0.9797773157153398,
+            "recall": 0.9738333333333333,
+            "roc_auc": 0.9972287050155851,
+            "specificity": 0.9798976547263848,
+            "threshold": 0.5225427415901246,
+            "tn": 58787,
+            "tp": 58430
+          }
+        },
+        "confusion_matrix": {
+          "fn": 2293,
+          "fp": 2148,
+          "tn": 87798,
+          "tp": 87707
+        },
+        "f1": 0.9753078869088988,
+        "false_negative_rate": 0.025477777777777776,
+        "false_positive_rate": 0.02388099526382496,
+        "fn": 2293,
+        "fp": 2148,
+        "mcc": 0.9506420017273527,
+        "n_negative": 89946,
+        "n_positive": 90000,
+        "n_rows": 179946,
+        "negative_predictive_value": 0.9745479570656337,
+        "precision": 0.9760948194313059,
+        "recall": 0.9745222222222222,
+        "roc_auc": 0.9969012886744393,
+        "specificity": 0.9761190047361751,
+        "subtype_note": "per-subtype slices of this same test read; the aggregate above spans sub-corpora of different composition and should not be read as performance on any one of them",
+        "threshold": 0.5225427415901246,
+        "tn": 87798,
+        "tp": 87707
+      },
+      "threshold": 0.5225427415901246,
+      "validation": {
+        "accuracy": 0.975775,
+        "average_precision": 0.9973128875727334,
+        "balanced_accuracy": 0.9757750000000001,
+        "confusion_matrix": {
+          "fn": 1503,
+          "fp": 1404,
+          "tn": 58596,
+          "tp": 58497
+        },
+        "f1": 0.9757549978732454,
+        "false_negative_rate": 0.02505,
+        "false_positive_rate": 0.0234,
+        "fn": 1503,
+        "fp": 1404,
+        "mcc": 0.9515512953000823,
+        "n_negative": 60000,
+        "n_positive": 60000,
+        "n_rows": 120000,
+        "negative_predictive_value": 0.9749912644137174,
+        "precision": 0.9765613261882106,
+        "recall": 0.97495,
+        "roc_auc": 0.9971523879166666,
+        "specificity": 0.9766,
+        "threshold": 0.5225427415901246,
+        "tn": 58596,
+        "tp": 58497
+      },
+      "winner_candidate": "xgboost_d10_lr05"
+    },
+    {
+      "arm": "control",
+      "artifact_sha256": "efc64c82e63f8f87fab39c8e1ed4782f377ce371119db44dedd8c7816718b292",
+      "challenge": {
+        "accuracy": 0.6028503562945369,
+        "average_precision": NaN,
+        "balanced_accuracy": NaN,
+        "confusion_matrix": {
+          "fn": 2508,
+          "fp": 0,
+          "tn": 0,
+          "tp": 3807
+        },
+        "f1": 0.7522228808535862,
+        "false_negative_rate": 0.3971496437054632,
+        "false_positive_rate": NaN,
+        "fn": 2508,
+        "fp": 0,
+        "interpretation": "every row is malicious, so precision is 1.0 by construction and ROC AUC is undefined (a single class); the number that matters is false_negative_rate, measured against samples ~70 antivirus products already failed to flag",
+        "mcc": NaN,
+        "n_negative": 0,
+        "n_positive": 6315,
+        "n_rows": 6315,
+        "negative_predictive_value": 0.0,
+        "precision": 1.0,
+        "recall": 0.6028503562945369,
+        "roc_auc": NaN,
+        "specificity": NaN,
+        "threshold": 0.5175082193825671,
+        "tn": 0,
+        "tp": 3807
+      },
+      "dataset_digest": "cec8892c7ad0076963d17515e8b34c45353e8f0f48584185e5acb32e3e4aa8dd",
+      "description": "the same 231 names, gathered from the PE extractor, so the five field repairs and the two enum re-encodings are applied",
+      "elapsed_seconds": 245.66198801994324,
+      "isolates": "extractor repairs and enum re-encoding (no new features)",
+      "n_features": 231,
+      "output_dir": "D:\\MalGuard\\experiments\\exp-002-pe-dotnet-win64-control",
+      "pe_extractor": true,
+      "schema_id": "4e90a866324b0758",
+      "schema_version": "1.2.0",
+      "seed": 20261004,
+      "source_contract_id": "4e90a866324b0758",
+      "split_fingerprint": "e38d1046d06bda0b6c513ef9aa97001e",
+      "test": {
+        "accuracy": 0.9748924677403221,
+        "average_precision": 0.9970901500868569,
+        "balanced_accuracy": 0.9748923287305717,
+        "by_subtype": {
+          "dotnet": {
+            "accuracy": 0.9705269127483195,
+            "average_precision": 0.9962745476536937,
+            "balanced_accuracy": 0.9705209973402775,
+            "confusion_matrix": {
+              "fn": 658,
+              "fp": 1109,
+              "tn": 28844,
+              "tp": 29342
+            },
+            "f1": 0.9707697143140726,
+            "false_negative_rate": 0.021933333333333332,
+            "false_positive_rate": 0.037024671986111576,
+            "fn": 658,
+            "fp": 1109,
+            "mcc": 0.9411596210611745,
+            "n_distinct_samples": 59953,
+            "n_negative": 29953,
+            "n_positive": 30000,
+            "n_rows": 59953,
+            "negative_predictive_value": 0.9776964273608569,
+            "precision": 0.9635808347837509,
+            "recall": 0.9780666666666666,
+            "roc_auc": 0.9962336783182543,
+            "specificity": 0.9629753280138884,
+            "threshold": 0.5175082193825671,
+            "tn": 28844,
+            "tp": 29342
+          },
+          "win64": {
+            "accuracy": 0.9770736626303201,
+            "average_precision": 0.9974709553263676,
+            "balanced_accuracy": 0.9770738419482272,
+            "confusion_matrix": {
+              "fn": 1560,
+              "fp": 1191,
+              "tn": 58802,
+              "tp": 58440
+            },
+            "f1": 0.9770042881861725,
+            "false_negative_rate": 0.026,
+            "false_positive_rate": 0.019852316103545414,
+            "fn": 1560,
+            "fp": 1191,
+            "mcc": 0.9541653882795638,
+            "n_distinct_samples": 119993,
+            "n_negative": 59993,
+            "n_positive": 60000,
+            "n_rows": 119993,
+            "negative_predictive_value": 0.9741559259136543,
+            "precision": 0.9800271670775268,
+            "recall": 0.974,
+            "roc_auc": 0.997296512648698,
+            "specificity": 0.9801476838964546,
+            "threshold": 0.5175082193825671,
+            "tn": 58802,
+            "tp": 58440
+          }
+        },
+        "confusion_matrix": {
+          "fn": 2218,
+          "fp": 2300,
+          "tn": 87646,
+          "tp": 87782
+        },
+        "f1": 0.9749114292377917,
+        "false_negative_rate": 0.024644444444444445,
+        "false_positive_rate": 0.025570898094412202,
+        "fn": 2218,
+        "fp": 2300,
+        "mcc": 0.949785311681419,
+        "n_negative": 89946,
+        "n_positive": 90000,
+        "n_rows": 179946,
+        "negative_predictive_value": 0.9753182587020386,
+        "precision": 0.9744677072001066,
+        "recall": 0.9753555555555555,
+        "roc_auc": 0.9969627910079382,
+        "specificity": 0.9744291019055878,
+        "subtype_note": "per-subtype slices of this same test read; the aggregate above spans sub-corpora of different composition and should not be read as performance on any one of them",
+        "threshold": 0.5175082193825671,
+        "tn": 87646,
+        "tp": 87782
+      },
+      "threshold": 0.5175082193825671,
+      "validation": {
+        "accuracy": 0.9758083333333334,
+        "average_precision": 0.9973331108971876,
+        "balanced_accuracy": 0.9758083333333334,
+        "confusion_matrix": {
+          "fn": 1452,
+          "fp": 1451,
+          "tn": 58549,
+          "tp": 58548
+        },
+        "f1": 0.9758081317344312,
+        "false_negative_rate": 0.0242,
+        "false_positive_rate": 0.024183333333333334,
+        "fn": 1452,
+        "fp": 1451,
+        "mcc": 0.9516166667988356,
+        "n_negative": 60000,
+        "n_positive": 60000,
+        "n_rows": 120000,
+        "negative_predictive_value": 0.9758004033266112,
+        "precision": 0.9758162636043934,
+        "recall": 0.9758,
+        "roc_auc": 0.997172887638889,
+        "specificity": 0.9758166666666667,
+        "threshold": 0.5175082193825671,
+        "tn": 58549,
+        "tp": 58548
+      },
+      "winner_candidate": "xgboost_d10_lr05"
+    },
+    {
+      "arm": "extended",
+      "artifact_sha256": "e87a8e8343227fbab0a9b58eea2fc7ede5f37ef57ae947188297cb8d376ff3e0",
+      "challenge": {
+        "accuracy": 0.6247030878859857,
+        "average_precision": NaN,
+        "balanced_accuracy": NaN,
+        "confusion_matrix": {
+          "fn": 2370,
+          "fp": 0,
+          "tn": 0,
+          "tp": 3945
+        },
+        "f1": 0.7690058479532164,
+        "false_negative_rate": 0.3752969121140142,
+        "false_positive_rate": NaN,
+        "fn": 2370,
+        "fp": 0,
+        "interpretation": "every row is malicious, so precision is 1.0 by construction and ROC AUC is undefined (a single class); the number that matters is false_negative_rate, measured against samples ~70 antivirus products already failed to flag",
+        "mcc": NaN,
+        "n_negative": 0,
+        "n_positive": 6315,
+        "n_rows": 6315,
+        "negative_predictive_value": 0.0,
+        "precision": 1.0,
+        "recall": 0.6247030878859857,
+        "roc_auc": NaN,
+        "specificity": NaN,
+        "threshold": 0.5036091433020536,
+        "tn": 0,
+        "tp": 3945
+      },
+      "dataset_digest": "cec8892c7ad0076963d17515e8b34c45353e8f0f48584185e5acb32e3e4aa8dd",
+      "description": "all 373 PE contract features",
+      "elapsed_seconds": 336.97114419937134,
+      "isolates": "repairs plus the 142 new PE features",
+      "n_features": 373,
+      "output_dir": "D:\\MalGuard\\experiments\\exp-002-pe-dotnet-win64-extended",
+      "pe_extractor": true,
+      "schema_id": "4e90a866324b0758",
+      "schema_version": "1.2.0",
+      "seed": 20261004,
+      "source_contract_id": "4e90a866324b0758",
+      "split_fingerprint": "e38d1046d06bda0b6c513ef9aa97001e",
+      "test": {
+        "accuracy": 0.9789270114367644,
+        "average_precision": 0.9979192607105349,
+        "balanced_accuracy": 0.9789272496831432,
+        "by_subtype": {
+          "dotnet": {
+            "accuracy": 0.9729121144896836,
+            "average_precision": 0.9967441362834868,
+            "balanced_accuracy": 0.9729092995693254,
+            "confusion_matrix": {
+              "fn": 705,
+              "fp": 919,
+              "tn": 29034,
+              "tp": 29295
+            },
+            "f1": 0.9730295280167403,
+            "false_negative_rate": 0.0235,
+            "false_positive_rate": 0.030681400861349448,
+            "fn": 705,
+            "fp": 919,
+            "mcc": 0.9458479953120387,
+            "n_distinct_samples": 59953,
+            "n_negative": 29953,
+            "n_positive": 30000,
+            "n_rows": 59953,
+            "negative_predictive_value": 0.976293755674367,
+            "precision": 0.9695836367246972,
+            "recall": 0.9765,
+            "roc_auc": 0.9966742201671508,
+            "specificity": 0.9693185991386506,
+            "threshold": 0.5036091433020536,
+            "tn": 29034,
+            "tp": 29295
+          },
+          "win64": {
+            "accuracy": 0.981932279382964,
+            "average_precision": 0.9983422884900279,
+            "balanced_accuracy": 0.9819324533695597,
+            "confusion_matrix": {
+              "fn": 1263,
+              "fp": 905,
+              "tn": 59088,
+              "tp": 58737
+            },
+            "f1": 0.9818792731649421,
+            "false_negative_rate": 0.02105,
+            "false_positive_rate": 0.015085093260880436,
+            "fn": 1263,
+            "fp": 905,
+            "mcc": 0.9638817309946734,
+            "n_distinct_samples": 119993,
+            "n_negative": 59993,
+            "n_positive": 60000,
+            "n_rows": 119993,
+            "negative_predictive_value": 0.9790724263061092,
+            "precision": 0.9848261292377855,
+            "recall": 0.97895,
+            "roc_auc": 0.9981403942960011,
+            "specificity": 0.9849149067391195,
+            "threshold": 0.5036091433020536,
+            "tn": 59088,
+            "tp": 58737
+          }
+        },
+        "confusion_matrix": {
+          "fn": 1968,
+          "fp": 1824,
+          "tn": 88122,
+          "tp": 88032
+        },
+        "f1": 0.9789164665065385,
+        "false_negative_rate": 0.021866666666666666,
+        "false_positive_rate": 0.020278833967046894,
+        "fn": 1968,
+        "fp": 1824,
+        "mcc": 0.9578552661108528,
+        "n_negative": 89946,
+        "n_positive": 90000,
+        "n_rows": 179946,
+        "negative_predictive_value": 0.9781551781551782,
+        "precision": 0.9797008547008547,
+        "recall": 0.9781333333333333,
+        "roc_auc": 0.9977463130347345,
+        "specificity": 0.9797211660329531,
+        "subtype_note": "per-subtype slices of this same test read; the aggregate above spans sub-corpora of different composition and should not be read as performance on any one of them",
+        "threshold": 0.5036091433020536,
+        "tn": 88122,
+        "tp": 88032
+      },
+      "threshold": 0.5036091433020536,
+      "validation": {
+        "accuracy": 0.97925,
+        "average_precision": 0.9978496503779039,
+        "balanced_accuracy": 0.97925,
+        "confusion_matrix": {
+          "fn": 1310,
+          "fp": 1180,
+          "tn": 58820,
+          "tp": 58690
+        },
+        "f1": 0.9792274964544924,
+        "false_negative_rate": 0.021833333333333333,
+        "false_positive_rate": 0.019666666666666666,
+        "fn": 1310,
+        "fp": 1180,
+        "mcc": 0.9585022498204213,
+        "n_negative": 60000,
+        "n_positive": 60000,
+        "n_rows": 120000,
+        "negative_predictive_value": 0.9782138699484451,
+        "precision": 0.9802906296976783,
+        "recall": 0.9781666666666666,
+        "roc_auc": 0.9977000004166666,
+        "specificity": 0.9803333333333333,
+        "threshold": 0.5036091433020536,
+        "tn": 58820,
+        "tp": 58690
+      },
+      "winner_candidate": "xgboost_d6_lr03"
+    }
+  ],
+  "deltas": {
+    "effects": [
+      {
+        "effect": "extractor repairs and enum re-encoding alone",
+        "from": "v1_0_0",
+        "from_n_features": 231,
+        "metrics": [
+          {
+            "delta": 2.0499722222400152e-05,
+            "from": "v1_0_0",
+            "from_value": 0.9971523879166666,
+            "meaningful": true,
+            "metric": "validation.roc_auc",
+            "to": "control",
+            "to_value": 0.997172887638889
+          },
+          {
+            "delta": 6.150233349888623e-05,
+            "from": "v1_0_0",
+            "from_value": 0.9969012886744393,
+            "meaningful": true,
+            "metric": "test.roc_auc",
+            "to": "control",
+            "to_value": 0.9969627910079382
+          },
+          {
+            "delta": -0.0008566900459336946,
+            "from": "v1_0_0",
+            "from_value": 0.9506420017273527,
+            "meaningful": true,
+            "metric": "test.mcc",
+            "to": "control",
+            "to_value": 0.949785311681419
+          },
+          {
+            "delta": -0.0003964576711070755,
+            "from": "v1_0_0",
+            "from_value": 0.9753078869088988,
+            "meaningful": true,
+            "metric": "test.f1",
+            "to": "control",
+            "to_value": 0.9749114292377917
+          },
+          {
+            "delta": -0.001627112231199379,
+            "from": "v1_0_0",
+            "from_value": 0.9760948194313059,
+            "meaningful": true,
+            "metric": "test.precision",
+            "to": "control",
+            "to_value": 0.9744677072001066
+          },
+          {
+            "delta": 0.0008333333333333526,
+            "from": "v1_0_0",
+            "from_value": 0.9745222222222222,
+            "meaningful": true,
+            "metric": "test.recall",
+            "to": "control",
+            "to_value": 0.9753555555555555
+          },
+          {
+            "delta": 0.0016899028305872414,
+            "from": "v1_0_0",
+            "from_value": 0.02388099526382496,
+            "meaningful": true,
+            "metric": "test.false_positive_rate",
+            "to": "control",
+            "to_value": 0.025570898094412202
+          },
+          {
+            "delta": -0.0008333333333333318,
+            "from": "v1_0_0",
+            "from_value": 0.025477777777777776,
+            "meaningful": true,
+            "metric": "test.false_negative_rate",
+            "to": "control",
+            "to_value": 0.024644444444444445
+          },
+          {
+            "delta": -0.026128266033254133,
+            "from": "v1_0_0",
+            "from_value": 0.4232779097387173,
+            "meaningful": true,
+            "metric": "challenge.false_negative_rate",
+            "to": "control",
+            "to_value": 0.3971496437054632
+          }
+        ],
+        "to": "control",
+        "to_n_features": 231
+      },
+      {
+        "effect": "the 142 new PE features alone",
+        "from": "control",
+        "from_n_features": 231,
+        "metrics": [
+          {
+            "delta": 0.0005271127777776163,
+            "from": "control",
+            "from_value": 0.997172887638889,
+            "meaningful": true,
+            "metric": "validation.roc_auc",
+            "to": "extended",
+            "to_value": 0.9977000004166666
+          },
+          {
+            "delta": 0.0007835220267963239,
+            "from": "control",
+            "from_value": 0.9969627910079382,
+            "meaningful": true,
+            "metric": "test.roc_auc",
+            "to": "extended",
+            "to_value": 0.9977463130347345
+          },
+          {
+            "delta": 0.008069954429433812,
+            "from": "control",
+            "from_value": 0.949785311681419,
+            "meaningful": true,
+            "metric": "test.mcc",
+            "to": "extended",
+            "to_value": 0.9578552661108528
+          },
+          {
+            "delta": 0.004005037268746792,
+            "from": "control",
+            "from_value": 0.9749114292377917,
+            "meaningful": true,
+            "metric": "test.f1",
+            "to": "extended",
+            "to_value": 0.9789164665065385
+          },
+          {
+            "delta": 0.005233147500748103,
+            "from": "control",
+            "from_value": 0.9744677072001066,
+            "meaningful": true,
+            "metric": "test.precision",
+            "to": "extended",
+            "to_value": 0.9797008547008547
+          },
+          {
+            "delta": 0.002777777777777768,
+            "from": "control",
+            "from_value": 0.9753555555555555,
+            "meaningful": true,
+            "metric": "test.recall",
+            "to": "extended",
+            "to_value": 0.9781333333333333
+          },
+          {
+            "delta": -0.005292064127365308,
+            "from": "control",
+            "from_value": 0.025570898094412202,
+            "meaningful": true,
+            "metric": "test.false_positive_rate",
+            "to": "extended",
+            "to_value": 0.020278833967046894
+          },
+          {
+            "delta": -0.0027777777777777783,
+            "from": "control",
+            "from_value": 0.024644444444444445,
+            "meaningful": true,
+            "metric": "test.false_negative_rate",
+            "to": "extended",
+            "to_value": 0.021866666666666666
+          },
+          {
+            "delta": -0.02185273159144896,
+            "from": "control",
+            "from_value": 0.3971496437054632,
+            "meaningful": true,
+            "metric": "challenge.false_negative_rate",
+            "to": "extended",
+            "to_value": 0.3752969121140142
+          }
+        ],
+        "to": "extended",
+        "to_n_features": 373
+      },
+      {
+        "effect": "repairs and new features together",
+        "from": "v1_0_0",
+        "from_n_features": 231,
+        "metrics": [
+          {
+            "delta": 0.0005476125000000165,
+            "from": "v1_0_0",
+            "from_value": 0.9971523879166666,
+            "meaningful": true,
+            "metric": "validation.roc_auc",
+            "to": "extended",
+            "to_value": 0.9977000004166666
+          },
+          {
+            "delta": 0.0008450243602952101,
+            "from": "v1_0_0",
+            "from_value": 0.9969012886744393,
+            "meaningful": true,
+            "metric": "test.roc_auc",
+            "to": "extended",
+            "to_value": 0.9977463130347345
+          },
+          {
+            "delta": 0.0072132643835001176,
+            "from": "v1_0_0",
+            "from_value": 0.9506420017273527,
+            "meaningful": true,
+            "metric": "test.mcc",
+            "to": "extended",
+            "to_value": 0.9578552661108528
+          },
+          {
+            "delta": 0.003608579597639716,
+            "from": "v1_0_0",
+            "from_value": 0.9753078869088988,
+            "meaningful": true,
+            "metric": "test.f1",
+            "to": "extended",
+            "to_value": 0.9789164665065385
+          },
+          {
+            "delta": 0.003606035269548724,
+            "from": "v1_0_0",
+            "from_value": 0.9760948194313059,
+            "meaningful": true,
+            "metric": "test.precision",
+            "to": "extended",
+            "to_value": 0.9797008547008547
+          },
+          {
+            "delta": 0.0036111111111111205,
+            "from": "v1_0_0",
+            "from_value": 0.9745222222222222,
+            "meaningful": true,
+            "metric": "test.recall",
+            "to": "extended",
+            "to_value": 0.9781333333333333
+          },
+          {
+            "delta": -0.003602161296778067,
+            "from": "v1_0_0",
+            "from_value": 0.02388099526382496,
+            "meaningful": true,
+            "metric": "test.false_positive_rate",
+            "to": "extended",
+            "to_value": 0.020278833967046894
+          },
+          {
+            "delta": -0.00361111111111111,
+            "from": "v1_0_0",
+            "from_value": 0.025477777777777776,
+            "meaningful": true,
+            "metric": "test.false_negative_rate",
+            "to": "extended",
+            "to_value": 0.021866666666666666
+          },
+          {
+            "delta": -0.04798099762470309,
+            "from": "v1_0_0",
+            "from_value": 0.4232779097387173,
+            "meaningful": true,
+            "metric": "challenge.false_negative_rate",
+            "to": "extended",
+            "to_value": 0.3752969121140142
+          }
+        ],
+        "to": "extended",
+        "to_n_features": 373
+      }
+    ]
+  },
+  "elapsed_seconds": 816.7673366069794,
+  "invariant": {
+    "dataset_digests": [
+      "cec8892c7ad0076963d17515e8b34c45353e8f0f48584185e5acb32e3e4aa8dd"
+    ],
+    "pe_extractor_arms": [
+      "control",
+      "extended"
+    ],
+    "seeds": [
+      20261004
+    ],
+    "shared": true,
+    "split_fingerprints": [
+      "e38d1046d06bda0b6c513ef9aa97001e"
+    ]
+  },
+  "pe_contract": {
+    "n_features": 373,
+    "schema_id": "4e90a866324b0758",
+    "schema_version": "1.2.0"
+  },
+  "v1_0_0_contract": {
+    "n_features": 231,
+    "schema_id": "9e8169dd826762ec",
+    "schema_version": "1.0.0"
+  },
+  "verdict": {
+    "attributable_effects": [
+      {
+        "effect": "extractor repairs and enum re-encoding alone",
+        "from": "v1_0_0",
+        "from_n_features": 231,
+        "metrics": [
+          {
+            "delta": 2.0499722222400152e-05,
+            "from": "v1_0_0",
+            "from_value": 0.9971523879166666,
+            "meaningful": true,
+            "metric": "validation.roc_auc",
+            "to": "control",
+            "to_value": 0.997172887638889
+          },
+          {
+            "delta": 6.150233349888623e-05,
+            "from": "v1_0_0",
+            "from_value": 0.9969012886744393,
+            "meaningful": true,
+            "metric": "test.roc_auc",
+            "to": "control",
+            "to_value": 0.9969627910079382
+          },
+          {
+            "delta": -0.0008566900459336946,
+            "from": "v1_0_0",
+            "from_value": 0.9506420017273527,
+            "meaningful": true,
+            "metric": "test.mcc",
+            "to": "control",
+            "to_value": 0.949785311681419
+          },
+          {
+            "delta": -0.0003964576711070755,
+            "from": "v1_0_0",
+            "from_value": 0.9753078869088988,
+            "meaningful": true,
+            "metric": "test.f1",
+            "to": "control",
+            "to_value": 0.9749114292377917
+          },
+          {
+            "delta": -0.001627112231199379,
+            "from": "v1_0_0",
+            "from_value": 0.9760948194313059,
+            "meaningful": true,
+            "metric": "test.precision",
+            "to": "control",
+            "to_value": 0.9744677072001066
+          },
+          {
+            "delta": 0.0008333333333333526,
+            "from": "v1_0_0",
+            "from_value": 0.9745222222222222,
+            "meaningful": true,
+            "metric": "test.recall",
+            "to": "control",
+            "to_value": 0.9753555555555555
+          },
+          {
+            "delta": 0.0016899028305872414,
+            "from": "v1_0_0",
+            "from_value": 0.02388099526382496,
+            "meaningful": true,
+            "metric": "test.false_positive_rate",
+            "to": "control",
+            "to_value": 0.025570898094412202
+          },
+          {
+            "delta": -0.0008333333333333318,
+            "from": "v1_0_0",
+            "from_value": 0.025477777777777776,
+            "meaningful": true,
+            "metric": "test.false_negative_rate",
+            "to": "control",
+            "to_value": 0.024644444444444445
+          },
+          {
+            "delta": -0.026128266033254133,
+            "from": "v1_0_0",
+            "from_value": 0.4232779097387173,
+            "meaningful": true,
+            "metric": "challenge.false_negative_rate",
+            "to": "control",
+            "to_value": 0.3971496437054632
+          }
+        ],
+        "to": "control",
+        "to_n_features": 231
+      },
+      {
+        "effect": "the 142 new PE features alone",
+        "from": "control",
+        "from_n_features": 231,
+        "metrics": [
+          {
+            "delta": 0.0005271127777776163,
+            "from": "control",
+            "from_value": 0.997172887638889,
+            "meaningful": true,
+            "metric": "validation.roc_auc",
+            "to": "extended",
+            "to_value": 0.9977000004166666
+          },
+          {
+            "delta": 0.0007835220267963239,
+            "from": "control",
+            "from_value": 0.9969627910079382,
+            "meaningful": true,
+            "metric": "test.roc_auc",
+            "to": "extended",
+            "to_value": 0.9977463130347345
+          },
+          {
+            "delta": 0.008069954429433812,
+            "from": "control",
+            "from_value": 0.949785311681419,
+            "meaningful": true,
+            "metric": "test.mcc",
+            "to": "extended",
+            "to_value": 0.9578552661108528
+          },
+          {
+            "delta": 0.004005037268746792,
+            "from": "control",
+            "from_value": 0.9749114292377917,
+            "meaningful": true,
+            "metric": "test.f1",
+            "to": "extended",
+            "to_value": 0.9789164665065385
+          },
+          {
+            "delta": 0.005233147500748103,
+            "from": "control",
+            "from_value": 0.9744677072001066,
+            "meaningful": true,
+            "metric": "test.precision",
+            "to": "extended",
+            "to_value": 0.9797008547008547
+          },
+          {
+            "delta": 0.002777777777777768,
+            "from": "control",
+            "from_value": 0.9753555555555555,
+            "meaningful": true,
+            "metric": "test.recall",
+            "to": "extended",
+            "to_value": 0.9781333333333333
+          },
+          {
+            "delta": -0.005292064127365308,
+            "from": "control",
+            "from_value": 0.025570898094412202,
+            "meaningful": true,
+            "metric": "test.false_positive_rate",
+            "to": "extended",
+            "to_value": 0.020278833967046894
+          },
+          {
+            "delta": -0.0027777777777777783,
+            "from": "control",
+            "from_value": 0.024644444444444445,
+            "meaningful": true,
+            "metric": "test.false_negative_rate",
+            "to": "extended",
+            "to_value": 0.021866666666666666
+          },
+          {
+            "delta": -0.02185273159144896,
+            "from": "control",
+            "from_value": 0.3971496437054632,
+            "meaningful": true,
+            "metric": "challenge.false_negative_rate",
+            "to": "extended",
+            "to_value": 0.3752969121140142
+          }
+        ],
+        "to": "extended",
+        "to_n_features": 373
+      },
+      {
+        "effect": "repairs and new features together",
+        "from": "v1_0_0",
+        "from_n_features": 231,
+        "metrics": [
+          {
+            "delta": 0.0005476125000000165,
+            "from": "v1_0_0",
+            "from_value": 0.9971523879166666,
+            "meaningful": true,
+            "metric": "validation.roc_auc",
+            "to": "extended",
+            "to_value": 0.9977000004166666
+          },
+          {
+            "delta": 0.0008450243602952101,
+            "from": "v1_0_0",
+            "from_value": 0.9969012886744393,
+            "meaningful": true,
+            "metric": "test.roc_auc",
+            "to": "extended",
+            "to_value": 0.9977463130347345
+          },
+          {
+            "delta": 0.0072132643835001176,
+            "from": "v1_0_0",
+            "from_value": 0.9506420017273527,
+            "meaningful": true,
+            "metric": "test.mcc",
+            "to": "extended",
+            "to_value": 0.9578552661108528
+          },
+          {
+            "delta": 0.003608579597639716,
+            "from": "v1_0_0",
+            "from_value": 0.9753078869088988,
+            "meaningful": true,
+            "metric": "test.f1",
+            "to": "extended",
+            "to_value": 0.9789164665065385
+          },
+          {
+            "delta": 0.003606035269548724,
+            "from": "v1_0_0",
+            "from_value": 0.9760948194313059,
+            "meaningful": true,
+            "metric": "test.precision",
+            "to": "extended",
+            "to_value": 0.9797008547008547
+          },
+          {
+            "delta": 0.0036111111111111205,
+            "from": "v1_0_0",
+            "from_value": 0.9745222222222222,
+            "meaningful": true,
+            "metric": "test.recall",
+            "to": "extended",
+            "to_value": 0.9781333333333333
+          },
+          {
+            "delta": -0.003602161296778067,
+            "from": "v1_0_0",
+            "from_value": 0.02388099526382496,
+            "meaningful": true,
+            "metric": "test.false_positive_rate",
+            "to": "extended",
+            "to_value": 0.020278833967046894
+          },
+          {
+            "delta": -0.00361111111111111,
+            "from": "v1_0_0",
+            "from_value": 0.025477777777777776,
+            "meaningful": true,
+            "metric": "test.false_negative_rate",
+            "to": "extended",
+            "to_value": 0.021866666666666666
+          },
+          {
+            "delta": -0.04798099762470309,
+            "from": "v1_0_0",
+            "from_value": 0.4232779097387173,
+            "meaningful": true,
+            "metric": "challenge.false_negative_rate",
+            "to": "extended",
+            "to_value": 0.3752969121140142
+          }
+        ],
+        "to": "extended",
+        "to_n_features": 373
+      }
+    ],
+    "caveats": [
+      "no paired test was supplied, so the test deltas below are point estimates with no interval and cannot be called significant"
+    ],
+    "invariants": {
+      "dataset_digests": [
+        "cec8892c7ad0076963d17515e8b34c45353e8f0f48584185e5acb32e3e4aa8dd"
+      ],
+      "pe_extractor_arms": [
+        "control",
+        "extended"
+      ],
+      "seeds": [
+        20261004
+      ],
+      "shared": true,
+      "split_fingerprints": [
+        "e38d1046d06bda0b6c513ef9aa97001e"
+      ]
+    },
+    "paired_test_on_test_auc": null,
+    "policy": "No arm is declared the winner. Activation is a separate, explicit decision that needs the validation-selected candidate reviewed against these numbers; it is not an output of this function.",
+    "selection_was_on": "validation ROC AUC only",
+    "winner_declared": false
+  }
+}

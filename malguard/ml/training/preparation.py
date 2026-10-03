@@ -1,4 +1,4 @@
-﻿"""Reproducible preparation of an EMBER2024 PE corpus (M12.1).
+"""Reproducible preparation of an EMBER2024 PE corpus (M12.1).
 
 Turns the on-disk per-week ``thrember`` JSONL splits into the arrays a training
 run consumes -- ``X``, ``y``, and a row-identity table -- while measuring
@@ -38,6 +38,7 @@ sample whose own label is unreliable would poison whichever split it joined.
 
 from __future__ import annotations
 
+import datetime
 import json
 from collections import Counter
 from dataclasses import dataclass, field
@@ -48,6 +49,9 @@ import numpy as np
 
 from malguard.ml.pe_features import flatten_pe_features
 from malguard.ml.pe_schema import FEATURE_NAMES, PE_SCHEMA, REQUIRED_KEYS
+from malguard.ml.universal_features import flatten_features
+from malguard.ml.universal_schema import FEATURE_NAMES as V100_FEATURE_NAMES
+from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
 
 #: Sentinel written for a record whose identity could not be established.
 NO_IDENTITY = ""
@@ -89,6 +93,12 @@ class SourceFile:
     split: str
     week_id: int | None
     sha256: str
+    #: EMBER2024 sub-corpus this file belongs to (``"dotnet"``, ``"win64"``,
+    #: ...), taken from the filename. Carried per row rather than per file so a
+    #: single matrix can be sliced by subtype for per-subtype evaluation
+    #: without re-reading the JSONL. ``"unknown"`` when the name does not match a
+    #: known sub-corpus, which is recorded rather than silently merged.
+    subtype: str = "unknown"
 
     @property
     def name(self) -> str:
@@ -223,6 +233,10 @@ class PreparedCorpus:
         audit: PreparationAudit,
         *,
         cache_key: str,
+        week_ids: np.ndarray | None = None,
+        subtypes: np.ndarray | None = None,
+        feature_names: Sequence[str] | None = None,
+        schema_id: str = PE_SCHEMA.schema_id,
     ) -> None:
         self.X = X
         self.y = y
@@ -230,6 +244,43 @@ class PreparedCorpus:
         self.split_codes = split_codes
         self.audit = audit
         self.cache_key = cache_key
+        #: Column order of :attr:`X`. Recorded rather than assumed from the
+        #: contract, because a corpus built through the shipped v1.0.0 extractor
+        #: has 231 columns in a different order's worth of meaning than the PE
+        #: contract's, and ``run_experiment`` gathers columns by name against
+        #: this list.
+        self.feature_names = (
+            list(feature_names) if feature_names is not None else list(FEATURE_NAMES)
+        )
+        #: Contract whose extractor produced :attr:`X`. Note this is the
+        #: *extraction* contract, which is not the same question as which columns
+        #: a model consumes -- see :mod:`malguard.ml.training.ablation`.
+        self.schema_id = schema_id
+        #: Per-row EMBER2024 ``week_id``, as ``int32``. ``-1`` where the source
+        #: filename carried no week. Needed for a *temporal* split: a random
+        #: carve-out mixes weeks, and a model selected on a mixture of periods
+        #: is selected partly on how well it extrapolates, which is the thing the
+        #: test split is supposed to measure.
+        self.week_ids = (
+            week_ids
+            if week_ids is not None
+            else np.full(len(self.y), -1, dtype=np.int32)
+        )
+        #: Per-row sub-corpus id (``"dotnet"``, ``"win64"``, ...), as fixed-width
+        #: bytes. Needed so one fit can be reported per subtype; an aggregate
+        #: number over mixed sub-corpora hides exactly the difference that
+        #: matters (see ``docs/ml/PE_SPRINT_2_REPORT.md``).
+        self.subtypes = (
+            subtypes
+            if subtypes is not None
+            else np.full(len(self.y), b"unknown", dtype="S16")
+        )
+        if len(self.week_ids) != len(self.y) or len(self.subtypes) != len(self.y):
+            raise ValueError(
+                "week_ids/subtypes must be one entry per row: "
+                f"{len(self.y)} rows, {len(self.week_ids)} weeks, "
+                f"{len(self.subtypes)} subtypes"
+            )
 
     def __len__(self) -> int:
         return int(self.y.shape[0])
@@ -237,6 +288,22 @@ class PreparedCorpus:
     def rows_for_split(self, split: str) -> np.ndarray:
         code = _code_for(split)
         return np.flatnonzero(self.split_codes == code)
+
+    def rows_for_subtype(self, rows: np.ndarray, subtype: str) -> np.ndarray:
+        """Rows of ``rows`` belonging to ``subtype``, order preserved.
+
+        Scoped to ``rows`` rather than applied globally so per-subtype reporting
+        can be done inside one split (say, the test split) without the caller
+        having to intersect by hand and get the indexing subtly wrong.
+        """
+        wanted = subtype.encode("ascii")
+        return rows[self.subtypes[rows] == wanted]
+
+    def subtype_counts(self, rows: np.ndarray | None = None) -> dict[str, int]:
+        """``{subtype: rows}`` over ``rows`` (default: everything)."""
+        sel = np.arange(len(self.y)) if rows is None else rows
+        counts = Counter(s.decode("ascii") for s in self.subtypes[sel])
+        return dict(sorted(counts.items()))
 
     def split_name(self, code: int) -> str:
         return _SPLIT_NAMES.get(int(code), f"unknown_{code}")
@@ -282,15 +349,61 @@ def discover_sources(
                 split=split,
                 week_id=_week_from_name(path.name),
                 sha256=_file_digest(path),
+                subtype=subtype_from_name(path.name),
             )
         )
     return sources
 
 
+#: Sub-corpus tokens EMBER2024 puts in a PE filename, mapped to the subtype ids
+#: used throughout routing and evaluation. The challenge set is deliberately
+#: absent: it is all-malicious by construction and spans every PE subtype, so
+#: assigning it one would misstate what it measures.
+SUBTYPE_TOKENS: dict[str, str] = {
+    "Dot_Net": "dotnet",
+    "Win64": "win64",
+    "Win32": "win32",
+    "ELF": "elf",
+}
+
+
+def subtype_from_name(name: str) -> str:
+    """Which sub-corpus a JSONL filename belongs to.
+
+    Matched as a ``_<token>_`` segment rather than a bare substring. The padding
+    is what makes both halves of that work: ``Dot_Net`` spans an underscore, so
+    splitting the name on ``_`` and testing membership never finds it; a bare
+    substring would, but would also match a future ``Win64x`` as ``Win64``. The
+    underscore-delimited test accepts the real names and rejects the near misses.
+    """
+    padded = f"_{name}"
+    for token, subtype in SUBTYPE_TOKENS.items():
+        if f"_{token}_" in padded:
+            return subtype
+    return "unknown"
+
+
 def _week_from_name(name: str) -> int | None:
+    """The collection week's start date as a proleptic Gregorian ordinal.
+
+    EMBER2024 names each file ``<start>_<end>_<Subtype>_<split>.jsonl``, so the
+    leading ``YYYY-MM-DD`` is the week's first submission day and is strictly
+    increasing across the corpus.
+
+    It was previously read as ``int(head[:4])``, i.e. the **year**, which
+    collapsed all 65 .NET weeks into the two values ``2023`` and ``2024``. That
+    was harmless while ``week_id`` was only copied into the audit, and fatal the
+    moment it is used to cut a split: a "temporal" split over two values is a
+    split on calendar year, not on time, and it would have been reported as
+    temporal.
+
+    The ordinal is used rather than a ``date`` because the per-row column is a
+    numpy integer array; ``date.toordinal()`` is a plain int, is unaffected by
+    timezone or locale, and orders correctly.
+    """
     head = name.split("_", 1)[0]
     try:
-        return int(head[:4])
+        return datetime.date.fromisoformat(head).toordinal()
     except ValueError:
         return None
 
@@ -358,6 +471,32 @@ def classify_record(record: dict[str, Any]) -> tuple[str, int | None, str | None
     return identity, label, None
 
 
+#: The two extraction contracts a corpus can be built through, and the function
+#: each one calls. Keyed by the *contract id* so a cache directory can never hold
+#: a matrix built by the other extractor under the same name.
+#:
+#: ``pe_1_2_0`` is the PE contract: 373 names, five inherited fields repaired,
+#: ``machine``/``subsystem`` carrying canonical PE codes.
+#:
+#: ``universal_1_0_0`` is the shipped contract that the three production models
+#: were fitted against: 231 names, the five repaired fields reading ``0.0`` for
+#: every PE, ``machine``/``subsystem`` digest-encoded.
+EXTRACTORS: dict[str, dict[str, Any]] = {
+    PE_SCHEMA.schema_id: {
+        "flatten": flatten_pe_features,
+        "feature_names": list(FEATURE_NAMES),
+        "schema_id": PE_SCHEMA.schema_id,
+        "schema_version": PE_SCHEMA.schema_version,
+    },
+    UNIVERSAL_SCHEMA.schema_id: {
+        "flatten": flatten_features,
+        "feature_names": list(V100_FEATURE_NAMES),
+        "schema_id": UNIVERSAL_SCHEMA.schema_id,
+        "schema_version": UNIVERSAL_SCHEMA.schema_version,
+    },
+}
+
+
 def prepare(
     sources: Sequence[SourceFile],
     cache_dir: Path,
@@ -365,48 +504,99 @@ def prepare(
     max_rows_per_source: int | None = None,
     rebuild: bool = False,
     progress: Any = None,
+    schema_id: str = PE_SCHEMA.schema_id,
 ) -> PreparedCorpus:
     """Stream ``sources`` into a vectorised, audited corpus.
 
     ``progress`` may be a callable taking ``(source_name, rows_so_far)``; it is
     called once per source file so a multi-minute run over 128 files is
     observable rather than silent.
+
+    ``schema_id`` selects the **extractor**, not merely the column set. That
+    distinction is the whole reason the ablation's floor arm is meaningful: a
+    caller that wanted the shipped 231-feature behaviour and gathered those names
+    out of a PE-extracted matrix would get repaired values and a digest-encoded
+    ``machine``, i.e. a second copy of the control arm. ``Feature subset`` and
+    ``different extractor`` are different operations and the cache key keeps them
+    apart.
     """
+    if schema_id not in EXTRACTORS:
+        raise ValueError(
+            f"unknown schema_id {schema_id!r}; expected one of "
+            f"{sorted(EXTRACTORS)}"
+        )
+    extractor = EXTRACTORS[schema_id]
+    feature_names = list(extractor["feature_names"])
+    flatten = extractor["flatten"]
+    n_columns = len(feature_names)
+    column_of = {name: i for i, name in enumerate(feature_names)}
+    required_keys = frozenset(
+        REQUIRED_KEYS
+        if schema_id == PE_SCHEMA.schema_id
+        else UNIVERSAL_SCHEMA.required_keys
+    )
+
     cache_dir.mkdir(parents=True, exist_ok=True)
-    key = _cache_key(sources, max_rows_per_source)
+    # The extractor id is part of the key, not a sidecar field, so the two
+    # matrices get separate files and separate cache entries.
+    key = _cache_key(sources, max_rows_per_source, schema_id)
     x_path = cache_dir / f"X-{key}.{ROW_SUFFIX}"
     meta_path = cache_dir / f"meta-{key}.json"
 
     if not rebuild and x_path.exists() and meta_path.exists():
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        n_rows = int(meta["n_rows"])
-        n_feat = int(meta["n_features"])
-        X = np.memmap(x_path, dtype=ROW_DTYPE, mode="r", shape=(n_rows, n_feat))
-        y = np.load(cache_dir / f"y-{key}.npy")
-        identities = np.load(cache_dir / f"id-{key}.npy")
-        codes = np.load(cache_dir / f"split-{key}.npy")
-        audit = PreparationAudit.from_dict(meta["audit"])
-        if (
-            n_feat == len(FEATURE_NAMES)
-            and meta.get("schema_id") == PE_SCHEMA.schema_id
+        # Validate the sidecar *before* opening any array. Every one of these
+        # checks reads only the JSON, and doing the mapping first would leave a
+        # read handle on ``x_path`` while the rebuild below opens the same file
+        # for writing -- which Windows refuses, so a stale cache raised OSError
+        # instead of rebuilding. Loading the arrays after the check also avoids
+        # reading three ``.npy`` files that a rebuild is about to overwrite.
+        # The week/subtype sidecars are *required* for a cache hit. A cache
+        # written before them exists would load with every row reading week -1 and
+        # subtype "unknown", and a temporal split over that silently degenerates
+        # into a random one while still looking temporal.
+        week_path = cache_dir / f"week-{key}.npy"
+        subtype_path = cache_dir / f"subtype-{key}.npy"
+        fresh = (
+            int(meta["n_features"]) == n_columns
+            and meta.get("schema_id") == schema_id
+            and meta.get("feature_names") == feature_names
             and meta.get("row_dtype") == np.dtype(ROW_DTYPE).name
             and meta.get("max_rows_per_source") == max_rows_per_source
-        ):
-            return PreparedCorpus(X, y, identities, codes, audit, cache_key=key)
+            and week_path.exists()
+            and subtype_path.exists()
+        )
+        if fresh:
+            return PreparedCorpus(
+                np.memmap(
+                    x_path,
+                    dtype=ROW_DTYPE,
+                    mode="r",
+                    shape=(int(meta["n_rows"]), n_columns),
+                ),
+                np.load(cache_dir / f"y-{key}.npy"),
+                np.load(cache_dir / f"id-{key}.npy"),
+                np.load(cache_dir / f"split-{key}.npy"),
+                PreparationAudit.from_dict(meta["audit"]),
+                cache_key=key,
+                week_ids=np.load(week_path),
+                subtypes=np.load(subtype_path),
+                feature_names=feature_names,
+                schema_id=schema_id,
+            )
         # Falling through rebuilds from source. The reason matters enough to say
         # out loud: a stale cache here means silently training on someone else's
         # corpus, which no later check in the pipeline would notice.
-        if x_path.exists() and meta_path.exists():
-            if progress is not None:
-                progress(
-                    f"cache {key} is stale (schema/dtype/limit mismatch) "
-                    f"-> rebuilding from source",
-                    0,
-                )
+        if progress is not None:
+            progress(
+                f"cache {key} is stale (schema/dtype/limit mismatch) "
+                f"-> rebuilding from source",
+                0,
+            )
 
-    audit = PreparationAudit(feature_names=len(FEATURE_NAMES))
-    feature_index = {name: i for i, name in enumerate(FEATURE_NAMES)}
-    n_feat = len(FEATURE_NAMES)
+    audit = PreparationAudit(feature_names=n_columns)
+    feature_index = column_of
+    n_feat = n_columns
 
     invalid_reasons: Counter[str] = Counter()
     unmapped: Counter[str] = Counter()
@@ -416,13 +606,19 @@ def prepare(
     id_buf: list[bytes] = []
     row_buf: list[np.ndarray] = []
     zero_filled_per_row: list[int] = []
+    week_buf: list[int] = []
+    subtype_buf: list[bytes] = []
     total_valid = 0
 
     # Split code is decided from the source file, so a row's provenance is known
-    # before its vector is built and cannot drift between the two sidecars.
+    # before its vector is built and cannot drift between the two sidecars. Same
+    # for week and subtype: both are properties of the file the row came from,
+    # so they are fixed once, here, rather than re-derived per row.
     code_of = {
         s.name: _code_for(s.split) for s in sources
     }
+    week_of = {s.name: (int(s.week_id) if s.week_id is not None else -1) for s in sources}
+    subtype_of = {s.name: s.subtype.encode("ascii") for s in sources}
 
     def flush(xf) -> None:
         if not row_buf:
@@ -451,7 +647,7 @@ def prepare(
                         audit.missing_identity_rows += 1
                     continue
 
-                flat = flatten_pe_features(record)
+                flat = flatten(record)
                 row = np.zeros(n_feat, dtype=ROW_DTYPE)
                 for name, value in flat.items():
                     idx = feature_index.get(name)
@@ -463,7 +659,11 @@ def prepare(
                         audit.non_finite_cells += 1
                         fv = 0.0
                     row[idx] = fv
-                if not REQUIRED_KEYS <= flat.keys():
+                # Required keys are the *extracting contract's*, not the PE
+                # contract's. Comparing a v1.0.0 extraction against the 158 PE
+                # required keys would count every optional-but-unemitted column
+                # as a violation and turn the floor arm's audit into noise.
+                if not required_keys <= flat.keys():
                     audit.required_key_violations += 1
 
                 row_buf.append(row)
@@ -471,6 +671,8 @@ def prepare(
                 code_buf.append(code)
                 id_buf.append(identity.encode("ascii"))
                 zero_filled_per_row.append(n_feat - len(flat))
+                week_buf.append(week_of[source.name])
+                subtype_buf.append(subtype_of[source.name])
                 file_rows += 1
                 total_valid += 1
                 if len(row_buf) >= 8192:
@@ -506,24 +708,32 @@ def prepare(
     y = np.asarray(label_buf, dtype=np.int8)
     identities = np.asarray(id_buf, dtype="S64")
     codes = np.asarray(code_buf, dtype=np.int8)
+    week_ids = np.asarray(week_buf, dtype=np.int32)
+    subtypes = np.asarray(subtype_buf, dtype="S16")
 
     np.save(cache_dir / f"y-{key}.npy", y)
     np.save(cache_dir / f"id-{key}.npy", identities)
     np.save(cache_dir / f"split-{key}.npy", codes)
+    np.save(cache_dir / f"week-{key}.npy", week_ids)
+    np.save(cache_dir / f"subtype-{key}.npy", subtypes)
 
     meta = {
         "n_rows": total_valid,
         "n_features": n_feat,
         "row_dtype": np.dtype(ROW_DTYPE).name,
-        "schema_id": PE_SCHEMA.schema_id,
-        "schema_version": PE_SCHEMA.schema_version,
+        "schema_id": schema_id,
+        "schema_version": extractor["schema_version"],
         "max_rows_per_source": max_rows_per_source,
-        "feature_names": list(FEATURE_NAMES),
+        "feature_names": feature_names,
         "audit": audit.to_dict(),
     }
     meta_path.write_text(json.dumps(meta), encoding="utf-8")
 
-    return PreparedCorpus(X, y, identities, codes, audit, cache_key=key)
+    return PreparedCorpus(
+        X, y, identities, codes, audit,
+        cache_key=key, week_ids=week_ids, subtypes=subtypes,
+        feature_names=feature_names, schema_id=schema_id,
+    )
 
 
 def deduplicate(
@@ -651,7 +861,11 @@ def _cross_split_duplicates(
     return {"count": count, "examples": examples}
 
 
-def _cache_key(sources: Sequence[SourceFile], max_rows_per_source: int | None) -> str:
+def _cache_key(
+    sources: Sequence[SourceFile],
+    max_rows_per_source: int | None,
+    schema_id: str = PE_SCHEMA.schema_id,
+) -> str:
     """Identity of a prepared cache.
 
     ``max_rows_per_source`` is part of the identity, not a detail of the call.
@@ -662,12 +876,21 @@ def _cache_key(sources: Sequence[SourceFile], max_rows_per_source: int | None) -
     full run would then quietly train on 4% of the corpus and report it as a
     full-corpus result. The corpus's own row count cannot catch this either -- it
     is exactly what the caller supplied.
+
+
+    `schema_id` is in the key for the same reason and one step further out: the
+    ablation's floor arm wants the *shipped v1.0.0 extraction* of those same 231
+    names, read from these same source files. Without the extractor in the key,
+    whichever matrix was prepared first would satisfy the other arm's cache hit
+    and the floor arm would be measured against PE-extracted values -- silently,
+    because both arms would still emit valid-looking metrics and the ablation
+    would still report a floor-to-extended delta.
     """
     import hashlib
 
     payload = json.dumps(
         {
-            "schema_id": PE_SCHEMA.schema_id,
+            "schema_id": schema_id,
             "row_dtype": np.dtype(ROW_DTYPE).name,
             "max_rows_per_source": max_rows_per_source,
             "sources": sorted(
@@ -680,9 +903,11 @@ def _cache_key(sources: Sequence[SourceFile], max_rows_per_source: int | None) -
 
 
 __all__ = [
+    "EXTRACTORS",
     "NO_IDENTITY",
     "PreparedCorpus",
     "PreparationAudit",
+    "SUBTYPE_TOKENS",
     "SourceFile",
     "classify_record",
     "classify_source",
@@ -690,4 +915,5 @@ __all__ = [
     "discover_sources",
     "iter_records",
     "prepare",
+    "subtype_from_name",
 ]

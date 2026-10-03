@@ -152,6 +152,12 @@ class SplitBundle:
     challenge: NDArray[np.int64]
     description: str
     ledger: SelectionLedger = field(default_factory=SelectionLedger)
+    #: How the splits were derived -- week list, cut point, realised fractions,
+    #: split strategy. Serialised with the bundle and hashed into the split
+    #: fingerprint, so "temporal" cannot be claimed in prose while the rows say
+    #: otherwise, and two runs with different strategies cannot share a
+    #: fingerprint.
+    extra: Mapping[str, Any] = field(default_factory=dict)
 
     def rows(self, split: str) -> NDArray[np.int64]:
         """Rows for ``train``, ``validation`` or ``challenge``.
@@ -261,12 +267,19 @@ class SplitBundle:
 
         Written into provenance so two runs claiming the same split can be
         compared by hash instead of by assertion.
+
+        ``extra`` is included. Two runs can produce identical row sets by
+        different routes -- the same weeks cut randomly happens to land on the
+        same rows for a one-week corpus -- and a fingerprint that ignored how the
+        split was derived would call those the same split. The strategy and the
+        week list are part of what was decided.
         """
         payload = {
             "train": self.train.tolist(),
             "validation": self.validation.tolist(),
             "test": self.test.tolist(),
             "challenge": self.challenge.tolist(),
+            "extra": dict(self.extra),
         }
         blob = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:32]
@@ -276,6 +289,7 @@ class SplitBundle:
             "description": self.description,
             "sizes": self.sizes(),
             "fingerprint": self.fingerprint(),
+            "derivation": dict(self.extra),
             "ledger": self.ledger.to_dict(),
         }
 
@@ -326,6 +340,139 @@ def make_validation_split(
     return np.sort(order[n_val:]), np.sort(order[:n_val])
 
 
+def make_temporal_split(
+    train_rows: NDArray[np.int64],
+    week_ids: NDArray[np.int64],
+    *,
+    validation_fraction: float,
+    label: str = "week",
+) -> tuple[NDArray[np.int64], NDArray[np.int64], dict[str, Any]]:
+    """Split the train partition by time, not at random (PE Sprint 2, item 4).
+
+    Returns ``(train, validation, report)``. The rule is a **time cut**: the
+    earliest ``1 - validation_fraction`` of the observed weeks become train and
+    the latest ``validation_fraction`` become validation. No row is chosen by a
+    random draw, so the result is a pure function of ``(week_ids,
+    validation_fraction)`` -- the ``seed`` is not an input because nothing here
+    consumes randomness.
+
+    Why the cut is at week granularity and not a date inside a week
+    ---------------------------------------------------------------
+    ``week_id`` is the only temporal label the corpus carries, and it is already
+    coarse. Cutting *inside* a week would mean splitting one collection week
+    across two splits, which reintroduces exactly the leakage the temporal design
+    exists to prevent -- samples submitted in the same week share scanning
+    infrastructure, and often share a packer or a campaign.
+
+    Why this replaces the random carve-out rather than supplementing it
+    --------------------------------------------------------------------
+    :func:`make_validation_split` takes a random stratified sample from the train
+    partition. That is reproducible and unbiased for *exchangeable* data, but
+    train and validation then cover the same period, so validation rewards a
+    model that has memorised a period-specific artefact. Selection on that model
+    optimises for in-period fit; the test split, being later in time, then shows a
+    gap that was never accounted for. The gap was measured at **AUC -0.00142 and
+    FPR 1.71x** between validation and test in ``exp-001-dotnet-pe``.
+
+    ``validation_fraction`` is a fraction of **weeks**, not of rows. Weeks are not
+    equally populated, so the resulting row counts are only approximately
+    ``validation_fraction``; the realised ratio is returned in the report rather
+    than assumed.
+    """
+    if not 0.0 < validation_fraction < 1.0:
+        raise ValueError(
+            f"validation fraction must be in (0,1), got {validation_fraction}"
+        )
+    rows = np.asarray(train_rows, dtype=np.int64)
+    if rows.size == 0:
+        empty = np.zeros(0, dtype=np.int64)
+        return empty, empty, {
+            "strategy": "temporal",
+            "weeks_available": 0,
+            "train_weeks": [],
+            "validation_weeks": [],
+            "cut_week": None,
+            "rows_without_week": 0,
+            "warning": "no train rows; both splits empty",
+        }
+
+    weeks_of = np.asarray(week_ids, dtype=np.int64)[rows]
+    known = weeks_of[weeks_of >= 0]
+    unlabelled = int((weeks_of < 0).size - known.size)
+    if known.size == 0:
+        raise ValueError(
+            "no row in the train partition carries a week_id, so a temporal "
+            "split is impossible. Passing --split-strategy random is the honest "
+            "alternative; refusing is better than silently producing a random "
+            "split under a temporal label."
+        )
+
+    weeks = np.unique(known)
+    n_val_weeks = max(1, int(round(weeks.size * validation_fraction)))
+    if n_val_weeks >= weeks.size:
+        raise ValueError(
+            f"validation_fraction={validation_fraction} would leave "
+            f"{n_val_weeks} of {weeks.size} weeks for validation and 0 for train. "
+            "Lower the fraction, or use more weeks."
+        )
+    train_weeks = weeks[: weeks.size - n_val_weeks]
+    val_weeks = weeks[weeks.size - n_val_weeks :]
+
+    is_val = np.isin(weeks_of, val_weeks)
+    # A row whose week is unknown is put in TRAIN, never validation: validation
+    # is what selection is optimised against, so it must be the cleanest, most
+    # clearly-dated subset available. The count is reported so the exclusion is
+    # visible rather than silent.
+    validation = np.sort(rows[is_val])
+    train = np.sort(rows[~is_val])
+
+    report = {
+        "strategy": "temporal",
+        "week_label": label,
+        "weeks_available": int(weeks.size),
+        "n_validation_weeks": int(n_val_weeks),
+        "train_weeks": [int(w) for w in train_weeks],
+        "validation_weeks": [int(w) for w in val_weeks],
+        "cut_week": int(val_weeks[0]),
+        "last_train_week": int(train_weeks[-1]),
+        "rows_train": int(train.size),
+        "rows_validation": int(validation.size),
+        "rows_without_week": unlabelled,
+        "realised_validation_row_fraction": (
+            float(validation.size) / float(rows.size) if rows.size else 0.0
+        ),
+        "requested_validation_week_fraction": float(validation_fraction),
+    }
+    return train, validation, report
+
+
+def assert_temporal_ordering(
+    train_rows: NDArray[np.int64],
+    validation_rows: NDArray[np.int64],
+    week_ids: NDArray[np.int64],
+) -> None:
+    """Refuse a train/validation pair that is not strictly earlier/later.
+
+    The counterpart to ``assert_disjoint``. Two disjoint row sets can still be
+    temporally mixed, which is the failure a temporal split is supposed to
+    prevent and which nothing downstream would report: the metrics would simply
+    be better than they should be.
+    """
+    weeks = np.asarray(week_ids, dtype=np.int64)
+    tr = weeks[np.asarray(train_rows, dtype=np.int64)]
+    va = weeks[np.asarray(validation_rows, dtype=np.int64)]
+    tr, va = tr[tr >= 0], va[va >= 0]
+    if tr.size == 0 or va.size == 0:
+        return
+    if int(tr.max()) >= int(va.min()):
+        raise ValueError(
+            f"temporal ordering violated: train reaches week {int(tr.max())} but "
+            f"validation starts at week {int(va.min())}. Validation must be "
+            f"strictly later than every train week, or the split is not temporal "
+            f"and a temporal split must not be reported."
+        )
+
+
 def assert_test_untouched(ledger: SelectionLedger, *, allow: int = 1) -> None:
     """Verify the test split was read at most ``allow`` times, all legal.
 
@@ -374,6 +521,8 @@ __all__ = [
     "SplitBundle",
     "TestPurpose",
     "TestSetContaminationError",
+    "assert_temporal_ordering",
     "assert_test_untouched",
+    "make_temporal_split",
     "make_validation_split",
 ]

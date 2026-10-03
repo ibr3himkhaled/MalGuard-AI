@@ -29,6 +29,7 @@ import argparse
 import json
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -150,6 +151,43 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--ablation",
+        action="store_true",
+        help=(
+            "Run the 3-arm ablation (v1_0_0 floor / control 231 through the PE "
+            "extractor / extended 373) on one corpus, split, seed and grid, and "
+            "write ablation.json. This is what separates 'the extractor repairs "
+            "helped' from 'the 142 new features helped', which a single "
+            "two-arm comparison cannot do."
+        ),
+    )
+    parser.add_argument(
+        "--split-strategy",
+        choices=("temporal", "random"),
+        default="temporal",
+        help=(
+            "How validation is separated from training within the train "
+            "partition. 'temporal' (default) cuts by collection week so "
+            "validation is strictly later than training. 'random' is the "
+            "stratified carve-out used by exp-001; it is kept for reproducing "
+            "that run and is NOT comparable with a temporal run, because "
+            "selection under one optimises extrapolation and under the other "
+            "optimises in-period fit. The choice is hashed into the split "
+            "fingerprint."
+        ),
+    )
+    parser.add_argument(
+        "--subtypes",
+        nargs="+",
+        choices=("dotnet", "win64", "win32", "elf", "unknown"),
+        default=None,
+        help=(
+            "Restrict the corpus to these EMBER2024 sub-corpora (PE Sprint 2). "
+            "Refuses to run if it would drop a challenge file, since the "
+            "challenge set spans sub-corpora and is not selectable this way."
+        ),
+    )
+    parser.add_argument(
         "--skip-download-check",
         action="store_true",
         help="Do not fail when the raw directory holds no JSONL files.",
@@ -169,6 +207,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     log(f"feature contract: {describe()}")
 
     sources = discover_sources(args.raw_dir, splits=args.splits)
+    if args.subtypes:
+        wanted = set(args.subtypes)
+        kept_sources = [s for s in sources if s.subtype in wanted]
+        # The challenge set names no sub-corpus, so a subtype filter would drop
+        # it silently. That would remove the one measurement that matters most --
+        # the false-negative rate on AV-evasive samples -- while the run still
+        # looked complete. Refuse instead.
+        dropped_challenge = [
+            s.name for s in sources if s.subtype not in wanted and s.split == "challenge"
+        ]
+        if dropped_challenge:
+            print(
+                f"--subtypes {sorted(wanted)} would drop {len(dropped_challenge)} "
+                f"challenge file(s) (e.g. {dropped_challenge[0]}). The challenge set "
+                "is not attributable to one sub-corpus, so it cannot be selected by "
+                "--subtypes. Run without --subtypes, or with --splits that exclude "
+                "'challenge' and say so in the notes.",
+                file=sys.stderr,
+            )
+            return 2
+        log(
+            f"subtype filter {sorted(wanted)}: {len(sources)} -> "
+            f"{len(kept_sources)} source files"
+        )
+        sources = kept_sources
     if not sources:
         message = (
             f"no EMBER2024 JSONL files under {args.raw_dir} for splits "
@@ -188,6 +251,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     log(
         f"dataset: {args.dataset_name} | {len(sources)} source files | "
         f"digest sha256:{digest[:32]}"
+    )
+    log(
+        "sub-corpora       : "
+        + ", ".join(
+            f"{k}={v}"
+            for k, v in sorted(Counter(s.subtype for s in sources).items())
+        )
     )
 
     limit = 200 if args.smoke else args.max_rows_per_source
@@ -232,6 +302,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         seed=args.seed,
         validation_fraction=args.validation_fraction,
         candidates=candidates,
+        split_strategy=args.split_strategy,
         notes=(
             "smoke run: capped rows and reduced grid; metrics are a pipeline "
             "check, not a result"
@@ -277,6 +348,101 @@ def main(argv: Sequence[str] | None = None) -> int:
         "| model activated: False"
     )
     log(f"elapsed            : {result.elapsed_seconds:.1f}s")
+
+    test_blocks = result.test_metrics.get("by_subtype") if result.test_metrics else None
+    if test_blocks:
+        log("")
+        log("test set by sub-corpus (same single test read, sliced):")
+        for subtype, block in test_blocks.items():
+            if block.get("n_rows", 0) == 0:
+                continue
+            log(
+                f"  {subtype:<10} n={block['n_rows']:>7,} "
+                f"(distinct {block['n_distinct_samples']:>7,})  "
+                f"AUC={block['roc_auc']:.5f}  MCC={block['mcc']:.5f}  "
+                f"F1={block['f1']:.5f}  FPR={block['false_positive_rate']:.5f}  "
+                f"FNR={block['false_negative_rate']:.5f}"
+            )
+        log("  (the aggregate above spans sub-corpora of different composition;")
+        log("   read the per-subtype lines, not the aggregate, for any claim)")
+    if result.challenge_metrics:
+        log(
+            f"  {'challenge':<10} n={result.challenge_metrics['n_rows']:>7,}  "
+            f"FNR={result.challenge_metrics['false_negative_rate']:.5f}  "
+            "(all-malicious: AUC/MCC/FPR undefined)"
+        )
+
+    if args.ablation:
+        log("")
+        log("running the 3-arm feature ablation on one corpus, split and seed...")
+        from malguard.ml.training.ablation import (
+            run_ablation,
+            write_ablation_report,
+        )
+        from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
+
+        # The floor arm needs the *shipped* extraction, not the PE one. Both
+        # matrices are built from the same JSONL in the same order and must agree
+        # on which physical row is which; assert_floor_rows_aligned verifies that
+        # rather than assuming it.
+        log("")
+        log("preparing the v1.0.0 floor corpus (231 names, shipped extraction)...")
+        floor_corpus = prepare(
+            sources,
+            cache_dir,
+            max_rows_per_source=limit,
+            rebuild=False,
+            progress=(lambda name, rows: log(f"  {rows:>9,} rows  {name}"))
+            if not args.quiet
+            else None,
+            schema_id=UNIVERSAL_SCHEMA.schema_id,
+        )
+        floor_kept, floor_audit = deduplicate(floor_corpus)
+        log(
+            f"floor: {len(floor_corpus):,} rows x {floor_corpus.X.shape[1]} "
+            f"features | kept {floor_kept.size:,} | contract "
+            f"{UNIVERSAL_SCHEMA.schema_id} (v{UNIVERSAL_SCHEMA.schema_version})"
+        )
+
+        comparison = run_ablation(
+            corpus, kept, audit, spec,
+            floor_corpus=floor_corpus,
+            floor_kept_rows=floor_kept,
+            progress=log,
+        )
+        ablation_path = write_ablation_report(
+            comparison, args.output_root / args.run_name
+        )
+        log("")
+        log(f"{'arm':<10} {'n':>5}  {'val AUC':>9}  {'test AUC':>9}  {'test MCC':>9}  "
+            f"{'chall FNR':>10}  artifact")
+        for run in comparison.runs:
+            def _get(block: Any, key: str) -> float:
+                return float((block or {}).get(key, float("nan")))
+
+            log(
+                f"{run.arm.key:<10} {run.feature_count:>5}  "
+                f"{_get(run.result.validation_metrics, 'roc_auc'):>9.5f}  "
+                f"{_get(run.test_metrics, 'roc_auc'):>9.5f}  "
+                f"{_get(run.test_metrics, 'mcc'):>9.5f}  "
+                f"{_get(run.challenge_metrics, 'false_negative_rate'):>10.5f}  "
+                f"{(run.artifact_sha256 or '')[:16]}"
+            )
+        log("")
+        log(f"invariants         : {comparison.invariants()}")
+        for effect in comparison.comparison.get("effects", []):
+            deltas = {
+                m["metric"]: m["delta"]
+                for m in effect["metrics"]
+                if m["meaningful"]
+            }
+            log(
+                f"effect {effect['from']} -> {effect['to']} "
+                f"({effect['from_n_features']} -> {effect['to_n_features']} feats): "
+                + ", ".join(f"{k.split('.')[-1]} {v:+.6f}" for k, v in deltas.items())
+            )
+        log(f"ablation report    : {ablation_path}")
+        log("winner declared    : False (selection was on validation only)")
 
     if args.control_v1:
         log("")

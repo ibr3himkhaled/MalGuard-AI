@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import platform
+import pickle
 import sys
 import time
 from dataclasses import dataclass, field
@@ -62,6 +63,8 @@ from malguard.ml.training.selection import (
     SplitBundle,
     TestPurpose,
     assert_test_untouched,
+    assert_temporal_ordering,
+    make_temporal_split,
     make_validation_split,
 )
 from malguard.ml.training_entrypoint import resolve_output_dir
@@ -179,8 +182,27 @@ class ExperimentSpec:
     objective: str = "validation ROC AUC"
     notes: str = ""
     bootstrap_iterations: int = 2000
+    #: How validation is separated from training within the train partition.
+    #:
+    #: ``"temporal"`` -- cut by collection week; training is the earlier weeks,
+    #: validation the later ones. This is the default from PE Sprint 2 because the
+    #: corpus has real temporal structure and the test split is defined by it, so
+    #: validation should be defined the same way.
+    #:
+    #: ``"random"`` -- the stratified random carve-out used by ``exp-001``. Kept
+    #: available for reproducing that run, and for the case where no week label
+    #: survives. It is *not* equivalent: the two are not comparable, because
+    #: selection under one is optimising extrapolation and under the other is
+    #: optimising in-period fit. The strategy is recorded in the split fingerprint
+    #: so a report cannot quietly compare across them.
+    split_strategy: str = "temporal"
 
     def __post_init__(self) -> None:
+        if self.split_strategy not in {"temporal", "random"}:
+            raise ValueError(
+                f"split_strategy must be 'temporal' or 'random', got "
+                f"{self.split_strategy!r}"
+            )
         if self.schema_id != PE_SCHEMA.schema_id:
             raise ValueError(
                 f"spec declares schema id {self.schema_id!r} but the loaded "
@@ -224,6 +246,10 @@ class ExperimentResult:
     group_importance: dict[str, dict[str, float]]
     artifact_path: Path | None
     artifact_sha256: str | None
+    #: Digest of the payload with wall-clock fields removed. Unlike
+    #: ``artifact_sha256`` this is comparable across reruns of the same
+    #: experiment; the file digest embeds ``trained_at`` and never repeats.
+    artifact_model_sha256: str | None
     provenance: dict[str, Any]
     elapsed_seconds: float
     #: Per-row test labels and predicted probabilities, in the order of
@@ -316,36 +342,42 @@ def build_model(
 ) -> Any:
     """Instantiate a candidate estimator by name.
 
-    Unknown names raise rather than fall back to a default. A silently
+    Unknown names raise rather than falling back to a default. A silently
     substituted model type would make the candidate grid a lie.
+
+    Defaults are applied *under* ``params``, so a caller can override any of
+    them. In particular ``n_jobs`` must be overridable: the boosted estimators
+    default to every core, and if concurrency ever turns out to make a fit
+    irreproducible there has to be a way to pin it from the candidate spec
+    instead of editing this function. Passing it through as a duplicate keyword
+    raised ``TypeError: got multiple values for keyword argument 'n_jobs'``,
+    which is a confusing way to learn that.
     """
     if model_type == "xgboost":
         from xgboost import XGBClassifier
 
         return XGBClassifier(
-            random_state=seed,
-            n_jobs=-1,
-            eval_metric="logloss",
-            verbosity=0,
-            **dict(params),
+            **{"random_state": seed, "n_jobs": -1, "eval_metric": "logloss",
+               "verbosity": 0, **dict(params)}
         )
     if model_type == "lightgbm":
         from lightgbm import LGBMClassifier
 
         return LGBMClassifier(
-            random_state=seed,
-            n_jobs=-1,
-            verbose=-1,
-            **dict(params),
+            **{"random_state": seed, "n_jobs": -1, "verbose": -1, **dict(params)}
         )
     if model_type == "logistic_regression":
         from sklearn.linear_model import LogisticRegression
 
-        return LogisticRegression(random_state=seed, **dict(params))
+        return LogisticRegression(
+            **{"random_state": seed, **dict(params)}
+        )
     if model_type == "random_forest":
         from sklearn.ensemble import RandomForestClassifier
 
-        return RandomForestClassifier(random_state=seed, n_jobs=-1, **dict(params))
+        return RandomForestClassifier(
+            **{"random_state": seed, "n_jobs": -1, **dict(params)}
+        )
     raise ValueError(
         f"unknown model_type {model_type!r}; expected one of "
         "'xgboost', 'lightgbm', 'logistic_regression', 'random_forest'"
@@ -377,6 +409,20 @@ def _feature_importance(model: Any, names: Sequence[str]) -> dict[str, float]:
     if total <= 0:
         return {}
     return {name: float(v / total) for name, v in zip(names, values)}
+
+
+def corpus_index(subset: NDArray[np.int64], universe: NDArray[np.int64]) -> NDArray[np.int64]:
+    """Positions of ``subset`` within ``universe``, for slicing a scored block.
+
+    ``proba_test`` is indexed by position in ``bundle.test`` (``0..n-1``), while
+    every row selector in this module is a *corpus* index. Slicing one with the
+    other silently takes the wrong rows as soon as the test split does not start
+    at corpus index 0 -- which it never does once train and challenge rows come
+    first. Computed by search rather than by arithmetic because ``universe`` is
+    sorted but its offset is not something worth assuming twice.
+    """
+    return np.searchsorted(np.asarray(universe, dtype=np.int64),
+                           np.asarray(subset, dtype=np.int64))
 
 
 def run_experiment(
@@ -426,25 +472,51 @@ def run_experiment(
     if test_source.size == 0:
         raise ValueError("no test rows survived de-duplication")
 
-    train_fit, validation = make_validation_split(
-        train_source,
-        y_all,
-        fraction=spec.validation_fraction,
-        seed=spec.seed,
-    )
+    if spec.split_strategy == "temporal":
+        train_fit, validation, split_report = make_temporal_split(
+            train_source,
+            corpus.week_ids,
+            validation_fraction=spec.validation_fraction,
+        )
+        assert_temporal_ordering(train_fit, validation, corpus.week_ids)
+        description = (
+            "TRAIN = de-duplicated EMBER2024 train weeks up to and including "
+            f"week {split_report['last_train_week']}; VALIDATION = the later "
+            f"train weeks from {split_report['cut_week']} onward, so validation "
+            "is strictly later in time than every training week; TEST = the "
+            "EMBER2024 test weeks (12 weeks still later), never repartitioned; "
+            "CHALLENGE = the EMBER2024 AV-evasive challenge set, all malicious, "
+            "used only for a post-hoc false-negative probe"
+        )
+    else:
+        train_fit, validation = make_validation_split(
+            train_source,
+            y_all,
+            fraction=spec.validation_fraction,
+            seed=spec.seed,
+        )
+        split_report = {
+            "strategy": "random",
+            "requested_validation_fraction": float(spec.validation_fraction),
+            "rows_train": int(train_fit.size),
+            "rows_validation": int(validation.size),
+        }
+        description = (
+            "TRAIN = de-duplicated EMBER2024 train weeks minus the validation "
+            "slice; VALIDATION = a stratified random slice of those same train "
+            "weeks, so train and validation cover the SAME period; TEST = the "
+            "EMBER2024 test weeks (12 later weeks), never repartitioned; "
+            "CHALLENGE = the EMBER2024 AV-evasive challenge set, all malicious, "
+            "used only for a post-hoc false-negative probe"
+        )
 
     bundle = SplitBundle(
         train=train_fit,
         validation=validation,
         test=test_source,
         challenge=challenge_source,
-        description=(
-            "TRAIN = de-duplicated EMBER2024 train weeks minus the validation "
-            "slice; VALIDATION = a stratified slice of those same train weeks; "
-            "TEST = the EMBER2024 test weeks (12 later weeks), never "
-            "repartitioned; CHALLENGE = the EMBER2024 AV-evasive challenge set, "
-            "all malicious, used only for a post-hoc false-negative probe"
-        ),
+        description=description,
+        extra=split_report,
     )
     bundle.assert_disjoint()
     bundle.ledger.record(
@@ -576,6 +648,34 @@ def run_experiment(
         test_metrics = binary_metrics(
             y_test, proba_test, threshold=threshold.value
         ).to_dict()
+        # Per-subtype slices of the *same* test rows. Slicing after the single
+        # read is deliberate: the alternative -- a separate read per subtype --
+        # would be three reads of the test split for three reports of one result,
+        # and the ledger's read count exists precisely to make that visible.
+        #
+        # A single aggregate over mixed sub-corpora is not reported on its own.
+        # The sub-corpora differ in composition rather than in difficulty, so an
+        # aggregate is a weighted mean of numbers that are not comparable, and
+        # quoting it invites reading it as a per-subtype result.
+        test_by_subtype: dict[str, Any] = {}
+        for subtype, count in sorted(corpus.subtype_counts(bundle.test).items()):
+            sub_rows = corpus.rows_for_subtype(bundle.test, subtype)
+            sub_y = y_all[sub_rows]
+            sub_block = binary_metrics(
+                sub_y, proba_test[corpus_index(sub_rows, bundle.test)],
+                threshold=threshold.value,
+            ).to_dict()
+            sub_block["n_rows"] = int(sub_rows.size)
+            sub_block["n_distinct_samples"] = int(
+                np.unique(corpus.identities[sub_rows]).size
+            )
+            test_by_subtype[subtype] = sub_block
+        test_metrics["by_subtype"] = test_by_subtype
+        test_metrics["subtype_note"] = (
+            "per-subtype slices of this same test read; the aggregate above spans "
+            "sub-corpora of different composition and should not be read as "
+            "performance on any one of them"
+        )
         # Retained for the paired comparison below, not serialised into the
         # metrics block twice.
         test_scores = proba_test
@@ -605,12 +705,39 @@ def run_experiment(
             "false_negative_rate, measured against samples ~70 antivirus "
             "products already failed to flag"
         )
+        # Sliced by subtype for the same reason the test split is. An aggregate
+        # FNR over a challenge set mixes sub-corpora with different compositions,
+        # and the mixture can hide a model that is fine on one subtype and poor
+        # on another. This set is all-malicious by construction, so each slice
+        # inherits the same caveat -- which is why the note is repeated rather
+        # than left implicit.
+        challenge_by_subtype: dict[str, Any] = {}
+        for subtype in sorted(corpus.subtype_counts(bundle.challenge)):
+            sub_rows = corpus.rows_for_subtype(bundle.challenge, subtype)
+            sub_block = binary_metrics(
+                y_all[sub_rows],
+                proba_challenge[corpus_index(sub_rows, bundle.challenge)],
+                threshold=threshold.value,
+            ).to_dict()
+            sub_block["n_rows"] = int(sub_rows.size)
+            sub_block["n_distinct_samples"] = int(
+                np.unique(corpus.identities[sub_rows]).size
+            )
+            challenge_by_subtype[subtype] = sub_block
+        challenge_metrics["by_subtype"] = challenge_by_subtype
+        challenge_metrics["subtype_note"] = (
+            "per-subtype slices of this same challenge read. As above, every "
+            "slice is single-class, so only the false-negative rate and the row "
+            "counts carry information; ROC AUC and false-positive rate are "
+            "undefined within each slice."
+        )
 
     assert_test_untouched(bundle.ledger, allow=2)
 
     # ---- artifacts ---------------------------------------------------------
     artifact_path = output_dir / artifact_name
     artifact_sha256: str | None = None
+    artifact_model_sha256: str | None = None
     if test_scores is not None or True:
         import joblib
 
@@ -628,6 +755,9 @@ def run_experiment(
             "trained_at": datetime.now(timezone.utc).isoformat(),
             "activated": False,
         }
+        # Computed before the write so the recorded digest provably describes the
+        # payload that was written rather than one re-read from disk.
+        artifact_model_sha256 = model_payload_digest(payload)
         joblib.dump(payload, artifact_path)
         artifact_sha256 = sha256_file(artifact_path)
 
@@ -644,6 +774,7 @@ def run_experiment(
         feature_names=names,
         artifact_path=artifact_path,
         artifact_sha256=artifact_sha256,
+        artifact_model_sha256=artifact_model_sha256,
         elapsed=time.time() - started,
     )
 
@@ -663,6 +794,7 @@ def run_experiment(
         group_importance=group_importance,
         artifact_path=artifact_path,
         artifact_sha256=artifact_sha256,
+        artifact_model_sha256=artifact_model_sha256,
         provenance=provenance,
         elapsed_seconds=time.time() - started,
         test_labels=y_test.astype(np.int64, copy=False) if test_metrics else None,
@@ -699,6 +831,48 @@ def _group_importance(importance: Mapping[str, float]) -> dict[str, dict[str, fl
     return out
 
 
+#: Payload keys that are a property of *when* the run happened rather than of
+#: what it produced. Excluded from :func:`model_payload_digest` so that digest
+#: describes the model, not the clock. Anything added to the payload that is
+#: genuinely non-deterministic belongs here, and nothing else does.
+NONDETERMINISTIC_PAYLOAD_KEYS = frozenset({"trained_at"})
+
+
+def model_payload_digest(payload: Mapping[str, Any]) -> str:
+    """SHA-256 over the payload's reproducible subset.
+
+    The artifact *file* cannot hash to the same bytes twice, and for a reason
+    that has nothing to do with training: the payload records ``trained_at``, a
+    wall-clock timestamp. That is correct provenance and it is deliberately kept,
+    but it means ``artifact.sha256`` is a digest of a file, not of a model, and
+    using it to ask "did this rerun reproduce that run?" answers no forever.
+
+    This digest answers the model question instead: same input, same seed, same
+    estimator state, same digest. A mismatch means training genuinely differed;
+    a match means only the clock moved.
+    """
+    import hashlib
+
+    reproducible = {
+        key: value
+        for key, value in payload.items()
+        if key not in NONDETERMINISTIC_PAYLOAD_KEYS
+    }
+    # ``estimator`` is an arbitrary object graph, so it is digested through
+    # pickle rather than JSON. The same concern that makes it unsuitable for the
+    # envelope digest applies here: if pickle is not stable for this estimator,
+    # the digest will not be either, and ``run_experiment`` records
+    # ``artifact.model_sha256_excludes_pickle`` so a reader knows the difference.
+    for key, value in reproducible.items():
+        reproducible[key] = (
+            hashlib.sha256(pickle.dumps(value, protocol=5)).hexdigest()
+            if key == "estimator"
+            else value
+        )
+    canonical = json.dumps(reproducible, sort_keys=True, default=repr)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def build_provenance(
     *,
     spec: ExperimentSpec,
@@ -710,6 +884,7 @@ def build_provenance(
     feature_names: Sequence[str],
     artifact_path: Path | None,
     artifact_sha256: str | None,
+    artifact_model_sha256: str | None = None,
     elapsed: float,
 ) -> dict[str, Any]:
     """The record that answers "where did this model come from"."""
@@ -783,6 +958,18 @@ def build_provenance(
         "artifact": {
             "path": str(artifact_path) if artifact_path else None,
             "sha256": artifact_sha256,
+            # The file digest above includes ``trained_at`` and so is unique per
+            # run by construction. The model digest below excludes it and is the
+            # one to compare across reruns. Both are recorded because dropping the
+            # file digest would lose the ability to verify the file on disk, and
+            # keeping only the model digest would hide that the file is unique.
+            "model_sha256": artifact_model_sha256,
+            "model_sha256_excludes": sorted(NONDETERMINISTIC_PAYLOAD_KEYS),
+            "model_sha256_note": (
+                "digest of the artifact payload with wall-clock fields removed. "
+                "artifact.sha256 is the file on disk and includes trained_at, so "
+                "it differs on every run even when training is identical."
+            ),
             "format": "joblib (estimator + feature order + schema id + threshold)",
             "activated": False,
             "production_model_dir_written": wrote_production_model_dir(
@@ -808,11 +995,13 @@ def build_provenance(
 
 __all__ = [
     "DEFAULT_CANDIDATES",
+    "NONDETERMINISTIC_PAYLOAD_KEYS",
     "SMOKE_CANDIDATES",
     "CandidateResult",
     "ExperimentResult",
     "ExperimentSpec",
     "build_model",
     "build_provenance",
+    "model_payload_digest",
     "run_experiment",
 ]

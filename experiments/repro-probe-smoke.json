@@ -1,0 +1,76 @@
+{
+  "design": {
+    "rows": 8000,
+    "cols": 20,
+    "seed": 20261004,
+    "data_digest": "17e6d3a869b7448f9b329b55e4def583584e29f82001b147abfd1a59e3a1aab2:44fc5c69feea6481c78e45151c9d481ce9f74fc4ccef3b614b6a6f7500d30ec8",
+    "conditions": [
+      "same process, fitted twice",
+      "fresh process per PYTHONHASHSEED in {0, 1}",
+      "fresh process, all thread knobs pinned to 1"
+    ]
+  },
+  "libraries": {
+    "python": "3.12.0",
+    "numpy": "2.4.6",
+    "xgboost": "3.3.0",
+    "lightgbm": "4.7.0",
+    "sklearn": "1.9.0",
+    "scipy": "1.18.0",
+    "joblib": "1.5.3",
+    "platform": "Windows-11-10.0.22631-SP0",
+    "machine": "AMD64"
+  },
+  "cpu_count": 12,
+  "estimators": [
+    {
+      "estimator": "logistic_regression",
+      "seed": 20261004,
+      "same_process": {
+        "artifact_identical": true,
+        "params_identical": true,
+        "params_available": true,
+        "first_divergence": null
+      },
+      "cross_process": {
+        "results": [
+          {
+            "artifact": "0d44d836152de4ec0c79dfb224a5b8b16c4af2ba33ce2a0a04b75236bdc6e7b6",
+            "params": "912530d7a18b17fa2f35251496ff30516a84620cde1cacd8a2c4e10c35f0ba0d",
+            "pyhashseed": "0"
+          },
+          {
+            "artifact": "0d44d836152de4ec0c79dfb224a5b8b16c4af2ba33ce2a0a04b75236bdc6e7b6",
+            "params": "912530d7a18b17fa2f35251496ff30516a84620cde1cacd8a2c4e10c35f0ba0d",
+            "pyhashseed": "1"
+          }
+        ],
+        "artifact_identical": true,
+        "params_identical": true
+      },
+      "single_threaded": {
+        "results": [
+          {
+            "artifact": "0d44d836152de4ec0c79dfb224a5b8b16c4af2ba33ce2a0a04b75236bdc6e7b6",
+            "params": "912530d7a18b17fa2f35251496ff30516a84620cde1cacd8a2c4e10c35f0ba0d",
+            "pyhashseed": "0"
+          },
+          {
+            "artifact": "0d44d836152de4ec0c79dfb224a5b8b16c4af2ba33ce2a0a04b75236bdc6e7b6",
+            "params": "912530d7a18b17fa2f35251496ff30516a84620cde1cacd8a2c4e10c35f0ba0d",
+            "pyhashseed": "1"
+          }
+        ],
+        "artifact_identical": true,
+        "params_identical": true
+      },
+      "verdict": {
+        "bit_reproducible": true,
+        "cause": null,
+        "detail": "identical artifact bytes within and across processes at a fixed seed",
+        "parameters_reproducible_single_threaded": true,
+        "parameters_reproducible_default": true
+      }
+    }
+  ]
+}

@@ -10,6 +10,7 @@ import joblib
 
 from config.settings import settings
 from malguard.common.utils.file_utils import safe_ensure_dir
+from malguard.ml.pe_subtypes import parse_supported_subtypes
 from malguard.ml.provenance import sha256_file, verify_binding
 
 
@@ -48,6 +49,7 @@ class ModelRecord:
         metrics: dict[str, float] | None = None,
         file_path: str = "",
         provenance: dict[str, Any] | None = None,
+        supported_pe_subtypes: tuple[str, ...] = (),
     ) -> None:
         self.name = name
         self.version = version
@@ -60,6 +62,20 @@ class ModelRecord:
         #: M8 evidence metadata: schema id, artifact digest, per-metric
         #: evidence class. Absent on sidecars written before M8.
         self.provenance = provenance or {}
+        #: PE subtypes this model was trained and measured on (PE Sprint 2).
+        #:
+        #: **Empty means "not declared", which routing treats as "supports
+        #: nothing"** -- not as "supports everything". A PE model registered
+        #: without this is a PE model nobody measured, and the safe default for
+        #: an unmeasured model is the one that refuses rather than the one that
+        #: guesses. Non-PE models (the universal contract) carry no subtypes and
+        #: are exempt from the check.
+        self.supported_pe_subtypes: tuple[str, ...] = tuple(supported_pe_subtypes)
+
+    @property
+    def declares_pe_capability(self) -> bool:
+        """Whether this model carries a PE subtype declaration at all."""
+        return bool(self.supported_pe_subtypes)
 
     @property
     def worst_evidence_class(self) -> str:
@@ -173,6 +189,7 @@ class ModelRegistry:
         provenance: dict[str, Any] | None = None,
         overwrite: bool = False,
         require_full_provenance: bool = True,
+        supported_pe_subtypes: Any = None,
     ) -> ModelRecord:
         """Write a model and its sidecar. Refuses to clobber what already exists.
 
@@ -231,6 +248,28 @@ class ModelRegistry:
                 "decision. Call activate(name, version, target_analyzer) "
                 "explicitly once the model has been reviewed."
             )
+
+        # Normalise and range-check the PE capability declaration before anything
+        # is written, so a typo like "Win64" or "dotnet64" fails at registration
+        # rather than silently producing a model that refuses every PE upload.
+        subtype_values: tuple[str, ...] = ()
+        if supported_pe_subtypes is not None or target_analyzer == "pe":
+            try:
+                parsed = parse_supported_subtypes(supported_pe_subtypes)
+            except ValueError as exc:
+                raise ModelRegistrationError(
+                    f"refusing to register {name} v{version}: {exc}"
+                ) from exc
+            if target_analyzer == "pe" and not parsed:
+                raise ModelRegistrationError(
+                    f"refusing to register PE model {name} v{version} with no "
+                    "supported_pe_subtypes. A PE model must declare which PE "
+                    "subtypes it was trained and evaluated on, otherwise routing "
+                    "cannot tell a Win64 upload from a .NET one and will either "
+                    "misroute it or refuse every PE. Pass the subtypes your "
+                    "evaluation actually covered."
+                )
+            subtype_values = tuple(s.value for s in parsed)
 
         joblib.dump(model, str(model_path))
 
@@ -291,6 +330,13 @@ class ModelRegistry:
             "is_active": False,
             "provenance": provenance_block,
         }
+        # PE subtype capability is top level, not nested in provenance, because
+        # routing reads it on every prediction and an operator debugging a
+        # misrouted upload should not have to know that provenance also holds it.
+        # Absent for non-PE models, which is how a reader tells "supports no PE"
+        # from "supports every PE".
+        if subtype_values:
+            metadata["supported_pe_subtypes"] = list(subtype_values)
         metadata_path.write_text(json.dumps(metadata, indent=2))
 
         record = ModelRecord(
@@ -303,6 +349,13 @@ class ModelRegistry:
             metrics=recorded,
             file_path=str(model_path),
             provenance=cast("dict[str, Any]", metadata["provenance"]),
+            # Must match what was just written to the sidecar. This is not
+            # cosmetic: the record returned here is cached, so a later ``load()``
+            # in the *same process* returns this object rather than re-reading
+            # the file. Omitting it made the declaration visible only after a
+            # restart -- a PE model that refused every upload in the process that
+            # registered it, and worked fine in the next one.
+            supported_pe_subtypes=subtype_values,
         )
         cache_key = f"{name}:{version}"
         self._cache[cache_key] = record
@@ -367,6 +420,11 @@ class ModelRegistry:
         metadata = self._load_metadata(model_path)
         model = joblib.load(str(model_path))
         provenance = metadata.get("provenance")
+        # A sidecar written before PE Sprint 2 has no declaration. It is read as
+        # the empty tuple -- "undeclared" -- not as a permissive default, so a
+        # legacy PE model that somehow reaches routing is refused rather than
+        # trusted to cover subtypes it was never measured on.
+        declared = metadata.get("supported_pe_subtypes") or ()
         record = ModelRecord(
             name=name,
             version=version,
@@ -377,6 +435,7 @@ class ModelRegistry:
             metrics=metadata.get("metrics"),
             file_path=str(model_path),
             provenance=provenance if isinstance(provenance, dict) else None,
+            supported_pe_subtypes=tuple(str(s) for s in declared),
         )
         self._cache[cache_key] = record
         return record

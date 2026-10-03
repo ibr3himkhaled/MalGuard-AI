@@ -10,6 +10,11 @@ from malguard.ml.explainability.local_explanation import (
     global_importance_kind,
     local_explainer,
 )
+from malguard.ml.pe_subtypes import (
+    detect_pe_subtype,
+    parse_supported_subtypes,
+    require_supported_subtype,
+)
 from malguard.ml.registry.model_registry import ModelRegistry
 from malguard.ml.schema import (
     FeatureSchemaMismatch,
@@ -23,6 +28,10 @@ from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
 UNREGISTERED_SCHEMA_VERSION = "unregistered"
 UNREGISTERED_PREPROCESSING = "caller supplied"
 UNREGISTERED_MISSING_VALUE_POLICY = "every expected key is required"
+
+#: ``target_analyzer`` value that marks a model as PE-scoped, and therefore
+#: subject to the subtype capability gate in :meth:`MLEngine._check_pe_subtype_capability`.
+PE_TARGET_ANALYZER = "pe"
 
 
 def _registered_schemas() -> tuple[Any, ...]:
@@ -71,10 +80,22 @@ class MLEngine:
         model_name: str | None = None,
         model_version: str = "latest",
         target_analyzer: str | None = None,
+        enforce_pe_subtypes: bool = True,
     ) -> MLResult:
+        """Score one sample.
+
+        ``enforce_pe_subtypes`` is a PE-only gate and defaults to on. It runs
+        **after** schema validation and **before** the model is called, so a
+        misrouted upload costs a detector call rather than a model inference, and
+        never produces a prediction at all. See
+        :meth:`_check_pe_subtype_capability`.
+        """
         model = self._resolve_model(model_name, model_version, target_analyzer)
         schema = self._schema_for(model)
         required = schema.required_keys if schema else None
+        # Schema validation runs FIRST, so a malformed input reports the schema
+        # error it always reported rather than being reclassified as a routing
+        # problem. The gate then only ever sees a well-formed vector.
         compatibility = check_feature_schema(
             features,
             model.feature_names,
@@ -83,6 +104,9 @@ class MLEngine:
         )
         if not compatibility.compatible:
             raise FeatureSchemaMismatch(compatibility.describe())
+
+        if enforce_pe_subtypes:
+            self._check_pe_subtype_capability(model, features)
 
         feature_vector = self._vectorize(
             features, model.feature_names, zero_fill=schema.optional_keys if schema else None
@@ -114,6 +138,43 @@ class MLEngine:
                 model.feature_names
             ),
         )
+
+    def _check_pe_subtype_capability(self, model, features):
+        """Refuse to score a PE subtype the model was never measured on.
+
+        Scope is deliberately narrow. It applies only when **both** hold:
+
+        - the model's contract is the PE contract (``schema.label == 'pe'`` or
+          ``target_analyzer == 'pe'``), and
+        - the model carries a subtype declaration or is a PE model that should
+          have carried one.
+
+        The universal contract (v1.0.0, the three shipped production models) has
+        no subtypes and no PE analyser binding, so it is untouched -- these
+        models are not making claims about PE subtypes and must keep behaving
+        exactly as they did. Extending the gate to them would break the active
+        production model for no safety gain.
+
+        A model with an **empty** declaration raises rather than passing. An
+        undeclared PE model is an unmeasured one; defaulting it to "supports
+        everything" is how a .NET-only model ends up answering for Win64.
+
+        Returns the :class:`SubtypeDetection` for callers that want it, or
+        ``None`` when the gate does not apply.
+        """
+        label = getattr(model, "target_analyzer", "") or ""
+        if label != PE_TARGET_ANALYZER:
+            return None
+
+        declared = getattr(model, "supported_pe_subtypes", ()) or ()
+        supported = parse_supported_subtypes(list(declared))
+        detection = detect_pe_subtype(features)
+        require_supported_subtype(
+            supported,
+            detection,
+            model_label=f"model {model.name} v{model.version}",
+        )
+        return detection
 
     def _schema_for(self, model):
         """Bind ``model`` to its registered schema contract, or ``None``.

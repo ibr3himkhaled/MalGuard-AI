@@ -1,0 +1,180 @@
+{
+  "design": {
+    "rows": 120000,
+    "cols": 60,
+    "seed": 20261004,
+    "data_digest": "a1e1f51fb610adc8c2479045f94376cb2bbb01d785a95501a7471b3f55b3c79c:4acc6afdcd74e53663c82b75d8f0d70d8fefae0fc70c71b7f8b303e4273dddb6",
+    "conditions": [
+      "same process, fitted twice",
+      "fresh process per PYTHONHASHSEED in {0, 1}",
+      "fresh process, all thread knobs pinned to 1"
+    ],
+    "digests_compared": [
+      "artifact: SHA-256 of pickle(model, protocol=5)",
+      "params: SHA-256 over float64 numpy attributes reachable from the model -- for the boosters this is the logistic head only, which is why it is not sufficient on its own",
+      "tree: SHA-256 over the vendor's own serialisation of the learned ensemble (XGBoost save_raw / LightGBM model_to_string); the only digest that covers the trees"
+    ],
+    "note": "a rung whose children all failed is recorded as ran=false with its stderr, and contributes no claim. A rung that never ran is not a rung that agreed."
+  },
+  "libraries": {
+    "python": "3.12.0",
+    "numpy": "2.4.6",
+    "xgboost": "3.3.0",
+    "lightgbm": "4.7.0",
+    "sklearn": "1.9.0",
+    "scipy": "1.18.0",
+    "joblib": "1.5.3",
+    "platform": "Windows-11-10.0.22631-SP0",
+    "machine": "AMD64"
+  },
+  "cpu_count": 12,
+  "estimators": [
+    {
+      "estimator": "logistic_regression",
+      "seed": 20261004,
+      "same_process": {
+        "ran": true,
+        "artifact_identical": true,
+        "params_identical": true,
+        "tree_identical": true,
+        "tree_digest_available": false,
+        "params_available": true,
+        "n_parameter_arrays": 4,
+        "first_divergence": null
+      },
+      "cross_process": {
+        "ran": true,
+        "artifact_identical": true,
+        "params_identical": true,
+        "tree_identical": true,
+        "tree_digest_available": false,
+        "n_parameter_arrays": [
+          4
+        ],
+        "errors": []
+      },
+      "single_threaded": {
+        "ran": true,
+        "artifact_identical": true,
+        "params_identical": true,
+        "tree_identical": true,
+        "tree_digest_available": false,
+        "n_parameter_arrays": [
+          4
+        ],
+        "errors": []
+      },
+      "verdict": {
+        "bit_reproducible": true,
+        "cause": null,
+        "scope": "within and across processes, single- and multi-threaded",
+        "detail": "identical artifact bytes at a fixed seed in every condition tested; thread count and PYTHONHASHSEED are not inputs to the result for this estimator",
+        "parameters_reproducible_single_threaded": true,
+        "parameters_reproducible_default": true,
+        "rungs_that_ran": [
+          "cross_process",
+          "single_threaded"
+        ],
+        "rungs_that_did_not_run": []
+      }
+    },
+    {
+      "estimator": "xgboost",
+      "seed": 20261004,
+      "same_process": {
+        "ran": true,
+        "artifact_identical": true,
+        "params_identical": true,
+        "tree_identical": true,
+        "tree_digest_available": true,
+        "params_available": true,
+        "n_parameter_arrays": 3,
+        "first_divergence": null
+      },
+      "cross_process": {
+        "ran": true,
+        "artifact_identical": true,
+        "params_identical": true,
+        "tree_identical": true,
+        "tree_digest_available": true,
+        "n_parameter_arrays": [
+          3
+        ],
+        "errors": []
+      },
+      "single_threaded": {
+        "ran": true,
+        "artifact_identical": true,
+        "params_identical": true,
+        "tree_identical": true,
+        "tree_digest_available": true,
+        "n_parameter_arrays": [
+          3
+        ],
+        "errors": []
+      },
+      "verdict": {
+        "bit_reproducible": true,
+        "cause": null,
+        "scope": "within and across processes, single- and multi-threaded",
+        "detail": "identical artifact bytes at a fixed seed in every condition tested; thread count and PYTHONHASHSEED are not inputs to the result for this estimator",
+        "parameters_reproducible_single_threaded": true,
+        "parameters_reproducible_default": true,
+        "rungs_that_ran": [
+          "cross_process",
+          "single_threaded"
+        ],
+        "rungs_that_did_not_run": []
+      }
+    },
+    {
+      "estimator": "lightgbm",
+      "seed": 20261004,
+      "same_process": {
+        "ran": true,
+        "artifact_identical": true,
+        "params_identical": true,
+        "tree_identical": true,
+        "tree_digest_available": true,
+        "params_available": true,
+        "n_parameter_arrays": 2,
+        "first_divergence": null
+      },
+      "cross_process": {
+        "ran": true,
+        "artifact_identical": true,
+        "params_identical": true,
+        "tree_identical": true,
+        "tree_digest_available": true,
+        "n_parameter_arrays": [
+          2
+        ],
+        "errors": []
+      },
+      "single_threaded": {
+        "ran": true,
+        "artifact_identical": true,
+        "params_identical": true,
+        "tree_identical": true,
+        "tree_digest_available": true,
+        "n_parameter_arrays": [
+          2
+        ],
+        "errors": []
+      },
+      "verdict": {
+        "bit_reproducible": true,
+        "cause": null,
+        "scope": "within and across processes, single- and multi-threaded",
+        "detail": "identical artifact bytes at a fixed seed in every condition tested; thread count and PYTHONHASHSEED are not inputs to the result for this estimator",
+        "parameters_reproducible_single_threaded": true,
+        "parameters_reproducible_default": true,
+        "rungs_that_ran": [
+          "cross_process",
+          "single_threaded"
+        ],
+        "rungs_that_did_not_run": []
+      }
+    }
+  ]
+}

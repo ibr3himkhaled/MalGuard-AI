@@ -24,6 +24,7 @@ Grouped as:
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 from pathlib import Path
@@ -33,8 +34,10 @@ import numpy as np
 import pytest
 
 from malguard.ml.pe_features import flatten_pe_features, stable_string_key
+from malguard.ml.pe_subtypes import PESubtype, detect_pe_subtype
 from malguard.ml.pe_schema import (
     FEATURE_NAMES,
+    FEATURE_NAMES as PE_FEATURE_NAMES,
     NEW_FEATURE_NAMES,
     OPTIONAL_KEYS,
     PE_SCHEMA,
@@ -92,6 +95,7 @@ def _pe_record(
     sha: str = "a" * 64,
     machine: str = "IMAGE_FILE_MACHINE_AMD64",
     subsystem: str = "IMAGE_SUBSYSTEM_WINDOWS_CUI",
+    clr_header: int = 72,
     stamp: int = 1_600_000_000,
     sections: int = 3,
     coff_flags: tuple[str, ...] = ("EXECUTABLE_IMAGE", "32BIT_MACHINE"),
@@ -206,11 +210,29 @@ def _pe_record(
             "sections": section_list,
             "overlay": {"size": 512, "size_ratio": 0.001, "entropy": 7.9},
         },
+        # Real EMBER2024 shape, measured against a `*_Dot_Net_train.jsonl` row
+        # rather than assumed: **17** entries, where index 0 is a metadata dict
+        # (``has_relocs`` / ``has_dynamic_relocs``), *not* a data directory.
+        # That offset is why the ``dd_*`` feature family is numbered one higher
+        # than the PE specification's own directories -- ``dd_15_size`` is
+        # ``COM_DESCRIPTOR`` (the CLR Runtime Header), and ``dd_14_size`` is
+        # ``DELAY_IMPORT``. See :mod:`malguard.ml.pe_subtypes`.
+        #
+        # A CLR header of 72 bytes is what a real managed assembly carries, and
+        # is what makes this fixture a .NET sample for subtype routing.
         "datadirectories": [
-            {"name": "EXPORT", "virtual_address": 0, "size": 0, "has_relocs": 0,
-             "has_dynamic_relocs": 0},
-            {"name": "IMPORT", "virtual_address": 4096, "size": 128,
+            {"has_relocs": 1, "has_dynamic_relocs": 0},
+            *[{"name": nm, "virtual_address": 0, "size": 0, "has_relocs": 0,
+               "has_dynamic_relocs": 0}
+              for nm in (
+                  "EXPORT", "IMPORT", "RESOURCE", "EXCEPTION", "SECURITY",
+                  "BASERELOC", "DEBUG", "COPYRIGHT", "GLOBALPTR", "TLS",
+                  "LOAD_CONFIG", "BOUND_IMPORT", "IAT", "DELAY_IMPORT",
+              )],
+            {"name": "COM_DESCRIPTOR", "virtual_address": 8200, "size": clr_header,
              "has_relocs": 0, "has_dynamic_relocs": 0},
+            {"name": "RESERVED", "virtual_address": 0, "size": 0, "has_relocs": 0,
+             "has_dynamic_relocs": 0},
         ],
         "authenticode": {
             "num_certs": 2,
@@ -443,9 +465,35 @@ class TestDatasetAdapter:
         # Path ordering on Windows is case-insensitive, so 'challenge' sorts before
         # 'Dot_Net' within the same week.
         assert [s.split for s in all_sources] == ["train", "train", "challenge", "test"]
+        # The week's *start date* as an ordinal, not the year. This assertion used
+        # to read ``week_id == 2024``, which pinned a real bug: the parser took
+        # ``int(head[:4])``, so all 65 corpus weeks collapsed to two values (2023,
+        # 2024) and a temporal split over them would have been a split on calendar
+        # year while reporting itself as temporal. The four fixtures below cover
+        # three distinct weeks, and those three must come out distinct.
+        expected_weeks = {
+            "2024-01-01_2024-01-07_Dot_Net_train.jsonl": datetime.date(2024, 1, 1),
+            "2024-01-08_2024-01-14_Dot_Net_train.jsonl": datetime.date(2024, 1, 8),
+            "2024-09-01_2024-09-07_Dot_Net_test.jsonl": datetime.date(2024, 9, 1),
+            "2024-09-01_2024-09-07_challenge_malicious.jsonl": datetime.date(2024, 9, 1),
+        }
         for source in all_sources:
-            assert source.week_id == 2024
+            assert source.week_id == expected_weeks[source.name].toordinal()
             assert source.sha256 and len(source.sha256) == 64
+            if "Dot_Net" in source.name:
+                assert source.subtype == "dotnet"
+            else:
+                # The generic challenge file names no sub-corpus, so it is not
+                # attributable to one. Recording "unknown" is correct; guessing
+                # ".NET" from having been fetched alongside it would not be.
+                assert source.subtype == "unknown"
+        distinct = {s.week_id for s in all_sources}
+        assert len(distinct) == 3, (
+            f"expected 3 distinct weeks from 4 files, got {sorted(distinct)}"
+        )
+
+        train_only = discover_sources(tmp_path, splits=["train"])
+        assert [s.split for s in train_only] == ["train", "train"]
 
         train_only = discover_sources(tmp_path, splits=["train"])
         assert [s.split for s in train_only] == ["train", "train"]
@@ -842,56 +890,177 @@ class TestTrainInferenceParity:
     #: ``timestamp``      -- v1.0.0 reads ``coff['time_date_stamp']``,
     #:                       thrember emits ``coff['timestamp']``.
     #: ``vc_0/vc_1_size`` -- v1.0.0 reads ``section['virtual_size']``,
-    #:                       thrember emits ``section['vsize']``.
-    #: ``size_of_headers`` / ``size_of_image`` -- read from the top level rather
-    #:                       than from ``header.optional``, so the whole optional
-    #:                       header block is looked up one level too high.
+    #: Contract columns where the PE contract reads a **different field** than
+    #: v1.0.0 did, so v1.0.0 emitted ``0.0`` for every PE in existence:
     #:
-    #: Asserted as an exact set rather than "nothing disagrees": the disagreements
-    #: are the repairs, and a test that merely required parity would be asserting
-    #: that the defects are still there.
-    V100_DEFECT_COLUMNS = frozenset(
-        {"timestamp", "vc_0_size", "vc_1_size", "size_of_headers", "size_of_image"}
+    #: - ``timestamp``      -- thrember emits ``coff['timestamp']``, v1.0.0 read
+    #:                         ``coff['time_date_stamp']``
+    #: - ``vc_0_size`` /
+    #:   ``vc_1_size``      -- thrember emits ``section['vsize']``, v1.0.0 read
+    #:                         ``section['virtual_size']``
+    #: - ``size_of_headers`` /
+    #:   ``size_of_image``  -- read from the record root instead of from
+    #:                         ``header.optional``, so the whole optional header
+    #:                         block was looked up one level too high
+    #:
+    #: ``vc_2_size`` .. ``vc_4_size`` are excluded on purpose: the PE contract
+    #: emits five virtual-size slots and v1.0.0 emitted five too, but only the
+    #: first two are in the 231-name v1.0.0 contract. The other three are PE-only
+    #: additions and so belong to the 142, not to the repairs.
+    V100_WRONG_FIELD_COLUMNS = frozenset(
+        {
+            "timestamp",
+            "vc_0_size",
+            "vc_1_size",
+            "size_of_headers",
+            "size_of_image",
+        }
+    )
+
+    #: Contract columns whose **encoding** schema 1.2.0 replaced. v1.0.0 did not
+    #: read these wrong -- it populated them, under the v1.1.0 SHA-256 digest,
+    #: which was already reproducible offline but placed ``IMAGE_FILE_MACHINE_I386``
+    #: and ``..._AMD64`` at arbitrary positions. See :mod:`malguard.ml.pe_constants`.
+    V100_REENCODED_COLUMNS = frozenset({"machine", "subsystem"})
+
+    #: Contract columns where only the **floating-point formulation** differs:
+    #: v1.0.0 calls ``np.std`` (pairwise summation), the PE contract computes the
+    #: same population standard deviation with a left-to-right Python ``sum``.
+    #: Measured over 900 real .NET + Win64 rows: 11 rows differ (1.22%), by at
+    #: most 7.3e-16 relative -- a few ULP of float64 over 256 terms. Not
+    #: "fixed", because removing it would need a schema version bump for a
+    #: difference no tree split can observe, and the divergence is disclosed here
+    #: instead.
+    V100_FLOAT_FORMULATION_COLUMNS = frozenset({"hist_std"})
+
+    #: Everything that may legitimately differ between the two contracts.
+    #: Asserted as a *bound*, not as an exact set: a **new** divergence outside
+    #: these three mechanisms is the failure this test exists to catch, and it
+    #: would otherwise show up as an unexplained improvement in the ablation.
+    V100_KNOWN_DIVERGENCE = (
+        V100_WRONG_FIELD_COLUMNS
+        | V100_REENCODED_COLUMNS
+        | V100_FLOAT_FORMULATION_COLUMNS
     )
 
     def test_inherited_columns_differ_only_where_v1_0_0_was_broken(self):
-        """Every shared column agrees except the five v1.0.0 got wrong.
+        """Every shared column agrees except the seven the fixture exercises.
 
-        If v1.1.0's inherited path computed anything differently for the other
-        150 columns, the control experiment would be comparing two different
-        feature sets rather than old versus new, and the reported improvement
-        would be meaningless.
+        If the PE contract's inherited path computed anything differently for the
+        other ~150 columns, the control experiment would be comparing two
+        different feature sets rather than old versus new, and the reported
+        improvement would be meaningless.
+
+        The fixture's disagreement set is a **subset** of the real one: its
+        histogram is small enough that both standard-deviation formulations round
+        to the same double, so ``hist_std`` does not disagree here. That is why
+        the assertion is a bound against
+        :attr:`V100_KNOWN_DIVERGENCE` rather than an equality against the full
+        measured set -- an equality would either have to exclude ``hist_std``
+        from the documented mechanisms or fail on the fixture.
         """
         record = _pe_record()
         record.pop("label")
-        v110 = flatten_pe_features(record)
+        v120 = flatten_pe_features(record)
         v100 = flatten_features(record)
-        shared = [n for n in UNIVERSAL_FEATURE_NAMES if n in v100 and n in v110]
+        shared = [n for n in UNIVERSAL_FEATURE_NAMES if n in v100 and n in v120]
         assert len(shared) >= 150, (
             f"only {len(shared)} inherited names emitted by both extractors, so "
             "parity cannot be checked"
         )
-        disagree = {n for n in shared if v100[n] != v110[n]}
-        assert disagree == set(self.V100_DEFECT_COLUMNS), (
-            "the disagreement set changed: "
-            f"unexpected={sorted(disagree - self.V100_DEFECT_COLUMNS)} "
-            f"healed={sorted(self.V100_DEFECT_COLUMNS - disagree)}"
+        disagree = {n for n in shared if v100[n] != v120[n]}
+        unknown = disagree - self.V100_KNOWN_DIVERGENCE
+        assert not unknown, (
+            "columns diverge for an undocumented reason: "
+            f"{sorted(unknown)}. Either a new defect or a mechanism that needs "
+            "adding to V100_KNOWN_DIVERGENCE with its cause -- not silently "
+            "widening the allowed set."
+        )
+        assert self.V100_WRONG_FIELD_COLUMNS <= disagree, (
+            "a wrong-field column stopped disagreeing, i.e. a defect was "
+            f"healed on the wrong side: {sorted(self.V100_WRONG_FIELD_COLUMNS - disagree)}"
+        )
+        assert self.V100_REENCODED_COLUMNS <= disagree, (
+            "the schema 1.2.0 canonical encoding stopped applying"
         )
 
-    @pytest.mark.parametrize("name", sorted(V100_DEFECT_COLUMNS))
+    def test_every_contract_column_is_classified_by_a_mechanism(self):
+        """No contract column may be silently unaccounted for.
+
+        The three sets above are a partition of the ways two extractors can
+        disagree, not a list of today's disagreements. If a ninth column started
+        disagreeing tomorrow, the bound test would allow it only if a mechanism
+        covered it -- and this asserts the mechanisms are the ones actually
+        documented, so the count is checkable by reading rather than by
+        re-running 900 rows.
+        """
+        assert len(self.V100_KNOWN_DIVERGENCE) == 8, (
+            "the documented divergence set changed size: "
+            f"{sorted(self.V100_KNOWN_DIVERGENCE)}"
+        )
+        for name in self.V100_KNOWN_DIVERGENCE:
+            assert name in UNIVERSAL_FEATURE_NAMES, (
+                f"{name} is documented as diverging but is not a v1.0.0 contract "
+                "column, so the documentation is wrong"
+            )
+            assert name in PE_FEATURE_NAMES, (
+                f"{name} is documented as diverging but is not in the PE contract"
+            )
+
+    @pytest.mark.parametrize("name", sorted(V100_WRONG_FIELD_COLUMNS))
     def test_each_repaired_column_was_constant_zero_in_v1_0_0(self, name: str):
-        """Confirms the list above is defects, not intentional differences."""
+        """Confirms the wrong-field list is defects, not intentional differences."""
         record = _pe_record(stamp=1_600_000_000, sections=3)
         record.pop("label")
         assert flatten_features(record)[name] == 0.0
         assert flatten_pe_features(record)[name] != 0.0
 
-    def test_v1_1_0_emits_every_inherited_name_or_declares_it_optional(self):
+    @pytest.mark.parametrize("name", sorted(V100_REENCODED_COLUMNS))
+    def test_enum_columns_changed_encoding_not_presence(self, name: str):
+        """``machine``/``subsystem`` differed by encoding, not by being broken.
+
+        The other five repaired columns were ``0.0`` for every PE. These two were
+        always populated -- just under v1.1.0's digest and now under the
+        canonical PE code. Asserting non-zero in both contracts is what
+        distinguishes "re-encoded" from "was broken and got fixed", so the two
+        kinds of change stay visible in the ablation rather than being conflated.
+        """
+        record = _pe_record(stamp=1_600_000_000, sections=3)
+        record.pop("label")
+        assert flatten_features(record)[name] != 0.0
+        assert flatten_pe_features(record)[name] != 0.0
+        assert flatten_features(record)[name] != flatten_pe_features(record)[name]
+
+    def test_the_only_float_divergence_is_within_a_few_ulp(self):
+        """``hist_std`` may differ in the last bits; it may not differ in kind.
+
+        The two contracts compute the same population standard deviation with
+        different summation orders. Asserting equality would be asserting that
+        numpy's pairwise summation equals a Python loop's, which is false for
+        some inputs and irrelevant to the model. Asserting a tight relative bound
+        catches the thing that *would* matter -- someone changing one side to a
+        different statistic, or to a different length of histogram -- while
+        tolerating the rounding.
+        """
+        rng = np.random.default_rng(20261003)
+        for trial in range(200):
+            record = _pe_record(stamp=1_600_000_000, sections=3)
+            record["general"]["entropy"] = float(rng.uniform(0.0, 8.0))
+            record.pop("label")
+            a = flatten_pe_features(record)["hist_std"]
+            b = flatten_features(record)["hist_std"]
+            assert abs(a - b) <= 8.0 * np.finfo(np.float64).eps * max(abs(b), 1.0), (
+                f"trial {trial}: hist_std diverged by {abs(a - b)!r} "
+                f"({a!r} vs {b!r}), which is more than a few ULP"
+            )
+
+    def test_v1_2_0_emits_every_inherited_name_or_declares_it_optional(self):
         """The prefix is inherited in full, not partially.
 
         A name present in v1.0.0 but neither emitted nor declared optional in
-        v1.1.0 would be a silent schema regression against a contract that claims
-        to be a superset: the column would be missing with no zero-fill rule.
+        the PE contract would be a silent schema regression against a contract
+        that claims to be a superset: the column would be missing with no
+        zero-fill rule.
         """
         flat = flatten_pe_features(_pe_record(sections=5))
         emitted = set(flat)
@@ -968,15 +1137,17 @@ class TestTrainInferenceParity:
         assert PE_SCHEMA.dtype == "float64"
 
     def test_production_contract_is_untouched(self):
-        """v1.1.0 exists alongside v1.0.0. It must not have edited it.
+        """The PE contract exists alongside v1.0.0. It must not have edited it.
 
         Bumping the shipped contract in place would stop the active production
         model from loading, because its recorded names would no longer describe
-        any contract.
+        any contract. PE Sprint 2 changed two PE feature *values* and therefore
+        bumped ``PE_SCHEMA`` to 1.2.0 -- and ``UNIVERSAL_SCHEMA`` had to stay
+        exactly where it was for the three shipped models to keep working.
         """
         assert UNIVERSAL_SCHEMA.schema_version == "1.0.0"
         assert len(UNIVERSAL_SCHEMA.feature_names) == 231
-        assert PE_SCHEMA.schema_version == "1.1.0"
+        assert PE_SCHEMA.schema_version == "1.2.0"
         assert PE_SCHEMA.schema_id != UNIVERSAL_SCHEMA.schema_id
 
 
@@ -1539,14 +1710,14 @@ class TestModelLoading:
         registry.register(
             build_model("logistic_regression", {"max_iter": 10}, seed=1),
             name="m", version="1", model_type="logistic_regression",
-            target_analyzer="pe", feature_names=["a"],
+            target_analyzer="pe", feature_names=["a"], supported_pe_subtypes=("dotnet",),
         )
         registry.activate("m", "1", "pe")
         with pytest.raises(ModelRegistrationError, match="currently active"):
             registry.register(
                 build_model("logistic_regression", {"max_iter": 10}, seed=1),
                 name="m", version="1", model_type="logistic_regression",
-                target_analyzer="pe", feature_names=["a"], overwrite=True,
+                target_analyzer="pe", feature_names=["a"], supported_pe_subtypes=("dotnet",), overwrite=True,
             )
 
     def test_registry_refuses_to_clobber_without_overwrite(self, tmp_path: Path):
@@ -1558,11 +1729,11 @@ class TestModelLoading:
         registry = ModelRegistry(tmp_path, production=False)
         model = build_model("logistic_regression", {"max_iter": 10}, seed=1)
         registry.register(model, name="m", version="1", model_type="logistic_regression",
-                          target_analyzer="pe", feature_names=["a"])
+                          target_analyzer="pe", feature_names=["a"], supported_pe_subtypes=("dotnet",))
         with pytest.raises(ModelRegistrationError, match="already exists"):
             registry.register(model, name="m", version="1",
                               model_type="logistic_regression",
-                              target_analyzer="pe", feature_names=["a"])
+                              target_analyzer="pe", feature_names=["a"], supported_pe_subtypes=("dotnet",))
 
     def test_registry_refuses_activation_at_registration_time(self, tmp_path: Path):
         from malguard.ml.registry.model_registry import (
@@ -1574,7 +1745,7 @@ class TestModelLoading:
             ModelRegistry(tmp_path, production=False).register(
                 build_model("logistic_regression", {"max_iter": 10}, seed=1),
                 name="m", version="1", model_type="logistic_regression",
-                target_analyzer="pe", feature_names=["a"], activate=True,
+                target_analyzer="pe", feature_names=["a"], supported_pe_subtypes=("dotnet",), activate=True,
             )
 
     def test_a_registered_model_records_its_artifact_digest(self, tmp_path: Path):
@@ -1591,7 +1762,7 @@ class TestModelLoading:
         record = registry.register(
             build_model("logistic_regression", {"max_iter": 10}, seed=1),
             name="m", version="1", model_type="logistic_regression",
-            target_analyzer="pe", feature_names=list(FEATURE_NAMES),
+            target_analyzer="pe", feature_names=list(FEATURE_NAMES), supported_pe_subtypes=("dotnet",),
         )
         assert record.provenance["artifact_sha256"] == sha256_file(
             tmp_path / "m_v1.joblib"
@@ -1609,7 +1780,7 @@ class TestModelLoading:
         registry.register(
             build_model("logistic_regression", {"max_iter": 10}, seed=1),
             name="m", version="1", model_type="logistic_regression",
-            target_analyzer="pe", feature_names=list(FEATURE_NAMES),
+            target_analyzer="pe", feature_names=list(FEATURE_NAMES), supported_pe_subtypes=("dotnet",),
         )
         assert registry.get_active_for_analyzer("pe") is None
 
@@ -1713,7 +1884,7 @@ class TestPredictionOutput:
             version="1.1.0",
             model_type="logistic_regression",
             target_analyzer="pe",
-            feature_names=list(FEATURE_NAMES),
+            feature_names=list(FEATURE_NAMES), supported_pe_subtypes=("dotnet",),
             overwrite=True,
         )
         registry.activate(name, "1.1.0", "pe")
@@ -1725,8 +1896,23 @@ class TestPredictionOutput:
 
         rng = np.random.default_rng(0)
         n = 400
-        X = rng.normal(size=(n, len(FEATURE_NAMES)))
-        y = (X[:, 0] + X[:, 1] > 0).astype(int)
+        # Trained and predicted on values the extractor actually produces, plus
+        # noise. Pure normal draws put ``machine`` at something like -0.24,
+        # which is not a PE machine type at all -- so a purely random vector both
+        # trains the model on a distribution inference never emits and describes
+        # no real file. The subtype gate refuses it, correctly.
+        base = flatten_pe_features(_pe_record())
+        X = np.tile(
+            np.asarray([base.get(nm, 0.0) for nm in FEATURE_NAMES], dtype=np.float64),
+            (n, 1),
+        )
+        X += rng.normal(0, 0.05, size=X.shape)
+        # A median split, not ``> 0``. The tiled base makes most columns
+        # positive constants, so ``X[:, 0] + X[:, 1] > 0`` is true for every row
+        # and the label degenerates to a single class -- which is a property of
+        # the fixture, not of the routing behaviour under test.
+        projection = X[:, :3].sum(axis=1)
+        y = (projection > np.median(projection)).astype(int)
         model = build_model("logistic_regression", {"max_iter": 200}, seed=5)
         model.fit(X, y)
 
@@ -1736,13 +1922,16 @@ class TestPredictionOutput:
         registry.register(
             model, name="pe_unit", version="1.1.0",
             model_type="logistic_regression", target_analyzer="pe",
-            feature_names=list(FEATURE_NAMES),
+            feature_names=list(FEATURE_NAMES), supported_pe_subtypes=("dotnet",),
         )
         registry.activate("pe_unit", "1.1.0", "pe")
 
         engine = MLEngine(registry=registry)
         features = {name: float(X[0][i]) for i, name in enumerate(FEATURE_NAMES)}
         result = engine.predict(features, model_name="pe_unit", model_version="1.1.0")
+        # The subtype gate ran and passed, so the vector was recognised as a
+        # .NET image rather than waved through.
+        assert detect_pe_subtype(features).subtype is PESubtype.DOTNET
 
         assert result.prediction in (0, 1)
         assert 0.0 <= result.confidence <= 1.0
@@ -1780,7 +1969,7 @@ class TestPredictionOutput:
         registry.register(
             model, name="pe_route", version="1.1.0",
             model_type="logistic_regression", target_analyzer="pe",
-            feature_names=list(FEATURE_NAMES),
+            feature_names=list(FEATURE_NAMES), supported_pe_subtypes=("dotnet",),
         )
         registry.activate("pe_route", "1.1.0", "pe")
 
@@ -1808,14 +1997,21 @@ class TestPredictionOutput:
 
         Rejecting it would mean the contract demands a five-section binary, and
         every real-world executable would be unscoreable.
+
+        ``machine`` and ``dd_15_size`` are supplied even though only
+        ``REQUIRED_KEYS`` are. They are the two subtype signals, and the
+        detector treats an absent one as *unclassifiable* rather than as a
+        negative -- so a caller passing only required keys gets an honest
+        refusal, not a misfiled prediction. Every real caller passes the full
+        extractor output, which always carries both.
         """
         from malguard.ml.engine import MLEngine
 
         engine = MLEngine(registry=self._registry(tmp_path, "pe_opt"))
-        features = {
-            n: float(flatten_pe_features(_pe_record(sections=1)).get(n, 0.0))
-            for n in REQUIRED_KEYS
-        }
+        flat = flatten_pe_features(_pe_record(sections=1))
+        features = {n: float(flat.get(n, 0.0)) for n in REQUIRED_KEYS}
+        features["machine"] = flat["machine"]
+        features["dd_15_size"] = flat["dd_15_size"]
         result = engine.predict(features, model_name="pe_opt", model_version="1.1.0")
         assert result.prediction in (0, 1)
         assert result.schema_id == PE_SCHEMA.schema_id

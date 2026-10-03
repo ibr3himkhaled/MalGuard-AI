@@ -1,4 +1,4 @@
-"""PE feature extractor for schema ``1.1.0`` (M12.1).
+"""PE feature extractor for schema ``1.2.0`` (M12.1 / PE Sprint 2).
 
 This module is the PE successor to :mod:`malguard.ml.universal_features`. It is
 a **separate contract**, not a replacement: ``UNIVERSAL_SCHEMA`` (v1.0.0, 231
@@ -23,8 +23,40 @@ Three defects were found in the v1.0.0 extractor while auditing PE:
    any other process. See ``docs/ml/FEATURE_SCHEMA_SPECIFICATION.md`` section 6.
 
 Defects 1 and 2 are repaired here. Defect 3 cannot be repaired for an already
-fitted model -- it can only be avoided going forward, and the deterministic
-:func:`malguard.ml.universal_features.stable_string_key` does that.
+fitted model -- it can only be avoided going forward.
+
+Schema history
+--------------
+**1.1.0** -- inherited 231 names, added 142 PE features, repaired defects 1 and
+2. For defect 3 it used :func:`malguard.ml.universal_features.stable_string_key`,
+a deterministic SHA-256 digest.
+
+**1.2.0** -- *no name and no ordering change.* Two feature **values** changed:
+
+======================  ============================  ===============================
+Feature                 1.1.0 (SHA-256 digest)       1.2.0 (canonical PE code)
+======================  ============================  ===============================
+``machine``             arbitrary in ``[0, 65536)``  ``0x014c``=332, ``0x8664``=34404
+``subsystem``           arbitrary in ``[0, 65536)``  ``0x2``=2 (GUI), ``0x3``=3 (CUI)
+======================  ============================  ===============================
+
+The 1.1.0 encoding was already deterministic, so this is not a determinism fix.
+It is a **meaningfulness** fix: a digest places the two machine types at
+effectively arbitrary positions, so a tree can only split them at a threshold
+that encodes nothing and cannot generalise to a machine type it never saw. The
+canonical code is the value the PE specification itself assigns, is still fully
+deterministic, and is ordinal in the way that matters -- 332 vs 34404 is a real,
+learnable 32-bit-versus-64-bit distinction, which is precisely what separates
+.NET from Win64 in the combined corpus.
+
+Both columns are otherwise dead weight: measured on the combined EMBER2024
+.NET+Win64 corpus, ``machine`` is at 0.06% and ``subsystem`` at 0.00% gain share.
+Changing what they contain is therefore low-risk, and the ablation in
+``docs/ml/PE_ABLATION_STUDY.md`` is what says so rather than this comment.
+
+A model fitted under 1.1.0 must not be scored with 1.2.0 extraction or vice
+versa; :data:`PE_SCHEMA_VERSION` and the registered schema id are what bind a
+model to one extraction, and ``MLEngine._schema_for`` refuses a mismatch.
 
 What was added, and why
 -----------------------
@@ -77,6 +109,10 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
 
+from malguard.ml.pe_constants import (
+    machine_code,
+    subsystem_code,
+)
 from malguard.ml.universal_features import (
     EXTRACTOR_NAME,
     EXTRACTOR_VERSION,
@@ -87,7 +123,16 @@ from malguard.ml.universal_features import (
 )
 
 #: The schema version this extractor produces input for.
-PE_SCHEMA_VERSION = "1.1.0"
+#:
+#: 1.2.0 differs from 1.1.0 in exactly two feature *values* and no feature names:
+#: ``machine`` and ``subsystem`` now carry their canonical PE/COFF ``uint16``
+#: codes instead of a deterministic SHA-256 digest. The prior encoding was
+#: already reproducible, so this is not a determinism fix -- it is a
+#: *meaningfulness* fix. A digest puts ``IMAGE_FILE_MACHINE_I386`` (332) and
+#: ``IMAGE_FILE_MACHINE_AMD64`` (34404) at effectively arbitrary positions, so a
+#: tree could split them only at a threshold that means nothing and could not
+#: generalise. See :mod:`malguard.ml.pe_constants` for the full argument.
+PE_SCHEMA_VERSION = "1.2.0"
 
 #: Human label for the analyzer family this contract describes.
 PE_SCHEMA_LABEL = "pe"
@@ -645,7 +690,11 @@ def flatten_pe_features(raw: Mapping[str, Any]) -> dict[str, float]:
     coff = header.get("coff")
     if not isinstance(coff, Mapping):
         coff = {}
-    flat["machine"] = safe_float(coff.get("machine", 0))
+    # SCHEMA 1.2.0: canonical PE/COFF machine code, not a digest. thrember emits
+    # this as a string ("IMAGE_FILE_MACHINE_AMD64"), the only header field besides
+    # `subsystem` that it does. See malguard.ml.pe_constants for why a
+    # deterministic-but-arithmetic value is the wrong target.
+    flat["machine"] = machine_code(coff.get("machine", 0))
     flat["num_sections"] = safe_float(coff.get("number_of_sections", 0))
     # DEFECT 1 REPAIR: thrember emits "timestamp", v1.0.0 read "time_date_stamp"
     # and therefore produced 0.0 for every PE in existence.
@@ -666,7 +715,9 @@ def flatten_pe_features(raw: Mapping[str, Any]) -> dict[str, float]:
     if not isinstance(optional, Mapping):
         optional = {}
     flat["pe_magic"] = safe_float(optional.get("magic", 0))
-    flat["subsystem"] = safe_float(optional.get("subsystem", 0))
+    # SCHEMA 1.2.0: canonical IMAGE_SUBSYSTEM_* code. Same reasoning as
+    # `machine` above -- this is thrember's other string-valued header field.
+    flat["subsystem"] = subsystem_code(optional.get("subsystem", 0))
     flat["dll_chars"] = safe_float(optional.get("dll_characteristics", 0))
     flat["image_base"] = safe_float(optional.get("image_base", 0))
     flat["section_align"] = safe_float(optional.get("section_alignment", 0))

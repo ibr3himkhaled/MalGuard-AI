@@ -1,0 +1,105 @@
+{
+  "method": "stratified percentile bootstrap over rows, positives and negatives resampled independently; both models scored the identical rows, so the pairing removes between-row variance",
+  "replicates": 400,
+  "seed": 20261004,
+  "n_rows": 179946,
+  "n_positive": 90000,
+  "n_negative": 89946,
+  "point_a": {
+    "roc_auc": 0.9969627910079382,
+    "mcc": 0.949785311681419,
+    "f1": 0.9749114292377917,
+    "precision": 0.9744677072001066,
+    "recall": 0.9753555555555555,
+    "false_positive_rate": 0.025570898094412202,
+    "false_negative_rate": 0.024644444444444445
+  },
+  "point_b": {
+    "roc_auc": 0.9969012886744393,
+    "mcc": 0.9506420017273527,
+    "f1": 0.9753078869088988,
+    "precision": 0.9760948194313059,
+    "recall": 0.9745222222222222,
+    "false_positive_rate": 0.02388099526382496,
+    "false_negative_rate": 0.025477777777777776
+  },
+  "metrics": {
+    "f1": {
+      "delta": -0.0003964576711070755,
+      "ci95": [
+        -0.0007361301579923873,
+        -4.3600638199762036e-05
+      ],
+      "excludes_zero": true,
+      "bootstrap_p_two_sided": 0.025
+    },
+    "false_negative_rate": {
+      "delta": -0.0008333333333333318,
+      "ci95": [
+        -0.0014666666666666682,
+        -0.0002886111111111096
+      ],
+      "excludes_zero": true,
+      "bootstrap_p_two_sided": 0.005
+    },
+    "false_positive_rate": {
+      "delta": 0.0016899028305872414,
+      "ci95": [
+        0.001211838214039536,
+        0.002190480955239808
+      ],
+      "excludes_zero": true,
+      "bootstrap_p_two_sided": 0.0
+    },
+    "mcc": {
+      "delta": -0.0008566900459336946,
+      "ci95": [
+        -0.0015370800617252266,
+        -0.00014523992828723345
+      ],
+      "excludes_zero": true,
+      "bootstrap_p_two_sided": 0.02
+    },
+    "precision": {
+      "delta": -0.001627112231199379,
+      "ci95": [
+        -0.002106665028434723,
+        -0.0011585250418623377
+      ],
+      "excludes_zero": true,
+      "bootstrap_p_two_sided": 0.0
+    },
+    "recall": {
+      "delta": 0.0008333333333333526,
+      "ci95": [
+        0.0002886111111110062,
+        0.0014666666666666162
+      ],
+      "excludes_zero": true,
+      "bootstrap_p_two_sided": 0.005
+    },
+    "roc_auc": {
+      "delta": 6.150233349888623e-05,
+      "ci95": [
+        2.1026958767852987e-05,
+        0.00010666121895359367
+      ],
+      "excludes_zero": true,
+      "bootstrap_p_two_sided": 0.0
+    }
+  },
+  "auc_se_a": 7.916082300487486e-05,
+  "auc_se_b": 8.035994368898856e-05,
+  "a": {
+    "label": "control",
+    "artifact": "experiments\\exp-002-pe-dotnet-win64-control\\candidate-control.joblib",
+    "threshold": 0.517508
+  },
+  "b": {
+    "label": "v1_0_0",
+    "artifact": "experiments\\exp-002-pe-dotnet-win64-v1_0_0\\candidate-v1_0_0.joblib",
+    "threshold": 0.522543
+  },
+  "challenge_rows_excluded": 6315,
+  "challenge_note": "the challenge block is all-malicious, so AUC/MCC/FPR are undefined on it and no interval is reported for it here; its FNR is reported by scripts/ml/score_incumbent.py"
+}

@@ -1,0 +1,1875 @@
+{
+  "cache_key": "e412ee4ac6809f43",
+  "cache_keys_present": [
+    "807803cd0a630b7d",
+    "e412ee4ac6809f43"
+  ],
+  "meta": {
+    "n_rows": 1926315,
+    "n_features": 373,
+    "row_dtype": "float64",
+    "schema_id": "4e90a866324b0758",
+    "schema_version": "1.2.0",
+    "max_rows_per_source": null,
+    "feature_names": [
+      "ac_num_certs",
+      "ac_parse_error",
+      "ac_self_signed",
+      "avg_string_length",
+      "bent_0",
+      "bent_1",
+      "bent_10",
+      "bent_11",
+      "bent_12",
+      "bent_13",
+      "bent_14",
+      "bent_15",
+      "bent_16",
+      "bent_17",
+      "bent_18",
+      "bent_19",
+      "bent_2",
+      "bent_20",
+      "bent_21",
+      "bent_22",
+      "bent_23",
+      "bent_24",
+      "bent_25",
+      "bent_26",
+      "bent_27",
+      "bent_28",
+      "bent_29",
+      "bent_3",
+      "bent_30",
+      "bent_31",
+      "bent_32",
+      "bent_33",
+      "bent_34",
+      "bent_35",
+      "bent_36",
+      "bent_37",
+      "bent_38",
+      "bent_39",
+      "bent_4",
+      "bent_40",
+      "bent_41",
+      "bent_42",
+      "bent_43",
+      "bent_44",
+      "bent_45",
+      "bent_46",
+      "bent_47",
+      "bent_48",
+      "bent_49",
+      "bent_5",
+      "bent_50",
+      "bent_51",
+      "bent_52",
+      "bent_53",
+      "bent_54",
+      "bent_55",
+      "bent_56",
+      "bent_57",
+      "bent_58",
+      "bent_59",
+      "bent_6",
+      "bent_60",
+      "bent_61",
+      "bent_62",
+      "bent_63",
+      "bent_7",
+      "bent_8",
+      "bent_9",
+      "bent_max",
+      "bent_mean",
+      "bent_min",
+      "bent_std",
+      "checksum",
+      "dd_0_size",
+      "dd_0_virtual",
+      "dd_10_size",
+      "dd_10_virtual",
+      "dd_11_size",
+      "dd_11_virtual",
+      "dd_12_size",
+      "dd_12_virtual",
+      "dd_13_size",
+      "dd_13_virtual",
+      "dd_14_size",
+      "dd_14_virtual",
+      "dd_15_size",
+      "dd_15_virtual",
+      "dd_1_size",
+      "dd_1_virtual",
+      "dd_2_size",
+      "dd_2_virtual",
+      "dd_3_size",
+      "dd_3_virtual",
+      "dd_4_size",
+      "dd_4_virtual",
+      "dd_5_size",
+      "dd_5_virtual",
+      "dd_6_size",
+      "dd_6_virtual",
+      "dd_7_size",
+      "dd_7_virtual",
+      "dd_8_size",
+      "dd_8_virtual",
+      "dd_9_size",
+      "dd_9_virtual",
+      "dll_chars",
+      "entropy",
+      "file_align",
+      "file_size",
+      "hist_0",
+      "hist_1",
+      "hist_10",
+      "hist_11",
+      "hist_12",
+      "hist_13",
+      "hist_14",
+      "hist_15",
+      "hist_16",
+      "hist_17",
+      "hist_18",
+      "hist_19",
+      "hist_2",
+      "hist_20",
+      "hist_21",
+      "hist_22",
+      "hist_23",
+      "hist_24",
+      "hist_25",
+      "hist_26",
+      "hist_27",
+      "hist_28",
+      "hist_29",
+      "hist_3",
+      "hist_30",
+      "hist_31",
+      "hist_32",
+      "hist_33",
+      "hist_34",
+      "hist_35",
+      "hist_36",
+      "hist_37",
+      "hist_38",
+      "hist_39",
+      "hist_4",
+      "hist_40",
+      "hist_41",
+      "hist_42",
+      "hist_43",
+      "hist_44",
+      "hist_45",
+      "hist_46",
+      "hist_47",
+      "hist_48",
+      "hist_49",
+      "hist_5",
+      "hist_50",
+      "hist_51",
+      "hist_52",
+      "hist_53",
+      "hist_54",
+      "hist_55",
+      "hist_56",
+      "hist_57",
+      "hist_58",
+      "hist_59",
+      "hist_6",
+      "hist_60",
+      "hist_61",
+      "hist_62",
+      "hist_63",
+      "hist_7",
+      "hist_8",
+      "hist_9",
+      "hist_max",
+      "hist_mean",
+      "hist_min",
+      "hist_std",
+      "image_base",
+      "is_pe",
+      "machine",
+      "num_datadirs",
+      "num_exports",
+      "num_import_functions",
+      "num_imports",
+      "num_pe_warnings",
+      "num_rich_entries",
+      "num_sections",
+      "num_sections_real",
+      "num_strings",
+      "overlay_size",
+      "pdist_0",
+      "pdist_1",
+      "pdist_2",
+      "pdist_3",
+      "pdist_4",
+      "pdist_5",
+      "pdist_6",
+      "pdist_7",
+      "pdist_8",
+      "pdist_9",
+      "pe_magic",
+      "printable_count",
+      "sec_0_entropy",
+      "sec_0_size",
+      "sec_1_entropy",
+      "sec_1_size",
+      "section_align",
+      "size_of_headers",
+      "size_of_image",
+      "start_byte",
+      "str_clipboard",
+      "str_debug",
+      "str_delete",
+      "str_download",
+      "str_encode",
+      "str_exit",
+      "str_file",
+      "str_http://",
+      "str_https://",
+      "str_install",
+      "str_internet",
+      "str_password",
+      "str_process",
+      "str_service",
+      "str_system",
+      "string_entropy",
+      "subsystem",
+      "timestamp",
+      "unique_str_count",
+      "vc_0_size",
+      "vc_1_size",
+      "cc_RELOCS_STRIPPED",
+      "cc_EXECUTABLE_IMAGE",
+      "cc_LINE_NUMS_STRIPPED",
+      "cc_LOCAL_SYMS_STRIPPED",
+      "cc_AGGRESIVE_WS_TRIM",
+      "cc_LARGE_ADDRESS_AWARE",
+      "cc_BYTES_REVERSED_LO",
+      "cc_32BIT_MACHINE",
+      "cc_DEBUG_STRIPPED",
+      "cc_REMOVABLE_RUN_FROM_SWAP",
+      "cc_NET_RUN_FROM_SWAP",
+      "cc_SYSTEM",
+      "cc_DLL",
+      "cc_UP_SYSTEM_ONLY",
+      "cc_BYTES_REVERSED_HI",
+      "dc_HIGH_ENTROPY_VA",
+      "dc_DYNAMIC_BASE",
+      "dc_FORCE_INTEGRITY",
+      "dc_NX_COMPAT",
+      "dc_NO_ISOLATION",
+      "dc_NO_SEH",
+      "dc_NO_BIND",
+      "dc_APPCONTAINER",
+      "dc_WDM_DRIVER",
+      "dc_GUARD_CF",
+      "dc_TERMINAL_SERVER_AWARE",
+      "coff_number_of_symbols",
+      "coff_sizeof_optional_header",
+      "coff_pointer_to_symbol_table",
+      "dos_e_magic",
+      "dos_e_cblp",
+      "dos_e_cp",
+      "dos_e_crlc",
+      "dos_e_cparhdr",
+      "dos_e_minalloc",
+      "dos_e_maxalloc",
+      "dos_e_ss",
+      "dos_e_sp",
+      "dos_e_csum",
+      "dos_e_ip",
+      "dos_e_cs",
+      "dos_e_lfarlc",
+      "dos_e_ovno",
+      "dos_e_oemid",
+      "dos_e_oeminfo",
+      "dos_e_lfanew",
+      "pe_sizeof_code",
+      "pe_sizeof_initialized_data",
+      "pe_sizeof_uninitialized_data",
+      "pe_sizeof_stack_reserve",
+      "pe_sizeof_stack_commit",
+      "pe_sizeof_heap_reserve",
+      "pe_sizeof_heap_commit",
+      "pe_address_of_entrypoint",
+      "pe_base_of_code",
+      "pe_number_of_rvas_and_sizes",
+      "pe_major_linker_version",
+      "pe_minor_linker_version",
+      "pe_major_operating_system_version",
+      "pe_minor_operating_system_version",
+      "pe_major_subsystem_version",
+      "pe_minor_subsystem_version",
+      "pe_major_image_version",
+      "pe_minor_image_version",
+      "sec_2_size",
+      "sec_2_entropy",
+      "vc_2_size",
+      "sec_3_size",
+      "sec_3_entropy",
+      "vc_3_size",
+      "sec_4_size",
+      "sec_4_entropy",
+      "vc_4_size",
+      "pe_entry_section_is_standard",
+      "sec_0_size_ratio",
+      "sec_0_vsize_ratio",
+      "sec_0_name_is_standard",
+      "sec_0_vsize_over_size",
+      "sec_0_mem_execute",
+      "sec_0_mem_write",
+      "sec_0_cnt_uninitialized_data",
+      "sec_1_size_ratio",
+      "sec_1_vsize_ratio",
+      "sec_1_name_is_standard",
+      "sec_1_vsize_over_size",
+      "sec_1_mem_execute",
+      "sec_1_mem_write",
+      "sec_1_cnt_uninitialized_data",
+      "sec_2_size_ratio",
+      "sec_2_vsize_ratio",
+      "sec_2_name_is_standard",
+      "sec_2_vsize_over_size",
+      "sec_2_mem_execute",
+      "sec_2_mem_write",
+      "sec_2_cnt_uninitialized_data",
+      "sec_3_size_ratio",
+      "sec_3_vsize_ratio",
+      "sec_3_name_is_standard",
+      "sec_3_vsize_over_size",
+      "sec_3_mem_execute",
+      "sec_3_mem_write",
+      "sec_3_cnt_uninitialized_data",
+      "sec_4_size_ratio",
+      "sec_4_vsize_ratio",
+      "sec_4_name_is_standard",
+      "sec_4_vsize_over_size",
+      "sec_4_mem_execute",
+      "sec_4_mem_write",
+      "sec_4_cnt_uninitialized_data",
+      "overlay_size_ratio",
+      "overlay_entropy",
+      "ac_empty_program_name",
+      "ac_no_countersigner",
+      "ac_chain_max_depth",
+      "ac_signing_time_diff",
+      "ac_has_signature",
+      "ac_latest_signing_time",
+      "rich_tool_variety",
+      "rich_compid_min",
+      "rich_compid_max",
+      "num_distinct_pe_warnings",
+      "imports_max_dll_funcs",
+      "imports_mean_dll_funcs",
+      "imports_syscall_like_count",
+      "dll_unusual_ratio",
+      "dll_network",
+      "dll_crypto",
+      "dll_system",
+      "api_process_injection",
+      "api_memory",
+      "api_network",
+      "api_crypto",
+      "api_antidebug",
+      "api_persistence",
+      "api_file_ops",
+      "api_dynamic_load",
+      "api_system_info",
+      "api_privilege",
+      "timestamp_is_zero",
+      "timestamp_after_signing",
+      "timestamp_in_future",
+      "timestamp_before_2000"
+    ],
+    "audit": {
+      "volume": {
+        "physical_rows": 1926315,
+        "distinct_samples": 966261,
+        "rows_after_dedup": 0,
+        "duplicate_groups": 0,
+        "duplicated_rows_removed": 0,
+        "largest_duplicate_group": 0,
+        "multiplicity_histogram": {}
+      },
+      "labels": {
+        "class_distribution_raw": {
+          "0": 960000,
+          "1": 966315
+        },
+        "class_distribution_dedup": {},
+        "label_conflict_groups": 0,
+        "label_conflict_rows": 0,
+        "label_conflict_examples": []
+      },
+      "validity": {
+        "invalid_rows": 0,
+        "invalid_reasons": {},
+        "missing_identity_rows": 0
+      },
+      "feature_coverage": {
+        "feature_names": 373,
+        "zero_filled_total": 127376,
+        "zero_filled_per_row_max": 52,
+        "zero_filled_mean": 0.06612418010553829,
+        "required_key_violations": 0,
+        "non_finite_cells": 0,
+        "unmapped_feature_names": {}
+      },
+      "splits": {
+        "source_files": [
+          {
+            "name": "2023-09-24_2023-09-30_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738787,
+            "bytes": 1706714,
+            "sha256": "1094bcbb7822d623d17415b204dfab630016672c11d4e6298d3917abc711142d"
+          },
+          {
+            "name": "2023-09-24_2023-09-30_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738787,
+            "bytes": 83982996,
+            "sha256": "b2d68d2c0ac5a33743b12b1e171e4de5e05090c6fc396ae6fd7a47efd082aa21"
+          },
+          {
+            "name": "2023-09-24_2023-09-30_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738787,
+            "bytes": 596048848,
+            "sha256": "ba74ec51701aee784b7f9451a5011e65753a1fec60a874d14a3ed6707b72247f"
+          },
+          {
+            "name": "2023-10-01_2023-10-07_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738794,
+            "bytes": 1125076,
+            "sha256": "6a356c2f0c08a936295b6e0dcdabae8b763b19591050df1861d97867c50ae5eb"
+          },
+          {
+            "name": "2023-10-01_2023-10-07_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738794,
+            "bytes": 84898386,
+            "sha256": "aaaf17794a40186639e85a68366f4cdae600e27ec9ba578e3f6e44566b06075b"
+          },
+          {
+            "name": "2023-10-01_2023-10-07_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738794,
+            "bytes": 580684867,
+            "sha256": "b5ce5fd78a4dc87806e494bd7dd063308d041e3bb79131ee84bbe5c024620647"
+          },
+          {
+            "name": "2023-10-08_2023-10-14_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738801,
+            "bytes": 1387378,
+            "sha256": "c2b2fea953f4e4fd71b34c2c868716cca79673e5075e232de92eb9538960cc88"
+          },
+          {
+            "name": "2023-10-08_2023-10-14_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738801,
+            "bytes": 83545421,
+            "sha256": "76ebc77ca79d5519858ca0a6897b2c7188ad729597b971f5fc5994e820ec1867"
+          },
+          {
+            "name": "2023-10-08_2023-10-14_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738801,
+            "bytes": 574860696,
+            "sha256": "3140720736c00f76a57a802207058a2dfca31478fe2e01a9c5d044f324ed1a62"
+          },
+          {
+            "name": "2023-10-15_2023-10-21_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738808,
+            "bytes": 1885218,
+            "sha256": "42f3bf3ba2e1c955c203a684159bc0119796618bebc7fd91600dd3bcf354a06d"
+          },
+          {
+            "name": "2023-10-15_2023-10-21_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738808,
+            "bytes": 84770485,
+            "sha256": "763a5bf90cb22af7652f5a6bf1610f8ddb027fd7110994d28fb740b7d152a421"
+          },
+          {
+            "name": "2023-10-15_2023-10-21_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738808,
+            "bytes": 548051092,
+            "sha256": "c9daac50a1e263340aaeb28623f4ea335756311c8996d39cb314280a07874f5a"
+          },
+          {
+            "name": "2023-10-22_2023-10-28_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738815,
+            "bytes": 3797401,
+            "sha256": "a7363d554c40037d93fd6c968351a574c8d255614dbfbc13c76378c9a5cd1d4f"
+          },
+          {
+            "name": "2023-10-22_2023-10-28_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738815,
+            "bytes": 84947218,
+            "sha256": "f4f12f33b1fa7694a3e8ff0ff93922465ec5df9c0f02a6f3a1511319bdd7e6dc"
+          },
+          {
+            "name": "2023-10-22_2023-10-28_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738815,
+            "bytes": 640514711,
+            "sha256": "1c97db88b2d64f74ee7580ff155197a7397b4c7676ed577a705018748f98a307"
+          },
+          {
+            "name": "2023-10-29_2023-11-04_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738822,
+            "bytes": 3220049,
+            "sha256": "42640435f21817fad878875bbd539495b14692a6d9dbc91524335e9f84cf18c8"
+          },
+          {
+            "name": "2023-10-29_2023-11-04_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738822,
+            "bytes": 84443435,
+            "sha256": "2570cdd4b3226e04e6fdfe9e81137e0fe7f8c24e47aa52a9f2bf0d1fd3de7e9b"
+          },
+          {
+            "name": "2023-10-29_2023-11-04_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738822,
+            "bytes": 618980473,
+            "sha256": "671fb30863bd55f4d012564d60d97fb248846ab26ca9e5ad825398314f446c0a"
+          },
+          {
+            "name": "2023-11-05_2023-11-11_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738829,
+            "bytes": 6722588,
+            "sha256": "9540bd46fd144e48c9c834f429fbfdfb85be604ee1beef2e2f7bb8cce963339f"
+          },
+          {
+            "name": "2023-11-05_2023-11-11_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738829,
+            "bytes": 85068183,
+            "sha256": "a708d22f7f9e5057c066353474db7a33b2dd7132c9d83c3577c727eda7e76538"
+          },
+          {
+            "name": "2023-11-05_2023-11-11_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738829,
+            "bytes": 607806478,
+            "sha256": "d7c69d1adab9f035e3d9faedaf998ffca8122cd3651eb957c07c933821c28f18"
+          },
+          {
+            "name": "2023-11-12_2023-11-18_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738836,
+            "bytes": 3667197,
+            "sha256": "c133dd911420d8c7833c511caab0510607ac2058d1e62168d3162a827bbd13e2"
+          },
+          {
+            "name": "2023-11-12_2023-11-18_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738836,
+            "bytes": 84340964,
+            "sha256": "dbfbc9d80483abae1b744afd44ca19017a44ed643c39cf4adf4781fe2ebee426"
+          },
+          {
+            "name": "2023-11-12_2023-11-18_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738836,
+            "bytes": 572131780,
+            "sha256": "dfcd17d95b49800a07561b14ec2801d4fa5ff0e306e57d1be757a50027ace6ba"
+          },
+          {
+            "name": "2023-11-19_2023-11-25_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738843,
+            "bytes": 7388336,
+            "sha256": "bfae222e60de4d4ea07531d19a20671e110933fd682c5ef095e59a78b1a8d0b2"
+          },
+          {
+            "name": "2023-11-19_2023-11-25_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738843,
+            "bytes": 84030921,
+            "sha256": "bdf326b6aff5ff5eddfbc7ac25c4e4ed29bf7e15e511b8dbd296940db55fdeba"
+          },
+          {
+            "name": "2023-11-19_2023-11-25_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738843,
+            "bytes": 646508596,
+            "sha256": "59f8e095b2e3cb0e3cd0ceaf0020820d8c39ebc2a1d95e8a04c41a53b8f8b3fa"
+          },
+          {
+            "name": "2023-11-26_2023-12-02_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738850,
+            "bytes": 5778753,
+            "sha256": "6fbc2378fff8d6b541e90e9ee439e63a7628fa0693898be973d5331c23f841e8"
+          },
+          {
+            "name": "2023-11-26_2023-12-02_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738850,
+            "bytes": 84927264,
+            "sha256": "cd98b853204c8ed8b22c88212ae4ba6523a3360937acd99c7d2a80fd1b0b6446"
+          },
+          {
+            "name": "2023-11-26_2023-12-02_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738850,
+            "bytes": 663013522,
+            "sha256": "a37a693d77641eae1c0a30a7fb3d6670d0fdabca413e257d70342bc47e2d430b"
+          },
+          {
+            "name": "2023-12-03_2023-12-09_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738857,
+            "bytes": 4092310,
+            "sha256": "5688c996c445348d1ca6158b59fdc38274c4bd06da62e25cfd1d4ea6de56692b"
+          },
+          {
+            "name": "2023-12-03_2023-12-09_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738857,
+            "bytes": 85003828,
+            "sha256": "e70246201ecb23bbfcb31e34838273f07f3f1debf64188af09d2c382f531ce37"
+          },
+          {
+            "name": "2023-12-03_2023-12-09_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738857,
+            "bytes": 639755567,
+            "sha256": "48794c20321da2de4e1b12bf5e8391d643d20ef94a2471d8b52213a38df68d35"
+          },
+          {
+            "name": "2023-12-10_2023-12-16_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738864,
+            "bytes": 2350653,
+            "sha256": "d8a83e8c42f1663a9421fed7109588b0648557f2ae72dd01f91b6278b96eff90"
+          },
+          {
+            "name": "2023-12-10_2023-12-16_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738864,
+            "bytes": 85472776,
+            "sha256": "1ec54dfd48a13292739d107276d956469103ad32b3d0e97f6d605e8ebaaa0533"
+          },
+          {
+            "name": "2023-12-10_2023-12-16_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738864,
+            "bytes": 637990361,
+            "sha256": "5dff7eca42c888cdb998033069707b5ae1012036e047e5d11c941eb45bb93a54"
+          },
+          {
+            "name": "2023-12-17_2023-12-23_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738871,
+            "bytes": 2070241,
+            "sha256": "fbf7371db56b17d1edd44caa0ede9f03b252c31eea7c089743134cbf166944ce"
+          },
+          {
+            "name": "2023-12-17_2023-12-23_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738871,
+            "bytes": 84252415,
+            "sha256": "b9da59599cfb92efeb858b0aa37c5b631df30e1559f49fc55e0bf39fcbbf64b9"
+          },
+          {
+            "name": "2023-12-17_2023-12-23_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738871,
+            "bytes": 570739231,
+            "sha256": "73978125d7b2050e503fc3041b2f2913b41ad172c808c68ffd4d150e1805b20d"
+          },
+          {
+            "name": "2023-12-24_2023-12-30_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738878,
+            "bytes": 2534733,
+            "sha256": "8b33c0b4456d95d9908da36ca63aeaf67bfadc908ea8e6410a28ce4f210404ba"
+          },
+          {
+            "name": "2023-12-24_2023-12-30_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738878,
+            "bytes": 85292521,
+            "sha256": "41125ea5da3bbed48783cdccb4d31c739bc35ee88eb90e37678268214269b2b9"
+          },
+          {
+            "name": "2023-12-24_2023-12-30_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738878,
+            "bytes": 590349321,
+            "sha256": "e5d0a2dfe7d8d887ef0b02ecf3b917182c4185b759c37aad91e19267a7d51110"
+          },
+          {
+            "name": "2023-12-31_2024-01-06_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738885,
+            "bytes": 2670053,
+            "sha256": "0a5664ed006086dc0a4e64f7b47dc9852e356f586453329b1bdcaafa9d3e7587"
+          },
+          {
+            "name": "2023-12-31_2024-01-06_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738885,
+            "bytes": 85711251,
+            "sha256": "88ddff35360ae09afe8903dddc126678c812d0c2880213668c8f71ba62c274cd"
+          },
+          {
+            "name": "2023-12-31_2024-01-06_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738885,
+            "bytes": 518993275,
+            "sha256": "3245be37381b79ebb40f310ac6a4a1a0a73983a0a558de9e9d85cac8e0a8ba35"
+          },
+          {
+            "name": "2024-01-07_2024-01-13_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738892,
+            "bytes": 887876,
+            "sha256": "77d776a93b60b9e9e0c97c979706fc968ab9b4d89c9ec250c39f4aca4184b244"
+          },
+          {
+            "name": "2024-01-07_2024-01-13_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738892,
+            "bytes": 86026350,
+            "sha256": "60f3ba6ff7b468a8d94dc1fca94fda6959f6a74d8ced17695576d0985a0d8a45"
+          },
+          {
+            "name": "2024-01-07_2024-01-13_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738892,
+            "bytes": 522830941,
+            "sha256": "870e9ff8ea5a05dbec4489f45f2da6d7c1cbe84ab252825bc935c09032bad2d1"
+          },
+          {
+            "name": "2024-01-14_2024-01-20_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738899,
+            "bytes": 1929351,
+            "sha256": "31453095fcd52fe325bfe8e222ba484c902cd567538b766443716d0e63eeced9"
+          },
+          {
+            "name": "2024-01-14_2024-01-20_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738899,
+            "bytes": 86742104,
+            "sha256": "009406f9413ca48ceca4bce2b7d5bff3b5174c7469d047123746159f9820dae4"
+          },
+          {
+            "name": "2024-01-14_2024-01-20_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738899,
+            "bytes": 585445393,
+            "sha256": "2b65804b1a01b668b78cb92104b3c7f5cd35104b7adfa5de3c4ffc02c915e3ec"
+          },
+          {
+            "name": "2024-01-21_2024-01-27_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738906,
+            "bytes": 1519211,
+            "sha256": "322a3bd5ae2902393daedb07de2b24a5a6ce2946857c61306df8a565cd49319a"
+          },
+          {
+            "name": "2024-01-21_2024-01-27_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738906,
+            "bytes": 86929752,
+            "sha256": "aaefc5c68de1cc52ea8b040a91f83f30a20a5c860133285e4fc637d241cee31f"
+          },
+          {
+            "name": "2024-01-21_2024-01-27_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738906,
+            "bytes": 529598303,
+            "sha256": "98416c88fb48f940f907afdc74902360a76b962a12fff36c6698e93e3f6f18b0"
+          },
+          {
+            "name": "2024-01-28_2024-02-03_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738913,
+            "bytes": 1854644,
+            "sha256": "19445b329468831ce921d67fa2f7e2e92739e8c5ae0c0e6054a65e33a701ed5f"
+          },
+          {
+            "name": "2024-01-28_2024-02-03_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738913,
+            "bytes": 87067257,
+            "sha256": "57c762e04c4bb101da6222a79cd83a32e02da70c81247f8edf4616fe4b095c5a"
+          },
+          {
+            "name": "2024-01-28_2024-02-03_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738913,
+            "bytes": 600573019,
+            "sha256": "d05fcb0be386f99ce8d60ffe926712a37cd474b90c6e17902eb2d7a4210aa420"
+          },
+          {
+            "name": "2024-02-04_2024-02-10_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738920,
+            "bytes": 2915093,
+            "sha256": "06a711c7b8088bca5312434878e5492495d658b19a1db03906a7aee471e84863"
+          },
+          {
+            "name": "2024-02-04_2024-02-10_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738920,
+            "bytes": 85841961,
+            "sha256": "0954282d4c51c53fcf5dc54680f6627242526f89465f2605d171816f1650a221"
+          },
+          {
+            "name": "2024-02-04_2024-02-10_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738920,
+            "bytes": 577957639,
+            "sha256": "191dbb6d7d924876d53585ac7236dd26c1b26a22b8183b50dc1ef1a5e31f0b98"
+          },
+          {
+            "name": "2024-02-11_2024-02-17_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738927,
+            "bytes": 2028277,
+            "sha256": "1344c9d621eb40092dface730007bc1035ef63e6722d6ca9d92da29da6966159"
+          },
+          {
+            "name": "2024-02-11_2024-02-17_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738927,
+            "bytes": 87207742,
+            "sha256": "e1321078a8c1b3cd36225ddb42d24ccb7f4a2320f53802aeea7b5782dbe8b914"
+          },
+          {
+            "name": "2024-02-11_2024-02-17_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738927,
+            "bytes": 602578514,
+            "sha256": "a3c622bc1ddf9651d227711ca9d7189d48badbaf512bbca913b5838df7541691"
+          },
+          {
+            "name": "2024-02-18_2024-02-24_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738934,
+            "bytes": 2326561,
+            "sha256": "948a6c4687b98f3bf0dd2d95c7afbced1917dc14dd88914bf30a3f191258be9f"
+          },
+          {
+            "name": "2024-02-18_2024-02-24_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738934,
+            "bytes": 86902001,
+            "sha256": "bcc8ae4912f44e54e5a67ece4e6e1ae7caa43bd7f0e10bf62b151827b18dcb4f"
+          },
+          {
+            "name": "2024-02-18_2024-02-24_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738934,
+            "bytes": 659900841,
+            "sha256": "aedc7f88249e488390405c134b5bd429339a23293d44ff4008d8dd53a3d5ee60"
+          },
+          {
+            "name": "2024-02-25_2024-03-02_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738941,
+            "bytes": 2936733,
+            "sha256": "9544aa5a71493cfcd8abc22b49d85375ac86068583f7d6f7435450798404140c"
+          },
+          {
+            "name": "2024-02-25_2024-03-02_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738941,
+            "bytes": 86227224,
+            "sha256": "0f52ead12e3bb29d8e19e4e8b0b4e3cdce8ccb55faf96a45516aebd380e443ad"
+          },
+          {
+            "name": "2024-02-25_2024-03-02_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738941,
+            "bytes": 640675888,
+            "sha256": "cedab8ec42ea3e27c0412933b7f43ee322ebfbe381f06a83ec7b9a66f6bfd350"
+          },
+          {
+            "name": "2024-03-03_2024-03-09_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738948,
+            "bytes": 2926295,
+            "sha256": "6e95efa515d32acb028a8fb9dbbb05178195e5a4e9ccdfc23d10661caed5b78b"
+          },
+          {
+            "name": "2024-03-03_2024-03-09_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738948,
+            "bytes": 85851089,
+            "sha256": "38e015ba29bbf6a251142f4c8a1609e8d91ab3fa92df84cca4935f210c64ff02"
+          },
+          {
+            "name": "2024-03-03_2024-03-09_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738948,
+            "bytes": 640583540,
+            "sha256": "37cdfc423977e70fbdf480609627ac917d6f0a936e47aca7510d9c4a8670cae8"
+          },
+          {
+            "name": "2024-03-10_2024-03-16_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738955,
+            "bytes": 2725890,
+            "sha256": "0067c2edb7bb6d33920ff8c74494558290d6cfee83277e4ae6f884ec65998499"
+          },
+          {
+            "name": "2024-03-10_2024-03-16_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738955,
+            "bytes": 85425144,
+            "sha256": "8da5d52339c7621679e804efee909ed917a89102cadad4bd1178d8674dc1325d"
+          },
+          {
+            "name": "2024-03-10_2024-03-16_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738955,
+            "bytes": 645713576,
+            "sha256": "508f794b56375604bc96b5f8706e645ef8459d81b353355e3763b6ebdb548099"
+          },
+          {
+            "name": "2024-03-17_2024-03-23_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738962,
+            "bytes": 3201502,
+            "sha256": "12143962ebc6f579512b88cb05ee16e3d2b84af05eaad748e93bac8a77abdb2a"
+          },
+          {
+            "name": "2024-03-17_2024-03-23_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738962,
+            "bytes": 85378462,
+            "sha256": "3e82fa1cc31d0e3d9ce622b0184abc84e5633b08e732bb500ff9b6505d0fde85"
+          },
+          {
+            "name": "2024-03-17_2024-03-23_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738962,
+            "bytes": 619798659,
+            "sha256": "4c59d1f3f3766d5e86ca7cfb408df97d11eb404ee8ef3512901c5d93f342069c"
+          },
+          {
+            "name": "2024-03-24_2024-03-30_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738969,
+            "bytes": 5524155,
+            "sha256": "884220afbd786a0c581033dbad52d18f0d10e80ee5358005d4c93e3ea615847b"
+          },
+          {
+            "name": "2024-03-24_2024-03-30_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738969,
+            "bytes": 85495932,
+            "sha256": "5206fada4461d8ccb1414a9dedd9589401796c75262a03e1716d1e35e4254c48"
+          },
+          {
+            "name": "2024-03-24_2024-03-30_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738969,
+            "bytes": 613381579,
+            "sha256": "8059165b3cf4b3953eac262839150c38ed7aed2794bf7703a674fef7bec283d8"
+          },
+          {
+            "name": "2024-03-31_2024-04-06_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738976,
+            "bytes": 3407445,
+            "sha256": "49eaeb8fc777d2c0f9511d547bdb107793b8dcd5b0c0dc1b9dd44325f9695af4"
+          },
+          {
+            "name": "2024-03-31_2024-04-06_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738976,
+            "bytes": 86326327,
+            "sha256": "fb7fabd2200df5d10055f80d5e9524ec3f4ebed68143e139163f562f34721409"
+          },
+          {
+            "name": "2024-03-31_2024-04-06_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738976,
+            "bytes": 597812339,
+            "sha256": "d8362c816f1007754ad375f2857fdab5c2ac9d6240b8cf85bd364934e86b967b"
+          },
+          {
+            "name": "2024-04-07_2024-04-13_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738983,
+            "bytes": 2676693,
+            "sha256": "b85d4e2547091353b2e8569c10d45a059478a24fc59dd5a3118b9e5ccc3771ff"
+          },
+          {
+            "name": "2024-04-07_2024-04-13_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738983,
+            "bytes": 85535126,
+            "sha256": "dae495c39ccffa0a190e16c66d6e4799568290e0e4c77c7cbd55d6cdd480e350"
+          },
+          {
+            "name": "2024-04-07_2024-04-13_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738983,
+            "bytes": 659896131,
+            "sha256": "d92f0043224114a185d493d73fde95fa2b3c13ffa78fe7b4d64b763d9ca32bff"
+          },
+          {
+            "name": "2024-04-14_2024-04-20_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738990,
+            "bytes": 2208889,
+            "sha256": "e5e1bd8a59bbcb52110fb58986efbb4ff2d733a7fab332e90606aa5f4ffb38c1"
+          },
+          {
+            "name": "2024-04-14_2024-04-20_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738990,
+            "bytes": 85561244,
+            "sha256": "6a9f5e098f0b035ed4ff043a2b4f18dfc6f5fcf3063a2512b9b207ed350ea7af"
+          },
+          {
+            "name": "2024-04-14_2024-04-20_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738990,
+            "bytes": 693282612,
+            "sha256": "254eb42c23db52e4a12602176e18acf94e59eec3bd979b2f33e37009b81770bf"
+          },
+          {
+            "name": "2024-04-21_2024-04-27_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 738997,
+            "bytes": 157722,
+            "sha256": "e070f1d889dca524971eb5b72f5485e8fa80f1343a55abb6e3faa50a2ef6e53f"
+          },
+          {
+            "name": "2024-04-21_2024-04-27_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 738997,
+            "bytes": 86492001,
+            "sha256": "2541dd9820f239de4c75dc7dc227b01eac7ff53c939458c0fa895ac3abf66283"
+          },
+          {
+            "name": "2024-04-21_2024-04-27_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 738997,
+            "bytes": 453528828,
+            "sha256": "68289e700f91d44271a101c3f220236570b53470ff6290525ed696334f37dcbd"
+          },
+          {
+            "name": "2024-04-28_2024-05-04_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739004,
+            "bytes": 22605,
+            "sha256": "db88cc4a841e09b28d1b3aab12a222188991bb595a824aa531c7339c112b2b83"
+          },
+          {
+            "name": "2024-04-28_2024-05-04_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739004,
+            "bytes": 87354752,
+            "sha256": "b925f459712566445685c55acd2517543082c409020d5c39eb3f9a2adba917d9"
+          },
+          {
+            "name": "2024-04-28_2024-05-04_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739004,
+            "bytes": 440361081,
+            "sha256": "7ec37dba8d50c397517a6ee7ca1318f0cbb940d09f86ded78c0891d07f5f17bb"
+          },
+          {
+            "name": "2024-05-05_2024-05-11_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739011,
+            "bytes": 1713813,
+            "sha256": "809740ef21f648cb781851fa10fe80a925d22c972569c559d0098843fd154dcd"
+          },
+          {
+            "name": "2024-05-05_2024-05-11_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739011,
+            "bytes": 85883818,
+            "sha256": "4fc0c1741da925d5b631b6a7515b5aea4191ed4c0ca006c19b878b794dc81142"
+          },
+          {
+            "name": "2024-05-05_2024-05-11_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739011,
+            "bytes": 438017655,
+            "sha256": "aeb36c691e72abd912a6d9069db24b4389c0612288713056ccbe99426a1c72ed"
+          },
+          {
+            "name": "2024-05-12_2024-05-18_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739018,
+            "bytes": 1339546,
+            "sha256": "5eceb90d39f4b899c140044e731d26ef3a51d2aa70ed2daf57e4cc3eb5b7e5db"
+          },
+          {
+            "name": "2024-05-12_2024-05-18_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739018,
+            "bytes": 86692282,
+            "sha256": "ac03f19db3d597dcb61c0792b2947aaa37c333684c2c32fe133c597253095e53"
+          },
+          {
+            "name": "2024-05-12_2024-05-18_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739018,
+            "bytes": 443474330,
+            "sha256": "3c308c0e8dc3fcd47a69afa7d16791a36a716be74ca684d0b5254f3aecab2125"
+          },
+          {
+            "name": "2024-05-19_2024-05-25_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739025,
+            "bytes": 568607,
+            "sha256": "7348c3eeec3b8e3cac05be02f02775def690f38b9cc53cc511f4d2c7b7fc9479"
+          },
+          {
+            "name": "2024-05-19_2024-05-25_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739025,
+            "bytes": 87638604,
+            "sha256": "5a0124041e90465376aa04f188e7cce67e7d845183da24b362a963d50c60d9db"
+          },
+          {
+            "name": "2024-05-19_2024-05-25_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739025,
+            "bytes": 482773709,
+            "sha256": "ff675659febf6934a030edd89c60c1bf82439550a41f977cacaf12a9645108f4"
+          },
+          {
+            "name": "2024-05-26_2024-06-01_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739032,
+            "bytes": 556563,
+            "sha256": "9377339466659956f413d1a6aa3674787eaf1c93d5437d960b325864b2994c69"
+          },
+          {
+            "name": "2024-05-26_2024-06-01_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739032,
+            "bytes": 86118488,
+            "sha256": "aa4799053449d57a373ebe9a65bbfa91950b101c95499162df75690f0a3e13b3"
+          },
+          {
+            "name": "2024-05-26_2024-06-01_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739032,
+            "bytes": 438493511,
+            "sha256": "88324e1ae5e1fafb3a25af4ace55b827675d4af965fcdad68d8167f754fa2fdd"
+          },
+          {
+            "name": "2024-06-02_2024-06-08_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739039,
+            "bytes": 599553,
+            "sha256": "1fc32e9336f71edf3384ec523eebb7467109d39e98817a0f403959517ae5331f"
+          },
+          {
+            "name": "2024-06-02_2024-06-08_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739039,
+            "bytes": 86703879,
+            "sha256": "5bda3c8616b4f59867b5e985b60a75cec3a98555a00b206d18d9bfe49299efe6"
+          },
+          {
+            "name": "2024-06-02_2024-06-08_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739039,
+            "bytes": 465547559,
+            "sha256": "37bc98dfda096f58de0f0a27d55f20e71275afc2cb3cb0bda75c75edb7db360d"
+          },
+          {
+            "name": "2024-06-09_2024-06-15_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739046,
+            "bytes": 1062865,
+            "sha256": "40777ef56867ce1e08a6e67062dc01c78880a672175f743bdd5ce8036027bea2"
+          },
+          {
+            "name": "2024-06-09_2024-06-15_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739046,
+            "bytes": 87526178,
+            "sha256": "6d9b49013923afb6132d66901b9f8c0cf5a3a0895fb748f96bc1c97e8cf97013"
+          },
+          {
+            "name": "2024-06-09_2024-06-15_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739046,
+            "bytes": 454371858,
+            "sha256": "6e47ca0d6ec65f3f0bc64b41c988387e7167942fbd2f01988302bbb12ef12db3"
+          },
+          {
+            "name": "2024-06-16_2024-06-22_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739053,
+            "bytes": 402234,
+            "sha256": "4b087cbc58c02e4b0a7ec9f313327a5ec665479c1bdcd29bc16e5f7cde2afa05"
+          },
+          {
+            "name": "2024-06-16_2024-06-22_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739053,
+            "bytes": 88626585,
+            "sha256": "0da1dad61ca140a52d0533f92c02c7e28b3cb4b16050f63c78cfe3d0242ad89e"
+          },
+          {
+            "name": "2024-06-16_2024-06-22_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739053,
+            "bytes": 470345987,
+            "sha256": "c2dc4836451a9b9cf2da6be9048101579b710e2b92090bae3d5ff7a8b8b9246b"
+          },
+          {
+            "name": "2024-06-23_2024-06-29_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739060,
+            "bytes": 633431,
+            "sha256": "e63c1d104babe85712799b6180429d27160516262c93d86eae6af32fe7b4742e"
+          },
+          {
+            "name": "2024-06-23_2024-06-29_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739060,
+            "bytes": 85877554,
+            "sha256": "fe3b1e782c1b354e8eb47551060adfa449e201abc0e3d4520161cf382be0bc44"
+          },
+          {
+            "name": "2024-06-23_2024-06-29_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739060,
+            "bytes": 460454577,
+            "sha256": "43685bf04c1162342d9d4ade37c3c06d2539f628ded497c24beee2f74804dc1a"
+          },
+          {
+            "name": "2024-06-30_2024-07-06_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739067,
+            "bytes": 1568625,
+            "sha256": "a2109a317a60231a92443c9baf852add78ac4fabfe97727b6a1947dfadf4333f"
+          },
+          {
+            "name": "2024-06-30_2024-07-06_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739067,
+            "bytes": 86672613,
+            "sha256": "884a59c980a70195bb5dea8e648c1572ed746676dd05d02ef32db014a560e51b"
+          },
+          {
+            "name": "2024-06-30_2024-07-06_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739067,
+            "bytes": 459407808,
+            "sha256": "5613041b31f06b565b06bf1e1cb417eeeb011c033f93f8d7d4204b63bec4c784"
+          },
+          {
+            "name": "2024-07-07_2024-07-13_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739074,
+            "bytes": 2051518,
+            "sha256": "8e10c903238eb21282f19df0af48e048298ddb1ab6654c5366fe77170bb95902"
+          },
+          {
+            "name": "2024-07-07_2024-07-13_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739074,
+            "bytes": 89154045,
+            "sha256": "108b024409be8486a854b2f5e289e6f406c3ff9e6bfd8e5f2f49685ebb480328"
+          },
+          {
+            "name": "2024-07-07_2024-07-13_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739074,
+            "bytes": 441687631,
+            "sha256": "ad90482e4baffde1696d982e8f461ebd39f7889d42d80b7aa6590d7e41bb5be0"
+          },
+          {
+            "name": "2024-07-14_2024-07-20_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739081,
+            "bytes": 1731867,
+            "sha256": "93bc9829d403e58edf684e1988c806df85c1f5f453f9ab178634113beec9820c"
+          },
+          {
+            "name": "2024-07-14_2024-07-20_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739081,
+            "bytes": 88756670,
+            "sha256": "32adaf9e0abe6d7de943d2279260375e36a68701c44b28e17497e814f1a9951a"
+          },
+          {
+            "name": "2024-07-14_2024-07-20_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739081,
+            "bytes": 451544454,
+            "sha256": "45f7883488b21eb84026229762c44030737c687d4190c6fe486b74890d5878fe"
+          },
+          {
+            "name": "2024-07-21_2024-07-27_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739088,
+            "bytes": 1557026,
+            "sha256": "2ff67d53f680f80267f9ff5c5e6e394a6e13c03dc611d8b308cf21b3cb102f51"
+          },
+          {
+            "name": "2024-07-21_2024-07-27_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739088,
+            "bytes": 90118664,
+            "sha256": "e23cea6028ffa6c5161a22378708ff21ab668415fd980f3fdef32f077df0d533"
+          },
+          {
+            "name": "2024-07-21_2024-07-27_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739088,
+            "bytes": 465757096,
+            "sha256": "1af00fbb41611bd2456437ab349f069053c0b5838f7fd85855b7878bb3111cee"
+          },
+          {
+            "name": "2024-07-28_2024-08-03_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739095,
+            "bytes": 1403378,
+            "sha256": "e59f3b36bd80a1641311a5e4035f0cf94ebd22509947a110a0a1c0c9ba5ed3e8"
+          },
+          {
+            "name": "2024-07-28_2024-08-03_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739095,
+            "bytes": 87982339,
+            "sha256": "b2ce363beb89bffcc2b618654d4a12cd9d47839edc9c9d7c0e43ed2ce0949756"
+          },
+          {
+            "name": "2024-07-28_2024-08-03_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739095,
+            "bytes": 409806131,
+            "sha256": "4cd15d9a12c319915ad8d4613ae07dbc1d9f39d9aa3b9abb5bbca1208cc66f5b"
+          },
+          {
+            "name": "2024-08-04_2024-08-10_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739102,
+            "bytes": 1379484,
+            "sha256": "44516ff8e945a85747549d7bf36612b4056934e4dc37bb879f3acdf5a4863494"
+          },
+          {
+            "name": "2024-08-04_2024-08-10_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739102,
+            "bytes": 88192365,
+            "sha256": "d6bfa08493093062616e2a872a9bb2933903ec350ea0e654b1b3eaf02016fad5"
+          },
+          {
+            "name": "2024-08-04_2024-08-10_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739102,
+            "bytes": 455481666,
+            "sha256": "82cb8e373e6fc8829aee31d2f75ba429623f7aacc5028d4eca6e66b16706cc2b"
+          },
+          {
+            "name": "2024-08-11_2024-08-17_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739109,
+            "bytes": 2156249,
+            "sha256": "805dabd095bbf93958f00b21fd3e2a3fd8cb3ac4e7375304dea0e502c0a968b1"
+          },
+          {
+            "name": "2024-08-11_2024-08-17_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739109,
+            "bytes": 87079503,
+            "sha256": "2deb2b42bdac7922d57f6fab38ed201febe3b2105a140bcac1a523b61e8f347f"
+          },
+          {
+            "name": "2024-08-11_2024-08-17_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739109,
+            "bytes": 427565753,
+            "sha256": "18dc8e3038719be229624d5bf8c78fbbc2d50b1623f6a9ba48b89ddbb0d92d27"
+          },
+          {
+            "name": "2024-08-18_2024-08-24_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739116,
+            "bytes": 2368432,
+            "sha256": "f3fff2ca0d34574839d96dda492f8d00913fd0e083870fc15e41e596119f6e34"
+          },
+          {
+            "name": "2024-08-18_2024-08-24_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739116,
+            "bytes": 88317660,
+            "sha256": "f3c1cc5f0ac21e0375233763e6a7c9a2c9ea54ebf49cafdfff836cae135ea625"
+          },
+          {
+            "name": "2024-08-18_2024-08-24_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739116,
+            "bytes": 452727135,
+            "sha256": "1603aae47dc0abfdda6bd536ad3fb005045348b56e46e03b5254aafe6d27efd3"
+          },
+          {
+            "name": "2024-08-25_2024-08-31_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739123,
+            "bytes": 3258040,
+            "sha256": "23de512b0b18f0bfc50dfbb6832876ae3452e19f1d9d0078d05c326cb922edf8"
+          },
+          {
+            "name": "2024-08-25_2024-08-31_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739123,
+            "bytes": 86851917,
+            "sha256": "3141b4b2659cd00cdf829b478315b268447fe9d3b1ebd7753caf7fbcf3895a96"
+          },
+          {
+            "name": "2024-08-25_2024-08-31_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739123,
+            "bytes": 463225411,
+            "sha256": "9a2b94211e66f828957bcd35ebe9d19918f94dfe294f9a2bdada3823ee65c233"
+          },
+          {
+            "name": "2024-09-01_2024-09-07_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739130,
+            "bytes": 3175401,
+            "sha256": "da2156e5ee939f6af59898170f8136d9feee2774edc5a734b17246708e2b99cc"
+          },
+          {
+            "name": "2024-09-01_2024-09-07_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739130,
+            "bytes": 88409600,
+            "sha256": "14c80f1e52546eb47c76e9cf3aacf96b70265df18075788df399b377d99eff2e"
+          },
+          {
+            "name": "2024-09-01_2024-09-07_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739130,
+            "bytes": 457385354,
+            "sha256": "644adc00c706510ef8a0270dbc1c3198450fe938f70f7dcbc358be33a25d2716"
+          },
+          {
+            "name": "2024-09-08_2024-09-14_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739137,
+            "bytes": 1622539,
+            "sha256": "184de653c024c13f0df38f86aae6b3580316400753a427bf9029ce8f5c647ec7"
+          },
+          {
+            "name": "2024-09-08_2024-09-14_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739137,
+            "bytes": 87277665,
+            "sha256": "a4068a3fcb35b9931f44e83e6d108abe418d2515ac53dd9ae6ea703ce241b709"
+          },
+          {
+            "name": "2024-09-08_2024-09-14_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739137,
+            "bytes": 453625065,
+            "sha256": "8f6cd682d3201a022ac9dac3c551bc67380caa520f6e71db1f50e9c668206c61"
+          },
+          {
+            "name": "2024-09-15_2024-09-21_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739144,
+            "bytes": 2779431,
+            "sha256": "145f2a1b20c961a147a14af8b77939985cb4aa9ef9d5eb7b6cdabce6db2c6622"
+          },
+          {
+            "name": "2024-09-15_2024-09-21_Dot_Net_train.jsonl",
+            "split": "train",
+            "week_id": 739144,
+            "bytes": 86243072,
+            "sha256": "a5067ed8977d0c53a09b1a451ead014052ecb2ea76a56ed2d3559ea28d667f2f"
+          },
+          {
+            "name": "2024-09-15_2024-09-21_Win64_train.jsonl",
+            "split": "train",
+            "week_id": 739144,
+            "bytes": 447937076,
+            "sha256": "5e8206fbf5018be6bbdd462dd3ef5d7d1de1628ea2edcc027aeed291932957a5"
+          },
+          {
+            "name": "2024-09-22_2024-09-28_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739151,
+            "bytes": 3193014,
+            "sha256": "bc28b3376a7e55e650af7e02d495544973e83147c2f52713c1bfe468b97a03bc"
+          },
+          {
+            "name": "2024-09-22_2024-09-28_Dot_Net_test.jsonl",
+            "split": "test",
+            "week_id": 739151,
+            "bytes": 86254779,
+            "sha256": "8f236cefddebe5daecb2de7c5d1f7a1898e0214a89fa7af0354d9260909f5649"
+          },
+          {
+            "name": "2024-09-22_2024-09-28_Win64_test.jsonl",
+            "split": "test",
+            "week_id": 739151,
+            "bytes": 482385466,
+            "sha256": "0391343fff5b8d1f310732f9950318d82c8c3d8bf55ac4ee4053ed4143f0cd44"
+          },
+          {
+            "name": "2024-09-29_2024-10-05_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739158,
+            "bytes": 4995823,
+            "sha256": "587acd763fe9995bde6e16982beb0d8a8bcc480bb6ee6c439056f9f83c7f136b"
+          },
+          {
+            "name": "2024-09-29_2024-10-05_Dot_Net_test.jsonl",
+            "split": "test",
+            "week_id": 739158,
+            "bytes": 87890630,
+            "sha256": "216ae0fd5204537409d7755ae2e4a1b9b23e7adaef3ecdab5bb1ec2d62634129"
+          },
+          {
+            "name": "2024-09-29_2024-10-05_Win64_test.jsonl",
+            "split": "test",
+            "week_id": 739158,
+            "bytes": 447871748,
+            "sha256": "0f41c07914861135f66c53fe53a86e4660b861592a579726754a04e87051be43"
+          },
+          {
+            "name": "2024-10-06_2024-10-12_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739165,
+            "bytes": 3691471,
+            "sha256": "d6621cdd1c9246fdf803eec0a9b1193722789c3e0de448a8cba68c0e55e13b20"
+          },
+          {
+            "name": "2024-10-06_2024-10-12_Dot_Net_test.jsonl",
+            "split": "test",
+            "week_id": 739165,
+            "bytes": 88855287,
+            "sha256": "902c84463c1f8d652ddfcd343b48b13c921b75f467d5bfd597ea740a740b6b3f"
+          },
+          {
+            "name": "2024-10-06_2024-10-12_Win64_test.jsonl",
+            "split": "test",
+            "week_id": 739165,
+            "bytes": 463854205,
+            "sha256": "4b7a0fbab6dbdce4b940b7f84d3cfdace56f175cafd1432d23a8bb22b0181588"
+          },
+          {
+            "name": "2024-10-13_2024-10-19_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739172,
+            "bytes": 2494489,
+            "sha256": "ca89b693a266ad959998f1221352b14a1a3ab8714e34481e6d58bc2db9371a42"
+          },
+          {
+            "name": "2024-10-13_2024-10-19_Dot_Net_test.jsonl",
+            "split": "test",
+            "week_id": 739172,
+            "bytes": 88771765,
+            "sha256": "dd611eb901c2535875e8539c0e3925fdc156e4976fd35765be57e97aa0c46437"
+          },
+          {
+            "name": "2024-10-13_2024-10-19_Win64_test.jsonl",
+            "split": "test",
+            "week_id": 739172,
+            "bytes": 477021676,
+            "sha256": "872a5084172edca635d9f20407e5e049274fa526cb22fdf537d25b95a3b499b2"
+          },
+          {
+            "name": "2024-10-20_2024-10-26_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739179,
+            "bytes": 3121030,
+            "sha256": "3dbd0ef90ff7d5f0b6a0cad753e3963e268213847afbbacec09779cd258cda6d"
+          },
+          {
+            "name": "2024-10-20_2024-10-26_Dot_Net_test.jsonl",
+            "split": "test",
+            "week_id": 739179,
+            "bytes": 89459596,
+            "sha256": "9fa381d6f326e1ac4284abc74717764a987affc75180689ab2dd296b8efa2a46"
+          },
+          {
+            "name": "2024-10-20_2024-10-26_Win64_test.jsonl",
+            "split": "test",
+            "week_id": 739179,
+            "bytes": 464091283,
+            "sha256": "563c247bf2f7838a4edc4d46bf08b5f7583eff6658ed8404db2af0bd39b9e135"
+          },
+          {
+            "name": "2024-10-27_2024-11-02_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739186,
+            "bytes": 6099950,
+            "sha256": "a3283fae3ee656a025567a116b8bbcdcba06a1574286525fcebbe46f76b1d877"
+          },
+          {
+            "name": "2024-10-27_2024-11-02_Dot_Net_test.jsonl",
+            "split": "test",
+            "week_id": 739186,
+            "bytes": 88662536,
+            "sha256": "c27cfbb9a7c805ab3d83edf1251fcf12bf029183bb14870e097966739d458566"
+          },
+          {
+            "name": "2024-10-27_2024-11-02_Win64_test.jsonl",
+            "split": "test",
+            "week_id": 739186,
+            "bytes": 433715922,
+            "sha256": "655f52ce81f73cc003146060f1cbf7d552c224fa72253df62a838d947e9c01ef"
+          },
+          {
+            "name": "2024-11-03_2024-11-09_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739193,
+            "bytes": 2925800,
+            "sha256": "90b2b8687e09034ee607576fdf7954f9437936e8ede3cbf07a3e955d3f1bb7c6"
+          },
+          {
+            "name": "2024-11-03_2024-11-09_Dot_Net_test.jsonl",
+            "split": "test",
+            "week_id": 739193,
+            "bytes": 87940729,
+            "sha256": "948408ef2531f6cb74f88ac58fd279936f766f2a2dd8db910ea0c7b182528051"
+          },
+          {
+            "name": "2024-11-03_2024-11-09_Win64_test.jsonl",
+            "split": "test",
+            "week_id": 739193,
+            "bytes": 460953307,
+            "sha256": "8e925b5090da0ce4357fbf3829707b729ee60d75b37d23433b08dfebd36d234d"
+          },
+          {
+            "name": "2024-11-10_2024-11-16_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739200,
+            "bytes": 3161250,
+            "sha256": "bddc40813dec242281e321b4f54ff22d62c91393ac1ff99e2890f077a59efc4c"
+          },
+          {
+            "name": "2024-11-10_2024-11-16_Dot_Net_test.jsonl",
+            "split": "test",
+            "week_id": 739200,
+            "bytes": 88584878,
+            "sha256": "8e945ed9dfe9f0485c8998566406356f9a474a914ee40182d88577e95b50adbd"
+          },
+          {
+            "name": "2024-11-10_2024-11-16_Win64_test.jsonl",
+            "split": "test",
+            "week_id": 739200,
+            "bytes": 430735760,
+            "sha256": "da3a6f4e806b70718f589635cb53ee0a3876ff4af21c8b10cfa16e89963567c7"
+          },
+          {
+            "name": "2024-11-17_2024-11-23_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739207,
+            "bytes": 1984782,
+            "sha256": "6352ac076696c2f8b63535b710790205914a9a48010f5ba2eed3273ebbd2669b"
+          },
+          {
+            "name": "2024-11-17_2024-11-23_Dot_Net_test.jsonl",
+            "split": "test",
+            "week_id": 739207,
+            "bytes": 87696909,
+            "sha256": "fb74dbb70a511315e3b9f3b41795201b048154e6583268d2068ad8b479925503"
+          },
+          {
+            "name": "2024-11-17_2024-11-23_Win64_test.jsonl",
+            "split": "test",
+            "week_id": 739207,
+            "bytes": 406667539,
+            "sha256": "09655d223faca798f286d7bdd3c4ddfc726132dbd26f2800a0423ee3064a2d44"
+          },
+          {
+            "name": "2024-11-24_2024-11-30_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739214,
+            "bytes": 4197050,
+            "sha256": "1ea8f5d5f057504803805b26c5e5c9ad3bccd201feec1e8ea949ed1e4fbeba3e"
+          },
+          {
+            "name": "2024-11-24_2024-11-30_Dot_Net_test.jsonl",
+            "split": "test",
+            "week_id": 739214,
+            "bytes": 88111013,
+            "sha256": "5d8184ee9f193b7b8fcbd0477807d2e49e72ab95ed3736b14e73131f97da0f50"
+          },
+          {
+            "name": "2024-11-24_2024-11-30_Win64_test.jsonl",
+            "split": "test",
+            "week_id": 739214,
+            "bytes": 432344455,
+            "sha256": "cb1cfdff97b86334fe0167dabc3c602fc1d0346b40936936d074d6e82d39ea0f"
+          },
+          {
+            "name": "2024-12-01_2024-12-07_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739221,
+            "bytes": 3866813,
+            "sha256": "b728fb05fb196c99e0744e52ae254f6642be6d5df9fee61ceddf256d98b2babc"
+          },
+          {
+            "name": "2024-12-01_2024-12-07_Dot_Net_test.jsonl",
+            "split": "test",
+            "week_id": 739221,
+            "bytes": 88444903,
+            "sha256": "c6a9282452f2813eaacd0758f3a884f0fb0bb1612cb5b3cb5c31093da7e2926b"
+          },
+          {
+            "name": "2024-12-01_2024-12-07_Win64_test.jsonl",
+            "split": "test",
+            "week_id": 739221,
+            "bytes": 470729197,
+            "sha256": "c51e2f7826eefd6609d4fe82bc0d05412421ddcad9a30f6cc3947644ee7e5a58"
+          },
+          {
+            "name": "2024-12-08_2024-12-14_challenge_malicious.jsonl",
+            "split": "challenge",
+            "week_id": 739228,
+            "bytes": 834324,
+            "sha256": "0b0663ffd1f582f45148cc9bb1fa723dba7e75a55aa894deb21d575277a9b669"
+          },
+          {
+            "name": "2024-12-08_2024-12-14_Dot_Net_test.jsonl",
+            "split": "test",
+            "week_id": 739228,
+            "bytes": 87584228,
+            "sha256": "4899cb6132e157a454f871d119a2ae3bbcf21d74fb629a2b4d03864001d255a7"
+          },
+          {
+            "name": "2024-12-08_2024-12-14_Win64_test.jsonl",
+            "split": "test",
+            "week_id": 739228,
+            "bytes": 448606061,
+            "sha256": "8ceaad2bd5a736abc35a308dc177ba08ea326faf52402f1b2f1b9f8f39e090c1"
+          }
+        ],
+        "rows_per_source_split": {
+          "train": 1560000,
+          "test": 360000,
+          "challenge": 6315
+        },
+        "cross_split_duplicates": 0,
+        "cross_split_duplicate_examples": []
+      }
+    }
+  },
+  "n_features": 373,
+  "rows": {
+    "physical": 1926315,
+    "distinct": 966261,
+    "removed_by_dedup": 960054,
+    "removed_fraction": 0.498389,
+    "multiplicity_histogram": {
+      "1": 6315,
+      "2": 1919784,
+      "4": 216
+    },
+    "largest_duplicate_group": 4
+  },
+  "by_split_and_subtype": [
+    {
+      "split": "train",
+      "subtype": "dotnet",
+      "physical_rows": 520000,
+      "distinct_samples": 260000,
+      "rows_removed_by_dedup": 260000,
+      "benign": 260000,
+      "malicious": 260000,
+      "benign_share": 0.5,
+      "weeks": 52,
+      "first_week": "2023-09-24",
+      "last_week": "2024-09-15"
+    },
+    {
+      "split": "train",
+      "subtype": "win64",
+      "physical_rows": 1040000,
+      "distinct_samples": 520000,
+      "rows_removed_by_dedup": 520000,
+      "benign": 520000,
+      "malicious": 520000,
+      "benign_share": 0.5,
+      "weeks": 52,
+      "first_week": "2023-09-24",
+      "last_week": "2024-09-15"
+    },
+    {
+      "split": "test",
+      "subtype": "dotnet",
+      "physical_rows": 120000,
+      "distinct_samples": 59953,
+      "rows_removed_by_dedup": 60047,
+      "benign": 60000,
+      "malicious": 60000,
+      "benign_share": 0.5,
+      "weeks": 12,
+      "first_week": "2024-09-22",
+      "last_week": "2024-12-08"
+    },
+    {
+      "split": "test",
+      "subtype": "win64",
+      "physical_rows": 240000,
+      "distinct_samples": 119993,
+      "rows_removed_by_dedup": 120007,
+      "benign": 120000,
+      "malicious": 120000,
+      "benign_share": 0.5,
+      "weeks": 12,
+      "first_week": "2024-09-22",
+      "last_week": "2024-12-08"
+    },
+    {
+      "split": "challenge",
+      "subtype": "unknown",
+      "physical_rows": 6315,
+      "distinct_samples": 6315,
+      "rows_removed_by_dedup": 0,
+      "benign": 0,
+      "malicious": 6315,
+      "benign_share": 0.0,
+      "weeks": 64,
+      "first_week": "2023-09-24",
+      "last_week": "2024-12-08"
+    }
+  ],
+  "label_conflicts": 0,
+  "cross_split_identity_overlap_before_dedup": {
+    "challenge__test": 0,
+    "challenge__train": 0,
+    "test__train": 0
+  },
+  "temporal": {
+    "train_weeks": 52,
+    "test_weeks": 12,
+    "train_last": "2024-09-15",
+    "test_first": "2024-09-22",
+    "train_entirely_before_test": true,
+    "weeks_shared_between_train_and_test": 0
+  },
+  "unmapped_split_codes": []
+}

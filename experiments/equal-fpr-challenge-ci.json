@@ -1,0 +1,274 @@
+{
+  "equal_fpr": {
+    "anchor": "extended",
+    "target_fpr": 0.020278833967046894,
+    "per_model": {
+      "incumbent": {
+        "matched_threshold": 0.18986915051937103,
+        "matched_fpr": 0.020278833967046894,
+        "matched_fnr": 0.05492222222222222
+      },
+      "v1_0_0": {
+        "matched_threshold": 0.5871304273605347,
+        "matched_fpr": 0.020278833967046894,
+        "matched_fnr": 0.029066666666666668
+      },
+      "control": {
+        "matched_threshold": 0.6208460927009583,
+        "matched_fpr": 0.020278833967046894,
+        "matched_fnr": 0.030755555555555557
+      },
+      "extended": {
+        "matched_threshold": 0.5037440657615662,
+        "matched_fpr": 0.020278833967046894,
+        "matched_fnr": 0.021866666666666666
+      }
+    }
+  },
+  "models": {
+    "incumbent": {
+      "artifact": "models/xgboost_v1.0.joblib",
+      "matrix_cache_key": "807803cd0a630b7d",
+      "threshold": 0.5,
+      "threshold_note": "untuned library default; not recorded in the artifact",
+      "test": {
+        "n": 179946,
+        "fpr": 0.007159851466435416,
+        "fnr": 0.12266666666666666
+      },
+      "challenge": {
+        "n": 6315,
+        "fnr": 0.44386381631037214,
+        "ci95": [
+          0.4316476500712155,
+          0.45614823709884766
+        ],
+        "by_subtype": {
+          "dotnet": {
+            "n": 842,
+            "missed": 229,
+            "fnr": 0.27197149643705465,
+            "ci95": [
+              0.2430017827181607,
+              0.3030124307073812
+            ],
+            "training_coverage": "present"
+          },
+          "unknown": {
+            "n": 1447,
+            "missed": 757,
+            "fnr": 0.5231513476157568,
+            "ci95": [
+              0.497389446417843,
+              0.5487906510646625
+            ],
+            "training_coverage": "none measurable"
+          },
+          "win32": {
+            "n": 3212,
+            "missed": 1093,
+            "fnr": 0.34028642590286423,
+            "ci95": [
+              0.32410036431667827,
+              0.35685405674602794
+            ],
+            "training_coverage": "none measurable"
+          },
+          "win64": {
+            "n": 814,
+            "missed": 724,
+            "fnr": 0.8894348894348895,
+            "ci95": [
+              0.8660358447198898,
+              0.9091755280493646
+            ],
+            "training_coverage": "present"
+          }
+        }
+      }
+    },
+    "v1_0_0": {
+      "artifact": "experiments/exp-002-pe-dotnet-win64-v1_0_0/candidate-v1_0_0.joblib",
+      "matrix_cache_key": "807803cd0a630b7d",
+      "threshold": 0.5225427415901246,
+      "threshold_note": "Youden's J on validation",
+      "test": {
+        "n": 179946,
+        "fpr": 0.02388099526382496,
+        "fnr": 0.025477777777777776
+      },
+      "challenge": {
+        "n": 6315,
+        "fnr": 0.4232779097387173,
+        "ci95": [
+          0.41114227019233796,
+          0.4355068337114577
+        ],
+        "by_subtype": {
+          "dotnet": {
+            "n": 842,
+            "missed": 139,
+            "fnr": 0.16508313539192399,
+            "ci95": [
+              0.14153861245451926,
+              0.19166976351424525
+            ],
+            "training_coverage": "present"
+          },
+          "unknown": {
+            "n": 1447,
+            "missed": 1126,
+            "fnr": 0.7781617138908086,
+            "ci95": [
+              0.7560333379638347,
+              0.7988170870125362
+            ],
+            "training_coverage": "none measurable"
+          },
+          "win32": {
+            "n": 3212,
+            "missed": 1008,
+            "fnr": 0.3138231631382316,
+            "ci95": [
+              0.2980056078032709,
+              0.3300855107064724
+            ],
+            "training_coverage": "none measurable"
+          },
+          "win64": {
+            "n": 814,
+            "missed": 400,
+            "fnr": 0.4914004914004914,
+            "ci95": [
+              0.4571783409496599,
+              0.525703426844079
+            ],
+            "training_coverage": "present"
+          }
+        }
+      }
+    },
+    "control": {
+      "artifact": "experiments/exp-002-pe-dotnet-win64-control/candidate-control.joblib",
+      "matrix_cache_key": "e412ee4ac6809f43",
+      "threshold": 0.5175082193825671,
+      "threshold_note": "Youden's J on validation",
+      "test": {
+        "n": 179946,
+        "fpr": 0.025570898094412202,
+        "fnr": 0.024644444444444445
+      },
+      "challenge": {
+        "n": 6315,
+        "fnr": 0.3971496437054632,
+        "ci95": [
+          0.3851474559180497,
+          0.4092768846093297
+        ],
+        "by_subtype": {
+          "dotnet": {
+            "n": 842,
+            "missed": 111,
+            "fnr": 0.13182897862232779,
+            "ci95": [
+              0.11064103972223471,
+              0.15636107570442132
+            ],
+            "training_coverage": "present"
+          },
+          "unknown": {
+            "n": 1447,
+            "missed": 270,
+            "fnr": 0.18659295093296477,
+            "ci95": [
+              0.1673590527672609,
+              0.20748649325315108
+            ],
+            "training_coverage": "none measurable"
+          },
+          "win32": {
+            "n": 3212,
+            "missed": 1712,
+            "fnr": 0.5330012453300125,
+            "ci95": [
+              0.5157183849808239,
+              0.5502052629087534
+            ],
+            "training_coverage": "none measurable"
+          },
+          "win64": {
+            "n": 814,
+            "missed": 415,
+            "fnr": 0.5098280098280098,
+            "ci95": [
+              0.47552084851740783,
+              0.5440428454326047
+            ],
+            "training_coverage": "present"
+          }
+        }
+      }
+    },
+    "extended": {
+      "artifact": "experiments/exp-002-pe-dotnet-win64-extended/candidate-extended.joblib",
+      "matrix_cache_key": "e412ee4ac6809f43",
+      "threshold": 0.5036091433020536,
+      "threshold_note": "Youden's J on validation",
+      "test": {
+        "n": 179946,
+        "fpr": 0.020278833967046894,
+        "fnr": 0.021866666666666666
+      },
+      "challenge": {
+        "n": 6315,
+        "fnr": 0.3752969121140142,
+        "ci95": [
+          0.363433875306569,
+          0.3873115722150804
+        ],
+        "by_subtype": {
+          "dotnet": {
+            "n": 842,
+            "missed": 114,
+            "fnr": 0.13539192399049882,
+            "ci95": [
+              0.11393107513043849,
+              0.16016456821144348
+            ],
+            "training_coverage": "present"
+          },
+          "unknown": {
+            "n": 1447,
+            "missed": 862,
+            "fnr": 0.5957152729785764,
+            "ci95": [
+              0.570208259600379,
+              0.620715427006397
+            ],
+            "training_coverage": "none measurable"
+          },
+          "win32": {
+            "n": 3212,
+            "missed": 1023,
+            "fnr": 0.3184931506849315,
+            "ci95": [
+              0.3026062819216155,
+              0.3348136546857095
+            ],
+            "training_coverage": "none measurable"
+          },
+          "win64": {
+            "n": 814,
+            "missed": 371,
+            "fnr": 0.4557739557739558,
+            "ci95": [
+              0.421847782822123,
+              0.4901155944028198
+            ],
+            "training_coverage": "present"
+          }
+        }
+      }
+    }
+  }
+}

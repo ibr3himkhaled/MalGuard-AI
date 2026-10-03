@@ -1,0 +1,315 @@
+"""PE subtype taxonomy, detection, and capability-based routing safety.
+
+The problem this solves
+-----------------------
+M12.1 produced a model trained on EMBER2024 ``.NET`` samples only. Nothing in
+the ML layer recorded that. ``MLEngine`` routed on ``target_analyzer``, which for
+PE is simply the string ``"pe"`` -- so once a PE model exists, **any** PE upload
+resolves to it. A Win64 binary would have been scored by a model that had never
+seen a Win64 sample, and the result would have carried no indication of that.
+
+The measurement in ``docs/ml/PE_SPRINT_2_REPORT.md`` says this is not
+hypothetical: on the EMBER2024 AV-evasive challenge set the FNR is already
+0.08456, and on Win64-native samples a .NET-trained model is worse than that. A
+confident-looking score from an out-of-scope model is worse than an honest
+``inconclusive``, because the caller has no way to tell them apart.
+
+How a subtype is detected
+-------------------------
+From the extracted feature vector, using two signals that are already in the
+contract:
+
+``dd_15_size`` -- the CLR Runtime Header size
+    **This is ``COM_DESCRIPTOR``, PE data directory 14.** The ``dd_*`` feature
+    family is off by one against the PE specification's numbering, because
+    ``thrember`` prepends a metadata dict (``has_relocs``,
+    ``has_dynamic_relocs``) at ``datadirectories[0]``. The feature names were
+    inherited from v1.0.0 and kept as they are so the shared prefix stays
+    byte-identical for the ablation, so ``dd_14_size`` reads
+    ``DELAY_IMPORT``, not the CLR header. Measured on 36,000 EMBER2024 .NET
+    rows: ``dd_14_size`` is 0 for 99.99 % of them while ``dd_15_size`` is 72 for
+    99.7 % -- using ``dd_14`` as a .NET test would have reported "no .NET"
+    for essentially the whole .NET corpus.
+    Non-zero CLR header: **99.97 %** of .NET rows. That is the discriminator.
+
+``machine`` -- the canonical PE machine code
+    34404 (``IMAGE_FILE_MACHINE_AMD64``), 43620 (``ARM64``) -> 64-bit;
+    332 (``I386``), 448 (``ARM``) -> 32-bit.
+
+Machine type alone cannot identify the subtype -- an AnyCPU .NET assembly and a
+native Win64 binary are both ``AMD64`` -- so CLR presence is checked first and
+machine type only breaks the tie among non-.NET files.
+
+Capability declarations
+-----------------------
+A trained model records ``supported_subtypes``. Routing consults it. A model with
+no declaration is treated as supporting **nothing** rather than everything: an
+unlabelled model is an unmeasured model, and the default that keeps a caller
+safe is the one that refuses.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any, Final, Iterable, Mapping
+
+from malguard.ml.pe_constants import MACHINE_CODES
+
+__all__ = [
+    "PESubtype",
+    "SubtypeDetection",
+    "SubtypeRoutingError",
+    "detect_pe_subtype",
+    "MACHINE_64BIT_CODES",
+    "MACHINE_32BIT_CODES",
+    "CLR_HEADER_FEATURE",
+    "CLR_HEADER_MIN_SIZE",
+    "parse_supported_subtypes",
+    "subtype_capability_provenance",
+]
+
+
+class PESubtype(str, Enum):
+    """The PE sub-corpora this build can distinguish."""
+
+    DOTNET = "dotnet"
+    WIN64 = "win64"
+    WIN32 = "win32"
+    UNKNOWN = "unknown"
+
+
+#: 64-bit PE machine codes.
+MACHINE_64BIT_CODES: Final[frozenset[float]] = frozenset(
+    float(v)
+    for k, v in MACHINE_CODES.items()
+    if k in {"IMAGE_FILE_MACHINE_AMD64", "IMAGE_FILE_MACHINE_ARM64", "IMAGE_FILE_MACHINE_ARM64EC",
+             "IMAGE_FILE_MACHINE_ARM64X", "IMAGE_FILE_MACHINE_IA64", "IMAGE_FILE_MACHINE_ALPHA64",
+             "IMAGE_FILE_MACHINE_RISCV64", "IMAGE_FILE_MACHINE_RISCV128",
+             "IMAGE_FILE_MACHINE_LOONGARCH64"}
+)
+
+#: 32-bit PE machine codes.
+MACHINE_32BIT_CODES: Final[frozenset[float]] = frozenset(
+    float(v)
+    for k, v in MACHINE_CODES.items()
+    if k in {"IMAGE_FILE_MACHINE_I386", "IMAGE_FILE_MACHINE_ARM", "IMAGE_FILE_MACHINE_THUMB",
+             "IMAGE_FILE_MACHINE_ARMNT", "IMAGE_FILE_MACHINE_POWERPC",
+             "IMAGE_FILE_MACHINE_POWERPCFP", "IMAGE_FILE_MACHINE_R3000",
+             "IMAGE_FILE_MACHINE_R4000", "IMAGE_FILE_MACHINE_R10000",
+             "IMAGE_FILE_MACHINE_MIPS16", "IMAGE_FILE_MACHINE_RISCV32",
+             "IMAGE_FILE_MACHINE_LOONGARCH32", "IMAGE_FILE_MACHINE_WCEMIPSV2"}
+)
+
+#: Feature holding the CLR Runtime Header size. See the module docstring for why
+#: this is directory 15 and not 14.
+CLR_HEADER_FEATURE: Final[str] = "dd_15_size"
+
+#: Smallest CLR header a real assembly has. The specification's header is 72
+#: bytes; anything above zero is treated as present because a handful of .NET
+#: rows carry larger headers (measured: 72 for 99.7 %, 80 for 0.2 %, 8264 for
+#: 0.1 %, 0 for 0.01 %).
+CLR_HEADER_MIN_SIZE: Final[float] = 1.0
+
+
+class SubtypeRoutingError(ValueError):
+    """A model was asked about a PE subtype it was not trained and measured on.
+
+    Deliberately a ``ValueError`` and not a silent fallback: the caller's correct
+    response is an inconclusive verdict, and swallowing this would produce a
+    confident prediction from a model with no evidence for the input.
+    """
+
+
+@dataclass(frozen=True)
+class SubtypeDetection:
+    """What the extractor could determine about a file's PE subtype."""
+
+    subtype: PESubtype
+    machine: float | None
+    clr_header_size: float | None
+    reason: str
+
+    @property
+    def is_known(self) -> bool:
+        return self.subtype is not PESubtype.UNKNOWN
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            "subtype": self.subtype.value,
+            "machine": self.machine,
+            "clr_header_size": self.clr_header_size,
+            "reason": self.reason,
+        }
+
+
+def detect_pe_subtype(features: Mapping[str, Any]) -> SubtypeDetection:
+    """Classify a PE from its extracted feature vector.
+
+    Order matters: CLR presence is checked before machine type, because a .NET
+    assembly can be built for any machine and machine type alone would misfile
+    the AnyCPU ones.
+
+    A **missing** signal is not a **negative** one. If ``CLR_HEADER_FEATURE`` is
+    absent from the mapping the detector cannot conclude "not .NET", so it
+    returns ``UNKNOWN`` rather than falling through to the machine-type test. That
+    distinction is not pedantry: the engine zero-fills *optional* features before
+    vectorising, so a caller that supplies only required keys would otherwise get
+    ``dd_15_size = 0.0`` -- indistinguishable from a native image that genuinely
+    has no CLR header -- and a .NET assembly would be filed as Win64.
+
+    The same reasoning applies to ``machine``. Both signals must be present for a
+    positive classification.
+    """
+    raw_machine = features.get("machine")
+    try:
+        machine = float(raw_machine) if raw_machine is not None else None
+    except (TypeError, ValueError):
+        machine = None
+
+    if CLR_HEADER_FEATURE not in features:
+        return SubtypeDetection(
+            subtype=PESubtype.UNKNOWN,
+            machine=machine,
+            clr_header_size=None,
+            reason=(
+                f"'{CLR_HEADER_FEATURE}' is absent, so managed code can be neither "
+                "confirmed nor ruled out; refusing to classify on machine type alone"
+            ),
+        )
+
+    raw_clr = features.get(CLR_HEADER_FEATURE)
+    try:
+        clr = float(raw_clr) if raw_clr is not None else None
+    except (TypeError, ValueError):
+        clr = None
+
+    if clr is not None and clr >= CLR_HEADER_MIN_SIZE:
+        return SubtypeDetection(
+            subtype=PESubtype.DOTNET,
+            machine=machine,
+            clr_header_size=clr,
+            reason=(
+                f"CLR Runtime Header present ({CLR_HEADER_FEATURE}={clr:g}), so the "
+                "image carries managed code"
+            ),
+        )
+
+    if machine in MACHINE_64BIT_CODES:
+        return SubtypeDetection(
+            subtype=PESubtype.WIN64,
+            machine=machine,
+            clr_header_size=clr,
+            reason=f"no CLR header, machine code {machine:g} is a 64-bit PE type",
+        )
+    if machine in MACHINE_32BIT_CODES:
+        return SubtypeDetection(
+            subtype=PESubtype.WIN32,
+            machine=machine,
+            clr_header_size=clr,
+            reason=f"no CLR header, machine code {machine:g} is a 32-bit PE type",
+        )
+    if machine is None:
+        return SubtypeDetection(
+            PESubtype.UNKNOWN, None, clr, "no 'machine' feature to classify on"
+        )
+    return SubtypeDetection(
+        PESubtype.UNKNOWN,
+        machine,
+        clr,
+        f"machine code {machine:g} is neither a known 32- nor 64-bit PE type",
+    )
+
+
+def parse_supported_subtypes(value: Any) -> tuple[PESubtype, ...]:
+    """Normalise a declared capability into a tuple of subtypes.
+
+    Accepts a list of strings, a single string, :class:`PESubtype` members, or
+    ``None``. ``None`` becomes the **empty** tuple: an absent declaration is an
+    absent measurement. Callers must decide what to do with that rather than
+    having it silently widened to "all".
+
+    Enum members are accepted because they are what
+    :func:`detect_pe_subtype` hands back, and ``str(PESubtype.WIN64)`` is
+    ``"PESubtype.WIN64"`` -- not ``"win64"``. Without this branch a caller
+    holding a detection would have to remember to reach through ``.value``
+    before it could use it, and the mistake would surface as a refused
+    registration mentioning ``PESubtype.WIN64`` rather than as a type error.
+    """
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        items: Iterable[Any] = [part for part in value.replace(";", ",").split(",")]
+    else:
+        items = list(value)
+    out: list[PESubtype] = []
+    for item in items:
+        if item is None:
+            continue
+        if isinstance(item, PESubtype):
+            out.append(item)
+            continue
+        text = str(item).strip()
+        if not text:
+            continue
+        try:
+            out.append(PESubtype(text.lower()))
+        except ValueError as exc:
+            raise ValueError(
+                f"unknown PE subtype {text!r}; valid values are "
+                f"{[s.value for s in PESubtype]}"
+            ) from exc
+    # Deterministic order regardless of how the declaration was written, so two
+    # models declaring the same set produce the same provenance string.
+    return tuple(sorted(set(out), key=lambda s: s.value))
+
+
+def subtype_capability_provenance(
+    supported: Iterable[PESubtype],
+    *,
+    dataset_subtypes: Iterable[str] = (),
+) -> dict[str, Any]:
+    """Provenance block recording what a model was measured on.
+
+    ``evaluated`` is recorded separately from ``declared`` so that a model cannot
+    quietly widen its own capability claim by editing one list: the registry
+    compares them, and a widening without new evaluation data is the case worth
+    catching.
+    """
+    declared = tuple(sorted({s.value for s in supported}, key=str))
+    return {
+        "supported_pe_subtypes": declared,
+        "evaluated_pe_subtypes": sorted({str(s) for s in dataset_subtypes}),
+        "routing_policy": "refuse undeclared subtypes; never widen silently",
+        "detector": "clr_header_then_machine_code",
+        "clr_header_feature": CLR_HEADER_FEATURE,
+    }
+
+
+def require_supported_subtype(
+    supported: Iterable[PESubtype],
+    detection: SubtypeDetection,
+    *,
+    model_label: str,
+) -> None:
+    """Raise :class:`SubtypeRoutingError` unless the model covers ``detection``.
+
+    The error message names both sides so an operator reading a log can tell a
+    *misrouted* upload from a *broken* extractor.
+    """
+    allowed = tuple(sorted({s.value for s in supported}, key=str))
+    if detection.subtype.value in allowed:
+        return
+    if not allowed:
+        raise SubtypeRoutingError(
+            f"{model_label} declares no supported PE subtypes, so it cannot be "
+            f"used to score any PE. It was most likely registered without a "
+            f"training_corpus record."
+        )
+    raise SubtypeRoutingError(
+        f"{model_label} was trained and evaluated on {allowed}, but this file is "
+        f"detected as '{detection.subtype.value}' ({detection.reason}). Scoring it "
+        f"would report a prediction from a model with no measured performance for "
+        f"this subtype. Return an inconclusive/unsupported verdict instead, or "
+        f"activate a model that declares '{detection.subtype.value}'."
+    )
