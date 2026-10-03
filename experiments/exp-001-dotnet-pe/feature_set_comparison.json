@@ -1,0 +1,77 @@
+{
+  "question": "Does the v1.1.0 feature set detect better than the v1.0.0 feature set, on identical data, identical split and identical protocol?",
+  "comparable": true,
+  "comparability_reason": "same corpus, same de-duplicated rows, same split fingerprint, same seed, same candidate grid, thresholds chosen on validation only",
+  "v1_1_0": {
+    "n_features": 373,
+    "schema_id": "b8ea3cc711f85c2b",
+    "auc": 0.9973455357838391,
+    "mcc": 0.952020832593529,
+    "f1": 0.9761038874773742,
+    "precision": 0.972566928091598,
+    "recall": 0.9796666666666667,
+    "fpr": 0.027676693486462123,
+    "fnr": 0.02033333333333333,
+    "artifact_sha256": "06ec5c819d786ca994d9d73fcc8186085f63a28ae1a2c556a65e9bf5c86306f7"
+  },
+  "v1_0_0": {
+    "n_features": 231,
+    "schema_id": "9e8169dd826762ec",
+    "auc": 0.9970351367141856,
+    "mcc": 0.949730961848371,
+    "f1": 0.9749188649413331,
+    "precision": 0.9735416320425461,
+    "recall": 0.9763,
+    "fpr": 0.02657496744900344,
+    "fnr": 0.0237,
+    "artifact_sha256": "23e26162361c375186c791fc969f91457912d2708b41d470432abd852d2be749"
+  },
+  "split_fingerprint": {
+    "v1_1_0": "9a415e762b2e4a96cf381d385963aa00",
+    "v1_0_0": "9a415e762b2e4a96cf381d385963aa00",
+    "identical": true
+  },
+  "auc_delta": 0.0003103990696534664,
+  "mcc_delta": 0.0022898707451579625,
+  "auc_delta_direction": "v1.1.0 higher",
+  "paired_test": {
+    "attempted": true,
+    "n_rows": 59953,
+    "paired_bootstrap_auc": {
+      "model_a": "v1.1.0 (373 features)",
+      "model_b": "v1.0.0 (231 features)",
+      "auc_a": 0.9973455357838391,
+      "auc_b": 0.9970351367141856,
+      "difference": 0.0003103990696534664,
+      "method": "paired bootstrap AUC, 2000 resamples, seed 0",
+      "paired": true,
+      "p_value": 0.0004997501249375312,
+      "confidence_interval": [
+        0.00019693513316261513,
+        0.00043073250368619857
+      ],
+      "n_rows": 59953,
+      "n_positive": 30000,
+      "comparable": true,
+      "comparability_reason": "comparable: same corpus, same evaluation split, same selection protocol"
+    },
+    "delong_auc": {
+      "model_a": "v1.1.0 (373 features)",
+      "model_b": "v1.0.0 (231 features)",
+      "auc_a": 0.9973455357838391,
+      "auc_b": 0.9970351367141856,
+      "difference": 0.0003103990696534664,
+      "method": "DeLong (Sun & Xu fast two-AUC covariance)",
+      "paired": true,
+      "p_value": 1.1294423991714895e-07,
+      "confidence_interval": [
+        0.00019571079394514312,
+        0.0004250873453617897
+      ],
+      "n_rows": 59953,
+      "n_positive": 30000,
+      "comparable": true,
+      "comparability_reason": "comparable: same corpus, same evaluation split, same selection protocol"
+    }
+  }
+}

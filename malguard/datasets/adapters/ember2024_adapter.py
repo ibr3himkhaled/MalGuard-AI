@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import numpy as np
 import pandas as pd
@@ -64,11 +64,23 @@ class Ember2024Adapter(BaseDatasetAdapter):
         self,
         file_type: str = "pe",
         data_dir: Path | None = None,
+        pe_subtypes: Sequence[str] | None = None,
     ) -> None:
         if file_type not in VALID_FILE_TYPES:
             raise ValueError(
                 f"file_type must be one of {VALID_FILE_TYPES}, got {file_type!r}"
             )
+        if pe_subtypes is not None:
+            unknown = [s for s in pe_subtypes if s not in PE_SUBTYPES]
+            if unknown:
+                raise ValueError(
+                    f"pe_subtypes must be a subset of {PE_SUBTYPES}, got {unknown!r}"
+                )
+            if not pe_subtypes:
+                raise ValueError("pe_subtypes must not be empty")
+        self.pe_subtypes: tuple[str, ...] = (
+            tuple(pe_subtypes) if pe_subtypes is not None else PE_SUBTYPES
+        )
         self.file_type = file_type
         self.target_analyzer = file_type
         self.name = f"ember2024_{file_type}"
@@ -98,24 +110,39 @@ class Ember2024Adapter(BaseDatasetAdapter):
         return self.file_type.upper()
 
     def _hf_subtypes(self) -> list[str]:
+        """Which EMBER2024 sub-corpora this instance is allowed to touch.
+
+        The PE release is published as three separate archives whose combined
+        size is ~23 GB (Win32 alone is 12.3 GB). Honouring every subtype by
+        default was fine while PE was never populated, but it turns a call to
+        ``download()`` into a multi-hour multi-gigabyte fetch that the caller
+        almost certainly did not intend. Subtypes are therefore selectable, and
+        the default remains the full PE release so existing callers behave
+        exactly as before.
+        """
         if self.file_type != "pe":
             return [self._HF_file_type]
-        return list(PE_SUBTYPES)
+        return list(self.pe_subtypes)
 
-    def download(self, dest: Path | None = None) -> Path:
+    def download(
+        self,
+        dest: Path | None = None,
+        include_challenge: bool = False,
+    ) -> Path:
 
         dest_path = Path(dest) if dest else self._raw_dir
         safe_ensure_dir(dest_path)
 
         subtypes = self._hf_subtypes()
-        for subtype in subtypes:
-            for split in ("train", "test"):
-                zip_name = f"{subtype}_{split}.zip"
-                zip_path = dest_path / zip_name
-                if zip_path.exists():
-                    logger.info(f"  already cached: {zip_name}")
-                    continue
+        archives = [f"{s}_{split}.zip" for s in subtypes for split in ("train", "test")]
+        if include_challenge:
+            archives.append("challenge.zip")
 
+        for zip_name in archives:
+            zip_path = dest_path / zip_name
+            if zip_path.exists():
+                logger.info(f"  already cached: {zip_name}")
+            else:
                 logger.info(f"Downloading {zip_name} from HuggingFace...")
                 try:
                     from huggingface_hub import hf_hub_download
@@ -129,10 +156,10 @@ class Ember2024Adapter(BaseDatasetAdapter):
                     logger.warning(f"Failed to download {zip_name}: {e}")
                     continue
 
-                import zipfile
-                with zipfile.ZipFile(zip_path, "r") as zf:
-                    zf.extractall(dest_path)
-                logger.info(f"  extracted {zip_name}")
+            import zipfile
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall(dest_path)
+            logger.info(f"  extracted {zip_name}")
 
         return dest_path
 

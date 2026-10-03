@@ -25,6 +25,25 @@ UNREGISTERED_PREPROCESSING = "caller supplied"
 UNREGISTERED_MISSING_VALUE_POLICY = "every expected key is required"
 
 
+def _registered_schemas() -> tuple[Any, ...]:
+    """Every feature contract this build knows how to validate against.
+
+    The PE contract is imported lazily and defensively: it is a newer contract
+    than the shipped universal one, and a PE-only deployment that has never
+    trained against it must still be able to score with the universal models.
+    An import failure here would take the whole engine down, so it degrades to
+    "only the universal contract is registered" instead.
+    """
+    schemas: list[Any] = [UNIVERSAL_SCHEMA]
+    try:
+        from malguard.ml.pe_schema import PE_SCHEMA as _PE_SCHEMA
+
+        schemas.append(_PE_SCHEMA)
+    except Exception:  # pragma: no cover - only on a broken install
+        pass
+    return tuple(schemas)
+
+
 class MLEngine:
     def __init__(self, registry: ModelRegistry | None = None) -> None:
         self.registry = registry or ModelRegistry()
@@ -99,26 +118,50 @@ class MLEngine:
     def _schema_for(self, model):
         """Bind ``model`` to its registered schema contract, or ``None``.
 
-        A model that declares ``target_analyzer='universal'`` must match the
-        canonical contract *exactly, including feature order*; otherwise the
-        model was written against a different schema and scoring with it would
-        silently permute every feature.
+        Resolution is by **feature names**, not by the model's declared
+        ``target_analyzer``. Names are the ground truth: they are what actually
+        determines the meaning of column 7. The declared analyzer is used the
+        other way round, as an assertion -- a model that *claims* a contract must
+        match it exactly, including order, or it was written against something
+        else and scoring with it would silently permute every feature.
+
+        Matching names under a different declared analyzer is not an error. A PE
+        model registered as ``target_analyzer='pe'`` still gets its contract
+        resolved by names, and so would a universal model whose label drifted,
+        because the names still describe it unambiguously. Refusing those would
+        trade a labelling defect for an outage.
         """
         names = tuple(model.feature_names)
-        if getattr(model, "target_analyzer", "") == UNIVERSAL_SCHEMA.label:
-            if not UNIVERSAL_SCHEMA.describes(names):
+        if not names:
+            return None
+
+        schemas = _registered_schemas()
+        declared = getattr(model, "target_analyzer", "") or ""
+
+        by_names = next((s for s in schemas if s.describes(names)), None)
+
+        claiming = [s for s in schemas if s.label == declared]
+        if claiming:
+            contract = claiming[0]
+            if not contract.describes(names):
+                other = by_names
+                detail = (
+                    f"; its names do match registered schema "
+                    f"{other.schema_version} (id {other.schema_id})"
+                    if other is not None and other.schema_id != contract.schema_id
+                    else ""
+                )
                 raise FeatureSchemaMismatch(
                     f"model {model.name} v{model.version} targets "
-                    f"'{UNIVERSAL_SCHEMA.label}' but its {len(names)} feature names do not "
-                    f"match registered schema {UNIVERSAL_SCHEMA.schema_version} "
-                    f"(id {UNIVERSAL_SCHEMA.schema_id}, {len(UNIVERSAL_SCHEMA.feature_names)} "
-                    "features in contract order). Reordering or renaming features is a "
-                    "schema change; refusing to score."
+                    f"'{contract.label}' but its {len(names)} feature names do not "
+                    f"match registered schema {contract.schema_version} "
+                    f"(id {contract.schema_id}, {len(contract.feature_names)} "
+                    f"features in contract order). Reordering or renaming features is "
+                    f"a schema change; refusing to score.{detail}"
                 )
-            return UNIVERSAL_SCHEMA
-        if names == UNIVERSAL_SCHEMA.feature_names:
-            return UNIVERSAL_SCHEMA
-        return None
+            return contract
+
+        return by_names
 
     def _resolve_model(
         self,

@@ -89,6 +89,12 @@ _OPTIONAL_HEADER_KEYS: tuple[tuple[str, str], ...] = (
     ("checksum", "checksum"),
 )
 
+#: Public alias of :data:`_STRING_KEYWORDS`. Re-exported under a public name so
+#: the v1.1.0 PE contract (``malguard.ml.pe_features``) can inherit the exact
+#: same vocabulary without importing a private name. The two must stay equal --
+#: ``tests/unit/test_ml/test_pe_features.py`` asserts it.
+STRING_KEYWORDS: tuple[str, ...] = _STRING_KEYWORDS
+
 _extractor = None
 
 

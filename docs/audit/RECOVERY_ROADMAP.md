@@ -32,6 +32,7 @@
 | M9.2 | Vectorizer recovery | H9, ML-5, F-6 | `thrember` recovered, hash-pinned, behaviourally verified; clean env 1054 passed — **closed 2026-09-28** |
 | M10 | Frontend completion | FE-09, FE-10, FE-11, FE-12, FE-13, FE-17, F-3 | History with pagination works — **met**; G10 as a whole **not** passed (FE-14 outstanding) |
 | M11 | Deployment & quality gates | SEC-11/12, M8, M9, M26–M29, L1, L2, TST-10 | `docker compose up` works; `ruff`+`mypy`+CI green — compose, lint, types, coverage and clean checkout **met**; **CI runner not met**, so G11 is **OPEN** |
+| M12.1 | Detection capability: dataset, features, protocol, experiment | M9-LEAK-001 (split-side), ML-2, ML-4, ML-7 | One command; paired controlled experiment — **delivered 2026-10-03**, production untouched |
 | M12 | Final review & demo prep | Everything remaining | Full regression + claim audit + report |
 
 ### Live measurements and release blockers (recorded during M1 / M2)
@@ -668,6 +669,111 @@ action requiring a provider credential, not engineering work. Full evidence in
 
 ---
 
+## M12.1 — Detection Capability: Dataset, Features, Protocol, Experiment
+
+**Delivered 2026-10-03.** Scope was explicitly restricted to the core ML path
+(dataset → extraction → schema → training → evaluation → artifact → inference).
+All infrastructure work stayed deferred; **G11 remains OPEN and untouched.**
+
+**Deliverables:** [`docs/ml/CORE_DATASET_EXPANSION.md`](../../ml/CORE_DATASET_EXPANSION.md) ·
+[`CORE_FEATURE_ENGINEERING.md`](../../ml/CORE_FEATURE_ENGINEERING.md) ·
+[`TRAINING_PROTOCOL.md`](../../ml/TRAINING_PROTOCOL.md) ·
+[`TRAINING_EXPERIMENT_001.md`](../../ml/TRAINING_EXPERIMENT_001.md)
+
+### What was found
+
+The headline was not a missing feature. It was that **the corpus is physically
+duplicated 2×**: 646,315 rows → **326,268 distinct samples**, 320,047 rows
+removed (49.5 %). M9.1 fixed the *reporting* of this; M12.1 fixed the *consequence*.
+A naive random split places both copies of most samples on opposite sides of the
+train/validation boundary, so the validation figure M9 produced was optimistically
+biased by an unquantified amount. De-duplication now runs **before** splitting,
+and cross-split duplicates measure **0**.
+
+Three further defects, each found by reading the extractor against a real record:
+
+| Defect | Effect |
+| --- | --- |
+| `coff.get("time_date_stamp")` — thrember emits `timestamp` | `timestamp` was **0.0 for every PE ever seen** |
+| `section.get("virtual_size")` — thrember emits `vsize` | `vc_0_size`/`vc_1_size` were **0.0 for every PE** |
+| optional header read from the record root, not `header.optional` | the whole 20-column block was read out of `None` |
+| `hash()` on the two thrember string fields | salted per process — **splits unfalsifiable across restarts**, invisible offline |
+
+`timestamp` is now the **highest-importance feature in the trained model**
+(0.02847 gain share, rank 1 of 373). A column that carried no information is the
+one the model leans on most.
+
+Two more honesty defects, both in code that *looked* like it was reporting:
+
+- **`delong_auc` returned `p=None` for every input**, not just near-identical
+  models. The covariance was an outer product (`[[a²,ab],[ab,b²]]`), rank 1 by
+  construction, so the singular-matrix guard fired universally. The first full
+  run recorded `p: null` and that was **accepted as a finding**. Separately,
+  `_placement_values` returned a scalar instead of per-sample values, which
+  invalidated the covariance a second way. Rewritten and verified against
+  brute-force pairwise counts to 6.9e-18.
+- **`wrote_production_model_dir` was a hardcoded `False`** and `MCC` returned
+  `0.0` when undefined. Both now report what they measured (`nan`, and a
+  path-derived answer).
+
+### What was built
+
+- **Dataset** — EMBER2024 `.NET` (PE) + challenge, 1.19 GB, Apache-2.0,
+  128 files. Chosen over Win64 (8.2 GB) and full PE (23.1 GB) on size and on the
+  fact that EMBER's extractor *is* the one the contract targets. The adapter
+  gained `pe_subtypes` and `include_challenge`, because the existing
+  `download()` had no way to avoid a **23 GB** fetch.
+- **Schema `1.1.0`**, id `b8ea3cc711f85c2b` — **373 features** (231 inherited
+  prefix-identical + 142 new), float64. Added **alongside** `1.0.0`, not over it:
+  `MLEngine._schema_for` hard-bound `universal` to the 231-name contract, so
+  bumping in place would have stopped the active production model loading.
+- **Training protocol** — one command
+  (`python -m scripts.ml.train_pe_experiment`), no flag that writes to production,
+  no flag that activates. Test isolation is **structural**:
+  `SplitBundle.rows("test")` raises, `test_rows()` demands a `TestPurpose` and
+  writes to a `SelectionLedger`, and `assert_test_untouched` rejects any selection
+  decision filed under a lawful purpose.
+- **130 new tests** across 13 groups; full ML suite **290 passed, 1 xfailed**.
+
+### Result
+
+EMBER2024 `.NET`, 326,268 distinct samples, seed 20261003,
+fingerprint `9a415e762b2e4a96cf381d385963aa00`.
+
+| | Validation | **Final test** | Challenge |
+| --- | ---: | ---: | ---: |
+| ROC AUC | 0.99877 | **0.99735** | `nan` |
+| MCC | 0.96980 | **0.95202** | `nan` |
+| F1 | 0.98491 | **0.97610** | 0.95585 |
+| FPR | 0.01615 | **0.02768** | `nan` |
+| FNR | 0.01405 | **0.02033** | **0.08456** |
+
+Artifact `06ec5c819d786ca994d9d73fcc8186085f63a28ae1a2c556a65e9bf5c86306f7`.
+
+**Paired controlled comparison** against v1.0.0's 231 features on the *identical*
+59,953 rows and identical split fingerprint: ΔAUC **+0.000310**, ΔMCC **+0.002290**,
+DeLong **p = 1.13e-07**, paired bootstrap **p = 0.0005**, both CIs above zero.
+FNR improved **14.2 % relative** (0.02370 → 0.02033); FPR worsened 4.1 %.
+
+**No model was activated.** All three production digests verified unchanged, and
+`UNIVERSAL_SCHEMA` still hashes to `9e8169dd826762ec`.
+
+### Honest limitations carried forward
+
+1. **`.NET` only** — 8.2 GB of Win64 unused. This is a .NET detector, not a PE detector.
+2. **Challenge FNR 0.08456 — 4.2× the test FNR.** 534 files missed that ~70 AV
+   products had already missed. The model is close to the AV consensus on what AV
+   labels, and materially behind it on what AV does not.
+3. **The improvement is significant but small** (ΔAUC 0.03 %), and the 5 repaired
+   columns are confounded with the 142 new features in one comparison.
+4. **Not bit-reproducible at fixed seed** (multi-threaded histogram accumulation).
+5. **The deployed `xgboost_v1.0` was never measured under this protocol**, so
+   "beats production" is not a claim this run supports.
+
+**Gate G12.1:** met for the core ML path. Activation remains unauthorised.
+
+---
+
 ## Risk Register for the Recovery Phase
 
 | Risk | Likelihood | Mitigation |
@@ -677,9 +783,12 @@ action requiring a provider credential, not engineering work. Full evidence in
 | Isolation refactor (M4) destabilises the working pipeline | Medium | Land behind a feature flag; keep the synchronous path until integration tests pass |
 | Scope creep into P2/P3 features | High | Rule 4 — no features before M5; gate every milestone |
 | Removing `db/` breaks an unnoticed dependency | **Retired** | M7 took option (a), not (b): the layer was wired up rather than deleted, so the risk did not materialise. The same uncertainty in reverse — removing JSON — was closed by a test that walks `analysis_store`'s AST and fails if a JSON import reappears. |
-| Corpus rows are duplicated 2× (M9-LEAK-001), inflating every published sample count | **High** — realised, and **remediated in M9.1** | `num_samples` now means distinct samples everywhere it is produced or published, with `num_rows`, `duplicate_multiplicity` and a prose note alongside, so the 2× inflation cannot recur. Effective `n` is 320,000, not 640,000; point estimates are unaffected and no M9 metric was retracted. The corpus bytes were deliberately not rewritten, since that would destroy the evidence for this finding and breach corpus custody. **Residual:** the corpus is still physically duplicated on disk; the fix is in reporting. Regenerating or formally accepting the duplication remains an open decision. |
-| `train_universal.py` silently bypasses the hardened registry (P-3) | Medium — **reduced in M9.1** | No longer writes to the production directory: hardcoded paths removed, output isolated under `experiments/`, pre-existing output refused, activation gated behind `--allow-production-write`, `--dry-run` fits and writes nothing. Silent feature drift is fixed too — missing features are rejected rather than zero-filled. **Residual and open:** the script still selects its winning model on the test split (`train_universal.py:491` vs. the report at line 520), so its test metrics remain optimistically biased, and it still hand-builds sidecars instead of using `ModelRegistry`. Both need a retrain, which is not authorised. `scripts/ml/train_universal_safe.py` is a validation-only scaffold, not yet a replacement. Do not run this script for real training. |
-| `thrember` (EMBER2024 feature extractor) cannot be reinstalled | **High** — realised | Not on PyPI; the audit copy was installed from a temp directory that has since been deleted, so it survives only inside the existing `.venv`. A clean venv reproduces the other 178 pinned packages exactly but fails 13 PE/EMBER extraction tests without it. **Consequence:** the environment is not fully reproducible, and the existing `.venv` is the only environment able to regenerate EMBER2024 features or models. Restoring it means re-cloning the EMBER2024 repository into durable storage, and must happen before any retrain is trusted. |
+| Corpus rows are duplicated 2× (M9-LEAK-001), inflating every published sample count | **High** — realised; **remediated in M9.1** (reporting) and **M12.1** (split side) | `num_samples` now means distinct samples everywhere it is produced or published, with `num_rows`, `duplicate_multiplicity` and a prose note alongside, so the 2× inflation cannot recur. Effective `n` is 320,000, not 640,000; point estimates are unaffected and no M9 metric was retracted. The corpus bytes were deliberately not rewritten, since that would destroy the evidence for this finding and breach corpus custody. **M12.1 closed the consequence:** de-duplication now runs *before* splitting, so the two copies of a sample can no longer land on opposite sides of the train/validation boundary. Measured 646,315 rows → 326,268 distinct, 320,047 removed (49.5 %), cross-split duplicates **0**. **Residual:** the corpus is still physically duplicated on disk; the fix is in the pipeline, not the bytes. Regenerating or formally accepting the duplication remains an open decision. |
+| A test metric that silently consulted the split it reports on | **High** — realised, and **structurally prevented in M12.1** | `SplitBundle.rows("test")` raises; the only path to test rows is `test_rows(purpose=TestPurpose...)`, which writes to a `SelectionLedger`. `SELECTION_PURPOSES` lists the *illegal* purposes so a new one is refused by default. A selection decision raises **before** the entry is written. `assert_test_untouched` also rejects a selection decision filed under a lawful purpose, and `SelectionLedger.from_dict` restores a saved provenance file without sanitising it. Measured evidence that the protocol holds: the validation→test gap is **AUC −0.00142, FPR 1.71×** — a contaminated run reports a much smaller gap because it selected on the rows it reports. `test_access_count: 1`. |
+| `train_universal.py` silently bypasses the hardened registry (P-3) | Medium — **reduced in M9.1**; **superseded in principle by M12.1** | No longer writes to the production directory: hardcoded paths removed, output isolated under `experiments/`, pre-existing output refused, activation gated behind `--allow-production-write`, `--dry-run` fits and writes nothing. Silent feature drift is fixed too — missing features are rejected rather than zero-filled. **Residual and open:** the script still selects its winning model on the test split (`train_universal.py:491` vs. the report at line 520), so its test metrics remain optimistically biased, and it still hand-builds sidecars instead of using `ModelRegistry`. **M12.1 now provides a replacement entrypoint** — `scripts/ml/train_pe_experiment` — that has no production-write flag, no activation flag, structural test isolation, and full provenance. It targets PE/EMBER2024 rather than the universal corpus, and it has not been used to retrain the production model. **Do not run the old script for real training.** |
+| `thrember` (EMBER2024 feature extractor) cannot be reinstalled | **High** — realised; **exercised again in M12.1** | Not on PyPI; the audit copy was installed from a temp directory that has since been deleted, so it survives only inside the existing `.venv`. A clean venv reproduces the other 178 pinned packages exactly but fails 13 PE/EMBER extraction tests without it. **Consequence:** the environment is not fully reproducible, and the existing `.venv` is the only environment able to regenerate EMBER2024 features or models. Restoring it means re-cloning the EMBER2024 repository into durable storage, and must happen before any retrain is trusted. **M12.1 status: unchanged and now load-bearing.** The whole v1.1.0 contract declares `thrember.PEFeatureExtractor` as its extractor, and `thrember.PEFeatureExtractor.dim = 2568` is *not* the 231-name contract, so training must read raw JSONL rather than the `.dat` path. Any environment that loses `thrember` loses PE feature extraction entirely, not partially. |
+| Statistics and provenance helpers that report a value they did not measure | **High** — realised, and **three instances found in M12.1** | `delong_auc` returned `p=None` for every input (covariance was a rank-1 outer product; `_placement_values` returned a scalar instead of per-sample values), and the first full run recorded `p: null` as if it were a finding. `wrote_production_model_dir` was a hardcoded `False`. `MCC` returned `0.0` when undefined. **Mitigation:** each now derives its answer — the path, `nan`, a real covariance — and reports a `comparability_reason` explaining *why* a value is absent rather than a bare `null`. A refusal now carries an explanation, because a `None` read as a result is the failure mode, not the `None`. Regression-tested against brute-force pairwise counts to 6.9e-18, since a mean-only check cannot detect the tie-handling bug (its mean stays exactly correct while its per-sample values are wrong). |
+| Model artifact not bit-reproducible at a fixed seed | Medium — **discovered in M12.1**, accepted | Three repeat smoke runs produced three different `.joblib` digests at identical seed. Corpus digest, schema id, split fingerprint, threshold and all metrics were identical; only the serialized weights differed. Likely multi-threaded histogram accumulation in XGBoost, where float addition is not associative. **Consequence:** the artifact hash identifies *this* artifact, not a regenerable one, so "re-run the command and check the hash" is not a valid verification. **Mitigation:** only the committed artifact's digest is claimed; reproducibility is asserted over the dataset digest, schema id, names digest, split fingerprint, threshold and metrics, all of which are stable. Regeneration determinism remains **open** — pin `n_jobs=1`, or accept non-determinism explicitly at activation time. |
 
 ---
 

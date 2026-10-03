@@ -122,3 +122,27 @@ blob-report/
 #
 # The revisions are committed like any other source file. __pycache__/ above
 # still covers their compiled forms.
+
+# Training experiments (M12.1)
+#
+# Experiments are the output of an experimental pipeline, never an input to
+# production. What belongs in the audit trail is the evidence -- the metrics,
+# the provenance block, the feature-set comparison, and the model artifact whose
+# SHA-256 the reports quote. What does not is anything a re-run can regenerate
+# from the committed pipeline plus the committed dataset digest: above all the
+# vectorised corpus cache, which is 1.9 GB for the full run.
+#
+# Note the ordering and the two-stage descent. `/experiments/*` excludes the
+# run directories themselves; `!/experiments/*/` then re-includes the
+# *directories* so git descends into them at all. Git does not descend into an
+# excluded directory, so without that second line the negations below could never
+# match anything. Because `/experiments/*` only matches direct children, it
+# cannot reach a nested `cache/`, so that is excluded explicitly -- the earlier
+# version of this block omitted it and would have committed 1.9 GB of .f64.
+/experiments/*
+!/experiments/*/
+/experiments/*/cache/
+/experiments/*.log
+!/experiments/*/*.json
+!/experiments/*/*.md
+!/experiments/*/*.joblib
