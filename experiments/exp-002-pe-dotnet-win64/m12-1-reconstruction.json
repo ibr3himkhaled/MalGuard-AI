@@ -1,0 +1,367 @@
+{
+  "artifact": "experiments\\exp-001-dotnet-pe\\exp-001-dotnet-pe.joblib",
+  "schema_at_training": {
+    "schema_id": "b8ea3cc711f85c2b",
+    "schema_version": "1.1.0"
+  },
+  "source_matrix_schema": {
+    "cache_key": "e412ee4ac6809f43",
+    "schema_id": "4e90a866324b0758",
+    "schema_version": "1.2.0"
+  },
+  "legacy_matrix_schema": {
+    "cache_key": "807803cd0a630b7d",
+    "schema_id": "9e8169dd826762ec",
+    "schema_version": "1.0.0"
+  },
+  "columns_rewritten_by_reencode_method": [
+    "machine",
+    "subsystem"
+  ],
+  "methods": {
+    "hybrid": {
+      "test": {
+        "n_rows": 179946,
+        "n_distinct_samples": 179946,
+        "tp": 88115,
+        "fn": 1885,
+        "recall": 0.9790555555555556,
+        "fnr": 0.020944444444444446,
+        "rebuild_audit": {
+          "method": "hybrid: shared columns copied from the legacy-extracted cache",
+          "columns_from_legacy_cache": 231,
+          "columns_from_pe_cache": 142,
+          "overridden_from_pe": [],
+          "legacy_cache_key": "807803cd0a630b7d",
+          "legacy_schema_version": "1.0.0"
+        }
+      },
+      "challenge": {
+        "n_rows": 6315,
+        "n_distinct_samples": 6315,
+        "tp": 5783,
+        "fn": 532,
+        "recall": 0.9157561361836897,
+        "fnr": 0.08424386381631037,
+        "rebuild_audit": {
+          "method": "hybrid: shared columns copied from the legacy-extracted cache",
+          "columns_from_legacy_cache": 231,
+          "columns_from_pe_cache": 142,
+          "overridden_from_pe": [],
+          "legacy_cache_key": "807803cd0a630b7d",
+          "legacy_schema_version": "1.0.0"
+        }
+      },
+      "verification": {
+        "target_tp": 5781,
+        "reconstructed_tp": 5783,
+        "target_fn": 534,
+        "reconstructed_fn": 532,
+        "target_fnr": 0.0845605700712589,
+        "reconstructed_fnr": 0.08424386381631037,
+        "identical": false
+      }
+    },
+    "hybrid_repaired_extractor": {
+      "test": {
+        "n_rows": 179946,
+        "n_distinct_samples": 179946,
+        "tp": 88204,
+        "fn": 1796,
+        "recall": 0.9800444444444445,
+        "fnr": 0.019955555555555556,
+        "rebuild_audit": {
+          "method": "hybrid: shared columns copied from the legacy-extracted cache",
+          "columns_from_legacy_cache": 226,
+          "columns_from_pe_cache": 147,
+          "overridden_from_pe": [
+            "timestamp",
+            "size_of_headers",
+            "size_of_image",
+            "vc_0_size",
+            "vc_1_size"
+          ],
+          "legacy_cache_key": "807803cd0a630b7d",
+          "legacy_schema_version": "1.0.0"
+        }
+      },
+      "challenge": {
+        "n_rows": 6315,
+        "n_distinct_samples": 6315,
+        "tp": 5781,
+        "fn": 534,
+        "recall": 0.915439429928741,
+        "fnr": 0.0845605700712589,
+        "rebuild_audit": {
+          "method": "hybrid: shared columns copied from the legacy-extracted cache",
+          "columns_from_legacy_cache": 226,
+          "columns_from_pe_cache": 147,
+          "overridden_from_pe": [
+            "timestamp",
+            "size_of_headers",
+            "size_of_image",
+            "vc_0_size",
+            "vc_1_size"
+          ],
+          "legacy_cache_key": "807803cd0a630b7d",
+          "legacy_schema_version": "1.0.0"
+        }
+      },
+      "verification": {
+        "target_tp": 5781,
+        "reconstructed_tp": 5781,
+        "target_fn": 534,
+        "reconstructed_fn": 534,
+        "target_fnr": 0.0845605700712589,
+        "reconstructed_fnr": 0.0845605700712589,
+        "identical": true
+      }
+    },
+    "hybrid_histstd_pe": {
+      "test": {
+        "n_rows": 179946,
+        "n_distinct_samples": 179946,
+        "tp": 88115,
+        "fn": 1885,
+        "recall": 0.9790555555555556,
+        "fnr": 0.020944444444444446,
+        "rebuild_audit": {
+          "method": "hybrid: shared columns copied from the legacy-extracted cache",
+          "columns_from_legacy_cache": 230,
+          "columns_from_pe_cache": 143,
+          "overridden_from_pe": [
+            "hist_std"
+          ],
+          "legacy_cache_key": "807803cd0a630b7d",
+          "legacy_schema_version": "1.0.0"
+        }
+      },
+      "challenge": {
+        "n_rows": 6315,
+        "n_distinct_samples": 6315,
+        "tp": 5783,
+        "fn": 532,
+        "recall": 0.9157561361836897,
+        "fnr": 0.08424386381631037,
+        "rebuild_audit": {
+          "method": "hybrid: shared columns copied from the legacy-extracted cache",
+          "columns_from_legacy_cache": 230,
+          "columns_from_pe_cache": 143,
+          "overridden_from_pe": [
+            "hist_std"
+          ],
+          "legacy_cache_key": "807803cd0a630b7d",
+          "legacy_schema_version": "1.0.0"
+        }
+      },
+      "verification": {
+        "target_tp": 5781,
+        "reconstructed_tp": 5783,
+        "target_fn": 534,
+        "reconstructed_fn": 532,
+        "target_fnr": 0.0845605700712589,
+        "reconstructed_fnr": 0.08424386381631037,
+        "identical": false
+      }
+    },
+    "hybrid_reencoded_enums": {
+      "test": {
+        "n_rows": 179946,
+        "n_distinct_samples": 179946,
+        "tp": 86719,
+        "fn": 3281,
+        "recall": 0.9635444444444444,
+        "fnr": 0.036455555555555554,
+        "rebuild_audit": {
+          "method": "hybrid: shared columns copied from the legacy-extracted cache",
+          "columns_from_legacy_cache": 229,
+          "columns_from_pe_cache": 144,
+          "overridden_from_pe": [
+            "machine",
+            "subsystem"
+          ],
+          "legacy_cache_key": "807803cd0a630b7d",
+          "legacy_schema_version": "1.0.0"
+        }
+      },
+      "challenge": {
+        "n_rows": 6315,
+        "n_distinct_samples": 6315,
+        "tp": 5662,
+        "fn": 653,
+        "recall": 0.8965954077593032,
+        "fnr": 0.10340459224069676,
+        "rebuild_audit": {
+          "method": "hybrid: shared columns copied from the legacy-extracted cache",
+          "columns_from_legacy_cache": 229,
+          "columns_from_pe_cache": 144,
+          "overridden_from_pe": [
+            "machine",
+            "subsystem"
+          ],
+          "legacy_cache_key": "807803cd0a630b7d",
+          "legacy_schema_version": "1.0.0"
+        }
+      },
+      "verification": {
+        "target_tp": 5781,
+        "reconstructed_tp": 5662,
+        "target_fn": 534,
+        "reconstructed_fn": 653,
+        "target_fnr": 0.0845605700712589,
+        "reconstructed_fnr": 0.10340459224069676,
+        "identical": false
+      }
+    },
+    "reencode": {
+      "test": {
+        "n_rows": 179946,
+        "n_distinct_samples": 179946,
+        "tp": 88204,
+        "fn": 1796,
+        "recall": 0.9800444444444445,
+        "fnr": 0.019955555555555556,
+        "rebuild_audit": {
+          "machine": {
+            "distinct_1_2_0_values": 6,
+            "distinct_1_1_0_values": 6,
+            "examples": [
+              {
+                "canonical": 0.0,
+                "canonical_name": "IMAGE_FILE_MACHINE_UNKNOWN",
+                "digest_1_1_0": 4513.0
+              },
+              {
+                "canonical": 332.0,
+                "canonical_name": "IMAGE_FILE_MACHINE_I386",
+                "digest_1_1_0": 44344.0
+              },
+              {
+                "canonical": 452.0,
+                "canonical_name": "IMAGE_FILE_MACHINE_ARMNT",
+                "digest_1_1_0": 3662.0
+              },
+              {
+                "canonical": 512.0,
+                "canonical_name": "IMAGE_FILE_MACHINE_IA64",
+                "digest_1_1_0": 21903.0
+              }
+            ]
+          },
+          "subsystem": {
+            "distinct_1_2_0_values": 9,
+            "distinct_1_1_0_values": 9,
+            "examples": [
+              {
+                "canonical": 0.0,
+                "canonical_name": "IMAGE_SUBSYSTEM_UNKNOWN",
+                "digest_1_1_0": 37869.0
+              },
+              {
+                "canonical": 1.0,
+                "canonical_name": "IMAGE_SUBSYSTEM_NATIVE",
+                "digest_1_1_0": 4024.0
+              },
+              {
+                "canonical": 2.0,
+                "canonical_name": "IMAGE_SUBSYSTEM_WINDOWS_GUI",
+                "digest_1_1_0": 55280.0
+              },
+              {
+                "canonical": 3.0,
+                "canonical_name": "IMAGE_SUBSYSTEM_WINDOWS_CUI",
+                "digest_1_1_0": 33713.0
+              }
+            ]
+          }
+        }
+      },
+      "challenge": {
+        "n_rows": 6315,
+        "n_distinct_samples": 6315,
+        "tp": 5863,
+        "fn": 452,
+        "recall": 0.928424386381631,
+        "fnr": 0.07157561361836896,
+        "rebuild_audit": {
+          "machine": {
+            "distinct_1_2_0_values": 4,
+            "distinct_1_1_0_values": 4,
+            "examples": [
+              {
+                "canonical": 0.0,
+                "canonical_name": "IMAGE_FILE_MACHINE_UNKNOWN",
+                "digest_1_1_0": 4513.0
+              },
+              {
+                "canonical": 332.0,
+                "canonical_name": "IMAGE_FILE_MACHINE_I386",
+                "digest_1_1_0": 44344.0
+              },
+              {
+                "canonical": 34404.0,
+                "canonical_name": "IMAGE_FILE_MACHINE_AMD64",
+                "digest_1_1_0": 30763.0
+              },
+              {
+                "canonical": 43620.0,
+                "canonical_name": "IMAGE_FILE_MACHINE_ARM64",
+                "digest_1_1_0": 24859.0
+              }
+            ]
+          },
+          "subsystem": {
+            "distinct_1_2_0_values": 4,
+            "distinct_1_1_0_values": 4,
+            "examples": [
+              {
+                "canonical": 0.0,
+                "canonical_name": "IMAGE_SUBSYSTEM_UNKNOWN",
+                "digest_1_1_0": 37869.0
+              },
+              {
+                "canonical": 1.0,
+                "canonical_name": "IMAGE_SUBSYSTEM_NATIVE",
+                "digest_1_1_0": 4024.0
+              },
+              {
+                "canonical": 2.0,
+                "canonical_name": "IMAGE_SUBSYSTEM_WINDOWS_GUI",
+                "digest_1_1_0": 55280.0
+              },
+              {
+                "canonical": 3.0,
+                "canonical_name": "IMAGE_SUBSYSTEM_WINDOWS_CUI",
+                "digest_1_1_0": 33713.0
+              }
+            ]
+          }
+        }
+      },
+      "verification": {
+        "target_tp": 5781,
+        "reconstructed_tp": 5863,
+        "target_fn": 534,
+        "reconstructed_fn": 452,
+        "target_fnr": 0.0845605700712589,
+        "reconstructed_fnr": 0.07157561361836896,
+        "identical": false
+      }
+    }
+  },
+  "recorded_target": {
+    "source": "experiments\\exp-001-dotnet-pe\\metrics.json",
+    "threshold": 0.5453574852038652,
+    "n_rows": 6315,
+    "tp": 5781,
+    "fn": 534,
+    "recall": 0.915439429928741,
+    "fnr": 0.0845605700712589
+  },
+  "verification_passed": true,
+  "verified_method": "hybrid_repaired_extractor",
+  "unreconstructible_residual": {
+    "column": "hist_std",
+    "reason": "1.1.0 and 1.2.0 compute the population standard deviation with different but individually correct formulations; the measured disagreement is <=3 ULP on 11 of 900 sampled rows. The hybrid rebuild avoids this entirely by copying the column from the legacy cache."
+  }
+}

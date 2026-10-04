@@ -1,0 +1,256 @@
+{
+  "source": "https://huggingface.co/datasets/joyce8/EMBER2024",
+  "revision": "3d23efef7c0f0b702c5024400cfff4c3744a3832",
+  "split": "test",
+  "raw": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw",
+  "totals": {
+    "rows": 720000,
+    "distinct_sha256": 359994,
+    "duplicate_rows": 359994,
+    "duplicate_share": 0.49999166666666667,
+    "benign": 360000,
+    "malicious": 360000,
+    "benign_share": 0.5
+  },
+  "subtypes_from_pe_header": {
+    "win32": 693106,
+    "unknown": 5738,
+    "dotnet": 3944,
+    "win64": 14448
+  },
+  "subtypes_from_pe_header_detail": {
+    "dotnet": {
+      "rows": 3944,
+      "distinct_sha256": 1966,
+      "duplicate_share": 0.501521,
+      "benign": 834,
+      "malicious": 3110,
+      "benign_share": 0.21146,
+      "usable_for_fpr": false
+    },
+    "win64": {
+      "rows": 14448,
+      "distinct_sha256": 7224,
+      "duplicate_share": 0.5,
+      "benign": 14426,
+      "malicious": 22,
+      "benign_share": 0.998477,
+      "usable_for_fpr": true
+    },
+    "win32": {
+      "rows": 693106,
+      "distinct_sha256": 346553,
+      "duplicate_share": 0.5,
+      "benign": 343076,
+      "malicious": 350030,
+      "benign_share": 0.494983,
+      "usable_for_fpr": true
+    },
+    "unknown": {
+      "rows": 5738,
+      "distinct_sha256": 2869,
+      "duplicate_share": 0.5,
+      "benign": 1404,
+      "malicious": 4334,
+      "benign_share": 0.244685,
+      "usable_for_fpr": true
+    },
+    "<unreadable>": {
+      "rows": 2764,
+      "distinct_sha256": 1382,
+      "duplicate_share": 0.5,
+      "benign": 260,
+      "malicious": 2504,
+      "benign_share": 0.094067,
+      "usable_for_fpr": false
+    }
+  },
+  "rows_classified": 717236,
+  "rows_unreadable": 2764,
+  "subtype_derivable_share": 0.996161,
+  "declared_file_types": {
+    "Win32": 720000
+  },
+  "machine_codes": {
+    "IMAGE_FILE_MACHINE_I386": 697428,
+    "IMAGE_FILE_MACHINE_UNKNOWN": 4364,
+    "IMAGE_FILE_MACHINE_ARM64": 14468,
+    "IMAGE_FILE_MACHINE_THUMB": 504,
+    "IMAGE_FILE_MACHINE_ARMNT": 1080,
+    "IMAGE_FILE_MACHINE_R4000": 186,
+    "IMAGE_FILE_MACHINE_ARM": 276,
+    "<absent>": 244,
+    "IMAGE_FILE_MACHINE_SH3": 34,
+    "IMAGE_FILE_MACHINE_POWERPC": 44,
+    "IMAGE_FILE_MACHINE_SH4": 2,
+    "IMAGE_FILE_MACHINE_ALPHA": 1362,
+    "IMAGE_FILE_MACHINE_MIPSFPU": 2,
+    "IMAGE_FILE_MACHINE_LOONGARCH64": 4,
+    "IMAGE_FILE_MACHINE_RISCV64": 2
+  },
+  "declared_versus_detected_disagreements": {
+    "win32 -> unknown": 5738,
+    "win32 -> dotnet": 3944,
+    "win32 -> win64": 14448
+  },
+  "incompleteness": {
+    "missing_dd_15_size": 2520,
+    "missing_machine_and_dd_15_size": 244
+  },
+  "filename_problems": [],
+  "week_id_range": [
+    52,
+    63
+  ],
+  "distinct_week_ids": 12,
+  "per_week": [
+    {
+      "file": "2024-09-22_2024-09-28_Win32_test.jsonl",
+      "declared_window": "2024-09-22..2024-09-28",
+      "rows": 60000,
+      "benign": 30000,
+      "malicious": 30000,
+      "first_submission_min": "2024-09-22T00:00:02+00:00",
+      "first_submission_max": "2024-09-28T23:59:45+00:00",
+      "window_matches_submissions": true,
+      "days_outside_window": 0
+    },
+    {
+      "file": "2024-09-29_2024-10-05_Win32_test.jsonl",
+      "declared_window": "2024-09-29..2024-10-05",
+      "rows": 60000,
+      "benign": 30000,
+      "malicious": 30000,
+      "first_submission_min": "2024-09-29T00:00:06+00:00",
+      "first_submission_max": "2024-10-05T23:59:55+00:00",
+      "window_matches_submissions": true,
+      "days_outside_window": 0
+    },
+    {
+      "file": "2024-10-06_2024-10-12_Win32_test.jsonl",
+      "declared_window": "2024-10-06..2024-10-12",
+      "rows": 60000,
+      "benign": 30000,
+      "malicious": 30000,
+      "first_submission_min": "2024-10-06T00:00:32+00:00",
+      "first_submission_max": "2024-10-12T23:59:06+00:00",
+      "window_matches_submissions": true,
+      "days_outside_window": 0
+    },
+    {
+      "file": "2024-10-13_2024-10-19_Win32_test.jsonl",
+      "declared_window": "2024-10-13..2024-10-19",
+      "rows": 60000,
+      "benign": 30000,
+      "malicious": 30000,
+      "first_submission_min": "2024-10-12T14:39:40+00:00",
+      "first_submission_max": "2024-10-19T23:59:25+00:00",
+      "window_matches_submissions": true,
+      "days_outside_window": 0
+    },
+    {
+      "file": "2024-10-20_2024-10-26_Win32_test.jsonl",
+      "declared_window": "2024-10-20..2024-10-26",
+      "rows": 60000,
+      "benign": 30000,
+      "malicious": 30000,
+      "first_submission_min": "2024-10-19T08:00:07+00:00",
+      "first_submission_max": "2024-10-26T23:59:12+00:00",
+      "window_matches_submissions": true,
+      "days_outside_window": 0
+    },
+    {
+      "file": "2024-10-27_2024-11-02_Win32_test.jsonl",
+      "declared_window": "2024-10-27..2024-11-02",
+      "rows": 60000,
+      "benign": 30000,
+      "malicious": 30000,
+      "first_submission_min": "2024-10-26T14:38:37+00:00",
+      "first_submission_max": "2024-11-02T23:59:58+00:00",
+      "window_matches_submissions": true,
+      "days_outside_window": 0
+    },
+    {
+      "file": "2024-11-03_2024-11-09_Win32_test.jsonl",
+      "declared_window": "2024-11-03..2024-11-09",
+      "rows": 60000,
+      "benign": 30000,
+      "malicious": 30000,
+      "first_submission_min": "2024-11-02T00:30:12+00:00",
+      "first_submission_max": "2024-11-09T23:59:06+00:00",
+      "window_matches_submissions": true,
+      "days_outside_window": 0
+    },
+    {
+      "file": "2024-11-10_2024-11-16_Win32_test.jsonl",
+      "declared_window": "2024-11-10..2024-11-16",
+      "rows": 60000,
+      "benign": 30000,
+      "malicious": 30000,
+      "first_submission_min": "2024-11-10T00:00:23+00:00",
+      "first_submission_max": "2024-11-16T23:59:52+00:00",
+      "window_matches_submissions": true,
+      "days_outside_window": 0
+    },
+    {
+      "file": "2024-11-17_2024-11-23_Win32_test.jsonl",
+      "declared_window": "2024-11-17..2024-11-23",
+      "rows": 60000,
+      "benign": 30000,
+      "malicious": 30000,
+      "first_submission_min": "2024-11-17T00:01:31+00:00",
+      "first_submission_max": "2024-11-23T23:59:56+00:00",
+      "window_matches_submissions": true,
+      "days_outside_window": 0
+    },
+    {
+      "file": "2024-11-24_2024-11-30_Win32_test.jsonl",
+      "declared_window": "2024-11-24..2024-11-30",
+      "rows": 60000,
+      "benign": 30000,
+      "malicious": 30000,
+      "first_submission_min": "2024-11-23T07:29:26+00:00",
+      "first_submission_max": "2024-11-30T23:59:21+00:00",
+      "window_matches_submissions": true,
+      "days_outside_window": 0
+    },
+    {
+      "file": "2024-12-01_2024-12-07_Win32_test.jsonl",
+      "declared_window": "2024-12-01..2024-12-07",
+      "rows": 60000,
+      "benign": 30000,
+      "malicious": 30000,
+      "first_submission_min": "2024-11-30T07:34:37+00:00",
+      "first_submission_max": "2024-12-07T23:59:07+00:00",
+      "window_matches_submissions": true,
+      "days_outside_window": 0
+    },
+    {
+      "file": "2024-12-08_2024-12-14_Win32_test.jsonl",
+      "declared_window": "2024-12-08..2024-12-14",
+      "rows": 60000,
+      "benign": 30000,
+      "malicious": 30000,
+      "first_submission_min": "2024-12-07T07:21:20+00:00",
+      "first_submission_max": "2024-12-14T23:57:28+00:00",
+      "window_matches_submissions": true,
+      "days_outside_window": 0
+    }
+  ],
+  "checks": {
+    "has_both_classes": true,
+    "has_a_usable_benign_majority_for_fpr": true,
+    "duplicate_rate_matches_the_dotnet_win64_corpora": true,
+    "every_file_is_a_named_test_week": true,
+    "submissions_fall_inside_declared_windows": true,
+    "subtype_derivable_from_most_rows": true,
+    "declared_file_type_agrees_with_pe_header": false
+  },
+  "suitability": "NOT usable as a Win32-only set -- see checks",
+  "what_this_does_not_establish": [
+    "this split contains no training data, so Win32 remains untrainable from it and unsupported for ML prediction",
+    "a clean measurement here does not satisfy the claim policy, which counts distinct *training* samples",
+    "the repository's PE training corpus still holds win32 training samples measured in a single digit",
+    "the publisher's 'Win32' file_type is a label, not a guarantee: rows detected as dotnet, win64 or unknown must be excluded from a Win32 slice before any measurement is taken from them"
+  ]
+}

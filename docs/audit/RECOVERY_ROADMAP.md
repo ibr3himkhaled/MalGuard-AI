@@ -33,6 +33,8 @@
 | M10 | Frontend completion | FE-09, FE-10, FE-11, FE-12, FE-13, FE-17, F-3 | History with pagination works — **met**; G10 as a whole **not** passed (FE-14 outstanding) |
 | M11 | Deployment & quality gates | SEC-11/12, M8, M9, M26–M29, L1, L2, TST-10 | `docker compose up` works; `ruff`+`mypy`+CI green — compose, lint, types, coverage and clean checkout **met**; **CI runner not met**, so G11 is **OPEN** |
 | M12.1 | Detection capability: dataset, features, protocol, experiment | M9-LEAK-001 (split-side), ML-2, ML-4, ML-7 | One command; paired controlled experiment — **delivered 2026-10-03**, production untouched |
+| M12.2 | PE Sprint 2: `.NET` + Win64, subtype safety, reproducibility | Subtype routing, schema repairs, ablation | One command; 3-arm ablation; subtype gate — **delivered 2026-10-03**, production untouched |
+| M12.3 | PE Sprint 3: subtype truth, capability metadata, safe routing | Subtype support claims, `universal` exemption, challenge FNR decomposition | Feature-derived inventory; honest capability records; experimental router — **delivered 2026-10-04**, production untouched |
 | M12 | Final review & demo prep | Everything remaining | Full regression + claim audit + report |
 
 ### Live measurements and release blockers (recorded during M1 / M2)
@@ -907,6 +909,119 @@ one. It passed a naive round-trip test because that test built a second registry
 **Gate G12.2:** met for the ML path. **Activation remains unauthorised** — the
 candidate is better than production *and* has 2.8× its false-positive rate at the
 selected operating point, which is not a deployable trade.
+
+---
+
+## M12.3 — PE Sprint 3: subtype truth, capability metadata, safe routing
+
+**Delivered 2026-10-04.** Production untouched: no model activated, no sidecar
+rewritten, `MLEngine` unmodified. Full suite **1,866 passed, 1 xfailed** (baseline 1,776 + 90
+new). Full detail in `docs/ml/PE_SPRINT_3_REPORT.md`.
+
+### The premise corrections
+
+1. **"EMBER2024's PE side has no `Win32_*` files" — withdrawn.** It is false. `Win32_train.zip`
+   (11.48 GiB) and `Win32_test.zip` (2.42 GiB) are published at `joyce8/EMBER2024`, Apache-2.0, at
+   the same pinned revision (`3d23efe…`) as the `.NET` and Win64 corpora already accepted. M12.2's
+   limitation 1 was wrong on the facts, and the reason it went unnoticed is that nobody had listed
+   the repository tree. `Win32_test.zip` is now fetched, validated and on disk.
+2. **"The candidate's 0.08456 challenge FNR" — it is not the candidate's.** That is M12.1's figure.
+   The Sprint 2 candidate is **0.37530** on the same 6,315 rows — 4.4× worse.
+3. **That 0.08456 is an operating point, not a model property.** M12.1 buys it with a **0.26406
+   test FPR** — 26.4% of benign PE files quarantined — using a threshold chosen by Youden's J on a
+   `.NET`-only validation set and applied to a corpus that is 65% Win64. Re-thresholded to equal
+   false-alarm cost, **M12.1 goes from best (0.08456) to worst (0.49755)** and the production
+   incumbent goes from worst (0.44386) to best (0.29200). The ranking inverts.
+
+### What was measured
+
+* **Subtype inventory, feature-derived** (never filenames — and filenames disagree with PE
+  metadata on **19,680 rows, 1.02%**; 14,640 Win64-named files are .NET binaries, and every
+  challenge filename carries the token `unknown`). `.NET` 226,441 distinct training samples and
+  Win64 433,517 are **claimable**; Win32 (**4 samples, 0 benign**) and malformed/unknown
+  (**38 samples, 55 benign corpus-wide**) are **not**, against a stated ≥1,000 policy.
+* **The challenge set's composition is the finding.** win32 50.86% + unknown 22.91% =
+  **73.77% of the rows being evaluated, backed by 42 distinct training samples**; the two subtypes
+  with 660,000 training rows account for 26.2%.
+* **Win64 degrades 21.72× from test to challenge despite 433,517 training samples.** More of the
+  same distribution is what already failed — this is a distribution shift, not a coverage gap, and
+  it is now separated from the Win32 coverage gap rather than lumped in with it.
+* **M12.1's fitted matrix was reconstructed and verified** (`scripts/ml/reconstruct_prior_schema.py`).
+  It declares schema 1.1.0, which no longer exists; scoring it would have meant feeding it features
+  it was never fitted on, which yields numbers rather than an error. Four strategies were scored;
+  the verified one reproduces M12.1's own recorded confusion matrix **exactly (tp 5,781 / fn 534)**
+  and shows its 231 base columns came from the **v1.0.0 extractor except the five columns the 1.1.0
+  repairs fixed**. Provenance drift that previously would have been guessed at is now recorded.
+* **Threshold analysis, validation-only.** Ten operating points from five objectives, each frozen
+  before test or challenge was read. The "M12.1 achieves 0.08456" phenomenon is reproducible by
+  lowering a threshold: at `cost_ratio:10` the candidate reaches **0.11528** at test FPR 0.06443,
+  and at `cost_ratio:50` **0.02676** at 0.15695 — 3.2× better than M12.1 at 60% of its false-alarm
+  rate. **No winner declared:** no cost ratio is recorded anywhere in the repository.
+
+### Capability metadata and routing
+
+`target_analyzer` is a **contract binding, not a capability claim** — `universal` names a feature
+schema and says nothing about what was measured. The three shipped sidecars' own
+`split_description` reads *"per-format reproduction covers pdf and apk only."* `malguard/ml/capability.py`
+separates the two with a three-state evidence marker (`validated` / `unvalidated` / `unknown`, so
+"checked and failed" and "never checked" cannot share a value), and records `evaluation_subtypes`
+separately from what is claimed.
+
+**All three shipped models resolve to `can_score(any subtype) == False`.** No
+`supported_pe_subtypes` key was added to any sidecar: a helpful edit filling in the subtypes they
+were *probably* trained on would produce a file indistinguishable from one built from measurement.
+A test fails if a future edit gives one of these artifacts a claim it has not earned.
+
+`malguard/ml/pe_routing.py` is an **experimental, non-production** pure function with four
+outcomes — `predict`, `unsupported_subtype`, `inconclusive_subtype`, `no_pe_capability` — keeping
+"we need Win32 data" distinct from "we could not read this file". **ML capability and static
+capability stay separate**: `BaseAnalyzer.analyze` is static-only by construction, the router has
+no path to it, and abstention's worst outcome is a missing ML score, never a missed detection and
+never a clean bill of health.
+
+### Outcome selected: B — strengthen abstention (A documented, C open)
+
+Selected by the causal analysis, not by preference, and **no further training job was started**.
+
+* **A (integrate Win32) is warranted but deferred — and evaluation turned out to be enough.**
+  The corpus exists; the blocker is a ~61–63 GiB peak against 24.2 GiB free on `D:` (`E:` has
+  203.5 GiB and would hold it, but splitting volumes is an owner decision). More importantly, the
+  2.42 GiB test split yields a feature-derived slice of **346,553 distinct Win32 samples at a
+  0.4950 benign share** — 108× the PE corpus's Win32 rows, which have zero benign. A future
+  sprint can *measure* Win32 capability from data already on disk before anyone commits to the
+  11.48 GiB train split.
+* **B is what the evidence demands now.** 36.37% of misses are malformed PE, whose corpus-wide
+  benign count is **55** — the constraint is the absence of benign examples, and those must be
+  found before they can be collected, since `unknown` is by construction the set of files the
+  current contract cannot classify. Separately, the incumbent's **0.88943 Win64 challenge FNR is
+  an abstention failure, not an accuracy failure**: it answers confidently on a subtype with no
+  evidence behind it.
+* **C (Win64 shift) is real and recorded as open.**
+
+### Honest limitations carried forward
+
+1. **No universal PE support is claimed.** Two of four subtypes are unclaimable.
+2. **M12.1's reconstruction is verified, not assumed** — but it reconstructs a *fitted matrix*, not
+   M12.1's training corpus, which remains unnamed.
+3. **The incumbent was not evaluated under comparable conditions**: unnamed training corpus, no
+   seed, no `trained_at`, `worst_evidence_class: D`, 231 features vs 373. Its equal-FPR challenge
+   advantage is arithmetically sound on identical rows but is **not** a deployment recommendation.
+4. **The router abstains on all four subtypes today**, including `.NET` where the incumbent is
+   right 73% of the time. A router that refuses everything is no more useful than one that claims
+   everything; the way out is to *earn* capability records, not to loosen the gate.
+5. **Challenge-set FPR is undefined** for every model and slice — the set has no benign rows.
+6. **`Win32_test.zip` is not Win32-only.** Its own `file_type` field disagrees with the PE headers
+   on 3.35% of rows — including **3,944 `.NET` assemblies** and 14,448 64-bit images. A Win32
+   slice must be cut by extracted metadata, not by the publisher's label. This independently
+   re-confirms the filename-is-not-a-label finding at the level of a whole corpus, from a
+   different publisher, via a machine-readable field rather than a filename.
+7. **Activation remains unauthorised.** No cost ratio is recorded, so no operating point can be
+   selected; and no PE model with a real capability record exists, so the router stays a
+   measurement tool.
+
+**Gate G12.3:** met for the ML path. Production untouched. The `universal` exemption is now
+re-audited against the 0.88943 figure (priority 5 of M12.2, **closed as a finding, not as a
+fix**: the exemption stands, and the reason it must stand is recorded).
 
 ---
 

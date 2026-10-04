@@ -1,0 +1,346 @@
+{
+  "corpus": {
+    "cache": "experiments\\exp-002-pe-dotnet-win64\\cache",
+    "cache_key": "e412ee4ac6809f43",
+    "schema_id": "4e90a866324b0758",
+    "schema_version": "1.2.0",
+    "n_features": 373,
+    "physical_rows": 1926315,
+    "distinct_samples": 966261,
+    "rows_kept_after_dedup": 966261,
+    "dedup": {
+      "physical_rows": 1926315,
+      "distinct_samples": 966261,
+      "rows_after_dedup": 966261,
+      "duplicate_groups": 959946,
+      "duplicated_rows_removed": 960054,
+      "largest_duplicate_group": 4,
+      "multiplicity_histogram": {
+        "1": 6315,
+        "2": 959892,
+        "4": 54
+      }
+    },
+    "split_sizes": {
+      "train": 660000,
+      "validation": 120000,
+      "test": 179946,
+      "challenge": 6315
+    },
+    "split_strategy": "temporal (earlier weeks train, later weeks test)",
+    "subtype_source": "extracted PE metadata via production detect_pe_subtype, applied to every row; filename tokens are reported only for comparison"
+  },
+  "policy": {
+    "min_distinct_training_samples": 1000
+  },
+  "filename_label_vs_detected": {
+    "counts": {
+      "dotnet": {
+        "dotnet": 639978,
+        "unknown": 8,
+        "win32": 14
+      },
+      "unknown": {
+        "dotnet": 842,
+        "unknown": 1447,
+        "win32": 3212,
+        "win64": 814
+      },
+      "win64": {
+        "dotnet": 14640,
+        "unknown": 150,
+        "win64": 1265210
+      }
+    },
+    "rows_where_they_disagree": 19680,
+    "disagreement_fraction": 0.010216
+  },
+  "inventory": {
+    "dotnet": {
+      "subtype": "dotnet",
+      "corpus": {
+        "present": true,
+        "physical_rows": 328097,
+        "distinct_samples": 328097,
+        "benign": 164881,
+        "malicious": 163216,
+        "benign_share": 0.502537,
+        "weeks": 64,
+        "first_week": "2023-09-24",
+        "last_week": "2024-12-08"
+      },
+      "splits": {
+        "train": {
+          "present": true,
+          "physical_rows": 226441,
+          "distinct_samples": 226441,
+          "benign": 114587,
+          "malicious": 111854,
+          "benign_share": 0.506035,
+          "weeks": 44,
+          "first_week": "2023-09-24",
+          "last_week": "2024-07-21"
+        },
+        "validation": {
+          "present": true,
+          "physical_rows": 40378,
+          "distinct_samples": 40378,
+          "benign": 20134,
+          "malicious": 20244,
+          "benign_share": 0.498638,
+          "weeks": 8,
+          "first_week": "2024-07-28",
+          "last_week": "2024-09-15"
+        },
+        "test": {
+          "present": true,
+          "physical_rows": 60436,
+          "distinct_samples": 60436,
+          "benign": 30160,
+          "malicious": 30276,
+          "benign_share": 0.49904,
+          "weeks": 12,
+          "first_week": "2024-09-22",
+          "last_week": "2024-12-08"
+        },
+        "challenge": {
+          "present": true,
+          "physical_rows": 842,
+          "distinct_samples": 842,
+          "benign": 0,
+          "malicious": 842,
+          "benign_share": 0.0,
+          "weeks": 60,
+          "first_week": "2023-09-24",
+          "last_week": "2024-12-08"
+        }
+      },
+      "filename_labels_for_these_rows": {
+        "unknown": 842,
+        "dotnet": 319942,
+        "win64": 7313
+      },
+      "physical_rows_behind_these_samples": 655460,
+      "samples_drawn_from_a_duplicated_group": 327255,
+      "training_coverage": {
+        "distinct_training_samples": 226441,
+        "sufficient_for_claim": true,
+        "policy": "a subtype is claimable only with >= 1000 distinct training samples; below that the model has not seen the subtype in training and its score there measures extrapolation, not capability"
+      }
+    },
+    "win64": {
+      "subtype": "win64",
+      "corpus": {
+        "present": true,
+        "physical_rows": 633419,
+        "distinct_samples": 633419,
+        "benign": 315010,
+        "malicious": 318409,
+        "benign_share": 0.497317,
+        "weeks": 64,
+        "first_week": "2023-09-24",
+        "last_week": "2024-12-08"
+      },
+      "splits": {
+        "train": {
+          "present": true,
+          "physical_rows": 433517,
+          "distinct_samples": 433517,
+          "benign": 215398,
+          "malicious": 218119,
+          "benign_share": 0.496862,
+          "weeks": 44,
+          "first_week": "2023-09-24",
+          "last_week": "2024-07-21"
+        },
+        "validation": {
+          "present": true,
+          "physical_rows": 79590,
+          "distinct_samples": 79590,
+          "benign": 39835,
+          "malicious": 39755,
+          "benign_share": 0.500503,
+          "weeks": 8,
+          "first_week": "2024-07-28",
+          "last_week": "2024-09-15"
+        },
+        "test": {
+          "present": true,
+          "physical_rows": 119498,
+          "distinct_samples": 119498,
+          "benign": 59777,
+          "malicious": 59721,
+          "benign_share": 0.500234,
+          "weeks": 12,
+          "first_week": "2024-09-22",
+          "last_week": "2024-12-08"
+        },
+        "challenge": {
+          "present": true,
+          "physical_rows": 814,
+          "distinct_samples": 814,
+          "benign": 0,
+          "malicious": 814,
+          "benign_share": 0.0,
+          "weeks": 63,
+          "first_week": "2023-09-24",
+          "last_week": "2024-12-08"
+        }
+      },
+      "filename_labels_for_these_rows": {
+        "unknown": 814,
+        "win64": 632605
+      },
+      "physical_rows_behind_these_samples": 1266024,
+      "samples_drawn_from_a_duplicated_group": 632605,
+      "training_coverage": {
+        "distinct_training_samples": 433517,
+        "sufficient_for_claim": true,
+        "policy": "a subtype is claimable only with >= 1000 distinct training samples; below that the model has not seen the subtype in training and its score there measures extrapolation, not capability"
+      }
+    },
+    "win32": {
+      "subtype": "win32",
+      "corpus": {
+        "present": true,
+        "physical_rows": 3219,
+        "distinct_samples": 3219,
+        "benign": 0,
+        "malicious": 3219,
+        "benign_share": 0.0,
+        "weeks": 64,
+        "first_week": "2023-09-24",
+        "last_week": "2024-12-08"
+      },
+      "splits": {
+        "train": {
+          "present": true,
+          "physical_rows": 4,
+          "distinct_samples": 4,
+          "benign": 0,
+          "malicious": 4,
+          "benign_share": 0.0,
+          "weeks": 4,
+          "first_week": "2023-10-15",
+          "last_week": "2024-05-12"
+        },
+        "validation": {
+          "present": false,
+          "physical_rows": 0,
+          "distinct_samples": 0,
+          "benign": 0,
+          "malicious": 0,
+          "benign_share": null,
+          "weeks": 0,
+          "first_week": null,
+          "last_week": null
+        },
+        "test": {
+          "present": true,
+          "physical_rows": 3,
+          "distinct_samples": 3,
+          "benign": 0,
+          "malicious": 3,
+          "benign_share": 0.0,
+          "weeks": 3,
+          "first_week": "2024-09-29",
+          "last_week": "2024-12-08"
+        },
+        "challenge": {
+          "present": true,
+          "physical_rows": 3212,
+          "distinct_samples": 3212,
+          "benign": 0,
+          "malicious": 3212,
+          "benign_share": 0.0,
+          "weeks": 63,
+          "first_week": "2023-09-24",
+          "last_week": "2024-12-08"
+        }
+      },
+      "filename_labels_for_these_rows": {
+        "unknown": 3212,
+        "dotnet": 7
+      },
+      "physical_rows_behind_these_samples": 3226,
+      "samples_drawn_from_a_duplicated_group": 7,
+      "training_coverage": {
+        "distinct_training_samples": 4,
+        "sufficient_for_claim": false,
+        "policy": "a subtype is claimable only with >= 1000 distinct training samples; below that the model has not seen the subtype in training and its score there measures extrapolation, not capability"
+      }
+    },
+    "unknown": {
+      "subtype": "unknown",
+      "corpus": {
+        "present": true,
+        "physical_rows": 1526,
+        "distinct_samples": 1526,
+        "benign": 55,
+        "malicious": 1471,
+        "benign_share": 0.036042,
+        "weeks": 64,
+        "first_week": "2023-09-24",
+        "last_week": "2024-12-08"
+      },
+      "splits": {
+        "train": {
+          "present": true,
+          "physical_rows": 38,
+          "distinct_samples": 38,
+          "benign": 15,
+          "malicious": 23,
+          "benign_share": 0.394737,
+          "weeks": 15,
+          "first_week": "2023-09-24",
+          "last_week": "2024-06-16"
+        },
+        "validation": {
+          "present": true,
+          "physical_rows": 32,
+          "distinct_samples": 32,
+          "benign": 31,
+          "malicious": 1,
+          "benign_share": 0.96875,
+          "weeks": 4,
+          "first_week": "2024-08-04",
+          "last_week": "2024-09-08"
+        },
+        "test": {
+          "present": true,
+          "physical_rows": 9,
+          "distinct_samples": 9,
+          "benign": 9,
+          "malicious": 0,
+          "benign_share": 1.0,
+          "weeks": 3,
+          "first_week": "2024-10-13",
+          "last_week": "2024-11-24"
+        },
+        "challenge": {
+          "present": true,
+          "physical_rows": 1447,
+          "distinct_samples": 1447,
+          "benign": 0,
+          "malicious": 1447,
+          "benign_share": 0.0,
+          "weeks": 64,
+          "first_week": "2023-09-24",
+          "last_week": "2024-12-08"
+        }
+      },
+      "filename_labels_for_these_rows": {
+        "unknown": 1447,
+        "win64": 75,
+        "dotnet": 4
+      },
+      "physical_rows_behind_these_samples": 1605,
+      "samples_drawn_from_a_duplicated_group": 79,
+      "training_coverage": {
+        "distinct_training_samples": 38,
+        "sufficient_for_claim": false,
+        "policy": "a subtype is claimable only with >= 1000 distinct training samples; below that the model has not seen the subtype in training and its score there measures extrapolation, not capability"
+      }
+    }
+  }
+}

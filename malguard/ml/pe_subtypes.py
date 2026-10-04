@@ -195,6 +195,21 @@ def detect_pe_subtype(features: Mapping[str, Any]) -> SubtypeDetection:
             ),
         )
 
+    if clr is None:
+        # A key that is present but null carries no reading. Filing such a file as
+        # native would be the same error as the absent-key case above, reached by a
+        # different route: managed code would be ruled out on the strength of a
+        # value nobody measured.
+        return SubtypeDetection(
+            subtype=PESubtype.UNKNOWN,
+            machine=machine,
+            clr_header_size=None,
+            reason=(
+                f"'{CLR_HEADER_FEATURE}' is present but null, so managed code can be "
+                "neither confirmed nor ruled out; a null reading is not a negative one"
+            ),
+        )
+
     if machine in MACHINE_64BIT_CODES:
         return SubtypeDetection(
             subtype=PESubtype.WIN64,
