@@ -1,0 +1,185 @@
+{
+  "method": "Exact SHA-256 intersection over sorted distinct-identity arrays cached by scripts.ml.scan_ember_source, plus per-identity label bitmask comparison.",
+  "identity_field": "sha256 (row field); filenames are never used to join",
+  "sources": {
+    "pe_challenge": {
+      "distinct": 6315,
+      "benign_distinct": 0,
+      "malicious_distinct": 6315,
+      "self_contradictory_distinct": 0
+    },
+    "pe_corpus_test": {
+      "distinct": 179946,
+      "benign_distinct": 89946,
+      "malicious_distinct": 90000,
+      "self_contradictory_distinct": 0
+    },
+    "pe_corpus_train": {
+      "distinct": 780000,
+      "benign_distinct": 390000,
+      "malicious_distinct": 390000,
+      "self_contradictory_distinct": 0
+    },
+    "win32_test": {
+      "distinct": 359994,
+      "benign_distinct": 179994,
+      "malicious_distinct": 180000,
+      "self_contradictory_distinct": 0
+    },
+    "win32_train": {
+      "distinct": 1560000,
+      "benign_distinct": 780000,
+      "malicious_distinct": 780000,
+      "self_contradictory_distinct": 0
+    }
+  },
+  "pairs": {
+    "pe_challenge vs pe_corpus_test": {
+      "shared_identities": 0,
+      "share_of_left": 0.0,
+      "share_of_right": 0.0,
+      "labels_agree": 0,
+      "labels_agree_share": null,
+      "both_sides_malicious": 0,
+      "label_masks_differ": 0,
+      "examples": []
+    },
+    "pe_challenge vs pe_corpus_train": {
+      "shared_identities": 0,
+      "share_of_left": 0.0,
+      "share_of_right": 0.0,
+      "labels_agree": 0,
+      "labels_agree_share": null,
+      "both_sides_malicious": 0,
+      "label_masks_differ": 0,
+      "examples": []
+    },
+    "pe_challenge vs win32_test": {
+      "shared_identities": 0,
+      "share_of_left": 0.0,
+      "share_of_right": 0.0,
+      "labels_agree": 0,
+      "labels_agree_share": null,
+      "both_sides_malicious": 0,
+      "label_masks_differ": 0,
+      "examples": []
+    },
+    "pe_challenge vs win32_train": {
+      "shared_identities": 0,
+      "share_of_left": 0.0,
+      "share_of_right": 0.0,
+      "labels_agree": 0,
+      "labels_agree_share": null,
+      "both_sides_malicious": 0,
+      "label_masks_differ": 0,
+      "examples": []
+    },
+    "pe_corpus_test vs pe_corpus_train": {
+      "shared_identities": 0,
+      "share_of_left": 0.0,
+      "share_of_right": 0.0,
+      "labels_agree": 0,
+      "labels_agree_share": null,
+      "both_sides_malicious": 0,
+      "label_masks_differ": 0,
+      "examples": []
+    },
+    "pe_corpus_test vs win32_test": {
+      "shared_identities": 0,
+      "share_of_left": 0.0,
+      "share_of_right": 0.0,
+      "labels_agree": 0,
+      "labels_agree_share": null,
+      "both_sides_malicious": 0,
+      "label_masks_differ": 0,
+      "examples": []
+    },
+    "pe_corpus_test vs win32_train": {
+      "shared_identities": 0,
+      "share_of_left": 0.0,
+      "share_of_right": 0.0,
+      "labels_agree": 0,
+      "labels_agree_share": null,
+      "both_sides_malicious": 0,
+      "label_masks_differ": 0,
+      "examples": []
+    },
+    "pe_corpus_train vs win32_test": {
+      "shared_identities": 0,
+      "share_of_left": 0.0,
+      "share_of_right": 0.0,
+      "labels_agree": 0,
+      "labels_agree_share": null,
+      "both_sides_malicious": 0,
+      "label_masks_differ": 0,
+      "examples": []
+    },
+    "pe_corpus_train vs win32_train": {
+      "shared_identities": 0,
+      "share_of_left": 0.0,
+      "share_of_right": 0.0,
+      "labels_agree": 0,
+      "labels_agree_share": null,
+      "both_sides_malicious": 0,
+      "label_masks_differ": 0,
+      "examples": []
+    },
+    "win32_test vs win32_train": {
+      "shared_identities": 0,
+      "share_of_left": 0.0,
+      "share_of_right": 0.0,
+      "labels_agree": 0,
+      "labels_agree_share": null,
+      "both_sides_malicious": 0,
+      "label_masks_differ": 0,
+      "examples": []
+    }
+  },
+  "decision_checks": {
+    "win32_train vs win32_test (publisher's own split)": {
+      "shared_identities": 0,
+      "share_of_left": 0.0,
+      "share_of_right": 0.0,
+      "labels_agree": 0,
+      "labels_agree_share": null,
+      "both_sides_malicious": 0,
+      "label_masks_differ": 0,
+      "examples": [],
+      "verdict": "No shared identity. The two sets are disjoint on SHA-256."
+    },
+    "win32_train vs pe_corpus_train (existing training data)": {
+      "shared_identities": 0,
+      "share_of_left": 0.0,
+      "share_of_right": 0.0,
+      "labels_agree": 0,
+      "labels_agree_share": null,
+      "both_sides_malicious": 0,
+      "label_masks_differ": 0,
+      "examples": [],
+      "verdict": "No shared identity. The two sets are disjoint on SHA-256."
+    },
+    "win32_train vs pe_corpus_test (existing test data)": {
+      "shared_identities": 0,
+      "share_of_left": 0.0,
+      "share_of_right": 0.0,
+      "labels_agree": 0,
+      "labels_agree_share": null,
+      "both_sides_malicious": 0,
+      "label_masks_differ": 0,
+      "examples": [],
+      "verdict": "No shared identity. The two sets are disjoint on SHA-256."
+    },
+    "win32_train vs pe_challenge (evaluation set)": {
+      "shared_identities": 0,
+      "share_of_left": 0.0,
+      "share_of_right": 0.0,
+      "labels_agree": 0,
+      "labels_agree_share": null,
+      "both_sides_malicious": 0,
+      "label_masks_differ": 0,
+      "examples": [],
+      "verdict": "No shared identity. The two sets are disjoint on SHA-256."
+    }
+  },
+  "missing_inputs": []
+}

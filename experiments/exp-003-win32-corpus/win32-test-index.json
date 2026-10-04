@@ -1,0 +1,444 @@
+{
+  "label": "win32_test",
+  "root": "datasets\\ember2024\\pe_win32_test\\raw",
+  "protocol": {
+    "files": [
+      "2024-09-22_2024-09-28_Win32_test.jsonl",
+      "2024-09-29_2024-10-05_Win32_test.jsonl",
+      "2024-10-06_2024-10-12_Win32_test.jsonl",
+      "2024-10-13_2024-10-19_Win32_test.jsonl",
+      "2024-10-20_2024-10-26_Win32_test.jsonl",
+      "2024-10-27_2024-11-02_Win32_test.jsonl",
+      "2024-11-03_2024-11-09_Win32_test.jsonl",
+      "2024-11-10_2024-11-16_Win32_test.jsonl",
+      "2024-11-17_2024-11-23_Win32_test.jsonl",
+      "2024-11-24_2024-11-30_Win32_test.jsonl",
+      "2024-12-01_2024-12-07_Win32_test.jsonl",
+      "2024-12-08_2024-12-14_Win32_test.jsonl"
+    ],
+    "file_count": 12,
+    "rows": 720000,
+    "unparseable_lines": 0,
+    "seconds": 143.88,
+    "rows_per_second": 5004.3,
+    "bytes_read": 11178182420,
+    "throughput_mib_per_second": 74.09,
+    "rss_mib_observed_by_scanner": null,
+    "identity": "sha256 (row field). Filenames are used only for split and week window.",
+    "subtype_rule": "malguard.ml.pe_subtypes.detect_pe_subtype via pe_constants.machine_code",
+    "sample_every": 1
+  },
+  "counts": {
+    "physical_rows": 720000,
+    "label": {
+      "malicious": 360000,
+      "benign": 360000
+    },
+    "detected_subtype": {
+      "win32": 693106,
+      "unknown": 5738,
+      "dotnet": 3944,
+      "win64": 14448,
+      "<unreadable>": 2764
+    },
+    "declared_file_type": {
+      "Win32": 720000
+    },
+    "machine": {
+      "IMAGE_FILE_MACHINE_I386": 697428,
+      "IMAGE_FILE_MACHINE_UNKNOWN": 4364,
+      "IMAGE_FILE_MACHINE_ARM64": 14468,
+      "IMAGE_FILE_MACHINE_THUMB": 504,
+      "IMAGE_FILE_MACHINE_ARMNT": 1080,
+      "IMAGE_FILE_MACHINE_R4000": 186,
+      "IMAGE_FILE_MACHINE_ARM": 276,
+      "<absent>": 244,
+      "IMAGE_FILE_MACHINE_SH3": 34,
+      "IMAGE_FILE_MACHINE_POWERPC": 44,
+      "IMAGE_FILE_MACHINE_SH4": 2,
+      "IMAGE_FILE_MACHINE_ALPHA": 1362,
+      "IMAGE_FILE_MACHINE_MIPSFPU": 2,
+      "IMAGE_FILE_MACHINE_LOONGARCH64": 4,
+      "IMAGE_FILE_MACHINE_RISCV64": 2
+    },
+    "declared_versus_detected": {
+      "Win32 -> unknown": 5738,
+      "Win32 -> dotnet": 3944,
+      "Win32 -> win64": 14448,
+      "Win32 -> <unreadable>": 2764
+    },
+    "field_presence": {
+      "sha256": 720000,
+      "label": 720000,
+      "file_type": 720000,
+      "week_id": 720000,
+      "first_submission_date": 720000,
+      "md5": 720000,
+      "sha1": 720000,
+      "header": 720000,
+      "datadirectories": 720000,
+      "general": 720000
+    },
+    "detector_reasons_sampled": {
+      "no CLR header, machine code 332 is a 32-bit PE type": 138,
+      "no CLR header, machine code 43620 is a 64-bit PE type": 2,
+      "CLR Runtime Header present (dd_15_size=72), so the image carries managed code": 2,
+      "detector could not classify because dd_15_size is absent from the row; reported reason was: 'dd_15_size' is absent, so managed code can be neither confirmed nor ruled out; refusing to classify on machine type alone": 2
+    }
+  },
+  "per_file": [
+    {
+      "name": "2024-09-22_2024-09-28_Win32_test.jsonl",
+      "split_from_filename": "test",
+      "week_token": "2024-09-22",
+      "rows": 60000,
+      "unreadable": 166,
+      "bytes": 866977898,
+      "seconds": 11.14
+    },
+    {
+      "name": "2024-09-29_2024-10-05_Win32_test.jsonl",
+      "split_from_filename": "test",
+      "week_token": "2024-09-29",
+      "rows": 60000,
+      "unreadable": 90,
+      "bytes": 882685457,
+      "seconds": 11.72
+    },
+    {
+      "name": "2024-10-06_2024-10-12_Win32_test.jsonl",
+      "split_from_filename": "test",
+      "week_token": "2024-10-06",
+      "rows": 60000,
+      "unreadable": 96,
+      "bytes": 893095224,
+      "seconds": 11.53
+    },
+    {
+      "name": "2024-10-13_2024-10-19_Win32_test.jsonl",
+      "split_from_filename": "test",
+      "week_token": "2024-10-13",
+      "rows": 60000,
+      "unreadable": 140,
+      "bytes": 930056357,
+      "seconds": 12.08
+    },
+    {
+      "name": "2024-10-20_2024-10-26_Win32_test.jsonl",
+      "split_from_filename": "test",
+      "week_token": "2024-10-20",
+      "rows": 60000,
+      "unreadable": 214,
+      "bytes": 890684694,
+      "seconds": 11.45
+    },
+    {
+      "name": "2024-10-27_2024-11-02_Win32_test.jsonl",
+      "split_from_filename": "test",
+      "week_token": "2024-10-27",
+      "rows": 60000,
+      "unreadable": 190,
+      "bytes": 952375054,
+      "seconds": 12.22
+    },
+    {
+      "name": "2024-11-03_2024-11-09_Win32_test.jsonl",
+      "split_from_filename": "test",
+      "week_token": "2024-11-03",
+      "rows": 60000,
+      "unreadable": 152,
+      "bytes": 916688373,
+      "seconds": 11.78
+    },
+    {
+      "name": "2024-11-10_2024-11-16_Win32_test.jsonl",
+      "split_from_filename": "test",
+      "week_token": "2024-11-10",
+      "rows": 60000,
+      "unreadable": 170,
+      "bytes": 951302014,
+      "seconds": 12.17
+    },
+    {
+      "name": "2024-11-17_2024-11-23_Win32_test.jsonl",
+      "split_from_filename": "test",
+      "week_token": "2024-11-17",
+      "rows": 60000,
+      "unreadable": 258,
+      "bytes": 908662924,
+      "seconds": 11.58
+    },
+    {
+      "name": "2024-11-24_2024-11-30_Win32_test.jsonl",
+      "split_from_filename": "test",
+      "week_token": "2024-11-24",
+      "rows": 60000,
+      "unreadable": 414,
+      "bytes": 979898117,
+      "seconds": 12.48
+    },
+    {
+      "name": "2024-12-01_2024-12-07_Win32_test.jsonl",
+      "split_from_filename": "test",
+      "week_token": "2024-12-01",
+      "rows": 60000,
+      "unreadable": 458,
+      "bytes": 986778589,
+      "seconds": 12.59
+    },
+    {
+      "name": "2024-12-08_2024-12-14_Win32_test.jsonl",
+      "split_from_filename": "test",
+      "week_token": "2024-12-08",
+      "rows": 60000,
+      "unreadable": 416,
+      "bytes": 1018977719,
+      "seconds": 13.12
+    }
+  ],
+  "duplicates": {
+    "distinct_sha256": 359994,
+    "duplicate_rows": 360006,
+    "duplicate_share": 0.500008,
+    "multiplicity_histogram": {
+      "2": 359988,
+      "4": 6
+    },
+    "max_multiplicity": 4,
+    "rows_with_invalid_or_missing_sha256": 0,
+    "distinct_md5": 359994,
+    "note": "Multiplicity is the number of physical rows sharing one SHA-256. A value of 2 for every identity would mean each sample is present twice."
+  },
+  "by_detected_subtype": {
+    "dotnet": {
+      "present": true,
+      "rows": 3944,
+      "distinct_samples": 1966,
+      "duplicate_rows": 1978,
+      "benign_rows": 834,
+      "malicious_rows": 3110,
+      "other_label_rows": 0,
+      "benign_share_of_labelled": 0.21146,
+      "benign_distinct": 411,
+      "malicious_distinct": 1555,
+      "row_share": 0.005478,
+      "empty_digest_rows": 0
+    },
+    "win64": {
+      "present": true,
+      "rows": 14448,
+      "distinct_samples": 7224,
+      "duplicate_rows": 7224,
+      "benign_rows": 14426,
+      "malicious_rows": 22,
+      "other_label_rows": 0,
+      "benign_share_of_labelled": 0.998477,
+      "benign_distinct": 7213,
+      "malicious_distinct": 11,
+      "row_share": 0.020067,
+      "empty_digest_rows": 0
+    },
+    "win32": {
+      "present": true,
+      "rows": 693106,
+      "distinct_samples": 346553,
+      "duplicate_rows": 346553,
+      "benign_rows": 343076,
+      "malicious_rows": 350030,
+      "other_label_rows": 0,
+      "benign_share_of_labelled": 0.494983,
+      "benign_distinct": 171538,
+      "malicious_distinct": 175015,
+      "row_share": 0.962647,
+      "empty_digest_rows": 0
+    },
+    "unknown": {
+      "present": true,
+      "rows": 5738,
+      "distinct_samples": 2869,
+      "duplicate_rows": 2869,
+      "benign_rows": 1404,
+      "malicious_rows": 4334,
+      "other_label_rows": 0,
+      "benign_share_of_labelled": 0.244685,
+      "benign_distinct": 702,
+      "malicious_distinct": 2167,
+      "row_share": 0.007969,
+      "empty_digest_rows": 0
+    },
+    "<unreadable>": {
+      "present": true,
+      "rows": 2764,
+      "distinct_samples": 1382,
+      "duplicate_rows": 1382,
+      "benign_rows": 260,
+      "malicious_rows": 2504,
+      "other_label_rows": 0,
+      "benign_share_of_labelled": 0.094067,
+      "benign_distinct": 130,
+      "malicious_distinct": 1252,
+      "row_share": 0.003839,
+      "empty_digest_rows": 0
+    }
+  },
+  "by_week": {
+    "52": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-09-22_2024-09-28_Win32_test.jsonl"
+      ],
+      "files_count": 1
+    },
+    "53": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-09-29_2024-10-05_Win32_test.jsonl"
+      ],
+      "files_count": 1
+    },
+    "54": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-10-06_2024-10-12_Win32_test.jsonl"
+      ],
+      "files_count": 1
+    },
+    "55": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-10-13_2024-10-19_Win32_test.jsonl"
+      ],
+      "files_count": 1
+    },
+    "56": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-10-20_2024-10-26_Win32_test.jsonl"
+      ],
+      "files_count": 1
+    },
+    "57": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-10-27_2024-11-02_Win32_test.jsonl"
+      ],
+      "files_count": 1
+    },
+    "58": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-11-03_2024-11-09_Win32_test.jsonl"
+      ],
+      "files_count": 1
+    },
+    "59": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-11-10_2024-11-16_Win32_test.jsonl"
+      ],
+      "files_count": 1
+    },
+    "60": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-11-17_2024-11-23_Win32_test.jsonl"
+      ],
+      "files_count": 1
+    },
+    "61": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-11-24_2024-11-30_Win32_test.jsonl"
+      ],
+      "files_count": 1
+    },
+    "62": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-12-01_2024-12-07_Win32_test.jsonl"
+      ],
+      "files_count": 1
+    },
+    "63": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-12-08_2024-12-14_Win32_test.jsonl"
+      ],
+      "files_count": 1
+    }
+  },
+  "by_split": {
+    "test": {
+      "present": true,
+      "rows": 720000,
+      "distinct_samples": 359994,
+      "duplicate_rows": 360006,
+      "duplicate_share": 0.500008,
+      "benign_rows": 360000,
+      "malicious_rows": 360000,
+      "other_label_rows": 0,
+      "identities_with_conflicting_labels": 0,
+      "identities_with_conflicting_labels_share": 0.0,
+      "benign_share_of_labelled": 0.5,
+      "files_count": 12,
+      "week_id_min": 52,
+      "week_id_max": 63,
+      "weeks_contiguous": true,
+      "multiplicity_histogram": {
+        "2": 359988,
+        "4": 6
+      },
+      "identities_spanning_multiple_files": 6,
+      "identities_spanning_multiple_files_share": 1.7e-05,
+      "identities_total": 359994,
+      "hash_cache": "experiments\\exp-003-win32-corpus\\cache\\win32_test.hashes.test.npy",
+      "hash_cache_bytes": 11519808,
+      "label_mask_cache": "experiments\\exp-003-win32-corpus\\cache\\win32_test.hashes.test.labels.npy"
+    }
+  },
+  "temporal": {
+    "first_submission_min": 1726963202,
+    "first_submission_max": 1734220648,
+    "rows_without_submission_date": 0,
+    "distinct_weeks": 12,
+    "weeks_contiguous_from_zero": false
+  },
+  "hash_cache": "experiments\\exp-003-win32-corpus\\cache\\win32_test.hashes.npy",
+  "hash_cache_bytes": 11519808
+}

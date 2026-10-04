@@ -1,0 +1,1244 @@
+{
+  "label": "win32_train",
+  "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+  "protocol": {
+    "files": [
+      "2023-09-24_2023-09-30_Win32_train.jsonl",
+      "2023-10-01_2023-10-07_Win32_train.jsonl",
+      "2023-10-08_2023-10-14_Win32_train.jsonl",
+      "2023-10-15_2023-10-21_Win32_train.jsonl",
+      "2023-10-22_2023-10-28_Win32_train.jsonl",
+      "2023-10-29_2023-11-04_Win32_train.jsonl",
+      "2023-11-05_2023-11-11_Win32_train.jsonl",
+      "2023-11-12_2023-11-18_Win32_train.jsonl",
+      "2023-11-19_2023-11-25_Win32_train.jsonl",
+      "2023-11-26_2023-12-02_Win32_train.jsonl",
+      "2023-12-03_2023-12-09_Win32_train.jsonl",
+      "2023-12-10_2023-12-16_Win32_train.jsonl",
+      "2023-12-17_2023-12-23_Win32_train.jsonl",
+      "2023-12-24_2023-12-30_Win32_train.jsonl",
+      "2023-12-31_2024-01-06_Win32_train.jsonl",
+      "2024-01-07_2024-01-13_Win32_train.jsonl",
+      "2024-01-14_2024-01-20_Win32_train.jsonl",
+      "2024-01-21_2024-01-27_Win32_train.jsonl",
+      "2024-01-28_2024-02-03_Win32_train.jsonl",
+      "2024-02-04_2024-02-10_Win32_train.jsonl",
+      "2024-02-11_2024-02-17_Win32_train.jsonl",
+      "2024-02-18_2024-02-24_Win32_train.jsonl",
+      "2024-02-25_2024-03-02_Win32_train.jsonl",
+      "2024-03-03_2024-03-09_Win32_train.jsonl",
+      "2024-03-10_2024-03-16_Win32_train.jsonl",
+      "2024-03-17_2024-03-23_Win32_train.jsonl",
+      "2024-03-24_2024-03-30_Win32_train.jsonl",
+      "2024-03-31_2024-04-06_Win32_train.jsonl",
+      "2024-04-07_2024-04-13_Win32_train.jsonl",
+      "2024-04-14_2024-04-20_Win32_train.jsonl",
+      "2024-04-21_2024-04-27_Win32_train.jsonl",
+      "2024-04-28_2024-05-04_Win32_train.jsonl",
+      "2024-05-05_2024-05-11_Win32_train.jsonl",
+      "2024-05-12_2024-05-18_Win32_train.jsonl",
+      "2024-05-19_2024-05-25_Win32_train.jsonl",
+      "2024-05-26_2024-06-01_Win32_train.jsonl",
+      "2024-06-02_2024-06-08_Win32_train.jsonl",
+      "2024-06-09_2024-06-15_Win32_train.jsonl",
+      "2024-06-16_2024-06-22_Win32_train.jsonl",
+      "2024-06-23_2024-06-29_Win32_train.jsonl",
+      "2024-06-30_2024-07-06_Win32_train.jsonl",
+      "2024-07-07_2024-07-13_Win32_train.jsonl",
+      "2024-07-14_2024-07-20_Win32_train.jsonl",
+      "2024-07-21_2024-07-27_Win32_train.jsonl",
+      "2024-07-28_2024-08-03_Win32_train.jsonl",
+      "2024-08-04_2024-08-10_Win32_train.jsonl",
+      "2024-08-11_2024-08-17_Win32_train.jsonl",
+      "2024-08-18_2024-08-24_Win32_train.jsonl",
+      "2024-08-25_2024-08-31_Win32_train.jsonl",
+      "2024-09-01_2024-09-07_Win32_train.jsonl",
+      "2024-09-08_2024-09-14_Win32_train.jsonl",
+      "2024-09-15_2024-09-21_Win32_train.jsonl"
+    ],
+    "file_count": 52,
+    "rows": 3120000,
+    "unparseable_lines": 0,
+    "seconds": 454.88,
+    "rows_per_second": 6859.0,
+    "bytes_read": 53744294785,
+    "throughput_mib_per_second": 112.68,
+    "rss_mib_observed_by_scanner": null,
+    "identity": "sha256 (row field). Filenames are used only for split and week window.",
+    "subtype_rule": "malguard.ml.pe_subtypes.detect_pe_subtype via pe_constants.machine_code",
+    "sample_every": 1
+  },
+  "counts": {
+    "physical_rows": 3120000,
+    "label": {
+      "benign": 1560000,
+      "malicious": 1560000
+    },
+    "detected_subtype": {
+      "win32": 3018498,
+      "<unreadable>": 3568,
+      "win64": 53326,
+      "dotnet": 40602,
+      "unknown": 4006
+    },
+    "declared_file_type": {
+      "Win32": 3120000
+    },
+    "machine": {
+      "IMAGE_FILE_MACHINE_I386": 3045348,
+      "<absent>": 1418,
+      "IMAGE_FILE_MACHINE_ARM64": 53854,
+      "IMAGE_FILE_MACHINE_ARMNT": 5760,
+      "IMAGE_FILE_MACHINE_THUMB": 2350,
+      "IMAGE_FILE_MACHINE_ARM": 2216,
+      "IMAGE_FILE_MACHINE_ALPHA": 1948,
+      "IMAGE_FILE_MACHINE_R4000": 1792,
+      "IMAGE_FILE_MACHINE_SH3": 496,
+      "IMAGE_FILE_MACHINE_UNKNOWN": 4318,
+      "IMAGE_FILE_MACHINE_POWERPC": 288,
+      "IMAGE_FILE_MACHINE_SH4": 150,
+      "IMAGE_FILE_MACHINE_CEF": 2,
+      "IMAGE_FILE_MACHINE_MIPSFPU": 14,
+      "IMAGE_FILE_MACHINE_EBC": 4,
+      "IMAGE_FILE_MACHINE_MIPS16": 12,
+      "IMAGE_FILE_MACHINE_R3000": 2,
+      "IMAGE_FILE_MACHINE_LOONGARCH64": 28
+    },
+    "declared_versus_detected": {
+      "Win32 -> <unreadable>": 3568,
+      "Win32 -> win64": 53326,
+      "Win32 -> dotnet": 40602,
+      "Win32 -> unknown": 4006
+    },
+    "field_presence": {
+      "sha256": 3120000,
+      "label": 3120000,
+      "file_type": 3120000,
+      "week_id": 3120000,
+      "first_submission_date": 3120000,
+      "md5": 3120000,
+      "sha1": 3120000,
+      "header": 3120000,
+      "datadirectories": 3120000,
+      "general": 3120000
+    },
+    "detector_reasons_sampled": {
+      "no CLR header, machine code 332 is a 32-bit PE type": 608,
+      "no CLR header, machine code 43620 is a 64-bit PE type": 12,
+      "CLR Runtime Header present (dd_15_size=72), so the image carries managed code": 4
+    }
+  },
+  "per_file": [
+    {
+      "name": "2023-09-24_2023-09-30_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-09-24",
+      "rows": 60000,
+      "unreadable": 160,
+      "bytes": 1032606831,
+      "seconds": 8.44
+    },
+    {
+      "name": "2023-10-01_2023-10-07_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-10-01",
+      "rows": 60000,
+      "unreadable": 94,
+      "bytes": 946454814,
+      "seconds": 7.97
+    },
+    {
+      "name": "2023-10-08_2023-10-14_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-10-08",
+      "rows": 60000,
+      "unreadable": 184,
+      "bytes": 1055809028,
+      "seconds": 8.62
+    },
+    {
+      "name": "2023-10-15_2023-10-21_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-10-15",
+      "rows": 60000,
+      "unreadable": 350,
+      "bytes": 1035072587,
+      "seconds": 8.61
+    },
+    {
+      "name": "2023-10-22_2023-10-28_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-10-22",
+      "rows": 60000,
+      "unreadable": 276,
+      "bytes": 966057856,
+      "seconds": 7.95
+    },
+    {
+      "name": "2023-10-29_2023-11-04_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-10-29",
+      "rows": 60000,
+      "unreadable": 136,
+      "bytes": 1018349990,
+      "seconds": 7.97
+    },
+    {
+      "name": "2023-11-05_2023-11-11_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-11-05",
+      "rows": 60000,
+      "unreadable": 266,
+      "bytes": 997642467,
+      "seconds": 7.83
+    },
+    {
+      "name": "2023-11-12_2023-11-18_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-11-12",
+      "rows": 60000,
+      "unreadable": 52,
+      "bytes": 1044359556,
+      "seconds": 8.41
+    },
+    {
+      "name": "2023-11-19_2023-11-25_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-11-19",
+      "rows": 60000,
+      "unreadable": 44,
+      "bytes": 1069030361,
+      "seconds": 8.98
+    },
+    {
+      "name": "2023-11-26_2023-12-02_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-11-26",
+      "rows": 60000,
+      "unreadable": 62,
+      "bytes": 1023785901,
+      "seconds": 8.64
+    },
+    {
+      "name": "2023-12-03_2023-12-09_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-12-03",
+      "rows": 60000,
+      "unreadable": 26,
+      "bytes": 1043347576,
+      "seconds": 8.73
+    },
+    {
+      "name": "2023-12-10_2023-12-16_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-12-10",
+      "rows": 60000,
+      "unreadable": 50,
+      "bytes": 1080277290,
+      "seconds": 8.97
+    },
+    {
+      "name": "2023-12-17_2023-12-23_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-12-17",
+      "rows": 60000,
+      "unreadable": 20,
+      "bytes": 1125391874,
+      "seconds": 9.25
+    },
+    {
+      "name": "2023-12-24_2023-12-30_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-12-24",
+      "rows": 60000,
+      "unreadable": 24,
+      "bytes": 1096994114,
+      "seconds": 8.92
+    },
+    {
+      "name": "2023-12-31_2024-01-06_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2023-12-31",
+      "rows": 60000,
+      "unreadable": 12,
+      "bytes": 988413301,
+      "seconds": 8.39
+    },
+    {
+      "name": "2024-01-07_2024-01-13_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-01-07",
+      "rows": 60000,
+      "unreadable": 12,
+      "bytes": 953578844,
+      "seconds": 8.39
+    },
+    {
+      "name": "2024-01-14_2024-01-20_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-01-14",
+      "rows": 60000,
+      "unreadable": 14,
+      "bytes": 965094441,
+      "seconds": 8.39
+    },
+    {
+      "name": "2024-01-21_2024-01-27_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-01-21",
+      "rows": 60000,
+      "unreadable": 42,
+      "bytes": 887827917,
+      "seconds": 7.89
+    },
+    {
+      "name": "2024-01-28_2024-02-03_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-01-28",
+      "rows": 60000,
+      "unreadable": 50,
+      "bytes": 1063338027,
+      "seconds": 8.97
+    },
+    {
+      "name": "2024-02-04_2024-02-10_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-02-04",
+      "rows": 60000,
+      "unreadable": 60,
+      "bytes": 1052827491,
+      "seconds": 8.66
+    },
+    {
+      "name": "2024-02-11_2024-02-17_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-02-11",
+      "rows": 60000,
+      "unreadable": 76,
+      "bytes": 1042367676,
+      "seconds": 8.73
+    },
+    {
+      "name": "2024-02-18_2024-02-24_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-02-18",
+      "rows": 60000,
+      "unreadable": 60,
+      "bytes": 1109029798,
+      "seconds": 9.02
+    },
+    {
+      "name": "2024-02-25_2024-03-02_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-02-25",
+      "rows": 60000,
+      "unreadable": 50,
+      "bytes": 1095694701,
+      "seconds": 9.08
+    },
+    {
+      "name": "2024-03-03_2024-03-09_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-03-03",
+      "rows": 60000,
+      "unreadable": 80,
+      "bytes": 1074797264,
+      "seconds": 8.92
+    },
+    {
+      "name": "2024-03-10_2024-03-16_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-03-10",
+      "rows": 60000,
+      "unreadable": 80,
+      "bytes": 1082231068,
+      "seconds": 8.64
+    },
+    {
+      "name": "2024-03-17_2024-03-23_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-03-17",
+      "rows": 60000,
+      "unreadable": 56,
+      "bytes": 1095585804,
+      "seconds": 8.94
+    },
+    {
+      "name": "2024-03-24_2024-03-30_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-03-24",
+      "rows": 60000,
+      "unreadable": 36,
+      "bytes": 1103546133,
+      "seconds": 8.97
+    },
+    {
+      "name": "2024-03-31_2024-04-06_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-03-31",
+      "rows": 60000,
+      "unreadable": 30,
+      "bytes": 1002570121,
+      "seconds": 8.39
+    },
+    {
+      "name": "2024-04-07_2024-04-13_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-04-07",
+      "rows": 60000,
+      "unreadable": 42,
+      "bytes": 1047411087,
+      "seconds": 8.69
+    },
+    {
+      "name": "2024-04-14_2024-04-20_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-04-14",
+      "rows": 60000,
+      "unreadable": 46,
+      "bytes": 1049480528,
+      "seconds": 8.62
+    },
+    {
+      "name": "2024-04-21_2024-04-27_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-04-21",
+      "rows": 60000,
+      "unreadable": 48,
+      "bytes": 1099518072,
+      "seconds": 8.84
+    },
+    {
+      "name": "2024-04-28_2024-05-04_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-04-28",
+      "rows": 60000,
+      "unreadable": 44,
+      "bytes": 995990282,
+      "seconds": 8.19
+    },
+    {
+      "name": "2024-05-05_2024-05-11_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-05-05",
+      "rows": 60000,
+      "unreadable": 48,
+      "bytes": 929263473,
+      "seconds": 8.05
+    },
+    {
+      "name": "2024-05-12_2024-05-18_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-05-12",
+      "rows": 60000,
+      "unreadable": 72,
+      "bytes": 936165773,
+      "seconds": 7.81
+    },
+    {
+      "name": "2024-05-19_2024-05-25_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-05-19",
+      "rows": 60000,
+      "unreadable": 44,
+      "bytes": 1024793772,
+      "seconds": 8.48
+    },
+    {
+      "name": "2024-05-26_2024-06-01_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-05-26",
+      "rows": 60000,
+      "unreadable": 54,
+      "bytes": 1021639472,
+      "seconds": 8.39
+    },
+    {
+      "name": "2024-06-02_2024-06-08_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-06-02",
+      "rows": 60000,
+      "unreadable": 48,
+      "bytes": 1096179231,
+      "seconds": 8.67
+    },
+    {
+      "name": "2024-06-09_2024-06-15_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-06-09",
+      "rows": 60000,
+      "unreadable": 30,
+      "bytes": 1001524770,
+      "seconds": 8.59
+    },
+    {
+      "name": "2024-06-16_2024-06-22_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-06-16",
+      "rows": 60000,
+      "unreadable": 64,
+      "bytes": 1108624282,
+      "seconds": 10.11
+    },
+    {
+      "name": "2024-06-23_2024-06-29_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-06-23",
+      "rows": 60000,
+      "unreadable": 50,
+      "bytes": 1110866824,
+      "seconds": 10.12
+    },
+    {
+      "name": "2024-06-30_2024-07-06_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-06-30",
+      "rows": 60000,
+      "unreadable": 76,
+      "bytes": 1082073495,
+      "seconds": 9.84
+    },
+    {
+      "name": "2024-07-07_2024-07-13_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-07-07",
+      "rows": 60000,
+      "unreadable": 40,
+      "bytes": 1041491891,
+      "seconds": 9.49
+    },
+    {
+      "name": "2024-07-14_2024-07-20_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-07-14",
+      "rows": 60000,
+      "unreadable": 52,
+      "bytes": 1044608151,
+      "seconds": 9.5
+    },
+    {
+      "name": "2024-07-21_2024-07-27_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-07-21",
+      "rows": 60000,
+      "unreadable": 62,
+      "bytes": 1046089004,
+      "seconds": 9.53
+    },
+    {
+      "name": "2024-07-28_2024-08-03_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-07-28",
+      "rows": 60000,
+      "unreadable": 40,
+      "bytes": 1004041746,
+      "seconds": 9.14
+    },
+    {
+      "name": "2024-08-04_2024-08-10_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-08-04",
+      "rows": 60000,
+      "unreadable": 82,
+      "bytes": 935573798,
+      "seconds": 8.44
+    },
+    {
+      "name": "2024-08-11_2024-08-17_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-08-11",
+      "rows": 60000,
+      "unreadable": 42,
+      "bytes": 1039819905,
+      "seconds": 9.17
+    },
+    {
+      "name": "2024-08-18_2024-08-24_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-08-18",
+      "rows": 60000,
+      "unreadable": 18,
+      "bytes": 950762834,
+      "seconds": 8.36
+    },
+    {
+      "name": "2024-08-25_2024-08-31_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-08-25",
+      "rows": 60000,
+      "unreadable": 34,
+      "bytes": 1063904676,
+      "seconds": 9.3
+    },
+    {
+      "name": "2024-09-01_2024-09-07_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-09-01",
+      "rows": 60000,
+      "unreadable": 40,
+      "bytes": 1111512413,
+      "seconds": 9.73
+    },
+    {
+      "name": "2024-09-08_2024-09-14_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-09-08",
+      "rows": 60000,
+      "unreadable": 22,
+      "bytes": 1010058533,
+      "seconds": 8.88
+    },
+    {
+      "name": "2024-09-15_2024-09-21_Win32_train.jsonl",
+      "split_from_filename": "train",
+      "week_token": "2024-09-15",
+      "rows": 60000,
+      "unreadable": 68,
+      "bytes": 940817942,
+      "seconds": 8.25
+    }
+  ],
+  "duplicates": {
+    "distinct_sha256": 1560000,
+    "duplicate_rows": 1560000,
+    "duplicate_share": 0.5,
+    "multiplicity_histogram": {
+      "2": 1560000
+    },
+    "max_multiplicity": 2,
+    "rows_with_invalid_or_missing_sha256": 0,
+    "distinct_md5": 1560000,
+    "note": "Multiplicity is the number of physical rows sharing one SHA-256. A value of 2 for every identity would mean each sample is present twice."
+  },
+  "by_detected_subtype": {
+    "dotnet": {
+      "present": true,
+      "rows": 40602,
+      "distinct_samples": 20301,
+      "duplicate_rows": 20301,
+      "benign_rows": 26012,
+      "malicious_rows": 14590,
+      "other_label_rows": 0,
+      "benign_share_of_labelled": 0.640658,
+      "benign_distinct": 13006,
+      "malicious_distinct": 7295,
+      "row_share": 0.013013,
+      "empty_digest_rows": 0
+    },
+    "win64": {
+      "present": true,
+      "rows": 53326,
+      "distinct_samples": 26663,
+      "duplicate_rows": 26663,
+      "benign_rows": 53242,
+      "malicious_rows": 84,
+      "other_label_rows": 0,
+      "benign_share_of_labelled": 0.998425,
+      "benign_distinct": 26621,
+      "malicious_distinct": 42,
+      "row_share": 0.017092,
+      "empty_digest_rows": 0
+    },
+    "win32": {
+      "present": true,
+      "rows": 3018498,
+      "distinct_samples": 1509249,
+      "duplicate_rows": 1509249,
+      "benign_rows": 1477088,
+      "malicious_rows": 1541410,
+      "other_label_rows": 0,
+      "benign_share_of_labelled": 0.489345,
+      "benign_distinct": 738544,
+      "malicious_distinct": 770705,
+      "row_share": 0.967467,
+      "empty_digest_rows": 0
+    },
+    "unknown": {
+      "present": true,
+      "rows": 4006,
+      "distinct_samples": 2003,
+      "duplicate_rows": 2003,
+      "benign_rows": 2632,
+      "malicious_rows": 1374,
+      "other_label_rows": 0,
+      "benign_share_of_labelled": 0.657014,
+      "benign_distinct": 1316,
+      "malicious_distinct": 687,
+      "row_share": 0.001284,
+      "empty_digest_rows": 0
+    },
+    "<unreadable>": {
+      "present": true,
+      "rows": 3568,
+      "distinct_samples": 1784,
+      "duplicate_rows": 1784,
+      "benign_rows": 1026,
+      "malicious_rows": 2542,
+      "other_label_rows": 0,
+      "benign_share_of_labelled": 0.287556,
+      "benign_distinct": 513,
+      "malicious_distinct": 1271,
+      "row_share": 0.001144,
+      "empty_digest_rows": 0
+    }
+  },
+  "by_week": {
+    "0": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-09-24_2023-09-30_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "1": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-10-01_2023-10-07_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "2": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-10-08_2023-10-14_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "3": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-10-15_2023-10-21_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "4": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-10-22_2023-10-28_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "5": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-10-29_2023-11-04_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "6": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-11-05_2023-11-11_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "7": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-11-12_2023-11-18_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "8": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-11-19_2023-11-25_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "9": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-11-26_2023-12-02_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "10": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-12-03_2023-12-09_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "11": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-12-10_2023-12-16_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "12": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-12-17_2023-12-23_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "13": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-12-24_2023-12-30_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "14": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2023-12-31_2024-01-06_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "15": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-01-07_2024-01-13_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "16": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-01-14_2024-01-20_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "17": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-01-21_2024-01-27_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "18": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-01-28_2024-02-03_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "19": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-02-04_2024-02-10_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "20": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-02-11_2024-02-17_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "21": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-02-18_2024-02-24_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "22": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-02-25_2024-03-02_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "23": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-03-03_2024-03-09_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "24": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-03-10_2024-03-16_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "25": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-03-17_2024-03-23_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "26": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-03-24_2024-03-30_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "27": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-03-31_2024-04-06_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "28": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-04-07_2024-04-13_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "29": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-04-14_2024-04-20_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "30": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-04-21_2024-04-27_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "31": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-04-28_2024-05-04_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "32": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-05-05_2024-05-11_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "33": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-05-12_2024-05-18_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "34": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-05-19_2024-05-25_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "35": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-05-26_2024-06-01_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "36": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-06-02_2024-06-08_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "37": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-06-09_2024-06-15_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "38": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-06-16_2024-06-22_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "39": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-06-23_2024-06-29_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "40": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-06-30_2024-07-06_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "41": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-07-07_2024-07-13_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "42": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-07-14_2024-07-20_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "43": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-07-21_2024-07-27_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "44": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-07-28_2024-08-03_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "45": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-08-04_2024-08-10_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "46": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-08-11_2024-08-17_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "47": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-08-18_2024-08-24_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "48": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-08-25_2024-08-31_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "49": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-09-01_2024-09-07_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "50": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-09-08_2024-09-14_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    },
+    "51": {
+      "rows": 60000,
+      "distinct_samples": 30000,
+      "benign_rows": 30000,
+      "malicious_rows": 30000,
+      "files": [
+        "2024-09-15_2024-09-21_Win32_train.jsonl"
+      ],
+      "files_count": 1
+    }
+  },
+  "by_split": {
+    "train": {
+      "present": true,
+      "rows": 3120000,
+      "distinct_samples": 1560000,
+      "duplicate_rows": 1560000,
+      "duplicate_share": 0.5,
+      "benign_rows": 1560000,
+      "malicious_rows": 1560000,
+      "other_label_rows": 0,
+      "identities_with_conflicting_labels": 0,
+      "identities_with_conflicting_labels_share": 0.0,
+      "benign_share_of_labelled": 0.5,
+      "files_count": 52,
+      "week_id_min": 0,
+      "week_id_max": 51,
+      "weeks_contiguous": true,
+      "multiplicity_histogram": {
+        "2": 1560000
+      },
+      "identities_spanning_multiple_files": 0,
+      "identities_spanning_multiple_files_share": 0.0,
+      "identities_total": 1560000,
+      "hash_cache": "experiments\\exp-003-win32-corpus\\cache\\win32_train.hashes.train.npy",
+      "hash_cache_bytes": 49920000,
+      "label_mask_cache": "experiments\\exp-003-win32-corpus\\cache\\win32_train.hashes.train.labels.npy"
+    }
+  },
+  "temporal": {
+    "first_submission_min": 1695513610,
+    "first_submission_max": 1726963123,
+    "rows_without_submission_date": 0,
+    "distinct_weeks": 52,
+    "weeks_contiguous_from_zero": true
+  },
+  "hash_cache": "experiments\\exp-003-win32-corpus\\cache\\win32_train.hashes.npy",
+  "hash_cache_bytes": 49920000
+}

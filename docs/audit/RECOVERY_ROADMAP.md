@@ -35,6 +35,7 @@
 | M12.1 | Detection capability: dataset, features, protocol, experiment | M9-LEAK-001 (split-side), ML-2, ML-4, ML-7 | One command; paired controlled experiment — **delivered 2026-10-03**, production untouched |
 | M12.2 | PE Sprint 2: `.NET` + Win64, subtype safety, reproducibility | Subtype routing, schema repairs, ablation | One command; 3-arm ablation; subtype gate — **delivered 2026-10-03**, production untouched |
 | M12.3 | PE Sprint 3: subtype truth, capability metadata, safe routing | Subtype support claims, `universal` exemption, challenge FNR decomposition | Feature-derived inventory; honest capability records; experimental router — **delivered 2026-10-04**, production untouched |
+| M12.4 | PE Sprint 4: Win32 training corpus suitability | Win32 claimability, leakage, temporal structure, schema fit | 11.48 GiB corpus fetched to `E:`, integrity-verified, zero leakage — **decision C**, production untouched |
 | M12 | Final review & demo prep | Everything remaining | Full regression + claim audit + report |
 
 ### Live measurements and release blockers (recorded during M1 / M2)
@@ -1025,12 +1026,128 @@ fix**: the exemption stands, and the reason it must stand is recorded).
 
 ---
 
+## M12.4 — PE Sprint 4: Win32 training corpus suitability
+
+**Delivered 2026-10-04. Decision C — POSSIBLE, BUT REQUIRES CURATION.** Production untouched: no
+model trained, no model artifact produced, no model activated, `models/` byte-identical. Full suite
+**1,946 passed, 1 xfailed** (baseline 1,866 + 80 new). Full detail in
+`docs/ml/PE_SPRINT_4_REPORT.md`; measurements in `WIN32_DATASET_VALIDATION.md`; the decision in
+`WIN32_TRAINING_READINESS.md`.
+
+### What was fetched, and the one provenance fact that made it verifiable
+
+`Win32_train.zip` (12,321,281,336 B) from `joyce8/EMBER2024` at pinned revision `3d23efe…`,
+Apache-2.0, onto **`E:`**. `scripts/datasets/fetch_win32_train.py` **refuses any destination on the
+repository volume by default** and names both volumes in the refusal; the guard was verified before
+any bytes moved. Free space was checked first: 218,513,965,056 B against a 65,428,473,424 B peak,
+leaving **70% of the volume free** after the peak.
+
+**The Hub publishes each file's LFS object id, and for an LFS object that id is the file's
+SHA-256.** `fetch_win64.py` discards it; this path keeps it, so integrity is **verified against
+upstream** (`6cf9dea8…`) rather than baselined locally. `main` was confirmed byte-identical to the
+pin file by file. Extracted: **53,744,294,785 B in 52 members, 10.2 min**, streaming with per-member
+CRC; archive then reclaimed.
+
+### What was measured
+
+* **1,560,000 distinct Win32 samples — 738,544 benign / 770,705 malicious.** Every one of the
+  3,120,000 rows is present **exactly twice**, so a row-level loader would double-weight every
+  sample and report a training set twice its size, without error.
+* **Sprint 3's Win32 verdict is overturned.** It found **0 benign** Win32 training samples and
+  4 train samples, and correctly called the subtype unclaimable on that data. There are now
+  738,544. The change comes entirely from data acquisition, not modelling, and it is the largest
+  capability movement in the recovery phase.
+* **50,751 distinct samples are not Win32.** All rows declare `file_type: "Win32"`; **101,502 rows
+  (3.2539%)** read as win64 (53,326), `.NET` (40,602), unknown (4,006) or unreadable (3,568).
+  Importing on the publisher's label would feed more non-Win32 samples than Sprint 3 could find
+  Win32 samples anywhere.
+* **Zero leakage, and the detector was proven able to find non-zero.** All **11** pairwise
+  intersections of the five identity sets are **0** — including the publisher's own train/test
+  split and the challenge set. Because a clean leakage report and a broken leakage check look
+  identical, real identities were planted into a copy of the real cache for all four comparison
+  sources at sizes 1 and 1,000: **every one recovered exactly, in both argument orders.**
+  Two genuine bugs were found doing this — the merge-join subscripted the right-hand array with
+  left-hand indices (**an overrun, and a crash on exactly the inputs where overlap is real**), and
+  the mask reduction indexed past a 720,000-row split.
+* **Schema compatibility: COMPATIBLE.** 1,992 real rows flatten to the production 1.2.0 contract
+  (373 features, float64) exactly, **0 padding** except 6 rows with truncated headers, **31,842
+  fidelity checks with 0 failures**, deterministic. The corpus side is the only side testable:
+  EMBER2024 ships *features*, so a row is already the extractor's output, and extractor behaviour
+  was exercised on **120 host binaries from `C:\Windows\System32`**, explicitly not corpus samples.
+* **Temporal structure is meaningful and must not be shuffled.** 52 contiguous weeks
+  (`week_id` 0–51, 2023-09-24 … 2024-09-21), test 52–63, **zero week overlap** — which is *why*
+  the split intersection is empty rather than small. **No validation split is published**, so any
+  validation set must be carved chronologically from the tail of train; each week holds exactly
+  30,000 distinct samples, so the carve is a count rather than an estimate.
+
+### Three findings that correct the record
+
+1. **`<unreadable>` is not `unknown`, and Sprint 3 conflated them.** A row is unreadable when the
+   detector returns `UNKNOWN` *and a signal it needed was absent* — no evidence, no conclusion; it
+   is unknown when every needed signal was present and still matched nothing. The first
+   implementation required *both* signals absent and was too narrow. Correcting it moved 1,562 rows
+   in the existing corpus from `unknown` to `<unreadable>`, which is why that corpus now reports
+   **no `unknown` bucket at all**. Sprint 3's reported malformed-PE population was roughly doubled.
+2. **22.91% of the challenge set is not PE.** The 1,447 unreadable challenge rows are **exactly**
+   386 ELF, 805 PDF and 256 APK, every one with `general.is_pe = 0`. No PE model can classify them
+   because they are not PE inputs, so **challenge coverage is capped at 77.09%** however good the
+   model gets. Sprint 3 read this as a model coverage gap to close; it is a gap in the
+   *evaluation set*. The same 1,447 files sit inside the existing PE corpus.
+3. **The gap is routing before it is data.** Win32 is 50.86% of the challenge and the training data
+   now exists. What does not exist is an active Win32 model to route to — a modelling change, out
+   of scope here.
+
+### Decision C, precisely
+
+Not **A**: three things fail *silently* if the corpus is used as published — the 2× duplication,
+the 50,751 non-Win32 distinct samples, and the absence of a validation split (a random carve puts
+week 51 beside week 0). Not **B**: none of those is a defect needing judgement. Label conflicts
+**0**, invalid digests **0**, unparseable lines **0**, leakage **0**, schema **COMPATIBLE**, and
+**no human judgement is required** — each step is a deterministic filter whose effect is measured.
+After deduplication to identities, subtype filtering on detected metadata, and a chronological
+carve, the corpus is **A (READY)**: 1,509,249 distinct Win32, 738,544 benign / 770,705 malicious,
+both classes far above the ≥1,000-sample policy.
+
+### Honest limitations carried forward
+
+1. **Near-duplicates are unmeasured.** Not inferable from SHA-256; MD5 == SHA-256 rules out cheap
+   collisions and nothing else. Recorded as a gap, not a zero.
+2. **The flattener silently defaults all 158 required keys** rather than raising — a missing
+   required field is substituted in 158/158 cases. Enforcement is real but lives only in
+   `check_feature_schema`, which does reject an incomplete vector. The policy is enforced at the
+   gate and lax at the flattener.
+3. **Six names are dead output** in the universal EMBER2024 flattener (`sec_2_entropy`,
+   `sec_2_size`, `sec_3_entropy`, `sec_3_size`, `vc_2_size`, `vc_3_size`) — outside its own
+   231-name contract. Harmless (never selected), recorded, not changed.
+4. **A throughput figure measured nothing** and reported 1.99e12 rows/s from a timer started
+   immediately before it was read. Fixed and re-measured at 787 rows/s, labelled as excluding
+   JSON parsing.
+5. **`fetch_win64.py` discards `lfs.oid`.** The `.NET` and Win64 corpora were accepted with a
+   local baseline for want of it; they should be re-verified against upstream hashes at leisure.
+6. **Activation remains unauthorised**, and no cost ratio is recorded anywhere in the repository,
+   so no operating point can be selected.
+
+### Next, in priority order
+
+1. **Build the Win32 PE model.** Data exists and is validated; the routing gap does not close by
+   itself.
+2. **Decide the non-PE challenge question** — accept the 77.09% ceiling, or commission a non-PE
+   classifier. Stop implying the shortfall is a model defect.
+3. **Measure near-duplicates** if this corpus is ever combined with the existing PE sub-corpora.
+4. **Route the 50,751 non-Win32 distinct samples** to the Win64/`.NET` models, where M12.2
+   measured a need, instead of dropping them.
+
+**Gate G12.4:** met for the ML path. Decision recorded, evidence committed, production untouched,
+zero contamination of any existing corpus, test split or challenge file.
+
+---
+
 ## Risk Register for the Recovery Phase
 
 | Risk | Likelihood | Mitigation |
 | --- | --- | --- |
 | M3 (schema alignment) proves too large for the available time | **High** | Ship the *guard* first (refuse rather than lie) — acceptable outcome; align PE as M3b |
-| EMBER2024 PE data cannot be recovered | Medium | D3 fallback (BODMAS) or restrict the product to formats with data; document honestly |
+| EMBER2024 PE data cannot be recovered | **Retired** — materialised in **M12.4** | **Realised and closed.** The fallback (BODMAS, or restricting the product to formats with data) was never needed. `.NET` and Win64 were recovered in M12.2, `Win32_test.zip` in M12.3, and the full **`Win32_train.zip` (11.48 GiB, 1,560,000 distinct samples)** in M12.4, integrity-verified against the upstream SHA-256 and shown to have **zero** overlap with every existing split and the challenge set. What remains open is not recovery but **usability**: the corpus needs three deterministic curation steps (deduplicate to identities, subtype-filter on detected metadata, carve validation chronologically) before a Win32 model can be trained on it. |
 | Isolation refactor (M4) destabilises the working pipeline | Medium | Land behind a feature flag; keep the synchronous path until integration tests pass |
 | Scope creep into P2/P3 features | High | Rule 4 — no features before M5; gate every milestone |
 | Removing `db/` breaks an unnoticed dependency | **Retired** | M7 took option (a), not (b): the layer was wired up rather than deleted, so the risk did not materialise. The same uncertainty in reverse — removing JSON — was closed by a test that walks `analysis_store`'s AST and fails if a JSON import reappears. |

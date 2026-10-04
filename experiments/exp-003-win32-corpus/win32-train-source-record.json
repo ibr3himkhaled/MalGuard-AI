@@ -1,0 +1,153 @@
+{
+  "record_type": "pre-download source record",
+  "written_before_download": true,
+  "purpose": "Establish what the publisher says about Win32_train.zip before any bytes arrive, so that later measurements are compared against a recorded expectation rather than against hindsight.",
+  "source": {
+    "official": "https://huggingface.co/datasets/joyce8/EMBER2024",
+    "repo_id": "joyce8/EMBER2024",
+    "revision_requested": "3d23efef7c0f0b702c5024400cfff4c3744a3832",
+    "kind": "verified",
+    "note": "main and the pinned revision were compared file by file on lfs.oid; no drift means every sub-corpus here is one immutable snapshot."
+  },
+  "revision_drift_vs_main": {
+    "files_differing": [],
+    "identical": true,
+    "kind": "verified"
+  },
+  "license": {
+    "hub_card": "apache-2.0",
+    "readme_frontmatter": "apache-2.0",
+    "kind": "verified",
+    "agree": true,
+    "note": "Read from the source rather than assumed. An unlabelled license is not permission to train on, and would block the fetch."
+  },
+  "artifact": {
+    "name": "Win32_train.zip",
+    "archive_bytes": 12321281336,
+    "archive_bytes_kind": "published",
+    "upstream_sha256": "6cf9dea847960115f65d405d38b6b09d38c87225c8288dafedf00fed2512b1d4",
+    "upstream_sha256_kind": "published",
+    "upstream_reference": "huggingface.co LFS object id, which is the file's SHA-256",
+    "git_blob_id": "204f2995125da3ce3ce35ee2a4391e57dd2391da",
+    "is_lfs": true,
+    "win32_training_artifacts_in_repo": [
+      "Win32_test.zip",
+      "Win32_train.zip"
+    ],
+    "note": "One Win32 training archive is published. There is no separate Win32 validation archive and no Win32-specific challenge archive."
+  },
+  "expected_extracted_size": {
+    "published": null,
+    "published_note": "The publisher does not state an extracted size.",
+    "projection_bytes": 53107186814,
+    "projection": {
+      "method": "ratio measured on the sibling archive actually extracted in Sprint 3",
+      "numerator": "Win32_test.zip extracted bytes = 11,178,182,420",
+      "denominator": "Win32_test.zip archive bytes = 2,593,425,203",
+      "ratio": 4.3102
+    },
+    "kind": "derived",
+    "usage": "download planning and storage budgeting only; never quoted as a result"
+  },
+  "expected_split_structure": {
+    "kind": "published",
+    "weeks_total": 64,
+    "train_weeks": 52,
+    "test_weeks": 12,
+    "train_week_id_range": [
+      0,
+      51
+    ],
+    "test_week_id_range": [
+      52,
+      63
+    ],
+    "corpus_window": "VirusTotal uploads 2023-09-24 .. 2024-12-14",
+    "train_window": "2023-09-24 .. 2024-09-15",
+    "test_window": "2024-09-22 .. 2024-12-14",
+    "validation_split_published": false,
+    "validation_note": "The publisher defines exactly two PE splits, train and test. There is no validation split, so any validation set used downstream must be carved out of train chronologically, never randomly.",
+    "challenge_set": "a single cross-format challenge.zip of 6,315 malicious files"
+  },
+  "expected_label_structure": {
+    "kind": "published",
+    "primary_label": "integer 0 = benign, 1 = malicious",
+    "label_types_advertised": 7,
+    "observed_on_disk": [
+      "sha256",
+      "sha1",
+      "md5",
+      "label",
+      "file_type",
+      "week_id",
+      "first_submission_date",
+      "last_analysis_date"
+    ],
+    "observed_field_provenance": "The fields listed above were read from rows of the sibling Win32_test.zip, not from documentation.",
+    "subtype_label_field": "file_type",
+    "subtype_label_is_publisher_asserted": true,
+    "subtype_label_warning": "file_type is a publisher assertion. Sprint 3 found it disagrees with the extracted PE headers on 3.35% of the Win32 *test* rows, including 3,944 .NET assemblies. It is recorded here as an expectation to be tested, never as a ground truth."
+  },
+  "published_row_counts_all_formats": {
+    "kind": "published",
+    "table": {
+      "win32": {
+        "weekly": 30000,
+        "train_total": 1560000,
+        "test_total": 360000
+      },
+      "win64": {
+        "weekly": 10000,
+        "train_total": 520000,
+        "test_total": 120000
+      },
+      ".net": {
+        "weekly": 5000,
+        "train_total": 260000,
+        "test_total": 60000
+      },
+      "apk": {
+        "weekly": 4000,
+        "train_total": 208000,
+        "test_total": 48000
+      },
+      "pdf": {
+        "weekly": 1000,
+        "train_total": 52000,
+        "test_total": 12000
+      },
+      "elf": {
+        "weekly": 500,
+        "train_total": 26000,
+        "test_total": 6000
+      }
+    },
+    "source": "README file statistics table at the pinned revision"
+  },
+  "row_count_expectation_for_this_archive": {
+    "kind": "derived",
+    "published_distinct_train_total": 1560000,
+    "published_weekly": 30000,
+    "published_test_total": 360000,
+    "physical_rows_prediction": 3120000,
+    "derivation": "The README states the Win32 test split holds 360,000 rows. Sprint 3 measured 720,000 physical rows in that archive against 359,994 distinct SHA-256 values -- a 49.999% duplicate share. The published count is therefore a count of distinct files, and the JSONL carries each sample roughly twice. The same factor is predicted for train: about 3,120,000 physical rows over about 1,560,000 distinct.",
+    "falsifiable": true,
+    "note": "This is the single most consequential assumption in the sprint, because the claim policy counts distinct samples. It is a prediction to be measured, not a basis for any conclusion."
+  },
+  "existing_source_manifest": {
+    "path": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw\\win32_test_manifest.json",
+    "revision": "3d23efef7c0f0b702c5024400cfff4c3744a3832",
+    "license": "apache-2.0",
+    "archives": [
+      "Win32_test.zip"
+    ],
+    "archive_sizes": {
+      "Win32_test.zip": 2593425203
+    }
+  },
+  "pe_corpus_state": {
+    "kind": "verified",
+    "win32_files_in_existing_pe_corpus": 0,
+    "note": "The existing PE corpus holds 52 Dot_Net + 52 Win64 train files, 12 + 12 test files and 64 challenge files, and no Win32 file at all. The 3,219 Win32 samples in the Sprint 3 inventory are rows *inside* the Dot_Net and Win64 files whose PE headers read as Win32 -- the filename-is-not-a-label finding again."
+  }
+}

@@ -1,0 +1,1009 @@
+{
+  "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+  "method": "Per-week rows divided by the measured multiplicity. Exact, not an estimate, but only while identities_spanning_multiple_files == 0 and every identity occurs exactly twice inside one week. Both are re-stated here because the whole conversion depends on them, and rows_to_distinct raises if either stops holding.",
+  "invariant": {
+    "multiplicity": 2,
+    "identities_span_multiple_files": false,
+    "distinct_is_rows_divided_by": 2
+  },
+  "unparseable_lines": 0,
+  "seconds": 448.05,
+  "per_week": {
+    "0": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58058,
+        "<unreadable>": 160,
+        "win64": 750,
+        "dotnet": 1026,
+        "unknown": 6
+      },
+      "distinct_by_subtype": {
+        "win32": 29029,
+        "<unreadable>": 80,
+        "win64": 375,
+        "dotnet": 513,
+        "unknown": 3
+      }
+    },
+    "1": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57964,
+        "dotnet": 938,
+        "win64": 988,
+        "unknown": 16,
+        "<unreadable>": 94
+      },
+      "distinct_by_subtype": {
+        "win32": 28982,
+        "dotnet": 469,
+        "win64": 494,
+        "unknown": 8,
+        "<unreadable>": 47
+      }
+    },
+    "2": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58212,
+        "dotnet": 916,
+        "win64": 682,
+        "<unreadable>": 184,
+        "unknown": 6
+      },
+      "distinct_by_subtype": {
+        "win32": 29106,
+        "dotnet": 458,
+        "win64": 341,
+        "<unreadable>": 92,
+        "unknown": 3
+      }
+    },
+    "3": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57250,
+        "dotnet": 902,
+        "<unreadable>": 350,
+        "win64": 1472,
+        "unknown": 26
+      },
+      "distinct_by_subtype": {
+        "win32": 28625,
+        "dotnet": 451,
+        "<unreadable>": 175,
+        "win64": 736,
+        "unknown": 13
+      }
+    },
+    "4": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57866,
+        "unknown": 156,
+        "win64": 624,
+        "dotnet": 1078,
+        "<unreadable>": 276
+      },
+      "distinct_by_subtype": {
+        "win32": 28933,
+        "unknown": 78,
+        "win64": 312,
+        "dotnet": 539,
+        "<unreadable>": 138
+      }
+    },
+    "5": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58058,
+        "dotnet": 1042,
+        "win64": 754,
+        "<unreadable>": 136,
+        "unknown": 10
+      },
+      "distinct_by_subtype": {
+        "win32": 29029,
+        "dotnet": 521,
+        "win64": 377,
+        "<unreadable>": 68,
+        "unknown": 5
+      }
+    },
+    "6": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57874,
+        "dotnet": 982,
+        "win64": 876,
+        "<unreadable>": 266,
+        "unknown": 2
+      },
+      "distinct_by_subtype": {
+        "win32": 28937,
+        "dotnet": 491,
+        "win64": 438,
+        "<unreadable>": 133,
+        "unknown": 1
+      }
+    },
+    "7": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58214,
+        "win64": 770,
+        "dotnet": 950,
+        "<unreadable>": 52,
+        "unknown": 14
+      },
+      "distinct_by_subtype": {
+        "win32": 29107,
+        "win64": 385,
+        "dotnet": 475,
+        "<unreadable>": 26,
+        "unknown": 7
+      }
+    },
+    "8": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58580,
+        "win64": 550,
+        "dotnet": 814,
+        "<unreadable>": 44,
+        "unknown": 12
+      },
+      "distinct_by_subtype": {
+        "win32": 29290,
+        "win64": 275,
+        "dotnet": 407,
+        "<unreadable>": 22,
+        "unknown": 6
+      }
+    },
+    "9": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57648,
+        "win64": 1178,
+        "dotnet": 1080,
+        "<unreadable>": 62,
+        "unknown": 32
+      },
+      "distinct_by_subtype": {
+        "win32": 28824,
+        "win64": 589,
+        "dotnet": 540,
+        "<unreadable>": 31,
+        "unknown": 16
+      }
+    },
+    "10": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57986,
+        "dotnet": 1010,
+        "win64": 966,
+        "unknown": 12,
+        "<unreadable>": 26
+      },
+      "distinct_by_subtype": {
+        "win32": 28993,
+        "dotnet": 505,
+        "win64": 483,
+        "unknown": 6,
+        "<unreadable>": 13
+      }
+    },
+    "11": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58488,
+        "win64": 648,
+        "dotnet": 774,
+        "unknown": 40,
+        "<unreadable>": 50
+      },
+      "distinct_by_subtype": {
+        "win32": 29244,
+        "win64": 324,
+        "dotnet": 387,
+        "unknown": 20,
+        "<unreadable>": 25
+      }
+    },
+    "12": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58414,
+        "dotnet": 730,
+        "win64": 834,
+        "<unreadable>": 20,
+        "unknown": 2
+      },
+      "distinct_by_subtype": {
+        "win32": 29207,
+        "dotnet": 365,
+        "win64": 417,
+        "<unreadable>": 10,
+        "unknown": 1
+      }
+    },
+    "13": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58638,
+        "win64": 566,
+        "dotnet": 772,
+        "<unreadable>": 24
+      },
+      "distinct_by_subtype": {
+        "win32": 29319,
+        "win64": 283,
+        "dotnet": 386,
+        "<unreadable>": 12
+      }
+    },
+    "14": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58414,
+        "win64": 740,
+        "dotnet": 830,
+        "<unreadable>": 12,
+        "unknown": 4
+      },
+      "distinct_by_subtype": {
+        "win32": 29207,
+        "win64": 370,
+        "dotnet": 415,
+        "<unreadable>": 6,
+        "unknown": 2
+      }
+    },
+    "15": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "dotnet": 3370,
+        "win32": 56396,
+        "win64": 206,
+        "unknown": 16,
+        "<unreadable>": 12
+      },
+      "distinct_by_subtype": {
+        "dotnet": 1685,
+        "win32": 28198,
+        "win64": 103,
+        "unknown": 8,
+        "<unreadable>": 6
+      }
+    },
+    "16": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58540,
+        "win64": 794,
+        "<unreadable>": 14,
+        "unknown": 228,
+        "dotnet": 424
+      },
+      "distinct_by_subtype": {
+        "win32": 29270,
+        "win64": 397,
+        "<unreadable>": 7,
+        "unknown": 114,
+        "dotnet": 212
+      }
+    },
+    "17": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58110,
+        "win64": 828,
+        "unknown": 376,
+        "dotnet": 644,
+        "<unreadable>": 42
+      },
+      "distinct_by_subtype": {
+        "win32": 29055,
+        "win64": 414,
+        "unknown": 188,
+        "dotnet": 322,
+        "<unreadable>": 21
+      }
+    },
+    "18": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57766,
+        "dotnet": 1072,
+        "win64": 1108,
+        "<unreadable>": 50,
+        "unknown": 4
+      },
+      "distinct_by_subtype": {
+        "win32": 28883,
+        "dotnet": 536,
+        "win64": 554,
+        "<unreadable>": 25,
+        "unknown": 2
+      }
+    },
+    "19": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57710,
+        "dotnet": 1396,
+        "win64": 812,
+        "<unreadable>": 60,
+        "unknown": 22
+      },
+      "distinct_by_subtype": {
+        "win32": 28855,
+        "dotnet": 698,
+        "win64": 406,
+        "<unreadable>": 30,
+        "unknown": 11
+      }
+    },
+    "20": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57568,
+        "dotnet": 1382,
+        "win64": 924,
+        "<unreadable>": 76,
+        "unknown": 50
+      },
+      "distinct_by_subtype": {
+        "win32": 28784,
+        "dotnet": 691,
+        "win64": 462,
+        "<unreadable>": 38,
+        "unknown": 25
+      }
+    },
+    "21": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57872,
+        "win64": 1000,
+        "dotnet": 1052,
+        "<unreadable>": 60,
+        "unknown": 16
+      },
+      "distinct_by_subtype": {
+        "win32": 28936,
+        "win64": 500,
+        "dotnet": 526,
+        "<unreadable>": 30,
+        "unknown": 8
+      }
+    },
+    "22": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58354,
+        "dotnet": 776,
+        "win64": 806,
+        "<unreadable>": 50,
+        "unknown": 14
+      },
+      "distinct_by_subtype": {
+        "win32": 29177,
+        "dotnet": 388,
+        "win64": 403,
+        "<unreadable>": 25,
+        "unknown": 7
+      }
+    },
+    "23": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57390,
+        "dotnet": 1074,
+        "win64": 1362,
+        "<unreadable>": 80,
+        "unknown": 94
+      },
+      "distinct_by_subtype": {
+        "win32": 28695,
+        "dotnet": 537,
+        "win64": 681,
+        "<unreadable>": 40,
+        "unknown": 47
+      }
+    },
+    "24": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57584,
+        "dotnet": 1228,
+        "win64": 1082,
+        "<unreadable>": 80,
+        "unknown": 26
+      },
+      "distinct_by_subtype": {
+        "win32": 28792,
+        "dotnet": 614,
+        "win64": 541,
+        "<unreadable>": 40,
+        "unknown": 13
+      }
+    },
+    "25": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57942,
+        "win64": 1090,
+        "dotnet": 878,
+        "unknown": 34,
+        "<unreadable>": 56
+      },
+      "distinct_by_subtype": {
+        "win32": 28971,
+        "win64": 545,
+        "dotnet": 439,
+        "unknown": 17,
+        "<unreadable>": 28
+      }
+    },
+    "26": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58096,
+        "win64": 1018,
+        "<unreadable>": 36,
+        "dotnet": 836,
+        "unknown": 14
+      },
+      "distinct_by_subtype": {
+        "win32": 29048,
+        "win64": 509,
+        "<unreadable>": 18,
+        "dotnet": 418,
+        "unknown": 7
+      }
+    },
+    "27": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57378,
+        "win64": 1086,
+        "dotnet": 1280,
+        "unknown": 226,
+        "<unreadable>": 30
+      },
+      "distinct_by_subtype": {
+        "win32": 28689,
+        "win64": 543,
+        "dotnet": 640,
+        "unknown": 113,
+        "<unreadable>": 15
+      }
+    },
+    "28": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57956,
+        "dotnet": 862,
+        "unknown": 294,
+        "win64": 846,
+        "<unreadable>": 42
+      },
+      "distinct_by_subtype": {
+        "win32": 28978,
+        "dotnet": 431,
+        "unknown": 147,
+        "win64": 423,
+        "<unreadable>": 21
+      }
+    },
+    "29": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57986,
+        "win64": 918,
+        "dotnet": 1002,
+        "<unreadable>": 46,
+        "unknown": 48
+      },
+      "distinct_by_subtype": {
+        "win32": 28993,
+        "win64": 459,
+        "dotnet": 501,
+        "<unreadable>": 23,
+        "unknown": 24
+      }
+    },
+    "30": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58510,
+        "win64": 1024,
+        "unknown": 14,
+        "dotnet": 404,
+        "<unreadable>": 48
+      },
+      "distinct_by_subtype": {
+        "win32": 29255,
+        "win64": 512,
+        "unknown": 7,
+        "dotnet": 202,
+        "<unreadable>": 24
+      }
+    },
+    "31": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58742,
+        "win64": 786,
+        "dotnet": 408,
+        "<unreadable>": 44,
+        "unknown": 20
+      },
+      "distinct_by_subtype": {
+        "win32": 29371,
+        "win64": 393,
+        "dotnet": 204,
+        "<unreadable>": 22,
+        "unknown": 10
+      }
+    },
+    "32": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58542,
+        "win64": 754,
+        "dotnet": 634,
+        "<unreadable>": 48,
+        "unknown": 22
+      },
+      "distinct_by_subtype": {
+        "win32": 29271,
+        "win64": 377,
+        "dotnet": 317,
+        "<unreadable>": 24,
+        "unknown": 11
+      }
+    },
+    "33": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58192,
+        "win64": 1382,
+        "unknown": 10,
+        "dotnet": 344,
+        "<unreadable>": 72
+      },
+      "distinct_by_subtype": {
+        "win32": 29096,
+        "win64": 691,
+        "unknown": 5,
+        "dotnet": 172,
+        "<unreadable>": 36
+      }
+    },
+    "34": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58666,
+        "win64": 950,
+        "dotnet": 306,
+        "unknown": 34,
+        "<unreadable>": 44
+      },
+      "distinct_by_subtype": {
+        "win32": 29333,
+        "win64": 475,
+        "dotnet": 153,
+        "unknown": 17,
+        "<unreadable>": 22
+      }
+    },
+    "35": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58448,
+        "win64": 1122,
+        "dotnet": 360,
+        "<unreadable>": 54,
+        "unknown": 16
+      },
+      "distinct_by_subtype": {
+        "win32": 29224,
+        "win64": 561,
+        "dotnet": 180,
+        "<unreadable>": 27,
+        "unknown": 8
+      }
+    },
+    "36": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 56936,
+        "win64": 1006,
+        "dotnet": 2006,
+        "<unreadable>": 48,
+        "unknown": 4
+      },
+      "distinct_by_subtype": {
+        "win32": 28468,
+        "win64": 503,
+        "dotnet": 1003,
+        "<unreadable>": 24,
+        "unknown": 2
+      }
+    },
+    "37": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58174,
+        "win64": 1532,
+        "<unreadable>": 30,
+        "dotnet": 262,
+        "unknown": 2
+      },
+      "distinct_by_subtype": {
+        "win32": 29087,
+        "win64": 766,
+        "<unreadable>": 15,
+        "dotnet": 131,
+        "unknown": 1
+      }
+    },
+    "38": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58020,
+        "win64": 1256,
+        "unknown": 336,
+        "<unreadable>": 64,
+        "dotnet": 324
+      },
+      "distinct_by_subtype": {
+        "win32": 29010,
+        "win64": 628,
+        "unknown": 168,
+        "<unreadable>": 32,
+        "dotnet": 162
+      }
+    },
+    "39": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58386,
+        "dotnet": 392,
+        "<unreadable>": 50,
+        "win64": 1088,
+        "unknown": 84
+      },
+      "distinct_by_subtype": {
+        "win32": 29193,
+        "dotnet": 196,
+        "<unreadable>": 25,
+        "win64": 544,
+        "unknown": 42
+      }
+    },
+    "40": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58298,
+        "win64": 1364,
+        "dotnet": 248,
+        "<unreadable>": 76,
+        "unknown": 14
+      },
+      "distinct_by_subtype": {
+        "win32": 29149,
+        "win64": 682,
+        "dotnet": 124,
+        "<unreadable>": 38,
+        "unknown": 7
+      }
+    },
+    "41": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58042,
+        "win64": 1554,
+        "dotnet": 350,
+        "<unreadable>": 40,
+        "unknown": 14
+      },
+      "distinct_by_subtype": {
+        "win32": 29021,
+        "win64": 777,
+        "dotnet": 175,
+        "<unreadable>": 20,
+        "unknown": 7
+      }
+    },
+    "42": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win64": 1328,
+        "win32": 58322,
+        "dotnet": 294,
+        "unknown": 4,
+        "<unreadable>": 52
+      },
+      "distinct_by_subtype": {
+        "win64": 664,
+        "win32": 29161,
+        "dotnet": 147,
+        "unknown": 2,
+        "<unreadable>": 26
+      }
+    },
+    "43": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58242,
+        "win64": 1420,
+        "dotnet": 262,
+        "<unreadable>": 62,
+        "unknown": 14
+      },
+      "distinct_by_subtype": {
+        "win32": 29121,
+        "win64": 710,
+        "dotnet": 131,
+        "<unreadable>": 31,
+        "unknown": 7
+      }
+    },
+    "44": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58852,
+        "win64": 752,
+        "dotnet": 330,
+        "<unreadable>": 40,
+        "unknown": 26
+      },
+      "distinct_by_subtype": {
+        "win32": 29426,
+        "win64": 376,
+        "dotnet": 165,
+        "<unreadable>": 20,
+        "unknown": 13
+      }
+    },
+    "45": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58144,
+        "dotnet": 390,
+        "win64": 1370,
+        "<unreadable>": 82,
+        "unknown": 14
+      },
+      "distinct_by_subtype": {
+        "win32": 29072,
+        "dotnet": 195,
+        "win64": 685,
+        "<unreadable>": 41,
+        "unknown": 7
+      }
+    },
+    "46": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58074,
+        "win64": 1394,
+        "dotnet": 312,
+        "unknown": 178,
+        "<unreadable>": 42
+      },
+      "distinct_by_subtype": {
+        "win32": 29037,
+        "win64": 697,
+        "dotnet": 156,
+        "unknown": 89,
+        "<unreadable>": 21
+      }
+    },
+    "47": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58516,
+        "win64": 1150,
+        "<unreadable>": 18,
+        "dotnet": 292,
+        "unknown": 24
+      },
+      "distinct_by_subtype": {
+        "win32": 29258,
+        "win64": 575,
+        "<unreadable>": 9,
+        "dotnet": 146,
+        "unknown": 12
+      }
+    },
+    "48": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58148,
+        "win64": 1374,
+        "dotnet": 420,
+        "<unreadable>": 34,
+        "unknown": 24
+      },
+      "distinct_by_subtype": {
+        "win32": 29074,
+        "win64": 687,
+        "dotnet": 210,
+        "<unreadable>": 17,
+        "unknown": 12
+      }
+    },
+    "49": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 58306,
+        "win64": 1326,
+        "dotnet": 314,
+        "unknown": 14,
+        "<unreadable>": 40
+      },
+      "distinct_by_subtype": {
+        "win32": 29153,
+        "win64": 663,
+        "dotnet": 157,
+        "unknown": 7,
+        "<unreadable>": 20
+      }
+    },
+    "50": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 57854,
+        "win64": 1638,
+        "dotnet": 424,
+        "unknown": 62,
+        "<unreadable>": 22
+      },
+      "distinct_by_subtype": {
+        "win32": 28927,
+        "win64": 819,
+        "dotnet": 212,
+        "unknown": 31,
+        "<unreadable>": 11
+      }
+    },
+    "51": {
+      "rows": 60000,
+      "distinct_total": 30000,
+      "rows_by_subtype": {
+        "win32": 56772,
+        "win64": 1478,
+        "unknown": 1276,
+        "dotnet": 406,
+        "<unreadable>": 68
+      },
+      "distinct_by_subtype": {
+        "win32": 28386,
+        "win64": 739,
+        "unknown": 638,
+        "dotnet": 203,
+        "<unreadable>": 34
+      }
+    }
+  },
+  "totals": {
+    "weeks": 52,
+    "week_min": 0,
+    "week_max": 51,
+    "rows": 3120000,
+    "rows_by_subtype": {
+      "win32": 3018498,
+      "<unreadable>": 3568,
+      "win64": 53326,
+      "dotnet": 40602,
+      "unknown": 4006
+    },
+    "distinct_by_subtype": {
+      "win32": 1509249,
+      "<unreadable>": 1784,
+      "win64": 26663,
+      "dotnet": 20301,
+      "unknown": 2003
+    }
+  },
+  "carve_weeks_0_39_vs_40_51": {
+    "train_weeks": [
+      0,
+      39
+    ],
+    "valid_weeks": [
+      40,
+      51
+    ],
+    "train_distinct_win32": 1160464,
+    "valid_distinct_win32": 348785,
+    "train_distinct_other": 39536,
+    "valid_distinct_other": 11215
+  },
+  "carve_weeks_0_47_vs_48_51": {
+    "train_weeks": [
+      0,
+      47
+    ],
+    "valid_weeks": [
+      48,
+      51
+    ],
+    "train_distinct_win32": 1393709,
+    "valid_distinct_win32": 115540,
+    "train_distinct_other": 46291,
+    "valid_distinct_other": 4460
+  },
+  "carve_weeks_0_43_vs_44_51": {
+    "train_weeks": [
+      0,
+      43
+    ],
+    "valid_weeks": [
+      44,
+      51
+    ],
+    "train_distinct_win32": 1276916,
+    "valid_distinct_win32": 232333,
+    "train_distinct_other": 43084,
+    "valid_distinct_other": 7667
+  }
+}
