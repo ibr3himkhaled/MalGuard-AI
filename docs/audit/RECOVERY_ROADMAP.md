@@ -38,6 +38,7 @@
 | M12.4 | PE Sprint 4: Win32 training corpus suitability | Win32 claimability, leakage, temporal structure, schema fit | 11.48 GiB corpus fetched to `E:`, integrity-verified, zero leakage — **decision C**, production untouched |
 | M12.5 | PE Sprint 5: the Win32 model, trained and evaluated | M12.4 priority 1; Win32 routing gap | `win32_candidate` v0.1.0 trained, evaluated on 346,553 test rows and on challenge data, routed behind subtype-aware gating — **delivered 2026-10-04**, **experimental, not production-active** |
 | M12.6 | Capability contract and central routing | `universal` exemption, every-`*.json` discovery, unregistered routing rule | One capability contract (format / subtype / three axes); one router with a stated deterministic rule; honest refusals in UI and report — **delivered 2026-10-05**, **production models untouched** |
+| M12.7 | PE Sprint 7: Win64 + .NET subtype models | M12.6 priority 1 (the refused-subtype gap) | `win64_candidate` v0.1.0 and `dotnet_candidate` v0.1.0 trained from the existing local corpus, evaluated on own-subtype test + challenge, routed by detected PE subtype — **delivered 2026-10-05**, **both experimental, neither production-active**, no download, no product-code change |
 | M12 | Final review & demo prep | Everything remaining | Full regression + claim audit + report |
 
 ### Live measurements and release blockers (recorded during M1 / M2)
@@ -1330,9 +1331,7 @@ passes — **2,171 passed, 1 xfailed, 0 failed**.
 
 ### Next, in priority order
 
-1. **Train the Win64 and .NET models.** M12.6 made the gap honest and measurable; it did
-   not close it. 50,751 distinct non-Win32 samples are still refused with a sentence
-   that says acquiring data would help.
+1. ~~**Train the Win64 and .NET models.**~~ **Closed by M12.7** — see below.
 2. **Decide the Win32 activation question**, which has been unauthorised since M12.3.
    M12.6 does not change the answer — `is_active: false` stands, and routing to the
    candidate is selection, not activation.
@@ -1342,12 +1341,173 @@ passes — **2,171 passed, 1 xfailed, 0 failed**.
 
 ---
 
+## M12.7 — PE Sprint 7: Win64 + .NET subtype models
+
+Full record: [`../ml/PE_SUBTYPE_ROLLOUT.md`](../ml/PE_SUBTYPE_ROLLOUT.md), with per-subtype detail in
+[`../ml/WIN64_MODEL_REPORT.md`](../ml/WIN64_MODEL_REPORT.md) and
+[`../ml/DOTNET_MODEL_REPORT.md`](../ml/DOTNET_MODEL_REPORT.md).
+
+M12.6 made the refused-subtype gap honest. It did not close it. This milestone closes it for the
+two subtypes the local corpus already supported, and **stops there** — no activation, no
+infrastructure work, no follow-on milestone.
+
+### Capability status — what changed
+
+| Capability | M12.6 | M12.7 |
+|---|---|---|
+| APK / PDF classification | available (`xgboost v1.0`) | **unchanged** |
+| Win32 PE | available, experimental | **unchanged** |
+| Win64 PE | **refused, honestly** | **available, experimental** (`win64_candidate` v0.1.0) |
+| .NET PE | **refused, honestly** | **available, experimental** (`dotnet_candidate` v0.1.0) |
+| PE subtype undeterminable | inconclusive | **unchanged** |
+| Universal coverage claim | not made anywhere | **not made anywhere** |
+
+Every PE subtype that can be **identified** and has ≥1,000 distinct training samples now has a
+model that has seen that subtype in training. That is the whole claim. `unknown` is the fourth
+member of the enum and is deliberately not in it — 1,526 such rows were excluded from both runs,
+and an undeterminable subtype is still refused at inference.
+
+### No download was needed
+
+Both corpora were already on disk from M12.2: `Win64_train` 26.2 GiB / 52 weeks,
+`Win64_test` 5.0 GiB / 12 weeks, `Dot_Net_train` 4.2 GiB / 52 weeks, `Dot_Net_test` 1.0 GiB /
+12 weeks, plus a 0.2 GiB AV-evasive challenge set — **36.6 GiB total, zero bytes fetched**. Both
+candidates trained from the **same** already-extracted cache (`e412ee4ac6809f43`, schema 1.2.0,
+9.19 GiB, 1,926,315 × 373 `float64`), so the .NET run cost nothing to obtain and reused the M12.2
+extraction rather than re-running it.
+
+### The finding that decided which rows these models saw
+
+**`EMBER2024`'s filename token is not the same thing as the PE metadata inside the file.** 19,680
+of 1,926,315 rows (1.02 %) disagree with the token their file name gave them — including
+**14,640 CLR-carrying .NET assemblies filed under `Win64_train`**. A trainer filtering on the
+token would have trained `win64_candidate` on 1.1 % mislabelled rows and produced a capability
+record that was true about the wrong population.
+
+`scripts/ml/train_subtype_candidate.py` therefore replaces the filename column with subtypes
+detected from the cached feature vectors by **the production `detect_pe_subtype`** — the same
+function the inference gate calls, so there is no second subtype rule to drift. De-duplication ran
+over the whole cache **before** the subtype filter, so the two runs' exclusion tables are
+complements of the same 966,261 distinct samples and neither is a function of which subtype was
+requested.
+
+| Run | Retained | Excluded | Of the excluded |
+|---|---:|---:|---|
+| `win64_candidate` | 633,419 `win64` | 332,842 (**34.45 %**) | 328,097 `dotnet`, 3,219 `win32`, 1,526 `unknown` |
+| `dotnet_candidate` | 328,097 `dotnet` | 638,164 (**66.04 %**) | 633,419 `win64`, 3,219 `win32`, 1,526 `unknown` |
+
+### Results
+
+| | `win64_candidate` | `dotnet_candidate` |
+|---|---|---|
+| Distinct training samples | 513,107 | 266,819 |
+| Threshold (`youden_j`, validation only) | 0.4438249267177033 | 0.5638518014236128 |
+| Validation ROC AUC / MCC | 0.99836 / +0.96445 | 0.99713 / +0.95211 |
+| **Test** ROC AUC / MCC | **0.99827 / +0.96564** | **0.99722 / +0.95261** |
+| Test FPR / FNR | 0.01629 / 0.01807 | 0.02391 / 0.02348 |
+| Validation→test AUC gap | **−0.00009** | **+0.00009** |
+| Challenge n / FNR | 814 / **0.43243** | 842 / **0.14014** |
+| Cross-subtype AUC (evaluation only) | 0.93450 on .NET | 0.97028 on Win64 |
+
+The near-zero validation→test gaps are the measurement that the selection ledger held: a
+contaminated run closes that gap to approximately zero by selecting on the rows it reports.
+
+**The two models read genuinely different parts of the contract**, which is why there is no
+universal PE model and why one model for both would have been measurably worse at both. For
+Win64 the importance spreads across data directories, inherited scalars, byte histogram and
+section geometry. For .NET, **45 % sits in `byte_histogram` (0.302) and `string_keywords` (0.149)**,
+four keyword features are individually in the top ten, and `import_api_categories` — worth
+0.0377 to the Win64 model — is worth 0.0002 here, a **187×** difference.
+
+### No winner declared
+
+Both candidates were compared against the active `xgboost v1.0` **on identical rows**, with
+alignment proven by a `row_identity_digest` rather than asserted from a split fingerprint. Two
+caveats are stated before every number: the incumbent's sidecar **records no threshold**, so 0.5
+is tagged `ASSUMED`; and it declares `target_analyzer: "universal"` with per-format reproduction
+recorded for `pdf` and `apk` only, so **every PE figure here is a new measurement outside its
+validated scope.**
+
+| Subtype | Candidate FPR | Incumbent FPR | Candidate FNR | Incumbent FNR |
+|---|---:|---:|---:|---:|
+| Win64 | 0.01629 | **0.00132** | **0.01807** | 0.13578 |
+| .NET | 0.02391 | **0.00507** | **0.02348** | 0.32511 |
+| Win32 *(M12.5)* | 0.01593 | **0.00301** | **0.032997** | 0.15678 |
+
+Every candidate trades false positives for false negatives against the incumbent. **The AUC
+deltas are 0.001–0.006, which is not a result; MCC, FPR, FNR and challenge robustness are what
+separate these models**, and which side of the trade a deployment should want is a decision about
+the operator. **No winner is declared for any subtype.** A matched-FPR comparison has not been
+run.
+
+### Activation withheld
+
+Both records carry `is_active: false`, `auto_activate: false`, `eligible: false`, plus an
+`activation` block copied into the **registry** record — not only into the stamped sidecar — so
+the reader of the registry sees the decision and its reason together. No key in either record can
+be read as consent to promote. `models/` is unchanged; `xgboost_v1.0` remains the only active
+model. Routing *to* a candidate is selection, not activation.
+
+### No product code changed
+
+Verified end-to-end through `InferenceService.route`: Win64 → `win64_candidate`, .NET →
+`dotnet_candidate`, Win32 → `win32_candidate`, unknown machine or missing CLR key →
+`inconclusive_subtype` with the sentence *"returning an ML score here would present an
+unmeasured extrapolation as a validated prediction"*. Deterministic under reversed candidate
+order. Discovery accepts 6 models and rejects 3 pre-existing PE stubs.
+
+The UI needed no change either — there is no per-subtype template or endpoint. All three
+candidates render from the same `capability_view`, showing model, version, deployment status,
+trained / evaluated / supported axes and limitations, with `assert_no_paths` and
+`assert_no_universal_claims` passing for each.
+
+### Tests
+
+`tests/unit/test_ml/test_subtype_candidates.py` — 42 focused tests: Win64 dataset adapter, .NET
+corpus reuse, subtype detection agreeing with the production gate, the filename-token
+regression, schema refusal, sidecar metadata read-back through `ModelCapability`, Win64 / .NET /
+unsupported / inconclusive routing, model loading, explanation generation, and activation state.
+Layer A builds fixtures in `tmp_path` and holds on a clean checkout; Layer B exercises the real
+trained artifacts and skips when they are absent. `ruff` clean.
+
+### Gate
+
+**Gate G12.7:** met. Both subtypes have data, validated labels, a reproducible temporal split, a
+trained model, a single-read final test evaluation, a challenge evaluation never used for
+selection, a complete sidecar that verifies through the production reader, normal-inference
+loading, correct routing, correct UI, an unchanged production model, and explicit inactive
+state. The full regression suite passes — **2,213 passed, 1 xfailed, 0 failed** (939.82 s),
+42 of them the new focused tests. **No download, no product-code change, no UI change, no
+activation, and no follow-on infrastructure milestone.**
+
+### This milestone stops here
+
+Explicitly, and per the brief that scoped it:
+
+- **Nothing was activated.** All three PE candidates remain `is_active: false`, and activation
+  keeps its own authority, threshold policy and rollback plan — none of which this milestone has.
+- **No infrastructure milestone was started.** G11 (CI), Docker, Linux, deployment and repo-wide
+  lint cleanup are untouched and remain exactly where M11 left them.
+- **No new milestone is proposed.** The next decisions are not engineering tasks:
+  1. **Activation.** Three validated, inactive PE candidates, three measured FPR/FNR trades
+     against production, and **no winner declared**. This is a deployment decision about the
+     operator's alert budget, and it needs that answer before it needs an engineer.
+  2. **Train/serve parity.** Unchanged and still the largest residual on all three candidates —
+     `pefilewarnings` is version-dependent and its cost cannot be measured from a corpus that
+     stores vectors rather than bytes. The substitute extractor abstains rather than guessing, so
+     nothing is scored on a fabricated vector, but parity is unverified.
+  3. **Challenge-set size.** The AV-evasive set holds 3,212 Win32, 1,447 `unknown`, 842 .NET and
+     814 Win64 rows. Every challenge figure in this milestone rests on a few hundred rows, and
+     the 1,447 `unknown` rows are a coverage gap no model can currently answer.
+
+---
+
 ## Risk Register for the Recovery Phase
 
 | Risk | Likelihood | Mitigation |
 | --- | --- | --- |
 | M3 (schema alignment) proves too large for the available time | **High** | Ship the *guard* first (refuse rather than lie) — acceptable outcome; align PE as M3b |
-| EMBER2024 PE data cannot be recovered | **Retired** — materialised in **M12.4** | **Realised and closed.** The fallback (BODMAS, or restricting the product to formats with data) was never needed. `.NET` and Win64 were recovered in M12.2, `Win32_test.zip` in M12.3, and the full **`Win32_train.zip` (11.48 GiB, 1,560,000 distinct samples)** in M12.4, integrity-verified against the upstream SHA-256 and shown to have **zero** overlap with every existing split and the challenge set. What remains open is not recovery but **usability**: the corpus needs three deterministic curation steps (deduplicate to identities, subtype-filter on detected metadata, carve validation chronologically) before a Win32 model can be trained on it. |
+| EMBER2024 PE data cannot be recovered | **Retired** — materialised in **M12.4** | **Realised and closed.** The fallback (BODMAS, or restricting the product to formats with data) was never needed. `.NET` and Win64 were recovered in M12.2, `Win32_test.zip` in M12.3, and the full **`Win32_train.zip` (11.48 GiB, 1,560,000 distinct samples)** in M12.4, integrity-verified against the upstream SHA-256 and shown to have **zero** overlap with every existing split and the challenge set. What remains open is not recovery but **usability**: the corpus needs three deterministic curation steps (deduplicate to identities, subtype-filter on detected metadata, carve validation chronologically) before a model can be trained on it. **All three steps are now implemented and used** — M12.5 for Win32, **M12.7 for Win64 and `.NET`**, both from the same frozen cache. What is still open is the *second half* of that problem: the bytes remain duplicated on disk, and the corpus stores feature vectors rather than raw records, so train/serve parity is unmeasured. |
 | Isolation refactor (M4) destabilises the working pipeline | Medium | Land behind a feature flag; keep the synchronous path until integration tests pass |
 | Scope creep into P2/P3 features | High | Rule 4 — no features before M5; gate every milestone |
 | Removing `db/` breaks an unnoticed dependency | **Retired** | M7 took option (a), not (b): the layer was wired up rather than deleted, so the risk did not materialise. The same uncertainty in reverse — removing JSON — was closed by a test that walks `analysis_store`'s AST and fails if a JSON import reappears. |
@@ -1360,6 +1520,9 @@ passes — **2,171 passed, 1 xfailed, 0 failed**.
 | Model artifact not bit-reproducible at a fixed seed | ~~Medium — discovered in M12.1, accepted~~ **Closed in M12.2 — premise was half wrong** | M12.1 attributed three differing `.joblib` digests to multi-threaded histogram accumulation. **Wrong.** Cause: the payload embeds `trained_at: datetime.now(...).isoformat()`, so the *file* hash cannot be stable by design. The *model* was always reproducible. Verified across three conditions (same process twice; fresh process per `PYTHONHASHSEED ∈ {0,1}`; fresh process single-threaded) for XGBoost 3.3.0, LightGBM 4.7.0 and logistic regression, comparing pickle, parameter **and vendor tree digests** — all bit-reproducible, `cause: null`. A negative control (perturb one row) confirms the probe can fail. **Mitigation:** two digests are now recorded — `artifact.sha256` (file, non-reproducible by design) and `artifact.model_sha256` (payload with `trained_at` removed, reproducible). `trained_at` is **kept**; the fix is to hash around it, not erase it. `run_name` is deliberately retained, so a re-run must hold it fixed and vary only `output_root`. **Residual:** cross-**machine** and cross-**version** identity are not claimed, and `NONDETERMINISTIC_PAYLOAD_KEYS` is a hand-maintained allow-list. See `PE_REPRODUCIBILITY.md`. |
 | The Win32 model is read as stronger than it is | **High** — introduced in **M12.5**, mitigated but **not closed** | Its test F1 of 0.97548 against production's 0.91348 invites the reading that it is simply better. It is not established either way: on **identical samples** the production model's FPR is **5× lower** (0.00301 vs 0.01593, i.e. 516 false positives against 2,733), and the two use different thresholds chosen for different objectives. Mitigations: the comparison table is published with the FPR difference beside the F1 gain and **declares no winner**; the sidecar and the capability record scope it to `["win32"]` and the UI names the subtype; unvalidated subtypes are refused rather than scored. **Residual:** the trade is a deployment decision that has not been made, a matched-FPR comparison has not been run, and the challenge FNR of **0.333** on the Win32 subset is not visible next to the test metrics. Activation is unauthorised. |
 | The Win32 model's reported weakness is dismissed as "the test set says otherwise" | **High** — introduced in **M12.5**, open by design | Two figures are deliberately reported beside the headline metrics and must not be dropped from any summary: a **0.333 FNR** on the AV-evasive challenge subset it *does* claim (0.519 unfiltered), and calibration that over-predicts by **7–17 points in every band from 0.1 to 0.7** — the range the 0.417 threshold operates in. The aggregate ECE of 0.011 looks clean only because 97% of rows sit in the two outer bins. A third of what ~70 antivirus vendors missed is missed here; **this model is not a signature or AV replacement.** |
+| A subtype candidate is read as stronger than it is, or the three are read as equally strong | **High** — introduced in **M12.7**, open by design | Three PE candidates now exist and **none of them is better than production on every axis.** Each trades false positives for false negatives against `xgboost v1.0` on identical, digest-proven rows: Win64 FPR +0.01497 / FNR −0.11771; .NET FPR +0.01883 / FNR −0.30163; Win32 FPR +0.01292 / FNR −0.12378. The **AUC** deltas are 0.001–0.006 and would be meaningless on their own; **MCC, FPR, FNR and challenge robustness** are what separate these models, and a test asserts the activation records contain no promotion-intent key. **The three are not equally good either** — challenge FNR on their own subtypes is **0.43243 (Win64), 0.33344 (Win32) and 0.14014 (.NET)**, and those three figures must travel together; a reader who saw only the test tables would think the miss rate is ~2 %. Two further traps are closed in the artifacts rather than the prose: the incumbent's **threshold is assumed at 0.5** because its sidecar records none, and its PE figures are a **new measurement outside its validated scope** (`universal` contract, per-format reproduction for `pdf`/`apk` only). **Residual:** no matched-FPR comparison has been run, and activation remains unauthorised for all three. |
+| The M12.7 candidates are treated as evidence that PE is covered | **High** — introduced in **M12.7**, mitigated by construction | Three subtype models is not PE coverage. Each sidecar declares one `supported_pe_subtypes` entry, `can_score()` returns `false` for the other two, cross-subtype scores are published as **boundary evidence with an explicit "EVALUATION ONLY" note**, and an undeterminable subtype still returns `inconclusive_subtype` rather than a number. The cross-subtype AUCs (0.93450 Win64→.NET, 0.97028 .NET→Win64) are high precisely because the populations share a corpus and an architecture family — the accompanying **cross-subtype FPRs of 0.09227 and 0.11610** are the informative numbers, and they are why off-subtype scoring is refused rather than ranked. |
+| A model's `Win64` claim is believed because EMBER2024's files are named `Win64` | **Realised in M12.7** — the corpus disagrees with its own names | **19,680 of 1,926,315 rows (1.02 %) carry a different subtype than their file name implies**, including **14,640 CLR-carrying .NET assemblies under `Win64_train`**. `train_subtype_candidate.py` replaces the filename column with subtypes from the **production `detect_pe_subtype`**, so there is no second subtype rule to drift, and a test asserts the trainer's detector and the inference gate agree on CLR-over-machine precedence and on an unrecognised machine code. De-duplication runs **before** the subtype filter, so the surviving representative does not depend on which subtype is requested and the two runs' exclusion tables are exact complements (633,419 + 328,097 + 3,219 + 1,526 = 966,261). **Residual:** the corpus bytes still carry the misleading names; the correction lives in the pipeline, and the raw files were deliberately not rewritten because that would destroy the evidence for this finding. |
 
 ---
 

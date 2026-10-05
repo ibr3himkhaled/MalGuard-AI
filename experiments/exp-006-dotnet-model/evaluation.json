@@ -1,0 +1,574 @@
+{
+  "run": {
+    "candidate": {
+      "label": "dotnet_candidate",
+      "n_features": 373,
+      "artifact_sha256": "13050dd7155a80a8749b8bf453c4c12fc8ef260ce1fc0995470c725cd7d1f061",
+      "threshold": 0.5638518014236128,
+      "threshold_source": "recorded in the training artifact, selected on validation",
+      "stored_as": "payload dict, estimator under 'estimator'",
+      "trained_subtypes": [
+        "dotnet"
+      ],
+      "schema_id": "4e90a866324b0758",
+      "dataset_digest": "4aae88c3821fdd693b0ed647553be85b290deb822fd1590da37b9507f0f664ad",
+      "seed": 20261004
+    },
+    "trained_subtype": "dotnet",
+    "dataset_digest": "4aae88c3821fdd693b0ed647553be85b290deb822fd1590da37b9507f0f664ad",
+    "cache_key": "e412ee4ac6809f43",
+    "schema_id": "4e90a866324b0758",
+    "schema_version": "1.2.0",
+    "seed": 20261004,
+    "split_fingerprint": "07e1a793c0a98195517c7eb42321a2ba",
+    "split_sizes": {
+      "train": 660000,
+      "validation": 120000,
+      "test": 179946,
+      "challenge": 6315
+    },
+    "dedup": {
+      "physical_rows": 1926315,
+      "distinct_samples": 966261,
+      "rows_after_dedup": 966261,
+      "duplicate_groups": 959946,
+      "duplicated_rows_removed": 960054,
+      "largest_duplicate_group": 4,
+      "multiplicity_histogram": {
+        "1": 6315,
+        "2": 959892,
+        "4": 54
+      }
+    },
+    "validation_fraction": 0.15
+  },
+  "population": {
+    "subtype_source": "extracted PE metadata via production detect_pe_subtype; the filename token is not used anywhere in this report",
+    "own_subtype_counts": {
+      "validation": 40378,
+      "test": 60436,
+      "challenge": 842,
+      "train": 226441
+    },
+    "challenge_all_subtypes": {
+      "dotnet": 842,
+      "unknown": 1447,
+      "win32": 3212,
+      "win64": 814
+    }
+  },
+  "own_subtype": {
+    "note": "the population this model was trained for; the test block is the untouched EMBER2024 test weeks at the validation-selected threshold",
+    "validation": {
+      "n_rows": 40378,
+      "n_positive": 20244,
+      "n_negative": 20134,
+      "threshold": 0.5638518014236128,
+      "roc_auc": 0.9971280851902213,
+      "average_precision": 0.9972124267825979,
+      "mcc": 0.9521101641458416,
+      "f1": 0.9761664160895177,
+      "precision": 0.9741256333316937,
+      "recall": 0.9782157676348547,
+      "false_positive_rate": 0.02612496274957783,
+      "false_negative_rate": 0.021784232365145227,
+      "specificity": 0.9738750372504221,
+      "balanced_accuracy": 0.9760454024426384,
+      "negative_predictive_value": 0.9780038904683526,
+      "accuracy": 0.9760513150725643,
+      "confusion_matrix": {
+        "layout": "rows = actual, columns = predicted; positive = malicious",
+        "true_positive": 19803,
+        "false_positive": 526,
+        "true_negative": 19608,
+        "false_negative": 441,
+        "matrix": [
+          [
+            19803,
+            441
+          ],
+          [
+            526,
+            19608
+          ]
+        ]
+      },
+      "row_identity_digest": "983e4ce5c5c0a22ebec85c09dbb54d28ae389f6e452620cf23203587849c1b47",
+      "distinct_samples": 40378
+    },
+    "test": {
+      "n_rows": 60436,
+      "n_positive": 30276,
+      "n_negative": 30160,
+      "threshold": 0.5638518014236128,
+      "roc_auc": 0.997221446862166,
+      "average_precision": 0.9972820381487763,
+      "mcc": 0.9526108740185537,
+      "f1": 0.9763548099468313,
+      "precision": 0.976193620814898,
+      "recall": 0.9765160523186682,
+      "false_positive_rate": 0.023905835543766577,
+      "false_negative_rate": 0.02348394768133175,
+      "specificity": 0.9760941644562334,
+      "balanced_accuracy": 0.9763051083874508,
+      "negative_predictive_value": 0.9764179104477612,
+      "accuracy": 0.9763055132702363,
+      "confusion_matrix": {
+        "layout": "rows = actual, columns = predicted; positive = malicious",
+        "true_positive": 29565,
+        "false_positive": 721,
+        "true_negative": 29439,
+        "false_negative": 711,
+        "matrix": [
+          [
+            29565,
+            711
+          ],
+          [
+            721,
+            29439
+          ]
+        ]
+      },
+      "row_identity_digest": "a2c1f34e7a7d0fdf3bccb4e8ec1cac6a23d36f5eae306f2587da018ea98b9f32",
+      "distinct_samples": 60436
+    },
+    "challenge": {
+      "n_rows": 842,
+      "n_positive": 842,
+      "n_negative": 0,
+      "threshold": 0.5638518014236128,
+      "roc_auc": NaN,
+      "average_precision": NaN,
+      "mcc": NaN,
+      "f1": 0.9246487867177522,
+      "precision": 1.0,
+      "recall": 0.8598574821852731,
+      "false_positive_rate": NaN,
+      "false_negative_rate": 0.14014251781472684,
+      "specificity": NaN,
+      "balanced_accuracy": NaN,
+      "negative_predictive_value": 0.0,
+      "accuracy": 0.8598574821852731,
+      "confusion_matrix": {
+        "layout": "rows = actual, columns = predicted; positive = malicious",
+        "true_positive": 724,
+        "false_positive": 0,
+        "true_negative": 0,
+        "false_negative": 118,
+        "matrix": [
+          [
+            724,
+            118
+          ],
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      "row_identity_digest": "ef1e8ba0ed0272ff21bc80f0ffd6c4f3f2ce88149325eb70ecd572df1de910d4",
+      "distinct_samples": 842
+    },
+    "train": {
+      "n_rows": 226441,
+      "n_positive": 111854,
+      "n_negative": 114587,
+      "threshold": 0.5638518014236128,
+      "roc_auc": 0.999999386440569,
+      "average_precision": 0.9999993719110924,
+      "mcc": 0.9990460479694996,
+      "f1": 0.9995171285242911,
+      "precision": 0.9997227389811105,
+      "recall": 0.9993116026248503,
+      "false_positive_rate": 0.00027053679736793875,
+      "false_negative_rate": 0.0006883973751497488,
+      "specificity": 0.999729463202632,
+      "balanced_accuracy": 0.9995205329137411,
+      "negative_predictive_value": 0.999328291155252,
+      "accuracy": 0.9995230545705063,
+      "confusion_matrix": {
+        "layout": "rows = actual, columns = predicted; positive = malicious",
+        "true_positive": 111777,
+        "false_positive": 31,
+        "true_negative": 114556,
+        "false_negative": 77,
+        "matrix": [
+          [
+            111777,
+            77
+          ],
+          [
+            31,
+            114556
+          ]
+        ]
+      },
+      "row_identity_digest": "fa82847094b562554fdcc4b0b6c9d80fde2e1e784dbc2faa9dde5a845039af1d",
+      "distinct_samples": 226441
+    }
+  },
+  "cross_subtype": {
+    "note": "EVALUATION ONLY. A score here measures feature overlap between subtypes, not capability. These rows were not in this model's training set and this model does not claim them in its sidecar; they are reported so the boundary is visible rather than assumed.",
+    "model_trained_for": "dotnet",
+    "candidate_on_win64_test": {
+      "n_rows": 119498,
+      "n_positive": 59721,
+      "n_negative": 59777,
+      "threshold": 0.5638518014236128,
+      "roc_auc": 0.9702767218486887,
+      "average_precision": 0.9710874479982199,
+      "mcc": 0.8282267497381586,
+      "f1": 0.9158344989103211,
+      "precision": 0.8902784145705206,
+      "recall": 0.9429011570469349,
+      "false_positive_rate": 0.116098164846011,
+      "false_negative_rate": 0.05709884295306509,
+      "specificity": 0.883901835153989,
+      "balanced_accuracy": 0.913401496100462,
+      "negative_predictive_value": 0.9393745444201469,
+      "accuracy": 0.9133876717601969,
+      "confusion_matrix": {
+        "layout": "rows = actual, columns = predicted; positive = malicious",
+        "true_positive": 56311,
+        "false_positive": 6940,
+        "true_negative": 52837,
+        "false_negative": 3410,
+        "matrix": [
+          [
+            56311,
+            3410
+          ],
+          [
+            6940,
+            52837
+          ]
+        ]
+      },
+      "row_identity_digest": "ade36941da2fb6ca1ccea7d36dabec5fd5c7e9207709b1fa83d1a01c152b32b3",
+      "distinct_samples": 119498
+    },
+    "candidate_on_win32_test": {
+      "n_rows": 3,
+      "n_positive": 3,
+      "n_negative": 0,
+      "threshold": 0.5638518014236128,
+      "roc_auc": NaN,
+      "average_precision": NaN,
+      "mcc": NaN,
+      "f1": 0.0,
+      "precision": NaN,
+      "recall": 0.0,
+      "false_positive_rate": NaN,
+      "false_negative_rate": 1.0,
+      "specificity": NaN,
+      "balanced_accuracy": NaN,
+      "negative_predictive_value": 0.0,
+      "accuracy": 0.0,
+      "confusion_matrix": {
+        "layout": "rows = actual, columns = predicted; positive = malicious",
+        "true_positive": 0,
+        "false_positive": 0,
+        "true_negative": 0,
+        "false_negative": 3,
+        "matrix": [
+          [
+            0,
+            3
+          ],
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      "row_identity_digest": "18d9c9221f26ede185a81d04fd1380b9efe473df954136ecb06059f3cfadcba9",
+      "distinct_samples": 3
+    }
+  },
+  "incumbent_comparison": {
+    "note": "each model at its own threshold, on the identical rows; row alignment is proven by the row_identity_digest, which must match within each population below",
+    "incumbent": {
+      "label": "incumbent",
+      "n_features": 231,
+      "artifact_sha256": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+      "threshold": 0.5,
+      "threshold_source": "ASSUMED 0.5: the incumbent sidecar records no threshold",
+      "stored_as": "bare estimator",
+      "name": "xgboost",
+      "version": "1.0",
+      "is_active": true,
+      "target_analyzer": "universal",
+      "declared_pe_subtype_coverage": "none declared"
+    },
+    "incumbent_scope_warning": "the incumbent declares target_analyzer='universal' and its own provenance says its per-format reproduction covers pdf and apk only, so it has never been measured on PE. These numbers are a new measurement of a model outside its validated scope, not a retrieval of a previously validated figure.",
+    "populations": {
+      "test": {
+        "candidate": {
+          "n_rows": 60436,
+          "n_positive": 30276,
+          "n_negative": 30160,
+          "threshold": 0.5638518014236128,
+          "roc_auc": 0.997221446862166,
+          "average_precision": 0.9972820381487763,
+          "mcc": 0.9526108740185537,
+          "f1": 0.9763548099468313,
+          "precision": 0.976193620814898,
+          "recall": 0.9765160523186682,
+          "false_positive_rate": 0.023905835543766577,
+          "false_negative_rate": 0.02348394768133175,
+          "specificity": 0.9760941644562334,
+          "balanced_accuracy": 0.9763051083874508,
+          "negative_predictive_value": 0.9764179104477612,
+          "accuracy": 0.9763055132702363,
+          "confusion_matrix": {
+            "layout": "rows = actual, columns = predicted; positive = malicious",
+            "true_positive": 29565,
+            "false_positive": 721,
+            "true_negative": 29439,
+            "false_negative": 711,
+            "matrix": [
+              [
+                29565,
+                711
+              ],
+              [
+                721,
+                29439
+              ]
+            ]
+          },
+          "row_identity_digest": "a2c1f34e7a7d0fdf3bccb4e8ec1cac6a23d36f5eae306f2587da018ea98b9f32",
+          "distinct_samples": 60436
+        },
+        "incumbent": {
+          "n_rows": 60436,
+          "n_positive": 30276,
+          "n_negative": 30160,
+          "threshold": 0.5,
+          "roc_auc": 0.9908916050364937,
+          "average_precision": 0.990147619287312,
+          "mcc": 0.7066780823378165,
+          "f1": 0.8034682080924855,
+          "precision": 0.9925677645001457,
+          "recall": 0.6748910027744748,
+          "false_positive_rate": 0.005072944297082228,
+          "false_negative_rate": 0.32510899722552516,
+          "specificity": 0.9949270557029177,
+          "balanced_accuracy": 0.8349090292386963,
+          "negative_predictive_value": 0.7529987452948557,
+          "accuracy": 0.8346018929115097,
+          "confusion_matrix": {
+            "layout": "rows = actual, columns = predicted; positive = malicious",
+            "true_positive": 20433,
+            "false_positive": 153,
+            "true_negative": 30007,
+            "false_negative": 9843,
+            "matrix": [
+              [
+                20433,
+                9843
+              ],
+              [
+                153,
+                30007
+              ]
+            ]
+          },
+          "row_identity_digest": "a2c1f34e7a7d0fdf3bccb4e8ec1cac6a23d36f5eae306f2587da018ea98b9f32",
+          "distinct_samples": 60436
+        },
+        "same_rows_proven": true,
+        "candidate_minus_incumbent": {
+          "roc_auc": 0.006329841825672311,
+          "mcc": 0.24593279168073723,
+          "f1": 0.1728866018543458,
+          "false_positive_rate": 0.01883289124668435,
+          "false_negative_rate": -0.3016250495441934
+        }
+      },
+      "challenge": {
+        "candidate": {
+          "n_rows": 842,
+          "n_positive": 842,
+          "n_negative": 0,
+          "threshold": 0.5638518014236128,
+          "roc_auc": NaN,
+          "average_precision": NaN,
+          "mcc": NaN,
+          "f1": 0.9246487867177522,
+          "precision": 1.0,
+          "recall": 0.8598574821852731,
+          "false_positive_rate": NaN,
+          "false_negative_rate": 0.14014251781472684,
+          "specificity": NaN,
+          "balanced_accuracy": NaN,
+          "negative_predictive_value": 0.0,
+          "accuracy": 0.8598574821852731,
+          "confusion_matrix": {
+            "layout": "rows = actual, columns = predicted; positive = malicious",
+            "true_positive": 724,
+            "false_positive": 0,
+            "true_negative": 0,
+            "false_negative": 118,
+            "matrix": [
+              [
+                724,
+                118
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          },
+          "row_identity_digest": "ef1e8ba0ed0272ff21bc80f0ffd6c4f3f2ce88149325eb70ecd572df1de910d4",
+          "distinct_samples": 842
+        },
+        "incumbent": {
+          "n_rows": 842,
+          "n_positive": 842,
+          "n_negative": 0,
+          "threshold": 0.5,
+          "roc_auc": NaN,
+          "average_precision": NaN,
+          "mcc": NaN,
+          "f1": 0.7797101449275362,
+          "precision": 1.0,
+          "recall": 0.6389548693586699,
+          "false_positive_rate": NaN,
+          "false_negative_rate": 0.36104513064133015,
+          "specificity": NaN,
+          "balanced_accuracy": NaN,
+          "negative_predictive_value": 0.0,
+          "accuracy": 0.6389548693586699,
+          "confusion_matrix": {
+            "layout": "rows = actual, columns = predicted; positive = malicious",
+            "true_positive": 538,
+            "false_positive": 0,
+            "true_negative": 0,
+            "false_negative": 304,
+            "matrix": [
+              [
+                538,
+                304
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          },
+          "row_identity_digest": "ef1e8ba0ed0272ff21bc80f0ffd6c4f3f2ce88149325eb70ecd572df1de910d4",
+          "distinct_samples": 842
+        },
+        "same_rows_proven": true,
+        "candidate_minus_incumbent": {
+          "roc_auc": null,
+          "mcc": null,
+          "f1": 0.14493864179021598,
+          "false_positive_rate": null,
+          "false_negative_rate": -0.2209026128266033
+        }
+      }
+    }
+  },
+  "cross_subtype_candidate": {
+    "note": "the other subtype's model on its own test rows, measured here so the pair can be compared; it is not evidence about this candidate",
+    "model": {
+      "label": "win64_candidate",
+      "n_features": 373,
+      "artifact_sha256": "1b5802c6054885214dc0e39e9cee2ac1e64673d8eeddf6786443ed33396ec628",
+      "threshold": 0.4438249267177033,
+      "threshold_source": "recorded in its training artifact, selected on validation",
+      "stored_as": "payload dict, estimator under 'estimator'",
+      "trained_subtypes": [
+        "win64"
+      ],
+      "schema_id": "4e90a866324b0758",
+      "dataset_digest": "9f6a4a947c34bcbc4588718ee2109dda4d90fecfc38939b41842c2c9bfc59e59"
+    },
+    "on_own_test": {
+      "n_rows": 119498,
+      "n_positive": 59721,
+      "n_negative": 59777,
+      "threshold": 0.4438249267177033,
+      "roc_auc": 0.99827383900763,
+      "average_precision": 0.9984389878696915,
+      "mcc": 0.9656410475426519,
+      "f1": 0.9827966179810118,
+      "precision": 0.9836621041331186,
+      "recall": 0.9819326535054671,
+      "false_positive_rate": 0.01629389229971394,
+      "false_negative_rate": 0.018067346494532913,
+      "specificity": 0.9837061077002861,
+      "balanced_accuracy": 0.9828193806028767,
+      "negative_predictive_value": 0.9819812297518453,
+      "accuracy": 0.9828197961472158,
+      "confusion_matrix": {
+        "layout": "rows = actual, columns = predicted; positive = malicious",
+        "true_positive": 58642,
+        "false_positive": 974,
+        "true_negative": 58803,
+        "false_negative": 1079,
+        "matrix": [
+          [
+            58642,
+            1079
+          ],
+          [
+            974,
+            58803
+          ]
+        ]
+      },
+      "row_identity_digest": "ade36941da2fb6ca1ccea7d36dabec5fd5c7e9207709b1fa83d1a01c152b32b3",
+      "distinct_samples": 119498
+    },
+    "this_candidate_on_same_rows": {
+      "n_rows": 119498,
+      "n_positive": 59721,
+      "n_negative": 59777,
+      "threshold": 0.5638518014236128,
+      "roc_auc": 0.9702767218486887,
+      "average_precision": 0.9710874479982199,
+      "mcc": 0.8282267497381586,
+      "f1": 0.9158344989103211,
+      "precision": 0.8902784145705206,
+      "recall": 0.9429011570469349,
+      "false_positive_rate": 0.116098164846011,
+      "false_negative_rate": 0.05709884295306509,
+      "specificity": 0.883901835153989,
+      "balanced_accuracy": 0.913401496100462,
+      "negative_predictive_value": 0.9393745444201469,
+      "accuracy": 0.9133876717601969,
+      "confusion_matrix": {
+        "layout": "rows = actual, columns = predicted; positive = malicious",
+        "true_positive": 56311,
+        "false_positive": 6940,
+        "true_negative": 52837,
+        "false_negative": 3410,
+        "matrix": [
+          [
+            56311,
+            3410
+          ],
+          [
+            6940,
+            52837
+          ]
+        ]
+      },
+      "row_identity_digest": "ade36941da2fb6ca1ccea7d36dabec5fd5c7e9207709b1fa83d1a01c152b32b3",
+      "distinct_samples": 119498
+    },
+    "row_identity_digest": "ade36941da2fb6ca1ccea7d36dabec5fd5c7e9207709b1fa83d1a01c152b32b3",
+    "same_rows_proven": true
+  },
+  "activation": {
+    "declared_eligible": false,
+    "is_active": false,
+    "auto_activate": false,
+    "reason": "Sprint 7 records and measures the candidates; it does not promote them. Activation is a separate decision with its own authority, its own threshold policy and its own rollback plan."
+  }
+}

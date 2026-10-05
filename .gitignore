@@ -169,3 +169,9 @@ blob-report/
 /experiments/pe_partial_v1.joblib
 /experiments/pe_unit_v1.1.0.joblib
 !/experiments/win32_candidate_*.joblib
+# M12.7: the two PE subtype candidates registered under the same precedent --
+# each sidecar's `artifact_sha256` must be verifiable from a fresh checkout, or
+# discovery rejects the model it describes. ~2.7 MB each, and reproducible from
+# the seed and configuration recorded in `experiments/exp-00{5,6}-*-model/`.
+!/experiments/win64_candidate_*.joblib
+!/experiments/dotnet_candidate_*.joblib
