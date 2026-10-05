@@ -300,16 +300,48 @@ class ModelRegistry:
         # front is what stops them silently reading as verified.
         recorded = metrics or {}
         ev_report = prov.get("evaluation_report")
-        extra = {k: v for k, v in prov.items()
-                 if k not in ("metrics", "defects", "to_reach_a",
-                              "evaluation_report", "split_description",
-                              "worst_evidence_class")}
-        provenance_block: dict[str, Any] = {
-            "artifact_sha256": sha256_file(model_path),
+        artifact_digest = sha256_file(model_path)
+
+        # Fields this method owns. A caller's provenance block may *add* to the
+        # record, but it may not restate what the registry just measured: the
+        # digest of the artifact beside the sidecar, the feature count read off
+        # the column list, and the schema digest of that same list.
+        #
+        # This was not hypothetical. `register_win32_candidate.py` re-registers a
+        # training bundle as a servable wrapper, so it legitimately carries the
+        # *source* artifact's digest in its provenance. Because `artifact_sha256`
+        # was not in the exclusion set, the caller's stale digest overwrote the
+        # freshly computed one through `**extra`, and the live Win32 candidate was
+        # left failing `verify_binding` -- the one check that makes a sidecar
+        # trustworthy. A conflicting claim is now an error naming both digests
+        # rather than a silent overwrite.
+        computed: dict[str, str | int] = {
+            "artifact_sha256": artifact_digest,
             "n_features": len(feature_names),
             "schema_id": hashlib.sha256(
                 "\n".join(feature_names).encode("utf-8")
             ).hexdigest()[:16],
+        }
+        claimed_artifact = prov.get("artifact_sha256")
+        if claimed_artifact and claimed_artifact != artifact_digest:
+            raise ModelRegistrationError(
+                f"refusing to register {name} v{version}: the provenance block "
+                f"records artifact_sha256 {str(claimed_artifact)[:16]}... but the "
+                f"artifact just written is {artifact_digest[:16]}... . Those are "
+                f"different files. If the caller's digest describes a *source* "
+                f"artifact this one was derived from, record it as "
+                f"source_artifact_sha256 instead; provenance.artifact_sha256 names "
+                f"the file next to this sidecar and nothing else."
+            )
+
+        extra = {k: v for k, v in prov.items()
+                 if k not in ("metrics", "defects", "to_reach_a",
+                              "evaluation_report", "split_description",
+                              "worst_evidence_class", *computed)}
+        provenance_block: dict[str, Any] = {
+            "artifact_sha256": artifact_digest,
+            "n_features": computed["n_features"],
+            "schema_id": computed["schema_id"],
             "split_description": prov.get("split_description", "not recorded"),
             "worst_evidence_class": prov.get(
                 "worst_evidence_class", "D" if not recorded else "C"

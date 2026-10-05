@@ -1,4 +1,4 @@
-﻿"""Unit tests for the M12.1 PE training protocol.
+"""Unit tests for the M12.1 PE training protocol.
 
 Covers the thirteen properties the sprint was opened to establish. Each test
 names the failure it prevents, because the alternative -- a passing suite that

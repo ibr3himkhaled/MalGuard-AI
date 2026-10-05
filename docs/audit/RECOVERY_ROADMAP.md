@@ -37,6 +37,7 @@
 | M12.3 | PE Sprint 3: subtype truth, capability metadata, safe routing | Subtype support claims, `universal` exemption, challenge FNR decomposition | Feature-derived inventory; honest capability records; experimental router — **delivered 2026-10-04**, production untouched |
 | M12.4 | PE Sprint 4: Win32 training corpus suitability | Win32 claimability, leakage, temporal structure, schema fit | 11.48 GiB corpus fetched to `E:`, integrity-verified, zero leakage — **decision C**, production untouched |
 | M12.5 | PE Sprint 5: the Win32 model, trained and evaluated | M12.4 priority 1; Win32 routing gap | `win32_candidate` v0.1.0 trained, evaluated on 346,553 test rows and on challenge data, routed behind subtype-aware gating — **delivered 2026-10-04**, **experimental, not production-active** |
+| M12.6 | Capability contract and central routing | `universal` exemption, every-`*.json` discovery, unregistered routing rule | One capability contract (format / subtype / three axes); one router with a stated deterministic rule; honest refusals in UI and report — **delivered 2026-10-05**, **production models untouched** |
 | M12 | Final review & demo prep | Everything remaining | Full regression + claim audit + report |
 
 ### Live measurements and release blockers (recorded during M1 / M2)
@@ -1224,6 +1225,123 @@ integrated behind subtype-aware routing, sidecar-stamped, reproducible run-to-ru
 
 ---
 
+## M12.6 — Capability contract and central routing
+
+Full record: [`../ml/ML_CAPABILITY_AND_ROUTING.md`](../ml/ML_CAPABILITY_AND_ROUTING.md).
+
+M12.5 left a routing rule that could still be wrong in one specific way: a PE request
+for which nothing in the registry claimed coverage **fell through to the active
+universal model**. That path is removed. This milestone makes the whole model set
+describe itself explicitly and makes one function the only thing that decides.
+
+### Capability status — what MalGuard can actually do now
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| APK / PDF classification | **Available** | `xgboost v1.0`, `evaluated_on.formats == (apk, pdf)`, derived from `apk_test_*` / `pdf_test_*` metric keys |
+| Win32 PE classification | **Available, experimental** | `win32_candidate v0.1.0`, `supported_pe_subtypes == (win32,)` state `validated`, `is_active: false` |
+| Win64 / .NET PE classification | **Refused, honestly** | `unsupported_subtype` — a recognised subtype with no validated model, not an inconclusive detection |
+| Malformed / undetermined PE | **Inconclusive** | `inconclusive_subtype` — the subtype could not be determined, so nothing is claimed either way |
+| Any other format (script, ELF, …) | **Refused** | `unsupported_format`; static analysis still runs and reports in full |
+| Explanation for a supported model | **Three honest states** | `local`, `global` (labelled *not per-prediction*), `unavailable` — never fabricated |
+| Universal coverage claim | **Not made anywhere** | The word is gone from UI and report; `contract_description()` resolves the label |
+
+### What changed in the product
+
+- **One capability contract, three independent axes.** `trained_on`, `evaluated_on` and
+  `supported_for_inference` are not interchangeable, and each carries a list plus a
+  state (`validated` / `unvalidated` / `unknown`). Absent evidence is `unknown`, never
+  upgraded to a negative and never to a positive.
+- **FORMAT and SUBTYPE are separate questions.** `can_score_format("pe")` returns
+  `is_pe_scoped`, deliberately *not* `permitted_formats`. `MODEL_COMPATIBILITY` has no
+  `"pe"` row, so a universal contract resolves its permitted formats from the policy
+  record alone — and letting that answer stand is precisely the fall-through M12.5
+  described as safe. **A `universal`-contract model now never answers a PE request.**
+- **One router.** `malguard/ml/routing.py::route` returns one `RoutingDecision` with
+  five outcomes and a reason list. `pe_routing.py` keeps its public API as a thin
+  projection (300 → 230 lines), so no caller had to change and there is still one
+  decision, not two.
+- **One selection rule, stated as a rule.** `SELECTION_RULE` is an explicit comparator
+  (`cmp_to_key`), not a sort key: capability gate → deployment (active before inactive)
+  → evaluated evidence → production before experimental → highest semantic version →
+  model name. Never by metric, filename or directory order.
+- **Discovery is not a glob.** A sidecar must match
+  `^[A-Za-z][A-Za-z0-9_]*_v[0-9][0-9A-Za-z.]*$` and pass six rejection codes. The three
+  early-sprint PE stubs in `experiments/` are now refused with
+  `invalid-capability-declaration` instead of joining the routing path.
+- **One renderer, two surfaces.** `capability_view.py` builds the UI and the PDF from
+  the same functions, so they cannot drift. Guards run over generated claims only,
+  excluding verbatim `limitations` — two shipped models name `train_universal.py` in
+  their own recorded limitations, which is provenance a reader can follow, not a
+  coverage claim. No internal filesystem path reaches either surface.
+- **The refusal sentence is one string**, and carries no probability, no risk score and
+  no model name: there is no model and no number.
+
+### Three defects fixed, each found while writing the thing that tests it
+
+1. **Registry digest clobber.** `ModelRegistry.register` computed the artifact digest
+   and then let a caller's `provenance.artifact_sha256` overwrite it.
+   `register_win32_candidate.py` re-registers a *training bundle* as a servable
+   wrapper, so it legitimately carries the **source** digest — and the live
+   `win32_candidate` sidecar therefore failed `verify_binding`, the one check that
+   makes a sidecar trustworthy. A conflicting digest is now a
+   `ModelRegistrationError`; `source_artifact_sha256` is the supported spelling. The
+   sidecar has been rebound and `verify_binding` returns `True`.
+2. **Security-store template aliasing.** `SecureJsonStore` copied its default document
+   with `dict(self._default)`, which shares the nested lists. A write that happened
+   before the file first existed therefore mutated the *template*, and every later
+   re-point — the mechanism the whole test suite uses to isolate credentials — restored
+   the polluted template instead of starting empty. This was found by the §10 signup
+   work, not by inspection: a test that re-points the store to a fresh file found the
+   previous test's account still present. Fixed with a deep copy.
+3. **A self-contradicting refusal sentence.** A universal model refused for PE read
+   *"may not score 'pe': its feature contract permits apk, pdf, pe"* — the reason named
+   the very permission the refusal denies. The PE branch now reports the subtype gap
+   instead of the format policy.
+
+### First-run signup, confirmed in a real browser
+
+M12.6 §10 asked for the pending signup confirmation to be performed rather than
+reasoned about. It was: a headless Chrome over the DevTools Protocol, driving the real
+form against a disposable data directory — signup, automatic sign-in, redirect to
+`/dashboard`, and the resulting session verified. **14/14 checks passed and no defect
+was found.** Auth was not redesigned.
+
+Because `TestClient` does not execute JavaScript and the automatic sign-in lives in the
+page's script, that run cannot be reproduced in pytest and the suite does not pretend
+otherwise. What is covered instead is what *can* regress there: the page still wires
+`/api/v1/auth/setup` → `/api/v1/auth/login` (removing the call site would leave a user
+with an account and no session, and no API test would notice), the two-request sequence
+produces a session that survives a fresh request, the password never reaches a store
+file, and the three closed states — *no account yet*, *an account exists*, *the
+operator switched it off* — stay distinct. The closed-state assertions are made
+**signed out**, because an authenticated principal is redirected away from `/signup`
+and the test would otherwise be checking a redirect.
+
+### Gate
+
+**Gate G12.6:** met. Every shipped model carries explicit capability metadata on all
+three axes; routing is centralised in one function with a stated deterministic
+selection rule; every refusal names its own reason and shows no number; APK and PDF
+routing is unchanged; the UI and the report render from one shared capability
+renderer; explanations have an honest unavailable state; discovery ignores unrelated
+JSON; signup auto-login is confirmed in a real browser; and the full regression suite
+passes — **2,171 passed, 1 xfailed, 0 failed**.
+
+### Next, in priority order
+
+1. **Train the Win64 and .NET models.** M12.6 made the gap honest and measurable; it did
+   not close it. 50,751 distinct non-Win32 samples are still refused with a sentence
+   that says acquiring data would help.
+2. **Decide the Win32 activation question**, which has been unauthorised since M12.3.
+   M12.6 does not change the answer — `is_active: false` stands, and routing to the
+   candidate is selection, not activation.
+3. **Train/serve parity.** `pefilewarnings` remains unmeasurable while the corpus stores
+   vectors rather than raw records. It is the largest residual risk on the Win32
+   candidate and no amount of routing work reduces it.
+
+---
+
 ## Risk Register for the Recovery Phase
 
 | Risk | Likelihood | Mitigation |
@@ -1233,7 +1351,7 @@ integrated behind subtype-aware routing, sidecar-stamped, reproducible run-to-ru
 | Isolation refactor (M4) destabilises the working pipeline | Medium | Land behind a feature flag; keep the synchronous path until integration tests pass |
 | Scope creep into P2/P3 features | High | Rule 4 — no features before M5; gate every milestone |
 | Removing `db/` breaks an unnoticed dependency | **Retired** | M7 took option (a), not (b): the layer was wired up rather than deleted, so the risk did not materialise. The same uncertainty in reverse — removing JSON — was closed by a test that walks `analysis_store`'s AST and fails if a JSON import reappears. |
-| A PE model is asked about a subtype it was never trained on | **High** — realised and **structurally prevented in M12.2** | Nothing recorded that the deployed PE model was `.NET`-only, so nothing stopped a Win64 upload being answered from a validation set that never contained one. **M12.2** adds `malguard/ml/pe_subtypes.py`: a PE model must declare `supported_pe_subtypes` at registration or it cannot be registered, an **empty declaration means "supports nothing"**, and every `MLEngine.predict` call gates on the input's detected subtype before the model runs. Detection is CLR-first, because an AnyCPU assembly and a native AMD64 binary share `IMAGE_FILE_MACHINE_AMD64` and a machine-first detector files the first as Win64. A missing CLR header returns UNKNOWN rather than falling through, because optional features are zero-filled before vectorisation. Unsupported input gets an explanatory `SubtypeRoutingError`, not a number. **Measured:** the active `xgboost_v1.0` misses **88.9%** of Win64 evasive samples (Win64 challenge FNR 0.88943). **Residual and open:** all three shipped models declare `target_analyzer: "universal"` and are exempt from the gate, so a Win64 upload is scored today with no per-subtype check. The exemption is deliberate (gating the universal contract would refuse every PE upload on the active model), and a test asserts the universal contract *does* carry `machine` and `dd_15_size` so the exemption can never be mistaken for "the signals are missing". Re-audit against the 0.88943 figure is priority 5 of M12.2. **M12.5 narrows this materially:** subtype-aware routing is now live and opt-in on PE, and with a PE-scoped model registered a Win64 upload is **refused** (`PESubtypeNotValidated`) instead of scored by the universal model. The exemption survives only for deployments with **no** PE-capable model in the registry, where nothing has been measured in either direction and refusing would invent a gap the repository cannot justify. |
+| A PE model is asked about a subtype it was never trained on | **High** — realised and **structurally prevented in M12.2** | Nothing recorded that the deployed PE model was `.NET`-only, so nothing stopped a Win64 upload being answered from a validation set that never contained one. **M12.2** adds `malguard/ml/pe_subtypes.py`: a PE model must declare `supported_pe_subtypes` at registration or it cannot be registered, an **empty declaration means "supports nothing"**, and every `MLEngine.predict` call gates on the input's detected subtype before the model runs. Detection is CLR-first, because an AnyCPU assembly and a native AMD64 binary share `IMAGE_FILE_MACHINE_AMD64` and a machine-first detector files the first as Win64. A missing CLR header returns UNKNOWN rather than falling through, because optional features are zero-filled before vectorisation. Unsupported input gets an explanatory `SubtypeRoutingError`, not a number. **Measured:** the active `xgboost_v1.0` misses **88.9%** of Win64 evasive samples (Win64 challenge FNR 0.88943). **Residual and open:** all three shipped models declare `target_analyzer: "universal"` and are exempt from the gate, so a Win64 upload is scored today with no per-subtype check. The exemption is deliberate (gating the universal contract would refuse every PE upload on the active model), and a test asserts the universal contract *does* carry `machine` and `dd_15_size` so the exemption can never be mistaken for "the signals are missing". Re-audit against the 0.88943 figure is priority 5 of M12.2. **M12.5 narrows this materially:** subtype-aware routing is now live and opt-in on PE, and with a PE-scoped model registered a Win64 upload is **refused** (`PESubtypeNotValidated`) instead of scored by the universal model. **M12.6 closes the exemption entirely.** `can_score_format("pe")` now returns `is_pe_scoped`, so a `universal`-contract model is never asked about a PE subtype in *any* deployment. The residual above described the case M12.5 left open - no PE-capable model in the registry - and that case is now refused rather than scored, on the grounds that an unmeasured population is not one a score may be attributed to. |
 | Corpus rows are duplicated 2× (M9-LEAK-001), inflating every published sample count | **High** — realised; **remediated in M9.1** (reporting) and **M12.1** (split side) | `num_samples` now means distinct samples everywhere it is produced or published, with `num_rows`, `duplicate_multiplicity` and a prose note alongside, so the 2× inflation cannot recur. Effective `n` is 320,000, not 640,000; point estimates are unaffected and no M9 metric was retracted. The corpus bytes were deliberately not rewritten, since that would destroy the evidence for this finding and breach corpus custody. **M12.1 closed the consequence:** de-duplication now runs *before* splitting, so the two copies of a sample can no longer land on opposite sides of the train/validation boundary. Measured 646,315 rows → 326,268 distinct, 320,047 removed (49.5 %), cross-split duplicates **0**. **M12.2 corrected the reasoning, not the conclusion:** the overlap measures **0 on the raw sidecars, before de-duplication runs** — EMBER2024's own splits are sample-disjoint, so de-duplication was never masking a leak. M12.1's weaker claim ("zero only because de-dup ran first") is withdrawn. **New residual:** the `.NET`+Win64 corpus is **49.84% duplicated** (1,926,315 → 966,261), and the multiplicity-1 distinct samples number exactly 6,315 — the challenge count. Every train/test sample appears ≥2×, so row counts overstate evidence 2×. The bytes remain physically duplicated on disk; the fix is in the pipeline, not the bytes. |
 | A test metric that silently consulted the split it reports on | **High** — realised, and **structurally prevented in M12.1** | `SplitBundle.rows("test")` raises; the only path to test rows is `test_rows(purpose=TestPurpose...)`, which writes to a `SelectionLedger`. `SELECTION_PURPOSES` lists the *illegal* purposes so a new one is refused by default. A selection decision raises **before** the entry is written. `assert_test_untouched` also rejects a selection decision filed under a lawful purpose, and `SelectionLedger.from_dict` restores a saved provenance file without sanitising it. Measured evidence that the protocol holds: the validation→test gap is **AUC −0.00142, FPR 1.71×** — a contaminated run reports a much smaller gap because it selected on the rows it reports. `test_access_count: 1`. |
 | `train_universal.py` silently bypasses the hardened registry (P-3) | Medium — **reduced in M9.1**; **superseded in principle by M12.1** | No longer writes to the production directory: hardcoded paths removed, output isolated under `experiments/`, pre-existing output refused, activation gated behind `--allow-production-write`, `--dry-run` fits and writes nothing. Silent feature drift is fixed too — missing features are rejected rather than zero-filled. **Residual and open:** the script still selects its winning model on the test split (`train_universal.py:491` vs. the report at line 520), so its test metrics remain optimistically biased, and it still hand-builds sidecars instead of using `ModelRegistry`. **M12.1 now provides a replacement entrypoint** — `scripts/ml/train_pe_experiment` — that has no production-write flag, no activation flag, structural test isolation, and full provenance. It targets PE/EMBER2024 rather than the universal corpus, and it has not been used to retrain the production model. **Do not run the old script for real training.** |

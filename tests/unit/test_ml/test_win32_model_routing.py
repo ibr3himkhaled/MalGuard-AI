@@ -815,7 +815,10 @@ class TestDashboardRendersTheWin32ResultHonestly:
         assert "0.1.0" in html
         assert "Benign" in html
         assert "Model capability" in html
-        assert "Validated on PE subtype: win32" in html
+        # Display-cased, not the machine value: the rest of the page says "Win32",
+        # and a reader should not have to notice that one line is spelling it
+        # differently. The machine value still appears, on the subtype axis.
+        assert "Validated on PE subtype: Win32" in html
         assert "Win32" in html
 
     def test_a_win32_result_shows_its_risk_score(self, client, store) -> None:
@@ -912,13 +915,30 @@ class TestCapabilityLabel:
     def test_a_universal_model_is_never_labelled_with_pe_coverage(
         self, deployment
     ) -> None:
+        """§6: the word "universal" must not survive as a coverage claim.
+
+        Sprint 5 asserted the word was *present*; M12.6 inverts that. The label used
+        to read like a capability ("universal") when the evidence is a feature-contract
+        policy record with no per-format measurement behind it. Printing the raw label
+        beside a model name is indistinguishable from claiming coverage, which is the
+        thing §6 forbids.
+
+        So the word is now gone and the formats are named instead -- positively, and
+        without claiming any of them was measured.
+        """
         models, _ = deployment
         sidecar = json.loads(
             (models / f"{UNIVERSAL_MODEL}_v1.0.json").read_text(encoding="utf-8")
         )
         label = self._label(ModelCapability.from_sidecar(sidecar))
-        assert "universal" in label
+
+        assert "universal" not in label.lower()
         assert "Validated on PE subtype" not in label
+        # The refusal to claim PE coverage survives the rewording -- that was the
+        # test's original point and it still holds.
+        assert "not validated" in label.lower() or "no per-format" in label.lower()
+        # ... and what it *can* serve is said explicitly rather than implied.
+        assert "APK" in label and "PDF" in label
 
     def test_a_win32_model_names_the_subtype_it_is_validated_on(
         self, deployment
@@ -928,12 +948,19 @@ class TestCapabilityLabel:
             (experiments / f"{WIN32_MODEL}_v0.1.0.json").read_text(encoding="utf-8")
         )
         assert self._label(ModelCapability.from_sidecar(sidecar)) == (
-            "Validated on PE subtype: win32"
+            "Validated on PE subtype: Win32"
         )
 
     def test_a_missing_capability_record_says_so(self) -> None:
+        """A missing record is missing for every format, so the sentence says so.
+
+        The old wording claimed the gap was about PE subtypes, which was only ever
+        true for the case it was written for. An APK result with no sidecar hits the
+        same branch, and telling such a reader that a *PE subtype* record is missing
+        is simply wrong. The shared renderer is now format-agnostic.
+        """
         assert self._label(None) == (
-            "No PE subtype capability recorded for this model"
+            "No model capability record is available for this model"
         )
 
     def test_the_subtype_label_names_the_subtype(self) -> None:

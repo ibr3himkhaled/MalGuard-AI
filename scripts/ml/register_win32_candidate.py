@@ -23,11 +23,15 @@ A note on ``provenance.schema_id``
 :func:`ModelRegistry.register` computes ``provenance.schema_id`` as a digest of
 the feature *name list*, which is a different quantity from the feature-schema
 *contract id* (``4e90a866324b0758``) recorded by the training run and by the
-stamped sidecar. Both are kept: the contract id is passed as
-``feature_contract_id`` so neither overwrites the other. At inference the value
-that decides which contract a prediction was made under comes from
-``MLEngine._schema_for``, which resolves by feature names against the registered
-schemas -- so runtime behaviour follows the contract id, not the digest.
+stamped sidecar. Both are kept under their own keys -- ``schema_id`` for the
+name-list digest the registry computes, ``contract_schema_id`` for the contract
+id -- so neither overwrites the other, and neither has to be inferred from the
+other. At inference the value that decides which contract a prediction was made
+under comes from ``MLEngine._schema_for``, which resolves by feature names
+against the registered schemas -- so runtime behaviour follows the contract id,
+not the name-list digest. The same applies to ``artifact_sha256``: it names the
+file beside the sidecar, and the source bundle's digest is recorded as
+``source_artifact_sha256``.
 """
 
 from __future__ import annotations
@@ -138,7 +142,21 @@ def register(
 
     wrapper = _wrapper_for(bundle)
     prov = dict(meta["provenance"])
-    prov["feature_contract_id"] = prov.pop("schema_id", None)
+    # Three identifiers that must not be conflated, so each gets its own key:
+    #
+    # ``schema_id``              the registry's own digest of the feature *name list*
+    # ``contract_schema_id``     the feature-schema *contract* id (names + version
+    #                            + required/optional split + schema version) -- the
+    #                            identifier the runtime compares a vector against
+    # ``source_artifact_sha256`` the training bundle this wrapper was derived from
+    #
+    # The stamped sidecar's ``schema_id`` is the contract id, so it is moved rather
+    # than left to collide with the registry's value. Its ``artifact_sha256`` names
+    # the *source* bundle, and `register()` now refuses a provenance block whose
+    # `artifact_sha256` disagrees with the file it just wrote -- so it is moved too.
+    prov["contract_schema_id"] = prov.pop("schema_id", None)
+    prov["feature_contract_id"] = prov["contract_schema_id"]
+    prov["source_artifact_sha256"] = prov.pop("artifact_sha256", None)
     prov["split_description"] = (
         f"temporal split; train {prov['split']['train']:,} / validation "
         f"{prov['split']['validation']:,} / test {prov['split']['test']:,} rows; "

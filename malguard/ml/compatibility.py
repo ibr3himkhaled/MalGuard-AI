@@ -17,6 +17,11 @@ from typing import Any
 from malguard.common.constants import FileType
 from malguard.ml.universal_schema import SCHEMA_VERSION
 
+#: The formats the capability contract and the router name. Re-exported from
+#: :mod:`malguard.common.constants` rather than redeclared, so a format can never
+#: mean one thing to the router and another to the detector.
+FileFormat = FileType
+
 #: Every file type MalGuard's detector can return.
 KNOWN_FILE_TYPES: tuple[str, ...] = (
     FileType.PE.value,
@@ -85,6 +90,19 @@ MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {
 def get_compatibility(target_analyzer: str) -> ModelCompatibility | None:
     """Return the compatibility record for ``target_analyzer``, if any."""
     return MODEL_COMPATIBILITY.get(target_analyzer)
+
+
+def permitted_formats(target_analyzer: str) -> tuple[str, ...]:
+    """Formats ``target_analyzer``'s contract is permitted to score.
+
+    The single accessor the capability contract reads, so there is exactly one
+    statement of "which formats may this contract serve" and no second copy to
+    drift. Returns the empty tuple for an unknown contract, which the capability
+    layer maps to *no* permitted formats -- an unlabelled contract serves nothing
+    rather than everything.
+    """
+    record = MODEL_COMPATIBILITY.get(target_analyzer)
+    return record.supported_file_types if record else ()
 
 
 def is_supported(target_analyzer: str, file_type: str) -> bool:

@@ -14,7 +14,14 @@ from config.settings import settings
 from malguard.common.constants import EVIDENCE_MODEL_SIGNAL
 from malguard.common.types import AnalysisResult
 from malguard.common.utils.file_utils import safe_ensure_dir
+from malguard.ml.capability_view import (
+    assert_no_paths,
+    assert_no_universal_claims,
+    capability_view,
+    unsupported_ml_message,
+)
 from malguard.ml.explainability.local_explanation import UNIT_LOG_ODDS
+from malguard.ml.inference import model_capability
 
 #: Rendered in place of a risk score for a result that was never scored. A
 #: literal ``0`` would assert a measured low risk, which is a different claim.
@@ -128,6 +135,275 @@ class ReportGenerator:
         story.append(Spacer(1, 0.15 * inch))
         return story
 
+    @staticmethod
+    def _pe_subtype_label(subtype: str | None) -> str:
+        """How the report names a PE subtype. Shared wording with the UI."""
+        if not subtype:
+            return "not determined"
+        return {"win32": "Win32", "win64": "Win64", "dotnet": ".NET"}.get(
+            subtype, str(subtype)
+        )
+
+    def _ml_section(self, result: AnalysisResult) -> list:
+        """The verdict-and-model block: what ML said, or the sentence it did not.
+
+        Split out of the report body so the wording is testable without building a
+        PDF. Two rules hold in both branches:
+
+        * A refusal carries **no model name and no probability**. There is no model
+          and there is no number; printing either would be borrowing a claim from an
+          analysis that never happened.
+        * A refusal states *why*, in the same words the UI uses. A report that said
+          "ML inference: not performed" while the UI said "not validated for Win64"
+          would leave the reader unable to tell whether the file or the coverage was
+          the problem, which is the only actionable half of that message.
+        """
+        story: list = [
+            Paragraph("Detection Result", self.styles["Heading2"]),
+            Paragraph(f"Verdict: {result.verdict.upper()}", self.styles["Normal"]),
+        ]
+        if result.verdict in {"failed", "inconclusive"}:
+            story.append(
+                Paragraph(
+                    "No malware verdict was reached for this file. This is not a clean "
+                    "result and must not be read as 'not malicious'.",
+                    self.styles["Normal"],
+                )
+            )
+        if result.ml_result:
+            story.append(
+                Paragraph(
+                    f"Model score (probability of the malicious class): "
+                    f"{result.ml_result.confidence:.1%}",
+                    self.styles["Normal"],
+                )
+            )
+            story.append(
+                Paragraph(
+                    "The model score describes the model's own certainty. It is not a "
+                    "measure of how severe a threat would be.",
+                    self.styles["Italic"],
+                )
+            )
+            story.append(
+                Paragraph(
+                    f"Model: {_text(result.ml_result.model_name)} "
+                    f"v{_text(result.ml_result.model_version)}",
+                    self.styles["Normal"],
+                )
+            )
+            story.append(
+                Paragraph(
+                    f"Format: {_text((result.file_type or 'unknown').upper())}"
+                    + (
+                        f"; PE subtype: "
+                        f"{_text(self._pe_subtype_label(result.pe_subtype))}"
+                        if result.file_type == "pe"
+                        else ""
+                    ),
+                    self.styles["Normal"],
+                )
+            )
+            if result.ml_result.feature_schema_id:
+                story.append(
+                    Paragraph(
+                        f"Feature schema: {result.ml_result.feature_schema_id}",
+                        self.styles["Normal"],
+                    )
+                )
+        else:
+            story.append(
+                Paragraph(
+                    _text(
+                        unsupported_ml_message(
+                            file_type=result.file_type, subtype=result.pe_subtype
+                        )
+                    ),
+                    self.styles["Normal"],
+                )
+            )
+            reason = result.ml_error or result.error or (
+                "no compatible model prediction was available for this file"
+            )
+            story.append(
+                Paragraph(
+                    f"ML inference: not performed ({_text(reason)})", self.styles["Normal"]
+                )
+            )
+        story.append(Spacer(1, 0.15 * inch))
+        return story
+
+    def _capability_section(self, result: AnalysisResult) -> list:
+        """What the scoring model can actually do, on the record.
+
+        Rendered from :func:`malguard.ml.capability_view.capability_view`, the same
+        renderer the dashboard uses. Two rules this section exists to enforce:
+
+        * **No "universal model".** The word is not in the output and there is no
+          code path that can produce it -- not even as the feature contract, which
+          goes through :func:`contract_description` precisely because the raw label
+          beside a model name reads as a coverage claim. The section instead states
+          what was trained on, what was measured on, and what may be served: three
+          different things, three rows.
+        * **No filesystem paths.** Everything here is a label, a format name, a
+          subtype name, an evidence class or a digest prefix. A report gets emailed
+          to customers and filed with incidents; it should describe the model, not the
+          machine it sits on.
+
+        Rendered even when ML abstained. A reader holding a report for a Win64 file
+        needs to know *why* there is no ML verdict, and the capability section is
+        where the answer is.
+        """
+        capability = model_capability(
+            result.ml_result.model_name if result.ml_result else None,
+            result.ml_result.model_version if result.ml_result else None,
+        )
+        view = capability_view(capability)
+        ctx = view.as_context()
+
+        # Belt and braces: the shared renderer is not supposed to emit a path, and
+        # this asserts it on the actual strings about to be written rather than
+        # trusting that.
+        assert_no_paths(list(ctx.values()) + list(ctx["limitations"]), where="report capability")
+        assert_no_universal_claims(view.generated_claims(), where="report capability")
+
+        story: list = [Paragraph("Model Capability", self.styles["Heading2"])]
+
+        if not ctx["model"]:
+            story.append(
+                Paragraph(
+                    "No model capability record was found for this analysis. Nothing "
+                    "can be said about the formats or subtypes any model covers, so "
+                    "no ML coverage is claimed.",
+                    self.styles["Normal"],
+                )
+            )
+            story.append(Spacer(1, 0.15 * inch))
+            return story
+
+        story.append(
+            Paragraph(
+                f"Model {_text(ctx['model'])}; feature contract "
+                f"{_text(ctx['contract_description'])}; deployment status: "
+                f"{_text(ctx['deployment_status'])}.",
+                self.styles["Normal"],
+            )
+        )
+        story.append(
+            Paragraph(
+                _text(ctx["capability_scope"]), self.styles["Normal"]
+            )
+        )
+        if ctx["is_experimental"]:
+            story.append(
+                Paragraph(
+                    "<b>Experimental capability &mdash; not production-active.</b> "
+                    "Treat any verdict from this model as provisional.",
+                    self.styles["Normal"],
+                )
+            )
+
+        rows = [
+            ["Axis", "Formats", "PE subtypes"],
+            [
+                "Trained on",
+                _text(ctx["trained_formats"]),
+                _text(ctx["trained_subtypes"]),
+            ],
+            [
+                "Evaluated on",
+                _text(ctx["evaluated_formats"]),
+                _text(ctx["evaluated_subtypes"]),
+            ],
+            [
+                "Supported for inference",
+                _text(ctx["supported_formats"]),
+                _text(ctx["supported_subtypes"]),
+            ],
+        ]
+        table = Table(rows, colWidths=[1.6 * inch, 2.0 * inch, 2.4 * inch])
+        table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.grey),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 8),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+                ]
+            )
+        )
+        story.append(table)
+        story.append(Spacer(1, 0.1 * inch))
+
+        if ctx["schema_id"]:
+            story.append(
+                Paragraph(
+                    f"Feature schema id {_text(ctx['schema_id'])} "
+                    f"({_text(ctx['schema_id_kind'])}).",
+                    self.styles["Normal"],
+                )
+            )
+        if ctx["artifact_state"]:
+            digest = ctx["artifact_digest_prefix"]
+            story.append(
+                Paragraph(
+                    "Artifact binding: "
+                    + _text(ctx["artifact_state"])
+                    + (f" (sha256 {digest}...)" if digest else ""),
+                    self.styles["Normal"],
+                )
+            )
+
+        if ctx["evaluation_coverage"]:
+            story.append(
+                Paragraph("Evaluation coverage (per format/subtype)", self.styles["Heading3"])
+            )
+            coverage_rows = [["Population", "Metric", "Evidence class"]]
+            for fmt, metric, cls in capability.per_format_metrics:
+                coverage_rows.append(
+                    [fmt.upper(), _text(metric.replace("_", " ")), cls]
+                )
+            for subtype in capability.evaluation_subtypes:
+                coverage_rows.append(
+                    [
+                        f"PE {subtype.value}",
+                        "declared evaluation",
+                        capability.evaluation_subtypes_state.value,
+                    ]
+                )
+            coverage = Table(coverage_rows, colWidths=[1.2 * inch, 3.0 * inch, 1.4 * inch])
+            coverage.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+                        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                        ("FONTSIZE", (0, 0), (-1, -1), 8),
+                        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+                    ]
+                )
+            )
+            story.append(coverage)
+
+        if ctx["limitations"]:
+            story.append(Paragraph("Known limitations", self.styles["Heading3"]))
+            for item in ctx["limitations"]:
+                story.append(
+                    Paragraph(f"&bull; {_text(item)}", self.styles["Normal"])
+                )
+            story.append(
+                Paragraph(
+                    "These limitations are recorded by the model artifact itself. "
+                    "They are stated here rather than omitted because a reader "
+                    "deciding whether to trust a score needs them.",
+                    self.styles["Italic"],
+                )
+            )
+
+        story.append(Spacer(1, 0.15 * inch))
+        return story
+
     def _global_importance_section(self, result: AnalysisResult) -> Spacer | list:
         """Model-wide importance, kept explicitly separate from the local view."""
         story: list = [
@@ -138,7 +414,9 @@ class ReportGenerator:
             detail = (
                 "No model ran for this analysis, so the model reports no feature importance."
                 if ml is None
-                else "The model that scored this file does not expose a feature-importance ranking."
+                else "The model that scored this file does not expose a feature-importance "
+                "ranking. This is not a finding that the model has no influential "
+                "features: the question could not be answered, so nothing is asserted."
             )
             story.append(Paragraph(_text(detail), self.styles["Normal"]))
             story.append(Spacer(1, 0.15 * inch))
@@ -205,55 +483,8 @@ class ReportGenerator:
         story.append(Paragraph(f"Size: {result.file_size:,} bytes", self.styles["Normal"]))
         story.append(Spacer(1, 0.15 * inch))
 
-        story.append(Paragraph("Detection Result", self.styles["Heading2"]))
-        story.append(Paragraph(f"Verdict: {result.verdict.upper()}", self.styles["Normal"]))
-        if result.verdict in {"failed", "inconclusive"}:
-            story.append(
-                Paragraph(
-                    "No malware verdict was reached for this file. This is not a clean "
-                    "result and must not be read as 'not malicious'.",
-                    self.styles["Normal"],
-                )
-            )
-        if result.ml_result:
-            story.append(
-                Paragraph(
-                    f"Model score (probability of the malicious class): "
-                    f"{result.ml_result.confidence:.1%}",
-                    self.styles["Normal"],
-                )
-            )
-            story.append(
-                Paragraph(
-                    "The model score describes the model's own certainty. It is not a "
-                    "measure of how severe a threat would be.",
-                    self.styles["Italic"],
-                )
-            )
-            story.append(
-                Paragraph(
-                    f"Model: {_text(result.ml_result.model_name)} "
-                    f"v{_text(result.ml_result.model_version)}",
-                    self.styles["Normal"],
-                )
-            )
-            if result.ml_result.feature_schema_id:
-                story.append(
-                    Paragraph(
-                        f"Feature schema: {result.ml_result.feature_schema_id}",
-                        self.styles["Normal"],
-                    )
-                )
-        else:
-            reason = result.ml_error or result.error or (
-                "no compatible model prediction was available for this file"
-            )
-            story.append(
-                Paragraph(
-                    f"ML inference: not performed ({_text(reason)})", self.styles["Normal"]
-                )
-            )
-        story.append(Spacer(1, 0.15 * inch))
+        story.extend(self._ml_section(result))
+        story.extend(self._capability_section(result))
 
         story.extend(self._shap_section(result))
         story.extend(self._global_importance_section(result))

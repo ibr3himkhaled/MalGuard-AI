@@ -22,6 +22,11 @@ from malguard.history.query import (
     build_query,
 )
 from malguard.ml import metric_display
+from malguard.ml.capability_view import (
+    NOT_VALIDATED_FOR_FORMAT_SUBTYPE,
+    capability_view,
+    unsupported_ml_message,
+)
 from malguard.ml.compatibility import MODEL_COMPATIBILITY
 from malguard.ml.inference import model_capability
 from malguard.ml.registry.model_registry import ModelRegistry
@@ -200,26 +205,79 @@ def _pe_subtype_label(subtype: str | None) -> str:
     )
 
 
+def _explanation_state(response) -> dict:
+    """What can honestly be said about this result's explanation.
+
+    Three states, kept distinct because collapsing them is how a model with no
+    importances ends up published with an empty "Top features" table:
+
+    ``"local"``
+        A per-prediction explanation exists. Shown with its contributions and its
+        stated reason.
+    ``"global"``
+        Only model-level importances exist. Shown, and labelled as model-level --
+        these say which features the model leans on overall, not which ones moved
+        *this* prediction.
+    ``"unavailable"``
+        Nothing was obtainable. Stated as unavailable. Not rendered as an empty
+        table, because "this model has no influential features" is a claim about
+        the model and the truth is that the question could not be answered.
+
+    The kind of global importance matters too: an unsigned impurity gain is not a
+    signed per-prediction contribution, and presenting it as one is the specific
+    misrepresentation this state keeps apart.
+    """
+    if response.local_explanation:
+        return {
+            "state": "local",
+            "available": True,
+            "reason": "per-prediction explanation available",
+            "kind": (response.local_explanation or {}).get("reason") or "",
+        }
+    if response.feature_importance:
+        kind = response.feature_importance_kind or "unknown"
+        return {
+            "state": "global",
+            "available": True,
+            "reason": (
+                f"model-level importance ({kind}) only; these are not per-prediction "
+                "contributions"
+            ),
+            "kind": kind,
+        }
+    if response.model_name:
+        return {
+            "state": "unavailable",
+            "available": False,
+            "reason": (
+                f"no feature importance or per-prediction explanation is available "
+                f"for {response.model_name} v{response.model_version}; none is "
+                "shown rather than a fabricated one"
+            ),
+            "kind": response.feature_importance_kind or "unknown",
+        }
+    return {
+        "state": "unavailable",
+        "available": False,
+        "reason": "no ML result was produced for this analysis, so there is no model to explain",
+        "kind": "unknown",
+    }
+
+
 def _capability_label(capability) -> str:
     """The capability indicator shown next to an ML result.
 
-    Written out long rather than abbreviated, because the whole failure this
-    guards against is a label that reads as broader coverage than the model has.
-    A model with no capability record says so in those words; it is never given a
-    generic "ML model" fallback, because "universal" in this repository is a
-    feature-contract label and showing it as a capability is the defect.
+    A thin delegate to :func:`malguard.ml.capability_view.capability_view`, which is
+    the single renderer shared with the PDF report. It used to live here, which is how
+    the two surfaces came to disagree about the same model: this one learned to say
+    "no PE capability record" and the report kept calling a model "universal".
+
+    Written out long rather than abbreviated, because the whole failure this guards
+    against is a label that reads as broader coverage than the model has. Nothing here
+    says "universal" -- in this repository that is a feature-contract label, not a
+    statement about what was measured.
     """
-    if capability is None:
-        return "No PE subtype capability recorded for this model"
-    if not capability.is_pe_scoped:
-        return (
-            f"Model carries no PE capability record "
-            f"(contract: {capability.supported_format or 'unlabelled'})"
-        )
-    declared = ", ".join(sorted(s.value for s in capability.supported_subtypes))
-    return f"Validated on PE subtype: {declared}" if declared else (
-        "PE-scoped model that records no validated subtype"
-    )
+    return capability_view(capability).headline
 
 
 def _to_dict(aid: str, r) -> dict:
@@ -568,10 +626,30 @@ async def analysis_detail(request: Request, analysis_id: str):
         else {}
     )
 
+    # Explanations are shown when they exist and declared unavailable when they do
+    # not. Rendering an empty table would read as "this model has no influential
+    # features", which is a claim about the model; the truth is that no importance
+    # was obtainable for it. §7's whole point.
+    explanation_state = _explanation_state(response)
+
     # Read from the scoring model's own sidecar, at render time. Never asserted
     # here and never snapshotted onto the row: a stored copy would keep quoting
     # the previous artifact's coverage after a retrain.
     capability = model_capability(response.model_name, response.model_version)
+    view = capability_view(capability)
+
+    # An ML result that never happened must not borrow a model's numbers. When ML
+    # abstained there is no scoring model, so there is no capability to show and no
+    # capability *label* either -- the honest statement is the refusal sentence plus
+    # the detected format/subtype that caused it.
+    ml_declined = not result.ml_result
+    declined_message = (
+        unsupported_ml_message(
+            file_type=result.file_type, subtype=result.pe_subtype
+        )
+        if ml_declined
+        else ""
+    )
 
     return templates.TemplateResponse(
         request,
@@ -580,8 +658,13 @@ async def analysis_detail(request: Request, analysis_id: str):
             "result": response,
             "top_features": top_features,
             "local": response.local_explanation,
+            "explanation_state": explanation_state,
             "ml_capability": capability,
             "capability_label": _capability_label(capability),
+            "capability": view.as_context(),
             "pe_subtype_label": _pe_subtype_label(response.pe_subtype),
+            "ml_declined": ml_declined,
+            "ml_declined_message": declined_message,
+            "not_validated_message": NOT_VALIDATED_FOR_FORMAT_SUBTYPE,
         },
     )

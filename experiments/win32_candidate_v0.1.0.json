@@ -419,7 +419,7 @@
   },
   "is_active": false,
   "provenance": {
-    "artifact_sha256": "47f0494215d63bd7ea88539a5a93801539dd61f7cda0cae5024472238a4fb47e",
+    "artifact_sha256": "07e4d024b71a016b1b6202b8f44fd8f3d1fde221b3d8e8a253f4818a4be26a7d",
     "n_features": 373,
     "schema_id": "92971803014c27c0",
     "split_description": "temporal split; train 1,276,916 / validation 232,333 / test 346,553 rows; see evaluation.json",
@@ -526,7 +526,10 @@
     "threshold_objective": "youden_j",
     "registered_utc": "2026-10-04T19:41:51+00:00",
     "experimental": true,
-    "evaluation_report": "evaluation.json"
+    "evaluation_report": "evaluation.json",
+    "source_artifact_sha256": "47f0494215d63bd7ea88539a5a93801539dd61f7cda0cae5024472238a4fb47e",
+    "artifact_binding_note": "artifact_sha256 names the registered file beside this sidecar. The training bundle the servable wrapper was derived from is recorded separately as source_artifact_sha256; the two differ by construction and neither may stand in for the other.",
+    "contract_schema_id": "4e90a866324b0758"
   },
   "supported_pe_subtypes": [
     "win32"

@@ -44,18 +44,17 @@ removes one input from the risk engine; it does not remove a finding.
 
 from __future__ import annotations
 
-import json
 import logging
+from dataclasses import replace
 from pathlib import Path
 
 from malguard.common.types import MLResult
 from malguard.core.exceptions import ModelNotFound
-from malguard.ml.compatibility import ModelCompatibility, get_compatibility
+from malguard.ml.compatibility import FileFormat, ModelCompatibility, get_compatibility
 from malguard.ml.engine import MLEngine
 from malguard.ml.pe_routing import (
     RoutingDecision,
     RoutingOutcome,
-    capabilities_from_sidecars,
     route_pe,
 )
 
@@ -252,6 +251,45 @@ class InferenceService:
         self.check(file_type, target_analyzer)
         return self.engine.predict(features, target_analyzer=target_analyzer)
 
+    # ------------------------------------------------------- the one decision
+
+    def route(self, features: dict[str, float | int | str | bool], *, file_type: str):
+        """The single routing decision for any file type.
+
+        Every ML request goes through here -- PE, APK, PDF and everything else --
+        so there is no caller that reaches a model without having been told what
+        that model's capability was. :meth:`predict_pe` and :meth:`predict` are the
+        two entry points; both are projections of the decision this method makes,
+        not separate decisions that happen to agree.
+
+        Returned as the central :class:`~malguard.ml.routing.RoutingDecision`
+        rather than the PE projection, because a non-PE decision has no subtype and
+        the PE projection would have to invent one to hold it.
+        """
+        from malguard.ml.routing import route
+
+        candidates = routing_candidates(self.engine, self._experimental_engine)
+        return route(
+            FileFormat.PE.value if file_type == "pe" else file_type,
+            candidates,
+            features=features if file_type == "pe" else None,
+        )
+
+    def capability_of(self, name: str, version: str):
+        """The capability record for one named model, or ``None``.
+
+        The single accessor the UI and the report use, so both read the same
+        metadata from the same place. Returns ``None`` when the model records no
+        sidecar, which callers must render as "unknown" rather than as support.
+        """
+        if not name:
+            return None
+        label = f"{name} v{version}" if version else name
+        for candidate_label, capability in _scan_pe_models(self.engine, None):
+            if candidate_label == label:
+                return capability
+        return None
+
 
 def _experimental_registry(engine: MLEngine):
     """A registry rooted at ``experiments/``, next to the production directory.
@@ -270,50 +308,115 @@ def _scan_pe_models(
 ) -> list[tuple[str, object]]:
     """``(label, capability)`` for every model sidecar the registries can see.
 
-    A file counts as a sidecar only if it carries the registry's own shape --
-    ``name``, ``version``, ``model_type``, ``target_analyzer`` and a
-    ``feature_names`` list. A blanket ``*.json`` glob picked up the experiment
-    directories' ``metrics.json``, ``evaluation.json`` and ``provenance.json`` and
-    turned each of them into a phantom model labelled ``None vNone``, which then
-    appeared in every refusal message as a model "contract-bound to ''". Reading
-    only real sidecars is the difference between a reason a human can act on and
-    noise.
+    Delegates to :func:`malguard.ml.discovery.discover` so the routing path and an
+    audit see the same registry, under the same rules. The previous implementation
+    globbed ``*.json`` and checked only the registry's key shape, which had two
+    consequences this replaces:
+
+    * ``metrics.json``, ``evaluation.json`` and ``corpus-audit.json`` each became a
+      phantom model labelled ``None vNone``, appearing in refusal messages as a
+      model "contract-bound to ''".
+    * Three early-sprint PE stubs -- ``pe_opt``, ``pe_partial`` and ``pe_unit`` --
+      are *well-shaped* sidecars whose artifacts are a few hundred bytes.
+      ``pe_opt`` is marked ``is_active: true``. The shape check passed them, so
+      they were carried as routing candidates for three sprints. They could never
+      win, because they declare no subtypes, but they appeared in the ``considered``
+      list of every Win32 refusal as noise. Discovery rejects them by the
+      capability rule, with the reason recorded.
+
+    ``verify_digests=False`` here is deliberate. Re-hashing artifacts on every
+    prediction would read the 1.44 GB random forest once per upload, and this
+    function runs inside the analysis path. Digest verification belongs to the
+    audit entry point (:func:`malguard.ml.discovery.discover` with digests on),
+    which is where a mismatch is something an operator needs reported rather than
+    something that silently disables a model mid-request. Discovery still checks
+    that each artifact *exists*, which is cheap and catches the case that would
+    otherwise reach a load and raise.
     """
-    sidecars: list[dict] = []
-    seen: set[Path] = set()
-    dirs = [engine.registry.model_dir]
+    from malguard.ml.discovery import discover
+
+    dirs: list[Path] = [engine.registry.model_dir]
+    kinds: dict[Path, str] = {engine.registry.model_dir: "production"}
     try:
-        dirs.append(_experimental_registry(engine).model_dir)
+        experimental_dir = _experimental_registry(engine).model_dir
     except Exception:  # pragma: no cover - unreadable experiments dir
         logger.warning(
             "experimental model directory unreadable; PE routing will see "
             "production models only",
             exc_info=True,
         )
+    else:
+        dirs.append(experimental_dir)
+        kinds[experimental_dir] = "experimental"
     if experimental_engine is not None:
-        dirs.append(experimental_engine.registry.model_dir)
-    for directory in dirs:
-        if directory in seen:
-            continue
-        seen.add(directory)
-        for meta_path in sorted(directory.glob("*.json")):
-            try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                logger.warning(
-                    "unreadable model sidecar %s ignored by PE routing",
-                    meta_path,
-                    exc_info=True,
-                )
-                continue
-            if _SIDECAR_KEYS.issubset(meta) and isinstance(
-                meta.get("feature_names"), list
-            ):
-                sidecars.append(meta)
-            else:
-                logger.debug("not a model sidecar, skipped by PE routing: %s",
-                             meta_path)
-    return capabilities_from_sidecars(sidecars)
+        extra = experimental_engine.registry.model_dir
+        if extra not in kinds:
+            dirs.append(extra)
+            kinds[extra] = "experimental"
+
+    result = discover(dirs, verify_digests=False, kinds=kinds)
+    if result.rejected:
+        # Logged at info, not debug: a rejection means a file in a model directory
+        # is not a usable model, and an operator changing a model should be able
+        # to see why it did not join the registry without asking.
+        for path, reason, detail in result.rejected:
+            logger.info(
+                "model sidecar %s not eligible for routing: %s (%s)",
+                path.name, reason, detail,
+            )
+
+    registry_kind = {m.label: kinds.get(m.path.parent, m.directory_kind) for m in result.models}
+    is_active = {
+        m.label: bool(m.sidecar.get("is_active")) for m in result.models
+    }
+    return [
+        (m.label, _candidate_capability(m, registry_kind[m.label], is_active[m.label]))
+        for m in result.models
+    ]
+
+
+def _candidate_capability(discovered, registry_kind: str, active: bool):
+    """Attach deployment facts a routing decision needs to a capability record.
+
+    ``registry_kind`` and ``is_active`` are *deployment* facts -- where the file
+    lives and what an operator decided -- not capability evidence. They are kept as
+    separate fields on the capability rather than folded into the evidence axes,
+    because "this model was fitted on Win32" and "this model is serving" are
+    different claims and a reader must be able to see the second independently.
+    """
+    from malguard.ml.capability import ModelCapability
+
+    base = ModelCapability.from_sidecar(discovered.sidecar, artifact_state="verified")
+    return replace(
+        base,
+        is_active=active,
+        experimental=registry_kind != "production" or not active,
+    )
+
+
+def routing_candidates(engine: MLEngine, experimental_engine: MLEngine | None = None):
+    """``ModelCandidate``s for every eligible model, for the central router.
+
+    The one place a :class:`~malguard.ml.routing.ModelCandidate` is built from the
+    on-disk registry. Kept here rather than in :mod:`malguard.ml.routing` because
+    the router must not know where models live -- it decides from capability, and
+    discovery is what establishes capability from files.
+    """
+    from malguard.ml.routing import ModelCandidate
+
+    candidates = []
+    for label, capability in _scan_pe_models(engine, experimental_engine):
+        candidates.append(
+            ModelCandidate(
+                label=label,
+                capability=capability,
+                registry_kind=(
+                    "production" if not capability.is_experimental else "experimental"
+                ),
+                is_active=bool(getattr(capability, "is_active", False)),
+            )
+        )
+    return candidates
 
 
 def model_capability(model_name: str | None, model_version: str | None):

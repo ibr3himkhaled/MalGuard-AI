@@ -416,10 +416,36 @@ class TestStaticAnalysisIsSeparate:
         payload = route_pe(_pe(machine=AMD64), [("m", _validated("win64"))]).to_dict()
         assert set(payload) == {
             "outcome", "subtype", "model", "reasons", "detection",
-            "considered_models", "ml_scope_note",
+            "considered_models", "eligible_models", "ml_scope_note",
         }
         assert "verdict" not in payload
         assert "score" not in payload
+
+    def test_eligible_models_is_a_subset_of_considered(self):
+        """Selection is auditable: every eligible model was among those considered.
+
+        ``eligible_models`` exists so a reader can tell "one model was eligible"
+        from "several were, and the rule chose among them" without re-deriving the
+        decision. It can only ever be a subset of what was considered, or the field
+        would report models the router never looked at.
+        """
+        models = [("a", _validated("win64")), ("dotnet-only", _validated("dotnet"))]
+        payload = route_pe(_pe(machine=AMD64), models).to_dict()
+        assert set(payload["eligible_models"]) <= set(payload["considered_models"])
+        assert payload["eligible_models"] == ["a"]
+        assert payload["model"] == "a"
+
+    def test_eligible_models_is_empty_when_nothing_was_eligible(self):
+        models = [("dotnet-only", _validated("dotnet"))]
+        payload = route_pe(_pe(machine=AMD64), models).to_dict()
+        assert payload["model"] is None
+        assert payload["eligible_models"] == []
+
+    def test_two_eligible_models_are_both_reported(self):
+        models = [("first", _validated("win64")), ("second", _validated("win64"))]
+        payload = route_pe(_pe(machine=AMD64), models).to_dict()
+        assert set(payload["eligible_models"]) == {"first", "second"}
+        assert payload["model"] in {"first", "second"}
 
     def test_abstention_carries_the_detection_evidence(self):
         decision = route_pe({"machine": 99999.0, "dd_15_size": 0.0},
