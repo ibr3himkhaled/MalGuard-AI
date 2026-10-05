@@ -11,6 +11,7 @@ file is best-effort chmod-ed to owner-only permissions.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import threading
@@ -40,10 +41,23 @@ class SecureJsonStore:
     def __init__(self, path: Path, default: dict[str, Any] | None = None) -> None:
         self._lock = threading.RLock()
         self._default = default or {}
-        self._data: dict[str, Any] = dict(self._default)
+        self._data: dict[str, Any] = self._empty()
         self._mtime: float | None = None
         self.path = Path(path)
         self._load()
+
+    def _empty(self) -> dict[str, Any]:
+        """A *deep* copy of the template.
+
+        ``dict(self._default)`` shares the nested containers, so a write before the
+        file first exists lands in the template itself. The consequence is not
+        visible until someone re-points the path: :attr:`path` exists to let the
+        test suite swap in isolated storage, and a re-point to a fresh file was
+        restoring the *polluted* template rather than starting empty. That is an
+        isolation failure dressed up as a passing assertion -- a test can create an
+        account, re-point to a clean file, and still find that account present.
+        """
+        return copy.deepcopy(self._default)
 
     # ----------------------------------------------------------------- I/O
 
@@ -55,7 +69,7 @@ class SecureJsonStore:
     def path(self, value: Path) -> None:
         self._path = Path(value)
         self._mtime = None
-        self._data = dict(self._default)
+        self._data = self._empty()
         self._load()
 
     def _load(self) -> None:
@@ -75,7 +89,7 @@ class SecureJsonStore:
                 type(exc).__name__,
                 exc,
             )
-            self._data = dict(self._default)
+            self._data = self._empty()
             self._mtime = None
 
     def _refresh_if_changed(self) -> None:
