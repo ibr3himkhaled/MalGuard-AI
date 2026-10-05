@@ -127,6 +127,19 @@ class Analysis(Base, TimestampMixin, UUIDMixin):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     ml_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    #: The PE subtype this upload was detected as (``win32``, ``win64``,
+    #: ``dotnet``, ``unknown``). NULL for every non-PE analysis **and for a PE
+    #: whose subtype could not be determined** -- the two absences mean different
+    #: things and the UI must not merge them.
+    #:
+    #: It lives here rather than on ``detection_results`` because the case that
+    #: matters most is the one with no detection row at all: an unsupported
+    #: subtype produces no prediction, and naming the subtype is precisely what
+    #: lets the dashboard say "not currently validated for this PE subtype"
+    #: instead of a bare "inconclusive". A nullable column that is null whenever
+    #: the answer is unknown is the honest encoding.
+    pe_subtype: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

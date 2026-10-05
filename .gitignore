@@ -156,3 +156,16 @@ blob-report/
 # re-included; the vectorised matrices are under `*/cache/` and stay excluded.
 !/experiments/*.json
 !/experiments/*.md
+# M12.5: the *registered* experimental artifact sits at the top level too, and
+# for the same reason -- it is the model's own record, not part of any one run.
+# Committing it is what makes the sidecar's `artifact_sha256` binding verifiable
+# from a fresh checkout. Same precedent as the run artifacts one level down, and
+# the same trade: the file is large, and it is also reproducible from the
+# recorded seed and configuration in `experiments/exp-004-win32-model/`.
+# Named rather than globbed: `pe_opt_v1`, `pe_partial_v1` and `pe_unit_v1.1.0`
+# are three-byte-scale test stubs left uncommitted by earlier sprints, and a
+# blanket `!/experiments/*.joblib` would sweep them in by accident.
+/experiments/pe_opt_v1.joblib
+/experiments/pe_partial_v1.joblib
+/experiments/pe_unit_v1.1.0.joblib
+!/experiments/win32_candidate_*.joblib

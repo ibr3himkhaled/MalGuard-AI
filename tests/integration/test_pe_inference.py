@@ -14,7 +14,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from malguard.ml.engine import MLEngine
-from malguard.ml.inference import InferenceService, UnsupportedFileType
+from malguard.ml.inference import InferenceService, UnsupportedFileType, model_capability
+from malguard.ml.pe_schema import PE_SCHEMA
+from malguard.ml.pe_subtypes import PESubtype
 from malguard.ml.schema import FeatureSchemaMismatch
 from malguard.ml.universal_features import (
     extract_raw_features,
@@ -106,11 +108,27 @@ class TestPeInferenceIsOperational:
         assert payload["verdict"] in ("malicious", "benign")
         assert payload["ml_confidence"] is not None
         assert 0.0 <= payload["ml_confidence"] <= 1.0
-        assert payload["model_name"] == "xgboost"
+        assert payload["model_name"]
         assert payload["model_version"]
         assert payload["ml_error"] is None
-        assert payload["feature_schema_id"] == UNIVERSAL_SCHEMA.names_id
-        assert payload["schema_id"] == UNIVERSAL_SCHEMA.schema_id
+        # PE is routed by subtype now, so the model and the contract are a
+        # function of what is registered rather than fixed. What must hold either
+        # way is the invariant: whatever answered declares a capability covering
+        # the detected subtype, or declares no PE capability at all and is
+        # therefore the universal contract. Pinning a model *name* here is what
+        # made this test blind to the routing change -- it passed unchanged for a
+        # Win32 upload answered by a model trained only on Win64 samples.
+        capability = model_capability(payload["model_name"], payload["model_version"])
+        if capability is not None and capability.is_pe_scoped:
+            assert capability.can_score(PESubtype(payload["pe_subtype"]))
+            assert payload["schema_id"] == PE_SCHEMA.schema_id
+        else:
+            assert payload["pe_subtype"]
+            assert payload["schema_id"] == UNIVERSAL_SCHEMA.schema_id
+        assert payload["feature_schema_id"] in (
+            UNIVERSAL_SCHEMA.names_id,
+            PE_SCHEMA.names_id,
+        )
 
     def test_the_same_bytes_always_produce_the_same_score(
         self, client: TestClient, realistic_pe_bytes: bytes

@@ -136,6 +136,12 @@ class AnalysisResult:
     error: str | None = None
     status: str = "completed"
     ml_error: str | None = None
+    #: Detected PE subtype, carried separately from :attr:`ml_result` because the
+    #: most useful case is the one where no prediction was made: an unsupported
+    #: subtype still has to be *named* in the UI, which is the whole difference
+    #: between "ML classification is not currently validated for this PE
+    #: subtype" and a bare "inconclusive".
+    pe_subtype: str | None = None
 
     @property
     def verdict(self) -> str:

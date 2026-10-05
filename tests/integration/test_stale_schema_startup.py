@@ -37,6 +37,10 @@ sys.path.insert(0, str(REPO_ROOT))
 
 M8 = "8c1d4f2a9b30"
 M10 = "f1a7c93be204"
+#: Wherever the chain currently ends. These tests are about the *gap* between a
+#: database and head, so they must name head; naming the newest revision they were
+#: written against makes every later migration look like a startup regression.
+HEAD = "b2d84c1af307"
 PYTHON = sys.executable
 
 
@@ -103,7 +107,7 @@ class TestMigrateOnStartupFalse:
 
         result = upgrade_schema()
 
-        assert result == f"{M8}->{M10} (not applied)"
+        assert result == f"{M8}->{HEAD} (not applied)"
         assert _revision(db) == M8, "the database was migrated despite the operator opting out"
 
     def test_the_drift_is_reported_rather_than_hidden(self, bound, monkeypatch) -> None:
@@ -145,7 +149,7 @@ class TestMigrateOnStartupFalse:
             upgrade_schema()
         assert warning.called, "silently starting on a stale schema leaves the operator no signal"
         assert "MIGRATE_ON_STARTUP" in warning.call_args[0][0]
-        assert M8 in warning.call_args[0] and M10 in warning.call_args[0], (
+        assert M8 in warning.call_args[0] and HEAD in warning.call_args[0], (
             "the warning must name both revisions so the gap is actionable"
         )
 
@@ -168,8 +172,8 @@ class TestMigrateOnStartupTrue:
         assert settings.migrate_on_startup is True
         result = upgrade_schema()
 
-        assert result == f"{M8}->{M10}"
-        assert _revision(db) == M10
+        assert result == f"{M8}->{HEAD}"
+        assert _revision(db) == HEAD
         assert database_status().get("schema_current") is True
         assert database_status().get("ok") is True
 
@@ -178,7 +182,7 @@ class TestMigrateOnStartupTrue:
         from config.settings import settings
 
         upgrade_schema()  # bring it to head first
-        assert _revision(db) == M10
+        assert _revision(db) == HEAD
         monkeypatch.setattr(settings, "migrate_on_startup", False)
         assert upgrade_schema() is None, (
             "the flag must not fabricate a pending migration for a current database"

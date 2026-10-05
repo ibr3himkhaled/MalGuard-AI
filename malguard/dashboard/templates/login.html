@@ -52,10 +52,13 @@
                 </button>
             </form>
 
+            {%- if setup_open %}
             <p class="mt-6 text-xs text-surface-500 leading-relaxed">
-                No account yet? Create the first administrator from the project root:
-                <code class="font-mono text-surface-700 bg-surface-100 px-1.5 py-0.5 rounded">python -m malguard.security.create_admin</code>
+                No account yet?
+                <a href="/signup" class="font-medium text-brand-600 hover:text-brand-700 hover:underline">Sign up</a>
+                to create the first administrator account.
             </p>
+            {%- endif %}
         </div>
 
         <p class="mt-6 text-center text-xs text-surface-400">

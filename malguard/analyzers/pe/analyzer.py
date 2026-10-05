@@ -1,14 +1,22 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from malguard.analyzers.base import BaseAnalyzer
 from malguard.analyzers.pe.features import extract_pe_features
+from malguard.analyzers.pe.raw_record import (
+    PEFeatureExtractionError,
+    extract_pe_contract_features,
+)
 from malguard.analyzers.pe.validator import validate_pe
 from malguard.common.constants import PE_EXTENSIONS
 from malguard.common.types import FeatureVector, ValidationResult
+from malguard.ml.pe_schema import FEATURE_NAMES as PE_FEATURE_NAMES
 from malguard.ml.universal_features import extract_universal_features_from_path
 from malguard.security.limits import get_max_size_for_analyzer
+
+logger = logging.getLogger(__name__)
 
 
 class PEAnalyzer(BaseAnalyzer):
@@ -20,11 +28,44 @@ class PEAnalyzer(BaseAnalyzer):
         return validate_pe(file_path)
 
     def extract_features(self, file_path: Path) -> FeatureVector:
-        """Static PE features plus the EMBER2024 features the model expects.
+        """Static PE features, the EMBER2024 features, and the PE 1.2.0 contract.
 
-        The universal (EMBER2024) keys win on collision so that the vector the
-        model reads is produced by the same extractor it was trained with.
+        Three layers, in descending precedence, and the order matters:
+
+        1. ``extract_universal_features_from_path`` -- the 231-feature contract the
+           shipped production models were fitted against. Unchanged, and still
+           first in precedence for any name the PE contract does not also carry.
+        2. :func:`extract_pe_contract_features` -- the 373-name PE contract
+           (``4e90a866324b0758``), which is the contract the Win32 candidate was
+           trained against. It **overwrites** the universal values for the 231
+           names it shares, because those columns must come from the extractor
+           the model was fitted with; keeping the universal extractor's value for
+           a name both contracts define would hand the model a column whose
+           meaning it was never fitted on, and the schema check cannot catch it
+           because the name matches.
+        3. ``extract_pe_features`` -- static analyzer indicators (``suspicious_
+           api_count`` and friends). Lowest precedence: they are inputs to the
+           risk engine, not to any model, so a name collision with a model column
+           must never silently retarget it.
+
+        When the PE contract cannot be derived the analyzer returns what it has
+        rather than failing the whole analysis. That is not a silent partial
+        vector: the absent columns are exactly the ones the PE contract owns, and
+        the ML layer's routing step sees the vector without them and refuses
+        rather than zero-filling a model input.
         """
-        static = extract_pe_features(file_path)
-        universal = extract_universal_features_from_path(file_path)
-        return {**static, **universal}
+        features: FeatureVector = {
+            **extract_pe_features(file_path),
+            **extract_universal_features_from_path(file_path),
+        }
+        try:
+            row, _zero_filled, _raw = extract_pe_contract_features(
+                file_path, PE_FEATURE_NAMES
+            )
+        except PEFeatureExtractionError as exc:
+            logger.info(
+                "PE contract features unavailable for %s: %s", file_path.name, exc
+            )
+            return features
+        features.update(zip(PE_FEATURE_NAMES, row))
+        return features

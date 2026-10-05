@@ -402,6 +402,109 @@ class TestFirstRunSetup:
         assert "create_admin" in response.json()["detail"]
 
 
+class TestSignupPage:
+    """The browser path to a first account.
+
+    It is public because its visitor is by definition unauthenticated, but it
+    must be honest: showing a form that can only fail once any user exists
+    teaches people that the UI lies, so the page reports the endpoint's own
+    guards rather than discovering the answer at submit time.
+    """
+
+    def test_signup_is_public_and_declared_in_the_policy(
+        self, anonymous_client: TestClient
+    ) -> None:
+        from malguard.security.access_control import PROTECTED_PREFIXES, match_rule
+
+        # Root-level on purpose: a public endpoint under a protected prefix is
+        # an explicit allowlist, and this one belongs beside /login, not there.
+        assert not "/signup".startswith(PROTECTED_PREFIXES)
+        rule = match_rule("GET", "/signup")
+        assert rule is not None, "deny-by-default would 404 this route"
+        assert rule.access == "public"
+
+        response = anonymous_client.get("/signup")
+        assert response.status_code == 200
+
+    def test_the_form_is_offered_only_while_setup_would_work(
+        self, anonymous_client: TestClient, monkeypatch
+    ) -> None:
+        from config.settings import settings
+
+        monkeypatch.setattr(settings, "enable_first_run_setup", True)
+
+        # Conftest leaves an admin behind, so the default state here is the
+        # state a returning operator gets: setup already closed.
+        assert user_store.count() > 0
+        closed = anonymous_client.get("/signup")
+        assert "Setup is already complete" in closed.text
+        assert 'id="signup-form"' not in closed.text
+
+        monkeypatch.setattr(user_store, "count", lambda: 0)
+        opened = anonymous_client.get("/signup")
+        assert 'id="signup-form"' in opened.text
+        assert "Create account" in opened.text
+        assert "/api/v1/auth/setup" in opened.text
+
+    def test_the_form_is_withheld_when_setup_is_disabled(
+        self, anonymous_client: TestClient, monkeypatch
+    ) -> None:
+        from config.settings import settings
+
+        monkeypatch.setattr(settings, "enable_first_run_setup", False)
+        monkeypatch.setattr(user_store, "count", lambda: 0)
+        response = anonymous_client.get("/signup")
+        # Two causes, two explanations: claiming an account exists here would
+        # be false, and zero accounts is exactly the situation being tested.
+        assert "Sign-up is disabled" in response.text
+        assert "Setup is already complete" not in response.text
+        assert 'id="signup-form"' not in response.text
+
+    def test_neither_page_points_at_the_command_line(
+        self, anonymous_client: TestClient, monkeypatch
+    ) -> None:
+        """The CLI instruction the signup link replaced stays replaced."""
+        from config.settings import settings
+
+        monkeypatch.setattr(settings, "enable_first_run_setup", True)
+        for count in (0, 1):
+            monkeypatch.setattr(user_store, "count", lambda c=count: c)
+            for path in ("/signup", "/login"):
+                body = anonymous_client.get(path).text
+                assert "create_admin" not in body, f"{path} still teaches the CLI"
+                assert "command line" not in body.lower(), f"{path} still teaches the CLI"
+
+    def test_the_inline_script_carries_the_csp_nonce(
+        self, anonymous_client: TestClient, monkeypatch
+    ) -> None:
+        from config.settings import settings
+
+        monkeypatch.setattr(settings, "enable_first_run_setup", True)
+        monkeypatch.setattr(user_store, "count", lambda: 0)
+        body = anonymous_client.get("/signup").text
+        assert '<script nonce="' in body, "inline script must be authorised by the nonce"
+        assert "<script>" not in body
+
+    def test_login_stops_advertising_the_command_line(
+        self, anonymous_client: TestClient, monkeypatch
+    ) -> None:
+        """The CLI hint this replaced must be gone, and not left as a dead link."""
+        from config.settings import settings
+
+        monkeypatch.setattr(settings, "enable_first_run_setup", True)
+
+        # Closed: no link to a page that would only tell them to go away.
+        assert user_store.count() > 0
+        closed = anonymous_client.get("/login")
+        assert "create_admin" not in closed.text
+        assert 'href="/signup"' not in closed.text
+
+        monkeypatch.setattr(user_store, "count", lambda: 0)
+        opened = anonymous_client.get("/login")
+        assert "create_admin" not in opened.text
+        assert 'href="/signup"' in opened.text
+
+
 class TestNoHardCodedCredentials:
     def test_the_shipped_env_files_contain_no_usable_secret(self) -> None:
         from config.settings import PLACEHOLDER_SECRETS, settings

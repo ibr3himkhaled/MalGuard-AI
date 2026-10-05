@@ -40,6 +40,7 @@ from malguard.core.task_queue import task_queue
 from malguard.execution.contracts import AnalysisJob, WorkerOutcome
 from malguard.execution.pool import WorkerPool, analysis_pool
 from malguard.ml.inference import InferenceService, UnsupportedFileType
+from malguard.ml.pe_subtypes import detect_pe_subtype
 from malguard.ml.schema import FeatureSchemaMismatch
 from malguard.risk.engine import risk_engine
 from malguard.risk.explainer import risk_explainer
@@ -224,6 +225,7 @@ class AnalysisExecutor:
         features = self._require_features(outcome, job)
 
         ml_result, ml_error = self._predict(features, job.file_type, job.file_name)
+        pe_subtype = self._pe_subtype(features, job.file_type)
         stages.put({"event": "stage", "stage": "ml_prediction"})
 
         risk_result, explanation = self._score(features, ml_result)
@@ -245,6 +247,7 @@ class AnalysisExecutor:
                 completed_at=datetime.now(timezone.utc),
                 status=AnalysisStatus.COMPLETED.value,
                 ml_error=ml_error,
+                pe_subtype=pe_subtype,
             ),
         )
         return {
@@ -302,8 +305,21 @@ class AnalysisExecutor:
         raise RuntimeError(outcome.error or f"analysis {kind}")
 
     def _predict(self, features: dict[str, Any], file_type: str, file_name: str):
+        """Score the upload, or record why ML declined to.
+
+        PE uploads are routed by **subtype**, not by feature contract. The
+        historical path resolves the ``universal`` contract and answers anything
+        it was fitted against; for PE that answer was never backed by a
+        per-subtype measurement, so ``pe`` is passed explicitly and
+        :class:`~malguard.ml.inference.InferenceService` asks which registered
+        model carries a capability record covering the subtype actually detected.
+        Every other file type is untouched.
+        """
+        target = "pe" if file_type == "pe" else "universal"
         try:
-            return self.inference_service.predict(features, file_type=file_type), None
+            return self.inference_service.predict(
+                features, file_type=file_type, target_analyzer=target
+            ), None
         except (UnsupportedFileType, FeatureSchemaMismatch) as exc:
             logger.info("ML prediction withheld for %s (%s): %s", file_name, file_type, exc)
             return None, str(exc)
@@ -315,6 +331,26 @@ class AnalysisExecutor:
                 f"{type(exc).__name__}: {exc}",
             )
             return None, f"{type(exc).__name__}: {exc}"
+
+    @staticmethod
+    def _pe_subtype(features: dict[str, Any], file_type: str) -> str | None:
+        """The PE subtype of this upload, or ``None`` if it is not a PE.
+
+        Recomputed from the extracted features rather than read back from the
+        routing decision, so it is present on exactly the same inputs whether or
+        not a model was selected -- including the refusal case, where naming the
+        subtype is the most useful thing the UI can do. Returns ``None`` for a PE
+        whose subtype cannot be determined, because a UI that guesses here would
+        be the same defect this change exists to remove.
+        """
+        if file_type != "pe":
+            return None
+        try:
+            return detect_pe_subtype(features).subtype.value
+        except Exception:  # noqa: BLE001 - a naming failure must not fail the job
+            logger.debug("PE subtype detection failed for this upload",
+                         exc_info=True)
+            return None
 
     @staticmethod
     def _score(features: dict[str, Any], ml_result):

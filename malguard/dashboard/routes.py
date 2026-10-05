@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -22,6 +23,7 @@ from malguard.history.query import (
 )
 from malguard.ml import metric_display
 from malguard.ml.compatibility import MODEL_COMPATIBILITY
+from malguard.ml.inference import model_capability
 from malguard.ml.registry.model_registry import ModelRegistry
 from malguard.security.authorization import (
     AuthorizationError,
@@ -104,7 +106,119 @@ async def login_page(request: Request):
     return templates.TemplateResponse(
         request,
         "login.html",
-        {"next": safe_next_redirect(request.query_params.get("next"))},
+        {
+            "next": safe_next_redirect(request.query_params.get("next")),
+            # Drives whether the login page advertises "Sign up". The link is
+            # only offered while it would actually work.
+            "setup_open": signup_state().open,
+        },
+    )
+
+
+class SignupState(NamedTuple):
+    """Whether first-run signup can succeed, and what to say when it cannot.
+
+    Two things can close it, and they need different words: "an account
+    exists" is a falsehood when the truth is that an operator switched the
+    feature off. The page is asked which, rather than being handed a bool and
+    left to guess.
+    """
+
+    open: bool
+    title: str
+    explanation: str
+
+
+def signup_state() -> SignupState:
+    """Read the guards POST /api/v1/auth/setup applies, before it applies them.
+
+    Both come from the endpoint's own checks, so the page and the API cannot
+    drift apart: the form is shown only when posting it would succeed.
+    Rendering a form whose sole possible outcome is a 409 wastes the visitor's
+    time and teaches them that the UI lies.
+    """
+    from config.settings import settings
+    from malguard.security.user_store import user_store
+
+    if not settings.enable_first_run_setup:
+        return SignupState(
+            open=False,
+            title="Sign-up is disabled",
+            explanation=(
+                "First-run setup has been switched off for this deployment, so "
+                "no account can be created here. Sign in with an account that "
+                "already exists."
+            ),
+        )
+    if user_store.count() > 0:
+        return SignupState(
+            open=False,
+            title="Setup is already complete",
+            explanation=(
+                "An administrator account exists, so first-run setup has "
+                "closed. It does not reopen, and this page will not create "
+                "another account."
+            ),
+        )
+    return SignupState(open=True, title="", explanation="")
+
+
+@router.get("/signup", response_class=HTMLResponse)
+async def signup_page(request: Request):
+    """First-run account creation form.
+
+    This is the only path to an account that needs no shell, and it exists
+    solely because there is no account yet. It is public for the same reason
+    ``/login`` is: a stranger with no credentials is exactly who it is for. It
+    reports ``setup_open`` rather than discovering the closed state at submit
+    time, and its own copy says what to do instead when that is false.
+    """
+    from malguard.api.routes.auth import safe_next_redirect
+
+    principal = getattr(request.state, "principal", None)
+    if principal is not None:
+        return RedirectResponse(url=safe_next_redirect(request.query_params.get("next")))
+    state = signup_state()
+    return templates.TemplateResponse(
+        request,
+        "signup.html",
+        {
+            "next": safe_next_redirect(request.query_params.get("next")),
+            "setup_open": state.open,
+            "closed_title": state.title,
+            "closed_explanation": state.explanation,
+        },
+    )
+
+
+def _pe_subtype_label(subtype: str | None) -> str:
+    """How the UI names a PE subtype, or why it cannot name one."""
+    if not subtype:
+        return "Not determined"
+    return {"win32": "Win32", "win64": "Win64", "dotnet": ".NET"}.get(
+        subtype, subtype.replace("_", " ").capitalize()
+    )
+
+
+def _capability_label(capability) -> str:
+    """The capability indicator shown next to an ML result.
+
+    Written out long rather than abbreviated, because the whole failure this
+    guards against is a label that reads as broader coverage than the model has.
+    A model with no capability record says so in those words; it is never given a
+    generic "ML model" fallback, because "universal" in this repository is a
+    feature-contract label and showing it as a capability is the defect.
+    """
+    if capability is None:
+        return "No PE subtype capability recorded for this model"
+    if not capability.is_pe_scoped:
+        return (
+            f"Model carries no PE capability record "
+            f"(contract: {capability.supported_format or 'unlabelled'})"
+        )
+    declared = ", ".join(sorted(s.value for s in capability.supported_subtypes))
+    return f"Validated on PE subtype: {declared}" if declared else (
+        "PE-scoped model that records no validated subtype"
     )
 
 
@@ -132,6 +246,7 @@ def _to_dict(aid: str, r) -> dict:
         # instead of implying a verdict came from a model.
         "ml_supported": r.ml_result is not None,
         "ml_error": r.ml_error,
+        "pe_subtype": r.pe_subtype,
         "sha256": r.sha256,
         # The store returns an aware ``datetime``, but this dict is also built
         # from values that have round-tripped through JSON, where a timestamp
@@ -453,6 +568,11 @@ async def analysis_detail(request: Request, analysis_id: str):
         else {}
     )
 
+    # Read from the scoring model's own sidecar, at render time. Never asserted
+    # here and never snapshotted onto the row: a stored copy would keep quoting
+    # the previous artifact's coverage after a retrain.
+    capability = model_capability(response.model_name, response.model_version)
+
     return templates.TemplateResponse(
         request,
         "analysis_detail.html",
@@ -460,5 +580,8 @@ async def analysis_detail(request: Request, analysis_id: str):
             "result": response,
             "top_features": top_features,
             "local": response.local_explanation,
+            "ml_capability": capability,
+            "capability_label": _capability_label(capability),
+            "pe_subtype_label": _pe_subtype_label(response.pe_subtype),
         },
     )

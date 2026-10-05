@@ -235,6 +235,16 @@ class ModelCapability:
         prov = dict(sidecar.get(provenance_key) or {})
         declared = sidecar.get("supported_pe_subtypes", prov.get("supported_pe_subtypes"))
         subtypes = parse_supported_subtypes(declared)
+        # Also read which subtypes the artifact says it was *evaluated* on.
+        # Without this the field could only ever be populated by
+        # ``for_pe_model``, so every sidecar read back through here reported all
+        # of its supported subtypes as unevaluated -- a reader defect that looks
+        # exactly like a model claiming more than it measured. Absent means
+        # absent: sidecars that record nothing still get ``((), UNKNOWN)``, which
+        # is what the shipped artifacts return.
+        evaluated = parse_supported_subtypes(
+            sidecar.get("evaluation_subtypes", prov.get("evaluation_subtypes"))
+        )
         return cls(
             supported_format=str(sidecar.get("target_analyzer") or ""),
             supported_subtypes=subtypes,
@@ -247,8 +257,10 @@ class ModelCapability:
                 if not prov.get("training_datasets")
                 else EvidenceState.VALIDATED
             ),
-            evaluation_subtypes=(),
-            evaluation_subtypes_state=EvidenceState.UNKNOWN,
+            evaluation_subtypes=evaluated,
+            evaluation_subtypes_state=(
+                EvidenceState.VALIDATED if evaluated else EvidenceState.UNKNOWN
+            ),
             evaluation_provenance=EvaluationProvenance.from_sidecar(prov),
         )
 

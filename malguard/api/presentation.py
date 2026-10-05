@@ -84,4 +84,5 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         completed_at=result.completed_at.isoformat() if result.completed_at else None,
         error=result.error,
         ml_error=result.ml_error,
+        pe_subtype=result.pe_subtype,
     )

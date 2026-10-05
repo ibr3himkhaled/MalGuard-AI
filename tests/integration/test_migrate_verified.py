@@ -28,7 +28,9 @@ from tests.conftest import requires_production_state
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROD_REVISION = "8c1d4f2a9b30"
-TARGET_REVISION = "f1a7c93be204"
+#: Head. This file is about migrating a stale database *to head*, so it names
+#: head rather than the revision it was last edited against.
+TARGET_REVISION = "b2d84c1af307"
 
 
 @pytest.fixture(autouse=True)

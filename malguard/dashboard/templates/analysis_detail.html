@@ -29,10 +29,29 @@
             <span class="text-surface-600">Model: <strong class="text-surface-900">{{ result.model_name }} v{{ result.model_version }}</strong></span>
             <span class="text-surface-300">|</span>
             {% endif %}
+            {% if result.file_type == 'pe' %}
+            <span class="text-surface-600">PE subtype: <strong class="text-surface-900">{{ pe_subtype_label }}</strong></span>
+            <span class="text-surface-300">|</span>
+            {% endif %}
             <span class="text-surface-600">Status: <strong class="text-surface-900">{{ result.status|capitalize }}</strong></span>
             <span class="text-surface-300">|</span>
             <span class="text-surface-600">Date: <strong class="text-surface-900">{{ result.created_at[:10] if result.created_at else 'N/A' }}</strong></span>
         </div>
+        {# Capability indicator. Present only for a PE that produced a prediction,
+           and read from the scoring model's own sidecar. A model with no PE
+           capability record says exactly that -- "universal" in this repository is
+           a feature-contract label, and rendering it as a capability is the defect
+           this sprint exists to close. #}
+        {% if result.file_type == 'pe' and result.ml_confidence is not none %}
+        <p class="mt-2 text-xs text-surface-600">
+            <strong class="text-surface-900">Model capability:</strong> {{ capability_label }}.
+            {% if ml_capability and ml_capability.is_pe_scoped %}
+            This verdict covers PE subtype {{ pe_subtype_label }} only; the same model is not applied to other PE subtypes.
+            {% else %}
+            No measured per-subtype coverage is on record for this model, so this verdict is not a per-subtype measurement.
+            {% endif %}
+        </p>
+        {% endif %}
         {% if result.verdict == 'inconclusive' %}
         <div class="mt-3 bg-purple-50 border border-purple-200 rounded-lg p-3">
             <p class="text-sm text-purple-800">
@@ -40,6 +59,19 @@
                 {% if result.ml_error %}{{ result.ml_error }}{% else %}Machine-learning inference was not performed, so no malware probability is reported.{% endif %}
                 {% if result.is_scored %}The risk score below comes from the rule-based risk engine only.{% else %}No risk score was produced either, so this file has no score at all.{% endif %}
             </p>
+            {# The refusal a PE upload gets when its subtype is real but unvalidated.
+               Stated as its own sentence, in the ML layer's own words, rather than
+               left to the generic "no model verdict" paragraph above: a user who
+               uploaded a Win64 binary deserves to know the gap is missing Win64
+               coverage and not a failed scan. Static analysis above and below is
+               unaffected either way. #}
+            {% if result.file_type == 'pe' and result.pe_subtype %}
+            <p class="mt-2 text-xs text-purple-700">
+                <strong class="text-purple-900">ML classification is not currently validated for this PE subtype.</strong>
+                This file was detected as PE subtype {{ pe_subtype_label }}, and no registered model has been validated on that subtype.
+                The findings and risk score shown here come from static analysis and hold regardless.
+            </p>
+            {% endif %}
         </div>
         {% elif result.verdict == 'failed' %}
         <div class="mt-3 bg-red-50 border border-red-200 rounded-lg p-3">

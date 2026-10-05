@@ -1,0 +1,1028 @@
+{
+  "schema": "malguard.near_duplicate_audit/1",
+  "created_utc": "2026-10-04T17:30:28Z",
+  "sprint": "CORE PE Sprint 5, item 1",
+  "input": {
+    "index": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_curated\\index\\curated_index.npz",
+    "index_sha256": "10d6d02da5c269581455ec59b13fd66351400cb0be5138ec9d1bbdc825e9fbe9",
+    "rows": 1862117,
+    "index_written_by": "scripts.ml.curate_win32_dataset"
+  },
+  "splits": {
+    "rule": "temporal",
+    "validation_fraction_of_weeks": 0.15,
+    "weeks_observed": 52,
+    "train_weeks": [
+      738787,
+      738794,
+      738801,
+      738808,
+      738815,
+      738822,
+      738829,
+      738836,
+      738843,
+      738850,
+      738857,
+      738864,
+      738871,
+      738878,
+      738885,
+      738892,
+      738899,
+      738906,
+      738913,
+      738920,
+      738927,
+      738934,
+      738941,
+      738948,
+      738955,
+      738962,
+      738969,
+      738976,
+      738983,
+      738990,
+      738997,
+      739004,
+      739011,
+      739018,
+      739025,
+      739032,
+      739039,
+      739046,
+      739053,
+      739060,
+      739067,
+      739074,
+      739081,
+      739088
+    ],
+    "validation_weeks": [
+      739095,
+      739102,
+      739109,
+      739116,
+      739123,
+      739130,
+      739137,
+      739144
+    ],
+    "n_validation_weeks": 8,
+    "counts": {
+      "train": 1276916,
+      "validation": 232333,
+      "test": 346553,
+      "challenge": 6315
+    },
+    "agrees_with_selection.make_temporal_split": true,
+    "kind": "measured"
+  },
+  "method": {
+    "question": "do suspiciously similar samples cross train/validation, train/test or training/challenge?",
+    "not_attempted": "an exhaustive all-pairs similarity scan over 1.5M samples (2.3e12 pairs); the brief rules out an O(n^2) comparison",
+    "fingerprint": "TLSH bytes 1..34 (34 content bytes). Byte 0 is a checkcode, measured as such on this corpus and excluded from every distance here.",
+    "layers": [
+      "exact sha256 (exhaustive)",
+      "exact md5 (exhaustive)",
+      "exact content fingerprint (exhaustive)",
+      "content fingerprint within k differing bytes via 11-band LSH (guaranteed complete for k <= 10)",
+      "exact (size, entropy) (exhaustive)",
+      "random cross-split brute force (sampled)"
+    ]
+  },
+  "layers": {
+    "exact_sha256": {
+      "field": "sha256",
+      "coverage": "exhaustive",
+      "distinct": {
+        "train": 1276916,
+        "validation": 232333,
+        "test": 346553,
+        "challenge": 6315
+      },
+      "pairs": {
+        "train_validation": {
+          "shared": 0,
+          "examples": []
+        },
+        "train_test": {
+          "shared": 0,
+          "examples": []
+        },
+        "train_challenge": {
+          "shared": 0,
+          "examples": []
+        },
+        "validation_test": {
+          "shared": 0,
+          "examples": []
+        },
+        "validation_challenge": {
+          "shared": 0,
+          "examples": []
+        },
+        "test_challenge": {
+          "shared": 0,
+          "examples": []
+        }
+      }
+    },
+    "exact_md5": {
+      "field": "md5",
+      "coverage": "exhaustive",
+      "distinct": {
+        "train": 0,
+        "validation": 0,
+        "test": 0,
+        "challenge": 0
+      },
+      "pairs": {
+        "train_validation": {
+          "shared": 0,
+          "examples": []
+        },
+        "train_test": {
+          "shared": 0,
+          "examples": []
+        },
+        "train_challenge": {
+          "shared": 0,
+          "examples": []
+        },
+        "validation_test": {
+          "shared": 0,
+          "examples": []
+        },
+        "validation_challenge": {
+          "shared": 0,
+          "examples": []
+        },
+        "test_challenge": {
+          "shared": 0,
+          "examples": []
+        }
+      }
+    },
+    "exact_tlsh": {
+      "coverage": "exhaustive over the frozen index",
+      "fingerprint_bytes": 34,
+      "groups_with_identical_fingerprint": 63791,
+      "pairs": {
+        "train_validation": 61869,
+        "train_test": 67228,
+        "train_challenge": 444,
+        "validation_test": 23487,
+        "validation_challenge": 328,
+        "test_challenge": 194
+      },
+      "hash_collisions_rejected_by_explicit_compare": 0,
+      "checkcode_test": {
+        "identical_fingerprint_pairs_examined": 456088,
+        "byte0_agreeing_pairs": 1844,
+        "byte0_agreement_rate": 0.004043,
+        "expected_if_two_independent_uniform_bytes": 0.003922,
+        "expected_if_byte0_were_content_derived": 1.0,
+        "verdict": "byte 0 is uniform and independent of the content fingerprint"
+      }
+    },
+    "structural_fingerprint": {
+      "definition": "exact equality of (file size, IEEE-754 single entropy)",
+      "coverage": "exhaustive",
+      "excluded_size_ge_2p32": {
+        "train": 0,
+        "validation": 0,
+        "test": 0,
+        "challenge": 0
+      },
+      "pairs": {
+        "train_validation": 842,
+        "train_test": 898,
+        "train_challenge": 7,
+        "validation_test": 395,
+        "validation_challenge": 2,
+        "test_challenge": 0
+      }
+    },
+    "tlsh_near_match": {
+      "definition": "TLSH content fingerprints (bytes 1..34 of the digest) within k differing byte positions. Byte 0 is a checkcode and is excluded -- see checkcode_evidence for the measurement that justifies that.",
+      "coverage": {
+        "kind": "banding with a pigeonhole guarantee",
+        "bands": [
+          4,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "bands_over_bytes": "1..34",
+        "guaranteed_recall_up_to_differing_bytes": 10,
+        "guarantee": "a pair differing in <= len(BANDS)-1 = 10 of the 34 fingerprint bytes must leave at least one band byte-identical, so it is always a candidate. Beyond that the method is probabilistic and recall is not claimed. A pair within that bound on the fingerprint is also within it on the full 35-byte body, so this search covers both readings.",
+        "not_claimed": "TLSH's published distance function is not implemented here; the measure is differing fingerprint bytes, defined explicitly."
+      },
+      "band_search": {
+        "per_band": [
+          {
+            "groups": 1398683,
+            "groups_with_duplicates": 198341,
+            "largest_group": 112,
+            "candidate_pairs": 1912973,
+            "capped": false,
+            "band": 0,
+            "width": 4
+          },
+          {
+            "groups": 960967,
+            "groups_with_duplicates": 229042,
+            "largest_group": 621,
+            "candidate_pairs": 14402243,
+            "capped": false,
+            "band": 1,
+            "width": 3
+          },
+          {
+            "groups": 840167,
+            "groups_with_duplicates": 280596,
+            "largest_group": 4119,
+            "candidate_pairs": 47255643,
+            "capped": false,
+            "band": 2,
+            "width": 3
+          },
+          {
+            "groups": 864469,
+            "groups_with_duplicates": 288376,
+            "largest_group": 1691,
+            "candidate_pairs": 20807762,
+            "capped": false,
+            "band": 3,
+            "width": 3
+          },
+          {
+            "groups": 1139796,
+            "groups_with_duplicates": 238270,
+            "largest_group": 733,
+            "candidate_pairs": 7014731,
+            "capped": false,
+            "band": 4,
+            "width": 3
+          },
+          {
+            "groups": 976101,
+            "groups_with_duplicates": 229567,
+            "largest_group": 1116,
+            "candidate_pairs": 17778027,
+            "capped": false,
+            "band": 5,
+            "width": 3
+          },
+          {
+            "groups": 1054074,
+            "groups_with_duplicates": 244545,
+            "largest_group": 576,
+            "candidate_pairs": 8767956,
+            "capped": false,
+            "band": 6,
+            "width": 3
+          },
+          {
+            "groups": 931166,
+            "groups_with_duplicates": 224400,
+            "largest_group": 600,
+            "candidate_pairs": 14206902,
+            "capped": false,
+            "band": 7,
+            "width": 3
+          },
+          {
+            "groups": 1071101,
+            "groups_with_duplicates": 247115,
+            "largest_group": 1018,
+            "candidate_pairs": 10360599,
+            "capped": false,
+            "band": 8,
+            "width": 3
+          },
+          {
+            "groups": 936800,
+            "groups_with_duplicates": 226674,
+            "largest_group": 1180,
+            "candidate_pairs": 19221503,
+            "capped": false,
+            "band": 9,
+            "width": 3
+          },
+          {
+            "groups": 982477,
+            "groups_with_duplicates": 231915,
+            "largest_group": 1769,
+            "candidate_pairs": 17916631,
+            "capped": false,
+            "band": 10,
+            "width": 3
+          }
+        ],
+        "candidate_pairs_before_dedup": 179644970,
+        "largest_band_group": 4119,
+        "capped": false
+      },
+      "pairs_considered": 153317037,
+      "cross_split_pairs": 76251946,
+      "all_pairs_including_within_split": {
+        "0": 456088,
+        "1": 663997,
+        "2": 955257,
+        "3": 1176631,
+        "4": 1410950,
+        "5": 1635396,
+        "6": 1870614,
+        "8": 2358923,
+        "10": 2918856
+      },
+      "total_possible_pairs": 1733738929786,
+      "checkcode_evidence": {
+        "body_bytes": 35,
+        "excluded_positions": [
+          0
+        ],
+        "if_the_checkcode_were_left_in": {
+          "cross_split_pairs_at_or_below_0": 634,
+          "cross_split_pairs_at_or_below_1": 153855,
+          "note": "the first figure is what the metric reported before the checkcode was identified; the second is the same pairs counted on the content fingerprint. The gap is the checkcode, not a change in the corpus."
+        },
+        "byte_position_analysis": {
+          "near_pairs_inspected": 2918856,
+          "checkcode_disagreement_rate": 0.996009,
+          "checkcode_disagreement_rate_if_uniform": 0.996078,
+          "fingerprint_positions_by_disagreement_rate": [
+            {
+              "position": 2,
+              "differing_pairs": 1382483,
+              "rate": 0.473639
+            },
+            {
+              "position": 1,
+              "differing_pairs": 697068,
+              "rate": 0.238815
+            },
+            {
+              "position": 14,
+              "differing_pairs": 430688,
+              "rate": 0.147554
+            },
+            {
+              "position": 16,
+              "differing_pairs": 416567,
+              "rate": 0.142716
+            },
+            {
+              "position": 15,
+              "differing_pairs": 409059,
+              "rate": 0.140144
+            },
+            {
+              "position": 30,
+              "differing_pairs": 400220,
+              "rate": 0.137115
+            },
+            {
+              "position": 12,
+              "differing_pairs": 399680,
+              "rate": 0.13693
+            },
+            {
+              "position": 26,
+              "differing_pairs": 398840,
+              "rate": 0.136643
+            }
+          ],
+          "per_position_sole_differing_fingerprint_byte": {
+            "1": 40164,
+            "2": 79682,
+            "3": 2769,
+            "4": 3453,
+            "5": 2854,
+            "6": 2884,
+            "7": 3118,
+            "8": 2047,
+            "9": 2484,
+            "10": 2532,
+            "11": 1916,
+            "12": 2862,
+            "13": 2368,
+            "14": 3167,
+            "15": 3718,
+            "16": 3143,
+            "17": 2057,
+            "18": 2377,
+            "19": 2682,
+            "20": 3363,
+            "21": 3082,
+            "22": 2757,
+            "23": 2639,
+            "24": 3015,
+            "25": 2804,
+            "26": 2988,
+            "27": 3331,
+            "28": 1922,
+            "29": 2642,
+            "30": 2352,
+            "31": 2284,
+            "32": 2471,
+            "33": 3217,
+            "34": 2765
+          },
+          "sole_culprit_rank": [
+            "2",
+            "1",
+            "15",
+            "4",
+            "20"
+          ],
+          "note": "positions are absolute byte positions in the 35-byte digest. The checkcode disagreement rate should sit at ~254/255 if byte 0 carries no content; the fingerprint ranking says which content byte moves most among near pairs, and the sole-culprit ranks say whether any one content byte is unstable the way the checkcode is"
+        }
+      },
+      "per_split_pair": {
+        "train_validation": {
+          "pairs_compared": 21857295,
+          "possible_pairs": 296669725028,
+          "at_or_below": {
+            "0": 61869,
+            "1": 87424,
+            "2": 125209,
+            "3": 153221,
+            "4": 182979,
+            "5": 212517,
+            "6": 242554,
+            "8": 308035,
+            "10": 384983
+          },
+          "expected_if_splits_were_independent": {
+            "0": 78043.8,
+            "1": 113620.2,
+            "2": 163459.3,
+            "3": 201339.9,
+            "4": 241435.5,
+            "5": 279841.7,
+            "6": 320091.2,
+            "8": 403648.5,
+            "10": 499461.7
+          },
+          "observed_over_expected": {
+            "0": 0.793,
+            "1": 0.769,
+            "2": 0.766,
+            "3": 0.761,
+            "4": 0.758,
+            "5": 0.759,
+            "6": 0.758,
+            "8": 0.763,
+            "10": 0.771
+          },
+          "sample_coverage": {
+            "0": {
+              "distinct_samples_left": 30579,
+              "distinct_samples_right": 14790,
+              "left_fraction": 0.023948,
+              "right_fraction": 0.063659
+            },
+            "2": {
+              "distinct_samples_left": 56176,
+              "distinct_samples_right": 24615,
+              "left_fraction": 0.043993,
+              "right_fraction": 0.105947
+            },
+            "10": {
+              "distinct_samples_left": 141837,
+              "distinct_samples_right": 50551,
+              "left_fraction": 0.111078,
+              "right_fraction": 0.21758
+            }
+          },
+          "minimum": 0,
+          "median": 27.0
+        },
+        "train_test": {
+          "pairs_compared": 44851112,
+          "possible_pairs": 442519070548,
+          "at_or_below": {
+            "0": 67228,
+            "1": 100566,
+            "2": 149278,
+            "3": 189231,
+            "4": 232360,
+            "5": 275446,
+            "6": 321279,
+            "8": 421033,
+            "10": 537804
+          },
+          "expected_if_splits_were_independent": {
+            "0": 116411.8,
+            "1": 169478.4,
+            "2": 243819.5,
+            "3": 300323.0,
+            "4": 360130.5,
+            "5": 417418.0,
+            "6": 477455.0,
+            "8": 602090.9,
+            "10": 745008.0
+          },
+          "observed_over_expected": {
+            "0": 0.578,
+            "1": 0.593,
+            "2": 0.612,
+            "3": 0.63,
+            "4": 0.645,
+            "5": 0.66,
+            "6": 0.673,
+            "8": 0.699,
+            "10": 0.722
+          },
+          "sample_coverage": {
+            "0": {
+              "distinct_samples_left": 28459,
+              "distinct_samples_right": 14766,
+              "left_fraction": 0.022287,
+              "right_fraction": 0.042608
+            },
+            "2": {
+              "distinct_samples_left": 55118,
+              "distinct_samples_right": 26744,
+              "left_fraction": 0.043165,
+              "right_fraction": 0.077171
+            },
+            "10": {
+              "distinct_samples_left": 147417,
+              "distinct_samples_right": 65040,
+              "left_fraction": 0.115448,
+              "right_fraction": 0.187677
+            }
+          },
+          "minimum": 0,
+          "median": 27.0
+        },
+        "train_challenge": {
+          "pairs_compared": 74806,
+          "possible_pairs": 8063724540,
+          "at_or_below": {
+            "0": 444,
+            "1": 521,
+            "2": 692,
+            "3": 785,
+            "4": 903,
+            "5": 1036,
+            "6": 1126,
+            "8": 1326,
+            "10": 1695
+          },
+          "expected_if_splits_were_independent": {
+            "0": 2121.3,
+            "1": 3088.3,
+            "2": 4443.0,
+            "3": 5472.6,
+            "4": 6562.4,
+            "5": 7606.3,
+            "6": 8700.3,
+            "8": 10971.5,
+            "10": 13575.8
+          },
+          "observed_over_expected": {
+            "0": 0.209,
+            "1": 0.169,
+            "2": 0.156,
+            "3": 0.143,
+            "4": 0.138,
+            "5": 0.136,
+            "6": 0.129,
+            "8": 0.121,
+            "10": 0.125
+          },
+          "sample_coverage": {
+            "0": {
+              "distinct_samples_left": 166,
+              "distinct_samples_right": 103,
+              "left_fraction": 0.00013,
+              "right_fraction": 0.01631
+            },
+            "2": {
+              "distinct_samples_left": 281,
+              "distinct_samples_right": 143,
+              "left_fraction": 0.00022,
+              "right_fraction": 0.022644
+            },
+            "10": {
+              "distinct_samples_left": 795,
+              "distinct_samples_right": 250,
+              "left_fraction": 0.000623,
+              "right_fraction": 0.039588
+            }
+          },
+          "minimum": 0,
+          "median": 29.0
+        },
+        "validation_test": {
+          "pairs_compared": 9432126,
+          "possible_pairs": 80515698149,
+          "at_or_below": {
+            "0": 23487,
+            "1": 33246,
+            "2": 47307,
+            "3": 57957,
+            "4": 69315,
+            "5": 80481,
+            "6": 91853,
+            "8": 116353,
+            "10": 144035
+          },
+          "expected_if_splits_were_independent": {
+            "0": 21181.0,
+            "1": 30836.4,
+            "2": 44362.6,
+            "3": 54643.3,
+            "4": 65525.2,
+            "5": 75948.6,
+            "6": 86872.2,
+            "8": 109549.6,
+            "10": 135553.1
+          },
+          "observed_over_expected": {
+            "0": 1.109,
+            "1": 1.078,
+            "2": 1.066,
+            "3": 1.061,
+            "4": 1.058,
+            "5": 1.06,
+            "6": 1.057,
+            "8": 1.062,
+            "10": 1.063
+          },
+          "sample_coverage": {
+            "0": {
+              "distinct_samples_left": 10033,
+              "distinct_samples_right": 11506,
+              "left_fraction": 0.043184,
+              "right_fraction": 0.033201
+            },
+            "2": {
+              "distinct_samples_left": 17784,
+              "distinct_samples_right": 21068,
+              "left_fraction": 0.076545,
+              "right_fraction": 0.060793
+            },
+            "10": {
+              "distinct_samples_left": 39759,
+              "distinct_samples_right": 51935,
+              "left_fraction": 0.171129,
+              "right_fraction": 0.149862
+            }
+          },
+          "minimum": 0,
+          "median": 27.0
+        },
+        "validation_challenge": {
+          "pairs_compared": 15404,
+          "possible_pairs": 1467182895,
+          "at_or_below": {
+            "0": 328,
+            "1": 394,
+            "2": 550,
+            "3": 584,
+            "4": 612,
+            "5": 632,
+            "6": 660,
+            "8": 718,
+            "10": 839
+          },
+          "expected_if_splits_were_independent": {
+            "0": 386.0,
+            "1": 561.9,
+            "2": 808.4,
+            "3": 995.7,
+            "4": 1194.0,
+            "5": 1384.0,
+            "6": 1583.0,
+            "8": 1996.2,
+            "10": 2470.1
+          },
+          "observed_over_expected": {
+            "0": 0.85,
+            "1": 0.701,
+            "2": 0.68,
+            "3": 0.587,
+            "4": 0.513,
+            "5": 0.457,
+            "6": 0.417,
+            "8": 0.36,
+            "10": 0.34
+          },
+          "sample_coverage": {
+            "0": {
+              "distinct_samples_left": 87,
+              "distinct_samples_right": 92,
+              "left_fraction": 0.000374,
+              "right_fraction": 0.014568
+            },
+            "2": {
+              "distinct_samples_left": 136,
+              "distinct_samples_right": 120,
+              "left_fraction": 0.000585,
+              "right_fraction": 0.019002
+            },
+            "10": {
+              "distinct_samples_left": 258,
+              "distinct_samples_right": 201,
+              "left_fraction": 0.00111,
+              "right_fraction": 0.031829
+            }
+          },
+          "minimum": 0,
+          "median": 29.0
+        },
+        "test_challenge": {
+          "pairs_compared": 21203,
+          "possible_pairs": 2188482195,
+          "at_or_below": {
+            "0": 194,
+            "1": 234,
+            "2": 303,
+            "3": 346,
+            "4": 380,
+            "5": 395,
+            "6": 432,
+            "8": 508,
+            "10": 628
+          },
+          "expected_if_splits_were_independent": {
+            "0": 575.7,
+            "1": 838.2,
+            "2": 1205.8,
+            "3": 1485.3,
+            "4": 1781.0,
+            "5": 2064.3,
+            "6": 2361.3,
+            "8": 2977.6,
+            "10": 3684.4
+          },
+          "observed_over_expected": {
+            "0": 0.337,
+            "1": 0.279,
+            "2": 0.251,
+            "3": 0.233,
+            "4": 0.213,
+            "5": 0.191,
+            "6": 0.183,
+            "8": 0.171,
+            "10": 0.17
+          },
+          "sample_coverage": {
+            "0": {
+              "distinct_samples_left": 80,
+              "distinct_samples_right": 118,
+              "left_fraction": 0.000231,
+              "right_fraction": 0.018686
+            },
+            "2": {
+              "distinct_samples_left": 111,
+              "distinct_samples_right": 167,
+              "left_fraction": 0.00032,
+              "right_fraction": 0.026445
+            },
+            "10": {
+              "distinct_samples_left": 310,
+              "distinct_samples_right": 241,
+              "left_fraction": 0.000895,
+              "right_fraction": 0.038163
+            }
+          },
+          "minimum": 0,
+          "median": 29.0
+        }
+      },
+      "closest_examples": [
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "train",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "validation",
+          "differing_bytes": 0
+        },
+        {
+          "left_split": "train",
+          "right_split": "test",
+          "differing_bytes": 0
+        }
+      ],
+      "seconds": 182.4
+    },
+    "sampled_brute_force": {
+      "coverage": "random sample; not exhaustive",
+      "seed": 20251004,
+      "cross_split_pairs_sampled": 1917618,
+      "minimum": 2,
+      "p01": 32,
+      "median": 34.0,
+      "mean": 33.69451736477234,
+      "histogram_by_differing_bytes": {
+        "2": 1,
+        "10": 1,
+        "12": 1,
+        "14": 1,
+        "15": 1,
+        "16": 1,
+        "17": 1,
+        "18": 3,
+        "19": 3,
+        "20": 3,
+        "21": 8,
+        "22": 14,
+        "23": 29,
+        "24": 52,
+        "25": 87,
+        "26": 193,
+        "27": 329,
+        "28": 481,
+        "29": 1043,
+        "30": 2640,
+        "31": 11040,
+        "32": 66088,
+        "33": 395814,
+        "34": 1439784
+      },
+      "at_or_below": {
+        "0": 0,
+        "1": 0,
+        "2": 1,
+        "3": 1,
+        "4": 1,
+        "5": 1,
+        "6": 1,
+        "8": 1,
+        "10": 2
+      },
+      "interpretation": "the population floor. A near-match threshold is only meaningful against this: if random pairs never fall below this minimum, a pair that does is genuinely anomalous rather than routine."
+    }
+  },
+  "findings": {
+    "cross_split_identity_shared": {
+      "train_validation": 0,
+      "train_test": 0,
+      "train_challenge": 0,
+      "validation_test": 0,
+      "validation_challenge": 0,
+      "test_challenge": 0
+    },
+    "cross_split_identity_contamination": {
+      "train_validation": 0,
+      "train_test": 0,
+      "train_challenge": 0,
+      "validation_test": 0,
+      "validation_challenge": 0
+    },
+    "cross_split_identity_contaminated": false,
+    "tlsh_malformed_rows": 0,
+    "near_match_cross_split": {
+      "train_validation": {
+        "observed_at_or_below_guarantee": 384983,
+        "expected_if_splits_were_independent": 499461.7,
+        "observed_over_expected": 0.771,
+        "left_fraction_with_a_near_match": 0.111078,
+        "right_fraction_with_a_near_match": 0.21758
+      },
+      "train_test": {
+        "observed_at_or_below_guarantee": 537804,
+        "expected_if_splits_were_independent": 745008.0,
+        "observed_over_expected": 0.722,
+        "left_fraction_with_a_near_match": 0.115448,
+        "right_fraction_with_a_near_match": 0.187677
+      },
+      "train_challenge": {
+        "observed_at_or_below_guarantee": 1695,
+        "expected_if_splits_were_independent": 13575.8,
+        "observed_over_expected": 0.125,
+        "left_fraction_with_a_near_match": 0.000623,
+        "right_fraction_with_a_near_match": 0.039588
+      },
+      "validation_test": {
+        "observed_at_or_below_guarantee": 144035,
+        "expected_if_splits_were_independent": 135553.1,
+        "observed_over_expected": 1.063,
+        "left_fraction_with_a_near_match": 0.171129,
+        "right_fraction_with_a_near_match": 0.149862
+      },
+      "validation_challenge": {
+        "observed_at_or_below_guarantee": 839,
+        "expected_if_splits_were_independent": 2470.1,
+        "observed_over_expected": 0.34,
+        "left_fraction_with_a_near_match": 0.00111,
+        "right_fraction_with_a_near_match": 0.031829
+      },
+      "test_challenge": {
+        "observed_at_or_below_guarantee": 628,
+        "expected_if_splits_were_independent": 3684.4,
+        "observed_over_expected": 0.17,
+        "left_fraction_with_a_near_match": 0.000895,
+        "right_fraction_with_a_near_match": 0.038163
+      }
+    },
+    "near_match_reading": "observed_over_expected compares the near-pairs that actually cross each split boundary against what random split membership would have produced from this corpus's total near-pair pool. A ratio at or below 1.0 means the temporal split spreads near-duplicate families across boundaries no more than a random partition would; the corpus contains such families and no split of it can remove them. Only a ratio materially above 1.0 would point at the split itself as the source of leakage.",
+    "kind": "measured"
+  },
+  "checks": {
+    "failures": [],
+    "ok": true
+  }
+}

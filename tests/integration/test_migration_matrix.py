@@ -45,6 +45,11 @@ PYTHON = sys.executable
 BASE = "1ec6034b4791"
 M8 = "8c1d4f2a9b30"
 M10 = "f1a7c93be204"
+#: ``M10`` was head when this file was written and is no longer. Anything that
+#: means "wherever the chain currently ends" has to name HEAD, not the newest
+#: revision this test happened to be written against -- otherwise every future
+#: migration breaks four assertions here instead of adding to the chain.
+HEAD = "b2d84c1af307"
 
 NOW = "2026-09-01 10:00:00"
 
@@ -190,7 +195,7 @@ class TestFreshMigration:
         db = tmp_path / "fresh" / "malguard.db"
         db.parent.mkdir()
         _alembic(db, "upgrade", "head")
-        assert _revision(db) == M10
+        assert _revision(db) == HEAD
 
     def test_fresh_database_has_every_table_and_is_consistent(self, tmp_path: Path) -> None:
         db = tmp_path / "fresh2" / "malguard.db"
@@ -219,7 +224,7 @@ class TestFreshMigration:
         db.parent.mkdir()
         _alembic(db, "upgrade", "head")
         _alembic(db, "upgrade", "head")
-        assert _revision(db) == M10
+        assert _revision(db) == HEAD
 
 
 class TestStepwiseUpgrade:
@@ -275,7 +280,7 @@ class TestPopulatedUpgrade:
             con.close()
 
         _alembic(db, "upgrade", "head")
-        assert _revision(db) == M10
+        assert _revision(db) == HEAD
 
         con = _sqlite(db)
         try:
@@ -340,7 +345,7 @@ class TestDowngrade:
         finally:
             con.close()
         _alembic(db, "upgrade", "head")
-        assert _revision(db) == M10
+        assert _revision(db) == HEAD
 
     def test_downgrade_restores_the_original_vocabulary(self, tmp_path: Path) -> None:
         db = tmp_path / "down2" / "malguard.db"

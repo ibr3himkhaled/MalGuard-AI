@@ -768,6 +768,10 @@ class AnalysisStore:
         row.explanation = result.explanation or None
         row.error = result.error
         row.ml_error = result.ml_error
+        # Written unconditionally, including as NULL. A stale subtype left on the
+        # row after a re-analysis that could no longer determine one would be
+        # worse than no value at all.
+        row.pe_subtype = result.pe_subtype
         row.completed_at = _aware(result.completed_at) or datetime.now(timezone.utc)
         if row.started_at is None:  # pragma: no cover - column is NOT NULL
             row.started_at = _aware(result.started_at)
@@ -880,6 +884,7 @@ class AnalysisStore:
             error=row.error,
             status=row.status,
             ml_error=row.ml_error,
+            pe_subtype=row.pe_subtype,
         )
 
 

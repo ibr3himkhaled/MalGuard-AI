@@ -119,6 +119,11 @@ class AnalysisResponse(BaseModel):
     completed_at: str | None
     error: str | None
     ml_error: str | None = None
+    #: The PE subtype this upload was detected as. ``None`` for a non-PE, and
+    #: also for a PE whose subtype could not be determined -- those two cases are
+    #: deliberately the same value here, and the UI must read ``ml_error`` to tell
+    #: them apart rather than inferring a subtype it was not given.
+    pe_subtype: str | None = None
 
 
 class ModelInfo(BaseModel):

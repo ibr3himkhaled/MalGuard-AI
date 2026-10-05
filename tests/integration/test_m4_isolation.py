@@ -459,6 +459,7 @@ class TestSafetySafeguardsSurviveIsolation:
     def test_feature_schema_contract_is_untouched_by_isolation(
         self, client: TestClient, realistic_pe_bytes: bytes
     ) -> None:
+        from malguard.ml.pe_schema import PE_SCHEMA
         from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
         from tests.conftest import wait_for_analysis
 
@@ -470,10 +471,19 @@ class TestSafetySafeguardsSurviveIsolation:
         payload = wait_for_analysis(client, response.json()["analysis_id"], timeout=30)
 
         assert payload["status"] == "completed"
-        assert payload["schema_id"] == UNIVERSAL_SCHEMA.schema_id
-        assert payload["feature_schema_id"] == UNIVERSAL_SCHEMA.names_id
         assert payload["ml_error"] is None
         assert payload["ml_confidence"] is not None
+        # The subject is that worker isolation does not disturb the contract the
+        # prediction was made under, so the assertion is that the reported ids
+        # belong to *one* registered schema. Pinning the universal schema made it
+        # blind to a PE upload being routed by subtype, which is the whole reason
+        # the ids are per-model: a worker that re-derived features under the wrong
+        # contract would still report two consistent-looking ids here.
+        by_id = {UNIVERSAL_SCHEMA.schema_id: UNIVERSAL_SCHEMA,
+                 PE_SCHEMA.schema_id: PE_SCHEMA}
+        contract = by_id.get(payload["schema_id"])
+        assert contract is not None, f"unknown schema_id {payload['schema_id']!r}"
+        assert payload["feature_schema_id"] == contract.names_id
 
 
 class TestWorkerProcessStartup:

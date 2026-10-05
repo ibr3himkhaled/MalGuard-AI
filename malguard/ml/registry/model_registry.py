@@ -88,10 +88,27 @@ class ModelRecord:
         return entry.get("evidence_class") if entry else None
 
     def get_feature_importance(self) -> dict[str, float]:
-        if hasattr(self.model, "feature_importances_"):
-            importances = self.model.feature_importances_
-        elif hasattr(self.model, "coef_"):
-            importances = self.model.coef_[0] if self.model.coef_.ndim > 1 else self.model.coef_
+        """Global feature importances, named by this record's contract.
+
+        Two artifact shapes reach here. The three shipped production models are
+        **raw** estimators (``XGBClassifier``, ``RandomForestClassifier``, ...),
+        which carry ``feature_importances_``/``coef_`` themselves. A model trained
+        through this repository's wrappers is a ``BaseModelWrapper`` holding its
+        estimator on ``.model``, and carries neither attribute.
+
+        Introspecting the wrapper directly returned ``{}`` for every wrapped model.
+        That is not an empty-importance result, it is a reader looking in the wrong
+        place -- and it reads as one, so a model with strong feature signal would
+        have been published with no key explanation at all. Unwrapping first is the
+        same idiom :meth:`MLEngine.predict` already uses for the local explainer,
+        so there is one rule for "where does the estimator live" rather than two.
+        """
+        estimator = getattr(self.model, "model", self.model)
+        if hasattr(estimator, "feature_importances_"):
+            importances = estimator.feature_importances_
+        elif hasattr(estimator, "coef_"):
+            coef = estimator.coef_
+            importances = coef[0] if getattr(coef, "ndim", 1) > 1 else coef
         else:
             return {}
         return {
@@ -372,6 +389,7 @@ class ModelRegistry:
         metrics: dict[str, float] | None = None,
         *,
         provenance: dict[str, Any] | None = None,
+        supported_pe_subtypes: Any = None,
     ) -> ModelRecord:
         """Register into ``experiments/`` next to the production directory.
 
@@ -379,6 +397,13 @@ class ModelRegistry:
         under-documented, but it is not allowed to be *served*. The artifact
         lands outside the directory the inference service reads, and it is
         never active.
+
+        ``supported_pe_subtypes`` is forwarded verbatim. It has to be, because
+        :meth:`register` refuses any ``target_analyzer='pe'`` model whose
+        declaration is empty -- so without the passthrough a PE candidate could
+        only be registered by dropping the guard that exists to stop an
+        unmeasured PE model from answering for every PE upload. Experimental
+        status relaxes *provenance completeness*, not the subtype contract.
         """
         exp_dir = self.model_dir.parent / EXPERIMENT_DIRNAME
         safe_ensure_dir(exp_dir)
@@ -394,6 +419,7 @@ class ModelRegistry:
             provenance=prov,
             overwrite=False,
             require_full_provenance=False,
+            supported_pe_subtypes=supported_pe_subtypes,
         )
 
     def _is_active(self, name: str, version: str) -> bool:

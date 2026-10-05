@@ -1,0 +1,2036 @@
+{
+  "schema": "malguard.win32_curated_dataset/1",
+  "created_utc": "2026-10-04T16:52:15.707041+00:00",
+  "sprint": "CORE PE SPRINT 5",
+  "command": [
+    "python",
+    "-m",
+    "scripts.ml.curate_win32_dataset",
+    "--out",
+    "E:\\MalGuard\\datasets\\ember2024\\pe_win32_curated",
+    "--report",
+    "D:\\MalGuard\\experiments\\exp-004-win32-model\\dataset_manifest.json",
+    "--strict"
+  ],
+  "source": {
+    "upstream": "https://huggingface.co/datasets/joyce8/EMBER2024",
+    "revision": "3d23efef7c0f0b702c5024400cfff4c3744a3832",
+    "archives": {
+      "Win32_train.zip": "6cf9dea847960115f65d405d38b6b09d38c87225c8288dafedf00fed2512b1d4",
+      "Win32_test.zip": "see datasets/ember2024/pe_win32_test/raw/win32_test_manifest.json"
+    },
+    "roots": {
+      "train": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+      "test": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw",
+      "challenge": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw"
+    },
+    "file_count": 128,
+    "digest_sha256": "ed7039b440059223eda6e564a79fba0c9c38ab9b726be9099382a3d13f3cc873",
+    "digest_formula": "sha256(json.dumps(sorted([[name, sha256]]), separators=(',',':')))",
+    "files": [
+      {
+        "name": "2023-09-24_2023-09-30_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "308cb75fe4af5bd111b22c509f88b6bac3e847091d00129f94d7129f9422b6cc",
+        "bytes": 1032606831
+      },
+      {
+        "name": "2023-09-24_2023-09-30_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "1094bcbb7822d623d17415b204dfab630016672c11d4e6298d3917abc711142d",
+        "bytes": 1706714
+      },
+      {
+        "name": "2023-10-01_2023-10-07_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "b8cd944387e0319d3a4d4e29e6cc688414d0bcf9198d5010511a5fa5549f690f",
+        "bytes": 946454814
+      },
+      {
+        "name": "2023-10-01_2023-10-07_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "6a356c2f0c08a936295b6e0dcdabae8b763b19591050df1861d97867c50ae5eb",
+        "bytes": 1125076
+      },
+      {
+        "name": "2023-10-08_2023-10-14_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "7217c9e82e6e00f721443961655a2ddce707bd12befeb9bdfb688074a8289c61",
+        "bytes": 1055809028
+      },
+      {
+        "name": "2023-10-08_2023-10-14_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "c2b2fea953f4e4fd71b34c2c868716cca79673e5075e232de92eb9538960cc88",
+        "bytes": 1387378
+      },
+      {
+        "name": "2023-10-15_2023-10-21_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "a96e2ad241e4acede54d6c7a3b1bf7837e23660fec572f5f8b2a1455c5041308",
+        "bytes": 1035072587
+      },
+      {
+        "name": "2023-10-15_2023-10-21_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "42f3bf3ba2e1c955c203a684159bc0119796618bebc7fd91600dd3bcf354a06d",
+        "bytes": 1885218
+      },
+      {
+        "name": "2023-10-22_2023-10-28_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "3cb72f480aab5303183c7f2feb1adb83bb4b7adba8991db6597688504eead645",
+        "bytes": 966057856
+      },
+      {
+        "name": "2023-10-22_2023-10-28_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "a7363d554c40037d93fd6c968351a574c8d255614dbfbc13c76378c9a5cd1d4f",
+        "bytes": 3797401
+      },
+      {
+        "name": "2023-10-29_2023-11-04_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "4e06809f1af5268d6b4628f436f9b9249e4005431b4dc35b1d10b6db140de694",
+        "bytes": 1018349990
+      },
+      {
+        "name": "2023-10-29_2023-11-04_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "42640435f21817fad878875bbd539495b14692a6d9dbc91524335e9f84cf18c8",
+        "bytes": 3220049
+      },
+      {
+        "name": "2023-11-05_2023-11-11_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "dea756431c14acdc0cfabe9898273f91c74fab3a0982337245e36a31dc813a55",
+        "bytes": 997642467
+      },
+      {
+        "name": "2023-11-05_2023-11-11_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "9540bd46fd144e48c9c834f429fbfdfb85be604ee1beef2e2f7bb8cce963339f",
+        "bytes": 6722588
+      },
+      {
+        "name": "2023-11-12_2023-11-18_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "6cd8280b8fa1a8c1baa8df5caf9aa98bd248421911199354aa37fe51f0565693",
+        "bytes": 1044359556
+      },
+      {
+        "name": "2023-11-12_2023-11-18_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "c133dd911420d8c7833c511caab0510607ac2058d1e62168d3162a827bbd13e2",
+        "bytes": 3667197
+      },
+      {
+        "name": "2023-11-19_2023-11-25_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "0768491b6f4207b48905752176c6347766eee99a181a083462db7d4436d567c6",
+        "bytes": 1069030361
+      },
+      {
+        "name": "2023-11-19_2023-11-25_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "bfae222e60de4d4ea07531d19a20671e110933fd682c5ef095e59a78b1a8d0b2",
+        "bytes": 7388336
+      },
+      {
+        "name": "2023-11-26_2023-12-02_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "27235815eaec853a6bfc99453b87e3c729495ce7f334390d32c8c99c375fbe96",
+        "bytes": 1023785901
+      },
+      {
+        "name": "2023-11-26_2023-12-02_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "6fbc2378fff8d6b541e90e9ee439e63a7628fa0693898be973d5331c23f841e8",
+        "bytes": 5778753
+      },
+      {
+        "name": "2023-12-03_2023-12-09_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "8464710a8008e4bd7acb3a9b9f3370e51db6f7af47f729225127c15ff6310b3d",
+        "bytes": 1043347576
+      },
+      {
+        "name": "2023-12-03_2023-12-09_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "5688c996c445348d1ca6158b59fdc38274c4bd06da62e25cfd1d4ea6de56692b",
+        "bytes": 4092310
+      },
+      {
+        "name": "2023-12-10_2023-12-16_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "4eb655536281f55035dc9e36706181610be2a7dd102aedb261a307284ad98e22",
+        "bytes": 1080277290
+      },
+      {
+        "name": "2023-12-10_2023-12-16_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "d8a83e8c42f1663a9421fed7109588b0648557f2ae72dd01f91b6278b96eff90",
+        "bytes": 2350653
+      },
+      {
+        "name": "2023-12-17_2023-12-23_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "b3c7a9f5d2479a1f5513e0dc8745d9ae02381df73d2223405efeacbafd5986ab",
+        "bytes": 1125391874
+      },
+      {
+        "name": "2023-12-17_2023-12-23_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "fbf7371db56b17d1edd44caa0ede9f03b252c31eea7c089743134cbf166944ce",
+        "bytes": 2070241
+      },
+      {
+        "name": "2023-12-24_2023-12-30_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "15c106ca5c6ac75d69ba3ae8969d9c3a5210c6c642610708fc0416f3d9b43620",
+        "bytes": 1096994114
+      },
+      {
+        "name": "2023-12-24_2023-12-30_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "8b33c0b4456d95d9908da36ca63aeaf67bfadc908ea8e6410a28ce4f210404ba",
+        "bytes": 2534733
+      },
+      {
+        "name": "2023-12-31_2024-01-06_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "2314ba15af7e3d15e0fd2dff83b6ad2346a0fd15eac7100340bf5d1d090ed136",
+        "bytes": 988413301
+      },
+      {
+        "name": "2023-12-31_2024-01-06_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "0a5664ed006086dc0a4e64f7b47dc9852e356f586453329b1bdcaafa9d3e7587",
+        "bytes": 2670053
+      },
+      {
+        "name": "2024-01-07_2024-01-13_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "c96f09ddee4c35efda21298de1f8e7a3061ac3ea08773caadd81aa54892f58ac",
+        "bytes": 953578844
+      },
+      {
+        "name": "2024-01-07_2024-01-13_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "77d776a93b60b9e9e0c97c979706fc968ab9b4d89c9ec250c39f4aca4184b244",
+        "bytes": 887876
+      },
+      {
+        "name": "2024-01-14_2024-01-20_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "8dc343f8538115bff52c0dbc241e89cb0021149822406f5ef7ae2f57e28765be",
+        "bytes": 965094441
+      },
+      {
+        "name": "2024-01-14_2024-01-20_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "31453095fcd52fe325bfe8e222ba484c902cd567538b766443716d0e63eeced9",
+        "bytes": 1929351
+      },
+      {
+        "name": "2024-01-21_2024-01-27_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "9aa07334be32663e0a3f8261d29440c1031c68c09b0766bdf5771b56ab319d44",
+        "bytes": 887827917
+      },
+      {
+        "name": "2024-01-21_2024-01-27_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "322a3bd5ae2902393daedb07de2b24a5a6ce2946857c61306df8a565cd49319a",
+        "bytes": 1519211
+      },
+      {
+        "name": "2024-01-28_2024-02-03_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "6701b4500b469762c5fda2d173d73dab30b753c86a39d61fce9975b0dad5705f",
+        "bytes": 1063338027
+      },
+      {
+        "name": "2024-01-28_2024-02-03_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "19445b329468831ce921d67fa2f7e2e92739e8c5ae0c0e6054a65e33a701ed5f",
+        "bytes": 1854644
+      },
+      {
+        "name": "2024-02-04_2024-02-10_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "21fb01b6033ea8799b63c4caa9872031a542da67c42595932c75ef19eaef4501",
+        "bytes": 1052827491
+      },
+      {
+        "name": "2024-02-04_2024-02-10_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "06a711c7b8088bca5312434878e5492495d658b19a1db03906a7aee471e84863",
+        "bytes": 2915093
+      },
+      {
+        "name": "2024-02-11_2024-02-17_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "c63d8940a189c956a54918c7a9759c2a238797ae7bf4426bd6c631c9580853ad",
+        "bytes": 1042367676
+      },
+      {
+        "name": "2024-02-11_2024-02-17_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "1344c9d621eb40092dface730007bc1035ef63e6722d6ca9d92da29da6966159",
+        "bytes": 2028277
+      },
+      {
+        "name": "2024-02-18_2024-02-24_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "22b9a73fb5b3dd07f15e36c9656ac585f713a24a175d09f2d12628f36a9701f8",
+        "bytes": 1109029798
+      },
+      {
+        "name": "2024-02-18_2024-02-24_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "948a6c4687b98f3bf0dd2d95c7afbced1917dc14dd88914bf30a3f191258be9f",
+        "bytes": 2326561
+      },
+      {
+        "name": "2024-02-25_2024-03-02_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "236beec2c8be6a88f5369aee6a7ab0a4e6b99ca0cad009677993c4e6709157f4",
+        "bytes": 1095694701
+      },
+      {
+        "name": "2024-02-25_2024-03-02_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "9544aa5a71493cfcd8abc22b49d85375ac86068583f7d6f7435450798404140c",
+        "bytes": 2936733
+      },
+      {
+        "name": "2024-03-03_2024-03-09_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "7fa2f5deefa3a1bc52c5a8753a131f48c48b8ab7a56f53e08cf50cbd34c89723",
+        "bytes": 1074797264
+      },
+      {
+        "name": "2024-03-03_2024-03-09_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "6e95efa515d32acb028a8fb9dbbb05178195e5a4e9ccdfc23d10661caed5b78b",
+        "bytes": 2926295
+      },
+      {
+        "name": "2024-03-10_2024-03-16_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "a8ce5460e1bfb505cddc2328019daeaf5126f2b7a27d9fbf3613071fd05e7c38",
+        "bytes": 1082231068
+      },
+      {
+        "name": "2024-03-10_2024-03-16_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "0067c2edb7bb6d33920ff8c74494558290d6cfee83277e4ae6f884ec65998499",
+        "bytes": 2725890
+      },
+      {
+        "name": "2024-03-17_2024-03-23_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "668199e50b6ab4d75e20841476d2ce17c9cec474c98d311887380b5913bbd8f0",
+        "bytes": 1095585804
+      },
+      {
+        "name": "2024-03-17_2024-03-23_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "12143962ebc6f579512b88cb05ee16e3d2b84af05eaad748e93bac8a77abdb2a",
+        "bytes": 3201502
+      },
+      {
+        "name": "2024-03-24_2024-03-30_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "dd8b41cd602c22bbcca680952473eb614cebffb62c54bbb30ac1048acbcd5e96",
+        "bytes": 1103546133
+      },
+      {
+        "name": "2024-03-24_2024-03-30_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "884220afbd786a0c581033dbad52d18f0d10e80ee5358005d4c93e3ea615847b",
+        "bytes": 5524155
+      },
+      {
+        "name": "2024-03-31_2024-04-06_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "7d0ee4188d1ac48bbe8def704c2e9ad1c5f943f2b572963212c372ce68e8d165",
+        "bytes": 1002570121
+      },
+      {
+        "name": "2024-03-31_2024-04-06_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "49eaeb8fc777d2c0f9511d547bdb107793b8dcd5b0c0dc1b9dd44325f9695af4",
+        "bytes": 3407445
+      },
+      {
+        "name": "2024-04-07_2024-04-13_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "7a4be9592f2cc8707915f6ba55eff67705879c4bb77fe79afb3f9702d143c116",
+        "bytes": 1047411087
+      },
+      {
+        "name": "2024-04-07_2024-04-13_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "b85d4e2547091353b2e8569c10d45a059478a24fc59dd5a3118b9e5ccc3771ff",
+        "bytes": 2676693
+      },
+      {
+        "name": "2024-04-14_2024-04-20_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "e0d5aeafdde77bc32b71779c8d21af7945f0695d2cb8ced2343ba507984d8c89",
+        "bytes": 1049480528
+      },
+      {
+        "name": "2024-04-14_2024-04-20_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "e5e1bd8a59bbcb52110fb58986efbb4ff2d733a7fab332e90606aa5f4ffb38c1",
+        "bytes": 2208889
+      },
+      {
+        "name": "2024-04-21_2024-04-27_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "4ef4f76fada6ee5d964971728f00831088c0dd91a2b4bde0d37ff93c8178eb88",
+        "bytes": 1099518072
+      },
+      {
+        "name": "2024-04-21_2024-04-27_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "e070f1d889dca524971eb5b72f5485e8fa80f1343a55abb6e3faa50a2ef6e53f",
+        "bytes": 157722
+      },
+      {
+        "name": "2024-04-28_2024-05-04_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "b298909a2ac96f7f0396a12fdb8056080de31d744c266aa3a45060769fc7939d",
+        "bytes": 995990282
+      },
+      {
+        "name": "2024-04-28_2024-05-04_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "db88cc4a841e09b28d1b3aab12a222188991bb595a824aa531c7339c112b2b83",
+        "bytes": 22605
+      },
+      {
+        "name": "2024-05-05_2024-05-11_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "6b88d09db05b54950c10da0d370a664a19ffd7cb38b68254c2cd1b4db0d4b5e8",
+        "bytes": 929263473
+      },
+      {
+        "name": "2024-05-05_2024-05-11_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "809740ef21f648cb781851fa10fe80a925d22c972569c559d0098843fd154dcd",
+        "bytes": 1713813
+      },
+      {
+        "name": "2024-05-12_2024-05-18_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "9d9963a4e48dc6daf960478546d4cc37cfe09967527b5ea051c71b7e3118622e",
+        "bytes": 936165773
+      },
+      {
+        "name": "2024-05-12_2024-05-18_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "5eceb90d39f4b899c140044e731d26ef3a51d2aa70ed2daf57e4cc3eb5b7e5db",
+        "bytes": 1339546
+      },
+      {
+        "name": "2024-05-19_2024-05-25_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "93a9b96068ce2372054dde5b4dc909e7f5544347c0d9b1029d2c6a7476664368",
+        "bytes": 1024793772
+      },
+      {
+        "name": "2024-05-19_2024-05-25_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "7348c3eeec3b8e3cac05be02f02775def690f38b9cc53cc511f4d2c7b7fc9479",
+        "bytes": 568607
+      },
+      {
+        "name": "2024-05-26_2024-06-01_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "e577b04f2742e948f810dc7baf478b163e4b8bd916c9da513c648f58aa9eff1b",
+        "bytes": 1021639472
+      },
+      {
+        "name": "2024-05-26_2024-06-01_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "9377339466659956f413d1a6aa3674787eaf1c93d5437d960b325864b2994c69",
+        "bytes": 556563
+      },
+      {
+        "name": "2024-06-02_2024-06-08_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "aea92a845a14f8f6d731761cf97bf4caa2275a59d8ddc0a82892e63b04c8fe18",
+        "bytes": 1096179231
+      },
+      {
+        "name": "2024-06-02_2024-06-08_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "1fc32e9336f71edf3384ec523eebb7467109d39e98817a0f403959517ae5331f",
+        "bytes": 599553
+      },
+      {
+        "name": "2024-06-09_2024-06-15_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "64d67b5518281f6a8103175b06160e217738a72880864415c92a07c2383acfae",
+        "bytes": 1001524770
+      },
+      {
+        "name": "2024-06-09_2024-06-15_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "40777ef56867ce1e08a6e67062dc01c78880a672175f743bdd5ce8036027bea2",
+        "bytes": 1062865
+      },
+      {
+        "name": "2024-06-16_2024-06-22_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "689e5d5542df3434d6c5c210929edc6df90c149fa12e174ed6b127bf4931ac48",
+        "bytes": 1108624282
+      },
+      {
+        "name": "2024-06-16_2024-06-22_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "4b087cbc58c02e4b0a7ec9f313327a5ec665479c1bdcd29bc16e5f7cde2afa05",
+        "bytes": 402234
+      },
+      {
+        "name": "2024-06-23_2024-06-29_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "cc9d4a2abb41f7306cba5612b6caed94d2252329e4d7a84457d3f013942d5983",
+        "bytes": 1110866824
+      },
+      {
+        "name": "2024-06-23_2024-06-29_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "e63c1d104babe85712799b6180429d27160516262c93d86eae6af32fe7b4742e",
+        "bytes": 633431
+      },
+      {
+        "name": "2024-06-30_2024-07-06_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "4f9f474c75000dabae0a3f8a99fab377d7f0eca4c128f655cae4bdb39cccf35a",
+        "bytes": 1082073495
+      },
+      {
+        "name": "2024-06-30_2024-07-06_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "a2109a317a60231a92443c9baf852add78ac4fabfe97727b6a1947dfadf4333f",
+        "bytes": 1568625
+      },
+      {
+        "name": "2024-07-07_2024-07-13_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "82b62c0e7ab99199320fb490c9dcd739405537ae63b1a488f88a89c7d34ec05b",
+        "bytes": 1041491891
+      },
+      {
+        "name": "2024-07-07_2024-07-13_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "8e10c903238eb21282f19df0af48e048298ddb1ab6654c5366fe77170bb95902",
+        "bytes": 2051518
+      },
+      {
+        "name": "2024-07-14_2024-07-20_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "9d2d5de413743d4b34645fc34b5f22ee5edf70017e82f9c32b317200c0424ac2",
+        "bytes": 1044608151
+      },
+      {
+        "name": "2024-07-14_2024-07-20_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "93bc9829d403e58edf684e1988c806df85c1f5f453f9ab178634113beec9820c",
+        "bytes": 1731867
+      },
+      {
+        "name": "2024-07-21_2024-07-27_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "2e6e77dfbacf5cad4e6fd359c144c0070072274e55d7cb1215139e2e75c96f56",
+        "bytes": 1046089004
+      },
+      {
+        "name": "2024-07-21_2024-07-27_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "2ff67d53f680f80267f9ff5c5e6e394a6e13c03dc611d8b308cf21b3cb102f51",
+        "bytes": 1557026
+      },
+      {
+        "name": "2024-07-28_2024-08-03_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "c029d9596f075fb59b8322001bfd81de841398fba21a73ac6f228dfe48cc60b9",
+        "bytes": 1004041746
+      },
+      {
+        "name": "2024-07-28_2024-08-03_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "e59f3b36bd80a1641311a5e4035f0cf94ebd22509947a110a0a1c0c9ba5ed3e8",
+        "bytes": 1403378
+      },
+      {
+        "name": "2024-08-04_2024-08-10_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "477caf6154cb5c9a65a602ccb50c428b22eb6b2db3cd394b8cbb2076b525fa91",
+        "bytes": 935573798
+      },
+      {
+        "name": "2024-08-04_2024-08-10_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "44516ff8e945a85747549d7bf36612b4056934e4dc37bb879f3acdf5a4863494",
+        "bytes": 1379484
+      },
+      {
+        "name": "2024-08-11_2024-08-17_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "1c2a37f382aeb25e388fb9b1ee25d14b3f0bc20757b8a70307160dfd252e6ea5",
+        "bytes": 1039819905
+      },
+      {
+        "name": "2024-08-11_2024-08-17_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "805dabd095bbf93958f00b21fd3e2a3fd8cb3ac4e7375304dea0e502c0a968b1",
+        "bytes": 2156249
+      },
+      {
+        "name": "2024-08-18_2024-08-24_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "d3c31e1fddd206f2922037c2c3893b2f207068cdfc619d16da240f61e0634c02",
+        "bytes": 950762834
+      },
+      {
+        "name": "2024-08-18_2024-08-24_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "f3fff2ca0d34574839d96dda492f8d00913fd0e083870fc15e41e596119f6e34",
+        "bytes": 2368432
+      },
+      {
+        "name": "2024-08-25_2024-08-31_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "73cf3cbed44687af5fdd7f6df613cfc2a6d12deedbf7b2e7081d9d516fdc72f9",
+        "bytes": 1063904676
+      },
+      {
+        "name": "2024-08-25_2024-08-31_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "23de512b0b18f0bfc50dfbb6832876ae3452e19f1d9d0078d05c326cb922edf8",
+        "bytes": 3258040
+      },
+      {
+        "name": "2024-09-01_2024-09-07_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "7837e035af7abace6378993b9810c4f38be9f3baed32fadc896ce61587a4c01f",
+        "bytes": 1111512413
+      },
+      {
+        "name": "2024-09-01_2024-09-07_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "da2156e5ee939f6af59898170f8136d9feee2774edc5a734b17246708e2b99cc",
+        "bytes": 3175401
+      },
+      {
+        "name": "2024-09-08_2024-09-14_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "6531e3a203956ad0f8e0c8147ed0148211f2812ee2b609f45afc069534dbc4f9",
+        "bytes": 1010058533
+      },
+      {
+        "name": "2024-09-08_2024-09-14_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "184de653c024c13f0df38f86aae6b3580316400753a427bf9029ce8f5c647ec7",
+        "bytes": 1622539
+      },
+      {
+        "name": "2024-09-15_2024-09-21_Win32_train.jsonl",
+        "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_train\\raw",
+        "sha256": "839cb83f16cb976cb2316308e38da8291a564838de909438ea07248e9bcd5ea7",
+        "bytes": 940817942
+      },
+      {
+        "name": "2024-09-15_2024-09-21_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "145f2a1b20c961a147a14af8b77939985cb4aa9ef9d5eb7b6cdabce6db2c6622",
+        "bytes": 2779431
+      },
+      {
+        "name": "2024-09-22_2024-09-28_Win32_test.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw",
+        "sha256": "cb6c73a08ed4a6cb2d06c6edcd6b20e454d8e683f98d96f03d381599faa5f0fb",
+        "bytes": 866977898
+      },
+      {
+        "name": "2024-09-22_2024-09-28_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "bc28b3376a7e55e650af7e02d495544973e83147c2f52713c1bfe468b97a03bc",
+        "bytes": 3193014
+      },
+      {
+        "name": "2024-09-29_2024-10-05_Win32_test.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw",
+        "sha256": "b6c22dca40eef76ffa78d2b858d2c2313a4d01d36796788336cb1ca2f61d02c4",
+        "bytes": 882685457
+      },
+      {
+        "name": "2024-09-29_2024-10-05_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "587acd763fe9995bde6e16982beb0d8a8bcc480bb6ee6c439056f9f83c7f136b",
+        "bytes": 4995823
+      },
+      {
+        "name": "2024-10-06_2024-10-12_Win32_test.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw",
+        "sha256": "8d9667dcfb0baa7ce9256f0c8e631b3539c3db762f2faeabc1a673b6b7567d8c",
+        "bytes": 893095224
+      },
+      {
+        "name": "2024-10-06_2024-10-12_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "d6621cdd1c9246fdf803eec0a9b1193722789c3e0de448a8cba68c0e55e13b20",
+        "bytes": 3691471
+      },
+      {
+        "name": "2024-10-13_2024-10-19_Win32_test.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw",
+        "sha256": "64597876289c31619794dc5b19bd07bd3726eb4636a172e5754d9fea152000df",
+        "bytes": 930056357
+      },
+      {
+        "name": "2024-10-13_2024-10-19_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "ca89b693a266ad959998f1221352b14a1a3ab8714e34481e6d58bc2db9371a42",
+        "bytes": 2494489
+      },
+      {
+        "name": "2024-10-20_2024-10-26_Win32_test.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw",
+        "sha256": "8ed83db18fc64bec3d4eb132fce29563919dc4ef9031a8fee8a82abd40fe9798",
+        "bytes": 890684694
+      },
+      {
+        "name": "2024-10-20_2024-10-26_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "3dbd0ef90ff7d5f0b6a0cad753e3963e268213847afbbacec09779cd258cda6d",
+        "bytes": 3121030
+      },
+      {
+        "name": "2024-10-27_2024-11-02_Win32_test.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw",
+        "sha256": "42e5c7df02ed04a2fd3df4e91029c37e45cfc6a314f0413b0d2b5c014f03c620",
+        "bytes": 952375054
+      },
+      {
+        "name": "2024-10-27_2024-11-02_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "a3283fae3ee656a025567a116b8bbcdcba06a1574286525fcebbe46f76b1d877",
+        "bytes": 6099950
+      },
+      {
+        "name": "2024-11-03_2024-11-09_Win32_test.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw",
+        "sha256": "5870f34f8b3781add9bb6376b36b6c57c6e72a6a9d988f311ce7261815f5d4d1",
+        "bytes": 916688373
+      },
+      {
+        "name": "2024-11-03_2024-11-09_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "90b2b8687e09034ee607576fdf7954f9437936e8ede3cbf07a3e955d3f1bb7c6",
+        "bytes": 2925800
+      },
+      {
+        "name": "2024-11-10_2024-11-16_Win32_test.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw",
+        "sha256": "ec02868bed3551fcbaf501e5b113b98cc37a187486d446bbe2fd7a82598c6a41",
+        "bytes": 951302014
+      },
+      {
+        "name": "2024-11-10_2024-11-16_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "bddc40813dec242281e321b4f54ff22d62c91393ac1ff99e2890f077a59efc4c",
+        "bytes": 3161250
+      },
+      {
+        "name": "2024-11-17_2024-11-23_Win32_test.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw",
+        "sha256": "7b2f5ffcb585e89a29b98891b33b96edeb448ab8b64d214b4a499d8ef491bf8f",
+        "bytes": 908662924
+      },
+      {
+        "name": "2024-11-17_2024-11-23_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "6352ac076696c2f8b63535b710790205914a9a48010f5ba2eed3273ebbd2669b",
+        "bytes": 1984782
+      },
+      {
+        "name": "2024-11-24_2024-11-30_Win32_test.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw",
+        "sha256": "c7d7e1a419baee4d5d1a06d042849e1461c854faaf1def5b793f721c81acb8fb",
+        "bytes": 979898117
+      },
+      {
+        "name": "2024-11-24_2024-11-30_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "1ea8f5d5f057504803805b26c5e5c9ad3bccd201feec1e8ea949ed1e4fbeba3e",
+        "bytes": 4197050
+      },
+      {
+        "name": "2024-12-01_2024-12-07_Win32_test.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw",
+        "sha256": "7870e1bb2e0c4055c935bd11458c56b952822c342c132804df784699c3bc08d6",
+        "bytes": 986778589
+      },
+      {
+        "name": "2024-12-01_2024-12-07_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "b728fb05fb196c99e0744e52ae254f6642be6d5df9fee61ceddf256d98b2babc",
+        "bytes": 3866813
+      },
+      {
+        "name": "2024-12-08_2024-12-14_Win32_test.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe_win32_test\\raw",
+        "sha256": "c054d38891e5922860b1612f2afba8a879ddea9dce772110ea718fa11f290b6e",
+        "bytes": 1018977719
+      },
+      {
+        "name": "2024-12-08_2024-12-14_challenge_malicious.jsonl",
+        "root": "D:\\MalGuard\\datasets\\ember2024\\pe\\raw",
+        "sha256": "0b0663ffd1f582f45148cc9bb1fa723dba7e75a55aa894deb21d575277a9b669",
+        "bytes": 834324
+      }
+    ]
+  },
+  "curated": {
+    "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_curated",
+    "raw_dir": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_curated\\raw",
+    "file_count": 128,
+    "digest_sha256": "85727204bf452b5ad2929d63d7a162efd0e3a2c811c72fbbefe3f24c777b0323",
+    "files": [
+      {
+        "name": "2023-09-24_2023-09-30_Win32_train.jsonl",
+        "sha256": "1b601120168d6c33bd904a78c0a6e26e58ab3415ed56b4f4e15ecdf060686ee2",
+        "bytes": 502442909
+      },
+      {
+        "name": "2023-09-24_2023-09-30_challenge_malicious.jsonl",
+        "sha256": "1094bcbb7822d623d17415b204dfab630016672c11d4e6298d3917abc711142d",
+        "bytes": 1706714
+      },
+      {
+        "name": "2023-10-01_2023-10-07_Win32_train.jsonl",
+        "sha256": "3f6ea4841c79fcfb7cca2f1d73a62ecb03838935d2ff3d8652fec5b3cbdc82fe",
+        "bytes": 463295738
+      },
+      {
+        "name": "2023-10-01_2023-10-07_challenge_malicious.jsonl",
+        "sha256": "6a356c2f0c08a936295b6e0dcdabae8b763b19591050df1861d97867c50ae5eb",
+        "bytes": 1125076
+      },
+      {
+        "name": "2023-10-08_2023-10-14_Win32_train.jsonl",
+        "sha256": "4bc7a8f3cc9ac8dbef37a561512252e14b67c5899112c79596e232a9b50c1fdd",
+        "bytes": 513145558
+      },
+      {
+        "name": "2023-10-08_2023-10-14_challenge_malicious.jsonl",
+        "sha256": "c2b2fea953f4e4fd71b34c2c868716cca79673e5075e232de92eb9538960cc88",
+        "bytes": 1387378
+      },
+      {
+        "name": "2023-10-15_2023-10-21_Win32_train.jsonl",
+        "sha256": "e64afbbe3e695483289b9c987e261e396edbb2357e1ad6ce32f9c0ecdb6bbb90",
+        "bytes": 498421008
+      },
+      {
+        "name": "2023-10-15_2023-10-21_challenge_malicious.jsonl",
+        "sha256": "42f3bf3ba2e1c955c203a684159bc0119796618bebc7fd91600dd3bcf354a06d",
+        "bytes": 1885218
+      },
+      {
+        "name": "2023-10-22_2023-10-28_Win32_train.jsonl",
+        "sha256": "27cd70302dc635333a99b1b040c5b7491b531b291932dfa7eaec25f430c692e7",
+        "bytes": 467939926
+      },
+      {
+        "name": "2023-10-22_2023-10-28_challenge_malicious.jsonl",
+        "sha256": "a7363d554c40037d93fd6c968351a574c8d255614dbfbc13c76378c9a5cd1d4f",
+        "bytes": 3797401
+      },
+      {
+        "name": "2023-10-29_2023-11-04_Win32_train.jsonl",
+        "sha256": "77aa88bde4e17fd475c82e39e9e120f7668a33778b08a3c69f460367f74b235b",
+        "bytes": 493687393
+      },
+      {
+        "name": "2023-10-29_2023-11-04_challenge_malicious.jsonl",
+        "sha256": "42640435f21817fad878875bbd539495b14692a6d9dbc91524335e9f84cf18c8",
+        "bytes": 3220049
+      },
+      {
+        "name": "2023-11-05_2023-11-11_Win32_train.jsonl",
+        "sha256": "41bb120e3961ca98728001e79018b2a88d957e516f66e30024b15fee4857290f",
+        "bytes": 487301493
+      },
+      {
+        "name": "2023-11-05_2023-11-11_challenge_malicious.jsonl",
+        "sha256": "9540bd46fd144e48c9c834f429fbfdfb85be604ee1beef2e2f7bb8cce963339f",
+        "bytes": 6722588
+      },
+      {
+        "name": "2023-11-12_2023-11-18_Win32_train.jsonl",
+        "sha256": "63572c311436e1d7b7ca9b4749bede23d98317fc7454d6f105e2c18b7ecc3275",
+        "bytes": 502553546
+      },
+      {
+        "name": "2023-11-12_2023-11-18_challenge_malicious.jsonl",
+        "sha256": "c133dd911420d8c7833c511caab0510607ac2058d1e62168d3162a827bbd13e2",
+        "bytes": 3667197
+      },
+      {
+        "name": "2023-11-19_2023-11-25_Win32_train.jsonl",
+        "sha256": "44f317c64419f65920c40a244df526523e0a86dc3ea0b936b1dba5a747524786",
+        "bytes": 519276693
+      },
+      {
+        "name": "2023-11-19_2023-11-25_challenge_malicious.jsonl",
+        "sha256": "bfae222e60de4d4ea07531d19a20671e110933fd682c5ef095e59a78b1a8d0b2",
+        "bytes": 7388336
+      },
+      {
+        "name": "2023-11-26_2023-12-02_Win32_train.jsonl",
+        "sha256": "bd9059706dcb55b7be9de500079e3c7d17adf90c512cb240014f2fed36a00b73",
+        "bytes": 498596146
+      },
+      {
+        "name": "2023-11-26_2023-12-02_challenge_malicious.jsonl",
+        "sha256": "6fbc2378fff8d6b541e90e9ee439e63a7628fa0693898be973d5331c23f841e8",
+        "bytes": 5778753
+      },
+      {
+        "name": "2023-12-03_2023-12-09_Win32_train.jsonl",
+        "sha256": "a6b6e941c39a15b3626cd29f3452865141ccf89c59d623c167ae241683618a71",
+        "bytes": 512335504
+      },
+      {
+        "name": "2023-12-03_2023-12-09_challenge_malicious.jsonl",
+        "sha256": "5688c996c445348d1ca6158b59fdc38274c4bd06da62e25cfd1d4ea6de56692b",
+        "bytes": 4092310
+      },
+      {
+        "name": "2023-12-10_2023-12-16_Win32_train.jsonl",
+        "sha256": "64d12a9ab2b7db5bc9b212b826baac8da77565175cb27f6be36e05536f17b4f2",
+        "bytes": 535688118
+      },
+      {
+        "name": "2023-12-10_2023-12-16_challenge_malicious.jsonl",
+        "sha256": "d8a83e8c42f1663a9421fed7109588b0648557f2ae72dd01f91b6278b96eff90",
+        "bytes": 2350653
+      },
+      {
+        "name": "2023-12-17_2023-12-23_Win32_train.jsonl",
+        "sha256": "cc50ee89a0d0ccf879aefaca07c9b8e25f9da091c03542550207caa4329e7e17",
+        "bytes": 555095870
+      },
+      {
+        "name": "2023-12-17_2023-12-23_challenge_malicious.jsonl",
+        "sha256": "fbf7371db56b17d1edd44caa0ede9f03b252c31eea7c089743134cbf166944ce",
+        "bytes": 2070241
+      },
+      {
+        "name": "2023-12-24_2023-12-30_Win32_train.jsonl",
+        "sha256": "ce707f230ae41d34ef37239d2e944093b77503f4543f0f679e1d857ffc7fd694",
+        "bytes": 548596040
+      },
+      {
+        "name": "2023-12-24_2023-12-30_challenge_malicious.jsonl",
+        "sha256": "8b33c0b4456d95d9908da36ca63aeaf67bfadc908ea8e6410a28ce4f210404ba",
+        "bytes": 2534733
+      },
+      {
+        "name": "2023-12-31_2024-01-06_Win32_train.jsonl",
+        "sha256": "82f6c41c6a43eaafafba95032c2a2b12b857a799172569909388f3fd07e5dcf3",
+        "bytes": 488939878
+      },
+      {
+        "name": "2023-12-31_2024-01-06_challenge_malicious.jsonl",
+        "sha256": "0a5664ed006086dc0a4e64f7b47dc9852e356f586453329b1bdcaafa9d3e7587",
+        "bytes": 2670053
+      },
+      {
+        "name": "2024-01-07_2024-01-13_Win32_train.jsonl",
+        "sha256": "e23c34e512a3732fe40f23ea3a033c351c6ea24082e597e4ea58a5fa1f7bf3a3",
+        "bytes": 478426225
+      },
+      {
+        "name": "2024-01-07_2024-01-13_challenge_malicious.jsonl",
+        "sha256": "77d776a93b60b9e9e0c97c979706fc968ab9b4d89c9ec250c39f4aca4184b244",
+        "bytes": 887876
+      },
+      {
+        "name": "2024-01-14_2024-01-20_Win32_train.jsonl",
+        "sha256": "bd62e5caf20a93150d8cd10de6908ec63ddeea1e82046d7b29bed89968016038",
+        "bytes": 481256206
+      },
+      {
+        "name": "2024-01-14_2024-01-20_challenge_malicious.jsonl",
+        "sha256": "31453095fcd52fe325bfe8e222ba484c902cd567538b766443716d0e63eeced9",
+        "bytes": 1929351
+      },
+      {
+        "name": "2024-01-21_2024-01-27_Win32_train.jsonl",
+        "sha256": "701b7bc8c72dfafdbcaa41584b79b27fa5c735e35186879fb45659e0268095eb",
+        "bytes": 434191321
+      },
+      {
+        "name": "2024-01-21_2024-01-27_challenge_malicious.jsonl",
+        "sha256": "322a3bd5ae2902393daedb07de2b24a5a6ce2946857c61306df8a565cd49319a",
+        "bytes": 1519211
+      },
+      {
+        "name": "2024-01-28_2024-02-03_Win32_train.jsonl",
+        "sha256": "129a95eaaf4ef5859595de8a4412c5f33309a521ecd540f88bc317e94e7d1331",
+        "bytes": 522448382
+      },
+      {
+        "name": "2024-01-28_2024-02-03_challenge_malicious.jsonl",
+        "sha256": "19445b329468831ce921d67fa2f7e2e92739e8c5ae0c0e6054a65e33a701ed5f",
+        "bytes": 1854644
+      },
+      {
+        "name": "2024-02-04_2024-02-10_Win32_train.jsonl",
+        "sha256": "be2777007ec2a4eb9cef3ee90dfc12fc77e6fcafcf0aa9625c1e47a797b54592",
+        "bytes": 518291089
+      },
+      {
+        "name": "2024-02-04_2024-02-10_challenge_malicious.jsonl",
+        "sha256": "06a711c7b8088bca5312434878e5492495d658b19a1db03906a7aee471e84863",
+        "bytes": 2915093
+      },
+      {
+        "name": "2024-02-11_2024-02-17_Win32_train.jsonl",
+        "sha256": "793a33021efc49581d67c3b2e9004a9e392ca48c63ec4fa05178086d8bde7178",
+        "bytes": 509660005
+      },
+      {
+        "name": "2024-02-11_2024-02-17_challenge_malicious.jsonl",
+        "sha256": "1344c9d621eb40092dface730007bc1035ef63e6722d6ca9d92da29da6966159",
+        "bytes": 2028277
+      },
+      {
+        "name": "2024-02-18_2024-02-24_Win32_train.jsonl",
+        "sha256": "db7ba8f7d8fbd6214180b07c15f02b52278a3b8adad7b747ad999d04854ef447",
+        "bytes": 538371289
+      },
+      {
+        "name": "2024-02-18_2024-02-24_challenge_malicious.jsonl",
+        "sha256": "948a6c4687b98f3bf0dd2d95c7afbced1917dc14dd88914bf30a3f191258be9f",
+        "bytes": 2326561
+      },
+      {
+        "name": "2024-02-25_2024-03-02_Win32_train.jsonl",
+        "sha256": "83c43fdc609c02a7d443a5ccf83a885f236fcc4b6f746598b46ec2eef231834a",
+        "bytes": 525154687
+      },
+      {
+        "name": "2024-02-25_2024-03-02_challenge_malicious.jsonl",
+        "sha256": "9544aa5a71493cfcd8abc22b49d85375ac86068583f7d6f7435450798404140c",
+        "bytes": 2936733
+      },
+      {
+        "name": "2024-03-03_2024-03-09_Win32_train.jsonl",
+        "sha256": "df7312d61d72362fc295eb2a1e8d0d600cc7c5837797a8d2cc3c0878ee8d8a9a",
+        "bytes": 513363873
+      },
+      {
+        "name": "2024-03-03_2024-03-09_challenge_malicious.jsonl",
+        "sha256": "6e95efa515d32acb028a8fb9dbbb05178195e5a4e9ccdfc23d10661caed5b78b",
+        "bytes": 2926295
+      },
+      {
+        "name": "2024-03-10_2024-03-16_Win32_train.jsonl",
+        "sha256": "9d6b54deb16b80ddec5ee4bf48d76055190f8b1908d2639d65c258f556a4b8e8",
+        "bytes": 529382132
+      },
+      {
+        "name": "2024-03-10_2024-03-16_challenge_malicious.jsonl",
+        "sha256": "0067c2edb7bb6d33920ff8c74494558290d6cfee83277e4ae6f884ec65998499",
+        "bytes": 2725890
+      },
+      {
+        "name": "2024-03-17_2024-03-23_Win32_train.jsonl",
+        "sha256": "5760eba42a64f414ca2cfe983e97815f3d854fed03b62bbffa99d3b0473a47e8",
+        "bytes": 535673620
+      },
+      {
+        "name": "2024-03-17_2024-03-23_challenge_malicious.jsonl",
+        "sha256": "12143962ebc6f579512b88cb05ee16e3d2b84af05eaad748e93bac8a77abdb2a",
+        "bytes": 3201502
+      },
+      {
+        "name": "2024-03-24_2024-03-30_Win32_train.jsonl",
+        "sha256": "1fccdfee206e40010486c99342653af9e70c19f748b2fd7dd9e30c341451144d",
+        "bytes": 542252078
+      },
+      {
+        "name": "2024-03-24_2024-03-30_challenge_malicious.jsonl",
+        "sha256": "884220afbd786a0c581033dbad52d18f0d10e80ee5358005d4c93e3ea615847b",
+        "bytes": 5524155
+      },
+      {
+        "name": "2024-03-31_2024-04-06_Win32_train.jsonl",
+        "sha256": "fd0b1ac37b48197e65ceaadb5013e2073ca26f1cac42d7a2b02090ab1644ca43",
+        "bytes": 495951572
+      },
+      {
+        "name": "2024-03-31_2024-04-06_challenge_malicious.jsonl",
+        "sha256": "49eaeb8fc777d2c0f9511d547bdb107793b8dcd5b0c0dc1b9dd44325f9695af4",
+        "bytes": 3407445
+      },
+      {
+        "name": "2024-04-07_2024-04-13_Win32_train.jsonl",
+        "sha256": "4eeaf8ef7bbe9ac6d1589716de2c9ccbf0f7c3944812eafca9be7dbc414886ac",
+        "bytes": 515661055
+      },
+      {
+        "name": "2024-04-07_2024-04-13_challenge_malicious.jsonl",
+        "sha256": "b85d4e2547091353b2e8569c10d45a059478a24fc59dd5a3118b9e5ccc3771ff",
+        "bytes": 2676693
+      },
+      {
+        "name": "2024-04-14_2024-04-20_Win32_train.jsonl",
+        "sha256": "5b096137f7a1fb171de50fce68b2981a0a1c903739ac982b5facca590debae28",
+        "bytes": 513284713
+      },
+      {
+        "name": "2024-04-14_2024-04-20_challenge_malicious.jsonl",
+        "sha256": "e5e1bd8a59bbcb52110fb58986efbb4ff2d733a7fab332e90606aa5f4ffb38c1",
+        "bytes": 2208889
+      },
+      {
+        "name": "2024-04-21_2024-04-27_Win32_train.jsonl",
+        "sha256": "c2ef593d2999dfb911ffa89889caeaeec6c9444e5c4c0754c20376b522e683f4",
+        "bytes": 545468408
+      },
+      {
+        "name": "2024-04-21_2024-04-27_challenge_malicious.jsonl",
+        "sha256": "e070f1d889dca524971eb5b72f5485e8fa80f1343a55abb6e3faa50a2ef6e53f",
+        "bytes": 157722
+      },
+      {
+        "name": "2024-04-28_2024-05-04_Win32_train.jsonl",
+        "sha256": "8064dceec9e9fa2a485ae3309a0d726161c142ed87c20010c2537dfe8b75497c",
+        "bytes": 496635129
+      },
+      {
+        "name": "2024-04-28_2024-05-04_challenge_malicious.jsonl",
+        "sha256": "db88cc4a841e09b28d1b3aab12a222188991bb595a824aa531c7339c112b2b83",
+        "bytes": 22605
+      },
+      {
+        "name": "2024-05-05_2024-05-11_Win32_train.jsonl",
+        "sha256": "3e76be1231cfd515a35baae91017b4aade34badfd989e50e70def169c1e49b3b",
+        "bytes": 454274664
+      },
+      {
+        "name": "2024-05-05_2024-05-11_challenge_malicious.jsonl",
+        "sha256": "809740ef21f648cb781851fa10fe80a925d22c972569c559d0098843fd154dcd",
+        "bytes": 1713813
+      },
+      {
+        "name": "2024-05-12_2024-05-18_Win32_train.jsonl",
+        "sha256": "6f565af14dd25630cd9d60abf986f09669c87239832797f722cdc22b1501d07d",
+        "bytes": 460291293
+      },
+      {
+        "name": "2024-05-12_2024-05-18_challenge_malicious.jsonl",
+        "sha256": "5eceb90d39f4b899c140044e731d26ef3a51d2aa70ed2daf57e4cc3eb5b7e5db",
+        "bytes": 1339546
+      },
+      {
+        "name": "2024-05-19_2024-05-25_Win32_train.jsonl",
+        "sha256": "90c030e5a75bc0113058597d971e3d3381228777c6b5d23a3b1290c893ce8432",
+        "bytes": 505238981
+      },
+      {
+        "name": "2024-05-19_2024-05-25_challenge_malicious.jsonl",
+        "sha256": "7348c3eeec3b8e3cac05be02f02775def690f38b9cc53cc511f4d2c7b7fc9479",
+        "bytes": 568607
+      },
+      {
+        "name": "2024-05-26_2024-06-01_Win32_train.jsonl",
+        "sha256": "987d5918aa65ec2a33a84d423dc41a138a27b607236f4001b777fefaf86d78a1",
+        "bytes": 502541304
+      },
+      {
+        "name": "2024-05-26_2024-06-01_challenge_malicious.jsonl",
+        "sha256": "9377339466659956f413d1a6aa3674787eaf1c93d5437d960b325864b2994c69",
+        "bytes": 556563
+      },
+      {
+        "name": "2024-06-02_2024-06-08_Win32_train.jsonl",
+        "sha256": "afd8bb508fb2a1787d2963187956a1d7295fd45eca77252fee70187db43b32a1",
+        "bytes": 522790203
+      },
+      {
+        "name": "2024-06-02_2024-06-08_challenge_malicious.jsonl",
+        "sha256": "1fc32e9336f71edf3384ec523eebb7467109d39e98817a0f403959517ae5331f",
+        "bytes": 599553
+      },
+      {
+        "name": "2024-06-09_2024-06-15_Win32_train.jsonl",
+        "sha256": "86f9a0c9e4cf9cebd4e5596aa4a4eb8c0af3e183431c5c6b1892f6814f171235",
+        "bytes": 491608277
+      },
+      {
+        "name": "2024-06-09_2024-06-15_challenge_malicious.jsonl",
+        "sha256": "40777ef56867ce1e08a6e67062dc01c78880a672175f743bdd5ce8036027bea2",
+        "bytes": 1062865
+      },
+      {
+        "name": "2024-06-16_2024-06-22_Win32_train.jsonl",
+        "sha256": "4878cb0472a34b8d776b96e4cb0a0a4fca16c1fa0efcf9c52ef9ece792c6296d",
+        "bytes": 537429896
+      },
+      {
+        "name": "2024-06-16_2024-06-22_challenge_malicious.jsonl",
+        "sha256": "4b087cbc58c02e4b0a7ec9f313327a5ec665479c1bdcd29bc16e5f7cde2afa05",
+        "bytes": 402234
+      },
+      {
+        "name": "2024-06-23_2024-06-29_Win32_train.jsonl",
+        "sha256": "be4b254eca17311a9cb1dc81a9185786f809830606b94c81fbd624bcb4e0dd93",
+        "bytes": 543033765
+      },
+      {
+        "name": "2024-06-23_2024-06-29_challenge_malicious.jsonl",
+        "sha256": "e63c1d104babe85712799b6180429d27160516262c93d86eae6af32fe7b4742e",
+        "bytes": 633431
+      },
+      {
+        "name": "2024-06-30_2024-07-06_Win32_train.jsonl",
+        "sha256": "cf0fafef6ab9c8e0fcf9c93611ea04bebf41f38e1902e7baa7d4e7140acffd04",
+        "bytes": 532515820
+      },
+      {
+        "name": "2024-06-30_2024-07-06_challenge_malicious.jsonl",
+        "sha256": "a2109a317a60231a92443c9baf852add78ac4fabfe97727b6a1947dfadf4333f",
+        "bytes": 1568625
+      },
+      {
+        "name": "2024-07-07_2024-07-13_Win32_train.jsonl",
+        "sha256": "5c07962e749d21f28b00c8cdddf0bf2f5f4d22e5c6a7c235d338496fed94ddf4",
+        "bytes": 509525994
+      },
+      {
+        "name": "2024-07-07_2024-07-13_challenge_malicious.jsonl",
+        "sha256": "8e10c903238eb21282f19df0af48e048298ddb1ab6654c5366fe77170bb95902",
+        "bytes": 2051518
+      },
+      {
+        "name": "2024-07-14_2024-07-20_Win32_train.jsonl",
+        "sha256": "a71937f8a6a5543ef49a0f25045580ba4a59bfb0d19300cb7285ad2f8a050e17",
+        "bytes": 509548166
+      },
+      {
+        "name": "2024-07-14_2024-07-20_challenge_malicious.jsonl",
+        "sha256": "93bc9829d403e58edf684e1988c806df85c1f5f453f9ab178634113beec9820c",
+        "bytes": 1731867
+      },
+      {
+        "name": "2024-07-21_2024-07-27_Win32_train.jsonl",
+        "sha256": "33545e74b9c3dc064e25740b4597d7219eade78131f3b729b556b12b01ef3da1",
+        "bytes": 512481990
+      },
+      {
+        "name": "2024-07-21_2024-07-27_challenge_malicious.jsonl",
+        "sha256": "2ff67d53f680f80267f9ff5c5e6e394a6e13c03dc611d8b308cf21b3cb102f51",
+        "bytes": 1557026
+      },
+      {
+        "name": "2024-07-28_2024-08-03_Win32_train.jsonl",
+        "sha256": "7e7ed058c437fd96420eee4ef51560c99b9ab28d5ee9461d2e3f59194ce32f39",
+        "bytes": 504647824
+      },
+      {
+        "name": "2024-07-28_2024-08-03_challenge_malicious.jsonl",
+        "sha256": "e59f3b36bd80a1641311a5e4035f0cf94ebd22509947a110a0a1c0c9ba5ed3e8",
+        "bytes": 1403378
+      },
+      {
+        "name": "2024-08-04_2024-08-10_Win32_train.jsonl",
+        "sha256": "3e7ee49c58f2d068cf373453cda66efc9799c1d104b94d1d6f186bd839ae51b4",
+        "bytes": 458403566
+      },
+      {
+        "name": "2024-08-04_2024-08-10_challenge_malicious.jsonl",
+        "sha256": "44516ff8e945a85747549d7bf36612b4056934e4dc37bb879f3acdf5a4863494",
+        "bytes": 1379484
+      },
+      {
+        "name": "2024-08-11_2024-08-17_Win32_train.jsonl",
+        "sha256": "36b24503a580cc6106e08610f7a8eab8f3c1856973f434703d86230198c0ef02",
+        "bytes": 509308385
+      },
+      {
+        "name": "2024-08-11_2024-08-17_challenge_malicious.jsonl",
+        "sha256": "805dabd095bbf93958f00b21fd3e2a3fd8cb3ac4e7375304dea0e502c0a968b1",
+        "bytes": 2156249
+      },
+      {
+        "name": "2024-08-18_2024-08-24_Win32_train.jsonl",
+        "sha256": "402c4d7a5dda1f79b6d8bee26612d0fb840eb19880fc978bd72d097890d1070c",
+        "bytes": 459796673
+      },
+      {
+        "name": "2024-08-18_2024-08-24_challenge_malicious.jsonl",
+        "sha256": "f3fff2ca0d34574839d96dda492f8d00913fd0e083870fc15e41e596119f6e34",
+        "bytes": 2368432
+      },
+      {
+        "name": "2024-08-25_2024-08-31_Win32_train.jsonl",
+        "sha256": "493fdc02bb5a6c5ce0c4182320dfa3f3d4a9b3dc857f07efe65b2ed2652b7b4b",
+        "bytes": 519683777
+      },
+      {
+        "name": "2024-08-25_2024-08-31_challenge_malicious.jsonl",
+        "sha256": "23de512b0b18f0bfc50dfbb6832876ae3452e19f1d9d0078d05c326cb922edf8",
+        "bytes": 3258040
+      },
+      {
+        "name": "2024-09-01_2024-09-07_Win32_train.jsonl",
+        "sha256": "d9aa8c10f774ac9fefb2501db954f2e4c2e82b9bf2ce5d03cc8a9dfeb93da13c",
+        "bytes": 543836837
+      },
+      {
+        "name": "2024-09-01_2024-09-07_challenge_malicious.jsonl",
+        "sha256": "da2156e5ee939f6af59898170f8136d9feee2774edc5a734b17246708e2b99cc",
+        "bytes": 3175401
+      },
+      {
+        "name": "2024-09-08_2024-09-14_Win32_train.jsonl",
+        "sha256": "35f338e7a5aeb26cf81d45f6364249248708183e320f24feaa714eb8d74f4454",
+        "bytes": 494757307
+      },
+      {
+        "name": "2024-09-08_2024-09-14_challenge_malicious.jsonl",
+        "sha256": "184de653c024c13f0df38f86aae6b3580316400753a427bf9029ce8f5c647ec7",
+        "bytes": 1622539
+      },
+      {
+        "name": "2024-09-15_2024-09-21_Win32_train.jsonl",
+        "sha256": "cb308ea0958e3d4830f6608a8d49b9e5f6f58886c7a94630c052d1baa1663f3d",
+        "bytes": 451451488
+      },
+      {
+        "name": "2024-09-15_2024-09-21_challenge_malicious.jsonl",
+        "sha256": "145f2a1b20c961a147a14af8b77939985cb4aa9ef9d5eb7b6cdabce6db2c6622",
+        "bytes": 2779431
+      },
+      {
+        "name": "2024-09-22_2024-09-28_Win32_test.jsonl",
+        "sha256": "dfbaf5a07c15912d647d359264dff0f97c9af1f18b811ffcf14e1f6391db9fda",
+        "bytes": 415289497
+      },
+      {
+        "name": "2024-09-22_2024-09-28_challenge_malicious.jsonl",
+        "sha256": "bc28b3376a7e55e650af7e02d495544973e83147c2f52713c1bfe468b97a03bc",
+        "bytes": 3193014
+      },
+      {
+        "name": "2024-09-29_2024-10-05_Win32_test.jsonl",
+        "sha256": "56aa8cc1417c2d54662f8424bcc70329421bb5665b8f7e121bc8faacd46f7728",
+        "bytes": 425955888
+      },
+      {
+        "name": "2024-09-29_2024-10-05_challenge_malicious.jsonl",
+        "sha256": "587acd763fe9995bde6e16982beb0d8a8bcc480bb6ee6c439056f9f83c7f136b",
+        "bytes": 4995823
+      },
+      {
+        "name": "2024-10-06_2024-10-12_Win32_test.jsonl",
+        "sha256": "46d81e4c98eb2cf60a09af85bec667c8daa62c56e3ca2e0ad7d7ac4dfcd65816",
+        "bytes": 425533867
+      },
+      {
+        "name": "2024-10-06_2024-10-12_challenge_malicious.jsonl",
+        "sha256": "d6621cdd1c9246fdf803eec0a9b1193722789c3e0de448a8cba68c0e55e13b20",
+        "bytes": 3691471
+      },
+      {
+        "name": "2024-10-13_2024-10-19_Win32_test.jsonl",
+        "sha256": "a5b7752372841b693838cb34fbf3621b77d4e3a60a29b40bc36f1609d9f598f3",
+        "bytes": 449389579
+      },
+      {
+        "name": "2024-10-13_2024-10-19_challenge_malicious.jsonl",
+        "sha256": "ca89b693a266ad959998f1221352b14a1a3ab8714e34481e6d58bc2db9371a42",
+        "bytes": 2494489
+      },
+      {
+        "name": "2024-10-20_2024-10-26_Win32_test.jsonl",
+        "sha256": "2248e97e8a6f9f6b9240f0d71458300c6ad88918420fe385b0dcebdb701b83ac",
+        "bytes": 430347452
+      },
+      {
+        "name": "2024-10-20_2024-10-26_challenge_malicious.jsonl",
+        "sha256": "3dbd0ef90ff7d5f0b6a0cad753e3963e268213847afbbacec09779cd258cda6d",
+        "bytes": 3121030
+      },
+      {
+        "name": "2024-10-27_2024-11-02_Win32_test.jsonl",
+        "sha256": "72e6af6abad05b1331025817002bfab3bbda70932e673b221baaecebfce9d7da",
+        "bytes": 454303316
+      },
+      {
+        "name": "2024-10-27_2024-11-02_challenge_malicious.jsonl",
+        "sha256": "a3283fae3ee656a025567a116b8bbcdcba06a1574286525fcebbe46f76b1d877",
+        "bytes": 6099950
+      },
+      {
+        "name": "2024-11-03_2024-11-09_Win32_test.jsonl",
+        "sha256": "42ab6d71209e7dd6c127fd768ddad10351dbd8309a072d6343afe4725ff9db35",
+        "bytes": 441055974
+      },
+      {
+        "name": "2024-11-03_2024-11-09_challenge_malicious.jsonl",
+        "sha256": "90b2b8687e09034ee607576fdf7954f9437936e8ede3cbf07a3e955d3f1bb7c6",
+        "bytes": 2925800
+      },
+      {
+        "name": "2024-11-10_2024-11-16_Win32_test.jsonl",
+        "sha256": "635f96b8c5546df8c648e18ca1473bf8b047a28ecd0b2c30434da7fac4c3a49f",
+        "bytes": 459521424
+      },
+      {
+        "name": "2024-11-10_2024-11-16_challenge_malicious.jsonl",
+        "sha256": "bddc40813dec242281e321b4f54ff22d62c91393ac1ff99e2890f077a59efc4c",
+        "bytes": 3161250
+      },
+      {
+        "name": "2024-11-17_2024-11-23_Win32_test.jsonl",
+        "sha256": "04f0efc40ed8e451e6e455746e9bc84da526fc1db2af2edf0223c2e680860d92",
+        "bytes": 433433221
+      },
+      {
+        "name": "2024-11-17_2024-11-23_challenge_malicious.jsonl",
+        "sha256": "6352ac076696c2f8b63535b710790205914a9a48010f5ba2eed3273ebbd2669b",
+        "bytes": 1984782
+      },
+      {
+        "name": "2024-11-24_2024-11-30_Win32_test.jsonl",
+        "sha256": "b23dae46389679ecab6df0be66ad3e2225cb254a4ced51e5cdd8573701245bdb",
+        "bytes": 474497638
+      },
+      {
+        "name": "2024-11-24_2024-11-30_challenge_malicious.jsonl",
+        "sha256": "1ea8f5d5f057504803805b26c5e5c9ad3bccd201feec1e8ea949ed1e4fbeba3e",
+        "bytes": 4197050
+      },
+      {
+        "name": "2024-12-01_2024-12-07_Win32_test.jsonl",
+        "sha256": "3d32564aeeb81721b8d4dfde27a10a096a2e303b36072b5640ab49dcbb0dd41b",
+        "bytes": 479086776
+      },
+      {
+        "name": "2024-12-01_2024-12-07_challenge_malicious.jsonl",
+        "sha256": "b728fb05fb196c99e0744e52ae254f6642be6d5df9fee61ceddf256d98b2babc",
+        "bytes": 3866813
+      },
+      {
+        "name": "2024-12-08_2024-12-14_Win32_test.jsonl",
+        "sha256": "829c5b8d72f47b5191f08e3626053c03e9a178c935117c40008beb3ffb5b329d",
+        "bytes": 494852372
+      },
+      {
+        "name": "2024-12-08_2024-12-14_challenge_malicious.jsonl",
+        "sha256": "0b0663ffd1f582f45148cc9bb1fa723dba7e75a55aa894deb21d575277a9b669",
+        "bytes": 834324
+      }
+    ],
+    "train_digest_sha256": "4bf442b7581fb99a3727b9d399232a3181e969c4da29646d8e1804ca7087f0e5",
+    "test_digest_sha256": "67a4a5ad5eadf298fbf49d28332cc011e35567820dd16c2f1457d04682b0c504",
+    "challenge_digest_sha256": "94075b7119ec1d5f16285493666c957ccde9a69e328570de8e8aea327f0d1c32",
+    "rows": {
+      "train": 1509249,
+      "test": 346553,
+      "challenge": 6315,
+      "total": 1862117
+    },
+    "distinct_samples": {
+      "train": 1509249,
+      "test": 346553,
+      "challenge": 6315
+    },
+    "labels": {
+      "train": {
+        "rows": 1509249,
+        "benign": 738544,
+        "malicious": 770705,
+        "invalid_label": 0
+      },
+      "test": {
+        "rows": 346553,
+        "benign": 171538,
+        "malicious": 175015,
+        "invalid_label": 0
+      }
+    }
+  },
+  "duplicate_policy": {
+    "rule": "one row per distinct sha256; keep the first occurrence by (first_submission_date, sha256) over files in sorted-name order",
+    "applies_to": [
+      "train",
+      "test"
+    ],
+    "excluded_from": [
+      "challenge (copied verbatim; the publisher's duplicates stay)"
+    ],
+    "physical_rows": {
+      "train": 3120000,
+      "test": 720000,
+      "challenge": 6315
+    },
+    "kept_rows": {
+      "train": 1509249,
+      "test": 346553,
+      "challenge": 6315
+    },
+    "duplicate_rows_removed": {
+      "train": 1509249,
+      "test": 346553
+    },
+    "reordering_violations": {
+      "train": 0,
+      "test": 0,
+      "kind": "measured; must be 0 for 'first by date' to be a fact"
+    },
+    "challenge_rows_over_distinct_identities": 0,
+    "unparseable_rows": {
+      "train": 0,
+      "test": 0,
+      "challenge": 0
+    },
+    "malformed_sha256_rows": {
+      "train": 0,
+      "test": 0,
+      "challenge": 0
+    },
+    "bytes_read": 65084617245
+  },
+  "subtype_filter": {
+    "rule": "malguard.ml.pe_subtypes.detect_pe_subtype via scripts.ml.scan_ember_source.classify_subtype, called with the same two signals (machine code, dd_15 size) the production router supplies",
+    "declared_label_field": "file_type (publisher assertion, not a measurement)",
+    "kept": "win32",
+    "applies_to": [
+      "train",
+      "test"
+    ],
+    "excluded_from": [
+      "challenge (classified per subtype at evaluation time)"
+    ],
+    "train_physical_by_detected_subtype": {
+      "<unreadable>": 3568,
+      "dotnet": 40602,
+      "unknown": 4006,
+      "win32": 3018498,
+      "win64": 53326
+    },
+    "test_physical_by_detected_subtype": {
+      "<unreadable>": 2764,
+      "dotnet": 3944,
+      "unknown": 5738,
+      "win32": 693106,
+      "win64": 14448
+    },
+    "rejected_rows": {
+      "train": 101502,
+      "test": 26894
+    },
+    "kind": "measured"
+  },
+  "temporal_split": {
+    "rule": "temporal",
+    "description": "earliest (1 - validation_fraction) of observed weeks -> TRAIN, latest validation_fraction -> VALIDATION. No random draw: the seed is not an input. A row whose week is unknown goes to TRAIN, never validation.",
+    "validation_fraction_of_weeks": 0.15,
+    "weeks_observed": 52,
+    "train_weeks": [
+      738787,
+      738794,
+      738801,
+      738808,
+      738815,
+      738822,
+      738829,
+      738836,
+      738843,
+      738850,
+      738857,
+      738864,
+      738871,
+      738878,
+      738885,
+      738892,
+      738899,
+      738906,
+      738913,
+      738920,
+      738927,
+      738934,
+      738941,
+      738948,
+      738955,
+      738962,
+      738969,
+      738976,
+      738983,
+      738990,
+      738997,
+      739004,
+      739011,
+      739018,
+      739025,
+      739032,
+      739039,
+      739046,
+      739053,
+      739060,
+      739067,
+      739074,
+      739081,
+      739088
+    ],
+    "validation_weeks": [
+      739095,
+      739102,
+      739109,
+      739116,
+      739123,
+      739130,
+      739137,
+      739144
+    ],
+    "n_train_weeks": 44,
+    "n_validation_weeks": 8,
+    "cut_week_start": 739095,
+    "train": {
+      "rows": 1276916,
+      "benign": 624365,
+      "malicious": 652551,
+      "invalid_label": 0
+    },
+    "validation": {
+      "rows": 232333,
+      "benign": 114179,
+      "malicious": 118154,
+      "invalid_label": 0
+    },
+    "rows_without_week": 0,
+    "per_week": [
+      {
+        "week": 738787,
+        "rows": 29029,
+        "benign": 14231,
+        "malicious": 14798,
+        "invalid_label": 0
+      },
+      {
+        "week": 738794,
+        "rows": 28982,
+        "benign": 14097,
+        "malicious": 14885,
+        "invalid_label": 0
+      },
+      {
+        "week": 738801,
+        "rows": 29106,
+        "benign": 14267,
+        "malicious": 14839,
+        "invalid_label": 0
+      },
+      {
+        "week": 738808,
+        "rows": 28625,
+        "benign": 13860,
+        "malicious": 14765,
+        "invalid_label": 0
+      },
+      {
+        "week": 738815,
+        "rows": 28933,
+        "benign": 14162,
+        "malicious": 14771,
+        "invalid_label": 0
+      },
+      {
+        "week": 738822,
+        "rows": 29029,
+        "benign": 14214,
+        "malicious": 14815,
+        "invalid_label": 0
+      },
+      {
+        "week": 738829,
+        "rows": 28937,
+        "benign": 14201,
+        "malicious": 14736,
+        "invalid_label": 0
+      },
+      {
+        "week": 738836,
+        "rows": 29107,
+        "benign": 14263,
+        "malicious": 14844,
+        "invalid_label": 0
+      },
+      {
+        "week": 738843,
+        "rows": 29290,
+        "benign": 14425,
+        "malicious": 14865,
+        "invalid_label": 0
+      },
+      {
+        "week": 738850,
+        "rows": 28824,
+        "benign": 13974,
+        "malicious": 14850,
+        "invalid_label": 0
+      },
+      {
+        "week": 738857,
+        "rows": 28993,
+        "benign": 14099,
+        "malicious": 14894,
+        "invalid_label": 0
+      },
+      {
+        "week": 738864,
+        "rows": 29244,
+        "benign": 14361,
+        "malicious": 14883,
+        "invalid_label": 0
+      },
+      {
+        "week": 738871,
+        "rows": 29207,
+        "benign": 14275,
+        "malicious": 14932,
+        "invalid_label": 0
+      },
+      {
+        "week": 738878,
+        "rows": 29319,
+        "benign": 14411,
+        "malicious": 14908,
+        "invalid_label": 0
+      },
+      {
+        "week": 738885,
+        "rows": 29207,
+        "benign": 14302,
+        "malicious": 14905,
+        "invalid_label": 0
+      },
+      {
+        "week": 738892,
+        "rows": 28198,
+        "benign": 13286,
+        "malicious": 14912,
+        "invalid_label": 0
+      },
+      {
+        "week": 738899,
+        "rows": 29270,
+        "benign": 14365,
+        "malicious": 14905,
+        "invalid_label": 0
+      },
+      {
+        "week": 738906,
+        "rows": 29055,
+        "benign": 14255,
+        "malicious": 14800,
+        "invalid_label": 0
+      },
+      {
+        "week": 738913,
+        "rows": 28883,
+        "benign": 14143,
+        "malicious": 14740,
+        "invalid_label": 0
+      },
+      {
+        "week": 738920,
+        "rows": 28855,
+        "benign": 14205,
+        "malicious": 14650,
+        "invalid_label": 0
+      },
+      {
+        "week": 738927,
+        "rows": 28784,
+        "benign": 14237,
+        "malicious": 14547,
+        "invalid_label": 0
+      },
+      {
+        "week": 738934,
+        "rows": 28936,
+        "benign": 14232,
+        "malicious": 14704,
+        "invalid_label": 0
+      },
+      {
+        "week": 738941,
+        "rows": 29177,
+        "benign": 14348,
+        "malicious": 14829,
+        "invalid_label": 0
+      },
+      {
+        "week": 738948,
+        "rows": 28695,
+        "benign": 13892,
+        "malicious": 14803,
+        "invalid_label": 0
+      },
+      {
+        "week": 738955,
+        "rows": 28792,
+        "benign": 14006,
+        "malicious": 14786,
+        "invalid_label": 0
+      },
+      {
+        "week": 738962,
+        "rows": 28971,
+        "benign": 14149,
+        "malicious": 14822,
+        "invalid_label": 0
+      },
+      {
+        "week": 738969,
+        "rows": 29048,
+        "benign": 14203,
+        "malicious": 14845,
+        "invalid_label": 0
+      },
+      {
+        "week": 738976,
+        "rows": 28689,
+        "benign": 13743,
+        "malicious": 14946,
+        "invalid_label": 0
+      },
+      {
+        "week": 738983,
+        "rows": 28978,
+        "benign": 14240,
+        "malicious": 14738,
+        "invalid_label": 0
+      },
+      {
+        "week": 738990,
+        "rows": 28993,
+        "benign": 14181,
+        "malicious": 14812,
+        "invalid_label": 0
+      },
+      {
+        "week": 738997,
+        "rows": 29255,
+        "benign": 14430,
+        "malicious": 14825,
+        "invalid_label": 0
+      },
+      {
+        "week": 739004,
+        "rows": 29371,
+        "benign": 14546,
+        "malicious": 14825,
+        "invalid_label": 0
+      },
+      {
+        "week": 739011,
+        "rows": 29271,
+        "benign": 14548,
+        "malicious": 14723,
+        "invalid_label": 0
+      },
+      {
+        "week": 739018,
+        "rows": 29096,
+        "benign": 14210,
+        "malicious": 14886,
+        "invalid_label": 0
+      },
+      {
+        "week": 739025,
+        "rows": 29333,
+        "benign": 14430,
+        "malicious": 14903,
+        "invalid_label": 0
+      },
+      {
+        "week": 739032,
+        "rows": 29224,
+        "benign": 14367,
+        "malicious": 14857,
+        "invalid_label": 0
+      },
+      {
+        "week": 739039,
+        "rows": 28468,
+        "benign": 13572,
+        "malicious": 14896,
+        "invalid_label": 0
+      },
+      {
+        "week": 739046,
+        "rows": 29087,
+        "benign": 14192,
+        "malicious": 14895,
+        "invalid_label": 0
+      },
+      {
+        "week": 739053,
+        "rows": 29010,
+        "benign": 14125,
+        "malicious": 14885,
+        "invalid_label": 0
+      },
+      {
+        "week": 739060,
+        "rows": 29193,
+        "benign": 14369,
+        "malicious": 14824,
+        "invalid_label": 0
+      },
+      {
+        "week": 739067,
+        "rows": 29149,
+        "benign": 14271,
+        "malicious": 14878,
+        "invalid_label": 0
+      },
+      {
+        "week": 739074,
+        "rows": 29021,
+        "benign": 14159,
+        "malicious": 14862,
+        "invalid_label": 0
+      },
+      {
+        "week": 739081,
+        "rows": 29161,
+        "benign": 14279,
+        "malicious": 14882,
+        "invalid_label": 0
+      },
+      {
+        "week": 739088,
+        "rows": 29121,
+        "benign": 14240,
+        "malicious": 14881,
+        "invalid_label": 0
+      },
+      {
+        "week": 739095,
+        "rows": 29426,
+        "benign": 14576,
+        "malicious": 14850,
+        "invalid_label": 0
+      },
+      {
+        "week": 739102,
+        "rows": 29072,
+        "benign": 14260,
+        "malicious": 14812,
+        "invalid_label": 0
+      },
+      {
+        "week": 739109,
+        "rows": 29037,
+        "benign": 14148,
+        "malicious": 14889,
+        "invalid_label": 0
+      },
+      {
+        "week": 739116,
+        "rows": 29258,
+        "benign": 14375,
+        "malicious": 14883,
+        "invalid_label": 0
+      },
+      {
+        "week": 739123,
+        "rows": 29074,
+        "benign": 14214,
+        "malicious": 14860,
+        "invalid_label": 0
+      },
+      {
+        "week": 739130,
+        "rows": 29153,
+        "benign": 14298,
+        "malicious": 14855,
+        "invalid_label": 0
+      },
+      {
+        "week": 739137,
+        "rows": 28927,
+        "benign": 14134,
+        "malicious": 14793,
+        "invalid_label": 0
+      },
+      {
+        "week": 739144,
+        "rows": 28386,
+        "benign": 14174,
+        "malicious": 14212,
+        "invalid_label": 0
+      }
+    ]
+  },
+  "cross_partition_identity": {
+    "train_test": 0,
+    "train_challenge": 0,
+    "test_challenge": 0,
+    "distinct": {
+      "train": 1509249,
+      "test": 346553,
+      "challenge": 6315
+    },
+    "kind": "measured on the frozen artifact"
+  },
+  "eval_pool": {
+    "root": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_curated\\eval_pool\\raw",
+    "files": 12,
+    "physical_rows": 13441,
+    "distinct_samples": 13441,
+    "by_detected_subtype": {
+      "<unreadable>": 1382,
+      "dotnet": 1966,
+      "unknown": 2869,
+      "win64": 7224
+    },
+    "purpose": "item 7 per-subtype evaluation only; never trained on and never used for model, feature, hyperparameter or threshold selection"
+  },
+  "challenge": {
+    "files": 64,
+    "rows": 6315,
+    "distinct_identities": 6315,
+    "expected_distinct_from_sprint4": 6315,
+    "note": "copied byte for byte; untouched by curation"
+  },
+  "near_duplicate_audit": {
+    "index": "E:\\MalGuard\\datasets\\ember2024\\pe_win32_curated\\index\\curated_index.npz",
+    "rows_indexed": 1862117,
+    "tlsh_present": 1862117,
+    "tlsh_present_full_width": 1862117,
+    "tlsh_coverage": 1.0,
+    "note": "fingerprints harvested in the same pass as curation, so the audit reads this instead of re-parsing the corpus"
+  },
+  "checks": {
+    "failures": [],
+    "ok": true
+  }
+}

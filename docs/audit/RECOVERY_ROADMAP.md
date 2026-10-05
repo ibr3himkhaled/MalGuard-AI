@@ -36,6 +36,7 @@
 | M12.2 | PE Sprint 2: `.NET` + Win64, subtype safety, reproducibility | Subtype routing, schema repairs, ablation | One command; 3-arm ablation; subtype gate — **delivered 2026-10-03**, production untouched |
 | M12.3 | PE Sprint 3: subtype truth, capability metadata, safe routing | Subtype support claims, `universal` exemption, challenge FNR decomposition | Feature-derived inventory; honest capability records; experimental router — **delivered 2026-10-04**, production untouched |
 | M12.4 | PE Sprint 4: Win32 training corpus suitability | Win32 claimability, leakage, temporal structure, schema fit | 11.48 GiB corpus fetched to `E:`, integrity-verified, zero leakage — **decision C**, production untouched |
+| M12.5 | PE Sprint 5: the Win32 model, trained and evaluated | M12.4 priority 1; Win32 routing gap | `win32_candidate` v0.1.0 trained, evaluated on 346,553 test rows and on challenge data, routed behind subtype-aware gating — **delivered 2026-10-04**, **experimental, not production-active** |
 | M12 | Final review & demo prep | Everything remaining | Full regression + claim audit + report |
 
 ### Live measurements and release blockers (recorded during M1 / M2)
@@ -1142,6 +1143,87 @@ zero contamination of any existing corpus, test split or challenge file.
 
 ---
 
+## M12.5 — PE Sprint 5: the Win32 model, trained and evaluated
+
+Full record: [`../ml/WIN32_MODEL_REPORT.md`](../ml/WIN32_MODEL_REPORT.md).
+
+### Capability status — what MalGuard can actually do now
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Win32 PE classification | **Available, experimental** — routed, validated, not active | `win32_candidate` v0.1.0; test F1 0.97548, ROC AUC 0.99738, MCC 0.95105, FPR 0.01593, FNR 0.03300 over 346,553 rows |
+| Win64 / .NET / unknown PE classification | **Refused, honestly** — no validated model | `PESubtypeNotValidated`; capability is `false` for every non-Win32 subtype |
+| APK / ELF / PDF classification | **Universal models only**, unchanged | `target_analyzer: "universal"`, 231 features; no PE capability record |
+| Byte-entropy features | **Not reproducible** — omitted, never fabricated | 68 `bent_*` optional keys zero-filled; 1.99% of importance |
+| Train/serve feature parity | **Unverified** | corpus stores vectors, not raw records; this is why the model stays experimental |
+| Static analysis | **Available for every format**, including refused subtypes | risk score and findings unaffected by an ML refusal |
+| Production active model | **`xgboost_v1.0`, untouched** | `models/` byte-identical; `win32_candidate` is `is_active: false` |
+
+**M12.4's first recommendation is discharged.** The Win32 model exists, is trained, is
+evaluated, and answers Win32 uploads. The routing gap did not close by itself and it did not
+close on its own either — it needed a model behind it, because routing a subtype to a model with
+no evidence is the defect M12.3 was written to prevent.
+
+### What changed in the product
+
+- **PE routing is opt-in** on `target_analyzer == "pe"`, so the historical universal path is
+  byte-identical for every non-PE type. Four outcomes: `PREDICT`, `UNSUPPORTED_SUBTYPE`,
+  `INCONCLUSIVE_SUBTYPE`, `NO_PE_CAPABILITY`. The last falls through to the active universal
+  model unchanged, because nothing in the registry claims PE.
+- **The two refusals are distinct on purpose.** A known subtype lacking coverage is fixable by
+  acquiring data for that subtype. An undeterminable subtype is not. Filing them the same way
+  sends an operator to acquire data that cannot help.
+- **An inference-time extractor** (`malguard/analyzers/pe/raw_record.py`) reconstructs the
+  thrember-shaped record and **abstains whenever a required section cannot be derived**. No file
+  is scored on a fabricated vector.
+- **One new persisted field**, `AnalysisResult.pe_subtype` (nullable, no default, no backfill,
+  migration `b2d84c1af307`). Capability is read from the model's own sidecar at render time — a
+  stored snapshot is a second source of truth that goes stale on retrain.
+- **Two defects fixed**, both of which would have made the capability look present while being
+  absent: `ModelRecord.get_feature_importance()` returned `{}` for every wrapped model (so the
+  Win32 model would have had no key explanation), and every `*.json` in a model directory was
+  read as a sidecar (so `metrics.json` became a phantom model named `None vNone`).
+
+### Honest limitations carried forward
+
+1. **The model is not better than what it would replace, and that was not established either
+   way.** On identical samples the production model has a **5× lower FPR** (0.00301 vs 0.01593).
+   The candidate trades false alarms for recall. That is a deployment decision, not a research
+   finding, and it has not been made.
+2. **A 0.333 FNR on the AV-evasive challenge subset it *does* claim.** The unfiltered figure is
+   0.519; the detected-Win32-only figure is 0.333. A third of what ~70 antivirus vendors missed
+   is missed here. **This model is not a signature or AV replacement.**
+3. **Train/serve parity is unverifiable in this environment.** The corpus stores flattened
+   vectors, not the raw records that produced them. `pefilewarnings` — the model's 3rd and 6th
+   most important features — is the largest residual risk and **cannot be measured here**.
+4. **Calibration is poor through the middle.** ECE 0.011 in aggregate only because 97% of rows
+   sit in the two outer bins. Every band from 0.1 to 0.7 over-predicts by 7–17 points, and
+   0.417 is inside that range.
+5. **The win64 coverage slice cannot support a claim in either direction** — 11 malicious rows
+   out of 7,224. Its 0.99792 accuracy is an artifact of a slice that is 99.85% benign.
+6. **Activation remains unauthorised**, as it has since M12.3. No activation plan has been
+   approved and this sprint did not seek one.
+7. **The dev database needs two migrations applied by an operator** (`f1a7c93be204`, then
+   `b2d84c1af307`). Alembic refuses `data/malguard.db` via `UnsafeDatabaseTargetError`; tests
+   use per-test SQLite and picked the migration up automatically, so the suite is green while
+   the dev DB lags.
+
+### Next, in priority order
+
+1. **Decide the Win32 activation question on the merits**, starting from the FPR trade in §4 of
+   the report rather than from F1. A matched-FPR comparison is the missing measurement.
+2. **Decide the non-PE challenge question** — accept the 77.09% ceiling, or commission a
+   non-PE classifier. Stop implying the shortfall is a model defect.
+3. **Obtain corpus bytes** for a sample, so `pefilewarnings` parity stops being an assumption.
+4. **Route the 50,751 non-Win32 distinct samples** to the Win64/`.NET` models, where M12.2
+   measured a need, instead of dropping them.
+
+**Gate G12.5:** met. Trained, evaluated on a held-out test partition and on challenge data,
+integrated behind subtype-aware routing, sidecar-stamped, reproducible run-to-run, and
+**production untouched**.
+
+---
+
 ## Risk Register for the Recovery Phase
 
 | Risk | Likelihood | Mitigation |
@@ -1151,13 +1233,15 @@ zero contamination of any existing corpus, test split or challenge file.
 | Isolation refactor (M4) destabilises the working pipeline | Medium | Land behind a feature flag; keep the synchronous path until integration tests pass |
 | Scope creep into P2/P3 features | High | Rule 4 — no features before M5; gate every milestone |
 | Removing `db/` breaks an unnoticed dependency | **Retired** | M7 took option (a), not (b): the layer was wired up rather than deleted, so the risk did not materialise. The same uncertainty in reverse — removing JSON — was closed by a test that walks `analysis_store`'s AST and fails if a JSON import reappears. |
-| A PE model is asked about a subtype it was never trained on | **High** — realised and **structurally prevented in M12.2** | Nothing recorded that the deployed PE model was `.NET`-only, so nothing stopped a Win64 upload being answered from a validation set that never contained one. **M12.2** adds `malguard/ml/pe_subtypes.py`: a PE model must declare `supported_pe_subtypes` at registration or it cannot be registered, an **empty declaration means "supports nothing"**, and every `MLEngine.predict` call gates on the input's detected subtype before the model runs. Detection is CLR-first, because an AnyCPU assembly and a native AMD64 binary share `IMAGE_FILE_MACHINE_AMD64` and a machine-first detector files the first as Win64. A missing CLR header returns UNKNOWN rather than falling through, because optional features are zero-filled before vectorisation. Unsupported input gets an explanatory `SubtypeRoutingError`, not a number. **Measured:** the active `xgboost_v1.0` misses **88.9%** of Win64 evasive samples (Win64 challenge FNR 0.88943). **Residual and open:** all three shipped models declare `target_analyzer: "universal"` and are exempt from the gate, so a Win64 upload is scored today with no per-subtype check. The exemption is deliberate (gating the universal contract would refuse every PE upload on the active model), and a test asserts the universal contract *does* carry `machine` and `dd_15_size` so the exemption can never be mistaken for "the signals are missing". Re-audit against the 0.88943 figure is priority 5 of M12.2. |
+| A PE model is asked about a subtype it was never trained on | **High** — realised and **structurally prevented in M12.2** | Nothing recorded that the deployed PE model was `.NET`-only, so nothing stopped a Win64 upload being answered from a validation set that never contained one. **M12.2** adds `malguard/ml/pe_subtypes.py`: a PE model must declare `supported_pe_subtypes` at registration or it cannot be registered, an **empty declaration means "supports nothing"**, and every `MLEngine.predict` call gates on the input's detected subtype before the model runs. Detection is CLR-first, because an AnyCPU assembly and a native AMD64 binary share `IMAGE_FILE_MACHINE_AMD64` and a machine-first detector files the first as Win64. A missing CLR header returns UNKNOWN rather than falling through, because optional features are zero-filled before vectorisation. Unsupported input gets an explanatory `SubtypeRoutingError`, not a number. **Measured:** the active `xgboost_v1.0` misses **88.9%** of Win64 evasive samples (Win64 challenge FNR 0.88943). **Residual and open:** all three shipped models declare `target_analyzer: "universal"` and are exempt from the gate, so a Win64 upload is scored today with no per-subtype check. The exemption is deliberate (gating the universal contract would refuse every PE upload on the active model), and a test asserts the universal contract *does* carry `machine` and `dd_15_size` so the exemption can never be mistaken for "the signals are missing". Re-audit against the 0.88943 figure is priority 5 of M12.2. **M12.5 narrows this materially:** subtype-aware routing is now live and opt-in on PE, and with a PE-scoped model registered a Win64 upload is **refused** (`PESubtypeNotValidated`) instead of scored by the universal model. The exemption survives only for deployments with **no** PE-capable model in the registry, where nothing has been measured in either direction and refusing would invent a gap the repository cannot justify. |
 | Corpus rows are duplicated 2× (M9-LEAK-001), inflating every published sample count | **High** — realised; **remediated in M9.1** (reporting) and **M12.1** (split side) | `num_samples` now means distinct samples everywhere it is produced or published, with `num_rows`, `duplicate_multiplicity` and a prose note alongside, so the 2× inflation cannot recur. Effective `n` is 320,000, not 640,000; point estimates are unaffected and no M9 metric was retracted. The corpus bytes were deliberately not rewritten, since that would destroy the evidence for this finding and breach corpus custody. **M12.1 closed the consequence:** de-duplication now runs *before* splitting, so the two copies of a sample can no longer land on opposite sides of the train/validation boundary. Measured 646,315 rows → 326,268 distinct, 320,047 removed (49.5 %), cross-split duplicates **0**. **M12.2 corrected the reasoning, not the conclusion:** the overlap measures **0 on the raw sidecars, before de-duplication runs** — EMBER2024's own splits are sample-disjoint, so de-duplication was never masking a leak. M12.1's weaker claim ("zero only because de-dup ran first") is withdrawn. **New residual:** the `.NET`+Win64 corpus is **49.84% duplicated** (1,926,315 → 966,261), and the multiplicity-1 distinct samples number exactly 6,315 — the challenge count. Every train/test sample appears ≥2×, so row counts overstate evidence 2×. The bytes remain physically duplicated on disk; the fix is in the pipeline, not the bytes. |
 | A test metric that silently consulted the split it reports on | **High** — realised, and **structurally prevented in M12.1** | `SplitBundle.rows("test")` raises; the only path to test rows is `test_rows(purpose=TestPurpose...)`, which writes to a `SelectionLedger`. `SELECTION_PURPOSES` lists the *illegal* purposes so a new one is refused by default. A selection decision raises **before** the entry is written. `assert_test_untouched` also rejects a selection decision filed under a lawful purpose, and `SelectionLedger.from_dict` restores a saved provenance file without sanitising it. Measured evidence that the protocol holds: the validation→test gap is **AUC −0.00142, FPR 1.71×** — a contaminated run reports a much smaller gap because it selected on the rows it reports. `test_access_count: 1`. |
 | `train_universal.py` silently bypasses the hardened registry (P-3) | Medium — **reduced in M9.1**; **superseded in principle by M12.1** | No longer writes to the production directory: hardcoded paths removed, output isolated under `experiments/`, pre-existing output refused, activation gated behind `--allow-production-write`, `--dry-run` fits and writes nothing. Silent feature drift is fixed too — missing features are rejected rather than zero-filled. **Residual and open:** the script still selects its winning model on the test split (`train_universal.py:491` vs. the report at line 520), so its test metrics remain optimistically biased, and it still hand-builds sidecars instead of using `ModelRegistry`. **M12.1 now provides a replacement entrypoint** — `scripts/ml/train_pe_experiment` — that has no production-write flag, no activation flag, structural test isolation, and full provenance. It targets PE/EMBER2024 rather than the universal corpus, and it has not been used to retrain the production model. **Do not run the old script for real training.** |
-| `thrember` (EMBER2024 feature extractor) cannot be reinstalled | **High** — realised; **exercised again in M12.1** | Not on PyPI; the audit copy was installed from a temp directory that has since been deleted, so it survives only inside the existing `.venv`. A clean venv reproduces the other 178 pinned packages exactly but fails 13 PE/EMBER extraction tests without it. **Consequence:** the environment is not fully reproducible, and the existing `.venv` is the only environment able to regenerate EMBER2024 features or models. Restoring it means re-cloning the EMBER2024 repository into durable storage, and must happen before any retrain is trusted. **M12.1 status: unchanged and now load-bearing.** The whole v1.1.0 contract declares `thrember.PEFeatureExtractor` as its extractor, and `thrember.PEFeatureExtractor.dim = 2568` is *not* the 231-name contract, so training must read raw JSONL rather than the `.dat` path. Any environment that loses `thrember` loses PE feature extraction entirely, not partially. |
+| `thrember` (EMBER2024 feature extractor) cannot be reinstalled | **High** — realised; **exercised again in M12.1** | Not on PyPI; the audit copy was installed from a temp directory that has since been deleted, so it survives only inside the existing `.venv`. A clean venv reproduces the other 178 pinned packages exactly but fails 13 PE/EMBER extraction tests without it. **Consequence:** the environment is not fully reproducible, and the existing `.venv` is the only environment able to regenerate EMBER2024 features or models. Restoring it means re-cloning the EMBER2024 repository into durable storage, and must happen before any retrain is trusted. **M12.1 status: unchanged and now load-bearing.** The whole v1.1.0 contract declares `thrember.PEFeatureExtractor` as its extractor, and `thrember.PEFeatureExtractor.dim = 2568` is *not* the 231-name contract, so training must read raw JSONL rather than the `.dat` path. Any environment that loses `thrember` loses PE feature extraction entirely, not partially. **M12.5 status: a substitute extractor now exists, and its limits are named.** `malguard/analyzers/pe/raw_record.py` reconstructs the thrember-shaped EMBER2024 record from raw bytes without `thrember`, and **abstains whenever a required section cannot be derived**, so no file is scored on a fabricated vector. What it cannot reproduce is stated per section in `PARITY_NOTES`: `byteentropy` is not reproducible at all (68 optional columns zero-filled, 1.99% of importance, cost measured), `strings.string_counts` and `richheader` are partial, and **`pefilewarnings` — the model's 3rd and 6th most important features — is version-dependent and its cost cannot be measured here**, because the corpus stores vectors rather than the bytes that produced them. **Train/serve parity is therefore unverified, which is why the model is experimental rather than production-active.** |
 | Statistics and provenance helpers that report a value they did not measure | **High** — realised, and **three instances found in M12.1** | `delong_auc` returned `p=None` for every input (covariance was a rank-1 outer product; `_placement_values` returned a scalar instead of per-sample values), and the first full run recorded `p: null` as if it were a finding. `wrote_production_model_dir` was a hardcoded `False`. `MCC` returned `0.0` when undefined. **Mitigation:** each now derives its answer — the path, `nan`, a real covariance — and reports a `comparability_reason` explaining *why* a value is absent rather than a bare `null`. A refusal now carries an explanation, because a `None` read as a result is the failure mode, not the `None`. Regression-tested against brute-force pairwise counts to 6.9e-18, since a mean-only check cannot detect the tie-handling bug (its mean stays exactly correct while its per-sample values are wrong). |
 | Model artifact not bit-reproducible at a fixed seed | ~~Medium — discovered in M12.1, accepted~~ **Closed in M12.2 — premise was half wrong** | M12.1 attributed three differing `.joblib` digests to multi-threaded histogram accumulation. **Wrong.** Cause: the payload embeds `trained_at: datetime.now(...).isoformat()`, so the *file* hash cannot be stable by design. The *model* was always reproducible. Verified across three conditions (same process twice; fresh process per `PYTHONHASHSEED ∈ {0,1}`; fresh process single-threaded) for XGBoost 3.3.0, LightGBM 4.7.0 and logistic regression, comparing pickle, parameter **and vendor tree digests** — all bit-reproducible, `cause: null`. A negative control (perturb one row) confirms the probe can fail. **Mitigation:** two digests are now recorded — `artifact.sha256` (file, non-reproducible by design) and `artifact.model_sha256` (payload with `trained_at` removed, reproducible). `trained_at` is **kept**; the fix is to hash around it, not erase it. `run_name` is deliberately retained, so a re-run must hold it fixed and vary only `output_root`. **Residual:** cross-**machine** and cross-**version** identity are not claimed, and `NONDETERMINISTIC_PAYLOAD_KEYS` is a hand-maintained allow-list. See `PE_REPRODUCIBILITY.md`. |
+| The Win32 model is read as stronger than it is | **High** — introduced in **M12.5**, mitigated but **not closed** | Its test F1 of 0.97548 against production's 0.91348 invites the reading that it is simply better. It is not established either way: on **identical samples** the production model's FPR is **5× lower** (0.00301 vs 0.01593, i.e. 516 false positives against 2,733), and the two use different thresholds chosen for different objectives. Mitigations: the comparison table is published with the FPR difference beside the F1 gain and **declares no winner**; the sidecar and the capability record scope it to `["win32"]` and the UI names the subtype; unvalidated subtypes are refused rather than scored. **Residual:** the trade is a deployment decision that has not been made, a matched-FPR comparison has not been run, and the challenge FNR of **0.333** on the Win32 subset is not visible next to the test metrics. Activation is unauthorised. |
+| The Win32 model's reported weakness is dismissed as "the test set says otherwise" | **High** — introduced in **M12.5**, open by design | Two figures are deliberately reported beside the headline metrics and must not be dropped from any summary: a **0.333 FNR** on the AV-evasive challenge subset it *does* claim (0.519 unfiltered), and calibration that over-predicts by **7–17 points in every band from 0.1 to 0.7** — the range the 0.417 threshold operates in. The aggregate ECE of 0.011 looks clean only because 97% of rows sit in the two outer bins. A third of what ~70 antivirus vendors missed is missed here; **this model is not a signature or AV replacement.** |
 
 ---
 

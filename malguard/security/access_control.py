@@ -121,6 +121,13 @@ def _rule(
 POLICY: tuple[Rule, ...] = (
     # -- public: authentication endpoints -------------------------------
     _rule("GET", "/login", "public", "none", "login form"),
+    # Root-level rather than under /dashboard: the public set under a protected
+    # prefix is an explicit allowlist (see test_no_protected_prefix_endpoint_
+    # is_public), and this page must render for someone with no session at all.
+    # Rendering it costs nothing, so it shares /login's "none" bucket -- the
+    # credential-checking half lives on POST /api/v1/auth/setup, which does
+    # declare the "login" bucket.
+    _rule("GET", "/signup", "public", "none", "first-run signup form"),
     _rule("GET", "/api/v1/auth/csrf", "public", "default", "CSRF bootstrap"),
     _rule("POST", "/api/v1/auth/login", "public", "login", "password login", csrf_required=True),
     _rule("POST", "/api/v1/auth/setup", "public", "login", "first-run setup", csrf_required=True),
