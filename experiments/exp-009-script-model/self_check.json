@@ -1,0 +1,95 @@
+{
+  "fixtures": [
+    {
+      "fixture": "benign.ps1",
+      "bytes": 153,
+      "detected_type": "powershell",
+      "detection_score": 0.35,
+      "detection_evidence": "4/16 powershell markers; extension hint .ps1 -> powershell",
+      "deterministic": true,
+      "finite": true
+    },
+    {
+      "fixture": "malicious.ps1",
+      "bytes": 329,
+      "detected_type": "powershell",
+      "detection_score": 0.6,
+      "detection_evidence": "8/16 powershell markers; extension hint .ps1 -> powershell",
+      "deterministic": true,
+      "finite": true
+    },
+    {
+      "fixture": "shell_content_in_ps1_name.ps1",
+      "bytes": 60,
+      "detected_type": "shell",
+      "detection_score": 0.25,
+      "detection_evidence": "3/12 shell markers; extension hint .ps1 -> powershell",
+      "deterministic": true,
+      "finite": true
+    },
+    {
+      "fixture": "empty.ps1",
+      "bytes": 0,
+      "detected_type": "unknown",
+      "detection_score": 0.0,
+      "detection_evidence": "no language markers matched; extension hint .ps1 -> powershell, unconfirmed by content",
+      "deterministic": true,
+      "finite": true
+    },
+    {
+      "fixture": "not_a_script.ps1",
+      "bytes": 20,
+      "detected_type": "unknown",
+      "detection_score": 0.0,
+      "detection_evidence": "no language markers matched; extension hint .ps1 -> powershell, unconfirmed by content",
+      "deterministic": true,
+      "finite": true
+    },
+    {
+      "fixture": "obfuscated.ps1",
+      "bytes": 169,
+      "detected_type": "powershell",
+      "detection_score": 0.1625,
+      "detection_evidence": "1/16 powershell markers; extension hint .ps1 -> powershell",
+      "deterministic": true,
+      "finite": true
+    }
+  ],
+  "feature_count": 55,
+  "schema_id": "26869606c400d673",
+  "schema_version": "0.1.0",
+  "deterministic": true,
+  "all_finite": true,
+  "no_execution": {
+    "extractor": "malguard\\ml\\script_features.py",
+    "imports_checked": [
+      "__future__",
+      "hashlib",
+      "malguard",
+      "math",
+      "re",
+      "typing"
+    ],
+    "forbidden_modules": [
+      "ctypes",
+      "importlib",
+      "os",
+      "pty",
+      "runpy",
+      "shutil",
+      "subprocess",
+      "webbrowser"
+    ],
+    "forbidden_calls": [
+      "__import__",
+      "breakpoint",
+      "compile",
+      "eval",
+      "exec"
+    ],
+    "forbidden_imports_found": [],
+    "forbidden_calls_found": [],
+    "static_only": true
+  },
+  "passed": true
+}

@@ -1,0 +1,305 @@
+{
+  "name": "script_candidate",
+  "version": "0.1.0",
+  "supported_script_types": [
+    "powershell"
+  ],
+  "target_analyzer": "script",
+  "supported_format": "script",
+  "capability": "script_malware_classification",
+  "is_active": false,
+  "experimental": true,
+  "status": "experimental_candidate",
+  "feature_names": [
+    "byte_size",
+    "char_count",
+    "line_count",
+    "avg_line_length",
+    "max_line_length",
+    "whitespace_ratio",
+    "printable_ratio",
+    "non_ascii_ratio",
+    "token_count",
+    "identifier_count",
+    "numeric_literal_count",
+    "string_literal_count",
+    "comment_count",
+    "comment_ratio",
+    "avg_token_length",
+    "unique_identifier_ratio",
+    "byte_entropy",
+    "char_diversity",
+    "base64_like_count",
+    "hex_like_count",
+    "long_encoded_string_count",
+    "max_encoded_run_length",
+    "url_count",
+    "ip_address_count",
+    "max_string_length",
+    "escape_density",
+    "char_code_count",
+    "concat_count",
+    "replace_chain_count",
+    "short_identifier_ratio",
+    "format_operator_count",
+    "obfuscation_score",
+    "ps_invoke_expression_count",
+    "ps_encoded_command_count",
+    "ps_download_count",
+    "ps_process_exec_count",
+    "ps_registry_count",
+    "ps_credential_count",
+    "ps_amsi_count",
+    "ps_hidden_window_count",
+    "ps_add_type_count",
+    "ps_bypass_count",
+    "ps_from_base64_count",
+    "ps_error_silence_count",
+    "ps_wmi_count",
+    "ps_com_count",
+    "ps_distinct_cmdlets",
+    "ps_dangerous_cmdlet_hits",
+    "detect_powershell_score",
+    "detect_python_score",
+    "detect_batch_score",
+    "detect_javascript_score",
+    "detect_shell_score",
+    "has_shebang",
+    "utf8_replacement_ratio"
+  ],
+  "schema_id": "26869606c400d673",
+  "schema_version": "0.1.0",
+  "feature_count": 55,
+  "dataset_identity": "wwe123/Benign_and_malicious_PowerShell_scripts",
+  "dataset_digest": "1faaea0e93851f98f74a27e9d64430e1db1da80bd6c56b58c5ffbe7ae12f9fa0",
+  "model_type": "xgboost",
+  "model_params": {
+    "n_estimators": 400,
+    "max_depth": 6,
+    "learning_rate": 0.3,
+    "min_child_weight": 1,
+    "subsample": 1.0,
+    "colsample_bytree": 1.0,
+    "reg_lambda": 1.0
+  },
+  "random_seed": 20261006,
+  "split_strategy": "stratified_random_after_deduplication",
+  "split_fingerprint": "70cbf9194c2c32655561430c22f12efd",
+  "threshold": 0.4617879934803036,
+  "threshold_objective": "youden_j",
+  "threshold_selected_on": "validation",
+  "selection_metric": "validation MCC at the candidate's own validation-chosen threshold",
+  "selection_tie_break": "validation ROC AUC",
+  "validation_metrics": {
+    "n_rows": 3937,
+    "n_positive": 1871,
+    "n_negative": 2066,
+    "threshold": 0.4617879934803036,
+    "tp": 1781,
+    "fp": 22,
+    "tn": 2044,
+    "fn": 90,
+    "accuracy": 0.9715519431038863,
+    "precision": 0.9877981142540211,
+    "recall": 0.9518973810796365,
+    "f1": 0.9695155144256941,
+    "roc_auc": 0.99445606580906,
+    "mcc": 0.9434337532047888,
+    "false_positive_rate": 0.010648596321393998,
+    "false_negative_rate": 0.048102618920363445,
+    "specificity": 0.989351403678606,
+    "balanced_accuracy": 0.9706243923791212,
+    "average_precision": 0.9948829844314689,
+    "negative_predictive_value": 0.9578256794751641,
+    "confusion_matrix": {
+      "tp": 1781,
+      "fp": 22,
+      "tn": 2044,
+      "fn": 90
+    }
+  },
+  "test_metrics": {
+    "n_rows": 3936,
+    "n_positive": 1871,
+    "n_negative": 2065,
+    "threshold": 0.4617879934803036,
+    "tp": 1795,
+    "fp": 35,
+    "tn": 2030,
+    "fn": 76,
+    "accuracy": 0.9717987804878049,
+    "precision": 0.9808743169398907,
+    "recall": 0.9593800106894709,
+    "f1": 0.9700081059173197,
+    "roc_auc": 0.9949274190104347,
+    "mcc": 0.9436081674703147,
+    "false_positive_rate": 0.01694915254237288,
+    "false_negative_rate": 0.040619989310529125,
+    "specificity": 0.9830508474576272,
+    "balanced_accuracy": 0.9712154290735491,
+    "average_precision": 0.9953252748742835,
+    "negative_predictive_value": 0.9639126305792972,
+    "confusion_matrix": {
+      "tp": 1795,
+      "fp": 35,
+      "tn": 2030,
+      "fn": 76
+    }
+  },
+  "trained_at": "2026-10-06T18:53:52.315510+00:00",
+  "activation": {
+    "eligible": false,
+    "is_active": false,
+    "auto_activate": false,
+    "reason": "This sprint establishes a dataset, a feature schema and a first candidate. Activation is a separate decision with its own authority, its own routing impact and its own rollback plan, and the brief withholds it. No production model or routing path was touched."
+  },
+  "provenance": {
+    "experiment_id": "script-ml-foundation-v0.1.0",
+    "run_name": "exp-009-script-model",
+    "dataset_identity": "wwe123/Benign_and_malicious_PowerShell_scripts",
+    "dataset_source": "https://huggingface.co/datasets/wwe123/Benign_and_malicious_PowerShell_scripts",
+    "dataset_digest": "1faaea0e93851f98f74a27e9d64430e1db1da80bd6c56b58c5ffbe7ae12f9fa0",
+    "dataset_archive_bytes": 5211688057,
+    "dataset_archive": "datasets\\powershell\\raw\\ast_ps1_by_label.tar.gz",
+    "full_corpus": true,
+    "rows_total": 30595,
+    "schema_id": "26869606c400d673",
+    "schema_version": "0.1.0",
+    "n_features": 55,
+    "split_strategy": "stratified_random_after_deduplication",
+    "split_description": "TRAIN = 70% of the deduplicated corpus, stratified by label; VALIDATION = 15%, stratified by label, and the only split any selection or threshold decision may read; TEST = 15%, held out until the candidate and threshold are fixed; CHALLENGE = unused in this sprint",
+    "split_sizes": {
+      "train": 18369,
+      "validation": 3937,
+      "test": 3936,
+      "challenge": 0
+    },
+    "split_positives": {
+      "train": 8730,
+      "validation": 1871,
+      "test": 1871,
+      "challenge": 0
+    },
+    "split_fingerprint": "70cbf9194c2c32655561430c22f12efd",
+    "random_seed": 20261006,
+    "selection_metric": "validation MCC at the candidate's own validation-chosen threshold",
+    "selection_tie_break": "validation ROC AUC",
+    "threshold": {
+      "value": 0.4617879934803036,
+      "objective": "youden_j",
+      "selected_on": "validation"
+    },
+    "row_accounting": {
+      "rows_before_deduplication": 30595,
+      "distinct_sha256": 26260,
+      "duplicates_removed": 4313,
+      "label_conflict_rows_excluded": 40,
+      "label_conflict_hashes": 18,
+      "missing_label_rows_excluded": 0,
+      "empty_rows_excluded": 0,
+      "rows_after_deduplication": 26242,
+      "identity": "SHA-256 of raw file bytes",
+      "policy": "deduplicated before splitting; the first row of each hash group is kept; hashes with conflicting labels are excluded entirely and counted, never relabelled",
+      "source_dataset_modified": false
+    },
+    "trained_at": "2026-10-06T18:53:52.315510+00:00",
+    "activated": false,
+    "production_dir_hit": false,
+    "synthetic_smoke": false,
+    "held_out_test_read_count": 1,
+    "test_used_for_selection": false,
+    "ledger": {
+      "entries": [
+        {
+          "decision": "deduplication",
+          "split": "train",
+          "detail": "26242 of 30595 rows retained before splitting"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate xgboost_d6_lr030; MCC 0.943434, AUC 0.994456 on validation only"
+        },
+        {
+          "decision": "threshold_selection",
+          "split": "validation",
+          "detail": "xgboost_d6_lr030: threshold 0.4617880 by youden_j from 999 validation candidates"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate xgboost_d6_lr010_es; MCC 0.939942, AUC 0.994594 on validation only"
+        },
+        {
+          "decision": "threshold_selection",
+          "split": "validation",
+          "detail": "xgboost_d6_lr010_es: threshold 0.3113037 by youden_j from 999 validation candidates"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate lightgbm_lr010_es; MCC 0.939578, AUC 0.994847 on validation only"
+        },
+        {
+          "decision": "threshold_selection",
+          "split": "validation",
+          "detail": "lightgbm_lr010_es: threshold 0.3547036 by youden_j from 999 validation candidates"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "selected 'xgboost_d6_lr030' on validation MCC at the candidate's own validation-chosen threshold (val MCC 0.943434); runner-up xgboost_d6_lr010_es"
+        },
+        {
+          "decision": "final_evaluation",
+          "split": "test",
+          "detail": "single read of the held-out script test split for the selected candidate at its already-chosen threshold; no parameter, feature or threshold was chosen with knowledge of these rows",
+          "purpose": "final_evaluation"
+        }
+      ],
+      "test_access_count": 1,
+      "test_accesses": [
+        {
+          "decision": "final_evaluation",
+          "split": "test",
+          "detail": "single read of the held-out script test split for the selected candidate at its already-chosen threshold; no parameter, feature or threshold was chosen with knowledge of these rows",
+          "purpose": "final_evaluation"
+        }
+      ],
+      "selection_purposes": [
+        "calibration",
+        "early_stopping",
+        "ensemble_weighting",
+        "feature_selection",
+        "hyperparameter_tuning",
+        "model_selection",
+        "threshold_selection"
+      ]
+    },
+    "feature_importance_top": {
+      "avg_line_length": 0.23310549473376166,
+      "ps_from_base64_count": 0.10348311112958421,
+      "base64_like_count": 0.0988734297749366,
+      "char_code_count": 0.05334093434063928,
+      "ps_download_count": 0.042236556241148776,
+      "ps_hidden_window_count": 0.032472734940915106,
+      "long_encoded_string_count": 0.029705989962737753,
+      "ps_invoke_expression_count": 0.019332543572774707,
+      "whitespace_ratio": 0.018935205999014493,
+      "max_encoded_run_length": 0.018245118369561542,
+      "ps_registry_count": 0.01755076900829491,
+      "ps_add_type_count": 0.016984966368032563,
+      "escape_density": 0.016868476548265152,
+      "line_count": 0.016582087425327546,
+      "utf8_replacement_ratio": 0.016256357376849363
+    },
+    "software": {
+      "python": "3.12.0",
+      "numpy": "2.4.6",
+      "scikit-learn": "1.9.0",
+      "xgboost": "3.3.0",
+      "lightgbm": "4.7.0",
+      "joblib": "1.5.3"
+    }
+  }
+}

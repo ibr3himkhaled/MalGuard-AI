@@ -1,0 +1,581 @@
+"""Static feature extraction and script-type detection for script files.
+
+Everything here operates on **raw bytes and decoded text only**. No sample is
+ever executed, imported, handed to an interpreter, or passed to a subprocess:
+there is no ``subprocess``, ``os.system``, ``exec``, ``eval``, ``compile`` or
+``__import__`` in this module, and :func:`extract_script_features` is a pure
+function of ``(bytes, filename)`` so the same file always yields the same
+vector.
+
+Type detection (:func:`detect_script_type`) is content-first and extension-last.
+The extension contributes a small amount of evidence and can never win on its
+own, because a file called ``setup.ps1`` that is actually a shell script should
+be reported as a shell script -- the dataset's own naming is reported separately
+so the two can be compared rather than assumed to agree.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+from typing import Sequence
+
+from malguard.analyzers.script.features import DANGEROUS_POWERSHELL_CMDLETS
+from malguard.ml.script_schema import FEATURE_NAMES
+
+#: Text past this size still contributes its true byte size, but no content
+#: measurement: pattern scans, entropy, character statistics and ratios are
+#: computed over the deterministic first ``SCAN_LIMIT_BYTES`` window. This is a
+#: hard bounded-cost guarantee -- a 48 MB sample costs no more to extract than a
+#: 512 KiB one -- and it is a deterministic function of the input, so extraction
+#: stays reproducible.
+#:
+#: The cap is part of the anti-pathology defence, not just a budget. The
+#: first full-corpus extraction stalled for 25+ minutes on a single ~2 MiB
+#: benign sample: quoted text with no closing quote made the ``+`` concatenation
+#: scan backtrack quadratically. Both the regex (now bounded) and this cap were
+#: tightened; 512 KiB keeps every pattern scan a few milliseconds on that input.
+SCAN_LIMIT_BYTES = 512 * 1024
+
+# --------------------------------------------------------------------------
+# Patterns
+# --------------------------------------------------------------------------
+
+#: One pass over the text. Alternation order is load-bearing: comments and
+#: strings are matched *before* the generic token rules so that a ``#`` inside a
+#: string is a string, not the start of a comment.
+_TOKEN_RE = re.compile(
+    r"(?P<blockcomment><#(?:[^#]|#(?!>))*#>)"
+    r"|(?P<linecomment>\#[^\n]*|(?<=\s)//[^\n]*)"
+    r"|(?P<dstring>\"(?:[^\"`\n]|`.)*\")"
+    r"|(?P<sstring>'(?:[^'\n]|'')*')"
+    r"|(?P<number>\b\d+(?:\.\d+)?\b)"
+    r"|(?P<ident>[A-Za-z_][A-Za-z0-9_]*)"
+)
+
+_BASE64_RE = re.compile(r"[A-Za-z0-9+/]{40,}={0,2}")
+_HEX_RE = re.compile(r"(?i)(?:[0-9a-f]{2}){16,}")
+_URL_RE = re.compile(r"(?i)\bhttps?://[^\s\"'<>\)\]]+")
+_IP_RE = re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}"
+                    r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b")
+_SHELL_CMDLET_RE = re.compile(r"\b[A-Za-z]{2,}-[A-Za-z]{2,}\b")
+
+#: Counted as escape characters: PowerShell's is the backtick, and backslash is
+#: used heavily in the obfuscated payloads that also carry base64/hex blobs.
+_ESCAPE_RE = re.compile(r"`[^`\n]|\\[\\'\"nrt0]|\\u[0-9a-fA-F]{4}")
+
+_CHAR_CODE_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?i)\[char\]"),
+    re.compile(r"(?i)fromcharcode"),
+    re.compile(r"(?i)(?<![\w.])char\s*\("),
+    re.compile(r"(?i)\[byte\[\]\]"),
+    re.compile(r"(?i)\(new-object\s+text\.encoding\)"),
+)
+
+#: Covers ``X + Y`` string concatenation. Two things make this linear rather
+#: than quadratic on adversarial text: the quoted/identifier alternatives are
+#: length capped, and a look-behind ``(?<![A-Za-z0-9_])`` means starts inside a
+#: long identifier (or anywhere in the middle of a quoted run) are refused in
+#: constant time instead of re-scanning the tail at every position. The old
+#: unbounded pattern measured 4x input -> 16x time and extrapolated to hours on
+#: one 2 MiB corpus sample; this version is linear on the same input. A literal
+#: longer than 1 KiB (or an identifier longer than 128 chars) is not counted as
+#: a concatenation operand; that is a documented, deterministic edge.
+_CONCAT_RE = re.compile(
+    r"(?<![A-Za-z0-9_])"
+    r"(?:\"[^\"]{0,1024}\"|'[^']{0,1024}'|[A-Za-z_][A-Za-z0-9_]{0,128}|\$|\))\s*\+\s*"
+    r"(?:\"|'|\$|[A-Za-z_])"
+)
+_REPLACE_RE = re.compile(r"(?i)\.replace\s*\(|(?<![\w-])-replace\b")
+_FORMAT_RE = re.compile(r"(?i)(?<![\w-])-f(?![\w-])|\.format\s*\(")
+
+#: PowerShell static indicators. Every one is a lexical count: nothing is
+#: resolved, invoked or deobfuscated.
+_PS_INDICATORS: dict[str, tuple[re.Pattern[str], ...]] = {
+    "ps_invoke_expression_count": (
+        re.compile(r"(?i)(?<![\w-])invoke-expression\b"),
+        re.compile(r"(?i)(?<![\w.])iex\b"),
+    ),
+    "ps_encoded_command_count": (
+        re.compile(r"(?i)(?<![\w-])-encodedcommand\b"),
+        re.compile(r"(?i)(?<![\w-])-(?:enc|ec)\b"),
+        re.compile(r"(?i)-encodedpayload"),
+    ),
+    "ps_download_count": (
+        re.compile(r"(?i)(?<![\w-])invoke-webrequest\b"),
+        re.compile(r"(?i)(?<![\w-])invoke-restmethod\b"),
+        re.compile(r"(?i)download(?:file|string|data)\b"),
+        re.compile(r"(?i)net\.webclient"),
+        re.compile(r"(?i)start-bitstransfer\b"),
+        re.compile(r"(?i)certutil(?:\.exe)?[^\n]*-urlcache"),
+    ),
+    "ps_process_exec_count": (
+        re.compile(r"(?i)(?<![\w-])start-process\b"),
+        re.compile(r"(?i)(?<![\w-])invoke-command\b"),
+        re.compile(r"(?i)(?<![\w-])start-job\b"),
+        re.compile(r"(?i)\bpowershell(?:\.exe)?\b"),
+        re.compile(r"(?i)\bcmd(?:\.exe)?\b(?![\w-])"),
+        re.compile(r"(?i)\b(?:rundll32|regsvr32|mshta|wscript|cscript|msiexec)\b"),
+    ),
+    "ps_registry_count": (
+        re.compile(r"(?i)\bhklm:"),
+        re.compile(r"(?i)\bhkcu:"),
+        re.compile(r"(?i)registry::"),
+        re.compile(r"(?i)\breg(?:\.exe)?\s+(?:add|query|delete|export|import)\b"),
+        re.compile(r"(?i)(?<![\w-])set-itemproperty\b"),
+    ),
+    "ps_credential_count": (
+        re.compile(r"(?i)(?<![\w-])get-credential\b"),
+        re.compile(r"(?i)convert(?:to|from)-securestring\b"),
+        re.compile(r"(?i)pscredential"),
+        re.compile(r"(?i)\b(?:export|import)-clixml\b"),
+    ),
+    "ps_amsi_count": (
+        re.compile(r"(?i)amsi"),
+        re.compile(r"(?i)amsinitfailed"),
+        re.compile(r"(?i)amsiutils"),
+        re.compile(r"(?i)libamsi"),
+    ),
+    "ps_hidden_window_count": (
+        re.compile(r"(?i)(?<![\w-])-windowstyle\b"),
+        re.compile(r"(?i)windowstyle\s+hidden"),
+        re.compile(r"(?i)(?<![\w-])-w\s+hidden\b"),
+        re.compile(r"(?i)\bshowwindow\b"),
+    ),
+    "ps_add_type_count": (
+        re.compile(r"(?i)(?<![\w-])add-type\b"),
+        re.compile(r"(?i)reflection\.assembly"),
+        re.compile(r"(?i)system\.runtime\.interopservices"),
+    ),
+    "ps_bypass_count": (
+        re.compile(r"(?i)executionpolicy"),
+        re.compile(r"(?i)(?<![\w-])-(?:ep|ex)\s+(?:bypass|unrestricted)\b"),
+        re.compile(r"(?i)(?<![\w-])-noprofile\b"),
+        re.compile(r"(?i)(?<![\w-])-nop\b"),
+    ),
+    "ps_from_base64_count": (
+        re.compile(r"(?i)frombase64string"),
+        re.compile(r"(?i)tobase64string"),
+    ),
+    "ps_error_silence_count": (
+        re.compile(r"(?i)silentlycontinue"),
+        re.compile(r"2>\s*\$null"),
+        re.compile(r"(?i)(?<![\w-])-erroraction\b"),
+        re.compile(r"\|\s*out-null"),
+    ),
+    "ps_wmi_count": (
+        re.compile(r"(?i)(?<![\w-])get-wmiobject\b"),
+        re.compile(r"(?i)(?<![\w-])get-ciminstance\b"),
+        re.compile(r"(?i)(?<![\w-])invoke-wmimethod\b"),
+        re.compile(r"(?i)\bwin32_(?:process|service|operatingsystem)\b"),
+    ),
+    "ps_com_count": (
+        re.compile(r"(?i)(?<![\w-])new-object\b[^\n]*-comobject"),
+        re.compile(r"(?i)comobject"),
+        re.compile(r"(?i)\b(?:wscript\.shell|shell\.application|schedule\.service|"
+                   r"adodb\.stream)\b"),
+    ),
+}
+
+#: Aggregate dangers. Imported rather than copied: a second, slightly different
+#: list of dangerous cmdlets inside the ML path would drift from the one the
+#: heuristic analyzer actually uses, and then "the model agrees with the
+#: analyzer" would stop being true while still looking true. Read-only -- the
+#: analyzer module is not modified by this sprint.
+_DANGEROUS_CMDLETS: frozenset[str] = frozenset(DANGEROUS_POWERSHELL_CMDLETS)
+
+# --------------------------------------------------------------------------
+# Type detection
+# --------------------------------------------------------------------------
+
+#: Marker sets per candidate type. Detection is "how many of this language's
+#: markers appear", which is deliberately weak per marker but strong in
+#: aggregate, and needs no execution to decide.
+_TYPE_MARKERS: dict[str, tuple[re.Pattern[str], ...]] = {
+    "powershell": (
+        re.compile(r"\$[A-Za-z_][\w:]*"),
+        re.compile(r"(?i)\bparam\s*\("),
+        re.compile(r"(?i)\[CmdletBinding"),
+        re.compile(r"(?i)(?<![\w-])[A-Z][a-z]+-[A-Z][A-Za-z]+\b"),
+        re.compile(r"(?i)\bWrite-Host\b"),
+        re.compile(r"(?i)\bNew-Object\b"),
+        re.compile(r"(?i)-ExecutionPolicy\b"),
+        re.compile(r"(?i)\bInvoke-Expression\b"),
+        re.compile(r"(?i)\b#requires\b"),
+        re.compile(r"(?i)\bGet-ChildItem\b"),
+        re.compile(r"(?i)\bforeach\b\s*\([^)]*\)\s*\{"),
+        re.compile(r"(?i)\.ps1\b"),
+        re.compile(r"(?i)-EncodedCommand\b"),
+        re.compile(r"(?i)\bFromBase64String\b"),
+        re.compile(r"(?i)\bhk(?:lm|cu):"),
+        re.compile(r"(?i)\bStart-Process\b"),
+    ),
+    "python": (
+        re.compile(r"(?m)^\s*def\s+\w+\s*\("),
+        re.compile(r"(?m)^\s*import\s+\w+"),
+        re.compile(r"(?m)^\s*from\s+[\w.]+\s+import\b"),
+        re.compile(r"(?m)^\s*elif\s+"),
+        re.compile(r"\b__name__\s*=="),
+        re.compile(r"\bself\.\w+"),
+        re.compile(r"(?m)^\s*class\s+\w+\s*[(:]"),
+        re.compile(r"(?i)\bpython[0-9.]*\b"),
+        re.compile(r"\btry\s*:\s*\n\s*\w[^\n]*\n\s*except\b"),
+    ),
+    "batch": (
+        re.compile(r"(?im)^\s*@echo\s+off\b"),
+        re.compile(r"(?i)%[A-Za-z_][\w]*%"),
+        re.compile(r"(?im)^\s*goto\s+\w+"),
+        re.compile(r"(?im)^:[A-Za-z_]\w*"),
+        re.compile(r"(?i)\bset\s+/[ap] "),
+        re.compile(r"(?im)^\s*if\s+(?:exist|defined|errorlevel)\b"),
+        re.compile(r"(?i)\bcall\s+%"),
+        re.compile(r"(?i)\bstart\s+\"[^\"]*\"\s+\S"),
+    ),
+    "javascript": (
+        re.compile(r"(?m)^\s*(?:var|let|const)\s+\w+\s*="),
+        re.compile(r"=>\s*\{"),
+        re.compile(r"\brequire\s*\(\s*['\"]"),
+        re.compile(r"\bmodule\.exports\b"),
+        re.compile(r"\bconsole\.log\b"),
+        re.compile(r"\bfunction\s+\w+\s*\("),
+        re.compile(r"\bdocument\.\w+"),
+        re.compile(r"\bwindow\.onload\b"),
+        re.compile(r"(?m);\s*$"),
+    ),
+    "shell": (
+        re.compile(r"(?m)^#!\s*(?:/bin/|/usr/bin/env\s+)(?:ba|z|da|k)?sh\b"),
+        re.compile(r"(?m)^\s*(?:if|while|for)\s+\[\[?\s"),
+        re.compile(r"(?m)^\s*(?:fi|done|esac)\s*$"),
+        re.compile(r"(?m)^\s*\w+\s*\(\)\s*\{"),
+        re.compile(r"\bexport\s+[A-Za-z_]\w*="),
+        re.compile(r"(?m)^\s*while\s+.*;\s*do\s*$"),
+        re.compile(r"(?m)^\s*case\s+.*\s+in\s*$"),
+        re.compile(r"(?m)^\s*(?:echo|printf)\s+[\"']?\$[\{\(]"),
+        re.compile(r"\$\((?:\s*\w+[\s|&)]|\s*[A-Za-z_]\w*=)"),
+        re.compile(r"(?m)^\s*readonly\s+\w+="),
+        re.compile(r"\btrap\s+\w+\s*;"),
+        re.compile(r"(?m)^\s*alias\s+\w+="),
+    ),
+}
+
+#: How much an extension may move the score. Content is the signal; the name is
+#: a hint, so it can only contribute rather than decide.
+_EXT_HINT: dict[str, str] = {
+    ".ps1": "powershell",
+    ".psm1": "powershell",
+    ".psd1": "powershell",
+    ".py": "python",
+    ".pyw": "python",
+    ".bat": "batch",
+    ".cmd": "batch",
+    ".js": "javascript",
+    ".jse": "javascript",
+    ".mjs": "javascript",
+    ".sh": "shell",
+    ".bash": "shell",
+    ".zsh": "shell",
+}
+
+
+def _scores_for(text: str) -> dict[str, float]:
+    scores: dict[str, float] = {}
+    for kind, markers in _TYPE_MARKERS.items():
+        hits = sum(1 for marker in markers if marker.search(text))
+        scores[kind] = hits / len(markers)
+    return scores
+
+
+def detect_script_type(raw: bytes, filename: str = "") -> tuple[str, float, str]:
+    """Classify a script from its bytes, not from its name.
+
+    Returns ``(detected_type, score, evidence)`` where ``score`` is the fraction
+    of that language's markers found (0..1) and ``evidence`` names the markers
+    that actually matched.
+
+    The extension is only consulted when the bytes already contain *some*
+    language evidence: it may break a tie between types the content supports, so
+    ``evil.ps1`` holding a shell script is reported as ``shell`` rather than as
+    PowerShell, but an empty or unreadable file is reported as ``unknown`` even
+    though its name says ``.ps1``. A name alone is not detection.
+    """
+    text = _decode(raw)
+    scan = text[:SCAN_LIMIT_BYTES]
+    scores = _scores_for(scan)
+
+    content_best = max(scores.values())
+    if content_best <= 0.0:
+        suffix = _suffix_of(filename)
+        hint = _EXT_HINT.get(suffix)
+        detail = f"extension hint {suffix} -> {hint}, unconfirmed by content" if hint else ""
+        return "unknown", 0.0, f"no language markers matched; {detail}".rstrip("; ")
+
+    suffix = _suffix_of(filename)
+    hinted = _EXT_HINT.get(suffix)
+    if hinted and hinted in scores:
+        scores[hinted] = min(1.0, scores[hinted] + 0.1)
+
+    best = max(scores, key=lambda key: scores[key])
+    best_score = scores[best]
+    if best_score <= 0.0:
+        return "unknown", 0.0, "no language markers matched"
+
+    matched = [
+        pattern.pattern
+        for pattern in _TYPE_MARKERS[best]
+        if pattern.search(text[:SCAN_LIMIT_BYTES])
+    ]
+    evidence = f"{len(matched)}/{len(_TYPE_MARKERS[best])} {best} markers"
+    if hinted:
+        evidence += f"; extension hint {suffix} -> {hinted}"
+    return best, round(best_score, 6), evidence
+
+
+def _suffix_of(filename: str) -> str:
+    name = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    dot = name.rfind(".")
+    return name[dot:].lower() if dot > 0 else ""
+
+
+# --------------------------------------------------------------------------
+# Extraction
+# --------------------------------------------------------------------------
+
+
+def _decode(raw: bytes) -> str:
+    return raw.decode("utf-8", errors="replace")
+
+
+def _shannon_entropy(data: bytes) -> float:
+    if not data:
+        return 0.0
+    counts = [0] * 256
+    for byte in data:
+        counts[byte] += 1
+    total = len(data)
+    entropy = 0.0
+    for count in counts:
+        if count:
+            probability = count / total
+            entropy -= probability * math.log2(probability)
+    return entropy
+
+
+def extract_script_features(raw: bytes, filename: str = "") -> dict[str, float]:
+    """Extract the v0.1.0 static script feature vector from raw file bytes.
+
+    Pure, deterministic and side-effect free: no I/O, no execution, no
+    subprocess. The returned dict has exactly the keys of
+    :data:`malguard.ml.script_schema.FEATURE_NAMES`, every value finite.
+    """
+    text = _decode(raw)
+    scan = text if len(raw) <= SCAN_LIMIT_BYTES else _decode(raw[:SCAN_LIMIT_BYTES])
+    byte_size = len(raw)
+
+    # ---- text statistics ------------------------------------------------
+    # ``scan`` is the deterministic analysis window: the whole text for files
+    # at or under SCAN_LIMIT_BYTES, otherwise the first SCAN_LIMIT_BYTES. Every
+    # content measurement below uses it, so per-sample cost is bounded by the
+    # window no matter how large the (malicious) file is; only ``byte_size``
+    # keeps its true, full-file length. Entropy and the various ratios are
+    # nearly unchanged by the cap because they are intensive (per-character)
+    # quantities, and the cap is recorded in the schema contract.
+    char_count = len(scan)
+    lines = scan.splitlines()
+    line_count = len(lines)
+    max_line_length = max((len(line) for line in lines), default=0)
+    avg_line_length = (sum(len(line) for line in lines) / line_count) if line_count else 0.0
+    whitespace_count = sum(1 for char in scan if char.isspace())
+    printable_count = sum(1 for char in scan if char == "\n" or char.isprintable())
+    non_ascii_count = sum(1 for char in scan if ord(char) > 127)
+
+    # ---- lexical statistics ---------------------------------------------
+    token_count = 0
+    identifier_count = 0
+    numeric_literal_count = 0
+    string_literal_count = 0
+    comment_count = 0
+    identifier_lengths: list[int] = []
+    identifiers: set[str] = set()
+    max_string_length = 0
+    for match in _TOKEN_RE.finditer(scan):
+        kind = match.lastgroup
+        if kind in ("linecomment", "blockcomment"):
+            comment_count += 1
+        elif kind in ("dstring", "sstring"):
+            string_literal_count += 1
+            token_count += 1
+            max_string_length = max(max_string_length, len(match.group()))
+        elif kind == "number":
+            numeric_literal_count += 1
+            token_count += 1
+        elif kind == "ident":
+            identifier_count += 1
+            token_count += 1
+            value = match.group()
+            identifier_lengths.append(len(value))
+            identifiers.add(value)
+
+    comment_ratio = (
+        comment_count / (comment_count + token_count)
+        if (comment_count + token_count)
+        else 0.0
+    )
+    avg_token_length = (
+        sum(identifier_lengths) / len(identifier_lengths) if identifier_lengths else 0.0
+    )
+    unique_identifier_ratio = (
+        len(identifiers) / identifier_count if identifier_count else 0.0
+    )
+    short_identifier_ratio = (
+        sum(1 for length in identifier_lengths if length <= 3) / len(identifier_lengths)
+        if identifier_lengths
+        else 0.0
+    )
+
+    # ---- entropy / encoding ---------------------------------------------
+    base64_matches = _BASE64_RE.findall(scan)
+    hex_matches = _HEX_RE.findall(scan)
+    encoded_lengths = [len(value) for value in base64_matches]
+
+    # ---- obfuscation -----------------------------------------------------
+    escape_count = len(_ESCAPE_RE.findall(scan))
+    escape_density = (escape_count / char_count * 1000.0) if char_count else 0.0
+    char_code_count = sum(len(pattern.findall(scan)) for pattern in _CHAR_CODE_RES)
+    concat_count = len(_CONCAT_RE.findall(scan))
+    replace_chain_count = len(_REPLACE_RE.findall(scan))
+    format_operator_count = len(_FORMAT_RE.findall(scan))
+
+    # ---- language-specific ----------------------------------------------
+    ps_counts = {
+        name: sum(len(pattern.findall(scan)) for pattern in patterns)
+        for name, patterns in _PS_INDICATORS.items()
+    }
+    cmdlet_tokens = {match.lower() for match in _SHELL_CMDLET_RE.findall(scan)}
+    ps_counts["ps_distinct_cmdlets"] = len(cmdlet_tokens)
+    ps_counts["ps_dangerous_cmdlet_hits"] = sum(
+        1 for token in _SHELL_CMDLET_RE.findall(scan) if token.lower() in _DANGEROUS_CMDLETS
+    )
+
+    # ---- detection -------------------------------------------------------
+    detection = _scores_for(scan)
+
+    features: dict[str, float] = {
+        # file/text statistics
+        "byte_size": float(byte_size),
+        "char_count": float(char_count),
+        "line_count": float(line_count),
+        "avg_line_length": float(avg_line_length),
+        "max_line_length": float(max_line_length),
+        "whitespace_ratio": (whitespace_count / char_count) if char_count else 0.0,
+        "printable_ratio": (printable_count / char_count) if char_count else 0.0,
+        "non_ascii_ratio": (non_ascii_count / char_count) if char_count else 0.0,
+        # lexical statistics
+        "token_count": float(token_count),
+        "identifier_count": float(identifier_count),
+        "numeric_literal_count": float(numeric_literal_count),
+        "string_literal_count": float(string_literal_count),
+        "comment_count": float(comment_count),
+        "comment_ratio": float(comment_ratio),
+        "avg_token_length": float(avg_token_length),
+        "unique_identifier_ratio": float(unique_identifier_ratio),
+        # entropy / encoding
+        "byte_entropy": float(_shannon_entropy(raw[:SCAN_LIMIT_BYTES])),
+        "char_diversity": (len(set(scan)) / char_count) if char_count else 0.0,
+        "base64_like_count": float(len(base64_matches)),
+        "hex_like_count": float(len(hex_matches)),
+        "long_encoded_string_count": float(
+            sum(1 for length in encoded_lengths if length >= 80)
+        ),
+        "max_encoded_run_length": float(max(encoded_lengths, default=0)),
+        "url_count": float(len(_URL_RE.findall(scan))),
+        "ip_address_count": float(len(_IP_RE.findall(scan))),
+        # obfuscation
+        "max_string_length": float(max_string_length),
+        "escape_density": float(escape_density),
+        "char_code_count": float(char_code_count),
+        "concat_count": float(concat_count),
+        "replace_chain_count": float(replace_chain_count),
+        "short_identifier_ratio": float(short_identifier_ratio),
+        "format_operator_count": float(format_operator_count),
+        # detection
+        "detect_powershell_score": float(detection["powershell"]),
+        "detect_python_score": float(detection["python"]),
+        "detect_batch_score": float(detection["batch"]),
+        "detect_javascript_score": float(detection["javascript"]),
+        "detect_shell_score": float(detection["shell"]),
+        # provenance signals
+        "has_shebang": 1.0 if scan.startswith("#!") else 0.0,
+        "utf8_replacement_ratio": (
+            scan.count("�") / char_count if char_count else 0.0
+        ),
+    }
+    features.update({name: float(value) for name, value in ps_counts.items()})
+
+    features["obfuscation_score"] = _obfuscation_score(features)
+    return _complete(features)
+
+
+#: The checks behind ``obfuscation_score``. Documented because a score nobody
+#: can reconstruct is a number nobody can trust.
+_OBFUSCATION_CHECKS = (
+    ("base64_like_count", lambda value: value["base64_like_count"] > 0),
+    ("hex_like_count", lambda value: value["hex_like_count"] > 0),
+    ("long_string", lambda value: value["max_string_length"] > 400),
+    ("char_code", lambda value: value["char_code_count"] > 0),
+    ("escape_density", lambda value: value["escape_density"] > 5.0),
+    ("replace_chain", lambda value: value["replace_chain_count"] > 2),
+    ("short_identifiers", lambda value: value["short_identifier_ratio"] > 0.3),
+    ("concat", lambda value: value["concat_count"] > 3),
+    ("encoded_command", lambda value: value["ps_encoded_command_count"] > 0),
+    ("long_line", lambda value: value["max_line_length"] > 500),
+)
+
+
+def _obfuscation_score(features: dict[str, float]) -> float:
+    hits = sum(1 for _, check in _OBFUSCATION_CHECKS if check(features))
+    return hits / len(_OBFUSCATION_CHECKS)
+
+
+def _complete(features: dict[str, float]) -> dict[str, float]:
+    """Force the contract: every key present, no strays, every value finite.
+
+    This raises rather than defaults. :data:`MISSING_VALUE_POLICY` promises the
+    caller always receives a full vector, and the honest way to keep that promise
+    is to fail loudly when the extractor forgot a key -- silently filling it with
+    0.0 would hand downstream code a feature that was never measured while the
+    schema still claimed it had been. A stray key means a typo or a contract
+    change nobody made, and is likewise not something to drop quietly.
+    """
+    absent = [name for name in FEATURE_NAMES if name not in features]
+    if absent:
+        raise ValueError(f"extractor did not produce contract keys: {absent}")
+    stray = sorted(set(features) - set(FEATURE_NAMES))
+    if stray:
+        raise ValueError(f"extractor produced keys outside the contract: {stray}")
+    complete = {name: float(features[name]) for name in FEATURE_NAMES}
+    for name, value in complete.items():
+        if value != value or value in (float("inf"), float("-inf")):
+            raise ValueError(f"non-finite feature {name!r}: {value}")
+    return complete
+
+
+def feature_vector(raw: bytes, filename: str = "") -> list[float]:
+    """The contract-ordered vector for ``raw``."""
+    features = extract_script_features(raw, filename)
+    return [features[name] for name in FEATURE_NAMES]
+
+
+def sample_identity(raw: bytes) -> str:
+    """SHA-256 of the raw bytes -- the project's sample-identity convention.
+
+    Applied to scripts exactly as it is applied to PE and APK samples, so
+    deduplication means the same thing everywhere: byte-identical files are the
+    same sample, whatever they are called.
+    """
+    return hashlib.sha256(raw).hexdigest()
+
+
+def missing(features: dict[str, float]) -> Sequence[str]:
+    """Keys of the contract absent from ``features`` (an assertion helper)."""
+    return [name for name in FEATURE_NAMES if name not in features]

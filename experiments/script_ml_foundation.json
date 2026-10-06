@@ -1,0 +1,1235 @@
+{
+  "experiment_id": "script-ml-foundation-v0.1.0",
+  "run_name": "exp-009-script-model",
+  "generated_utc": "2026-10-06T18:53:52.421392+00:00",
+  "synthetic_smoke": false,
+  "objective": "establish the first defensible script ML capability: dataset, static feature schema, and a first evaluated candidate",
+  "dataset": {
+    "name": "wwe123/Benign_and_malicious_PowerShell_scripts",
+    "source": "https://huggingface.co/datasets/wwe123/Benign_and_malicious_PowerShell_scripts",
+    "archive_url": "https://huggingface.co/datasets/wwe123/Benign_and_malicious_PowerShell_scripts/resolve/main/ast_ps1_by_label.tar.gz",
+    "archive": "datasets\\powershell\\raw\\ast_ps1_by_label.tar.gz",
+    "archive_bytes": 5211688057,
+    "digest": "1faaea0e93851f98f74a27e9d64430e1db1da80bd6c56b58c5ffbe7ae12f9fa0",
+    "digest_algorithm": "sha256",
+    "label_convention": {
+      "0": "benign",
+      "1": "malicious"
+    },
+    "label_source": "the dataset's own directory labels, carried verbatim; no label was created, edited or inferred by this sprint",
+    "supported_script_types": [
+      "powershell"
+    ],
+    "license": "no license file is declared on the dataset card; usage terms are therefore the publisher's default (all rights reserved) and this is recorded as a limitation rather than assumed away",
+    "provenance_record": {
+      "dataset": "wwe123/Benign_and_malicious_PowerShell_scripts",
+      "source": "https://huggingface.co/datasets/wwe123/Benign_and_malicious_PowerShell_scripts/resolve/main/ast_ps1_by_label.tar.gz",
+      "path": "datasets\\powershell\\raw\\ast_ps1_by_label.tar.gz",
+      "bytes": 5211688057,
+      "sha256": "1faaea0e93851f98f74a27e9d64430e1db1da80bd6c56b58c5ffbe7ae12f9fa0",
+      "retrieved_utc": "2026-10-06T13:46:48.411767+00:00",
+      "expected_bytes": 5211688057
+    },
+    "cache_manifest": {
+      "schema_id": "26869606c400d673",
+      "schema_version": "0.1.0",
+      "n_features": 55,
+      "dataset_digest": "1faaea0e93851f98f74a27e9d64430e1db1da80bd6c56b58c5ffbe7ae12f9fa0",
+      "extractor": "malguard.ml.script_features.extract_script_features",
+      "rows": 30595,
+      "unlabelled_members_skipped": 0,
+      "extracted_utc": "2026-10-06T18:53:29.325744+00:00",
+      "elapsed_seconds": 1523.425,
+      "full_corpus": true,
+      "limit": null,
+      "workers": 10
+    }
+  },
+  "dataset_quality": {
+    "samples_total": 30595,
+    "distinct_sha256": 26260,
+    "class_balance": {
+      "0": {
+        "n": 15173,
+        "share": 0.495930707631966
+      },
+      "1": {
+        "n": 15422,
+        "share": 0.504069292368034
+      }
+    },
+    "class_ratio_malicious_per_benign": 1.0164107295854479,
+    "byte_size": {
+      "min": 13,
+      "max": 48259706,
+      "mean": 289003.84627696057,
+      "median": 15177.0
+    },
+    "invalid_or_empty_samples": 0,
+    "missing_labels": 0,
+    "filename_extension_distribution": {
+      ".ps1": 30595
+    },
+    "detected_script_type_distribution": {
+      "batch": {
+        "n": 5,
+        "share": 0.00016342539630658605
+      },
+      "javascript": {
+        "n": 119,
+        "share": 0.003889524432096748
+      },
+      "powershell": {
+        "n": 30386,
+        "share": 0.9931688184343846
+      },
+      "python": {
+        "n": 4,
+        "share": 0.00013074031704526885
+      },
+      "shell": {
+        "n": 2,
+        "share": 6.537015852263442e-05
+      },
+      "unknown": {
+        "n": 79,
+        "share": 0.0025821212616440594
+      }
+    },
+    "temporal_coverage": "not available: the dataset carries no collection timestamps, so no temporal split or coverage statement is possible and the split is stratified random after deduplication",
+    "rows_used_for_training": 26242
+  },
+  "deduplication": {
+    "rows_before_deduplication": 30595,
+    "distinct_sha256": 26260,
+    "duplicates_removed": 4313,
+    "label_conflict_rows_excluded": 40,
+    "label_conflict_hashes": 18,
+    "missing_label_rows_excluded": 0,
+    "empty_rows_excluded": 0,
+    "rows_after_deduplication": 26242,
+    "identity": "SHA-256 of raw file bytes",
+    "policy": "deduplicated before splitting; the first row of each hash group is kept; hashes with conflicting labels are excluded entirely and counted, never relabelled",
+    "source_dataset_modified": false
+  },
+  "script_type_detection": {
+    "expected_type": "powershell",
+    "expected_from": "dataset card: benign and malicious .ps1 PowerShell scripts",
+    "detected_type_counts": {
+      "batch": 5,
+      "javascript": 116,
+      "powershell": 26040,
+      "python": 4,
+      "shell": 2,
+      "unknown": 75
+    },
+    "agreements": 26040,
+    "disagreements": 202,
+    "agreement_rate": 0.9923024159743922,
+    "disagreement_examples": [
+      {
+        "filename": "train-00007-of-00010_row01851.ps1",
+        "label": "benign",
+        "detected_type": "javascript",
+        "detection_score": 0.555556,
+        "bytes": 7706
+      },
+      {
+        "filename": "test-00004-of-00007_row01457.ps1",
+        "label": "benign",
+        "detected_type": "javascript",
+        "detection_score": 0.333333,
+        "bytes": 18935
+      },
+      {
+        "filename": "train-00006-of-00010_row02076.ps1",
+        "label": "benign",
+        "detected_type": "javascript",
+        "detection_score": 0.444444,
+        "bytes": 2365
+      },
+      {
+        "filename": "train-00007-of-00010_row00128.ps1",
+        "label": "benign",
+        "detected_type": "javascript",
+        "detection_score": 0.222222,
+        "bytes": 18088
+      },
+      {
+        "filename": "train-00006-of-00010_row02030.ps1",
+        "label": "benign",
+        "detected_type": "shell",
+        "detection_score": 0.166667,
+        "bytes": 10261
+      },
+      {
+        "filename": "train-00009-of-00010_row02175.ps1",
+        "label": "benign",
+        "detected_type": "python",
+        "detection_score": 0.444444,
+        "bytes": 69543
+      },
+      {
+        "filename": "train-00009-of-00010_row01532.ps1",
+        "label": "benign",
+        "detected_type": "unknown",
+        "detection_score": 0.0,
+        "bytes": 14754
+      },
+      {
+        "filename": "train-00004-of-00010_row01072.ps1",
+        "label": "benign",
+        "detected_type": "javascript",
+        "detection_score": 0.444444,
+        "bytes": 23150
+      },
+      {
+        "filename": "train-00004-of-00010_row02366.ps1",
+        "label": "benign",
+        "detected_type": "unknown",
+        "detection_score": 0.0,
+        "bytes": 94
+      },
+      {
+        "filename": "train-00009-of-00010_row02101.ps1",
+        "label": "benign",
+        "detected_type": "unknown",
+        "detection_score": 0.0,
+        "bytes": 14906
+      },
+      {
+        "filename": "test-00003-of-00007_row01410.ps1",
+        "label": "benign",
+        "detected_type": "javascript",
+        "detection_score": 0.333333,
+        "bytes": 7985
+      },
+      {
+        "filename": "train-00005-of-00010_row00744.ps1",
+        "label": "benign",
+        "detected_type": "unknown",
+        "detection_score": 0.0,
+        "bytes": 15098
+      },
+      {
+        "filename": "train-00005-of-00010_row00522.ps1",
+        "label": "benign",
+        "detected_type": "javascript",
+        "detection_score": 0.333333,
+        "bytes": 8117
+      },
+      {
+        "filename": "test-00005-of-00007_row00796.ps1",
+        "label": "benign",
+        "detected_type": "javascript",
+        "detection_score": 0.333333,
+        "bytes": 7397
+      },
+      {
+        "filename": "train-00004-of-00010_row01443.ps1",
+        "label": "benign",
+        "detected_type": "javascript",
+        "detection_score": 0.333333,
+        "bytes": 62882
+      },
+      {
+        "filename": "train-00009-of-00010_row00303.ps1",
+        "label": "benign",
+        "detected_type": "unknown",
+        "detection_score": 0.0,
+        "bytes": 1977
+      },
+      {
+        "filename": "train-00008-of-00010_row00422.ps1",
+        "label": "benign",
+        "detected_type": "unknown",
+        "detection_score": 0.0,
+        "bytes": 505
+      },
+      {
+        "filename": "test-00005-of-00007_row00091.ps1",
+        "label": "benign",
+        "detected_type": "javascript",
+        "detection_score": 0.222222,
+        "bytes": 19796
+      },
+      {
+        "filename": "train-00005-of-00010_row01768.ps1",
+        "label": "benign",
+        "detected_type": "javascript",
+        "detection_score": 0.666667,
+        "bytes": 15262
+      },
+      {
+        "filename": "train-00004-of-00010_row01866.ps1",
+        "label": "benign",
+        "detected_type": "unknown",
+        "detection_score": 0.0,
+        "bytes": 14734
+      },
+      {
+        "filename": "test-00006-of-00007_row01155.ps1",
+        "label": "benign",
+        "detected_type": "javascript",
+        "detection_score": 0.444444,
+        "bytes": 23338
+      },
+      {
+        "filename": "train-00006-of-00010_row01398.ps1",
+        "label": "benign",
+        "detected_type": "unknown",
+        "detection_score": 0.0,
+        "bytes": 14729
+      },
+      {
+        "filename": "test-00004-of-00007_row00252.ps1",
+        "label": "benign",
+        "detected_type": "javascript",
+        "detection_score": 0.222222,
+        "bytes": 18120
+      },
+      {
+        "filename": "test-00003-of-00007_row00124.ps1",
+        "label": "benign",
+        "detected_type": "javascript",
+        "detection_score": 0.222222,
+        "bytes": 17919
+      },
+      {
+        "filename": "train-00006-of-00010_row00805.ps1",
+        "label": "benign",
+        "detected_type": "unknown",
+        "detection_score": 0.0,
+        "bytes": 14734
+      }
+    ],
+    "note": "detection reads bytes only; the file extension contributes a tie-break and never a verdict, so a disagreement is a content judgement"
+  },
+  "split": {
+    "strategy": "stratified_random_after_deduplication",
+    "seed": 20261006,
+    "fractions": {
+      "train": 0.7,
+      "validation": 0.15,
+      "test": 0.15
+    },
+    "sizes": {
+      "train": 18369,
+      "validation": 3937,
+      "test": 3936,
+      "challenge": 0
+    },
+    "positives": {
+      "train": 8730,
+      "validation": 1871,
+      "test": 1871,
+      "challenge": 0
+    },
+    "fingerprint": "70cbf9194c2c32655561430c22f12efd",
+    "description": "TRAIN = 70% of the deduplicated corpus, stratified by label; VALIDATION = 15%, stratified by label, and the only split any selection or threshold decision may read; TEST = 15%, held out until the candidate and threshold are fixed; CHALLENGE = unused in this sprint",
+    "report": {
+      "strategy": "stratified_random_after_deduplication",
+      "seed": 20261006,
+      "fractions": {
+        "train": 0.7,
+        "validation": 0.15,
+        "test": 0.15
+      },
+      "stratified_by": "label",
+      "temporal_available": false,
+      "temporal_reason": "the dataset carries no collection timestamps",
+      "rows_per_class": {
+        "0": {
+          "train": 9639,
+          "validation": 2066,
+          "test": 2065
+        },
+        "1": {
+          "train": 8730,
+          "validation": 1871,
+          "test": 1871
+        }
+      },
+      "rows_total": 26242,
+      "deduplication": {
+        "rows_before_deduplication": 30595,
+        "distinct_sha256": 26260,
+        "duplicates_removed": 4313,
+        "label_conflict_rows_excluded": 40,
+        "label_conflict_hashes": 18,
+        "missing_label_rows_excluded": 0,
+        "empty_rows_excluded": 0,
+        "rows_after_deduplication": 26242,
+        "identity": "SHA-256 of raw file bytes",
+        "policy": "deduplicated before splitting; the first row of each hash group is kept; hashes with conflicting labels are excluded entirely and counted, never relabelled",
+        "source_dataset_modified": false
+      }
+    }
+  },
+  "features": {
+    "schema_id": "26869606c400d673",
+    "schema_version": "0.1.0",
+    "feature_count": 55,
+    "feature_names": [
+      "byte_size",
+      "char_count",
+      "line_count",
+      "avg_line_length",
+      "max_line_length",
+      "whitespace_ratio",
+      "printable_ratio",
+      "non_ascii_ratio",
+      "token_count",
+      "identifier_count",
+      "numeric_literal_count",
+      "string_literal_count",
+      "comment_count",
+      "comment_ratio",
+      "avg_token_length",
+      "unique_identifier_ratio",
+      "byte_entropy",
+      "char_diversity",
+      "base64_like_count",
+      "hex_like_count",
+      "long_encoded_string_count",
+      "max_encoded_run_length",
+      "url_count",
+      "ip_address_count",
+      "max_string_length",
+      "escape_density",
+      "char_code_count",
+      "concat_count",
+      "replace_chain_count",
+      "short_identifier_ratio",
+      "format_operator_count",
+      "obfuscation_score",
+      "ps_invoke_expression_count",
+      "ps_encoded_command_count",
+      "ps_download_count",
+      "ps_process_exec_count",
+      "ps_registry_count",
+      "ps_credential_count",
+      "ps_amsi_count",
+      "ps_hidden_window_count",
+      "ps_add_type_count",
+      "ps_bypass_count",
+      "ps_from_base64_count",
+      "ps_error_silence_count",
+      "ps_wmi_count",
+      "ps_com_count",
+      "ps_distinct_cmdlets",
+      "ps_dangerous_cmdlet_hits",
+      "detect_powershell_score",
+      "detect_python_score",
+      "detect_batch_score",
+      "detect_javascript_score",
+      "detect_shell_score",
+      "has_shebang",
+      "utf8_replacement_ratio"
+    ],
+    "dtype": "float64",
+    "extractor": "malguard.ml.script_features.extract_script_features",
+    "groups": {
+      "file_text_statistics": 8,
+      "lexical_statistics": 8,
+      "entropy_encoding": 8,
+      "obfuscation": 8,
+      "powershell_indicators": 16,
+      "type_detection": 5,
+      "provenance_signals": 2
+    },
+    "missing_value_policy": "every key is always present and finite; an empty input yields 0.0 for every measurement rather than an absent key",
+    "reused_pe_apk_schema": false
+  },
+  "training": {
+    "seed": 20261006,
+    "max_candidates": 3,
+    "search": "none: three fixed configurations including the baseline; no grid, random or Bayesian search was performed",
+    "candidates": [
+      {
+        "name": "xgboost_d6_lr030",
+        "model_type": "xgboost",
+        "role": "baseline",
+        "rationale": "conventional high-learning-rate gradient boosting; the honest starting point every later configuration is compared against",
+        "params": {
+          "n_estimators": 400,
+          "max_depth": 6,
+          "learning_rate": 0.3,
+          "min_child_weight": 1,
+          "subsample": 1.0,
+          "colsample_bytree": 1.0,
+          "reg_lambda": 1.0
+        },
+        "early_stopping_rounds": null,
+        "best_iteration": 400,
+        "train_seconds": 0.674,
+        "threshold": 0.4617879934803036,
+        "threshold_objective": "youden_j",
+        "threshold_selected_on": "validation",
+        "validation_metrics": {
+          "n_rows": 3937,
+          "n_positive": 1871,
+          "n_negative": 2066,
+          "threshold": 0.4617879934803036,
+          "tp": 1781,
+          "fp": 22,
+          "tn": 2044,
+          "fn": 90,
+          "accuracy": 0.9715519431038863,
+          "precision": 0.9877981142540211,
+          "recall": 0.9518973810796365,
+          "f1": 0.9695155144256941,
+          "roc_auc": 0.99445606580906,
+          "mcc": 0.9434337532047888,
+          "false_positive_rate": 0.010648596321393998,
+          "false_negative_rate": 0.048102618920363445,
+          "specificity": 0.989351403678606,
+          "balanced_accuracy": 0.9706243923791212,
+          "average_precision": 0.9948829844314689,
+          "negative_predictive_value": 0.9578256794751641,
+          "confusion_matrix": {
+            "tp": 1781,
+            "fp": 22,
+            "tn": 2044,
+            "fn": 90
+          }
+        },
+        "train_metrics": {
+          "n_rows": 18369,
+          "n_positive": 8730,
+          "n_negative": 9639,
+          "threshold": 0.4617879934803036,
+          "tp": 8730,
+          "fp": 0,
+          "tn": 9639,
+          "fn": 0,
+          "accuracy": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "roc_auc": 0.9999999999999999,
+          "mcc": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0,
+          "specificity": 1.0,
+          "balanced_accuracy": 1.0,
+          "average_precision": 1.0,
+          "negative_predictive_value": 1.0,
+          "confusion_matrix": {
+            "tp": 8730,
+            "fp": 0,
+            "tn": 9639,
+            "fn": 0
+          }
+        },
+        "feature_importance": {
+          "byte_size": 0.0026217655371148126,
+          "char_count": 0.0019282201400064303,
+          "line_count": 0.016582087425327546,
+          "avg_line_length": 0.23310549473376166,
+          "max_line_length": 0.007362818313944779,
+          "whitespace_ratio": 0.018935205999014493,
+          "printable_ratio": 0.006454910647141727,
+          "non_ascii_ratio": 0.002871489656918682,
+          "token_count": 0.003826169737244671,
+          "identifier_count": 0.004585097234305414,
+          "numeric_literal_count": 0.006665897571223253,
+          "string_literal_count": 0.005513150338359737,
+          "comment_count": 0.008969295164315124,
+          "comment_ratio": 0.00964756524241671,
+          "avg_token_length": 0.0034016030872089566,
+          "unique_identifier_ratio": 0.007349418911307239,
+          "byte_entropy": 0.008500220611443749,
+          "char_diversity": 0.00828303433906288,
+          "base64_like_count": 0.0988734297749366,
+          "hex_like_count": 0.009792804988121276,
+          "long_encoded_string_count": 0.029705989962737753,
+          "max_encoded_run_length": 0.018245118369561542,
+          "url_count": 0.006070003434945597,
+          "ip_address_count": 0.00774254411334689,
+          "max_string_length": 0.004150341450330098,
+          "escape_density": 0.016868476548265152,
+          "char_code_count": 0.05334093434063928,
+          "concat_count": 0.005390019257761169,
+          "replace_chain_count": 0.004248720772534371,
+          "short_identifier_ratio": 0.007672590616845693,
+          "format_operator_count": 0.007015693924727096,
+          "obfuscation_score": 0.010331229540506246,
+          "ps_invoke_expression_count": 0.019332543572774707,
+          "ps_encoded_command_count": 0.01480575644092882,
+          "ps_download_count": 0.042236556241148776,
+          "ps_process_exec_count": 0.0048087622517391454,
+          "ps_registry_count": 0.01755076900829491,
+          "ps_credential_count": 0.006507694747477892,
+          "ps_amsi_count": 0.011290992779101268,
+          "ps_hidden_window_count": 0.032472734940915106,
+          "ps_add_type_count": 0.016984966368032563,
+          "ps_bypass_count": 0.010112435805470128,
+          "ps_from_base64_count": 0.10348311112958421,
+          "ps_error_silence_count": 0.004328969108080249,
+          "ps_wmi_count": 0.006936711256474661,
+          "ps_com_count": 0.011433609920612799,
+          "ps_distinct_cmdlets": 0.00921676804477751,
+          "ps_dangerous_cmdlet_hits": 0.005330414617010336,
+          "detect_powershell_score": 0.004203480384543233,
+          "detect_python_score": 0.009506365573768034,
+          "detect_batch_score": 0.00654526103797236,
+          "detect_javascript_score": 0.003805936057185415,
+          "detect_shell_score": 0.006798461551881896,
+          "has_shebang": 0.0,
+          "utf8_replacement_ratio": 0.016256357376849363
+        }
+      },
+      {
+        "name": "xgboost_d6_lr010_es",
+        "model_type": "xgboost",
+        "role": "candidate",
+        "rationale": "same tree shape, one tenth the learning rate, ten times the budget, regularised and stopped on validation: tests whether the baseline is under-trained rather than mis-specified",
+        "params": {
+          "n_estimators": 4000,
+          "max_depth": 6,
+          "learning_rate": 0.1,
+          "min_child_weight": 5,
+          "subsample": 0.8,
+          "colsample_bytree": 0.8,
+          "reg_lambda": 1.5,
+          "early_stopping_rounds": 200
+        },
+        "early_stopping_rounds": 200,
+        "best_iteration": 253,
+        "train_seconds": 0.711,
+        "threshold": 0.31130369527186974,
+        "threshold_objective": "youden_j",
+        "threshold_selected_on": "validation",
+        "validation_metrics": {
+          "n_rows": 3937,
+          "n_positive": 1871,
+          "n_negative": 2066,
+          "threshold": 0.31130369527186974,
+          "tp": 1800,
+          "fp": 47,
+          "tn": 2019,
+          "fn": 71,
+          "accuracy": 0.9700279400558801,
+          "precision": 0.9745533297238765,
+          "recall": 0.9620523784072689,
+          "f1": 0.9682625067240452,
+          "roc_auc": 0.994593694040025,
+          "mcc": 0.9399423536301756,
+          "false_positive_rate": 0.022749273959341725,
+          "false_negative_rate": 0.03794762159273116,
+          "specificity": 0.9772507260406583,
+          "balanced_accuracy": 0.9696515522239636,
+          "average_precision": 0.994929429854583,
+          "negative_predictive_value": 0.9660287081339712,
+          "confusion_matrix": {
+            "tp": 1800,
+            "fp": 47,
+            "tn": 2019,
+            "fn": 71
+          }
+        },
+        "train_metrics": {
+          "n_rows": 18369,
+          "n_positive": 8730,
+          "n_negative": 9639,
+          "threshold": 0.31130369527186974,
+          "tp": 8690,
+          "fp": 48,
+          "tn": 9591,
+          "fn": 40,
+          "accuracy": 0.9952093200500843,
+          "precision": 0.9945067521171893,
+          "recall": 0.995418098510882,
+          "f1": 0.9949622166246851,
+          "roc_auc": 0.9998655293435519,
+          "mcc": 0.990395912006084,
+          "false_positive_rate": 0.004979769685652039,
+          "false_negative_rate": 0.004581901489117984,
+          "specificity": 0.9950202303143479,
+          "balanced_accuracy": 0.9952191644126149,
+          "average_precision": 0.9998568552781797,
+          "negative_predictive_value": 0.9958467448863046,
+          "confusion_matrix": {
+            "tp": 8690,
+            "fp": 48,
+            "tn": 9591,
+            "fn": 40
+          }
+        },
+        "feature_importance": {
+          "byte_size": 0.006296101280302091,
+          "char_count": 0.0037541841775101865,
+          "line_count": 0.013267775501657211,
+          "avg_line_length": 0.19527354226066346,
+          "max_line_length": 0.01859590956212249,
+          "whitespace_ratio": 0.07418714410754373,
+          "printable_ratio": 0.007048874335228479,
+          "non_ascii_ratio": 0.005596107666985657,
+          "token_count": 0.004701429472290814,
+          "identifier_count": 0.005423039545900126,
+          "numeric_literal_count": 0.006373008958918476,
+          "string_literal_count": 0.005945367564735978,
+          "comment_count": 0.017005084115930633,
+          "comment_ratio": 0.012254679188676693,
+          "avg_token_length": 0.00480102090675578,
+          "unique_identifier_ratio": 0.00781534528110886,
+          "byte_entropy": 0.008552776660913877,
+          "char_diversity": 0.010125541901681488,
+          "base64_like_count": 0.050489025347416824,
+          "hex_like_count": 0.004581938936175828,
+          "long_encoded_string_count": 0.02542074310025589,
+          "max_encoded_run_length": 0.02201578715553189,
+          "url_count": 0.005127367943328807,
+          "ip_address_count": 0.008712314063429576,
+          "max_string_length": 0.0045431237437475545,
+          "escape_density": 0.014022017252125785,
+          "char_code_count": 0.08610688713812692,
+          "concat_count": 0.008866623021573797,
+          "replace_chain_count": 0.004342213271627544,
+          "short_identifier_ratio": 0.010203974155188525,
+          "format_operator_count": 0.0077836155900660895,
+          "obfuscation_score": 0.009482094929384101,
+          "ps_invoke_expression_count": 0.018484957390453128,
+          "ps_encoded_command_count": 0.0,
+          "ps_download_count": 0.04075794973639474,
+          "ps_process_exec_count": 0.003899763384440289,
+          "ps_registry_count": 0.005557837298204929,
+          "ps_credential_count": 0.003460843209431143,
+          "ps_amsi_count": 0.009840381204556646,
+          "ps_hidden_window_count": 0.0341327935994252,
+          "ps_add_type_count": 0.015798634081387673,
+          "ps_bypass_count": 0.010876145906564917,
+          "ps_from_base64_count": 0.11288393564699724,
+          "ps_error_silence_count": 0.004373054946690941,
+          "ps_wmi_count": 0.007144184945939704,
+          "ps_com_count": 0.010434860172470705,
+          "ps_distinct_cmdlets": 0.008593281737972013,
+          "ps_dangerous_cmdlet_hits": 0.007030342880632167,
+          "detect_powershell_score": 0.005467738368060643,
+          "detect_python_score": 0.014771665720150443,
+          "detect_batch_score": 0.004507302287413353,
+          "detect_javascript_score": 0.0050733423922480585,
+          "detect_shell_score": 0.008196326953660918,
+          "has_shebang": 0.0,
+          "utf8_replacement_ratio": 0.0
+        }
+      },
+      {
+        "name": "lightgbm_lr010_es",
+        "model_type": "lightgbm",
+        "role": "candidate",
+        "rationale": "leaf-wise growth from a different implementation, so a result shared with the XGBoost candidates is a property of the data and the features rather than of one library",
+        "params": {
+          "n_estimators": 4000,
+          "num_leaves": 31,
+          "learning_rate": 0.1,
+          "min_child_samples": 20,
+          "subsample": 0.9,
+          "colsample_bytree": 0.9,
+          "reg_lambda": 1.0
+        },
+        "early_stopping_rounds": 200,
+        "best_iteration": 4000,
+        "train_seconds": 0.629,
+        "threshold": 0.35470362689131746,
+        "threshold_objective": "youden_j",
+        "threshold_selected_on": "validation",
+        "validation_metrics": {
+          "n_rows": 3937,
+          "n_positive": 1871,
+          "n_negative": 2066,
+          "threshold": 0.35470362689131746,
+          "tp": 1789,
+          "fp": 37,
+          "tn": 2029,
+          "fn": 82,
+          "accuracy": 0.969773939547879,
+          "precision": 0.97973713033954,
+          "recall": 0.9561731694281133,
+          "f1": 0.967811739248039,
+          "roc_auc": 0.9948467023292802,
+          "mcc": 0.9395776542018314,
+          "false_positive_rate": 0.017909002904162634,
+          "false_negative_rate": 0.043826830571886695,
+          "specificity": 0.9820909970958374,
+          "balanced_accuracy": 0.9691320832619753,
+          "average_precision": 0.9952126024040177,
+          "negative_predictive_value": 0.961155850307911,
+          "confusion_matrix": {
+            "tp": 1789,
+            "fp": 37,
+            "tn": 2029,
+            "fn": 82
+          }
+        },
+        "train_metrics": {
+          "n_rows": 18369,
+          "n_positive": 8730,
+          "n_negative": 9639,
+          "threshold": 0.35470362689131746,
+          "tp": 8711,
+          "fp": 4,
+          "tn": 9635,
+          "fn": 19,
+          "accuracy": 0.9987478904676357,
+          "precision": 0.9995410212277682,
+          "recall": 0.997823596792669,
+          "f1": 0.9986815706506162,
+          "roc_auc": 0.9999907663205285,
+          "mcc": 0.9974907671604958,
+          "false_positive_rate": 0.00041498080713766987,
+          "false_negative_rate": 0.0021764032073310425,
+          "specificity": 0.9995850191928624,
+          "balanced_accuracy": 0.9987043079927657,
+          "average_precision": 0.9999900166060084,
+          "negative_predictive_value": 0.9980319038740418,
+          "confusion_matrix": {
+            "tp": 8711,
+            "fp": 4,
+            "tn": 9635,
+            "fn": 19
+          }
+        },
+        "feature_importance": {
+          "byte_size": 0.010884353741496598,
+          "char_count": 0.008333333333333333,
+          "line_count": 0.034183673469387756,
+          "avg_line_length": 0.04421768707482993,
+          "max_line_length": 0.049829931972789114,
+          "whitespace_ratio": 0.04795918367346939,
+          "printable_ratio": 0.049489795918367344,
+          "non_ascii_ratio": 0.004931972789115646,
+          "token_count": 0.015136054421768708,
+          "identifier_count": 0.021598639455782314,
+          "numeric_literal_count": 0.03333333333333333,
+          "string_literal_count": 0.03554421768707483,
+          "comment_count": 0.02227891156462585,
+          "comment_ratio": 0.02891156462585034,
+          "avg_token_length": 0.04285714285714286,
+          "unique_identifier_ratio": 0.045408163265306126,
+          "byte_entropy": 0.036564625850340135,
+          "char_diversity": 0.026530612244897958,
+          "base64_like_count": 0.01292517006802721,
+          "hex_like_count": 0.005952380952380952,
+          "long_encoded_string_count": 0.002210884353741497,
+          "max_encoded_run_length": 0.011904761904761904,
+          "url_count": 0.009523809523809525,
+          "ip_address_count": 0.00901360544217687,
+          "max_string_length": 0.04013605442176871,
+          "escape_density": 0.03571428571428571,
+          "char_code_count": 0.014625850340136054,
+          "concat_count": 0.023299319727891156,
+          "replace_chain_count": 0.004591836734693878,
+          "short_identifier_ratio": 0.0445578231292517,
+          "format_operator_count": 0.017857142857142856,
+          "obfuscation_score": 0.007482993197278911,
+          "ps_invoke_expression_count": 0.005272108843537415,
+          "ps_encoded_command_count": 0.0006802721088435374,
+          "ps_download_count": 0.013775510204081633,
+          "ps_process_exec_count": 0.013265306122448979,
+          "ps_registry_count": 0.005952380952380952,
+          "ps_credential_count": 0.006122448979591836,
+          "ps_amsi_count": 0.0017006802721088435,
+          "ps_hidden_window_count": 0.007993197278911564,
+          "ps_add_type_count": 0.02142857142857143,
+          "ps_bypass_count": 0.004761904761904762,
+          "ps_from_base64_count": 0.01683673469387755,
+          "ps_error_silence_count": 0.007142857142857143,
+          "ps_wmi_count": 0.004761904761904762,
+          "ps_com_count": 0.003061224489795918,
+          "ps_distinct_cmdlets": 0.030272108843537416,
+          "ps_dangerous_cmdlet_hits": 0.021768707482993196,
+          "detect_powershell_score": 0.013095238095238096,
+          "detect_python_score": 0.0037414965986394557,
+          "detect_batch_score": 0.0013605442176870747,
+          "detect_javascript_score": 0.00816326530612245,
+          "detect_shell_score": 0.004591836734693878,
+          "has_shebang": 0.0,
+          "utf8_replacement_ratio": 0.006462585034013605
+        }
+      }
+    ],
+    "selection_metric": "validation MCC at the candidate's own validation-chosen threshold",
+    "selection_tie_break": "validation ROC AUC",
+    "selected": "xgboost_d6_lr030",
+    "selection_split": "validation",
+    "threshold_selection_split": "validation"
+  },
+  "validation_metrics": {
+    "n_rows": 3937,
+    "n_positive": 1871,
+    "n_negative": 2066,
+    "threshold": 0.4617879934803036,
+    "tp": 1781,
+    "fp": 22,
+    "tn": 2044,
+    "fn": 90,
+    "accuracy": 0.9715519431038863,
+    "precision": 0.9877981142540211,
+    "recall": 0.9518973810796365,
+    "f1": 0.9695155144256941,
+    "roc_auc": 0.99445606580906,
+    "mcc": 0.9434337532047888,
+    "false_positive_rate": 0.010648596321393998,
+    "false_negative_rate": 0.048102618920363445,
+    "specificity": 0.989351403678606,
+    "balanced_accuracy": 0.9706243923791212,
+    "average_precision": 0.9948829844314689,
+    "negative_predictive_value": 0.9578256794751641,
+    "confusion_matrix": {
+      "tp": 1781,
+      "fp": 22,
+      "tn": 2044,
+      "fn": 90
+    }
+  },
+  "test_metrics": {
+    "n_rows": 3936,
+    "n_positive": 1871,
+    "n_negative": 2065,
+    "threshold": 0.4617879934803036,
+    "tp": 1795,
+    "fp": 35,
+    "tn": 2030,
+    "fn": 76,
+    "accuracy": 0.9717987804878049,
+    "precision": 0.9808743169398907,
+    "recall": 0.9593800106894709,
+    "f1": 0.9700081059173197,
+    "roc_auc": 0.9949274190104347,
+    "mcc": 0.9436081674703147,
+    "false_positive_rate": 0.01694915254237288,
+    "false_negative_rate": 0.040619989310529125,
+    "specificity": 0.9830508474576272,
+    "balanced_accuracy": 0.9712154290735491,
+    "average_precision": 0.9953252748742835,
+    "negative_predictive_value": 0.9639126305792972,
+    "confusion_matrix": {
+      "tp": 1795,
+      "fp": 35,
+      "tn": 2030,
+      "fn": 76
+    }
+  },
+  "candidate": {
+    "name": "script_candidate",
+    "version": "0.1.0",
+    "artifact": "experiments\\exp-009-script-model\\exp-009-script-model.joblib",
+    "artifact_sha256": "c362608873cf754dbbf2d73ec41167eabb6085df9b68ff8e08810bf55d6e7fc2",
+    "artifact_model_sha256": "4873cf75d771751152436e00e9f7c1d97a271256ab149786426d1a727ca3dd65",
+    "sidecar": "experiments\\exp-009-script-model\\script_candidate.sidecar.json",
+    "capability": "script_malware_classification",
+    "supported_format": "script",
+    "supported_script_types": [
+      "powershell"
+    ],
+    "status": "experimental_candidate",
+    "is_active": false,
+    "activation": {
+      "eligible": false,
+      "is_active": false,
+      "auto_activate": false,
+      "reason": "This sprint establishes a dataset, a feature schema and a first candidate. Activation is a separate decision with its own authority, its own routing impact and its own rollback plan, and the brief withholds it. No production model or routing path was touched."
+    },
+    "routing_changed": false
+  },
+  "security": {
+    "all_analysis_static": true,
+    "samples_executed": 0,
+    "subprocess_calls": 0,
+    "raw_script_contents_stored": false,
+    "extractor_static_only_proof": {
+      "extractor": "malguard\\ml\\script_features.py",
+      "imports_checked": [
+        "__future__",
+        "hashlib",
+        "malguard",
+        "math",
+        "re",
+        "typing"
+      ],
+      "forbidden_modules": [
+        "ctypes",
+        "importlib",
+        "os",
+        "pty",
+        "runpy",
+        "shutil",
+        "subprocess",
+        "webbrowser"
+      ],
+      "forbidden_calls": [
+        "__import__",
+        "breakpoint",
+        "compile",
+        "eval",
+        "exec"
+      ],
+      "forbidden_imports_found": [],
+      "forbidden_calls_found": [],
+      "static_only": true
+    },
+    "self_check": {
+      "fixtures": [
+        {
+          "fixture": "benign.ps1",
+          "bytes": 153,
+          "detected_type": "powershell",
+          "detection_score": 0.35,
+          "detection_evidence": "4/16 powershell markers; extension hint .ps1 -> powershell",
+          "deterministic": true,
+          "finite": true
+        },
+        {
+          "fixture": "malicious.ps1",
+          "bytes": 329,
+          "detected_type": "powershell",
+          "detection_score": 0.6,
+          "detection_evidence": "8/16 powershell markers; extension hint .ps1 -> powershell",
+          "deterministic": true,
+          "finite": true
+        },
+        {
+          "fixture": "shell_content_in_ps1_name.ps1",
+          "bytes": 60,
+          "detected_type": "shell",
+          "detection_score": 0.25,
+          "detection_evidence": "3/12 shell markers; extension hint .ps1 -> powershell",
+          "deterministic": true,
+          "finite": true
+        },
+        {
+          "fixture": "empty.ps1",
+          "bytes": 0,
+          "detected_type": "unknown",
+          "detection_score": 0.0,
+          "detection_evidence": "no language markers matched; extension hint .ps1 -> powershell, unconfirmed by content",
+          "deterministic": true,
+          "finite": true
+        },
+        {
+          "fixture": "not_a_script.ps1",
+          "bytes": 20,
+          "detected_type": "unknown",
+          "detection_score": 0.0,
+          "detection_evidence": "no language markers matched; extension hint .ps1 -> powershell, unconfirmed by content",
+          "deterministic": true,
+          "finite": true
+        },
+        {
+          "fixture": "obfuscated.ps1",
+          "bytes": 169,
+          "detected_type": "powershell",
+          "detection_score": 0.1625,
+          "detection_evidence": "1/16 powershell markers; extension hint .ps1 -> powershell",
+          "deterministic": true,
+          "finite": true
+        }
+      ],
+      "feature_count": 55,
+      "schema_id": "26869606c400d673",
+      "schema_version": "0.1.0",
+      "deterministic": true,
+      "all_finite": true,
+      "no_execution": {
+        "extractor": "malguard\\ml\\script_features.py",
+        "imports_checked": [
+          "__future__",
+          "hashlib",
+          "malguard",
+          "math",
+          "re",
+          "typing"
+        ],
+        "forbidden_modules": [
+          "ctypes",
+          "importlib",
+          "os",
+          "pty",
+          "runpy",
+          "shutil",
+          "subprocess",
+          "webbrowser"
+        ],
+        "forbidden_calls": [
+          "__import__",
+          "breakpoint",
+          "compile",
+          "eval",
+          "exec"
+        ],
+        "forbidden_imports_found": [],
+        "forbidden_calls_found": [],
+        "static_only": true
+      },
+      "passed": true
+    }
+  },
+  "smoke_test": {
+    "artifact": "experiments\\exp-009-script-model\\exp-009-script-model.joblib",
+    "feature_names_match_contract": true,
+    "schema_id_match": true,
+    "threshold_match": true,
+    "scores_identical": true,
+    "score_min": 5.007958492342368e-08,
+    "score_max": 0.021468963474035263,
+    "scores_finite": true,
+    "predicted_positive_rate": 0.0,
+    "rows_scored": 512,
+    "feature_count": 55,
+    "activated_flag": false,
+    "production_dir_hit": false
+  },
+  "provenance": {
+    "experiment_id": "script-ml-foundation-v0.1.0",
+    "run_name": "exp-009-script-model",
+    "dataset_identity": "wwe123/Benign_and_malicious_PowerShell_scripts",
+    "dataset_source": "https://huggingface.co/datasets/wwe123/Benign_and_malicious_PowerShell_scripts",
+    "dataset_digest": "1faaea0e93851f98f74a27e9d64430e1db1da80bd6c56b58c5ffbe7ae12f9fa0",
+    "dataset_archive_bytes": 5211688057,
+    "dataset_archive": "datasets\\powershell\\raw\\ast_ps1_by_label.tar.gz",
+    "full_corpus": true,
+    "rows_total": 30595,
+    "schema_id": "26869606c400d673",
+    "schema_version": "0.1.0",
+    "n_features": 55,
+    "split_strategy": "stratified_random_after_deduplication",
+    "split_description": "TRAIN = 70% of the deduplicated corpus, stratified by label; VALIDATION = 15%, stratified by label, and the only split any selection or threshold decision may read; TEST = 15%, held out until the candidate and threshold are fixed; CHALLENGE = unused in this sprint",
+    "split_sizes": {
+      "train": 18369,
+      "validation": 3937,
+      "test": 3936,
+      "challenge": 0
+    },
+    "split_positives": {
+      "train": 8730,
+      "validation": 1871,
+      "test": 1871,
+      "challenge": 0
+    },
+    "split_fingerprint": "70cbf9194c2c32655561430c22f12efd",
+    "random_seed": 20261006,
+    "selection_metric": "validation MCC at the candidate's own validation-chosen threshold",
+    "selection_tie_break": "validation ROC AUC",
+    "threshold": {
+      "value": 0.4617879934803036,
+      "objective": "youden_j",
+      "selected_on": "validation"
+    },
+    "row_accounting": {
+      "rows_before_deduplication": 30595,
+      "distinct_sha256": 26260,
+      "duplicates_removed": 4313,
+      "label_conflict_rows_excluded": 40,
+      "label_conflict_hashes": 18,
+      "missing_label_rows_excluded": 0,
+      "empty_rows_excluded": 0,
+      "rows_after_deduplication": 26242,
+      "identity": "SHA-256 of raw file bytes",
+      "policy": "deduplicated before splitting; the first row of each hash group is kept; hashes with conflicting labels are excluded entirely and counted, never relabelled",
+      "source_dataset_modified": false
+    },
+    "trained_at": "2026-10-06T18:53:52.315510+00:00",
+    "activated": false,
+    "production_dir_hit": false,
+    "synthetic_smoke": false,
+    "held_out_test_read_count": 1,
+    "test_used_for_selection": false,
+    "ledger": {
+      "entries": [
+        {
+          "decision": "deduplication",
+          "split": "train",
+          "detail": "26242 of 30595 rows retained before splitting"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate xgboost_d6_lr030; MCC 0.943434, AUC 0.994456 on validation only"
+        },
+        {
+          "decision": "threshold_selection",
+          "split": "validation",
+          "detail": "xgboost_d6_lr030: threshold 0.4617880 by youden_j from 999 validation candidates"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate xgboost_d6_lr010_es; MCC 0.939942, AUC 0.994594 on validation only"
+        },
+        {
+          "decision": "threshold_selection",
+          "split": "validation",
+          "detail": "xgboost_d6_lr010_es: threshold 0.3113037 by youden_j from 999 validation candidates"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate lightgbm_lr010_es; MCC 0.939578, AUC 0.994847 on validation only"
+        },
+        {
+          "decision": "threshold_selection",
+          "split": "validation",
+          "detail": "lightgbm_lr010_es: threshold 0.3547036 by youden_j from 999 validation candidates"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "selected 'xgboost_d6_lr030' on validation MCC at the candidate's own validation-chosen threshold (val MCC 0.943434); runner-up xgboost_d6_lr010_es"
+        },
+        {
+          "decision": "final_evaluation",
+          "split": "test",
+          "detail": "single read of the held-out script test split for the selected candidate at its already-chosen threshold; no parameter, feature or threshold was chosen with knowledge of these rows",
+          "purpose": "final_evaluation"
+        }
+      ],
+      "test_access_count": 1,
+      "test_accesses": [
+        {
+          "decision": "final_evaluation",
+          "split": "test",
+          "detail": "single read of the held-out script test split for the selected candidate at its already-chosen threshold; no parameter, feature or threshold was chosen with knowledge of these rows",
+          "purpose": "final_evaluation"
+        }
+      ],
+      "selection_purposes": [
+        "calibration",
+        "early_stopping",
+        "ensemble_weighting",
+        "feature_selection",
+        "hyperparameter_tuning",
+        "model_selection",
+        "threshold_selection"
+      ]
+    },
+    "feature_importance_top": {
+      "avg_line_length": 0.23310549473376166,
+      "ps_from_base64_count": 0.10348311112958421,
+      "base64_like_count": 0.0988734297749366,
+      "char_code_count": 0.05334093434063928,
+      "ps_download_count": 0.042236556241148776,
+      "ps_hidden_window_count": 0.032472734940915106,
+      "long_encoded_string_count": 0.029705989962737753,
+      "ps_invoke_expression_count": 0.019332543572774707,
+      "whitespace_ratio": 0.018935205999014493,
+      "max_encoded_run_length": 0.018245118369561542,
+      "ps_registry_count": 0.01755076900829491,
+      "ps_add_type_count": 0.016984966368032563,
+      "escape_density": 0.016868476548265152,
+      "line_count": 0.016582087425327546,
+      "utf8_replacement_ratio": 0.016256357376849363
+    },
+    "software": {
+      "python": "3.12.0",
+      "numpy": "2.4.6",
+      "scikit-learn": "1.9.0",
+      "xgboost": "3.3.0",
+      "lightgbm": "4.7.0",
+      "joblib": "1.5.3"
+    },
+    "artifact_sha256": "c362608873cf754dbbf2d73ec41167eabb6085df9b68ff8e08810bf55d6e7fc2",
+    "artifact_model_sha256": "4873cf75d771751152436e00e9f7c1d97a271256ab149786426d1a727ca3dd65"
+  }
+}

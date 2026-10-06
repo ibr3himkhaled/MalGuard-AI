@@ -1,0 +1,151 @@
+{
+  "experiment_id": "script-ml-foundation-v0.1.0",
+  "run_name": "exp-009-script-model",
+  "dataset_identity": "wwe123/Benign_and_malicious_PowerShell_scripts",
+  "dataset_source": "https://huggingface.co/datasets/wwe123/Benign_and_malicious_PowerShell_scripts",
+  "dataset_digest": "1faaea0e93851f98f74a27e9d64430e1db1da80bd6c56b58c5ffbe7ae12f9fa0",
+  "dataset_archive_bytes": 5211688057,
+  "dataset_archive": "datasets\\powershell\\raw\\ast_ps1_by_label.tar.gz",
+  "full_corpus": true,
+  "rows_total": 30595,
+  "schema_id": "26869606c400d673",
+  "schema_version": "0.1.0",
+  "n_features": 55,
+  "split_strategy": "stratified_random_after_deduplication",
+  "split_description": "TRAIN = 70% of the deduplicated corpus, stratified by label; VALIDATION = 15%, stratified by label, and the only split any selection or threshold decision may read; TEST = 15%, held out until the candidate and threshold are fixed; CHALLENGE = unused in this sprint",
+  "split_sizes": {
+    "train": 18369,
+    "validation": 3937,
+    "test": 3936,
+    "challenge": 0
+  },
+  "split_positives": {
+    "train": 8730,
+    "validation": 1871,
+    "test": 1871,
+    "challenge": 0
+  },
+  "split_fingerprint": "70cbf9194c2c32655561430c22f12efd",
+  "random_seed": 20261006,
+  "selection_metric": "validation MCC at the candidate's own validation-chosen threshold",
+  "selection_tie_break": "validation ROC AUC",
+  "threshold": {
+    "value": 0.4617879934803036,
+    "objective": "youden_j",
+    "selected_on": "validation"
+  },
+  "row_accounting": {
+    "rows_before_deduplication": 30595,
+    "distinct_sha256": 26260,
+    "duplicates_removed": 4313,
+    "label_conflict_rows_excluded": 40,
+    "label_conflict_hashes": 18,
+    "missing_label_rows_excluded": 0,
+    "empty_rows_excluded": 0,
+    "rows_after_deduplication": 26242,
+    "identity": "SHA-256 of raw file bytes",
+    "policy": "deduplicated before splitting; the first row of each hash group is kept; hashes with conflicting labels are excluded entirely and counted, never relabelled",
+    "source_dataset_modified": false
+  },
+  "trained_at": "2026-10-06T18:53:52.315510+00:00",
+  "activated": false,
+  "production_dir_hit": false,
+  "synthetic_smoke": false,
+  "held_out_test_read_count": 1,
+  "test_used_for_selection": false,
+  "ledger": {
+    "entries": [
+      {
+        "decision": "deduplication",
+        "split": "train",
+        "detail": "26242 of 30595 rows retained before splitting"
+      },
+      {
+        "decision": "model_selection",
+        "split": "validation",
+        "detail": "scored candidate xgboost_d6_lr030; MCC 0.943434, AUC 0.994456 on validation only"
+      },
+      {
+        "decision": "threshold_selection",
+        "split": "validation",
+        "detail": "xgboost_d6_lr030: threshold 0.4617880 by youden_j from 999 validation candidates"
+      },
+      {
+        "decision": "model_selection",
+        "split": "validation",
+        "detail": "scored candidate xgboost_d6_lr010_es; MCC 0.939942, AUC 0.994594 on validation only"
+      },
+      {
+        "decision": "threshold_selection",
+        "split": "validation",
+        "detail": "xgboost_d6_lr010_es: threshold 0.3113037 by youden_j from 999 validation candidates"
+      },
+      {
+        "decision": "model_selection",
+        "split": "validation",
+        "detail": "scored candidate lightgbm_lr010_es; MCC 0.939578, AUC 0.994847 on validation only"
+      },
+      {
+        "decision": "threshold_selection",
+        "split": "validation",
+        "detail": "lightgbm_lr010_es: threshold 0.3547036 by youden_j from 999 validation candidates"
+      },
+      {
+        "decision": "model_selection",
+        "split": "validation",
+        "detail": "selected 'xgboost_d6_lr030' on validation MCC at the candidate's own validation-chosen threshold (val MCC 0.943434); runner-up xgboost_d6_lr010_es"
+      },
+      {
+        "decision": "final_evaluation",
+        "split": "test",
+        "detail": "single read of the held-out script test split for the selected candidate at its already-chosen threshold; no parameter, feature or threshold was chosen with knowledge of these rows",
+        "purpose": "final_evaluation"
+      }
+    ],
+    "test_access_count": 1,
+    "test_accesses": [
+      {
+        "decision": "final_evaluation",
+        "split": "test",
+        "detail": "single read of the held-out script test split for the selected candidate at its already-chosen threshold; no parameter, feature or threshold was chosen with knowledge of these rows",
+        "purpose": "final_evaluation"
+      }
+    ],
+    "selection_purposes": [
+      "calibration",
+      "early_stopping",
+      "ensemble_weighting",
+      "feature_selection",
+      "hyperparameter_tuning",
+      "model_selection",
+      "threshold_selection"
+    ]
+  },
+  "feature_importance_top": {
+    "avg_line_length": 0.23310549473376166,
+    "ps_from_base64_count": 0.10348311112958421,
+    "base64_like_count": 0.0988734297749366,
+    "char_code_count": 0.05334093434063928,
+    "ps_download_count": 0.042236556241148776,
+    "ps_hidden_window_count": 0.032472734940915106,
+    "long_encoded_string_count": 0.029705989962737753,
+    "ps_invoke_expression_count": 0.019332543572774707,
+    "whitespace_ratio": 0.018935205999014493,
+    "max_encoded_run_length": 0.018245118369561542,
+    "ps_registry_count": 0.01755076900829491,
+    "ps_add_type_count": 0.016984966368032563,
+    "escape_density": 0.016868476548265152,
+    "line_count": 0.016582087425327546,
+    "utf8_replacement_ratio": 0.016256357376849363
+  },
+  "software": {
+    "python": "3.12.0",
+    "numpy": "2.4.6",
+    "scikit-learn": "1.9.0",
+    "xgboost": "3.3.0",
+    "lightgbm": "4.7.0",
+    "joblib": "1.5.3"
+  },
+  "artifact_sha256": "c362608873cf754dbbf2d73ec41167eabb6085df9b68ff8e08810bf55d6e7fc2",
+  "artifact_model_sha256": "4873cf75d771751152436e00e9f7c1d97a271256ab149786426d1a727ca3dd65"
+}
