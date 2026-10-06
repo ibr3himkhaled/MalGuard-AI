@@ -1,0 +1,355 @@
+{
+  "population": {
+    "description": "the 12 official EMBER2024 APK test weeks, de-duplicated on sample sha256; both models scored the identical rows",
+    "rows": 48000,
+    "positives": 24000,
+    "negatives": 24000,
+    "distinct_samples": 48000,
+    "source_files": [
+      "2024-09-22_2024-09-28_APK_test.jsonl",
+      "2024-09-29_2024-10-05_APK_test.jsonl",
+      "2024-10-06_2024-10-12_APK_test.jsonl",
+      "2024-10-13_2024-10-19_APK_test.jsonl",
+      "2024-10-20_2024-10-26_APK_test.jsonl",
+      "2024-10-27_2024-11-02_APK_test.jsonl",
+      "2024-11-03_2024-11-09_APK_test.jsonl",
+      "2024-11-10_2024-11-16_APK_test.jsonl",
+      "2024-11-17_2024-11-23_APK_test.jsonl",
+      "2024-11-24_2024-11-30_APK_test.jsonl",
+      "2024-12-01_2024-12-07_APK_test.jsonl",
+      "2024-12-08_2024-12-14_APK_test.jsonl"
+    ]
+  },
+  "candidate": {
+    "label": "apk_candidate v0.1.0",
+    "threshold": 0.44627852932006884,
+    "threshold_objective": "youden_j",
+    "threshold_selected_on": "validation",
+    "metrics": {
+      "n_rows": 48000,
+      "n_positive": 24000,
+      "n_negative": 24000,
+      "threshold": 0.44627852932006884,
+      "tp": 21226,
+      "fp": 1503,
+      "tn": 22497,
+      "fn": 2774,
+      "accuracy": 0.9108958333333333,
+      "precision": 0.9338730256500506,
+      "recall": 0.8844166666666666,
+      "f1": 0.9084722549166471,
+      "roc_auc": 0.9708936649305555,
+      "mcc": 0.8229464886518183,
+      "false_positive_rate": 0.062625,
+      "false_negative_rate": 0.11558333333333333,
+      "specificity": 0.937375,
+      "balanced_accuracy": 0.9108958333333332,
+      "average_precision": 0.9724265217147235,
+      "negative_predictive_value": 0.8902299077994539,
+      "confusion_matrix": {
+        "tp": 21226,
+        "fp": 1503,
+        "tn": 22497,
+        "fn": 2774
+      },
+      "at_threshold_0_5": {
+        "n_rows": 48000,
+        "n_positive": 24000,
+        "n_negative": 24000,
+        "threshold": 0.5,
+        "tp": 20892,
+        "fp": 1313,
+        "tn": 22687,
+        "fn": 3108,
+        "accuracy": 0.9078958333333333,
+        "precision": 0.9408691736095474,
+        "recall": 0.8705,
+        "f1": 0.9043177145330592,
+        "roc_auc": 0.9708936649305555,
+        "mcc": 0.818082968985614,
+        "false_positive_rate": 0.05470833333333333,
+        "false_negative_rate": 0.1295,
+        "specificity": 0.9452916666666666,
+        "balanced_accuracy": 0.9078958333333333,
+        "average_precision": 0.9724265217147235,
+        "negative_predictive_value": 0.8795115332428766,
+        "confusion_matrix": {
+          "tp": 20892,
+          "fp": 1313,
+          "tn": 22687,
+          "fn": 3108
+        }
+      }
+    }
+  },
+  "incumbent": {
+    "label": "xgboost_v1.0 (incumbent, universal)",
+    "artifact": "D:\\MalGuard\\models\\xgboost_v1.0.joblib",
+    "artifact_sha256": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+    "threshold": 0.5,
+    "threshold_source": "library default, as recorded in the sidecar",
+    "metrics": {
+      "n_rows": 48000,
+      "n_positive": 24000,
+      "n_negative": 24000,
+      "threshold": 0.5,
+      "tp": 20729,
+      "fp": 2546,
+      "tn": 21454,
+      "fn": 3271,
+      "accuracy": 0.8788125,
+      "precision": 0.8906122448979592,
+      "recall": 0.8637083333333333,
+      "f1": 0.8769539925965097,
+      "roc_auc": 0.9532965442708333,
+      "mcc": 0.7579709196157741,
+      "false_positive_rate": 0.10608333333333334,
+      "false_negative_rate": 0.13629166666666667,
+      "specificity": 0.8939166666666667,
+      "balanced_accuracy": 0.8788125,
+      "average_precision": 0.9535302807313507,
+      "negative_predictive_value": 0.8677047522750253,
+      "confusion_matrix": {
+        "tp": 20729,
+        "fp": 2546,
+        "tn": 21454,
+        "fn": 3271
+      }
+    }
+  },
+  "deltas_candidate_minus_incumbent": {
+    "roc_auc": {
+      "candidate": 0.9708936649305555,
+      "incumbent": 0.9532965442708333,
+      "delta": 0.017597120659722187,
+      "favourable": true
+    },
+    "mcc": {
+      "candidate": 0.8229464886518183,
+      "incumbent": 0.7579709196157741,
+      "delta": 0.06497556903604418,
+      "favourable": true
+    },
+    "f1": {
+      "candidate": 0.9084722549166471,
+      "incumbent": 0.8769539925965097,
+      "delta": 0.031518262320137325,
+      "favourable": true
+    },
+    "precision": {
+      "candidate": 0.9338730256500506,
+      "incumbent": 0.8906122448979592,
+      "delta": 0.04326078075209139,
+      "favourable": true
+    },
+    "recall": {
+      "candidate": 0.8844166666666666,
+      "incumbent": 0.8637083333333333,
+      "delta": 0.02070833333333333,
+      "favourable": true
+    },
+    "false_positive_rate": {
+      "candidate": 0.062625,
+      "incumbent": 0.10608333333333334,
+      "delta": -0.043458333333333335,
+      "favourable": true
+    },
+    "false_negative_rate": {
+      "candidate": 0.11558333333333333,
+      "incumbent": 0.13629166666666667,
+      "delta": -0.020708333333333342,
+      "favourable": true
+    },
+    "accuracy": {
+      "candidate": 0.9108958333333333,
+      "incumbent": 0.8788125,
+      "delta": 0.03208333333333335,
+      "favourable": true
+    }
+  },
+  "same_threshold_0_5": {
+    "candidate": {
+      "n_rows": 48000,
+      "n_positive": 24000,
+      "n_negative": 24000,
+      "threshold": 0.5,
+      "tp": 20892,
+      "fp": 1313,
+      "tn": 22687,
+      "fn": 3108,
+      "accuracy": 0.9078958333333333,
+      "precision": 0.9408691736095474,
+      "recall": 0.8705,
+      "f1": 0.9043177145330592,
+      "roc_auc": 0.9708936649305555,
+      "mcc": 0.818082968985614,
+      "false_positive_rate": 0.05470833333333333,
+      "false_negative_rate": 0.1295,
+      "specificity": 0.9452916666666666,
+      "balanced_accuracy": 0.9078958333333333,
+      "average_precision": 0.9724265217147235,
+      "negative_predictive_value": 0.8795115332428766,
+      "confusion_matrix": {
+        "tp": 20892,
+        "fp": 1313,
+        "tn": 22687,
+        "fn": 3108
+      }
+    },
+    "incumbent": {
+      "n_rows": 48000,
+      "n_positive": 24000,
+      "n_negative": 24000,
+      "threshold": 0.5,
+      "tp": 20729,
+      "fp": 2546,
+      "tn": 21454,
+      "fn": 3271,
+      "accuracy": 0.8788125,
+      "precision": 0.8906122448979592,
+      "recall": 0.8637083333333333,
+      "f1": 0.8769539925965097,
+      "roc_auc": 0.9532965442708333,
+      "mcc": 0.7579709196157741,
+      "false_positive_rate": 0.10608333333333334,
+      "false_negative_rate": 0.13629166666666667,
+      "specificity": 0.8939166666666667,
+      "balanced_accuracy": 0.8788125,
+      "average_precision": 0.9535302807313507,
+      "negative_predictive_value": 0.8677047522750253,
+      "confusion_matrix": {
+        "tp": 20729,
+        "fp": 2546,
+        "tn": 21454,
+        "fn": 3271
+      }
+    },
+    "note": "both models at 0.5, so the comparison cannot be an artefact of the candidate's validation-chosen operating point"
+  },
+  "auc_comparison": {
+    "model_a": "apk_candidate v0.1.0",
+    "model_b": "xgboost_v1.0 (incumbent, universal)",
+    "auc_a": 0.9708936649305555,
+    "auc_b": 0.9532965442708333,
+    "difference": 0.017597120659722187,
+    "method": "DeLong (Sun & Xu fast two-AUC covariance)",
+    "paired": true,
+    "p_value": 1.088584340876146e-200,
+    "confidence_interval": [
+      0.01645604802447793,
+      0.018738193294966444
+    ],
+    "n_rows": 48000,
+    "n_positive": 24000,
+    "comparable": true,
+    "comparability_reason": "comparable: same corpus, same evaluation split, same selection protocol. identical held-out APK test rows, identical labels, identical threshold-free metric definitions; the two models differ in training data and selection protocol, which is the comparison rather than a comparability defect"
+  },
+  "incumbent_reproduction": {
+    "accuracy": {
+      "reproduced": 0.8788125,
+      "published": 0.8788125,
+      "abs_diff": 0.0,
+      "published_rows": 96000,
+      "published_positives": 48000
+    },
+    "roc_auc": {
+      "reproduced": 0.9532965442708333,
+      "published": 0.9532965442708333,
+      "abs_diff": 0.0,
+      "published_rows": 96000,
+      "published_positives": 48000
+    },
+    "f1": {
+      "reproduced": 0.8769539925965097,
+      "published": 0.8769539925965097,
+      "abs_diff": 0.0,
+      "published_rows": 96000,
+      "published_positives": 48000
+    },
+    "precision": {
+      "reproduced": 0.8906122448979592,
+      "published": 0.8906122448979592,
+      "abs_diff": 0.0,
+      "published_rows": 96000,
+      "published_positives": 48000
+    },
+    "recall": {
+      "reproduced": 0.8637083333333333,
+      "published": 0.8637083333333333,
+      "abs_diff": 0.0,
+      "published_rows": 96000,
+      "published_positives": 48000
+    },
+    "mcc": {
+      "reproduced": 0.7579709196157741,
+      "published": 0.7579709196157741,
+      "abs_diff": 0.0,
+      "published_rows": 96000,
+      "published_positives": 48000
+    },
+    "all_match_within_1e-9": true
+  },
+  "incumbent_published_evidence": "docs\\audit\\evidence\\m3\\heldout_split_metrics.json",
+  "protocol": {
+    "held_out_test_read_count": 1,
+    "test_used_for_selection": false,
+    "ledger": {
+      "entries": [
+        {
+          "decision": "deduplication",
+          "split": "train",
+          "detail": "256000 of 512000 rows retained before splitting"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate xgboost_d6_lr03 on validation"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate xgboost_d3_lr10 on validation"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate lightgbm_default on validation"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "selected 'xgboost_d6_lr03' on validation MCC at the candidate's own validation-chosen threshold (val MCC 0.850376, val AUC 0.977552); runner-up lightgbm_default"
+        },
+        {
+          "decision": "threshold_selection",
+          "split": "validation",
+          "detail": "threshold 0.446279 chosen on validation by youden_j (objective value 0.850000) from 999 candidates"
+        },
+        {
+          "decision": "final_evaluation",
+          "split": "test",
+          "detail": "single read of the held-out APK test weeks for the selected candidate and the incumbent on the identical rows; no parameter, feature or threshold was selected here",
+          "purpose": "final_evaluation"
+        }
+      ],
+      "test_access_count": 1,
+      "test_accesses": [
+        {
+          "decision": "final_evaluation",
+          "split": "test",
+          "detail": "single read of the held-out APK test weeks for the selected candidate and the incumbent on the identical rows; no parameter, feature or threshold was selected here",
+          "purpose": "final_evaluation"
+        }
+      ],
+      "selection_purposes": [
+        "calibration",
+        "early_stopping",
+        "ensemble_weighting",
+        "feature_selection",
+        "hyperparameter_tuning",
+        "model_selection",
+        "threshold_selection"
+      ]
+    }
+  }
+}
