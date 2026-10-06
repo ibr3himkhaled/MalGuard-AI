@@ -1,0 +1,146 @@
+{
+  "experiment_id": "python-script-ml-foundation-v0.1.0",
+  "run_name": null,
+  "generated_utc": "2026-10-06T21:31:06.673576Z",
+  "objective": "establish the first Python-script malware detection ML capability: dataset discovery gate, static feature schema, first evaluated candidate",
+  "final_decision": "DATASET_NOT_FOUND",
+  "status": "stopped_at_dataset_gate",
+  "stop_reason": "No accessible dataset of Python scripts with benign/malicious labels could be established under the sprint's constraints (Python source content, benign and malicious labels, static-only analysis, accessible data, reproducible provenance, no fabrication).",
+  "report": "docs/ml/PYTHON_SCRIPT_ML_FOUNDATION_REPORT.md",
+  "dataset": null,
+  "dataset_quality": null,
+  "schema": null,
+  "split": null,
+  "training": null,
+  "held_out_test": null,
+  "candidate": null,
+  "focused_tests": "not_run_dataset_unavailable",
+  "ruff": "not_run_no_source_files_created",
+  "discovery": {
+    "scope": "targeted, bounded sweep: Hugging Face search API (~40 query variants, tag filter, direct-ID probes), GitHub repository search, Zenodo records, web search; local repository and dataset registry inspected first",
+    "local_findings": {
+      "datasets_dir": [
+        "bodmas",
+        "cic_maldroid",
+        "contagio_pdf",
+        "drebin",
+        "ember",
+        "ember2024",
+        "powershell",
+        "sorel"
+      ],
+      "python_dataset_present": false,
+      "registry_entries": "datasets/MANIFEST.json covers PE/APK/PDF/PowerShell; no Python script dataset registered",
+      "repo_references": "no planned or existing Python-script dataset reference found in docs/, experiments/ or scripts/"
+    },
+    "candidates": [
+      {
+        "id": "wwe123/Benign_and_malicious_PowerShell_scripts",
+        "source": "Hugging Face",
+        "verdict": "wrong_language",
+        "reason": "PowerShell-only; the corpus already used by the prior script ML sprint"
+      },
+      {
+        "id": "Er1111c/Malicious_code_classification",
+        "source": "Hugging Face",
+        "verdict": "wrong_language",
+        "reason": "text+label rows but sampled content is PowerShell (downloaders and benign functions); no language column; no Python subset identifiable"
+      },
+      {
+        "id": "Hugnd-UIT/ML-Based-Malicious-Package-Detection",
+        "source": "Hugging Face",
+        "verdict": "wrong_modality",
+        "reason": "QUT-DV25/DySec: dynamic install traces (syscall/TCP/file-op/opensnoop) of 14,271 PyPI packages; not Python source and requires execution-based behavior, violating the static-only rule"
+      },
+      {
+        "id": "asure22/python_obfuscated",
+        "source": "Hugging Face",
+        "verdict": "no_labels",
+        "reason": "Python function corpus (original + obfuscated token tables); no benign/malicious labels"
+      },
+      {
+        "id": "ammarnasr/Python-Security-Code-Dataset",
+        "source": "Hugging Face",
+        "verdict": "no_labels",
+        "reason": "Python snippets, 1,119 train / 336 valid / 144 test; no label column"
+      },
+      {
+        "id": "wwe123/Exploit-DB-EX",
+        "source": "Hugging Face",
+        "verdict": "malicious_only",
+        "reason": "multi-language exploit code dump (data.7z); no benign class"
+      },
+      {
+        "id": "PatoFlamejanteTV/MalwareSource",
+        "source": "Hugging Face",
+        "verdict": "malicious_only",
+        "reason": "mirror of Fello malwares source; no benign class; license unknown"
+      },
+      {
+        "id": "mikosovsky/malware-vxunderground-2024-code-decompiled",
+        "source": "Hugging Face",
+        "verdict": "malicious_only",
+        "reason": "malware sources and decompiled C pseudocode; no benign class, not Python-specific"
+      },
+      {
+        "id": "iosifache/DikeDataset",
+        "source": "GitHub",
+        "verdict": "wrong_modality",
+        "reason": "benign+malicious PE/OLE files; no Python scripts"
+      },
+      {
+        "id": "DataDog/malicious-software-packages-dataset",
+        "source": "GitHub",
+        "verdict": "malicious_only",
+        "reason": "labeled malicious PyPI/npm samples but no benign class in-repo"
+      },
+      {
+        "id": "dasfreak/Backstabbers-Knife-Collection",
+        "source": "GitHub",
+        "verdict": "malicious_only",
+        "reason": "malicious npm/PyPI/RubyGems samples; no benign class"
+      },
+      {
+        "id": "Tele-AI-MAIL/MalwareBench",
+        "source": "Hugging Face",
+        "verdict": "wrong_modality",
+        "reason": "LLM attack-prompt benchmark (xlsx); not Python scripts"
+      },
+      {
+        "id": "suddenlyAstral/python-benign-backdoor-*",
+        "source": "Hugging Face",
+        "verdict": "wrong_label_semantics",
+        "reason": "synthetic Python tasks with injected backdoor triggers; backdoor-type labels, not benign/malicious malware labels"
+      },
+      {
+        "id": "lswqzhang/malware_text_detection",
+        "source": "known corpus",
+        "verdict": "wrong_modality",
+        "reason": "executables rendered as text; not Python source"
+      },
+      {
+        "id": "zenodo-20374302",
+        "source": "Zenodo",
+        "verdict": "not_suitable",
+        "reason": "Malware Analysis LLM research companion data; not a labeled Python-script corpus"
+      }
+    ],
+    "rejected_approaches": [
+      "composite-corpus construction (malicious-only corpus + self-assembled benign batch): would create self-made label provenance (fabrication) and unmanageable duplicate/leakage confounds for a foundation sprint",
+      "dynamic/behavioral data (QUT-DV25): violates the hard static-only rule",
+      "lowering the label requirement to benign-only or malicious-only corpora"
+    ]
+  },
+  "integrity": {
+    "dataset_content_downloaded": false,
+    "dataset_content_executed": false,
+    "dataset_content_imported": false,
+    "static_only_discipline": true,
+    "production_untouched": true,
+    "note": "Only public dataset cards, API indexes and a few hosted-viewer metadata rows were inspected remotely."
+  },
+  "limitations": [
+    "Blocking gap: an accessible corpus of Python source with a benign class; the Python-script malware literature typically builds private corpora",
+    "Potential resumption: monitor HF for a Benign_and_malicious_*_Python_scripts-style release, or obtain a licensed supply-chain malware set under project-approved composite-corpus controls"
+  ]
+}
