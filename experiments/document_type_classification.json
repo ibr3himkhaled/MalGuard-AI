@@ -1,0 +1,2772 @@
+{
+  "experiment_id": "document-type-classification-v0.1.0",
+  "run_name": "exp-010-document-model",
+  "generated_utc": "2026-10-06T23:11:19.422469+00:00",
+  "synthetic_smoke": false,
+  "objective": "establish the first defensible multi-format document-type classification capability: dataset, dedicated static feature schema, and a first evaluated 9-class candidate, with the two-label (document_type / malicious) architecture prepared but no malicious/benign model trained",
+  "dataset": {
+    "name": "simonrdavies/NapierOne (AWS Open Data: s3://napierone.com eu-north-1)",
+    "readme": "https://github.com/simonrdavies/NapierOne",
+    "license": "Edinburgh Napier University License Agreement (MIT-style, permissive) with per-subset license and attribution requirements in each subset's accompanying description pdf; attribution required per the dataset README",
+    "archives": {
+      "doc": {
+        "type": "doc",
+        "name": "DOC-small.zip",
+        "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/DOC/DOC-small.zip",
+        "path": "datasets\\napierone_documents\\raw\\DOC-small.zip",
+        "bytes": 145990003,
+        "expected_bytes": 145990003,
+        "sha256": "427b94336bd0310cd1e3d0d2aaa358c462ef5232519f3a311e79c8887160e297",
+        "retrieved_utc": "2026-10-06T21:52:25.411877+00:00",
+        "publisher_sha256": "427b94336bd0310cd1e3d0d2aaa358c462ef5232519f3a311e79c8887160e297",
+        "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/DOC/DOC-small_zip_hashes.txt",
+        "publisher_sha256_match": true
+      },
+      "docx": {
+        "type": "docx",
+        "name": "DOCX-small.zip",
+        "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/DOCX/DOCX-small.zip",
+        "path": "datasets\\napierone_documents\\raw\\DOCX-small.zip",
+        "bytes": 343477392,
+        "expected_bytes": 343477392,
+        "sha256": "80214dd59918f610c6c358af953bc3d87595fe8548e49e14f4e55fb140f5e637",
+        "retrieved_utc": "2026-10-06T21:54:17.684596+00:00",
+        "publisher_sha256": "80214dd59918f610c6c358af953bc3d87595fe8548e49e14f4e55fb140f5e637",
+        "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/DOCX/DOCX-small_zip_hashes.txt",
+        "publisher_sha256_match": true
+      },
+      "ods": {
+        "type": "ods",
+        "name": "ODS-small.zip",
+        "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/ODS/ODS-small.zip",
+        "path": "datasets\\napierone_documents\\raw\\ODS-small.zip",
+        "bytes": 326262048,
+        "expected_bytes": 326262048,
+        "sha256": "4002b26839451d3dd01e700c52c64184f5ea6d86e87d296f60d164553c8861fb",
+        "retrieved_utc": "2026-10-06T21:56:02.955464+00:00",
+        "publisher_sha256": "4002b26839451d3dd01e700c52c64184f5ea6d86e87d296f60d164553c8861fb",
+        "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/ODS/ODS-small_zip_hashes.txt",
+        "publisher_sha256_match": true
+      },
+      "oxps": {
+        "type": "oxps",
+        "name": "OXPS-small.zip",
+        "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/OXPS/OXPS-small.zip",
+        "path": "datasets\\napierone_documents\\raw\\OXPS-small.zip",
+        "bytes": 2189646962,
+        "expected_bytes": 2189646962,
+        "sha256": "171a4f2ecd3512814fe82dd9a898b268d8609b6b716efa0f8a00f9b693512994",
+        "retrieved_utc": "2026-10-06T22:07:29.390852+00:00",
+        "publisher_sha256": "171a4f2ecd3512814fe82dd9a898b268d8609b6b716efa0f8a00f9b693512994",
+        "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/OXPS/OXPS-small_zip_hashes.txt",
+        "publisher_sha256_match": true
+      },
+      "pdf": {
+        "type": "pdf",
+        "name": "PDF-small.zip",
+        "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PDF/PDF-small.zip",
+        "path": "datasets\\napierone_documents\\raw\\PDF-small.zip",
+        "bytes": 1009183011,
+        "expected_bytes": 1009183011,
+        "sha256": "c327de0cb1582986cddc887c779fc452887479d022e64c5574c136ee8ceee463",
+        "retrieved_utc": "2026-10-06T22:12:45.982418+00:00",
+        "publisher_sha256": "c327de0cb1582986cddc887c779fc452887479d022e64c5574c136ee8ceee463",
+        "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PDF/PDF-small_zip_hashes.txt",
+        "publisher_sha256_match": true
+      },
+      "ppt": {
+        "type": "ppt",
+        "name": "PPT-small.zip",
+        "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PPT/PPT-small.zip",
+        "path": "datasets\\napierone_documents\\raw\\PPT-small.zip",
+        "bytes": 2102959991,
+        "expected_bytes": 2102959991,
+        "sha256": "baad712bd29936eda318a5e026492f4944903d1630bbfc016008c4e41dede3a3",
+        "retrieved_utc": "2026-10-06T22:23:53.638870+00:00",
+        "publisher_sha256": "baad712bd29936eda318a5e026492f4944903d1630bbfc016008c4e41dede3a3",
+        "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PPT/PPT-small_zip_hashes.txt",
+        "publisher_sha256_match": true
+      },
+      "pptx": {
+        "type": "pptx",
+        "name": "PPTX-small.zip",
+        "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PPTX/PPTX-small.zip",
+        "path": "datasets\\napierone_documents\\raw\\PPTX-small.zip",
+        "bytes": 2761644052,
+        "expected_bytes": 2761644052,
+        "sha256": "afbda5984df59ad2da5640100dc3a0b3ed052e2feccfeddad39bcad654a99241",
+        "retrieved_utc": "2026-10-06T22:38:06.537773+00:00",
+        "publisher_sha256": "afbda5984df59ad2da5640100dc3a0b3ed052e2feccfeddad39bcad654a99241",
+        "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PPTX/PPTX-small_zip_hashes.txt",
+        "publisher_sha256_match": true
+      },
+      "xls": {
+        "type": "xls",
+        "name": "XLS-small.zip",
+        "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/XLS/XLS-small.zip",
+        "path": "datasets\\napierone_documents\\raw\\XLS-small.zip",
+        "bytes": 127314754,
+        "expected_bytes": 127314754,
+        "sha256": "4d9636de8b0a383c86fa36313ab5f02087ef9fd20f7dc55e1621df5b4f406ee5",
+        "retrieved_utc": "2026-10-06T22:38:49.356319+00:00",
+        "publisher_sha256": "4d9636de8b0a383c86fa36313ab5f02087ef9fd20f7dc55e1621df5b4f406ee5",
+        "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/XLS/XLS-small_zip_hashes.txt",
+        "publisher_sha256_match": true
+      },
+      "xlsx": {
+        "type": "xlsx",
+        "name": "XLSX-small.zip",
+        "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/XLSX/XLSX-small.zip",
+        "path": "datasets\\napierone_documents\\raw\\XLSX-small.zip",
+        "bytes": 452398076,
+        "expected_bytes": 452398076,
+        "sha256": "26bb9abadebba217b8545b06397acc97c8e5fede89ed2e464e32e11ac30ab8d4",
+        "retrieved_utc": "2026-10-06T22:41:11.777281+00:00",
+        "publisher_sha256": "26bb9abadebba217b8545b06397acc97c8e5fede89ed2e464e32e11ac30ab8d4",
+        "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/XLSX/XLSX-small_zip_hashes.txt",
+        "publisher_sha256_match": true
+      }
+    },
+    "archive_bytes": 9458876289,
+    "digest": "898b0c6cbd43819b536f1fdbcaa459b434c9f01995f1ce7b76e4576a1381e08f",
+    "digest_algorithm": "sha256",
+    "digest_kind": "sha256 over sorted 'type:content-sha256' lines of every retained member",
+    "label_convention": {
+      "0": "doc",
+      "1": "docx",
+      "2": "ods",
+      "3": "oxps",
+      "4": "pdf",
+      "5": "ppt",
+      "6": "pptx",
+      "7": "xls",
+      "8": "xlsx"
+    },
+    "label_source": "the declared type of every member is the NapierOne archive it came from (subset-directory label), carried verbatim; no label was created, edited or inferred by this sprint, and content-based detection is recorded separately and compared against it",
+    "supported_formats": [
+      "doc",
+      "docx",
+      "ods",
+      "oxps",
+      "pdf",
+      "ppt",
+      "pptx",
+      "xls",
+      "xlsx"
+    ],
+    "excluded_formats": {
+      "docm": "not shipped by NapierOne",
+      "xlsm": "not shipped by NapierOne",
+      "pptm": "not shipped by NapierOne",
+      "rtf": "not shipped by NapierOne",
+      "odt": "not shipped by NapierOne",
+      "odp": "not shipped by NapierOne"
+    },
+    "provenance_record": {
+      "dataset": "simonrdavies/NapierOne (AWS Open Data: s3://napierone.com eu-north-1)",
+      "readme": "https://github.com/simonrdavies/NapierOne",
+      "license": "Edinburgh Napier University License Agreement (MIT-style, permissive; the dataset README requires attribution when any part of the dataset is used) plus per-subset license and attribution requirements documented in each subset's accompanying description pdf",
+      "tier": "small (1,000 files per type)",
+      "archive_count": 9,
+      "bytes_total": 9458876289,
+      "source_pattern": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/<TYPE>/<TYPE>-small.zip",
+      "integrity_policy": "downloaded from AWS Open Data S3 bucket with the object names published in the NapierOne dataset structure; every archive's byte length is pinned to the bucket listing and its SHA-256 is compared with the publisher's published per-archive hash where that file is parseable",
+      "retrieved_utc": "2026-10-06T22:41:12.516407+00:00",
+      "archives": {
+        "doc": {
+          "type": "doc",
+          "name": "DOC-small.zip",
+          "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/DOC/DOC-small.zip",
+          "path": "datasets\\napierone_documents\\raw\\DOC-small.zip",
+          "bytes": 145990003,
+          "expected_bytes": 145990003,
+          "sha256": "427b94336bd0310cd1e3d0d2aaa358c462ef5232519f3a311e79c8887160e297",
+          "retrieved_utc": "2026-10-06T21:52:25.411877+00:00",
+          "publisher_sha256": "427b94336bd0310cd1e3d0d2aaa358c462ef5232519f3a311e79c8887160e297",
+          "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/DOC/DOC-small_zip_hashes.txt",
+          "publisher_sha256_match": true
+        },
+        "docx": {
+          "type": "docx",
+          "name": "DOCX-small.zip",
+          "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/DOCX/DOCX-small.zip",
+          "path": "datasets\\napierone_documents\\raw\\DOCX-small.zip",
+          "bytes": 343477392,
+          "expected_bytes": 343477392,
+          "sha256": "80214dd59918f610c6c358af953bc3d87595fe8548e49e14f4e55fb140f5e637",
+          "retrieved_utc": "2026-10-06T21:54:17.684596+00:00",
+          "publisher_sha256": "80214dd59918f610c6c358af953bc3d87595fe8548e49e14f4e55fb140f5e637",
+          "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/DOCX/DOCX-small_zip_hashes.txt",
+          "publisher_sha256_match": true
+        },
+        "ods": {
+          "type": "ods",
+          "name": "ODS-small.zip",
+          "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/ODS/ODS-small.zip",
+          "path": "datasets\\napierone_documents\\raw\\ODS-small.zip",
+          "bytes": 326262048,
+          "expected_bytes": 326262048,
+          "sha256": "4002b26839451d3dd01e700c52c64184f5ea6d86e87d296f60d164553c8861fb",
+          "retrieved_utc": "2026-10-06T21:56:02.955464+00:00",
+          "publisher_sha256": "4002b26839451d3dd01e700c52c64184f5ea6d86e87d296f60d164553c8861fb",
+          "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/ODS/ODS-small_zip_hashes.txt",
+          "publisher_sha256_match": true
+        },
+        "oxps": {
+          "type": "oxps",
+          "name": "OXPS-small.zip",
+          "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/OXPS/OXPS-small.zip",
+          "path": "datasets\\napierone_documents\\raw\\OXPS-small.zip",
+          "bytes": 2189646962,
+          "expected_bytes": 2189646962,
+          "sha256": "171a4f2ecd3512814fe82dd9a898b268d8609b6b716efa0f8a00f9b693512994",
+          "retrieved_utc": "2026-10-06T22:07:29.390852+00:00",
+          "publisher_sha256": "171a4f2ecd3512814fe82dd9a898b268d8609b6b716efa0f8a00f9b693512994",
+          "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/OXPS/OXPS-small_zip_hashes.txt",
+          "publisher_sha256_match": true
+        },
+        "pdf": {
+          "type": "pdf",
+          "name": "PDF-small.zip",
+          "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PDF/PDF-small.zip",
+          "path": "datasets\\napierone_documents\\raw\\PDF-small.zip",
+          "bytes": 1009183011,
+          "expected_bytes": 1009183011,
+          "sha256": "c327de0cb1582986cddc887c779fc452887479d022e64c5574c136ee8ceee463",
+          "retrieved_utc": "2026-10-06T22:12:45.982418+00:00",
+          "publisher_sha256": "c327de0cb1582986cddc887c779fc452887479d022e64c5574c136ee8ceee463",
+          "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PDF/PDF-small_zip_hashes.txt",
+          "publisher_sha256_match": true
+        },
+        "ppt": {
+          "type": "ppt",
+          "name": "PPT-small.zip",
+          "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PPT/PPT-small.zip",
+          "path": "datasets\\napierone_documents\\raw\\PPT-small.zip",
+          "bytes": 2102959991,
+          "expected_bytes": 2102959991,
+          "sha256": "baad712bd29936eda318a5e026492f4944903d1630bbfc016008c4e41dede3a3",
+          "retrieved_utc": "2026-10-06T22:23:53.638870+00:00",
+          "publisher_sha256": "baad712bd29936eda318a5e026492f4944903d1630bbfc016008c4e41dede3a3",
+          "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PPT/PPT-small_zip_hashes.txt",
+          "publisher_sha256_match": true
+        },
+        "pptx": {
+          "type": "pptx",
+          "name": "PPTX-small.zip",
+          "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PPTX/PPTX-small.zip",
+          "path": "datasets\\napierone_documents\\raw\\PPTX-small.zip",
+          "bytes": 2761644052,
+          "expected_bytes": 2761644052,
+          "sha256": "afbda5984df59ad2da5640100dc3a0b3ed052e2feccfeddad39bcad654a99241",
+          "retrieved_utc": "2026-10-06T22:38:06.537773+00:00",
+          "publisher_sha256": "afbda5984df59ad2da5640100dc3a0b3ed052e2feccfeddad39bcad654a99241",
+          "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PPTX/PPTX-small_zip_hashes.txt",
+          "publisher_sha256_match": true
+        },
+        "xls": {
+          "type": "xls",
+          "name": "XLS-small.zip",
+          "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/XLS/XLS-small.zip",
+          "path": "datasets\\napierone_documents\\raw\\XLS-small.zip",
+          "bytes": 127314754,
+          "expected_bytes": 127314754,
+          "sha256": "4d9636de8b0a383c86fa36313ab5f02087ef9fd20f7dc55e1621df5b4f406ee5",
+          "retrieved_utc": "2026-10-06T22:38:49.356319+00:00",
+          "publisher_sha256": "4d9636de8b0a383c86fa36313ab5f02087ef9fd20f7dc55e1621df5b4f406ee5",
+          "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/XLS/XLS-small_zip_hashes.txt",
+          "publisher_sha256_match": true
+        },
+        "xlsx": {
+          "type": "xlsx",
+          "name": "XLSX-small.zip",
+          "url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/XLSX/XLSX-small.zip",
+          "path": "datasets\\napierone_documents\\raw\\XLSX-small.zip",
+          "bytes": 452398076,
+          "expected_bytes": 452398076,
+          "sha256": "26bb9abadebba217b8545b06397acc97c8e5fede89ed2e464e32e11ac30ab8d4",
+          "retrieved_utc": "2026-10-06T22:41:11.777281+00:00",
+          "publisher_sha256": "26bb9abadebba217b8545b06397acc97c8e5fede89ed2e464e32e11ac30ab8d4",
+          "publisher_sha256_url": "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/XLSX/XLSX-small_zip_hashes.txt",
+          "publisher_sha256_match": true
+        }
+      }
+    },
+    "cache_manifest": {
+      "schema_id": "8ee2c65009b149d0",
+      "schema_version": "0.1.0",
+      "n_features": 53,
+      "dataset_digest": "898b0c6cbd43819b536f1fdbcaa459b434c9f01995f1ce7b76e4576a1381e08f",
+      "extractor": "malguard.ml.document_features.extract_document_features",
+      "full_corpus": true,
+      "rows": 9006,
+      "members_per_type": {
+        "doc": 1001,
+        "docx": 1000,
+        "ods": 1001,
+        "oxps": 1001,
+        "pdf": 1001,
+        "ppt": 999,
+        "pptx": 1001,
+        "xls": 1001,
+        "xlsx": 1001
+      },
+      "member_errors": {},
+      "archives_verified_bytes": 9458876289,
+      "member_source": "memory-only zip reads; nothing extracted to disk"
+    }
+  },
+  "dataset_quality": {
+    "samples_total": 9006,
+    "distinct_sha256": 8993,
+    "class_balance": {
+      "doc": {
+        "n": 1001,
+        "share": 0.11114812347324006
+      },
+      "docx": {
+        "n": 1000,
+        "share": 0.11103708638685321
+      },
+      "ods": {
+        "n": 1001,
+        "share": 0.11114812347324006
+      },
+      "oxps": {
+        "n": 1001,
+        "share": 0.11114812347324006
+      },
+      "pdf": {
+        "n": 1001,
+        "share": 0.11114812347324006
+      },
+      "ppt": {
+        "n": 999,
+        "share": 0.11092604930046636
+      },
+      "pptx": {
+        "n": 1001,
+        "share": 0.11114812347324006
+      },
+      "xls": {
+        "n": 1001,
+        "share": 0.11114812347324006
+      },
+      "xlsx": {
+        "n": 1001,
+        "share": 0.11114812347324006
+      }
+    },
+    "detected_type_distribution": {
+      "doc": {
+        "n": 1000,
+        "share": 0.11103708638685321
+      },
+      "docx": {
+        "n": 1000,
+        "share": 0.11103708638685321
+      },
+      "ods": {
+        "n": 1000,
+        "share": 0.11103708638685321
+      },
+      "oxps": {
+        "n": 1000,
+        "share": 0.11103708638685321
+      },
+      "pdf": {
+        "n": 1008,
+        "share": 0.11192538307794804
+      },
+      "ppt": {
+        "n": 996,
+        "share": 0.1105929380413058
+      },
+      "pptx": {
+        "n": 1002,
+        "share": 0.11125916055962691
+      },
+      "xls": {
+        "n": 1000,
+        "share": 0.11103708638685321
+      },
+      "xlsx": {
+        "n": 1000,
+        "share": 0.11103708638685321
+      }
+    },
+    "byte_size": {
+      "min": 7168,
+      "max": 705757303,
+      "mean": 1232059.5543200267,
+      "median": 219076.0
+    },
+    "invalid_or_empty_samples": 0,
+    "invalid_or_corrupt_samples": 9,
+    "invalid_or_corrupt_by_class": {
+      "doc": 1,
+      "docx": 0,
+      "ods": 1,
+      "oxps": 1,
+      "pdf": 0,
+      "ppt": 3,
+      "pptx": 1,
+      "xls": 1,
+      "xlsx": 1
+    },
+    "missing_labels": 0,
+    "filename_extension_distribution": {
+      ".doc": 1000,
+      ".docx": 1000,
+      ".ods": 1000,
+      ".oxps": 1000,
+      ".pdf": 1008,
+      ".ppt": 998,
+      ".pptx": 1000,
+      ".xls": 1000,
+      ".xlsx": 1000
+    },
+    "temporal_coverage": "not available: the dataset carries no collection timestamps, so no temporal split or coverage statement is possible and the split is stratified random after deduplication",
+    "rows_used_for_training": 8993
+  },
+  "deduplication": {
+    "rows_before_deduplication": 9006,
+    "distinct_sha256": 8993,
+    "duplicates_removed": 13,
+    "label_conflict_rows_excluded": 0,
+    "label_conflict_hashes": 0,
+    "missing_label_rows_excluded": 0,
+    "empty_rows_excluded": 0,
+    "rows_after_deduplication": 8993,
+    "identity": "SHA-256 of raw file bytes",
+    "policy": "deduplicated before splitting; the first row of each hash group is kept; hashes with conflicting declared types are excluded entirely and counted, never relabelled",
+    "source_dataset_modified": false
+  },
+  "type_detection": {
+    "expected_type_from": "archive subset directory: each NapierOne archive is a single declared file type",
+    "per_class": {
+      "doc": {
+        "agreements": 1000,
+        "disagreements": 1
+      },
+      "docx": {
+        "agreements": 998,
+        "disagreements": 0
+      },
+      "ods": {
+        "agreements": 1000,
+        "disagreements": 1
+      },
+      "oxps": {
+        "agreements": 1000,
+        "disagreements": 1
+      },
+      "pdf": {
+        "agreements": 1000,
+        "disagreements": 0
+      },
+      "ppt": {
+        "agreements": 996,
+        "disagreements": 3
+      },
+      "pptx": {
+        "agreements": 998,
+        "disagreements": 1
+      },
+      "xls": {
+        "agreements": 994,
+        "disagreements": 1
+      },
+      "xlsx": {
+        "agreements": 998,
+        "disagreements": 1
+      }
+    },
+    "agreements": 8984,
+    "disagreements": 9,
+    "agreement_rate": 0.9989992216168131,
+    "disagreement_examples": [
+      {
+        "filename": "DOC.pdf",
+        "declared_type": "doc",
+        "detected_type": "pdf",
+        "detection_score": 1.0,
+        "bytes": 3517536
+      },
+      {
+        "filename": "ODS.pdf",
+        "declared_type": "ods",
+        "detected_type": "pdf",
+        "detection_score": 1.0,
+        "bytes": 3517766
+      },
+      {
+        "filename": "OXPS.pdf",
+        "declared_type": "oxps",
+        "detected_type": "pdf",
+        "detection_score": 1.0,
+        "bytes": 3518016
+      },
+      {
+        "filename": "0254-ppt.ppt",
+        "declared_type": "ppt",
+        "detected_type": "pptx",
+        "detection_score": 1.0,
+        "bytes": 626425
+      },
+      {
+        "filename": "0753-ppt.ppt",
+        "declared_type": "ppt",
+        "detected_type": "pptx",
+        "detection_score": 1.0,
+        "bytes": 4106953
+      },
+      {
+        "filename": "PPT.pdf",
+        "declared_type": "ppt",
+        "detected_type": "pdf",
+        "detection_score": 1.0,
+        "bytes": 3517637
+      },
+      {
+        "filename": "PPTX.pdf",
+        "declared_type": "pptx",
+        "detected_type": "pdf",
+        "detection_score": 1.0,
+        "bytes": 3517898
+      },
+      {
+        "filename": "XLS.pdf",
+        "declared_type": "xls",
+        "detected_type": "pdf",
+        "detection_score": 1.0,
+        "bytes": 3517706
+      },
+      {
+        "filename": "XLSX.pdf",
+        "declared_type": "xlsx",
+        "detected_type": "pdf",
+        "detection_score": 1.0,
+        "bytes": 3517782
+      }
+    ],
+    "note": "detection reads bytes only; the declared/file name contributes nothing to a verdict, so a disagreement is a content judgement"
+  },
+  "two_label_design": {
+    "label1": "document_type",
+    "label2": "malicious",
+    "trained": {
+      "document_type": true,
+      "malicious": false
+    },
+    "architecture": "document_type and malicious are separate labels. A future document-malware dataset can assign malicious per row and train per-format benign/malicious classifiers (PDF->benign/malicious, DOC->benign/malicious, ...) without touching the type model, so type accuracy and malware accuracy are never conflated. This sprint only trains document_type."
+  },
+  "split": {
+    "strategy": "stratified_random_after_deduplication",
+    "seed": 20261007,
+    "fractions": {
+      "train": 0.7,
+      "validation": 0.15,
+      "test": 0.15
+    },
+    "sizes": {
+      "train": 6295,
+      "validation": 1349,
+      "test": 1349,
+      "challenge": 0
+    },
+    "fingerprint": "dd4c1d64a79d3d34a63840e529232ddb",
+    "description": "TRAIN = 70% of the deduplicated corpus, stratified by document type; VALIDATION = 15%, stratified, the only split any selection decision may read; TEST = 15%, held out until the candidate is fixed; CHALLENGE = unused in this sprint",
+    "report": {
+      "strategy": "stratified_random_after_deduplication",
+      "seed": 20261007,
+      "fractions": {
+        "train": 0.7,
+        "validation": 0.15,
+        "test": 0.15
+      },
+      "stratified_by": "declared document type",
+      "temporal_available": false,
+      "temporal_reason": "the dataset carries no collection timestamps",
+      "rows_per_class": {
+        "doc": {
+          "train": 701,
+          "validation": 150,
+          "test": 150
+        },
+        "docx": {
+          "train": 699,
+          "validation": 150,
+          "test": 149
+        },
+        "ods": {
+          "train": 701,
+          "validation": 150,
+          "test": 150
+        },
+        "oxps": {
+          "train": 701,
+          "validation": 150,
+          "test": 150
+        },
+        "pdf": {
+          "train": 700,
+          "validation": 150,
+          "test": 150
+        },
+        "ppt": {
+          "train": 699,
+          "validation": 150,
+          "test": 150
+        },
+        "pptx": {
+          "train": 699,
+          "validation": 150,
+          "test": 150
+        },
+        "xls": {
+          "train": 696,
+          "validation": 149,
+          "test": 150
+        },
+        "xlsx": {
+          "train": 699,
+          "validation": 150,
+          "test": 150
+        }
+      },
+      "rows_total": 8993,
+      "deduplication": {
+        "rows_before_deduplication": 9006,
+        "distinct_sha256": 8993,
+        "duplicates_removed": 13,
+        "label_conflict_rows_excluded": 0,
+        "label_conflict_hashes": 0,
+        "missing_label_rows_excluded": 0,
+        "empty_rows_excluded": 0,
+        "rows_after_deduplication": 8993,
+        "identity": "SHA-256 of raw file bytes",
+        "policy": "deduplicated before splitting; the first row of each hash group is kept; hashes with conflicting declared types are excluded entirely and counted, never relabelled",
+        "source_dataset_modified": false
+      }
+    }
+  },
+  "features": {
+    "schema_id": "8ee2c65009b149d0",
+    "schema_version": "0.1.0",
+    "feature_count": 53,
+    "feature_names": [
+      "size_bytes_log1p",
+      "entropy_full",
+      "entropy_head_4096",
+      "null_byte_ratio",
+      "printable_ratio",
+      "high_byte_ratio",
+      "alpha_ratio",
+      "digit_ratio",
+      "whitespace_ratio",
+      "mean_byte",
+      "has_zip_magic",
+      "has_ole_magic",
+      "has_pdf_magic",
+      "has_rtf_magic",
+      "zip_entries_count_log1p",
+      "zip_directory_entries_log1p",
+      "zip_file_entries_log1p",
+      "zip_compressed_bytes_log1p",
+      "zip_uncompressed_bytes_log1p",
+      "zip_mean_compression_ratio",
+      "zip_mimetype_entry_present",
+      "zip_content_types_present",
+      "zip_rels_present",
+      "zip_docprops_present",
+      "zip_xml_entry_count_log1p",
+      "zip_media_entry_count_log1p",
+      "zip_embedded_object_count_log1p",
+      "zip_vba_project_present",
+      "ole_worddocument_marker",
+      "ole_workbook_marker",
+      "ole_powerpoint_marker",
+      "ole_summaryinfo_marker",
+      "ole_docsummaryinfo_marker",
+      "ole_vba_marker",
+      "pdf_version_minor",
+      "pdf_object_count_log1p",
+      "pdf_stream_count_log1p",
+      "pdf_endstream_count_log1p",
+      "pdf_xref_count_log1p",
+      "pdf_trailer_count_log1p",
+      "pdf_javascript_marker",
+      "pdf_embedded_file_marker",
+      "pdf_openaction_marker",
+      "pdf_encrypt_marker",
+      "pdf_metadata_marker",
+      "xml_declaration_present",
+      "ooxml_word_marker",
+      "ooxml_sheet_marker",
+      "ooxml_presentation_marker",
+      "openxps_marker",
+      "odf_spreadsheet_mimetype",
+      "macro_vba_present_anywhere",
+      "ole_encrypted_package_marker"
+    ],
+    "dtype": "float64",
+    "extractor": "malguard.ml.document_features.extract_document_features",
+    "groups": {
+      "byte_structure": 10,
+      "container_structure": 18,
+      "ole_structure": 6,
+      "pdf_structure": 11,
+      "format_specific": 8
+    },
+    "missing_value_policy": "every key is always present and finite; an empty input yields 0.0 for every measurement rather than an absent key",
+    "reused_pe_apk_or_script_schema": false
+  },
+  "training": {
+    "seed": 20261007,
+    "max_candidates": 3,
+    "search": "none: three fixed configurations (xgboost, lightgbm, random forest), one per family, early-stopped on validation; no grid, random or Bayesian search was performed",
+    "candidates": [
+      {
+        "name": "xgboost_multiclass",
+        "model_type": "xgboost",
+        "role": "baseline",
+        "rationale": "conventional gradient boosting on the structural vector; the honest starting point every later configuration is compared against",
+        "params": {
+          "n_estimators": 300,
+          "max_depth": 6,
+          "learning_rate": 0.1,
+          "min_child_weight": 1,
+          "subsample": 0.9,
+          "colsample_bytree": 0.9,
+          "reg_lambda": 1.0,
+          "tree_method": "hist",
+          "early_stopping_rounds": 50
+        },
+        "early_stopping_rounds": 50,
+        "best_iteration": 89,
+        "train_seconds": 0.468,
+        "validation_metrics": {
+          "sample_count": 1349,
+          "n_classes": 9,
+          "accuracy": 0.9985174203113417,
+          "balanced_accuracy": 0.9985185185185185,
+          "macro_precision": 0.9985283296541575,
+          "macro_recall": 0.9985185185185185,
+          "macro_f1": 0.9985185020574302,
+          "multiclass_mcc": 0.9983333312734278,
+          "confusion_matrix": [
+            [
+              150,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              150,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              150,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              150,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              150,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              149,
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              150,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              149,
+              0
+            ],
+            [
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              149
+            ]
+          ],
+          "per_class": [
+            {
+              "class": "doc",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 150
+            },
+            {
+              "class": "docx",
+              "precision": 0.9933774834437086,
+              "recall": 1.0,
+              "f1": 0.9966777408637874,
+              "support": 150
+            },
+            {
+              "class": "ods",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 150
+            },
+            {
+              "class": "oxps",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 150
+            },
+            {
+              "class": "pdf",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 150
+            },
+            {
+              "class": "ppt",
+              "precision": 1.0,
+              "recall": 0.9933333333333333,
+              "f1": 0.9966555183946488,
+              "support": 150
+            },
+            {
+              "class": "pptx",
+              "precision": 0.9933774834437086,
+              "recall": 1.0,
+              "f1": 0.9966777408637874,
+              "support": 150
+            },
+            {
+              "class": "xls",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 149
+            },
+            {
+              "class": "xlsx",
+              "precision": 1.0,
+              "recall": 0.9933333333333333,
+              "f1": 0.9966555183946488,
+              "support": 150
+            }
+          ]
+        },
+        "train_metrics": {
+          "sample_count": 6295,
+          "n_classes": 9,
+          "accuracy": 0.9996822875297855,
+          "balanced_accuracy": 0.9996825390346602,
+          "macro_precision": 0.9996827661164323,
+          "macro_recall": 0.9996825390346602,
+          "macro_f1": 0.9996824258171925,
+          "multiclass_mcc": 0.999642630035129,
+          "confusion_matrix": [
+            [
+              701,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              699,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              701,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              700,
+              1,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              700,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              698,
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              699,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              696,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              699
+            ]
+          ],
+          "per_class": [
+            {
+              "class": "doc",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 701
+            },
+            {
+              "class": "docx",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 699
+            },
+            {
+              "class": "ods",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 701
+            },
+            {
+              "class": "oxps",
+              "precision": 1.0,
+              "recall": 0.9985734664764622,
+              "f1": 0.9992862241256245,
+              "support": 701
+            },
+            {
+              "class": "pdf",
+              "precision": 0.9985734664764622,
+              "recall": 1.0,
+              "f1": 0.9992862241256245,
+              "support": 700
+            },
+            {
+              "class": "ppt",
+              "precision": 1.0,
+              "recall": 0.9985693848354793,
+              "f1": 0.9992841803865425,
+              "support": 699
+            },
+            {
+              "class": "pptx",
+              "precision": 0.9985714285714286,
+              "recall": 1.0,
+              "f1": 0.9992852037169406,
+              "support": 699
+            },
+            {
+              "class": "xls",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 696
+            },
+            {
+              "class": "xlsx",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 699
+            }
+          ]
+        },
+        "feature_importance": {
+          "size_bytes_log1p": 0.0010594999305976972,
+          "entropy_full": 0.004464478283014088,
+          "entropy_head_4096": 0.0026102867275917783,
+          "null_byte_ratio": 0.0005980794153575102,
+          "printable_ratio": 0.00010961920759485353,
+          "high_byte_ratio": 0.0020935391315287906,
+          "alpha_ratio": 0.00025172194288156633,
+          "digit_ratio": 0.00021036961938513456,
+          "whitespace_ratio": 0.0009402683461494722,
+          "mean_byte": 0.03521481569143422,
+          "has_zip_magic": 0.00382271622953266,
+          "has_ole_magic": 0.0004928922337027336,
+          "has_pdf_magic": 0.10682615759926052,
+          "has_rtf_magic": 0.0,
+          "zip_entries_count_log1p": 0.00023824611252642184,
+          "zip_directory_entries_log1p": 0.09780074767836686,
+          "zip_file_entries_log1p": 0.0003956947811954476,
+          "zip_compressed_bytes_log1p": 5.3967710008220864e-05,
+          "zip_uncompressed_bytes_log1p": 0.00023176888036123124,
+          "zip_mean_compression_ratio": 0.0003649417236265866,
+          "zip_mimetype_entry_present": 0.10242655990414888,
+          "zip_content_types_present": 0.00012925324119803167,
+          "zip_rels_present": 0.0,
+          "zip_docprops_present": 0.028468402428102085,
+          "zip_xml_entry_count_log1p": 0.005123741052025864,
+          "zip_media_entry_count_log1p": 0.014964438214640647,
+          "zip_embedded_object_count_log1p": 0.006978436918628094,
+          "zip_vba_project_present": 0.0,
+          "ole_worddocument_marker": 0.06035585770477505,
+          "ole_workbook_marker": 0.0007476494733049997,
+          "ole_powerpoint_marker": 0.06676202343745186,
+          "ole_summaryinfo_marker": 0.0019452290366238408,
+          "ole_docsummaryinfo_marker": 0.0018925931288264846,
+          "ole_vba_marker": 0.0003461813942996673,
+          "pdf_version_minor": 0.07259291493450121,
+          "pdf_object_count_log1p": 0.000536632904865245,
+          "pdf_stream_count_log1p": 0.00025964717794002746,
+          "pdf_endstream_count_log1p": 5.781719003323607e-05,
+          "pdf_xref_count_log1p": 0.010664278763280265,
+          "pdf_trailer_count_log1p": 7.978249141435798e-05,
+          "pdf_javascript_marker": 0.0,
+          "pdf_embedded_file_marker": 0.0,
+          "pdf_openaction_marker": 0.0,
+          "pdf_encrypt_marker": 0.0,
+          "pdf_metadata_marker": 0.04753579998725407,
+          "xml_declaration_present": 0.009641640929853302,
+          "ooxml_word_marker": 0.07303873533077693,
+          "ooxml_sheet_marker": 0.05648689409113397,
+          "ooxml_presentation_marker": 0.06730675774286334,
+          "openxps_marker": 0.11107171453876945,
+          "odf_spreadsheet_mimetype": 0.00280720673917331,
+          "macro_vba_present_anywhere": 0.0,
+          "ole_encrypted_package_marker": 0.0
+        }
+      },
+      {
+        "name": "lightgbm_multiclass",
+        "model_type": "lightgbm",
+        "role": "candidate",
+        "rationale": "leaf-wise growth from a different implementation, so a result shared with the XGBoost candidate is a property of the features and the data rather than of one library",
+        "params": {
+          "n_estimators": 300,
+          "num_leaves": 31,
+          "learning_rate": 0.1,
+          "min_child_samples": 20,
+          "subsample": 0.9,
+          "colsample_bytree": 0.9,
+          "reg_lambda": 1.0
+        },
+        "early_stopping_rounds": 50,
+        "best_iteration": 300,
+        "train_seconds": 0.177,
+        "validation_metrics": {
+          "sample_count": 1349,
+          "n_classes": 9,
+          "accuracy": 0.9985174203113417,
+          "balanced_accuracy": 0.9985185185185185,
+          "macro_precision": 0.9985283296541575,
+          "macro_recall": 0.9985185185185185,
+          "macro_f1": 0.9985185020574302,
+          "multiclass_mcc": 0.9983333312734278,
+          "confusion_matrix": [
+            [
+              150,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              150,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              150,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              150,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              150,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              149,
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              150,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              149,
+              0
+            ],
+            [
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              149
+            ]
+          ],
+          "per_class": [
+            {
+              "class": "doc",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 150
+            },
+            {
+              "class": "docx",
+              "precision": 0.9933774834437086,
+              "recall": 1.0,
+              "f1": 0.9966777408637874,
+              "support": 150
+            },
+            {
+              "class": "ods",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 150
+            },
+            {
+              "class": "oxps",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 150
+            },
+            {
+              "class": "pdf",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 150
+            },
+            {
+              "class": "ppt",
+              "precision": 1.0,
+              "recall": 0.9933333333333333,
+              "f1": 0.9966555183946488,
+              "support": 150
+            },
+            {
+              "class": "pptx",
+              "precision": 0.9933774834437086,
+              "recall": 1.0,
+              "f1": 0.9966777408637874,
+              "support": 150
+            },
+            {
+              "class": "xls",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 149
+            },
+            {
+              "class": "xlsx",
+              "precision": 1.0,
+              "recall": 0.9933333333333333,
+              "f1": 0.9966555183946488,
+              "support": 150
+            }
+          ]
+        },
+        "train_metrics": {
+          "sample_count": 6295,
+          "n_classes": 9,
+          "accuracy": 0.9995234312946784,
+          "balanced_accuracy": 0.9995235817941579,
+          "macro_precision": 0.9995233527575927,
+          "macro_recall": 0.9995235817941579,
+          "macro_f1": 0.9995231264057267,
+          "multiclass_mcc": 0.9994639450831302,
+          "confusion_matrix": [
+            [
+              700,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              699,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              701,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              701,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              700,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              699,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              1,
+              698,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              696,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              698
+            ]
+          ],
+          "per_class": [
+            {
+              "class": "doc",
+              "precision": 1.0,
+              "recall": 0.9985734664764622,
+              "f1": 0.9992862241256245,
+              "support": 701
+            },
+            {
+              "class": "docx",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 699
+            },
+            {
+              "class": "ods",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 701
+            },
+            {
+              "class": "oxps",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 701
+            },
+            {
+              "class": "pdf",
+              "precision": 0.9985734664764622,
+              "recall": 1.0,
+              "f1": 0.9992862241256245,
+              "support": 700
+            },
+            {
+              "class": "ppt",
+              "precision": 0.9985714285714286,
+              "recall": 1.0,
+              "f1": 0.9992852037169406,
+              "support": 699
+            },
+            {
+              "class": "pptx",
+              "precision": 1.0,
+              "recall": 0.9985693848354793,
+              "f1": 0.9992841803865425,
+              "support": 699
+            },
+            {
+              "class": "xls",
+              "precision": 0.9985652797704447,
+              "recall": 1.0,
+              "f1": 0.9992821249102656,
+              "support": 696
+            },
+            {
+              "class": "xlsx",
+              "precision": 1.0,
+              "recall": 0.9985693848354793,
+              "f1": 0.9992841803865425,
+              "support": 699
+            }
+          ]
+        },
+        "feature_importance": {
+          "size_bytes_log1p": 0.0219435736677116,
+          "entropy_full": 0.014778325123152709,
+          "entropy_head_4096": 0.12315270935960591,
+          "null_byte_ratio": 0.029556650246305417,
+          "printable_ratio": 0.047021943573667714,
+          "high_byte_ratio": 0.06627854903716973,
+          "alpha_ratio": 0.04612628750559785,
+          "digit_ratio": 0.02239140170174653,
+          "whitespace_ratio": 0.057321988356471114,
+          "mean_byte": 0.05284370801612181,
+          "has_zip_magic": 0.0,
+          "has_ole_magic": 0.00850873264666368,
+          "has_pdf_magic": 0.017465293327362293,
+          "has_rtf_magic": 0.0,
+          "zip_entries_count_log1p": 0.012091356918943126,
+          "zip_directory_entries_log1p": 0.0219435736677116,
+          "zip_file_entries_log1p": 0.0013434841021047917,
+          "zip_compressed_bytes_log1p": 0.0008956560680698612,
+          "zip_uncompressed_bytes_log1p": 0.004030452306314375,
+          "zip_mean_compression_ratio": 0.024630541871921183,
+          "zip_mimetype_entry_present": 0.0022391401701746527,
+          "zip_content_types_present": 0.0004478280340349306,
+          "zip_rels_present": 0.0,
+          "zip_docprops_present": 0.0035826242722794446,
+          "zip_xml_entry_count_log1p": 0.02821316614420063,
+          "zip_media_entry_count_log1p": 0.013434841021047918,
+          "zip_embedded_object_count_log1p": 0.021495745633676667,
+          "zip_vba_project_present": 0.0,
+          "ole_worddocument_marker": 0.04433497536945813,
+          "ole_workbook_marker": 0.0004478280340349306,
+          "ole_powerpoint_marker": 0.03761755485893417,
+          "ole_summaryinfo_marker": 0.0044782803403493054,
+          "ole_docsummaryinfo_marker": 0.005821764442454098,
+          "ole_vba_marker": 0.0,
+          "pdf_version_minor": 0.011643528884908196,
+          "pdf_object_count_log1p": 0.10613524406627856,
+          "pdf_stream_count_log1p": 0.01701746529332736,
+          "pdf_endstream_count_log1p": 0.0013434841021047917,
+          "pdf_xref_count_log1p": 0.0044782803403493054,
+          "pdf_trailer_count_log1p": 0.0013434841021047917,
+          "pdf_javascript_marker": 0.0,
+          "pdf_embedded_file_marker": 0.0,
+          "pdf_openaction_marker": 0.004030452306314375,
+          "pdf_encrypt_marker": 0.0,
+          "pdf_metadata_marker": 0.0013434841021047917,
+          "xml_declaration_present": 0.005821764442454098,
+          "ooxml_word_marker": 0.028660994178235557,
+          "ooxml_sheet_marker": 0.0219435736677116,
+          "ooxml_presentation_marker": 0.03672189879086431,
+          "openxps_marker": 0.024630541871921183,
+          "odf_spreadsheet_mimetype": 0.0004478280340349306,
+          "macro_vba_present_anywhere": 0.0,
+          "ole_encrypted_package_marker": 0.0
+        }
+      },
+      {
+        "name": "random_forest_multiclass",
+        "model_type": "random_forest",
+        "role": "candidate",
+        "rationale": "bagged trees, no boosting path at all; the deluxe-family cross-check whose success 'classifies by structure' and whose failure means a candidate family is being relied on that the features do not actually justify. Sized to stay a compact, auditable artifact while remaining a real forest: depth-capped, sqrt feature subsampling, 4-sample leaves.",
+        "params": {
+          "n_estimators": 200,
+          "max_depth": 14,
+          "min_samples_leaf": 4,
+          "max_features": "sqrt"
+        },
+        "early_stopping_rounds": null,
+        "best_iteration": 200,
+        "train_seconds": 0.287,
+        "validation_metrics": {
+          "sample_count": 1349,
+          "n_classes": 9,
+          "accuracy": 0.9985174203113417,
+          "balanced_accuracy": 0.9985185185185185,
+          "macro_precision": 0.9985283296541575,
+          "macro_recall": 0.9985185185185185,
+          "macro_f1": 0.9985185020574302,
+          "multiclass_mcc": 0.9983333312734278,
+          "confusion_matrix": [
+            [
+              150,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              150,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              150,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              150,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              150,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              149,
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              150,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              149,
+              0
+            ],
+            [
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              149
+            ]
+          ],
+          "per_class": [
+            {
+              "class": "doc",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 150
+            },
+            {
+              "class": "docx",
+              "precision": 0.9933774834437086,
+              "recall": 1.0,
+              "f1": 0.9966777408637874,
+              "support": 150
+            },
+            {
+              "class": "ods",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 150
+            },
+            {
+              "class": "oxps",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 150
+            },
+            {
+              "class": "pdf",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 150
+            },
+            {
+              "class": "ppt",
+              "precision": 1.0,
+              "recall": 0.9933333333333333,
+              "f1": 0.9966555183946488,
+              "support": 150
+            },
+            {
+              "class": "pptx",
+              "precision": 0.9933774834437086,
+              "recall": 1.0,
+              "f1": 0.9966777408637874,
+              "support": 150
+            },
+            {
+              "class": "xls",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 149
+            },
+            {
+              "class": "xlsx",
+              "precision": 1.0,
+              "recall": 0.9933333333333333,
+              "f1": 0.9966555183946488,
+              "support": 150
+            }
+          ]
+        },
+        "train_metrics": {
+          "sample_count": 6295,
+          "n_classes": 9,
+          "accuracy": 0.9988880063542495,
+          "balanced_accuracy": 0.9988875211872941,
+          "macro_precision": 0.9988969827780027,
+          "macro_recall": 0.9988875211872941,
+          "macro_f1": 0.9988896683782007,
+          "multiclass_mcc": 0.9987496584005858,
+          "confusion_matrix": [
+            [
+              700,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              699,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              701,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              700,
+              1,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              700,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              1,
+              698,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              698,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              695,
+              0
+            ],
+            [
+              0,
+              1,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              697
+            ]
+          ],
+          "per_class": [
+            {
+              "class": "doc",
+              "precision": 1.0,
+              "recall": 0.9985734664764622,
+              "f1": 0.9992862241256245,
+              "support": 701
+            },
+            {
+              "class": "docx",
+              "precision": 0.9985714285714286,
+              "recall": 1.0,
+              "f1": 0.9992852037169406,
+              "support": 699
+            },
+            {
+              "class": "ods",
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 701
+            },
+            {
+              "class": "oxps",
+              "precision": 1.0,
+              "recall": 0.9985734664764622,
+              "f1": 0.9992862241256245,
+              "support": 701
+            },
+            {
+              "class": "pdf",
+              "precision": 0.9915014164305949,
+              "recall": 1.0,
+              "f1": 0.9957325746799431,
+              "support": 700
+            },
+            {
+              "class": "ppt",
+              "precision": 1.0,
+              "recall": 0.9985693848354793,
+              "f1": 0.9992841803865425,
+              "support": 699
+            },
+            {
+              "class": "pptx",
+              "precision": 1.0,
+              "recall": 0.9985693848354793,
+              "f1": 0.9992841803865425,
+              "support": 699
+            },
+            {
+              "class": "xls",
+              "precision": 1.0,
+              "recall": 0.9985632183908046,
+              "f1": 0.9992810927390366,
+              "support": 696
+            },
+            {
+              "class": "xlsx",
+              "precision": 1.0,
+              "recall": 0.9971387696709585,
+              "f1": 0.998567335243553,
+              "support": 699
+            }
+          ]
+        },
+        "feature_importance": {
+          "size_bytes_log1p": 0.01294440910171832,
+          "entropy_full": 0.010426263283962895,
+          "entropy_head_4096": 0.05736056894366518,
+          "null_byte_ratio": 0.014922911726371548,
+          "printable_ratio": 0.006351923286415903,
+          "high_byte_ratio": 0.018999151955655755,
+          "alpha_ratio": 0.007316321184948658,
+          "digit_ratio": 0.006487195786242436,
+          "whitespace_ratio": 0.006812436535646681,
+          "mean_byte": 0.021253458220880313,
+          "has_zip_magic": 0.015836553344608775,
+          "has_ole_magic": 0.021708401214443257,
+          "has_pdf_magic": 0.022263385543692667,
+          "has_rtf_magic": 0.0,
+          "zip_entries_count_log1p": 0.03134981015740946,
+          "zip_directory_entries_log1p": 0.0194593305539335,
+          "zip_file_entries_log1p": 0.03074622891544641,
+          "zip_compressed_bytes_log1p": 0.022610077688851312,
+          "zip_uncompressed_bytes_log1p": 0.017691486526886978,
+          "zip_mean_compression_ratio": 0.02219145734646945,
+          "zip_mimetype_entry_present": 0.029708718783069202,
+          "zip_content_types_present": 0.020301100373210333,
+          "zip_rels_present": 0.02270605675506427,
+          "zip_docprops_present": 0.03909933231122297,
+          "zip_xml_entry_count_log1p": 0.04591778554497468,
+          "zip_media_entry_count_log1p": 0.010209406976493718,
+          "zip_embedded_object_count_log1p": 0.00128410296349433,
+          "zip_vba_project_present": 0.0,
+          "ole_worddocument_marker": 0.06653595490653323,
+          "ole_workbook_marker": 0.0006023563120137476,
+          "ole_powerpoint_marker": 0.04897050653837627,
+          "ole_summaryinfo_marker": 0.013691688108785493,
+          "ole_docsummaryinfo_marker": 0.008505140424362288,
+          "ole_vba_marker": 0.00018337095504590662,
+          "pdf_version_minor": 0.028472967691658413,
+          "pdf_object_count_log1p": 0.003317574040573181,
+          "pdf_stream_count_log1p": 0.005795788752604915,
+          "pdf_endstream_count_log1p": 0.011181085700310213,
+          "pdf_xref_count_log1p": 0.019802727027903134,
+          "pdf_trailer_count_log1p": 0.0002491905375503957,
+          "pdf_javascript_marker": 0.00010311220929006198,
+          "pdf_embedded_file_marker": 0.0,
+          "pdf_openaction_marker": 5.728356886955117e-07,
+          "pdf_encrypt_marker": 0.0,
+          "pdf_metadata_marker": 0.017648490849940805,
+          "xml_declaration_present": 0.02326733461822124,
+          "ooxml_word_marker": 0.06121625961701981,
+          "ooxml_sheet_marker": 0.03627173541262872,
+          "ooxml_presentation_marker": 0.05613496220004286,
+          "openxps_marker": 0.03729469080057139,
+          "odf_spreadsheet_mimetype": 0.02449060443636683,
+          "macro_vba_present_anywhere": 0.00030601099973343916,
+          "ole_encrypted_package_marker": 0.0
+        }
+      }
+    ],
+    "selection_metric": "validation macro F1",
+    "selection_tie_break": "validation balanced accuracy, then multiclass MCC",
+    "selected": "xgboost_multiclass",
+    "selection_split": "validation"
+  },
+  "validation_metrics": {
+    "sample_count": 1349,
+    "n_classes": 9,
+    "accuracy": 0.9985174203113417,
+    "balanced_accuracy": 0.9985185185185185,
+    "macro_precision": 0.9985283296541575,
+    "macro_recall": 0.9985185185185185,
+    "macro_f1": 0.9985185020574302,
+    "multiclass_mcc": 0.9983333312734278,
+    "confusion_matrix": [
+      [
+        150,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        150,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        150,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        150,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        150,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        149,
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        150,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        149,
+        0
+      ],
+      [
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        149
+      ]
+    ],
+    "per_class": [
+      {
+        "class": "doc",
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 150
+      },
+      {
+        "class": "docx",
+        "precision": 0.9933774834437086,
+        "recall": 1.0,
+        "f1": 0.9966777408637874,
+        "support": 150
+      },
+      {
+        "class": "ods",
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 150
+      },
+      {
+        "class": "oxps",
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 150
+      },
+      {
+        "class": "pdf",
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 150
+      },
+      {
+        "class": "ppt",
+        "precision": 1.0,
+        "recall": 0.9933333333333333,
+        "f1": 0.9966555183946488,
+        "support": 150
+      },
+      {
+        "class": "pptx",
+        "precision": 0.9933774834437086,
+        "recall": 1.0,
+        "f1": 0.9966777408637874,
+        "support": 150
+      },
+      {
+        "class": "xls",
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 149
+      },
+      {
+        "class": "xlsx",
+        "precision": 1.0,
+        "recall": 0.9933333333333333,
+        "f1": 0.9966555183946488,
+        "support": 150
+      }
+    ]
+  },
+  "test_metrics": {
+    "sample_count": 1349,
+    "n_classes": 9,
+    "accuracy": 0.9985174203113417,
+    "balanced_accuracy": 0.9985185185185185,
+    "macro_precision": 0.9985283296541575,
+    "macro_recall": 0.9985185185185185,
+    "macro_f1": 0.9985185020574302,
+    "multiclass_mcc": 0.9983333312734278,
+    "confusion_matrix": [
+      [
+        150,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        149,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        149,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        150,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        150,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        149,
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        150,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        150,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        150
+      ]
+    ],
+    "per_class": [
+      {
+        "class": "doc",
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 150
+      },
+      {
+        "class": "docx",
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 149
+      },
+      {
+        "class": "ods",
+        "precision": 1.0,
+        "recall": 0.9933333333333333,
+        "f1": 0.9966555183946488,
+        "support": 150
+      },
+      {
+        "class": "oxps",
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 150
+      },
+      {
+        "class": "pdf",
+        "precision": 0.9933774834437086,
+        "recall": 1.0,
+        "f1": 0.9966777408637874,
+        "support": 150
+      },
+      {
+        "class": "ppt",
+        "precision": 1.0,
+        "recall": 0.9933333333333333,
+        "f1": 0.9966555183946488,
+        "support": 150
+      },
+      {
+        "class": "pptx",
+        "precision": 0.9933774834437086,
+        "recall": 1.0,
+        "f1": 0.9966777408637874,
+        "support": 150
+      },
+      {
+        "class": "xls",
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 150
+      },
+      {
+        "class": "xlsx",
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 150
+      }
+    ]
+  },
+  "candidate": {
+    "name": "document_type_candidate",
+    "version": "0.1.0",
+    "artifact": "experiments\\exp-010-document-model\\exp-010-document-model.joblib",
+    "artifact_sha256": "f499aaa813c07ea24a92e722ab8e366ef83d9fc7f7049fef06b2453c07a0a839",
+    "artifact_model_sha256": "1e96147111227688ad2622911b11d80ee769cdf25d88ce16d7ab2f1637ac2590",
+    "sidecar": "experiments\\exp-010-document-model\\document_type_candidate.sidecar.json",
+    "capability": "document_type_classification",
+    "supported_formats": [
+      "doc",
+      "docx",
+      "ods",
+      "oxps",
+      "pdf",
+      "ppt",
+      "pptx",
+      "xls",
+      "xlsx"
+    ],
+    "status": "experimental_candidate",
+    "is_active": false,
+    "activation": {
+      "eligible": false,
+      "is_active": false,
+      "auto_activate": false,
+      "reason": "This sprint establishes a dataset, a dedicated document feature schema and a first evaluated type-classification candidate. Activation is a separate decision with its own authority, its own routing impact and its own rollback plan, and the brief withholds it. No production model or routing path was touched."
+    },
+    "routing_changed": false,
+    "prediction_rule": "argmax over per-class probabilities"
+  },
+  "security": {
+    "all_analysis_static": true,
+    "documents_rendered": 0,
+    "documents_executed": 0,
+    "subprocess_calls": 0,
+    "members_extracted_to_disk": 0,
+    "extractor_static_only_proof": {
+      "extractor": "malguard\\ml\\document_features.py",
+      "imports_checked": [
+        "__future__",
+        "hashlib",
+        "io",
+        "malguard",
+        "math",
+        "numpy",
+        "re",
+        "typing",
+        "zipfile"
+      ],
+      "forbidden_modules": [
+        "ctypes",
+        "importlib",
+        "os",
+        "pty",
+        "runpy",
+        "shutil",
+        "subprocess",
+        "webbrowser"
+      ],
+      "forbidden_calls": [
+        "__import__",
+        "breakpoint",
+        "compile",
+        "eval",
+        "exec"
+      ],
+      "forbidden_imports_found": [],
+      "forbidden_calls_found": [],
+      "static_only": true
+    },
+    "self_check": {
+      "fixtures": [
+        {
+          "fixture": "minimal_pdf.pdf",
+          "bytes": 85,
+          "detected_type": "pdf",
+          "detection_score": 1.0,
+          "detection_evidence": [
+            "PDF header %PDF- at byte 0"
+          ],
+          "deterministic": true,
+          "finite": true
+        },
+        {
+          "fixture": "minimal_ods.ods",
+          "bytes": 282,
+          "detected_type": "ods",
+          "detection_score": 1.0,
+          "detection_evidence": [
+            "ZIP package (PK\\x03\\x04)",
+            "mimetype='application/vnd.oasis.opendocument.spreadsheet'"
+          ],
+          "deterministic": true,
+          "finite": true
+        },
+        {
+          "fixture": "minimal_docx.docx",
+          "bytes": 380,
+          "detected_type": "docx",
+          "detection_score": 1.0,
+          "detection_evidence": [
+            "ZIP package (PK\\x03\\x04)",
+            "root part word/document.xml"
+          ],
+          "deterministic": true,
+          "finite": true
+        },
+        {
+          "fixture": "minimal_ole_doc.doc",
+          "bytes": 212,
+          "detected_type": "doc",
+          "detection_score": 1.0,
+          "detection_evidence": [
+            "OLE compound file signature",
+            "WordDocument stream marker"
+          ],
+          "deterministic": true,
+          "finite": true
+        },
+        {
+          "fixture": "minimal_rtf.rtf",
+          "bytes": 23,
+          "detected_type": "rtf",
+          "detection_score": 1.0,
+          "detection_evidence": [
+            "RTF signature {\\rtf"
+          ],
+          "deterministic": true,
+          "finite": true
+        },
+        {
+          "fixture": "empty.docx",
+          "bytes": 0,
+          "detected_type": "unknown",
+          "detection_score": 0.0,
+          "detection_evidence": [
+            "empty input"
+          ],
+          "deterministic": true,
+          "finite": true
+        },
+        {
+          "fixture": "binary_blob.dat",
+          "bytes": 20,
+          "detected_type": "unknown",
+          "detection_score": 0.0,
+          "detection_evidence": [
+            "no recognised document signature"
+          ],
+          "deterministic": true,
+          "finite": true
+        },
+        {
+          "fixture": "zip_without_markers.zip",
+          "bytes": 167,
+          "detected_type": "zip",
+          "detection_score": 0.6,
+          "detection_evidence": [
+            "ZIP package (PK\\x03\\x04)",
+            "no OOXML/ODF/XPS structural marker"
+          ],
+          "deterministic": true,
+          "finite": true
+        }
+      ],
+      "feature_count": 53,
+      "schema_id": "8ee2c65009b149d0",
+      "schema_version": "0.1.0",
+      "deterministic": true,
+      "all_finite": true,
+      "no_execution": {
+        "extractor": "malguard\\ml\\document_features.py",
+        "imports_checked": [
+          "__future__",
+          "hashlib",
+          "io",
+          "malguard",
+          "math",
+          "numpy",
+          "re",
+          "typing",
+          "zipfile"
+        ],
+        "forbidden_modules": [
+          "ctypes",
+          "importlib",
+          "os",
+          "pty",
+          "runpy",
+          "shutil",
+          "subprocess",
+          "webbrowser"
+        ],
+        "forbidden_calls": [
+          "__import__",
+          "breakpoint",
+          "compile",
+          "eval",
+          "exec"
+        ],
+        "forbidden_imports_found": [],
+        "forbidden_calls_found": [],
+        "static_only": true
+      },
+      "passed": true
+    }
+  },
+  "smoke_test": {
+    "artifact": "experiments\\exp-010-document-model\\exp-010-document-model.joblib",
+    "feature_names_match_contract": true,
+    "schema_id_match": true,
+    "class_names_match": true,
+    "predictions_identical": true,
+    "classes_seen": [
+      0
+    ],
+    "rows_scored": 256,
+    "feature_count": 53,
+    "activated_flag": false,
+    "production_dir_hit": false
+  },
+  "provenance": {
+    "experiment_id": "document-type-classification-v0.1.0",
+    "run_name": "exp-010-document-model",
+    "dataset_identity": "simonrdavies/NapierOne (AWS Open Data: s3://napierone.com eu-north-1)",
+    "dataset_readme": "https://github.com/simonrdavies/NapierOne",
+    "dataset_license": "Edinburgh Napier University License Agreement (MIT-style, permissive) with per-subset license and attribution requirements in each subset's accompanying description pdf; attribution required per the dataset README",
+    "dataset_digest": "898b0c6cbd43819b536f1fdbcaa459b434c9f01995f1ce7b76e4576a1381e08f",
+    "dataset_digest_kind": "sha256 over sorted 'type:content-sha256' lines of every retained member",
+    "dataset_archive_bytes": 9458876289,
+    "dataset_archives": {
+      "doc": {
+        "name": "DOC-small.zip",
+        "bytes": 145990003,
+        "sha256": "427b94336bd0310cd1e3d0d2aaa358c462ef5232519f3a311e79c8887160e297",
+        "publisher_sha256_match": true
+      },
+      "docx": {
+        "name": "DOCX-small.zip",
+        "bytes": 343477392,
+        "sha256": "80214dd59918f610c6c358af953bc3d87595fe8548e49e14f4e55fb140f5e637",
+        "publisher_sha256_match": true
+      },
+      "ods": {
+        "name": "ODS-small.zip",
+        "bytes": 326262048,
+        "sha256": "4002b26839451d3dd01e700c52c64184f5ea6d86e87d296f60d164553c8861fb",
+        "publisher_sha256_match": true
+      },
+      "oxps": {
+        "name": "OXPS-small.zip",
+        "bytes": 2189646962,
+        "sha256": "171a4f2ecd3512814fe82dd9a898b268d8609b6b716efa0f8a00f9b693512994",
+        "publisher_sha256_match": true
+      },
+      "pdf": {
+        "name": "PDF-small.zip",
+        "bytes": 1009183011,
+        "sha256": "c327de0cb1582986cddc887c779fc452887479d022e64c5574c136ee8ceee463",
+        "publisher_sha256_match": true
+      },
+      "ppt": {
+        "name": "PPT-small.zip",
+        "bytes": 2102959991,
+        "sha256": "baad712bd29936eda318a5e026492f4944903d1630bbfc016008c4e41dede3a3",
+        "publisher_sha256_match": true
+      },
+      "pptx": {
+        "name": "PPTX-small.zip",
+        "bytes": 2761644052,
+        "sha256": "afbda5984df59ad2da5640100dc3a0b3ed052e2feccfeddad39bcad654a99241",
+        "publisher_sha256_match": true
+      },
+      "xls": {
+        "name": "XLS-small.zip",
+        "bytes": 127314754,
+        "sha256": "4d9636de8b0a383c86fa36313ab5f02087ef9fd20f7dc55e1621df5b4f406ee5",
+        "publisher_sha256_match": true
+      },
+      "xlsx": {
+        "name": "XLSX-small.zip",
+        "bytes": 452398076,
+        "sha256": "26bb9abadebba217b8545b06397acc97c8e5fede89ed2e464e32e11ac30ab8d4",
+        "publisher_sha256_match": true
+      }
+    },
+    "raw_dir": "D:\\MalGuard\\datasets\\napierone_documents\\raw",
+    "full_corpus": true,
+    "rows_total": 9006,
+    "schema_id": "8ee2c65009b149d0",
+    "schema_version": "0.1.0",
+    "n_features": 53,
+    "split_strategy": "stratified_random_after_deduplication",
+    "split_description": "TRAIN = 70% of the deduplicated corpus, stratified by document type; VALIDATION = 15%, stratified, the only split any selection decision may read; TEST = 15%, held out until the candidate is fixed; CHALLENGE = unused in this sprint",
+    "split_sizes": {
+      "train": 6295,
+      "validation": 1349,
+      "test": 1349,
+      "challenge": 0
+    },
+    "split_fingerprint": "dd4c1d64a79d3d34a63840e529232ddb",
+    "random_seed": 20261007,
+    "selection_metric": "validation macro F1",
+    "selection_tie_break": "validation balanced accuracy, then multiclass MCC",
+    "prediction_rule": "argmax over per-class probabilities",
+    "row_accounting": {
+      "rows_before_deduplication": 9006,
+      "distinct_sha256": 8993,
+      "duplicates_removed": 13,
+      "label_conflict_rows_excluded": 0,
+      "label_conflict_hashes": 0,
+      "missing_label_rows_excluded": 0,
+      "empty_rows_excluded": 0,
+      "rows_after_deduplication": 8993,
+      "identity": "SHA-256 of raw file bytes",
+      "policy": "deduplicated before splitting; the first row of each hash group is kept; hashes with conflicting declared types are excluded entirely and counted, never relabelled",
+      "source_dataset_modified": false
+    },
+    "trained_at": "2026-10-06T23:11:19.360318+00:00",
+    "activated": false,
+    "production_dir_hit": false,
+    "synthetic_smoke": false,
+    "held_out_test_read_count": 1,
+    "test_used_for_selection": false,
+    "ledger": {
+      "entries": [
+        {
+          "decision": "deduplication",
+          "split": "train",
+          "detail": "8993 of 9006 rows retained before splitting"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate xgboost_multiclass; macro F1 0.998519, MCC 0.998333 on validation only"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate lightgbm_multiclass; macro F1 0.998519, MCC 0.998333 on validation only"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate random_forest_multiclass; macro F1 0.998519, MCC 0.998333 on validation only"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "selected 'xgboost_multiclass' on validation macro F1 (val macro F1 0.998519); runner-up lightgbm_multiclass"
+        },
+        {
+          "decision": "final_evaluation",
+          "split": "test",
+          "detail": "single read of the held-out document test split for the selected candidate; no parameter, feature or candidate was chosen with knowledge of these rows",
+          "purpose": "final_evaluation"
+        }
+      ],
+      "test_access_count": 1,
+      "test_accesses": [
+        {
+          "decision": "final_evaluation",
+          "split": "test",
+          "detail": "single read of the held-out document test split for the selected candidate; no parameter, feature or candidate was chosen with knowledge of these rows",
+          "purpose": "final_evaluation"
+        }
+      ],
+      "selection_purposes": [
+        "calibration",
+        "early_stopping",
+        "ensemble_weighting",
+        "feature_selection",
+        "hyperparameter_tuning",
+        "model_selection",
+        "threshold_selection"
+      ]
+    },
+    "feature_importance_top": {
+      "openxps_marker": 0.11107171453876945,
+      "has_pdf_magic": 0.10682615759926052,
+      "zip_mimetype_entry_present": 0.10242655990414888,
+      "zip_directory_entries_log1p": 0.09780074767836686,
+      "ooxml_word_marker": 0.07303873533077693,
+      "pdf_version_minor": 0.07259291493450121,
+      "ooxml_presentation_marker": 0.06730675774286334,
+      "ole_powerpoint_marker": 0.06676202343745186,
+      "ole_worddocument_marker": 0.06035585770477505,
+      "ooxml_sheet_marker": 0.05648689409113397,
+      "pdf_metadata_marker": 0.04753579998725407,
+      "mean_byte": 0.03521481569143422,
+      "zip_docprops_present": 0.028468402428102085,
+      "zip_media_entry_count_log1p": 0.014964438214640647,
+      "pdf_xref_count_log1p": 0.010664278763280265,
+      "xml_declaration_present": 0.009641640929853302,
+      "zip_embedded_object_count_log1p": 0.006978436918628094,
+      "zip_xml_entry_count_log1p": 0.005123741052025864,
+      "entropy_full": 0.004464478283014088,
+      "has_zip_magic": 0.00382271622953266
+    },
+    "software": {
+      "python": "3.12.0",
+      "numpy": "2.4.6",
+      "scikit-learn": "1.9.0",
+      "xgboost": "3.3.0",
+      "lightgbm": "4.7.0",
+      "joblib": "1.5.3"
+    },
+    "artifact_sha256": "f499aaa813c07ea24a92e722ab8e366ef83d9fc7f7049fef06b2453c07a0a839",
+    "artifact_model_sha256": "1e96147111227688ad2622911b11d80ee769cdf25d88ce16d7ab2f1637ac2590"
+  }
+}

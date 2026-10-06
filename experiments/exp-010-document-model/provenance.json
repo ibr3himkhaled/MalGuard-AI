@@ -1,0 +1,189 @@
+{
+  "experiment_id": "document-type-classification-v0.1.0",
+  "run_name": "exp-010-document-model",
+  "dataset_identity": "simonrdavies/NapierOne (AWS Open Data: s3://napierone.com eu-north-1)",
+  "dataset_readme": "https://github.com/simonrdavies/NapierOne",
+  "dataset_license": "Edinburgh Napier University License Agreement (MIT-style, permissive) with per-subset license and attribution requirements in each subset's accompanying description pdf; attribution required per the dataset README",
+  "dataset_digest": "898b0c6cbd43819b536f1fdbcaa459b434c9f01995f1ce7b76e4576a1381e08f",
+  "dataset_digest_kind": "sha256 over sorted 'type:content-sha256' lines of every retained member",
+  "dataset_archive_bytes": 9458876289,
+  "dataset_archives": {
+    "doc": {
+      "name": "DOC-small.zip",
+      "bytes": 145990003,
+      "sha256": "427b94336bd0310cd1e3d0d2aaa358c462ef5232519f3a311e79c8887160e297",
+      "publisher_sha256_match": true
+    },
+    "docx": {
+      "name": "DOCX-small.zip",
+      "bytes": 343477392,
+      "sha256": "80214dd59918f610c6c358af953bc3d87595fe8548e49e14f4e55fb140f5e637",
+      "publisher_sha256_match": true
+    },
+    "ods": {
+      "name": "ODS-small.zip",
+      "bytes": 326262048,
+      "sha256": "4002b26839451d3dd01e700c52c64184f5ea6d86e87d296f60d164553c8861fb",
+      "publisher_sha256_match": true
+    },
+    "oxps": {
+      "name": "OXPS-small.zip",
+      "bytes": 2189646962,
+      "sha256": "171a4f2ecd3512814fe82dd9a898b268d8609b6b716efa0f8a00f9b693512994",
+      "publisher_sha256_match": true
+    },
+    "pdf": {
+      "name": "PDF-small.zip",
+      "bytes": 1009183011,
+      "sha256": "c327de0cb1582986cddc887c779fc452887479d022e64c5574c136ee8ceee463",
+      "publisher_sha256_match": true
+    },
+    "ppt": {
+      "name": "PPT-small.zip",
+      "bytes": 2102959991,
+      "sha256": "baad712bd29936eda318a5e026492f4944903d1630bbfc016008c4e41dede3a3",
+      "publisher_sha256_match": true
+    },
+    "pptx": {
+      "name": "PPTX-small.zip",
+      "bytes": 2761644052,
+      "sha256": "afbda5984df59ad2da5640100dc3a0b3ed052e2feccfeddad39bcad654a99241",
+      "publisher_sha256_match": true
+    },
+    "xls": {
+      "name": "XLS-small.zip",
+      "bytes": 127314754,
+      "sha256": "4d9636de8b0a383c86fa36313ab5f02087ef9fd20f7dc55e1621df5b4f406ee5",
+      "publisher_sha256_match": true
+    },
+    "xlsx": {
+      "name": "XLSX-small.zip",
+      "bytes": 452398076,
+      "sha256": "26bb9abadebba217b8545b06397acc97c8e5fede89ed2e464e32e11ac30ab8d4",
+      "publisher_sha256_match": true
+    }
+  },
+  "raw_dir": "D:\\MalGuard\\datasets\\napierone_documents\\raw",
+  "full_corpus": true,
+  "rows_total": 9006,
+  "schema_id": "8ee2c65009b149d0",
+  "schema_version": "0.1.0",
+  "n_features": 53,
+  "split_strategy": "stratified_random_after_deduplication",
+  "split_description": "TRAIN = 70% of the deduplicated corpus, stratified by document type; VALIDATION = 15%, stratified, the only split any selection decision may read; TEST = 15%, held out until the candidate is fixed; CHALLENGE = unused in this sprint",
+  "split_sizes": {
+    "train": 6295,
+    "validation": 1349,
+    "test": 1349,
+    "challenge": 0
+  },
+  "split_fingerprint": "dd4c1d64a79d3d34a63840e529232ddb",
+  "random_seed": 20261007,
+  "selection_metric": "validation macro F1",
+  "selection_tie_break": "validation balanced accuracy, then multiclass MCC",
+  "prediction_rule": "argmax over per-class probabilities",
+  "row_accounting": {
+    "rows_before_deduplication": 9006,
+    "distinct_sha256": 8993,
+    "duplicates_removed": 13,
+    "label_conflict_rows_excluded": 0,
+    "label_conflict_hashes": 0,
+    "missing_label_rows_excluded": 0,
+    "empty_rows_excluded": 0,
+    "rows_after_deduplication": 8993,
+    "identity": "SHA-256 of raw file bytes",
+    "policy": "deduplicated before splitting; the first row of each hash group is kept; hashes with conflicting declared types are excluded entirely and counted, never relabelled",
+    "source_dataset_modified": false
+  },
+  "trained_at": "2026-10-06T23:11:19.360318+00:00",
+  "activated": false,
+  "production_dir_hit": false,
+  "synthetic_smoke": false,
+  "held_out_test_read_count": 1,
+  "test_used_for_selection": false,
+  "ledger": {
+    "entries": [
+      {
+        "decision": "deduplication",
+        "split": "train",
+        "detail": "8993 of 9006 rows retained before splitting"
+      },
+      {
+        "decision": "model_selection",
+        "split": "validation",
+        "detail": "scored candidate xgboost_multiclass; macro F1 0.998519, MCC 0.998333 on validation only"
+      },
+      {
+        "decision": "model_selection",
+        "split": "validation",
+        "detail": "scored candidate lightgbm_multiclass; macro F1 0.998519, MCC 0.998333 on validation only"
+      },
+      {
+        "decision": "model_selection",
+        "split": "validation",
+        "detail": "scored candidate random_forest_multiclass; macro F1 0.998519, MCC 0.998333 on validation only"
+      },
+      {
+        "decision": "model_selection",
+        "split": "validation",
+        "detail": "selected 'xgboost_multiclass' on validation macro F1 (val macro F1 0.998519); runner-up lightgbm_multiclass"
+      },
+      {
+        "decision": "final_evaluation",
+        "split": "test",
+        "detail": "single read of the held-out document test split for the selected candidate; no parameter, feature or candidate was chosen with knowledge of these rows",
+        "purpose": "final_evaluation"
+      }
+    ],
+    "test_access_count": 1,
+    "test_accesses": [
+      {
+        "decision": "final_evaluation",
+        "split": "test",
+        "detail": "single read of the held-out document test split for the selected candidate; no parameter, feature or candidate was chosen with knowledge of these rows",
+        "purpose": "final_evaluation"
+      }
+    ],
+    "selection_purposes": [
+      "calibration",
+      "early_stopping",
+      "ensemble_weighting",
+      "feature_selection",
+      "hyperparameter_tuning",
+      "model_selection",
+      "threshold_selection"
+    ]
+  },
+  "feature_importance_top": {
+    "openxps_marker": 0.11107171453876945,
+    "has_pdf_magic": 0.10682615759926052,
+    "zip_mimetype_entry_present": 0.10242655990414888,
+    "zip_directory_entries_log1p": 0.09780074767836686,
+    "ooxml_word_marker": 0.07303873533077693,
+    "pdf_version_minor": 0.07259291493450121,
+    "ooxml_presentation_marker": 0.06730675774286334,
+    "ole_powerpoint_marker": 0.06676202343745186,
+    "ole_worddocument_marker": 0.06035585770477505,
+    "ooxml_sheet_marker": 0.05648689409113397,
+    "pdf_metadata_marker": 0.04753579998725407,
+    "mean_byte": 0.03521481569143422,
+    "zip_docprops_present": 0.028468402428102085,
+    "zip_media_entry_count_log1p": 0.014964438214640647,
+    "pdf_xref_count_log1p": 0.010664278763280265,
+    "xml_declaration_present": 0.009641640929853302,
+    "zip_embedded_object_count_log1p": 0.006978436918628094,
+    "zip_xml_entry_count_log1p": 0.005123741052025864,
+    "entropy_full": 0.004464478283014088,
+    "has_zip_magic": 0.00382271622953266
+  },
+  "software": {
+    "python": "3.12.0",
+    "numpy": "2.4.6",
+    "scikit-learn": "1.9.0",
+    "xgboost": "3.3.0",
+    "lightgbm": "4.7.0",
+    "joblib": "1.5.3"
+  },
+  "artifact_sha256": "f499aaa813c07ea24a92e722ab8e366ef83d9fc7f7049fef06b2453c07a0a839",
+  "artifact_model_sha256": "1e96147111227688ad2622911b11d80ee769cdf25d88ce16d7ab2f1637ac2590"
+}

@@ -1,0 +1,136 @@
+{
+  "fixtures": [
+    {
+      "fixture": "minimal_pdf.pdf",
+      "bytes": 85,
+      "detected_type": "pdf",
+      "detection_score": 1.0,
+      "detection_evidence": [
+        "PDF header %PDF- at byte 0"
+      ],
+      "deterministic": true,
+      "finite": true
+    },
+    {
+      "fixture": "minimal_ods.ods",
+      "bytes": 282,
+      "detected_type": "ods",
+      "detection_score": 1.0,
+      "detection_evidence": [
+        "ZIP package (PK\\x03\\x04)",
+        "mimetype='application/vnd.oasis.opendocument.spreadsheet'"
+      ],
+      "deterministic": true,
+      "finite": true
+    },
+    {
+      "fixture": "minimal_docx.docx",
+      "bytes": 380,
+      "detected_type": "docx",
+      "detection_score": 1.0,
+      "detection_evidence": [
+        "ZIP package (PK\\x03\\x04)",
+        "root part word/document.xml"
+      ],
+      "deterministic": true,
+      "finite": true
+    },
+    {
+      "fixture": "minimal_ole_doc.doc",
+      "bytes": 212,
+      "detected_type": "doc",
+      "detection_score": 1.0,
+      "detection_evidence": [
+        "OLE compound file signature",
+        "WordDocument stream marker"
+      ],
+      "deterministic": true,
+      "finite": true
+    },
+    {
+      "fixture": "minimal_rtf.rtf",
+      "bytes": 23,
+      "detected_type": "rtf",
+      "detection_score": 1.0,
+      "detection_evidence": [
+        "RTF signature {\\rtf"
+      ],
+      "deterministic": true,
+      "finite": true
+    },
+    {
+      "fixture": "empty.docx",
+      "bytes": 0,
+      "detected_type": "unknown",
+      "detection_score": 0.0,
+      "detection_evidence": [
+        "empty input"
+      ],
+      "deterministic": true,
+      "finite": true
+    },
+    {
+      "fixture": "binary_blob.dat",
+      "bytes": 20,
+      "detected_type": "unknown",
+      "detection_score": 0.0,
+      "detection_evidence": [
+        "no recognised document signature"
+      ],
+      "deterministic": true,
+      "finite": true
+    },
+    {
+      "fixture": "zip_without_markers.zip",
+      "bytes": 167,
+      "detected_type": "zip",
+      "detection_score": 0.6,
+      "detection_evidence": [
+        "ZIP package (PK\\x03\\x04)",
+        "no OOXML/ODF/XPS structural marker"
+      ],
+      "deterministic": true,
+      "finite": true
+    }
+  ],
+  "feature_count": 53,
+  "schema_id": "8ee2c65009b149d0",
+  "schema_version": "0.1.0",
+  "deterministic": true,
+  "all_finite": true,
+  "no_execution": {
+    "extractor": "malguard\\ml\\document_features.py",
+    "imports_checked": [
+      "__future__",
+      "hashlib",
+      "io",
+      "malguard",
+      "math",
+      "numpy",
+      "re",
+      "typing",
+      "zipfile"
+    ],
+    "forbidden_modules": [
+      "ctypes",
+      "importlib",
+      "os",
+      "pty",
+      "runpy",
+      "shutil",
+      "subprocess",
+      "webbrowser"
+    ],
+    "forbidden_calls": [
+      "__import__",
+      "breakpoint",
+      "compile",
+      "eval",
+      "exec"
+    ],
+    "forbidden_imports_found": [],
+    "forbidden_calls_found": [],
+    "static_only": true
+  },
+  "passed": true
+}
