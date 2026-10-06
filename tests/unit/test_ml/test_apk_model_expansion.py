@@ -78,6 +78,7 @@ def payload_fixture(**overrides: object) -> dict[str, object]:
     """The minimum an artifact payload must carry before it may be described."""
     payload: dict[str, object] = {
         "model_type": "xgboost",
+        "params": {"n_estimators": 400, "max_depth": 6, "learning_rate": 0.3},
         "feature_names": [f"f{i}" for i in range(231)],
         "schema_id": "9e8169dd826762ec",
         "schema_version": "1.0.0",
@@ -90,6 +91,7 @@ def payload_fixture(**overrides: object) -> dict[str, object]:
             "random_seed": 20261006,
             "trained_at": "2026-10-06T00:00:00+00:00",
             "dataset_name": "EMBER2024 APK",
+            "split_fingerprint": "d60b00b2d670f8adba01752f3d485551",
         },
     }
     payload.update(overrides)
@@ -186,6 +188,8 @@ def test_sidecar_carries_every_required_declaration() -> None:
 
     assert sidecar["name"] == "apk_candidate"
     assert sidecar["version"] == "0.1.0"
+    assert sidecar["model_params"]["max_depth"] == 6
+    assert sidecar["split_fingerprint"] == "d60b00b2d670f8adba01752f3d485551"
     assert sidecar["supported_format"] == "apk"
     assert sidecar["target_analyzer"] == "apk"
     assert sidecar["capability"] == "apk_malware_classification"

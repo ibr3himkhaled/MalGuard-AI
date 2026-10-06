@@ -624,3 +624,201 @@ inference service**, and production APK requests continue to be served by
 
 First run extracts 512,000 rows and takes ~3.5 minutes; a warm cache takes ~1
 minute. Both produce `artifact_model_sha256 = 99c1c42158664de31f1afa9f889306ea42f755fc26d6edf4f6f54a351e4323a5`.
+
+---
+
+# Sprint 2 — `apk_candidate v0.2.0`
+
+Everything above is v0.1.0's report and is left as written. This section adds
+the improvement sprint only.
+
+**Status:** experimental candidate, `is_active: false` — production APK serving untouched.
+**Machine record:** `experiments/apk_model_expansion_v02.json`
+**Artifact:** `experiments/exp-008-apk-model-v02/exp-008-apk-model-v02.joblib`
+**Sidecar:** `experiments/exp-008-apk-model-v02/apk_candidate.sidecar.json`
+**Run date:** 2026-10-06 · **Seed:** `20261006`
+
+# PROMISING
+
+## 16.1 Experiment objective
+
+Produce an APK candidate meaningfully better than `apk_candidate v0.1.0` without
+touching evaluation integrity: identical frozen dataset and split, identical
+231-feature contract, selection on validation only, and exactly one read of the
+48,000-row held-out test set for final evaluation.
+
+## 16.2 Candidate configurations
+
+Three configurations including the baseline — a comparison, not a search. No
+grid, random or Bayesian optimisation was run.
+
+| # | name | type | parameters | fit |
+|---|------|------|------------|-----|
+| A | `xgboost_d6_lr03` | XGBoost | n_estimators 400, depth 6, lr 0.3, subsample 0.9, colsample 0.9 — the exact v0.1.0 configuration, resolved from `DEFAULT_CANDIDATES` by name | 10.9 s |
+| B | `xgboost_lr005_es` | XGBoost | n_estimators 4000, depth 6, lr 0.05, subsample 0.8, colsample 0.8, min_child_weight 3, reg_lambda 1.0, `early_stopping_rounds` 200 | 96.3 s |
+| C | `lightgbm_lr005_es` | LightGBM | n_estimators 4000, num_leaves 63, lr 0.05, subsample 0.8, colsample 0.8, `early_stopping` 200 | 31.8 s |
+
+B and C replace v0.1.0's aggressive 0.3 learning rate with a long, regularised,
+low-rate fit that stops itself on validation. Depth/leaves were kept at v0.1.0's
+level because v0.1.0's own grid already showed shallower trees lose
+(`xgboost_d3_lr10` scored 0.777 validation MCC against 0.850). Early stopping
+watches the validation split only and never sees test; that is validation
+selection, which is what validation is for.
+
+## 16.3 Validation results (the only partition used for decisions)
+
+n = 32,000 (16,000 positive / 16,000 negative), threshold chosen per candidate on
+validation by Youden's J.
+
+| configuration | thr | AUC | MCC | F1 | FPR | FNR |
+|---|---|---|---|---|---|---|
+| A `xgboost_d6_lr03` | 0.4462785 | 0.977552 | 0.850376 | 0.923868 | 0.060125 | 0.089875 |
+| B `xgboost_lr005_es` | 0.3974339 | 0.982397 | 0.865917 | 0.932210 | 0.057313 | 0.076938 |
+| **C `lightgbm_lr005_es`** | **0.3786888** | **0.982658** | **0.867234** | **0.933031** | **0.058500** | **0.074375** |
+
+Configuration A reproduced v0.1.0's recorded validation metrics exactly (AUC
+0.977552, MCC 0.850376, F1 0.923868, FPR 0.060125, FNR 0.089875, threshold
+0.4462785). That is the control: same rows, same pipeline, so the deltas below
+are attributable to the configuration and not to the corpus.
+
+## 16.4 Selected candidate
+
+**`lightgbm_lr005_es`**, chosen before the test set was read, by validation MCC
+with validation ROC AUC as tie-break (`training.selection_metric` and
+`training.selection_tie_break` in the experiment record). Runner-up
+`xgboost_lr005_es` trailed by 0.001318 validation MCC. No test metric
+influenced this choice.
+
+## 16.5 Threshold
+
+`0.3786888`, selected by Youden's J on the validation split from a 999-point
+grid. It was not adjusted after test results were seen.
+
+## 16.6 Held-out test results (read once)
+
+n = 48,000 (24,000 positive / 24,000 negative).
+
+| metric | v0.2.0 |
+|---|---|
+| ROC AUC | 0.976951 |
+| MCC | 0.845492 |
+| F1 | 0.921319 |
+| accuracy | 0.922542 |
+| precision | 0.936097 |
+| recall | 0.907000 |
+| FPR | 0.061917 |
+| FNR | 0.093000 |
+| confusion | tp 21,768 · fp 1,486 · tn 22,514 · fn 2,232 |
+
+`experiments/exp-008-apk-model-v02/evaluation.json` → `protocol` records
+`held_out_test_read_count: 1` and `test_used_for_selection: false`; the run's
+selection ledger records `test_access_count: 1` with purpose
+`final_evaluation` only.
+
+## 16.7 v0.2.0 vs v0.1.0 — identical 48,000 rows
+
+v0.1.0 was re-scored on this run's test rows inside the same single read. That
+re-scoring reproduced v0.1.0's shipped test metrics to within 1e-9 on every
+metric (48,000 / 48,000 rows) — the proof that the two candidates were measured
+on the same population.
+
+| metric | v0.1.0 | v0.2.0 | Δ (v0.2 − v0.1) | favourable |
+|---|---|---|---|---|
+| ROC AUC | 0.970894 | 0.976951 | **+0.006057** | yes |
+| MCC | 0.822946 | 0.845492 | **+0.022545** | yes |
+| F1 | 0.908472 | 0.921319 | **+0.012847** | yes |
+| accuracy | 0.910896 | 0.922542 | +0.011646 | yes |
+| precision | 0.933873 | 0.936097 | +0.002224 | yes |
+| recall | 0.884417 | 0.907000 | +0.022583 | yes |
+| FPR | 0.062625 | 0.061917 | -0.000708 | yes |
+| FNR | 0.115583 | 0.093000 | -0.022583 | yes |
+
+Paired DeLong on the same rows: **ΔAUC = +0.006057**, 95 % CI
+**[+0.005454, +0.006661]**, p ≈ 3.10 × 10⁻⁸⁶, `comparable: true`. All eight
+metrics move in the favourable direction, so this is not a single-metric claim.
+
+## 16.8 v0.2.0 vs production APK model — identical 48,000 rows
+
+Production is `xgboost_v1.0`, scored at its own threshold 0.5; its published APK
+metrics were reproduced from `docs/audit/evidence/m3/heldout_split_metrics.json`
+with |Δ| ≤ 1e-9.
+
+| metric | production | v0.2.0 | Δ (v0.2 − prod) | favourable |
+|---|---|---|---|---|
+| ROC AUC | 0.953297 | 0.976951 | **+0.023655** | yes |
+| MCC | 0.757971 | 0.845492 | **+0.087521** | yes |
+| F1 | 0.876954 | 0.921319 | +0.044365 | yes |
+| accuracy | 0.878812 | 0.922542 | +0.043729 | yes |
+| precision | 0.890612 | 0.936097 | +0.045485 | yes |
+| recall | 0.863708 | 0.907000 | +0.043292 | yes |
+| FPR | 0.106083 | 0.061917 | -0.044167 | yes |
+| FNR | 0.136292 | 0.093000 | -0.043292 | yes |
+
+Paired DeLong: **ΔAUC = +0.023655**, 95 % CI **[+0.022580, +0.024730]**,
+p underflows to 0.0, `comparable: true`. At a common 0.5 threshold — so the gap
+cannot be an artefact of the candidate's validation-chosen operating point —
+v0.2.0 still leads on accuracy (0.916729 vs 0.878812), MCC (0.835868 vs
+0.757971) and FPR (0.045333 vs 0.106083).
+
+**Production remains active and unchanged.** `models/xgboost_v1.0.joblib` was
+read for scoring only; it was not modified, and `production_dir_hit: false` was
+confirmed for the v0.2 run.
+
+## 16.9 Final decision
+
+**PROMISING.** v0.2.0 improves on v0.1.0 on all eight test metrics with a
+statistically significant AUC gain (p ≈ 3.10 × 10⁻⁸⁶), and improves on
+production on all eight with a larger gain. The candidate is recorded as
+`apk_candidate v0.2.0`, status `experimental_candidate`, `is_active: false`.
+No routing, schema, threshold or production change was made; activation remains
+a separate, deliberately authorised sprint.
+
+## 16.10 Limitations
+
+1. **A config comparison, not a search.** Three configurations, no sweeps. The
+   gain may partly be what v0.1.0's grid simply never tried.
+2. **Both candidates come from the same corpus.** One EMBER2024 population, one
+   temporal cut. The gain is unproven on any second APK corpus; `datasets/drebin`
+   and `datasets/cic_maldroid` are still empty.
+3. **The winner is a near tie with its runner-up.** Validation MCC 0.867234 vs
+   0.865917. A different seed could plausibly swap them; only the winner's
+   metrics are reported as the candidate's, and no test result broke the tie.
+4. **Temporal drift is real.** Validation AUC 0.982658 falls to 0.976951 on the
+   later test weeks (gap 0.005707), so production performance will sit below the
+   validation figure.
+5. **Early stopping used validation.** Legitimate — it is validation selection
+   and never saw test — but it means configuration B and C were fitted with
+   knowledge of the validation split, not with it held out entirely.
+6. **Static features only.** The 231-key contract was reused unchanged; no
+   feature engineering was performed.
+7. **No activation analysis.** No false-positive review, rollout plan, rollback
+   plan or deployment-base-rate threshold study. Those are prerequisites for
+   activation, not part of this sprint.
+
+### Reproducing
+
+```powershell
+# from D:\MalGuard
+& .\.venv\Scripts\python.exe -X utf8 -m scripts.ml.train_apk_candidate `
+    --grid v02 --label "apk_candidate v0.2.0" --candidate-version 0.2.0 `
+    --experiment-id apk-model-expansion-v0.2.0 `
+    --previous-artifact D:\MalGuard\experiments\exp-007-apk-model\exp-007-apk-model.joblib `
+    --previous-label "apk_candidate v0.1.0" `
+    --run-name exp-008-apk-model-v02 --output-root D:\MalGuard\experiments `
+    --cache D:\MalGuard\experiments\exp-007-apk-model\cache `
+    --record D:\MalGuard\experiments\apk_model_expansion_v02.json
+& .\.venv\Scripts\python.exe -X utf8 -m pytest `
+    tests/unit/test_ml/test_apk_model_expansion.py tests/unit/test_ml/test_apk_candidate_v02.py -q
+& .\.venv\Scripts\python.exe -m ruff check scripts/ml/train_apk_candidate.py `
+    tests/unit/test_ml/test_apk_model_expansion.py tests/unit/test_ml/test_apk_candidate_v02.py
+```
+
+The run reuses the v0.1.0 feature cache, so no rows are re-extracted. Before any
+tree is fitted it refuses to continue unless the dataset digest, the split
+fingerprint `d60b00b2d670f8adba01752f3d485551` and all four split sizes match
+v0.1.0's recorded values, and after the single test read it refuses to publish a
+comparison unless re-scoring v0.1.0 on those rows reproduces its shipped test
+metrics. Full run: ~180 s. The command was executed twice; both produced
+`artifact_model_sha256 = 01d540981bc8dee41bbe71a8e3c16bfd30cbabbe4e74841308a091226de9df37`,
+so the fit, the threshold and the selection are reproducible from the recorded
+seed, configuration and dataset.

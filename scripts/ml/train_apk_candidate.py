@@ -122,6 +122,73 @@ APK_CANDIDATES: tuple[dict[str, Any], ...] = tuple(
     dict(c) for c in DEFAULT_CANDIDATES if c["name"] in APK_GRID_NAMES
 )
 
+#: APK Sprint 2 grid. Three configurations *including* the baseline: the exact
+#: v0.1.0 configuration, one XGBoost alternative, one LightGBM alternative. A
+#: comparison, not a search.
+APK_V02_GRID_NAMES: tuple[str, ...] = (
+    "xgboost_d6_lr03",
+    "xgboost_lr005_es",
+    "lightgbm_lr005_es",
+)
+
+#: The baseline entry is resolved from ``DEFAULT_CANDIDATES`` by name rather
+#: than restated, so "the v0.1.0 configuration" cannot silently drift away from
+#: the configuration that actually produced v0.1.0.
+_V02_BY_NAME: dict[str, dict[str, Any]] = {
+    str(c["name"]): dict(c) for c in DEFAULT_CANDIDATES
+}
+
+#: The two alternatives trade v0.1.0's aggressive 0.3 learning rate for a long,
+#: heavily regularised, low-rate fit that stops itself on validation. Deep
+#: capacity is kept (depth 6 / 63 leaves, as v0.1.0) because v0.1.0's own grid
+#: already showed that shallower trees lose: ``xgboost_d3_lr10`` scored 0.777
+#: validation MCC against 0.850. Early stopping is validation selection, which
+#: is what validation is for -- it must never see test, and does not.
+APK_V02_CANDIDATES: tuple[dict[str, Any], ...] = (
+    {**_V02_BY_NAME["xgboost_d6_lr03"], "early_stopping": None},
+    {
+        "name": "xgboost_lr005_es",
+        "model_type": "xgboost",
+        "params": {
+            "n_estimators": 4000,
+            "max_depth": 6,
+            "learning_rate": 0.05,
+            "subsample": 0.8,
+            "colsample_bytree": 0.8,
+            "min_child_weight": 3,
+            "reg_lambda": 1.0,
+            "early_stopping_rounds": 200,
+        },
+        "early_stopping": 200,
+    },
+    {
+        "name": "lightgbm_lr005_es",
+        "model_type": "lightgbm",
+        "params": {
+            "n_estimators": 4000,
+            "num_leaves": 63,
+            "learning_rate": 0.05,
+            "subsample": 0.8,
+            "colsample_bytree": 0.8,
+        },
+        "early_stopping": 200,
+    },
+)
+
+#: v0.1.0's split and dataset identity, as recorded in
+#: ``experiments/apk_model_expansion.json``. v0.2 claims to improve on v0.1.0,
+#: which is only a sentence if both were measured on the same rows; a mismatch
+#: is a different experiment, and the cheapest moment to find that out is before
+#: paying for a training run.
+V01_SPLIT_FINGERPRINT = "d60b00b2d670f8adba01752f3d485551"
+V01_SPLIT_SIZES: dict[str, int] = {
+    "train": 176000,
+    "validation": 32000,
+    "test": 48000,
+    "challenge": 0,
+}
+V01_DATASET_DIGEST = "2cfc3f7e02de36e2a0c322f9ed6e650a116462e505f275200d855eb19ca50a0a"
+
 #: Selection metric and its documented tie-break. Stated as data because a
 #: report that names the metric has to name it the same way this code does.
 SELECTION_METRIC = "validation MCC at the candidate's own validation-chosen threshold"
@@ -239,6 +306,100 @@ def metric_deltas(
             "favourable": bool(favourable),
         }
     return out
+
+
+def resolve_grid(grid: str) -> tuple[tuple[dict[str, Any], ...], tuple[str, ...]]:
+    """Return ``(candidates, names)`` for a named candidate grid.
+
+    An unknown name raises rather than falling back to the default: a typo
+    quietly running the v0.1.0 grid would produce a record claiming to be the
+    v0.2 experiment.
+    """
+    if grid == "v01":
+        return APK_CANDIDATES, APK_GRID_NAMES
+    if grid == "v02":
+        return APK_V02_CANDIDATES, APK_V02_GRID_NAMES
+    raise ValueError(f"unknown grid {grid!r}; expected 'v01' or 'v02'")
+
+
+def split_identity_problems(
+    *,
+    fingerprint: str,
+    sizes: Mapping[str, int],
+    dataset_digest: str,
+) -> list[str]:
+    """Everything that would make a run incomparable to v0.1.0 (brief 4 and 23).
+
+    Returns an empty list only when the dataset, the split fingerprint *and*
+    every split size match v0.1.0's recorded values. The caller refuses to
+    train when this is non-empty, because an "improvement" measured against a
+    different population is not an improvement of anything.
+    """
+    problems: list[str] = []
+    if dataset_digest != V01_DATASET_DIGEST:
+        problems.append(
+            f"dataset digest {dataset_digest} is not the v0.1.0 dataset "
+            f"{V01_DATASET_DIGEST}"
+        )
+    if fingerprint != V01_SPLIT_FINGERPRINT:
+        problems.append(
+            f"split fingerprint {fingerprint} is not v0.1.0's "
+            f"{V01_SPLIT_FINGERPRINT}"
+        )
+    for split in ("train", "validation", "test", "challenge"):
+        expected = V01_SPLIT_SIZES[split]
+        actual = int(sizes.get(split, -1))
+        if actual != expected:
+            problems.append(
+                f"{split} split has {actual} rows, v0.1.0 had {expected}"
+            )
+    return problems
+
+
+def reproduction_block(
+    recomputed: Mapping[str, Any],
+    recorded: Mapping[str, Any],
+    *,
+    source: str,
+) -> dict[str, Any]:
+    """Compare numbers recomputed from this run's rows against a stored record.
+
+    ``all_match_within_1e-9`` is the proof that the population behind
+    ``recorded`` is the population this run just scored. If it fails, the two
+    models were not compared on the same rows and every delta between them is
+    meaningless.
+    """
+    keys = (
+        "accuracy",
+        "roc_auc",
+        "f1",
+        "precision",
+        "recall",
+        "mcc",
+        "false_positive_rate",
+        "false_negative_rate",
+    )
+    block: dict[str, Any] = {
+        key: {
+            "recomputed": float(recomputed[key]),
+            "recorded": float(recorded[key]),
+            "abs_diff": abs(float(recomputed[key]) - float(recorded[key])),
+        }
+        for key in keys
+        if key in recomputed
+        and key in recorded
+        and not isinstance(recorded[key], dict)
+    }
+    rows_match = int(recomputed.get("n_rows", -1)) == int(
+        recorded.get("n_rows", -1)
+    )
+    block["all_match_within_1e-9"] = rows_match and all(
+        entry["abs_diff"] <= 1e-9 for entry in block.values()
+    )
+    block["n_rows_recomputed"] = int(recomputed.get("n_rows", -1))
+    block["n_rows_recorded"] = int(recorded.get("n_rows", -1))
+    block["source"] = source
+    return block
 
 
 def week_iso(ordinal: int) -> str:
@@ -373,18 +534,21 @@ def dataset_quality(
     }
 
 
-def build_sidecar(payload: Mapping[str, Any]) -> dict[str, Any]:
+def build_sidecar(payload: Mapping[str, Any], version: str = "0.1.0") -> dict[str, Any]:
     """The candidate sidecar required by the brief.
 
     Written from the artifact payload rather than assembled independently, so the
     threshold and schema the sidecar claims are the threshold and schema the
     bundle actually carries. ``is_active`` is not a parameter: a caller cannot
-    ask this function for an active candidate.
+    ask this function for an active candidate. ``version`` defaults to 0.1.0 so
+    the shipped v0.1.0 sidecar is reproduced exactly; a later candidate passes
+    its own version rather than editing this function between runs.
     """
     return {
         "name": "apk_candidate",
-        "version": "0.1.0",
+        "version": version,
         "model_type": payload["model_type"],
+        "model_params": dict(payload["params"]),
         "target_analyzer": "apk",
         "supported_format": "apk",
         "capability": "apk_malware_classification",
@@ -400,6 +564,7 @@ def build_sidecar(payload: Mapping[str, Any]) -> dict[str, Any]:
         "threshold_selected_on": "validation",
         "selection_metric": SELECTION_METRIC,
         "selection_tie_break": SELECTION_TIE_BREAK,
+        "split_fingerprint": payload["provenance"]["split_fingerprint"],
         "validation_metrics": payload["validation_metrics"],
         "test_metrics": payload["test_metrics"],
         "activation": {
@@ -506,6 +671,29 @@ def build_parser() -> argparse.ArgumentParser:
         default=REPO_ROOT / "experiments" / "apk_model_expansion.json",
         help="machine-readable experiment record",
     )
+    parser.add_argument(
+        "--grid",
+        choices=("v01", "v02"),
+        default="v01",
+        help="candidate grid preset; v01 is the shipped v0.1.0 grid",
+    )
+    parser.add_argument("--label", default=CANDIDATE_LABEL, help="candidate label")
+    parser.add_argument(
+        "--candidate-version", default="0.1.0", help="version stamped on the sidecar"
+    )
+    parser.add_argument(
+        "--experiment-id", default="apk-model-expansion-v0.1.0", help="experiment id"
+    )
+    parser.add_argument(
+        "--previous-artifact",
+        type=Path,
+        default=None,
+        help=(
+            "prior candidate artifact to score on the same held-out rows and "
+            "compare against; skipped when omitted"
+        ),
+    )
+    parser.add_argument("--previous-label", default="apk_candidate v0.1.0")
     parser.add_argument("--quiet", action="store_true")
     return parser
 
@@ -517,6 +705,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     def log(message: str) -> None:
         if not args.quiet:
             print(message, flush=True)
+
+    import joblib
 
     # ---------------------------------------------------------------- output
     output_dir = resolve_output_dir(
@@ -650,6 +840,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"positives         : {bundle.positives(y_all)}"
     )
 
+    # --------------------------------------------- identity with v0.1.0 (brief 4,
+    # 23). v0.2 claims to improve on v0.1.0, which is only a sentence if both
+    # were measured on the same rows. Checked before a single tree is fitted.
+    if args.grid == "v02" and args.max_rows_per_source is None:
+        problems = split_identity_problems(
+            fingerprint=bundle.fingerprint(),
+            sizes=bundle.sizes(),
+            dataset_digest=dataset_digest(sources),
+        )
+        if problems:
+            raise SystemExit(
+                "hard stop: this run does not share v0.1.0's dataset and split, "
+                "so it could not be compared with v0.1.0 even if it trained:\n  - "
+                + "\n  - ".join(problems)
+            )
+        log("identity check    : dataset digest + split match v0.1.0 exactly")
+
     def matrix(rows: np.ndarray) -> np.ndarray:
         return np.asarray(corpus.X[rows], dtype=np.float64)
 
@@ -659,19 +866,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     y_val = y_all[bundle.validation]
 
     # ------------------------------------------------------------ candidates
+    candidates, grid_names = resolve_grid(args.grid)
     fitted: dict[str, Any] = {}
     rows: list[dict[str, Any]] = []
     thresholds: dict[str, Any] = {}
-    for candidate in APK_CANDIDATES:
+    for candidate in candidates:
         name = str(candidate["name"])
         model_type = str(candidate["model_type"])
         params = dict(candidate.get("params") or {})
         model = build_model(model_type, params, seed=args.seed)
         fit_kwargs: dict[str, Any] = {}
+        stopping = candidate.get("early_stopping")
         if model_type == "xgboost":
+            # ``early_stopping_rounds`` arrives through params (3.x takes it in
+            # the constructor); this eval_set is what it watches.
             fit_kwargs = {"eval_set": [(X_val, y_val)], "verbose": False}
         elif model_type == "lightgbm":
             fit_kwargs = {"eval_set": [(X_val, y_val)], "callbacks": []}
+            if stopping:
+                from lightgbm import early_stopping
+
+                fit_kwargs["callbacks"] = [
+                    early_stopping(
+                        int(stopping), first_metric_only=True, verbose=False
+                    )
+                ]
         t0 = time.time()
         log(f"fitting {name} ...")
         model.fit(X_train, y_train, **fit_kwargs)
@@ -692,6 +911,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "name": name,
                 "model_type": model_type,
                 "params": params,
+                "early_stopping": stopping,
                 "train_seconds": round(elapsed, 3),
                 "threshold": {
                     "value": choice.value,
@@ -757,13 +977,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     # ------------------------------------------------- the one and only test read
     X_test = matrix(bundle.test)
     y_test = y_all[bundle.test]
+    # Name every model that will be scored here, at the moment the single read
+    # is logged. Under-declaring what was read makes the ledger useless as a
+    # record of what touched the held-out rows.
+    scored = ["the selected candidate"]
+    if args.previous_artifact is not None:
+        scored.append("the previous candidate")
+    scored.append("the incumbent")
     bundle.test_rows(
         purpose=TestPurpose.FINAL_EVALUATION,
         decision="final_evaluation",
         detail=(
-            "single read of the held-out APK test weeks for the selected "
-            "candidate and the incumbent on the identical rows; no parameter, "
-            "feature or threshold was selected here"
+            "single read of the held-out APK test weeks for "
+            + " and ".join(scored)
+            + " on the identical rows; no parameter, feature or threshold was "
+            "selected here"
         ),
     )
     proba_test = _probabilities(model, X_test)
@@ -778,9 +1006,84 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"FNR={test_metrics['false_negative_rate']:.5f}"
     )
 
-    # --------------------------------------------------------- incumbent comparison
-    import joblib
+    # --------------------------------------- prior candidate, in the same single
+    # read. Three models, one pass over the held-out rows: the read count stays
+    # at 1 and every delta is computed on identical labels.
+    previous_block: dict[str, Any] | None = None
+    previous_metrics: dict[str, Any] | None = None
+    previous_auc: Any = None
+    previous_reproduction: dict[str, Any] | None = None
+    previous_deltas: dict[str, Any] | None = None
+    if args.previous_artifact is not None:
+        previous_payload = joblib.load(str(args.previous_artifact))
+        if list(previous_payload["feature_names"]) != names:
+            raise SystemExit(
+                "the previous candidate declares a different feature order from "
+                "this run's contract; the two would not be reading the same "
+                "columns, so any delta between them would be a column-order "
+                "artefact rather than a model difference"
+            )
+        proba_previous = _probabilities(previous_payload["estimator"], X_test)
+        previous_threshold = float(previous_payload["threshold"])
+        previous_metrics = binary_metrics(
+            y_test, proba_previous, threshold=previous_threshold
+        ).to_dict()
+        previous_metrics["at_threshold_0_5"] = binary_metrics(
+            y_test, proba_previous, threshold=0.5
+        ).to_dict()
+        # Proof of population identity: re-scoring the prior candidate on this
+        # run's rows must reproduce the test metrics it was shipped with. If it
+        # does not, v0.2 and v0.1.0 were not evaluated on the same population
+        # and the comparison below would be a category error.
+        previous_reproduction = reproduction_block(
+            previous_metrics,
+            previous_payload["test_metrics"],
+            source=str(args.previous_artifact),
+        )
+        if not previous_reproduction["all_match_within_1e-9"] and (
+            args.max_rows_per_source is None
+        ):
+            raise SystemExit(
+                "hard stop: re-scoring the previous candidate on this run's test "
+                "rows did not reproduce its recorded test metrics, so the test "
+                "population is not the one it was evaluated on: "
+                + json.dumps(previous_reproduction, default=str)
+            )
+        previous_deltas = metric_deltas(test_metrics, previous_metrics)
+        previous_auc = delong_auc(
+            y_test,
+            proba_test,
+            proba_previous,
+            name_a=args.label,
+            name_b=args.previous_label,
+            same_corpus=True,
+            same_split=True,
+            same_protocol=True,
+            notes=(
+                "identical held-out APK test rows, identical labels, identical "
+                "threshold-free metric definitions; the two candidates differ "
+                "only in training configuration, and both were selected and "
+                "thresholded on the same validation split"
+            ),
+        )
+        previous_block = {
+            "label": args.previous_label,
+            "artifact": str(args.previous_artifact),
+            "artifact_sha256": sha256_file(args.previous_artifact),
+            "threshold": previous_threshold,
+            "threshold_source": "recorded in the prior artifact, chosen on validation",
+            "metrics": previous_metrics,
+            "population_identity": previous_reproduction,
+        }
+        log(
+            f"previous          : {args.previous_label} "
+            f"AUC={previous_metrics['roc_auc']:.5f} "
+            f"MCC={previous_metrics['mcc']:.5f} "
+            f"(test population reproduced: "
+            f"{previous_reproduction['all_match_within_1e-9']})"
+        )
 
+    # --------------------------------------------------------- incumbent comparison
     incumbent = joblib.load(str(args.incumbent))
     proba_incumbent = _probabilities(incumbent, X_test)
     incumbent_metrics = binary_metrics(
@@ -791,7 +1094,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         y_test,
         proba_test,
         proba_incumbent,
-        name_a=CANDIDATE_LABEL,
+        name_a=args.label,
         name_b=INCUMBENT_LABEL,
         same_corpus=True,
         same_split=True,
@@ -849,7 +1152,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # --------------------------------------------------------------- artifact
     feature_importance = _feature_importance(model, names)
     provenance = {
-        "experiment_id": "apk-model-expansion-v0.1.0",
+        "experiment_id": args.experiment_id,
         "experiment_name": args.run_name,
         "dataset_name": "EMBER2024 APK (joyce8/EMBER2024)",
         "dataset_source": DATASET_SOURCE,
@@ -965,7 +1268,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     # ------------------------------------------------------------------ writes
-    sidecar = build_sidecar(payload)
+    sidecar = build_sidecar(payload, args.candidate_version)
     (output_dir / "apk_candidate.sidecar.json").write_text(
         json.dumps(sidecar, indent=2, default=str), encoding="utf-8"
     )
@@ -1006,7 +1309,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "source_files": [s.name for s in test_files],
         },
         "candidate": {
-            "label": CANDIDATE_LABEL,
+            "label": args.label,
             "threshold": choice.value,
             "threshold_objective": choice.objective,
             "threshold_selected_on": "validation",
@@ -1021,6 +1324,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "metrics": incumbent_metrics,
         },
         "deltas_candidate_minus_incumbent": deltas,
+        "previous_candidate": previous_block,
+        "deltas_candidate_minus_previous": previous_deltas,
         "same_threshold_0_5": {
             "candidate": test_metrics["at_threshold_0_5"],
             "incumbent": incumbent_metrics,
@@ -1030,6 +1335,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ),
         },
         "auc_comparison": auc_comparison.to_dict(),
+        "auc_comparison_previous": previous_auc.to_dict() if previous_auc else None,
         "incumbent_reproduction": reproduction,
         "incumbent_published_evidence": (
             str(INCUMBENT_EVIDENCE_RELATIVE) if published else None
@@ -1053,7 +1359,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     quality = dataset_quality(audit, accounting, sources, timestamps)
     record = {
-        "experiment_id": "apk-model-expansion-v0.1.0",
+        "experiment_id": args.experiment_id,
         "run_name": args.run_name,
         "generated_utc": datetime.now(timezone.utc).isoformat(),
         "dataset": {
@@ -1106,7 +1412,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         },
         "training": {
             "candidates": rows,
-            "grid": list(APK_GRID_NAMES),
+            "grid": list(grid_names),
+            "grid_preset": args.grid,
             "winner": {
                 "name": winner["name"],
                 "model_type": winner["model_type"],
@@ -1125,17 +1432,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         "test_metrics": test_metrics,
         "comparison": {
             "population": evaluation["population"],
-            "candidate_label": CANDIDATE_LABEL,
+            "candidate_label": args.label,
             "incumbent_label": INCUMBENT_LABEL,
+            "previous_label": args.previous_label if previous_block else None,
             "deltas_candidate_minus_incumbent": deltas,
+            "deltas_candidate_minus_previous": previous_deltas,
             "auc_comparison": auc_comparison.to_dict(),
+            "auc_comparison_previous": (
+                previous_auc.to_dict() if previous_auc else None
+            ),
+            "previous_candidate": previous_block,
             "incumbent_reproduction": reproduction,
             "same_threshold_0_5": evaluation["same_threshold_0_5"],
         },
         "candidate": {
             "name": "apk_candidate",
-            "version": "0.1.0",
-            "model_version": "0.1.0",
+            "version": args.candidate_version,
+            "model_version": args.candidate_version,
             "artifact": repo_relative(artifact_path),
             "artifact_sha256": artifact_sha256,
             "artifact_model_sha256": payload["artifact_model_sha256"],
