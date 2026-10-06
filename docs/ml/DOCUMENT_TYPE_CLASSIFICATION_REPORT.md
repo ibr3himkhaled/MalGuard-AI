@@ -573,4 +573,4 @@ same content.
 
 **`DOCUMENT_TYPE_CANDIDATE_CREATED`** — `document_type_candidate v0.1.0`,
 inactive, created under `experiments/exp-010-document-model/` at commit
-`__COMMIT_SHA__`.
+`146161b7a8e825f89783650c21a0271f06801b89`.
