@@ -175,3 +175,8 @@ blob-report/
 # the seed and configuration recorded in `experiments/exp-00{5,6}-*-model/`.
 !/experiments/win64_candidate_*.joblib
 !/experiments/dotnet_candidate_*.joblib
+# M13: the first ELF candidate, registered under the same precedent -- its
+# sidecar's `artifact_sha256` binding must be verifiable from a fresh checkout,
+# or discovery rejects the model it describes. ~343 KB, reproducible from the
+# seed and configuration recorded in `experiments/elf_malware_foundation.json`.
+!/experiments/elf_malware_candidate_*.joblib
