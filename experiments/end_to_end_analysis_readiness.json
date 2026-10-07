@@ -1,0 +1,242 @@
+{
+  "artifact": "END_TO_END_ANALYSIS_READINESS",
+  "schema_version": 1,
+  "decision": "END_TO_END_READY",
+  "review_baseline_commit": "4c90e1b197a00eec5d429454498d00120b71b560",
+  "change_commit": "80ab0084d417a1dec8c959a19dec908779ae6deb",
+  "date": "2026-10-07",
+  "files_changed": [
+    "malguard/dashboard/routes.py",
+    "tests/integration/test_end_to_end_flow.py",
+    "docs/product/END_TO_END_ANALYSIS_READINESS_REPORT.md",
+    "experiments/end_to_end_analysis_readiness.json"
+  ],
+  "production_flow": {
+    "upload": "POST /api/v1/analyze/upload -> _accept_upload: capped streaming read (413 on exceed), sanitize_upload (path traversal guard, extension whitelist 422, size 413), SHA-256 persist, detect_from_bytes, durable row via analysis_store.create, bounded reserve (2 concurrent + 8 queued), launch",
+    "file_validation": "sanitize_upload: filename safety, ALL_EXTENSIONS whitelist, size cap (default 200 MB)",
+    "file_type_detection": "file_type_detector.detect_from_bytes: extension-first for pe/script/archive/pdf/apk with magic fallback (MZ->pe, %PDF->pdf, PK/rar/7z/gz->archive); ELF and .docx are outside the whitelist and the FileType enum",
+    "analyzer_selection": "AnalyzerRouter.get_analyzer(file_type): PEAnalyzer, APKAnalyzer, PDFAnalyzer, ScriptAnalyzer, ArchiveAnalyzer; no ELF or document analyzer exists",
+    "feature_extraction": "worker subprocess (malguard.execution.worker) runs analyzer.extract_features(path): PE = static + EMBER2024 universal + PE 1.2.0 contract (373 names) best-effort; APK/PDF = static + universal; script/archive = static only",
+    "capability_model_selection": "InferenceService.predict: PE -> target_analyzer='pe' subtype routing through discover()/route_pe over registered sidecards; non-PE -> target_analyzer='universal' compatibility check (pe/apk/pdf supported)",
+    "inference": "MLEngine.predict only through InferenceService; deployment gate rejects inactive experimental PE candidates (ExperimentalCandidateInactive<:UnsupportedFileType) before any load",
+    "risk_calculation": "risk_engine.compute(features, ml_result): static indicators + one bounded model signal (max 30% of score, fixed MEDIUM severity), min(sum,100), level via RISK_THRESHOLDS; basis string records whether a model signal was present",
+    "explanation_findings": "risk_explainer.explain(risk_result): score line + per-factor lines + top contributors; per-prediction SHAP attached to MLResult when scored",
+    "persistence_history": "analysis_store.save: single transaction writes job row + detection result + risk assessment + findings; history via analysis_store.history_page",
+    "result_detail": "GET /api/v1/analyze/{id} and GET /dashboard/analysis/{id} both built from build_analysis_response (one shared presentation contract)"
+  },
+  "representative_matrix": [
+    {
+      "sample": "realistic.exe (structurally valid PE32, win32)",
+      "upload": "accepted",
+      "detected_type": "pe",
+      "mime": "application/x-msdownload",
+      "analyzer": "PEAnalyzer",
+      "capability_status": "active universal model exists; PE routed by subtype, only win32_candidate v0.1.0 covers win32 and is is_active=false",
+      "ml_status": "withheld (ExperimentalCandidateInactive)",
+      "verdict": "inconclusive",
+      "risk": "is_scored=true, static analysis indicators only",
+      "findings": "static findings present",
+      "fallback": "static engine scored; no fabricated probability; ml_error contains 'ML classification was withheld' + model label + is_active=false"
+    },
+    {
+      "sample": "sample.apk (PK header)",
+      "upload": "accepted",
+      "detected_type": "apk",
+      "mime": "application/vnd.android.package-archive",
+      "analyzer": "APKAnalyzer",
+      "capability_status": "production: universal xgboost v1.0 active and compatible",
+      "ml_status": "scored: xgboost v1.0 pred=0 confidence=0.279",
+      "verdict": "benign",
+      "risk": "is_scored=true; model produced no malicious signal",
+      "findings": "static + model basis",
+      "fallback": "none needed: production inference path"
+    },
+    {
+      "sample": "sample.pdf (%PDF header)",
+      "upload": "accepted",
+      "detected_type": "pdf",
+      "mime": "application/pdf",
+      "analyzer": "PDFAnalyzer",
+      "capability_status": "production: universal xgboost v1.0 active and compatible",
+      "ml_status": "scored: xgboost v1.0 pred=0 confidence=0.302",
+      "verdict": "benign",
+      "risk": "is_scored=true",
+      "findings": "static + model basis",
+      "fallback": "none needed: production inference path"
+    },
+    {
+      "sample": "evil.ps1 (PowerShell)",
+      "upload": "accepted",
+      "detected_type": "script",
+      "mime": "text/x-powershell",
+      "analyzer": "ScriptAnalyzer",
+      "capability_status": "no ML capability: universal not trained on 'script'",
+      "ml_status": "refused (UnsupportedFileType)",
+      "verdict": "inconclusive",
+      "risk": "is_scored=true, static only (dangerous cmdlets / IEX indicators)",
+      "findings": "static script indicators",
+      "fallback": "static engine; ml_error names 'script'"
+    },
+    {
+      "sample": "clean.zip (real zip)",
+      "upload": "accepted",
+      "detected_type": "archive",
+      "mime": "application/zip",
+      "analyzer": "ArchiveAnalyzer",
+      "capability_status": "no ML capability: universal not trained on 'archive'",
+      "ml_status": "refused (UnsupportedFileType)",
+      "verdict": "inconclusive",
+      "risk": "is_scored=true, static only",
+      "findings": "archive member scan (one level, budgeted)",
+      "fallback": "static engine; ml_error names 'archive'"
+    },
+    {
+      "sample": "mz_stub.exe / garbage.exe (malformed PE)",
+      "upload": "accepted (by extension)",
+      "detected_type": "pe",
+      "mime": "application/x-msdownload",
+      "analyzer": "PEAnalyzer (degraded)",
+      "capability_status": "no usable PE contract features",
+      "ml_status": "refused (PESubtypeIndeterminate)",
+      "verdict": "inconclusive",
+      "risk": "is_scored=true, static only",
+      "findings": "static degraded features",
+      "fallback": "safe inconclusive with preserved reason; no application crash; server keeps serving"
+    },
+    {
+      "sample": "sample.elf (ELF magic)",
+      "upload": "rejected",
+      "detected_type": "unsupported extension .elf (above detection)",
+      "mime": "none",
+      "analyzer": "none",
+      "capability_status": "ELF has no FileType/analyzer; ELF candidate model exists but is experimental and inactive",
+      "ml_status": "never reached",
+      "verdict": "no analysis record",
+      "risk": "none",
+      "findings": "none",
+      "fallback": "HTTP 422 file_type_not_supported; no row created"
+    },
+    {
+      "sample": "report.docx (zip container)",
+      "upload": "rejected",
+      "detected_type": "unsupported extension .docx (above detection)",
+      "mime": "none",
+      "analyzer": "none (no document analyzer)",
+      "capability_status": "no document FileType/analyzer; document sidecars are experimental and not servable",
+      "ml_status": "never reached",
+      "verdict": "no analysis record",
+      "risk": "none",
+      "findings": "none",
+      "fallback": "HTTP 422 file_type_not_supported; no row created"
+    },
+    {
+      "sample": "mystery.xyz (unknown)",
+      "upload": "rejected",
+      "detected_type": "unsupported extension .xyz",
+      "mime": "none",
+      "analyzer": "none",
+      "capability_status": "unknown type",
+      "ml_status": "never reached",
+      "verdict": "no analysis record",
+      "risk": "none",
+      "findings": "none",
+      "fallback": "HTTP 422 file_type_not_supported; no row created"
+    },
+    {
+      "sample": "oversized upload (>200 MB)",
+      "upload": "rejected before persist",
+      "detected_type": "n/a",
+      "mime": "n/a",
+      "analyzer": "none",
+      "capability_status": "n/a",
+      "ml_status": "never reached",
+      "verdict": "no analysis record",
+      "risk": "none",
+      "findings": "none",
+      "fallback": "HTTP 413 file_too_large; no row created"
+    }
+  ],
+  "phases": {
+    "A_active_production_model": "verified: APK and PDF uploads are scored by the active universal xgboost v1.0 end to end with model identity, schema_id, confidence and verdict",
+    "B_experimental_candidate_inactive": "verified: win32 PE upload routes to win32_candidate v0.1.0 but is never invoked; ml_error states 'withheld' + name + is_active=false; static risk stands",
+    "C_no_ml_capability": "verified: script and archive uploads complete inconclusive with the compatibility refusal namespaced in ml_error",
+    "D_unknown_type": "verified: unknown extension is a 422 with no record; no crash",
+    "E_schema_model_mismatch": "verified by existing suites (FeatureSchemaMismatch -> ml_error); malformed PE with partial features also refuses via PESubtypeIndeterminate",
+    "F_malformed_file": "verified: malformed PE completes inconclusive with preserved reason; server survives and serves the next upload",
+    "G_oversized": "verified: 413 before any row or file write"
+  },
+  "risk_engine_behavior": {
+    "ml_result_exists": "static indicators + one bounded model signal (max 30 / 100, fixed MEDIUM severity); malicious prediction adds confidence-scaled points, benign adds none",
+    "ml_result_unavailable": "static indicators only; basis names the absence; verdict inconclusive; is_scored stays true",
+    "only_static_findings": "score is the capped indicator sum; level from thresholds",
+    "analyzer_inconclusive": "risk still computed from whatever was extracted; basis says no model prediction was available",
+    "input_unsupported": "no analysis record is created; upload refuses with 413/422"
+  },
+  "ui_result_honesty": {
+    "production_ml": "model_name/model_version/confidence rendered only from a real MLResult; 'model output' badge on the model_signal factor",
+    "experimental": "detail page renders 'Experimental capability - not production-active' when a model is experimental",
+    "heuristic": "static findings labelled 'observed'; basis says static analysis indicators only",
+    "inconclusive": "'No model verdict for this file' + ml_error reason + 'no probability was produced'",
+    "unsupported": "upload page rejects with the reason; no analysis row to mislabel",
+    "no_fabrication": "Model score: is only printed when ml_confidence exists; neither page prints 'AI detected malware'; failed analyses do not render a risk decomposition"
+  },
+  "history_detail": {
+    "filename": true,
+    "detected_type": true,
+    "analysis_status": true,
+    "verdict": true,
+    "risk_level": true,
+    "risk_score": true,
+    "findings": true,
+    "ml_status": "ml_available flag + model_name/version + ml_error",
+    "model_identity": "model_name/model_version when scored",
+    "timestamp": "started_at/completed_at"
+  },
+  "error_handling": [
+    {"case": "oversized file", "outcome": "413 file_too_large, no row"},
+    {"case": "unsupported file", "outcome": "422 file_type_not_supported, no row"},
+    {"case": "malformed file", "outcome": "completed inconclusive with preserved reason; no crash"},
+    {"case": "extraction failure", "outcome": "worker reports ok=False -> job FAILED with error string (worker-protocol suite)",
+     "note": "all shipped analyzers degrade instead of raising, so the hard-failure path is exercised via worker protocol tests"},
+    {"case": "inference unavailable", "outcome": "ml_result=None + ml_error; static risk stands"},
+    {"case": "inactive candidate", "outcome": "gate refusal, never invoked"},
+    {"case": "unexpected analyzer exception", "outcome": "worker try/except -> ok=False -> FAILED; API unaffected; tracebacks to worker logs only"}
+  ],
+  "focused_tests": {
+    "file": "tests/integration/test_end_to_end_flow.py",
+    "count": 12,
+    "results": "12 passed",
+    "neighbors_rerun": {
+      "files": [
+        "tests/integration/test_result_detail_honesty.py",
+        "tests/integration/test_history_rendering.py",
+        "tests/unit/test_ml/test_capability_routing.py::TestSharedCapabilityPresentation::test_an_experimental_model_is_marked_not_production_active",
+        "tests/unit/test_ml/test_capability_routing.py::TestDashboardShowsRealCapability::test_the_detail_page_marks_the_experimental_model_inactive"
+      ],
+      "results": "48 passed"
+    }
+  },
+  "ruff": {
+    "files": ["malguard/dashboard/routes.py", "tests/integration/test_end_to_end_flow.py"],
+    "result": "clean (2 auto-fixes in the new test: unused import, trailing newline)"
+  },
+  "critical_issues": [
+    {
+      "id": "E2E-1",
+      "severity": "critical",
+      "found": true,
+      "fixed": true,
+      "where": "malguard/dashboard/routes.py _explanation_state",
+      "what": "Any scored analysis with a computed SHAP local explanation rendered the dashboard detail page as a 500: (local_explanation or {}).get('reason') called dict access on a pydantic schema object. Covered only by the un-scored/gated paths until now.",
+      "fix": "attribute access getattr(local_explanation, 'reason', '') or ''; asserted by test_detail_pages_render_the_backend_state_without_fabrication"
+    }
+  ],
+  "observed_non_blocking": [
+    "Detection is extension-first with magic fallback for known formats; an extension is trusted for classification when it is in the whitelist (documented behaviour, not a regression).",
+    "ELF and document uploads are refused at the sanitizer because no FileType/analyzer exists for them; favourable to the contrary - they are not silently mis-scored.",
+    "Pre-existing unrelated startup-log formatting defect in malguard/api/server.py line 53 ('%d orphaned upload(s)' with a list) observed, left untouched, out of scope.",
+    "Universal model open items from the ML readiness sprint (test-set selection, latency label) remain open and unrelated to this flow.",
+    "Activating a PE subtype requires in-repo evaluation reproduction and activation regression tests (documented path, future work)."
+  ],
+  "final_decision": "END_TO_END_READY"
+}
