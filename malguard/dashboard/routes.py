@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import NamedTuple
+from typing import AbstractSet, NamedTuple, Sequence
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -12,7 +12,16 @@ from fastapi.templating import Jinja2Templates
 from malguard.api.analysis_store import analysis_store
 from malguard.api.presentation import build_analysis_response
 from malguard.api.routes.health import SERVICE_VERSION
-from malguard.common.constants import ALL_EXTENSIONS, FileType
+from malguard.common.constants import (
+    ALL_EXTENSIONS,
+    APK_EXTENSIONS,
+    ARCHIVE_EXTENSIONS,
+    MSI_EXTENSIONS,
+    PDF_EXTENSIONS,
+    PE_EXTENSIONS,
+    SCRIPT_EXTENSIONS,
+    FileType,
+)
 from malguard.history.query import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -420,16 +429,89 @@ async def dashboard_index(request: Request):
 @router.get("/dashboard/upload", response_class=HTMLResponse)
 async def upload_page(request: Request):
     from config.settings import settings
-    from malguard.common.constants import ALL_EXTENSIONS
 
     return templates.TemplateResponse(
         request,
         "upload.html",
         {
             "max_upload_mb": settings.max_upload_size_mb,
-            "extensions": sorted(ALL_EXTENSIONS),
+            "supported_types": UPLOAD_TYPE_GROUPS,
         },
     )
+
+
+#: Office document formats surfaced on the upload page as *planned* inputs.
+#: They are recognised input types but are not yet accepted by the upload
+#: pipeline, so they deliberately live apart from the shared extension sets --
+#: ``ALL_EXTENSIONS`` (and therefore the upload sanitizer) is left untouched.
+PLANNED_DOCUMENT_EXTENSIONS: tuple[str, ...] = (
+    ".doc",
+    ".docx",
+    ".docm",
+    ".xls",
+    ".xlsx",
+    ".xlsm",
+    ".ppt",
+    ".pptx",
+    ".pptm",
+    ".rtf",
+    ".odt",
+    ".ods",
+    ".odp",
+)
+
+
+def _types_in_order(order: Sequence[str], members: AbstractSet[str]) -> tuple[str, ...]:
+    """Return ``members`` arranged in ``order``, skipping anything not in it.
+
+    Every extension shown for a currently-accepted type still derives from the
+    shared extension sets, so the page cannot drift from what the upload
+    sanitizer accepts; the display order is fixed separately for readability.
+    """
+    return tuple(item for item in order if item in members)
+
+
+#: Recognised input types presented on the upload page, grouped for readability.
+#:
+#: The extension groups take their *membership* from the shared extension sets
+#: the sanitizer recognises (plus the planned Office formats above). ELF has no
+#: extension -- it is matched by file signature -- so it is listed on its own.
+#: This is presentation only: it does not change what the upload pipeline
+#: accepts or how any file type is analysed.
+UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "Windows",
+        _types_in_order(
+            (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com", ".msi"),
+            PE_EXTENSIONS | MSI_EXTENSIONS,
+        ),
+    ),
+    (
+        "Scripts",
+        _types_in_order(
+            (".ps1", ".bat", ".cmd", ".js", ".jse", ".vbs", ".wsf"),
+            SCRIPT_EXTENSIONS,
+        ),
+    ),
+    (
+        "Documents",
+        _types_in_order(
+            (".pdf",) + PLANNED_DOCUMENT_EXTENSIONS,
+            PDF_EXTENSIONS | set(PLANNED_DOCUMENT_EXTENSIONS),
+        ),
+    ),
+    (
+        "Archives",
+        _types_in_order(
+            (".zip", ".rar", ".7z", ".tar", ".gz"),
+            ARCHIVE_EXTENSIONS,
+        ),
+    ),
+    ("Android", _types_in_order((".apk",), APK_EXTENSIONS)),
+    #: ELF is matched by file signature, not filename extension, so it is
+    #: listed as-is rather than as a ".elf" entry -- that is the statement.
+    ("Linux", ("ELF",)),
+)
 
 
 #: File types offered as a server-side filter. Derived from the same enum the

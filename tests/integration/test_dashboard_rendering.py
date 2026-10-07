@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+from malguard.dashboard.routes import UPLOAD_TYPE_GROUPS
+
 TEMPLATES = Path(__file__).resolve().parents[2] / "malguard" / "dashboard" / "templates"
 
 #: Any inline event handler attribute. CSP script-src is nonce-only with no
@@ -131,6 +133,66 @@ class TestTheUploadPageIsOperable:
         assert "for (let i = 0; i < 120" not in html
         assert "catch (err) {}" not in html
         assert "trackAnalysis" in html
+
+
+class TestTheUploadPageListsSupportedTypes:
+    """The upload page shows the input types it recognises -- nothing louder.
+
+    This list is *presentation*, deliberately decoupled from the upload
+    sanitizer: ``ALL_EXTENSIONS`` (and therefore what the backend actually
+    accepts) is untouched. Planned Office formats and signature-based ELF are
+    shown as recognised inputs without claiming a detection model for every
+    one of them.
+    """
+
+    CHIP = re.compile(r'<span class="px-3 py-1.5 bg-surface-100[^"]*">([^<]+)</span>')
+
+    @pytest.fixture
+    def html(self, client) -> str:
+        response = client.get("/dashboard/upload")
+        assert response.status_code == 200
+        return response.text
+
+    def _chips(self, html: str) -> list[str]:
+        return self.CHIP.findall(html)
+
+    def test_the_section_is_named_supported_file_types(self, html: str) -> None:
+        assert "Supported File Types" in html
+        assert "Supported Formats" not in html
+
+    def test_every_listed_type_renders_exactly_once(self, html: str) -> None:
+        chips = self._chips(html)
+        assert len(chips) == len(set(chips)), "a listed type is rendered twice"
+        expected = {item for _, types in UPLOAD_TYPE_GROUPS for item in types}
+        assert set(chips) == expected
+
+    def test_every_group_heading_renders(self, html: str) -> None:
+        for label, _ in UPLOAD_TYPE_GROUPS:
+            assert label in html, f"group {label!r} is missing"
+
+    def test_document_formats_are_planned_inputs(self, html: str) -> None:
+        chips = set(self._chips(html))
+        planned = {
+            ".doc", ".docx", ".docm", ".xls", ".xlsx", ".xlsm",
+            ".ppt", ".pptx", ".pptm", ".rtf", ".odt", ".ods", ".odp",
+        }
+        assert planned <= chips
+        assert ".pdf" in chips
+
+    def test_elf_is_present_without_an_elf_extension(self, html: str) -> None:
+        chips = set(self._chips(html))
+        assert "ELF" in chips
+        assert not any(chip.lower() == ".elf" for chip in chips)
+
+    def test_the_page_does_not_claim_ml_for_every_type(self, html: str) -> None:
+        lowered = html.lower()
+        for claim in ("ml supported", "ai supported", "fully supported"):
+            assert claim not in lowered
+
+    def test_the_description_keeps_its_meaning(self, html: str) -> None:
+        assert "Maximum file size:" in html
+        assert "deleted after analysis" in html
+        assert "metadata is retained in history" in html
 
 
 class TestResultPagesDoNotInventMeasurements:
