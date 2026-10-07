@@ -1,0 +1,1925 @@
+{
+  "protocol": {
+    "name": "universal_model_rebaseline",
+    "version": "1.0",
+    "generated_utc": "2026-10-07T13:17:27Z",
+    "script": "scripts/ml/rebaseline_universal.py",
+    "git_commit": "09718256476fdcfdf3aa3132856be4729d7797b4",
+    "split_seed": 42,
+    "split_method": "temporal_by_provider_week",
+    "primary_metric": "mcc",
+    "selection_data": "validation only",
+    "threshold_data": "validation only",
+    "configs_considered": 3,
+    "early_stopping_rounds": 30,
+    "early_stopping_data": "validation",
+    "test_policy": "exactly one scoring pass, enforced by SplitAccessCounter",
+    "external_holdout_policy": "provider test weeks 7-12 (strictly later than training, validation, selection and threshold data); scored once",
+    "scope_note": "Win32 train and ELF corpora are absent from this checkout, so the historical pooled 6-format corpus is not reconstructible; corrected evidence covers 4 on-disk formats"
+  },
+  "active_model": {
+    "display_name": "universal.xgboost v1.0",
+    "joblib_path": "models/xgboost_v1.0.joblib",
+    "sidecar_path": "models/xgboost_v1.0.json",
+    "artifact_sha256": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+    "sidecar_sha256": "77ada6cbeb4d92f0dd4c21d572f990c38d819a95c3b53f68538a3a61f4780769",
+    "artifact_sha256_after_run": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+    "sidecar_sha256_after_run": "77ada6cbeb4d92f0dd4c21d572f990c38d819a95c3b53f68538a3a61f4780769",
+    "production_artifact_unchanged": true,
+    "schema_id": "d0382dd831d6348a",
+    "n_features": 231,
+    "is_active": true,
+    "historical_metrics": {
+      "test_accuracy": 0.9621848184818482,
+      "test_auc_roc": 0.9944686695095253,
+      "test_f1": 0.961926091825308,
+      "test_precision": 0.9685528067933165,
+      "test_recall": 0.9553894389438944,
+      "test_mcc": 0.9244550183637873
+    },
+    "worst_evidence_class": "D"
+  },
+  "dataset": {
+    "source_root": "datasets/ember2024",
+    "formats_reconstructed": [
+      "APK",
+      "PDF",
+      "Dot_Net",
+      "Win64"
+    ],
+    "files_planned": 256,
+    "identity": "record sha256, deduplicated globally before split assignment; sample_digest (SHA-256 of the canonical record) as fallback",
+    "identity_fallback_rows": 0,
+    "feature_extraction_failures": 3391,
+    "raw_rows_by_format": {
+      "APK": 512000,
+      "PDF": 128000,
+      "Dot_Net": 640000,
+      "Win64": 1280000
+    },
+    "raw_rows_by_split": {
+      "train": 1840000,
+      "validation": 240000,
+      "test": 240000,
+      "external_holdout": 240000
+    },
+    "distinct_by_format": {
+      "APK": 256000,
+      "PDF": 64000,
+      "Dot_Net": 319317,
+      "Win64": 637238
+    },
+    "ledger": {
+      "raw_count": 2560000,
+      "deduplicated_count": 1276555,
+      "duplicate_rows": 1280054,
+      "excluded_count": 3391,
+      "excluded_breakdown": {
+        "feature_extraction_failed": 3391
+      },
+      "label_conflict_samples": 0,
+      "cross_split_duplicate_rows": 0,
+      "integrity": {
+        "invariant": "raw_count == deduplicated_count + duplicate_rows + excluded_count",
+        "holds": true,
+        "raw_count": 2560000,
+        "deduplicated_count": 1276555,
+        "duplicate_rows": 1280054,
+        "excluded_count": 3391
+      }
+    },
+    "temporal_coverage": {
+      "train": {
+        "distinct": 917674,
+        "week_count": 46,
+        "first_week": "2023-09-24",
+        "last_week": "2024-08-04",
+        "first_submission_date_min": "2023-09-24T00:01:40Z",
+        "first_submission_date_max": "2024-08-10T23:59:42Z"
+      },
+      "validation": {
+        "distinct": 119606,
+        "week_count": 6,
+        "first_week": "2024-08-11",
+        "last_week": "2024-09-15",
+        "first_submission_date_min": "2024-08-11T00:00:21Z",
+        "first_submission_date_max": "2024-09-21T23:59:53Z"
+      },
+      "test": {
+        "distinct": 119519,
+        "week_count": 6,
+        "first_week": "2024-09-22",
+        "last_week": "2024-10-27",
+        "first_submission_date_min": "2024-09-22T00:00:10Z",
+        "first_submission_date_max": "2024-11-02T23:59:36Z"
+      },
+      "external_holdout": {
+        "distinct": 119756,
+        "week_count": 6,
+        "first_week": "2024-11-03",
+        "last_week": "2024-12-08",
+        "first_submission_date_min": "2024-11-02T00:01:54Z",
+        "first_submission_date_max": "2024-12-14T23:59:37Z"
+      }
+    },
+    "elapsed_s": 753.9
+  },
+  "split": {
+    "method": "temporal_by_provider_week",
+    "split_seed": 42,
+    "boundaries": {
+      "train_weeks": [
+        1,
+        46
+      ],
+      "validation_weeks": [
+        47,
+        52
+      ],
+      "test_weeks": [
+        1,
+        6
+      ],
+      "external_holdout_weeks": [
+        7,
+        12
+      ]
+    },
+    "counts": {
+      "train": 917674,
+      "validation": 119606,
+      "test": 119519,
+      "external_holdout": 119756
+    },
+    "class_distribution": {
+      "train": {
+        "negative": 459109,
+        "positive": 458565
+      },
+      "validation": {
+        "negative": 59886,
+        "positive": 59720
+      },
+      "test": {
+        "negative": 59744,
+        "positive": 59775
+      },
+      "external_holdout": {
+        "negative": 59824,
+        "positive": 59932
+      }
+    },
+    "format_distribution": {
+      "train": {
+        "APK": 184000,
+        "PDF": 46000,
+        "Dot_Net": 229707,
+        "Win64": 457967
+      },
+      "validation": {
+        "APK": 24000,
+        "PDF": 6000,
+        "Dot_Net": 29942,
+        "Win64": 59664
+      },
+      "test": {
+        "APK": 24000,
+        "PDF": 6000,
+        "Dot_Net": 29808,
+        "Win64": 59711
+      },
+      "external_holdout": {
+        "APK": 24000,
+        "PDF": 6000,
+        "Dot_Net": 29860,
+        "Win64": 59896
+      }
+    },
+    "temporal_order": {
+      "verified": true,
+      "boundaries": [
+        {
+          "from": "train",
+          "to": "validation",
+          "last_week": "2024-08-04",
+          "first_week": "2024-08-11",
+          "strictly_later": true
+        },
+        {
+          "from": "validation",
+          "to": "test",
+          "last_week": "2024-09-15",
+          "first_week": "2024-09-22",
+          "strictly_later": true
+        },
+        {
+          "from": "test",
+          "to": "external_holdout",
+          "last_week": "2024-10-27",
+          "first_week": "2024-11-03",
+          "strictly_later": true
+        }
+      ]
+    },
+    "fingerprints": {
+      "train": "dcb54062b6e5b01aa89eb49e7451f20df042485190316b1d360d7c574151401d",
+      "validation": "b339933a63a7a80fcdf3424c261c36b34fa1c7ad9bcf57c7d3df28c7e042549d",
+      "test": "745d2d30ff054a439bc863251d97d812217e638d75c0b5b78da737061666d89d",
+      "external_holdout": "76388659678bd6f2c17328e6363c0a68f2f639389ff1dcedf0c6de6365e86fb6",
+      "combined": "51c98e4a40d61cf70f27d625f9ac4bd299697dd30f71c68e595483e0fb842dde"
+    },
+    "cross_split_identity_overlap": 0,
+    "cross_split_identity_note": "global dedup assigns each identity to exactly one split; 0 duplicate rows planned for a different split than their first occurrence were counted as duplicates and never scored"
+  },
+  "selection": {
+    "primary_metric": "mcc",
+    "data": "validation only",
+    "threshold_grid": "0.01..0.99 step 0.01",
+    "configs": [
+      {
+        "name": "xgboost_depth8_lr010",
+        "params": {
+          "n_estimators": 300,
+          "max_depth": 8,
+          "learning_rate": 0.1,
+          "subsample": 0.8,
+          "colsample_bytree": 0.8,
+          "early_stopping_rounds": 30,
+          "eval_metric": "auc",
+          "random_state": 42,
+          "tree_method": "hist"
+        },
+        "fit_seconds": 47.8,
+        "best_iteration": 299,
+        "threshold": 0.46,
+        "val_mcc": 0.9186229703803147,
+        "val_mcc_at_0_5": 0.9175298841735143,
+        "val_auc": 0.9932371391220456,
+        "threshold_crosscheck": {
+          "grid_mcc": 0.9186229703803147,
+          "sklearn_mcc": 0.9186229703803147,
+          "agree": true
+        },
+        "validation_at_threshold": {
+          "threshold": 0.46,
+          "n": 119606,
+          "positives": 59720,
+          "negatives": 59886,
+          "metrics": {
+            "n": 119606,
+            "positives": 59720,
+            "negatives": 59886,
+            "tp": 57166,
+            "fp": 2313,
+            "tn": 57573,
+            "fn": 2554,
+            "accuracy": 0.9593080614684882,
+            "auc_roc": 0.9932371391220456,
+            "precision": 0.9611123253585299,
+            "recall": 0.9572337575351642,
+            "f1": 0.9591691205463133,
+            "mcc": 0.9186229703803147,
+            "false_positive_rate": 0.038623384430417795,
+            "false_negative_rate": 0.0427662424648359,
+            "true_positive_rate": 0.9572337575351642,
+            "true_negative_rate": 0.9613766155695822
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 57166,
+            "false_positive": 2313,
+            "false_negative": 2554,
+            "true_negative": 57573,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                57573,
+                2313
+              ],
+              [
+                2554,
+                57166
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        }
+      },
+      {
+        "name": "xgboost_depth6_lr010",
+        "params": {
+          "n_estimators": 300,
+          "max_depth": 6,
+          "learning_rate": 0.1,
+          "subsample": 0.8,
+          "colsample_bytree": 0.8,
+          "early_stopping_rounds": 30,
+          "eval_metric": "auc",
+          "random_state": 42,
+          "tree_method": "hist"
+        },
+        "fit_seconds": 37.6,
+        "best_iteration": 299,
+        "threshold": 0.5,
+        "val_mcc": 0.8979696674610802,
+        "val_mcc_at_0_5": 0.8979696674610802,
+        "val_auc": 0.9900286958762617,
+        "threshold_crosscheck": {
+          "grid_mcc": 0.8979696674610802,
+          "sklearn_mcc": 0.8979696674610802,
+          "agree": true
+        },
+        "validation_at_threshold": {
+          "threshold": 0.5,
+          "n": 119606,
+          "positives": 59720,
+          "negatives": 59886,
+          "metrics": {
+            "n": 119606,
+            "positives": 59720,
+            "negatives": 59886,
+            "tp": 56387,
+            "fp": 2771,
+            "tn": 57115,
+            "fn": 3333,
+            "accuracy": 0.9489657709479458,
+            "auc_roc": 0.9900286958762617,
+            "precision": 0.9531593360154164,
+            "recall": 0.9441895512391159,
+            "f1": 0.9486532411379733,
+            "mcc": 0.8979696674610802,
+            "false_positive_rate": 0.04627124870587449,
+            "false_negative_rate": 0.055810448760884125,
+            "true_positive_rate": 0.9441895512391159,
+            "true_negative_rate": 0.9537287512941255
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 56387,
+            "false_positive": 2771,
+            "false_negative": 3333,
+            "true_negative": 57115,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                57115,
+                2771
+              ],
+              [
+                3333,
+                56387
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        }
+      },
+      {
+        "name": "xgboost_depth8_lr005",
+        "params": {
+          "n_estimators": 500,
+          "max_depth": 8,
+          "learning_rate": 0.05,
+          "subsample": 0.8,
+          "colsample_bytree": 0.8,
+          "early_stopping_rounds": 30,
+          "eval_metric": "auc",
+          "random_state": 42,
+          "tree_method": "hist"
+        },
+        "fit_seconds": 74.1,
+        "best_iteration": 499,
+        "threshold": 0.41,
+        "val_mcc": 0.9156069788874733,
+        "val_mcc_at_0_5": 0.914615672084607,
+        "val_auc": 0.9928171992682503,
+        "threshold_crosscheck": {
+          "grid_mcc": 0.9156069788874733,
+          "sklearn_mcc": 0.9156069788874733,
+          "agree": true
+        },
+        "validation_at_threshold": {
+          "threshold": 0.41,
+          "n": 119606,
+          "positives": 59720,
+          "negatives": 59886,
+          "metrics": {
+            "n": 119606,
+            "positives": 59720,
+            "negatives": 59886,
+            "tp": 57507,
+            "fp": 2837,
+            "tn": 57049,
+            "fn": 2213,
+            "accuracy": 0.9577780378910757,
+            "auc_roc": 0.9928171992682503,
+            "precision": 0.9529862123823413,
+            "recall": 0.9629437374413932,
+            "f1": 0.9579390991471215,
+            "mcc": 0.9156069788874733,
+            "false_positive_rate": 0.04737334268443376,
+            "false_negative_rate": 0.037056262558606834,
+            "true_positive_rate": 0.9629437374413932,
+            "true_negative_rate": 0.9526266573155663
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 57507,
+            "false_positive": 2837,
+            "false_negative": 2213,
+            "true_negative": 57049,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                57049,
+                2837
+              ],
+              [
+                2213,
+                57507
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        }
+      }
+    ],
+    "selected_config": "xgboost_depth8_lr010",
+    "selected_params": {
+      "n_estimators": 300,
+      "max_depth": 8,
+      "learning_rate": 0.1,
+      "subsample": 0.8,
+      "colsample_bytree": 0.8,
+      "early_stopping_rounds": 30,
+      "eval_metric": "auc",
+      "random_state": 42,
+      "tree_method": "hist"
+    },
+    "threshold": {
+      "value": 0.46,
+      "source": "validation argmax MCC",
+      "validation_metrics_at_threshold": {
+        "threshold": 0.46,
+        "n": 119606,
+        "positives": 59720,
+        "negatives": 59886,
+        "metrics": {
+          "n": 119606,
+          "positives": 59720,
+          "negatives": 59886,
+          "tp": 57166,
+          "fp": 2313,
+          "tn": 57573,
+          "fn": 2554,
+          "accuracy": 0.9593080614684882,
+          "auc_roc": 0.9932371391220456,
+          "precision": 0.9611123253585299,
+          "recall": 0.9572337575351642,
+          "f1": 0.9591691205463133,
+          "mcc": 0.9186229703803147,
+          "false_positive_rate": 0.038623384430417795,
+          "false_negative_rate": 0.0427662424648359,
+          "true_positive_rate": 0.9572337575351642,
+          "true_negative_rate": 0.9613766155695822
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 57166,
+          "false_positive": 2313,
+          "false_negative": 2554,
+          "true_negative": 57573,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              57573,
+              2313
+            ],
+            [
+              2554,
+              57166
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        }
+      }
+    }
+  },
+  "heldout_test": {
+    "test_access_count": 1,
+    "definition": "provider *_test.jsonl weeks 1-6 (2024-09-22..2024-11-02), globally deduplicated; never used for training, early stopping, configuration selection or threshold selection",
+    "n": 119519,
+    "positive": 59775,
+    "negative": 59744,
+    "models": {
+      "corrected_selected": {
+        "model": "corrected_selected",
+        "threshold": 0.46,
+        "threshold_source": "validation_only_argmax_mcc",
+        "pooled": {
+          "threshold": 0.46,
+          "n": 119519,
+          "positives": 59775,
+          "negatives": 59744,
+          "metrics": {
+            "n": 119519,
+            "positives": 59775,
+            "negatives": 59744,
+            "tp": 56878,
+            "fp": 2252,
+            "tn": 57492,
+            "fn": 2897,
+            "accuracy": 0.9569189835925669,
+            "auc_roc": 0.9925628072218686,
+            "precision": 0.9619144258413664,
+            "recall": 0.9515349226265161,
+            "f1": 0.9566965224338758,
+            "mcc": 0.9138914355312956,
+            "false_positive_rate": 0.03769416175682914,
+            "false_negative_rate": 0.0484650773734839,
+            "true_positive_rate": 0.9515349226265161,
+            "true_negative_rate": 0.9623058382431708
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 56878,
+            "false_positive": 2252,
+            "false_negative": 2897,
+            "true_negative": 57492,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                57492,
+                2252
+              ],
+              [
+                2897,
+                56878
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        },
+        "per_format": {
+          "APK": {
+            "threshold": 0.46,
+            "n": 24000,
+            "positives": 12000,
+            "negatives": 12000,
+            "metrics": {
+              "n": 24000,
+              "positives": 12000,
+              "negatives": 12000,
+              "tp": 10447,
+              "fp": 967,
+              "tn": 11033,
+              "fn": 1553,
+              "accuracy": 0.895,
+              "auc_roc": 0.9635112048611111,
+              "precision": 0.9152794813387068,
+              "recall": 0.8705833333333334,
+              "f1": 0.8923720850773041,
+              "mcc": 0.7909436423653778,
+              "false_positive_rate": 0.08058333333333334,
+              "false_negative_rate": 0.12941666666666668,
+              "true_positive_rate": 0.8705833333333334,
+              "true_negative_rate": 0.9194166666666667
+            },
+            "undefined_metrics": {},
+            "confusion_matrix": {
+              "true_positive": 10447,
+              "false_positive": 967,
+              "false_negative": 1553,
+              "true_negative": 11033,
+              "labels": [
+                "negative",
+                "positive"
+              ],
+              "matrix": [
+                [
+                  11033,
+                  967
+                ],
+                [
+                  1553,
+                  10447
+                ]
+              ],
+              "rows": "true",
+              "columns": "predicted"
+            }
+          },
+          "PDF": {
+            "threshold": 0.46,
+            "n": 6000,
+            "positives": 3000,
+            "negatives": 3000,
+            "metrics": {
+              "n": 6000,
+              "positives": 3000,
+              "negatives": 3000,
+              "tp": 2743,
+              "fp": 65,
+              "tn": 2935,
+              "fn": 257,
+              "accuracy": 0.9463333333333334,
+              "auc_roc": 0.9872842222222222,
+              "precision": 0.9768518518518519,
+              "recall": 0.9143333333333333,
+              "f1": 0.9445592286501377,
+              "mcc": 0.8945004834118857,
+              "false_positive_rate": 0.021666666666666667,
+              "false_negative_rate": 0.08566666666666667,
+              "true_positive_rate": 0.9143333333333333,
+              "true_negative_rate": 0.9783333333333334
+            },
+            "undefined_metrics": {},
+            "confusion_matrix": {
+              "true_positive": 2743,
+              "false_positive": 65,
+              "false_negative": 257,
+              "true_negative": 2935,
+              "labels": [
+                "negative",
+                "positive"
+              ],
+              "matrix": [
+                [
+                  2935,
+                  65
+                ],
+                [
+                  257,
+                  2743
+                ]
+              ],
+              "rows": "true",
+              "columns": "predicted"
+            }
+          },
+          "Dot_Net": {
+            "threshold": 0.46,
+            "n": 29808,
+            "positives": 14997,
+            "negatives": 14811,
+            "metrics": {
+              "n": 29808,
+              "positives": 14997,
+              "negatives": 14811,
+              "tp": 14659,
+              "fp": 556,
+              "tn": 14255,
+              "fn": 338,
+              "accuracy": 0.9700080515297906,
+              "auc_roc": 0.9959313898203763,
+              "precision": 0.9634571146894512,
+              "recall": 0.9774621590984863,
+              "f1": 0.9704091089633259,
+              "mcc": 0.9401088902298693,
+              "false_positive_rate": 0.03753966646411451,
+              "false_negative_rate": 0.022537840901513635,
+              "true_positive_rate": 0.9774621590984863,
+              "true_negative_rate": 0.9624603335358854
+            },
+            "undefined_metrics": {},
+            "confusion_matrix": {
+              "true_positive": 14659,
+              "false_positive": 556,
+              "false_negative": 338,
+              "true_negative": 14255,
+              "labels": [
+                "negative",
+                "positive"
+              ],
+              "matrix": [
+                [
+                  14255,
+                  556
+                ],
+                [
+                  338,
+                  14659
+                ]
+              ],
+              "rows": "true",
+              "columns": "predicted"
+            }
+          },
+          "Win64": {
+            "threshold": 0.46,
+            "n": 59711,
+            "positives": 29778,
+            "negatives": 29933,
+            "metrics": {
+              "n": 59711,
+              "positives": 29778,
+              "negatives": 29933,
+              "tp": 29029,
+              "fp": 664,
+              "tn": 29269,
+              "fn": 749,
+              "accuracy": 0.9763360184890556,
+              "auc_roc": 0.9971813093076698,
+              "precision": 0.9776378270972956,
+              "recall": 0.9748472026328162,
+              "f1": 0.9762405205898673,
+              "mcc": 0.9526752294341911,
+              "false_positive_rate": 0.022182875087695855,
+              "false_negative_rate": 0.025152797367183826,
+              "true_positive_rate": 0.9748472026328162,
+              "true_negative_rate": 0.9778171249123041
+            },
+            "undefined_metrics": {},
+            "confusion_matrix": {
+              "true_positive": 29029,
+              "false_positive": 664,
+              "false_negative": 749,
+              "true_negative": 29269,
+              "labels": [
+                "negative",
+                "positive"
+              ],
+              "matrix": [
+                [
+                  29269,
+                  664
+                ],
+                [
+                  749,
+                  29029
+                ]
+              ],
+              "rows": "true",
+              "columns": "predicted"
+            }
+          }
+        },
+        "pooled_at_0_5": {
+          "threshold": 0.5,
+          "n": 119519,
+          "positives": 59775,
+          "negatives": 59744,
+          "metrics": {
+            "n": 119519,
+            "positives": 59775,
+            "negatives": 59744,
+            "tp": 56598,
+            "fp": 2032,
+            "tn": 57712,
+            "fn": 3177,
+            "accuracy": 0.9564169713602021,
+            "auc_roc": 0.9925628072218686,
+            "precision": 0.9653419750980726,
+            "recall": 0.9468506900878294,
+            "f1": 0.9560069253832186,
+            "mcc": 0.9130019701806243,
+            "false_positive_rate": 0.03401178361006963,
+            "false_negative_rate": 0.05314930991217064,
+            "true_positive_rate": 0.9468506900878294,
+            "true_negative_rate": 0.9659882163899304
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 56598,
+            "false_positive": 2032,
+            "false_negative": 3177,
+            "true_negative": 57712,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                57712,
+                2032
+              ],
+              [
+                3177,
+                56598
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        }
+      },
+      "universal.xgboost_v1.0": {
+        "model": "universal.xgboost_v1.0",
+        "threshold": 0.5,
+        "threshold_source": "library_default_sidecar_has_no_threshold",
+        "pooled": {
+          "threshold": 0.5,
+          "n": 119519,
+          "positives": 59775,
+          "negatives": 59744,
+          "metrics": {
+            "n": 119519,
+            "positives": 59775,
+            "negatives": 59744,
+            "tp": 51822,
+            "fp": 1427,
+            "tn": 58317,
+            "fn": 7953,
+            "accuracy": 0.921518754340314,
+            "auc_roc": 0.9854263345719096,
+            "precision": 0.9732013746737028,
+            "recall": 0.8669510664993727,
+            "f1": 0.9170087768969423,
+            "mcc": 0.8481139581085221,
+            "false_positive_rate": 0.023885243706480985,
+            "false_negative_rate": 0.13304893350062735,
+            "true_positive_rate": 0.8669510664993727,
+            "true_negative_rate": 0.976114756293519
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 51822,
+            "false_positive": 1427,
+            "false_negative": 7953,
+            "true_negative": 58317,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                58317,
+                1427
+              ],
+              [
+                7953,
+                51822
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        },
+        "per_format": {
+          "APK": {
+            "threshold": 0.5,
+            "n": 24000,
+            "positives": 12000,
+            "negatives": 12000,
+            "metrics": {
+              "n": 24000,
+              "positives": 12000,
+              "negatives": 12000,
+              "tp": 10354,
+              "fp": 1082,
+              "tn": 10918,
+              "fn": 1646,
+              "accuracy": 0.8863333333333333,
+              "auc_roc": 0.9579521527777779,
+              "precision": 0.9053864987757957,
+              "recall": 0.8628333333333333,
+              "f1": 0.8835978835978836,
+              "mcc": 0.7735214934953419,
+              "false_positive_rate": 0.09016666666666667,
+              "false_negative_rate": 0.13716666666666666,
+              "true_positive_rate": 0.8628333333333333,
+              "true_negative_rate": 0.9098333333333334
+            },
+            "undefined_metrics": {},
+            "confusion_matrix": {
+              "true_positive": 10354,
+              "false_positive": 1082,
+              "false_negative": 1646,
+              "true_negative": 10918,
+              "labels": [
+                "negative",
+                "positive"
+              ],
+              "matrix": [
+                [
+                  10918,
+                  1082
+                ],
+                [
+                  1646,
+                  10354
+                ]
+              ],
+              "rows": "true",
+              "columns": "predicted"
+            }
+          },
+          "PDF": {
+            "threshold": 0.5,
+            "n": 6000,
+            "positives": 3000,
+            "negatives": 3000,
+            "metrics": {
+              "n": 6000,
+              "positives": 3000,
+              "negatives": 3000,
+              "tp": 2750,
+              "fp": 65,
+              "tn": 2935,
+              "fn": 250,
+              "accuracy": 0.9475,
+              "auc_roc": 0.9866453333333334,
+              "precision": 0.9769094138543517,
+              "recall": 0.9166666666666666,
+              "f1": 0.945829750644884,
+              "mcc": 0.8967066120006086,
+              "false_positive_rate": 0.021666666666666667,
+              "false_negative_rate": 0.08333333333333333,
+              "true_positive_rate": 0.9166666666666666,
+              "true_negative_rate": 0.9783333333333334
+            },
+            "undefined_metrics": {},
+            "confusion_matrix": {
+              "true_positive": 2750,
+              "false_positive": 65,
+              "false_negative": 250,
+              "true_negative": 2935,
+              "labels": [
+                "negative",
+                "positive"
+              ],
+              "matrix": [
+                [
+                  2935,
+                  65
+                ],
+                [
+                  250,
+                  2750
+                ]
+              ],
+              "rows": "true",
+              "columns": "predicted"
+            }
+          },
+          "Dot_Net": {
+            "threshold": 0.5,
+            "n": 29808,
+            "positives": 14997,
+            "negatives": 14811,
+            "metrics": {
+              "n": 29808,
+              "positives": 14997,
+              "negatives": 14811,
+              "tp": 13469,
+              "fp": 243,
+              "tn": 14568,
+              "fn": 1528,
+              "accuracy": 0.9405864197530864,
+              "auc_roc": 0.9919966281195383,
+              "precision": 0.9822782963827305,
+              "recall": 0.8981129559245182,
+              "f1": 0.9383120275871678,
+              "mcc": 0.8845225571182955,
+              "false_positive_rate": 0.016406724731618392,
+              "false_negative_rate": 0.10188704407548177,
+              "true_positive_rate": 0.8981129559245182,
+              "true_negative_rate": 0.9835932752683816
+            },
+            "undefined_metrics": {},
+            "confusion_matrix": {
+              "true_positive": 13469,
+              "false_positive": 243,
+              "false_negative": 1528,
+              "true_negative": 14568,
+              "labels": [
+                "negative",
+                "positive"
+              ],
+              "matrix": [
+                [
+                  14568,
+                  243
+                ],
+                [
+                  1528,
+                  13469
+                ]
+              ],
+              "rows": "true",
+              "columns": "predicted"
+            }
+          },
+          "Win64": {
+            "threshold": 0.5,
+            "n": 59711,
+            "positives": 29778,
+            "negatives": 29933,
+            "metrics": {
+              "n": 59711,
+              "positives": 29778,
+              "negatives": 29933,
+              "tp": 25249,
+              "fp": 37,
+              "tn": 29896,
+              "fn": 4529,
+              "accuracy": 0.9235316775803454,
+              "auc_roc": 0.9967013901288222,
+              "precision": 0.9985367396978565,
+              "recall": 0.8479078514339445,
+              "f1": 0.9170783088769432,
+              "mcc": 0.856763423562077,
+              "false_positive_rate": 0.0012360939431396785,
+              "false_negative_rate": 0.1520921485660555,
+              "true_positive_rate": 0.8479078514339445,
+              "true_negative_rate": 0.9987639060568603
+            },
+            "undefined_metrics": {},
+            "confusion_matrix": {
+              "true_positive": 25249,
+              "false_positive": 37,
+              "false_negative": 4529,
+              "true_negative": 29896,
+              "labels": [
+                "negative",
+                "positive"
+              ],
+              "matrix": [
+                [
+                  29896,
+                  37
+                ],
+                [
+                  4529,
+                  25249
+                ]
+              ],
+              "rows": "true",
+              "columns": "predicted"
+            }
+          }
+        }
+      }
+    }
+  },
+  "external_holdout": {
+    "status": "AVAILABLE",
+    "external_access_count": 1,
+    "definition": "provider *_test.jsonl weeks 7-12 (2024-11-03..2024-12-14), globally deduplicated; strictly later than all data used for training, selection and thresholding",
+    "results": {
+      "n": 119756,
+      "positive": 59932,
+      "negative": 59824,
+      "models": {
+        "corrected_selected": {
+          "model": "corrected_selected",
+          "threshold": 0.46,
+          "threshold_source": "validation_only_argmax_mcc",
+          "pooled": {
+            "threshold": 0.46,
+            "n": 119756,
+            "positives": 59932,
+            "negatives": 59824,
+            "metrics": {
+              "n": 119756,
+              "positives": 59932,
+              "negatives": 59824,
+              "tp": 57217,
+              "fp": 2835,
+              "tn": 56989,
+              "fn": 2715,
+              "accuracy": 0.9536557667256755,
+              "auc_roc": 0.9916765265176525,
+              "precision": 0.9527909145407314,
+              "recall": 0.9546986584796102,
+              "f1": 0.9537438325110015,
+              "mcc": 0.9073131125866658,
+              "false_positive_rate": 0.04738900775608451,
+              "false_negative_rate": 0.045301341520389775,
+              "true_positive_rate": 0.9546986584796102,
+              "true_negative_rate": 0.9526109922439154
+            },
+            "undefined_metrics": {},
+            "confusion_matrix": {
+              "true_positive": 57217,
+              "false_positive": 2835,
+              "false_negative": 2715,
+              "true_negative": 56989,
+              "labels": [
+                "negative",
+                "positive"
+              ],
+              "matrix": [
+                [
+                  56989,
+                  2835
+                ],
+                [
+                  2715,
+                  57217
+                ]
+              ],
+              "rows": "true",
+              "columns": "predicted"
+            }
+          },
+          "per_format": {
+            "APK": {
+              "threshold": 0.46,
+              "n": 24000,
+              "positives": 12000,
+              "negatives": 12000,
+              "metrics": {
+                "n": 24000,
+                "positives": 12000,
+                "negatives": 12000,
+                "tp": 10601,
+                "fp": 1270,
+                "tn": 10730,
+                "fn": 1399,
+                "accuracy": 0.8887916666666666,
+                "auc_roc": 0.9594067083333333,
+                "precision": 0.8930165950636003,
+                "recall": 0.8834166666666666,
+                "f1": 0.8881906916342005,
+                "mcc": 0.7776282669648321,
+                "false_positive_rate": 0.10583333333333333,
+                "false_negative_rate": 0.11658333333333333,
+                "true_positive_rate": 0.8834166666666666,
+                "true_negative_rate": 0.8941666666666667
+              },
+              "undefined_metrics": {},
+              "confusion_matrix": {
+                "true_positive": 10601,
+                "false_positive": 1270,
+                "false_negative": 1399,
+                "true_negative": 10730,
+                "labels": [
+                  "negative",
+                  "positive"
+                ],
+                "matrix": [
+                  [
+                    10730,
+                    1270
+                  ],
+                  [
+                    1399,
+                    10601
+                  ]
+                ],
+                "rows": "true",
+                "columns": "predicted"
+              }
+            },
+            "PDF": {
+              "threshold": 0.46,
+              "n": 6000,
+              "positives": 3000,
+              "negatives": 3000,
+              "metrics": {
+                "n": 6000,
+                "positives": 3000,
+                "negatives": 3000,
+                "tp": 2685,
+                "fp": 68,
+                "tn": 2932,
+                "fn": 315,
+                "accuracy": 0.9361666666666667,
+                "auc_roc": 0.9752015555555555,
+                "precision": 0.9752996730839084,
+                "recall": 0.895,
+                "f1": 0.9334260385885624,
+                "mcc": 0.8753051276547331,
+                "false_positive_rate": 0.02266666666666667,
+                "false_negative_rate": 0.105,
+                "true_positive_rate": 0.895,
+                "true_negative_rate": 0.9773333333333334
+              },
+              "undefined_metrics": {},
+              "confusion_matrix": {
+                "true_positive": 2685,
+                "false_positive": 68,
+                "false_negative": 315,
+                "true_negative": 2932,
+                "labels": [
+                  "negative",
+                  "positive"
+                ],
+                "matrix": [
+                  [
+                    2932,
+                    68
+                  ],
+                  [
+                    315,
+                    2685
+                  ]
+                ],
+                "rows": "true",
+                "columns": "predicted"
+              }
+            },
+            "Dot_Net": {
+              "threshold": 0.46,
+              "n": 29860,
+              "positives": 14995,
+              "negatives": 14865,
+              "metrics": {
+                "n": 29860,
+                "positives": 14995,
+                "negatives": 14865,
+                "tp": 14650,
+                "fp": 661,
+                "tn": 14204,
+                "fn": 345,
+                "accuracy": 0.9663094440723375,
+                "auc_roc": 0.9953654604231235,
+                "precision": 0.9568284240088825,
+                "recall": 0.9769923307769256,
+                "f1": 0.9668052530851976,
+                "mcc": 0.9328204115247464,
+                "false_positive_rate": 0.04446686848301379,
+                "false_negative_rate": 0.02300766922307436,
+                "true_positive_rate": 0.9769923307769256,
+                "true_negative_rate": 0.9555331315169862
+              },
+              "undefined_metrics": {},
+              "confusion_matrix": {
+                "true_positive": 14650,
+                "false_positive": 661,
+                "false_negative": 345,
+                "true_negative": 14204,
+                "labels": [
+                  "negative",
+                  "positive"
+                ],
+                "matrix": [
+                  [
+                    14204,
+                    661
+                  ],
+                  [
+                    345,
+                    14650
+                  ]
+                ],
+                "rows": "true",
+                "columns": "predicted"
+              }
+            },
+            "Win64": {
+              "threshold": 0.46,
+              "n": 59896,
+              "positives": 29937,
+              "negatives": 29959,
+              "metrics": {
+                "n": 59896,
+                "positives": 29937,
+                "negatives": 29959,
+                "tp": 29281,
+                "fp": 836,
+                "tn": 29123,
+                "fn": 656,
+                "accuracy": 0.9750901562708695,
+                "auc_roc": 0.997301680793148,
+                "precision": 0.9722415911279344,
+                "recall": 0.9780873166984,
+                "f1": 0.9751556932094448,
+                "mcc": 0.9501975788916484,
+                "false_positive_rate": 0.02790480323108248,
+                "false_negative_rate": 0.02191268330160003,
+                "true_positive_rate": 0.9780873166984,
+                "true_negative_rate": 0.9720951967689175
+              },
+              "undefined_metrics": {},
+              "confusion_matrix": {
+                "true_positive": 29281,
+                "false_positive": 836,
+                "false_negative": 656,
+                "true_negative": 29123,
+                "labels": [
+                  "negative",
+                  "positive"
+                ],
+                "matrix": [
+                  [
+                    29123,
+                    836
+                  ],
+                  [
+                    656,
+                    29281
+                  ]
+                ],
+                "rows": "true",
+                "columns": "predicted"
+              }
+            }
+          }
+        },
+        "universal.xgboost_v1.0": {
+          "model": "universal.xgboost_v1.0",
+          "threshold": 0.5,
+          "threshold_source": "library_default_sidecar_has_no_threshold",
+          "pooled": {
+            "threshold": 0.5,
+            "n": 119756,
+            "positives": 59932,
+            "negatives": 59824,
+            "metrics": {
+              "n": 119756,
+              "positives": 59932,
+              "negatives": 59824,
+              "tp": 53081,
+              "fp": 1897,
+              "tn": 57927,
+              "fn": 6851,
+              "accuracy": 0.9269514679849027,
+              "auc_roc": 0.9849661501007195,
+              "precision": 0.9654952890247008,
+              "recall": 0.885687112060335,
+              "f1": 0.9238708554520929,
+              "mcc": 0.8568509176666645,
+              "false_positive_rate": 0.031709681733083715,
+              "false_negative_rate": 0.11431288793966496,
+              "true_positive_rate": 0.885687112060335,
+              "true_negative_rate": 0.9682903182669163
+            },
+            "undefined_metrics": {},
+            "confusion_matrix": {
+              "true_positive": 53081,
+              "false_positive": 1897,
+              "false_negative": 6851,
+              "true_negative": 57927,
+              "labels": [
+                "negative",
+                "positive"
+              ],
+              "matrix": [
+                [
+                  57927,
+                  1897
+                ],
+                [
+                  6851,
+                  53081
+                ]
+              ],
+              "rows": "true",
+              "columns": "predicted"
+            }
+          },
+          "per_format": {
+            "APK": {
+              "threshold": 0.5,
+              "n": 24000,
+              "positives": 12000,
+              "negatives": 12000,
+              "metrics": {
+                "n": 24000,
+                "positives": 12000,
+                "negatives": 12000,
+                "tp": 10375,
+                "fp": 1464,
+                "tn": 10536,
+                "fn": 1625,
+                "accuracy": 0.8712916666666667,
+                "auc_roc": 0.9485954999999999,
+                "precision": 0.8763409071712138,
+                "recall": 0.8645833333333334,
+                "f1": 0.870422417047695,
+                "mcc": 0.742650177436185,
+                "false_positive_rate": 0.122,
+                "false_negative_rate": 0.13541666666666666,
+                "true_positive_rate": 0.8645833333333334,
+                "true_negative_rate": 0.878
+              },
+              "undefined_metrics": {},
+              "confusion_matrix": {
+                "true_positive": 10375,
+                "false_positive": 1464,
+                "false_negative": 1625,
+                "true_negative": 10536,
+                "labels": [
+                  "negative",
+                  "positive"
+                ],
+                "matrix": [
+                  [
+                    10536,
+                    1464
+                  ],
+                  [
+                    1625,
+                    10375
+                  ]
+                ],
+                "rows": "true",
+                "columns": "predicted"
+              }
+            },
+            "PDF": {
+              "threshold": 0.5,
+              "n": 6000,
+              "positives": 3000,
+              "negatives": 3000,
+              "metrics": {
+                "n": 6000,
+                "positives": 3000,
+                "negatives": 3000,
+                "tp": 2693,
+                "fp": 70,
+                "tn": 2930,
+                "fn": 307,
+                "accuracy": 0.9371666666666667,
+                "auc_roc": 0.9736626666666667,
+                "precision": 0.9746652189648932,
+                "recall": 0.8976666666666666,
+                "f1": 0.9345826826305743,
+                "mcc": 0.8770745280411434,
+                "false_positive_rate": 0.023333333333333334,
+                "false_negative_rate": 0.10233333333333333,
+                "true_positive_rate": 0.8976666666666666,
+                "true_negative_rate": 0.9766666666666667
+              },
+              "undefined_metrics": {},
+              "confusion_matrix": {
+                "true_positive": 2693,
+                "false_positive": 70,
+                "false_negative": 307,
+                "true_negative": 2930,
+                "labels": [
+                  "negative",
+                  "positive"
+                ],
+                "matrix": [
+                  [
+                    2930,
+                    70
+                  ],
+                  [
+                    307,
+                    2693
+                  ]
+                ],
+                "rows": "true",
+                "columns": "predicted"
+              }
+            },
+            "Dot_Net": {
+              "threshold": 0.5,
+              "n": 29860,
+              "positives": 14995,
+              "negatives": 14865,
+              "metrics": {
+                "n": 29860,
+                "positives": 14995,
+                "negatives": 14865,
+                "tp": 13495,
+                "fp": 326,
+                "tn": 14539,
+                "fn": 1500,
+                "accuracy": 0.9388479571332887,
+                "auc_roc": 0.991096935888597,
+                "precision": 0.9764127053035236,
+                "recall": 0.8999666555518506,
+                "f1": 0.9366324264297612,
+                "mcc": 0.880459959538808,
+                "false_positive_rate": 0.02193070972082072,
+                "false_negative_rate": 0.10003334444814939,
+                "true_positive_rate": 0.8999666555518506,
+                "true_negative_rate": 0.9780692902791793
+              },
+              "undefined_metrics": {},
+              "confusion_matrix": {
+                "true_positive": 13495,
+                "false_positive": 326,
+                "false_negative": 1500,
+                "true_negative": 14539,
+                "labels": [
+                  "negative",
+                  "positive"
+                ],
+                "matrix": [
+                  [
+                    14539,
+                    326
+                  ],
+                  [
+                    1500,
+                    13495
+                  ]
+                ],
+                "rows": "true",
+                "columns": "predicted"
+              }
+            },
+            "Win64": {
+              "threshold": 0.5,
+              "n": 59896,
+              "positives": 29937,
+              "negatives": 29959,
+              "metrics": {
+                "n": 59896,
+                "positives": 29937,
+                "negatives": 29959,
+                "tp": 26518,
+                "fp": 37,
+                "tn": 29922,
+                "fn": 3419,
+                "accuracy": 0.9422999866435154,
+                "auc_roc": 0.9970255671694764,
+                "precision": 0.9986066654114103,
+                "recall": 0.885793499682667,
+                "f1": 0.9388231962047724,
+                "mcc": 0.8902907908846213,
+                "false_positive_rate": 0.0012350211956340333,
+                "false_negative_rate": 0.11420650031733307,
+                "true_positive_rate": 0.885793499682667,
+                "true_negative_rate": 0.998764978804366
+              },
+              "undefined_metrics": {},
+              "confusion_matrix": {
+                "true_positive": 26518,
+                "false_positive": 37,
+                "false_negative": 3419,
+                "true_negative": 29922,
+                "labels": [
+                  "negative",
+                  "positive"
+                ],
+                "matrix": [
+                  [
+                    29922,
+                    37
+                  ],
+                  [
+                    3419,
+                    26518
+                  ]
+                ],
+                "rows": "true",
+                "columns": "predicted"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "historical_vs_corrected": {
+    "historical": {
+      "protocol": "pooled 6-format corpus; sample_digest dedup applied within each split only; stratified random 90/10 split of the provider train pool (random_state=42); XGB/LGB/RF compared; winner = max(auc_roc) on the pooled test split (M9-LEAK-002); threshold = library default 0.5",
+      "pooled_test_rows": 1212000,
+      "pooled_metrics": {
+        "test_accuracy": 0.9621848184818482,
+        "test_auc_roc": 0.9944686695095253,
+        "test_f1": 0.961926091825308,
+        "test_precision": 0.9685528067933165,
+        "test_recall": 0.9553894389438944,
+        "test_mcc": 0.9244550183637873
+      },
+      "evidence_classes": {
+        "test_accuracy": "C",
+        "test_auc_roc": "C",
+        "test_f1": "C",
+        "test_precision": "C",
+        "test_recall": "C",
+        "test_mcc": "C",
+        "inference_speed_ms_per_sample": "D",
+        "test_tp": "C",
+        "test_fp": "C",
+        "test_tn": "C",
+        "test_fn": "C",
+        "pdf_test_accuracy": "A",
+        "pdf_test_auc_roc": "A",
+        "pdf_test_mcc": "A",
+        "apk_test_accuracy": "A",
+        "apk_test_auc_roc": "A",
+        "apk_test_mcc": "A"
+      },
+      "worst_evidence_class": "D",
+      "split_description": "pooled 6-format test split, 1,212,000 rows; per-format reproduction covers pdf and apk only",
+      "documented_defects": [
+        "TEST-SET MODEL SELECTION: the winning model was chosen by max(auc_roc) on the test set itself (train_universal.py). The published test_auc_roc is therefore the maximum of three optimistic estimates and is biased upward. A nested or separate selection split is required to state it honestly.",
+        "MISLABELLED: inference_speed_ms_per_sample is not a per-sample latency. train_universal.py times TWO full passes over the entire test set (model.predict then model.predict_proba) and divides by the row count, so it is batch throughput amortised over 1.2M rows and includes the probability pass. Latency is a distribution, not one number; report p50/p95 on a single-sample call instead."
+      ]
+    },
+    "corrected": {
+      "selected_on_heldout_test": {
+        "pooled": {
+          "threshold": 0.46,
+          "n": 119519,
+          "positives": 59775,
+          "negatives": 59744,
+          "metrics": {
+            "n": 119519,
+            "positives": 59775,
+            "negatives": 59744,
+            "tp": 56878,
+            "fp": 2252,
+            "tn": 57492,
+            "fn": 2897,
+            "accuracy": 0.9569189835925669,
+            "auc_roc": 0.9925628072218686,
+            "precision": 0.9619144258413664,
+            "recall": 0.9515349226265161,
+            "f1": 0.9566965224338758,
+            "mcc": 0.9138914355312956,
+            "false_positive_rate": 0.03769416175682914,
+            "false_negative_rate": 0.0484650773734839,
+            "true_positive_rate": 0.9515349226265161,
+            "true_negative_rate": 0.9623058382431708
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 56878,
+            "false_positive": 2252,
+            "false_negative": 2897,
+            "true_negative": 57492,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                57492,
+                2252
+              ],
+              [
+                2897,
+                56878
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        },
+        "per_format_mcc": {
+          "APK": 0.7909436423653778,
+          "PDF": 0.8945004834118857,
+          "Dot_Net": 0.9401088902298693,
+          "Win64": 0.9526752294341911
+        },
+        "threshold": 0.46,
+        "threshold_source": "validation_only_argmax_mcc"
+      },
+      "active_artifact_on_heldout_test": {
+        "pooled": {
+          "threshold": 0.5,
+          "n": 119519,
+          "positives": 59775,
+          "negatives": 59744,
+          "metrics": {
+            "n": 119519,
+            "positives": 59775,
+            "negatives": 59744,
+            "tp": 51822,
+            "fp": 1427,
+            "tn": 58317,
+            "fn": 7953,
+            "accuracy": 0.921518754340314,
+            "auc_roc": 0.9854263345719096,
+            "precision": 0.9732013746737028,
+            "recall": 0.8669510664993727,
+            "f1": 0.9170087768969423,
+            "mcc": 0.8481139581085221,
+            "false_positive_rate": 0.023885243706480985,
+            "false_negative_rate": 0.13304893350062735,
+            "true_positive_rate": 0.8669510664993727,
+            "true_negative_rate": 0.976114756293519
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 51822,
+            "false_positive": 1427,
+            "false_negative": 7953,
+            "true_negative": 58317,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                58317,
+                1427
+              ],
+              [
+                7953,
+                51822
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        },
+        "per_format_mcc": {
+          "APK": 0.7735214934953419,
+          "PDF": 0.8967066120006086,
+          "Dot_Net": 0.8845225571182955,
+          "Win64": 0.856763423562077
+        },
+        "threshold": 0.5,
+        "threshold_source": "library_default_sidecar_has_no_threshold"
+      },
+      "selected_on_external_holdout": {
+        "pooled": {
+          "threshold": 0.46,
+          "n": 119756,
+          "positives": 59932,
+          "negatives": 59824,
+          "metrics": {
+            "n": 119756,
+            "positives": 59932,
+            "negatives": 59824,
+            "tp": 57217,
+            "fp": 2835,
+            "tn": 56989,
+            "fn": 2715,
+            "accuracy": 0.9536557667256755,
+            "auc_roc": 0.9916765265176525,
+            "precision": 0.9527909145407314,
+            "recall": 0.9546986584796102,
+            "f1": 0.9537438325110015,
+            "mcc": 0.9073131125866658,
+            "false_positive_rate": 0.04738900775608451,
+            "false_negative_rate": 0.045301341520389775,
+            "true_positive_rate": 0.9546986584796102,
+            "true_negative_rate": 0.9526109922439154
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 57217,
+            "false_positive": 2835,
+            "false_negative": 2715,
+            "true_negative": 56989,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                56989,
+                2835
+              ],
+              [
+                2715,
+                57217
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        },
+        "per_format_mcc": {
+          "APK": 0.7776282669648321,
+          "PDF": 0.8753051276547331,
+          "Dot_Net": 0.9328204115247464,
+          "Win64": 0.9501975788916484
+        },
+        "threshold": 0.46,
+        "threshold_source": "validation_only_argmax_mcc"
+      },
+      "active_artifact_on_external_holdout": {
+        "pooled": {
+          "threshold": 0.5,
+          "n": 119756,
+          "positives": 59932,
+          "negatives": 59824,
+          "metrics": {
+            "n": 119756,
+            "positives": 59932,
+            "negatives": 59824,
+            "tp": 53081,
+            "fp": 1897,
+            "tn": 57927,
+            "fn": 6851,
+            "accuracy": 0.9269514679849027,
+            "auc_roc": 0.9849661501007195,
+            "precision": 0.9654952890247008,
+            "recall": 0.885687112060335,
+            "f1": 0.9238708554520929,
+            "mcc": 0.8568509176666645,
+            "false_positive_rate": 0.031709681733083715,
+            "false_negative_rate": 0.11431288793966496,
+            "true_positive_rate": 0.885687112060335,
+            "true_negative_rate": 0.9682903182669163
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 53081,
+            "false_positive": 1897,
+            "false_negative": 6851,
+            "true_negative": 57927,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                57927,
+                1897
+              ],
+              [
+                6851,
+                53081
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        },
+        "per_format_mcc": {
+          "APK": 0.742650177436185,
+          "PDF": 0.8770745280411434,
+          "Dot_Net": 0.880459959538808,
+          "Win64": 0.8902907908846213
+        },
+        "threshold": 0.5,
+        "threshold_source": "library_default_sidecar_has_no_threshold"
+      }
+    },
+    "comparability": "Historical and corrected numbers come from different corpora (6 formats incl. Win32/ELF vs 4 formats on disk), different split rules (random pooled vs strictly temporal) and different selection rules (test AUC vs validation MCC). Deltas are descriptive only.",
+    "not_claimed": [
+      "the corrected metrics prove the model is production-ready",
+      "the corrected protocol improves on the historical model (different data handling and split, so the numbers are not comparable as a gain)",
+      "the historical pooled test numbers were computed incorrectly (they were computed as written; the defect is the selection procedure around them)",
+      "a hyperparameter search or feature redesign was performed",
+      "the historical 6-format pooled corpus was reproduced (Win32 train and ELF corpora are absent from this checkout)"
+    ],
+    "deltas_descriptive_only": {
+      "selected_test_auc_minus_historical_pooled_auc": -0.0019058622876566567,
+      "active_test_auc_minus_historical_pooled_auc": -0.009042334937615637
+    }
+  },
+  "m3_class_a_reproduction": {
+    "apk": {
+      "n": 96000,
+      "auc_roc": 0.9532965442708333,
+      "mcc": 0.7579709196157741,
+      "accuracy": 0.8788125,
+      "f1": 0.8769539925965097
+    },
+    "pdf": {
+      "n": 24000,
+      "auc_roc": 0.9801176388888889,
+      "mcc": 0.8868629431063326,
+      "accuracy": 0.9423333333333334,
+      "f1": 0.9402314734841941
+    }
+  },
+  "production_decision": {
+    "decision": "KEEP_ACTIVE_WITH_CORRECTED_EVIDENCE",
+    "allowed_decisions": [
+      "KEEP_ACTIVE_WITH_CORRECTED_EVIDENCE",
+      "KEEP_ACTIVE_WITH_EVIDENCE_LIMITATION",
+      "PRODUCTION_REVIEW_REQUIRED",
+      "REBASELINE_BLOCKED"
+    ],
+    "policy_gates": {
+      "review_selected_test_mcc_floor": 0.7,
+      "review_format_mcc_floor": 0.5,
+      "review_selected_external_mcc_floor": 0.6,
+      "review_active_external_mcc_floor": 0.5,
+      "limit_worst_format_test_mcc_floor": 0.7,
+      "limit_active_auc_gap_vs_published": 0.03,
+      "limit_external_mcc_drop": 0.03,
+      "limit_selected_test_auc_floor": 0.95
+    },
+    "review_reasons": [],
+    "limitation_reasons": [],
+    "integrity_errors": [],
+    "active_model_modified": false,
+    "not_claimed": [
+      "the corrected metrics prove the model is production-ready",
+      "the corrected protocol improves on the historical model (different data handling and split, so the numbers are not comparable as a gain)",
+      "the historical pooled test numbers were computed incorrectly (they were computed as written; the defect is the selection procedure around them)",
+      "a hyperparameter search or feature redesign was performed",
+      "the historical 6-format pooled corpus was reproduced (Win32 train and ELF corpora are absent from this checkout)"
+    ]
+  },
+  "reproducibility": {
+    "commands": [
+      ".venv\\Scripts\\python.exe -m scripts.ml.rebaseline_universal",
+      ".venv\\Scripts\\python.exe -m pytest tests/unit/test_ml/test_universal_model_rebaseline.py -q",
+      ".venv\\Scripts\\python.exe -m ruff check scripts/ml/rebaseline_universal.py tests/unit/test_ml/test_universal_model_rebaseline.py"
+    ],
+    "artifacts": [
+      "experiments/universal_model_rebaseline.json",
+      "docs/ml/UNIVERSAL_MODEL_REBASELINE_REPORT.md"
+    ],
+    "elapsed_s": 917.7,
+    "max_rows_per_file": null
+  }
+}
