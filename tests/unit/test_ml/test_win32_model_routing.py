@@ -29,7 +29,9 @@ from malguard.common.types import AnalysisResult, MLResult, RiskFinding, RiskRes
 from malguard.ml.capability import EvidenceState, ModelCapability
 from malguard.ml.engine import MLEngine
 from malguard.ml.inference import (
+    EXPERIMENTAL_INACTIVE_HEADLINE,
     PE_SUBTYPE_NOT_VALIDATED,
+    ExperimentalCandidateInactive,
     InferenceService,
     PESubtypeIndeterminate,
     PESubtypeNotValidated,
@@ -394,29 +396,45 @@ class TestFeatureSchemaCompatibility:
 
 
 class TestWin32Routing:
-    def test_a_win32_upload_is_scored_by_the_win32_model(
+    def test_a_win32_upload_does_not_invoke_the_inactive_win32_candidate(
         self, service: InferenceService
     ) -> None:
-        result = _score(service, _pe_vector(machine=MACHINE_I386))
-        assert result.model_name == WIN32_MODEL
-        assert result.model_version == "0.1.0"
-        assert result.prediction in (0, 1)
+        """The deployment gate: ``is_active=false`` means *never invoked*.
+
+        The Win32 candidate is the *only* eligible model for a Win32 upload, and
+        it is registered experimental and inactive. Routing may still name it
+        (capability is measured), but the service must refuse to score with it,
+        because a probability from an unactivated experiment is exactly what the
+        gate exists to prevent.
+        """
+        with pytest.raises(ExperimentalCandidateInactive) as caught:
+            _score(service, _pe_vector(machine=MACHINE_I386))
+        assert WIN32_MODEL in str(caught.value)
+        assert EXPERIMENTAL_INACTIVE_HEADLINE in str(caught.value)
+        assert "inactive" in str(caught.value)
 
     def test_a_win32_upload_never_reaches_the_universal_model(
         self, service: InferenceService
     ) -> None:
-        assert _score(service, _pe_vector()).model_name != UNIVERSAL_MODEL
+        """Neither the inactive candidate nor the universal model may answer.
+
+        The subtype-aware path withholds rather than falling through: a gate
+        refusal is not a licence to ask an unrelated model to guess.
+        """
+        with pytest.raises(ExperimentalCandidateInactive):
+            _score(service, _pe_vector())
 
     def test_the_subtype_comes_from_the_pe_not_the_extension(
         self, service: InferenceService
     ) -> None:
         """``.dll`` is not a subtype, and must not become one.
 
-        Same machine code and absent CLR header, so the same model answers: a
-        routing rule keyed on the file extension would misfile 32-bit DLLs under
-        the PE contract they actually share.
+        Same machine code and absent CLR header, so the same (inactive) model is
+        the one the router would name -- the extension plays no part in either
+        the selection or the refusal.
         """
-        assert _score(service, _pe_vector(MACHINE_I386)).model_name == WIN32_MODEL
+        with pytest.raises(ExperimentalCandidateInactive):
+            _score(service, _pe_vector(MACHINE_I386))
 
     @pytest.mark.parametrize(
         ("label", "vector"),
@@ -473,13 +491,29 @@ class TestWin32Routing:
         assert not any(f"{n}." in text for n in "0123456789")
 
     def test_both_refusals_are_the_exception_callers_already_handle(self) -> None:
-        for exc in (PESubtypeNotValidated, PESubtypeIndeterminate):
+        """Every refusal, including the deployment gate, is ``UnsupportedFileType``.
+
+        That shared base is the contract the analysis path relies on: a refusal
+        becomes ``ml_result=None`` with ``ml_error`` set, and the risk engine
+        falls back to static indicators. The gate must not spawn a new failure
+        mode for callers.
+        """
+        for exc in (PESubtypeNotValidated, PESubtypeIndeterminate, ExperimentalCandidateInactive):
             assert issubclass(exc, UnsupportedFileType)
 
-    def test_routing_prefers_the_capability_covering_model_over_declaration_order(
+    def test_selection_still_prefers_the_capability_covering_model_over_declaration_order(
         self, dirs: tuple[Path, Path]
     ) -> None:
-        """A second, *wrong* PE model must not win just by being registered first."""
+        """A second, *wrong* PE model must not win just by being registered first.
+
+        Selection (what the router names) and invocation (what the service runs)
+        are separate decisions. This test pins the *selection* property against a
+        down-stream win64-only model; the gate that stops the selected inactive
+        candidate from actually scoring is pinned by
+        :meth:`test_a_win32_upload_does_not_invoke_the_inactive_win32_candidate`.
+        """
+        from malguard.ml.pe_routing import RoutingOutcome, route_pe
+
         models, experiments = dirs
         _install(models, experiments)
         ModelRegistry(experiments).register(
@@ -488,8 +522,12 @@ class TestWin32Routing:
             activate=False, require_full_provenance=False,
             supported_pe_subtypes=["win64"],
         )
-        result = _score(_service_for(models, experiments), _pe_vector())
-        assert result.model_name == WIN32_MODEL
+        service = _service_for(models, experiments)
+        decision = route_pe(_pe_vector(), service.pe_models())
+        assert decision.outcome is RoutingOutcome.PREDICT
+        assert decision.model_label == f"{WIN32_MODEL} v0.1.0"
+        with pytest.raises(ExperimentalCandidateInactive):
+            _score(service, _pe_vector())
 
 
 class TestNonPeRoutingIsUnchanged:
@@ -683,20 +721,29 @@ def _bind_executor(monkeypatch, service: InferenceService) -> None:
 
 @pytest.mark.usefixtures("deployment")
 class TestVerdictIntegration:
-    def test_a_win32_analysis_records_its_subtype_and_a_real_verdict(
+    def test_a_win32_analysis_is_withheld_behind_the_deployment_gate(
         self, client: TestClient, realistic_pe_bytes: bytes, monkeypatch,
         deployment,
     ) -> None:
+        """A Win32 upload records its subtype but no experimental score.
+
+        The only validated model for ``win32`` is the experimental candidate in
+        ``experiments/``, which ``is_active=false``. ``is_active`` is the
+        invocation gate, so the analysis completes with an honest ``inconclusive``:
+        subtype recorded, static analysis intact, and an explanation instead of a
+        probability from an unactivated experiment.
+        """
         _bind_executor(monkeypatch, _service_for(*deployment))
         payload = _upload(client, "candidate.exe", realistic_pe_bytes)
 
         assert payload["file_type"] == "pe"
         assert payload["pe_subtype"] == "win32"
-        assert payload["model_name"] == WIN32_MODEL
-        assert payload["verdict"] in ("malicious", "benign")
-        assert payload["ml_confidence"] is not None
-        assert payload["schema_id"] == PE_SCHEMA.schema_id
-        assert payload["ml_error"] is None
+        assert payload["verdict"] == "inconclusive"
+        assert payload["ml_prediction"] is None
+        assert payload["ml_confidence"] is None
+        assert payload["model_name"] is None
+        assert EXPERIMENTAL_INACTIVE_HEADLINE in payload["ml_error"]
+        assert WIN32_MODEL in payload["ml_error"]
 
     def test_an_unvalidated_subtype_is_inconclusive_and_says_why(
         self, client: TestClient, realistic_pe_bytes: bytes, monkeypatch,

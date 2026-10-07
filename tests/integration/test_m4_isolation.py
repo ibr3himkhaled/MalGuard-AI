@@ -463,6 +463,9 @@ class TestSafetySafeguardsSurviveIsolation:
         from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
         from tests.conftest import wait_for_analysis
 
+        by_id = {UNIVERSAL_SCHEMA.schema_id: UNIVERSAL_SCHEMA,
+                 PE_SCHEMA.schema_id: PE_SCHEMA}
+
         response = client.post(
             "/api/v1/analyze/upload",
             files={"file": ("contract.exe", realistic_pe_bytes, "application/x-msdownload")},
@@ -471,19 +474,26 @@ class TestSafetySafeguardsSurviveIsolation:
         payload = wait_for_analysis(client, response.json()["analysis_id"], timeout=30)
 
         assert payload["status"] == "completed"
-        assert payload["ml_error"] is None
-        assert payload["ml_confidence"] is not None
-        # The subject is that worker isolation does not disturb the contract the
-        # prediction was made under, so the assertion is that the reported ids
-        # belong to *one* registered schema. Pinning the universal schema made it
-        # blind to a PE upload being routed by subtype, which is the whole reason
-        # the ids are per-model: a worker that re-derived features under the wrong
-        # contract would still report two consistent-looking ids here.
-        by_id = {UNIVERSAL_SCHEMA.schema_id: UNIVERSAL_SCHEMA,
-                 PE_SCHEMA.schema_id: PE_SCHEMA}
-        contract = by_id.get(payload["schema_id"])
-        assert contract is not None, f"unknown schema_id {payload['schema_id']!r}"
-        assert payload["feature_schema_id"] == contract.names_id
+        assert payload["pe_subtype"] == "win32"
+        if payload["ml_confidence"] is not None:
+            # An explicitly active PE-capable model answered across the worker
+            # boundary. The subject is that worker isolation does not disturb the
+            # contract the prediction was made under, so the assertion is that the
+            # reported ids belong to *one* registered schema. Pinning the universal
+            # schema made the old version blind to subtype-aware PE routing.
+            assert payload["ml_error"] is None
+            contract = by_id.get(payload["schema_id"])
+            assert contract is not None, f"unknown schema_id {payload['schema_id']!r}"
+            assert payload["feature_schema_id"] == contract.names_id
+        else:
+            # In the shipped deployment every PE-capable model is experimental and
+            # inactive, so the deployment gate withholds ML. Isolation must not
+            # bypass that gate either: no probability from an unactivated
+            # experiment, and an explicit explanation instead of silence.
+            assert payload["ml_prediction"] is None
+            assert payload["model_name"] is None
+            assert payload["ml_error"] is not None
+            assert "withheld" in payload["ml_error"]
 
 
 class TestWorkerProcessStartup:

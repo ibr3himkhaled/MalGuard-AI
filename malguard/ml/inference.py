@@ -40,6 +40,16 @@ carries a capability record that covers the subtype actually detected, and then:
 
 Static analysis is unaffected in every one of those cases. A refusal here
 removes one input from the risk engine; it does not remove a finding.
+
+One rule that is not in :mod:`malguard.ml.routing` belongs here instead: the
+**deployment gate**. Routing selects by measured capability -- a validated
+Win32 candidate can be named as the model that *should* answer a Win32 upload.
+But whether that candidate may actually be *invoked* for a verdict is a
+separate decision, governed by ``is_active``. A candidate that is
+experimental and inactive is never scored by this service; the refusal is
+:class:`ExperimentalCandidateInactive`. Selection and invocation are split so
+the capability inventory can still say what the evidence supports while the
+production verdict path can only ever run an explicitly active model.
 """
 
 from __future__ import annotations
@@ -115,6 +125,37 @@ class PESubtypeIndeterminate(UnsupportedFileType):
         )
 
 
+#: The headline of the deployment-gate refusal. A PE subtype can have a
+#: validated capability record and still be unusable, because the only model
+#: carrying it is experimental and inactive. This is that refusal and it must
+#: stay distinguishable from a coverage gap (:class:`PESubtypeNotValidated`)
+#: and from an undeterminable input (:class:`PESubtypeIndeterminate`).
+EXPERIMENTAL_INACTIVE_HEADLINE = (
+    "ML classification was withheld: the only validated model for this PE file "
+    "is an experimental candidate that is explicitly inactive"
+)
+
+
+class ExperimentalCandidateInactive(UnsupportedFileType):
+    """An inactive experimental candidate is never invoked for a verdict.
+
+    Subclasses :class:`UnsupportedFileType` so the analysis path's existing
+    handling applies unchanged: a refusal becomes ``ml_result=None`` with
+    ``ml_error`` set, the risk engine falls back to static indicators only, and
+    the verdict is ``inconclusive``. This is what "routable but not active"
+    is allowed to mean -- selection may name the candidate, invocation may not.
+    """
+
+    def __init__(self, model_label: str | None = None) -> None:
+        self.model_label = model_label or "an experimental candidate"
+        super().__init__(
+            f"{EXPERIMENTAL_INACTIVE_HEADLINE} "
+            f"({self.model_label}; is_active=false). An experimental candidate "
+            "is not invoked for scoring until it has been explicitly activated; "
+            "static analysis stands and no probability was produced."
+        )
+
+
 class InferenceService:
     """Turn extracted features into a prediction, or refuse to."""
 
@@ -166,10 +207,33 @@ class InferenceService:
             self._experimental_engine = MLEngine(registry=_experimental_registry(self.engine))
         return self._experimental_engine
 
+    def _is_active_pe_model(self, label: str | None) -> bool:
+        """Whether the candidate selected for this PE is explicitly active.
+
+        Deployment facts are carried by the capability records built in
+        :func:`_candidate_capability`, which attach ``is_active`` from the
+        sidecar and the containing registry. A label with no capability record
+        is not active.
+        """
+        for candidate_label, capability in self.pe_models():
+            if candidate_label == label:
+                return bool(getattr(capability, "is_active", False))
+        return False
+
     def predict_pe(self, features: dict[str, float | int | str | bool]) -> MLResult:
-        """Route a PE upload to a model whose capability covers its subtype."""
+        """Route a PE upload to an **active** model whose capability covers its subtype.
+
+        Routing selects by measured capability; invocation is gated on
+        deployment. The two are separate decisions on purpose: the router can
+        still name the validated-but-inactive model as the one that *should*
+        answer this subtype, while this service refuses to let it score until it
+        has been explicitly activated (:class:`ExperimentalCandidateInactive`).
+        """
         decision = route_pe(features, self.pe_models())
         if decision.outcome is RoutingOutcome.PREDICT:
+            if not self._is_active_pe_model(decision.model_label):
+                self._log_decision(decision)
+                raise ExperimentalCandidateInactive(decision.model_label)
             return self._score_with(decision, features)
         if decision.outcome is RoutingOutcome.UNSUPPORTED_SUBTYPE:
             self._log_decision(decision)
@@ -201,6 +265,12 @@ class InferenceService:
         self, decision: RoutingDecision, features: dict[str, float | int | str | bool]
     ) -> MLResult:
         label = decision.model_label or ""
+        if not self._is_active_pe_model(label):
+            # Defence in depth: this is the only place a model is loaded by
+            # name for a verdict, so the gate lives here too and cannot be
+            # reached around.
+            self._log_decision(decision)
+            raise ExperimentalCandidateInactive(label)
         name, _, version = label.partition(" v")
         engine = self._engine_holding(name, version)
         if decision.detection.reason:

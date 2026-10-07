@@ -97,38 +97,50 @@ def _upload(client: TestClient, name: str, payload: bytes, mime: str) -> dict:
 
 
 class TestPeInferenceIsOperational:
-    def test_pe_upload_reaches_the_model_and_returns_a_verdict(
+    def test_pe_upload_terminates_honestly_active_model_or_gate(
         self, client: TestClient, realistic_pe_bytes: bytes
     ) -> None:
         payload = _upload(
             client, "realistic.exe", realistic_pe_bytes, MIME["pe"]
         )
 
+        assert payload["status"] == "completed"
         assert payload["file_type"] == "pe"
-        assert payload["verdict"] in ("malicious", "benign")
-        assert payload["ml_confidence"] is not None
-        assert 0.0 <= payload["ml_confidence"] <= 1.0
-        assert payload["model_name"]
-        assert payload["model_version"]
-        assert payload["ml_error"] is None
-        # PE is routed by subtype now, so the model and the contract are a
-        # function of what is registered rather than fixed. What must hold either
-        # way is the invariant: whatever answered declares a capability covering
-        # the detected subtype, or declares no PE capability at all and is
-        # therefore the universal contract. Pinning a model *name* here is what
-        # made this test blind to the routing change -- it passed unchanged for a
-        # Win32 upload answered by a model trained only on Win64 samples.
-        capability = model_capability(payload["model_name"], payload["model_version"])
-        if capability is not None and capability.is_pe_scoped:
-            assert capability.can_score(PESubtype(payload["pe_subtype"]))
-            assert payload["schema_id"] == PE_SCHEMA.schema_id
+        assert payload["pe_subtype"] == "win32"
+        if payload["ml_confidence"] is not None:
+            # An explicitly *active* model answered. PE is routed by subtype now,
+            # so the model and the contract are a function of what is registered
+            # rather than fixed. What must hold either way is the invariant:
+            # whatever answered declares a capability covering the detected
+            # subtype, or declares no PE capability at all and is therefore the
+            # universal contract. Pinning a model *name* here is what made this
+            # test blind to routing changes.
+            assert payload["verdict"] in ("malicious", "benign")
+            assert 0.0 <= payload["ml_confidence"] <= 1.0
+            assert payload["model_name"]
+            assert payload["model_version"]
+            assert payload["ml_error"] is None
+            capability = model_capability(payload["model_name"], payload["model_version"])
+            if capability is not None and capability.is_pe_scoped:
+                assert capability.can_score(PESubtype(payload["pe_subtype"]))
+                assert payload["schema_id"] == PE_SCHEMA.schema_id
+            else:
+                assert payload["pe_subtype"]
+                assert payload["schema_id"] == UNIVERSAL_SCHEMA.schema_id
+            assert payload["feature_schema_id"] in (
+                UNIVERSAL_SCHEMA.names_id,
+                PE_SCHEMA.names_id,
+            )
         else:
-            assert payload["pe_subtype"]
-            assert payload["schema_id"] == UNIVERSAL_SCHEMA.schema_id
-        assert payload["feature_schema_id"] in (
-            UNIVERSAL_SCHEMA.names_id,
-            PE_SCHEMA.names_id,
-        )
+            # In the shipped registry every PE-capable model is experimental and
+            # inactive, so the deployment gate withholds ML rather than letting an
+            # unactivated experiment produce a probability: an honest
+            # ``inconclusive`` with an explanation is the correct verdict path.
+            assert payload["verdict"] == "inconclusive"
+            assert payload["ml_prediction"] is None
+            assert payload["model_name"] is None
+            assert payload["ml_error"] is not None
+            assert "withheld" in payload["ml_error"]
 
     def test_the_same_bytes_always_produce_the_same_score(
         self, client: TestClient, realistic_pe_bytes: bytes

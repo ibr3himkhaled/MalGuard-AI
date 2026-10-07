@@ -9,6 +9,17 @@
 | `malguard/ml/pe_subtypes.py` | subtype detection (production, unchanged except one fix — §7) |
 | `malguard/ml/engine.py` | **production routing — not modified** |
 
+> **Status note (capability-readiness sprint, 2026-10):** the table in §6 predates
+> the registration of the Win32/Win64/.NET candidates. Since then the selector
+> names a candidate for its validated subtype (`PREDICT`), but a **deployment
+> gate** in `malguard/ml/inference.py` never invokes a candidate with
+> `is_active=false`: the refusal is `ExperimentalCandidateInactive` (a subclass
+> of `UnsupportedFileType`, so the analysis path maps it to `ml_result=None` +
+> `ml_error`), the verdict is `inconclusive`, and static findings stand.
+> Selection (`route`/`route_pe`) reports capability-based selection; the verdict
+> path runs only explicitly active models. See
+> `ML_CAPABILITY_READINESS_REPORT.md` §7.
+
 ---
 
 ## 1. What this change is, and what it is not
