@@ -1,0 +1,210 @@
+{
+  "sprint": "contagio_access_investigation",
+  "date_retrieved": "2026-10-07",
+  "final_decision": "CONTAGIO_CONTACT_PATH_ESTABLISHED",
+  "decision_definitions": {
+    "CONTAGIO_ACCESS_RESOLVED": "A legitimate public password/access mechanism or an accessible, well-provenanced mirror was found.",
+    "CONTAGIO_CONTACT_PATH_ESTABLISHED": "No public password found, but an official contact/access path is confirmed and a request draft is prepared.",
+    "CONTAGIO_ACCESS_UNRESOLVED": "No legitimate public access path or usable mirror was found within the time limit."
+  },
+  "dataset_identity": {
+    "name": "16,800 clean and 11,960 malicious files for signature testing and research",
+    "collection": "Contagio Malware Dump",
+    "maintainer": "Mila Parkour (blog author 'Mila')",
+    "publication_date": "2013-03-24",
+    "original_page": "https://contagiodump.blogspot.com/2013/03/16800-clean-and-11960-malicious-files.html",
+    "original_bulk_download": {
+      "kind": "author-hosted Dropbox shared folder",
+      "url": "https://www.dropbox.com/sh/t8qak9zwfg45hva/AACxqfaDj05GPIOFqiDGZDhxa",
+      "direct": "https://www.dropbox.com/sh/t8qak9zwfg45hva/AACxqfaDj05GPIOFqiDGZDhxa?dl=1",
+      "status": "live (archive retrieved and hash-verified from this URL on 2026-10-07)"
+    },
+    "supersedes": "Version 4 April 2011 - 11355+ Malicious documents (2010-08 post)",
+    "label_definition": "Clean = benign documents and executables collected from open sources; Malicious = malware samples. Author: 'You must not use the documents for their content but only as samples of particular file types.'",
+    "documented_contents": {
+      "clean": {
+        "pdf": "9000 files + 100 PDFs with embed 3d/video/swf/js",
+        "office_rtf": "2000 (DOC 1300, DOCX 100, XLS 300, XLSX 100, RTF 200)",
+        "archives": "5500 (ZIP/7Z/RAR, some with published passwords: 123qwe, password123, 1234!@#$, nopass)",
+        "jar": 100,
+        "macho": 50,
+        "elf": 46,
+        "exe": "not posted (author points to generation utility)"
+      },
+      "malicious": {
+        "pdf": "11152 (PDF-XDP 3, CVE-2013-0640 21, CVE-2012-0754 1, CVE-2011-2462 25, CVE-2010-0188 49, CVE-2010-2883 25, MALWARE_PDF_PRE_04-2011_10982)",
+        "rtf_xls": "408 (MALWARE_RTF_CVE-2010-3333_RTF_92, MALWARE_RTF_CVE-2012-0158_300, MALWARE_ENCRYPTED_XLS_16 - CVE-2012-0158)",
+        "macho": 100,
+        "elf": 100,
+        "jar": 200
+      }
+    },
+    "format_coverage": ["PDF", "RTF", "XLS", "DOC", "DOCX", "XLSX", "JAR", "MACH-O", "ELF", "ZIP", "7Z", "RAR"]
+  },
+  "archive_provenance": {
+    "local_path": "datasets/contagio_documents/raw/contagio_16800_clean_11960_malicious.zip",
+    "sha256": "8a4dcc72c10219261ad8d41055b4236fd039c79b45cd3367bca7d42d3f3f7040",
+    "bytes": 1152969495,
+    "outer_members": 17,
+    "nested_archives": 16,
+    "encryption": "traditional ZipCrypto (general-purpose bit 0x1 set); no AES",
+    "nested_benign": [
+      "CLEAN_PDF_9000_files.zip (683.3 MB)",
+      "CLEAN_PDF_w_embed_3d_video_swf_ js_100_files.zip (69.2 MB)",
+      "CLEAN_MIX_PDF_XLS_DOC_500_files.zip (17.0 MB)",
+      "CLEAN_RTF_200_files.zip (12.8 MB)"
+    ],
+    "nested_malicious": [
+      "MALWARE_PDF_PRE_04-2011_10982_files.zip (129.1 MB)",
+      "MALWARE_PDF_CVEsorted_173_files.zip (31.7 MB)",
+      "MALWARE_RTF_CVE-2012-0158_300_files.zip (31.8 MB)",
+      "MALWARE_RTF_CVE-2010-3333_RTF_92files.zip (36.5 MB)",
+      "MALWARE_ENCRYPTED_XLS_16files.zip (5.5 MB)"
+    ],
+    "non_document_members": ["CLEAN_JAR", "CLEAN_ELF x2", "MALWARE_JAR", "MALWARE_ELF", "MALWARE_MACHO", "ZIP 7Z RAR files.zip"],
+    "member_encryption_examples": "CLEAN_RTF_200_files.zip 200/200 encrypted; MALWARE_ENCRYPTED_XLS_16files.zip 26/27 encrypted",
+    "modified_during_investigation": false
+  },
+  "public_password_evidence": {
+    "author_statement_original": "All files use the same password (scheme). Email me if you need the password.",
+    "author_statement_archived_sidebar": "Note: Zip files passwords: Contact me via email (see my profile) for the passwords or the password scheme.",
+    "generic_documented_scheme": {
+      "formula": "infected666 + last character before the zip extension (e.g. abc.zip -> infected666c); plain 'infected' for pre-2012 files",
+      "sources": [
+        "https://github.com/zollak/contagiodump",
+        "https://www.netresec.com/?page=PcapFiles",
+        "https://www.sec-wiki.com/topic/4",
+        "https://github.com/joker923105/security_w1k1"
+      ],
+      "applies_to": "general contagio sample archives and contagio PCAP zips; not documented for the 2013 16,800/11,960 mega-collection"
+    },
+    "prior_local_byte_verification": {
+      "attempted": ["documented standard scheme 'infected'", "148 curated candidates", "rockyou top-5000000 slice"],
+      "result": "0 check-byte hits across nested archives",
+      "conclusion": "this collection uses a bespoke by-request password/scheme, not part of the public record"
+    },
+    "password_found_publicly": false,
+    "testing_performed_this_sprint": false
+  },
+  "mirror_investigation": {
+    "dropbox_original": {
+      "kind": "author-hosted original bulk location",
+      "url": "https://www.dropbox.com/sh/t8qak9zwfg45hva/AACxqfaDj05GPIOFqiDGZDhxa",
+      "status": "live; primary distribution; nested archives still password-gated"
+    },
+    "s3_mirror": {
+      "bucket": "contagio.deependresearch.org",
+      "listed_keys": 261,
+      "contains_this_collection": false,
+      "note": "hosts individual sample/APT/crime zips and crime/ELF_LINUX_46_CLEAN.zip (partial clean subset); no CLEAN_* / MALWARE_* / 16800 umbrella keys"
+    },
+    "third_party": [
+      {
+        "name": "zollak/contagiodump (GitHub)",
+        "kind": "downloader helper + scheme documentation; no files hosted",
+        "mirror_of_collection": false
+      },
+      {
+        "name": "HuggingFace / Kaggle / institutional mirrors",
+        "kind": "none with strong provenance to this exact collection found within search budget",
+        "mirror_of_collection": false
+      },
+      {
+        "name": "mediafire.com/contagio (blog sidebar link, 'I want it ALL')",
+        "kind": "historical official channel; current status unverified; not used in this sprint",
+        "mirror_of_collection": false
+      }
+    ],
+    "usable_mirror_found": false
+  },
+  "academic_cross_reference": [
+    {
+      "title": "O-checker: Detection of Malicious Documents through Deviation from File-Format Specifications",
+      "authors": "Y. Otsubo, T. Oida, et al.",
+      "year": 2016,
+      "venue": "Black Hat USA 16 whitepaper",
+      "dataset_reference": "cites the exact 16,800/11,960 post URL",
+      "raw_files_accessed": "not stated in retrievable material",
+      "password_described": false,
+      "url": "https://blackhat.com/docs/us-16/materials/us-16-Otsubo-O-checker-Detection-of-Malicious-Documents-through-Deviation-from-File-Format-Specifications-wp.pdf"
+    },
+    {
+      "title": "Malware Detection in PDF Files Using Machine Learning",
+      "authors": "B. Cuan, A. Damodaran, et al.",
+      "year": 2018,
+      "venue": "SECRYPT 2018",
+      "dataset_reference": "cites contagiodump.blogspot.fr 2013-03 16,800/11,960 post",
+      "raw_files_accessed": "not stated in retrievable material",
+      "password_described": false,
+      "url": "https://hal.science/hal-01704766"
+    },
+    {
+      "title": "Large Language Model (LLM) for Software Security",
+      "authors": "multiple",
+      "year": 2025,
+      "venue": "arXiv 2504.07137",
+      "dataset_reference": "lists the Contagio collection in a malware dataset table, tagged 'Password Protected'",
+      "raw_files_accessed": "n/a (survey)",
+      "password_described": false,
+      "url": "https://arxiv.org/html/2504.07137v1"
+    },
+    {
+      "title": "SPARTA D7.5 - Final version of AI systems security mechanisms and tools",
+      "authors": "H2020 SPARTA consortium",
+      "year": 2021,
+      "venue": "European project deliverable",
+      "dataset_reference": "references Contagio Dump (2013)",
+      "raw_files_accessed": "n/a (deliverable)",
+      "password_described": false,
+      "url": "https://www.sparta.eu/assets/deliverables/SPARTA-D7.5-Final-version-of-AI-systems-securtiy-mechanisms-and-tools-PU-M30.pdf"
+    }
+  ],
+  "official_contact_path": {
+    "author": "Mila Parkour",
+    "organization": "Contagio Malware Dump / DeepEnd Research",
+    "documented_instruction": "email the author for the password or password scheme (author's own posts/comments)",
+    "documented_obfuscated_address": "mila [at] Deependresearch.org (also referenced as 'admin at deependresearch.org')",
+    "source_quotes": [
+      "Use 'Contagio' password scheme (email Mila or admin at deependresearch.org) - deependresearch.org Library of Malware Traffic Patterns post",
+      "please email Mila for the pass scheme (click on the name above in the post and replace (at) with @ - author comment, 2013-05-06)"
+    ],
+    "public_identity_channels": ["Twitter @snowfl0w", "LinkedIn in/milaparkour"],
+    "catalog_record": {
+      "host": "https://www.impactcybertrust.org/dataset_view?idDataset=1273",
+      "id": "DS-1273",
+      "doi": "10.23721/100/1504315",
+      "name": "Contagio Malware Dump",
+      "restriction_type": "Unrestricted",
+      "commercial_allowed": true,
+      "access_mediated_by_impact": false
+    }
+  },
+  "evidence_quality": {
+    "high": [
+      "live author post and Wayback 2014 snapshot",
+      "author comments/posts on the access procedure",
+      "local verified archive facts (sha256, structure, encryption; committed prior probe)",
+      "IMPACT catalog record DS-1273 / DOI 10.23721/100/1504315"
+    ],
+    "medium": [
+      "community documentation of generic 'infected666 + last char' scheme (zollak README, Netresec, wikis)",
+      "academic citations (O-checker, Cuan 2018, arXiv 2504.07137, SPARTA D7.5)"
+    ],
+    "low": [
+      "ResearchGate comment reporting 'infected'/'infected666' failures (corroborating only)"
+    ]
+  },
+  "ruled_out": [
+    "public password or password scheme for this exact collection (withheld by author; generic scheme byte-verified as not applicable)",
+    "S3 mirror as an accessible copy of the collection (listing verified absent)",
+    "Dropbox folder as an unlocked source (live but ZipCrypto-gated)",
+    "any password testing/cracking/wordlists/credential guessing in this sprint (rules: credentials must come from the author)",
+    "derived or partial corpora as equivalent mirrors (require provenance + documented labels)"
+  ],
+  "deliverables": {
+    "report": "docs/ml/CONTAGIO_ACCESS_INVESTIGATION.md",
+    "request_draft": "docs/ml/CONTAGIO_ACCESS_REQUEST_DRAFT.md",
+    "machine_record": "experiments/contagio_access_investigation.json"
+  },
+  "recommended_next_action": "send the prepared request draft to the author via the documented channel; on receipt of the password/scheme, re-verify the umbrella zip (scripts/datasets/fetch_contagio_documents.py --verify) and resume the blocked v0.2 dataset build honouring the author's terms (documents used only as file-format samples; no content reuse/redistribution)."
+}
