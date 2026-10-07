@@ -166,10 +166,39 @@ def recover_interrupted() -> list[str]:
     return recovered
 
 
+def _schema_was_deferred(what: str | None) -> bool:
+    """Whether ``upgrade_schema`` deliberately left the target behind head.
+
+    ``upgrade_schema`` returns one of four shapes: ``None`` (already at head),
+    ``"created"``, ``"<old>-><new>"`` (migrated), or
+    ``"<old>-><new> (not applied)"`` (migration declined because
+    ``migrate_on_startup`` is off). Only the last means this process is about to
+    serve a schema older than the model code it imports.
+    """
+    return isinstance(what, str) and what.endswith("(not applied)")
+
+
 def bootstrap_database() -> dict[str, object]:
-    """Startup: schema first, then recovery. Returns a summary for logging."""
+    """Startup: schema first, then recovery. Returns a summary for logging.
+
+    When the operator is deliberately serving a database behind head
+    (``migrate_on_startup=False``), recovery is deferred rather than attempted:
+    it is written against the current ORM model and would query a column the
+    older schema does not have, crashing the boot it exists to serve. The drift
+    stays visible through :func:`database_status` instead -- see the stale-schema
+    startup contract in ``tests/integration/test_stale_schema_startup.py``.
+    """
     what = upgrade_schema()
-    recovered = recover_interrupted()
+    recovered: list[str] = []
+    if _schema_was_deferred(what):
+        logger.warning(
+            "skipping interrupted-job recovery: the database is behind head and "
+            "migration is disabled for this run (%s); recovery will run after "
+            "the database is migrated",
+            what,
+        )
+    else:
+        recovered = recover_interrupted()
     if what:
         logger.info("database ready (%s)", what)
     return {"schema": what, "recovered": recovered}

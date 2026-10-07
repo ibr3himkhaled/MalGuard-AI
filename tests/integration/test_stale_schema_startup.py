@@ -153,6 +153,49 @@ class TestMigrateOnStartupFalse:
             "the warning must name both revisions so the gap is actionable"
         )
 
+    def test_full_bootstrap_defers_recovery_on_a_stale_schema(
+        self, bound, monkeypatch
+    ) -> None:
+        """Startup must not crash on the stale schema recovery would need.
+
+        ``bootstrap_database`` is what the lifespan actually runs, so pinning
+        ``upgrade_schema`` alone is not enough: the recovery step that follows
+        it queries the current ORM model (``analyses.pe_subtype`` among others),
+        which the older schema does not have. Deferring recovery -- and saying
+        so -- is how a process serving a stale schema gets to stay up.
+        """
+        from config.settings import settings
+        from malguard.db import bootstrap
+
+        upgrade_schema, database_status, db = bound
+        monkeypatch.setattr(settings, "migrate_on_startup", False)
+
+        summary = bootstrap.bootstrap_database()
+
+        assert summary["schema"] == f"{M8}->{HEAD} (not applied)"
+        assert summary["recovered"] == [], (
+            "recovery must be deferred, not attempted, against the older schema"
+        )
+        assert _revision(db) == M8, "the database was migrated despite the operator opting out"
+        status = database_status()
+        assert status.get("schema_current") is False
+        assert status.get("ok") is False
+
+    def test_the_recovery_deferral_is_logged(self, bound, monkeypatch) -> None:
+        """The operator must know recovery did not run, not just that it did not crash."""
+        from unittest.mock import patch
+
+        from config.settings import settings
+        from malguard.db import bootstrap
+
+        upgrade_schema, _database_status, _db = bound
+        monkeypatch.setattr(settings, "migrate_on_startup", False)
+
+        with patch.object(bootstrap.logger, "warning") as warning:
+            bootstrap.bootstrap_database()
+        assert warning.called, "deferring recovery silently hides that interrupted jobs stayed open"
+        assert "recovery" in warning.call_args[0][0]
+
     def test_the_setting_defaults_to_true(self) -> None:
         """A new deployment must still migrate itself.
 
