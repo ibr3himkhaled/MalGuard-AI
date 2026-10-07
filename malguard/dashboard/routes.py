@@ -241,7 +241,12 @@ def _explanation_state(response) -> dict:
             "state": "local",
             "available": True,
             "reason": "per-prediction explanation available",
-            "kind": (response.local_explanation or {}).get("reason") or "",
+            # ``local_explanation`` is a schema object, not a dict; the ``or {}``
+            # fallback the old line wrote down therefore never produced a dict
+            # and calling ``.get(...)`` on the object raised AttributeError --
+            # every scored upload with a computed SHAP explanation rendered the
+            # detail page as a 500. Attribute access is the honest shape.
+            "kind": getattr(response.local_explanation, "reason", "") or "",
         }
     if response.feature_importance:
         kind = response.feature_importance_kind or "unknown"
