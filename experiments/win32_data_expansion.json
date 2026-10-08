@@ -1,0 +1,1736 @@
+{
+  "run": {
+    "script": "scripts/ml/expand_win32_data.py",
+    "mode": "full",
+    "generated_utc": "2026-10-08T01:36:35.544163+00:00",
+    "git_head": "e778ea549db184cd51913997f3f9d7249572beb0",
+    "seed": 20261004,
+    "configs": [
+      {
+        "label": "c1_xgb_400_d6_lr010",
+        "n_estimators": 400,
+        "max_depth": 6,
+        "learning_rate": 0.1
+      },
+      {
+        "label": "c2_xgb_400_d6_lr030",
+        "n_estimators": 400,
+        "max_depth": 6,
+        "learning_rate": 0.3
+      },
+      {
+        "label": "c3_xgb_600_d6_lr005",
+        "n_estimators": 600,
+        "max_depth": 6,
+        "learning_rate": 0.05
+      }
+    ]
+  },
+  "stop_condition": "WIN32_CANDIDATE_V02_CREATED",
+  "decision_rules": {
+    "stop_conditions": [
+      "WIN32_DATA_EXPANDED",
+      "WIN32_CANDIDATE_V02_CREATED",
+      "WIN32_EXPANSION_BLOCKED",
+      "WIN32_TRAINING_BLOCKED"
+    ],
+    "candidate_rule": "integrity clean AND new challenge recall > old challenge recall AND new pooled test MCC >= old test MCC - 0.02",
+    "independent_holdout_rule": "win32-detected dike pool >= 200 -> 60/40 per-label sha256-ordered split, else INDEPENDENT_SOURCE_HOLDOUT_NOT_AVAILABLE",
+    "blocked_rules": [
+      "phase 1-6 exception -> WIN32_EXPANSION_BLOCKED",
+      "integrity failure or 0 independent rows accepted -> WIN32_EXPANSION_BLOCKED",
+      "phase 7-10 exception -> WIN32_TRAINING_BLOCKED"
+    ]
+  },
+  "phase_11_report": {
+    "path": "docs\\ml\\WIN32_DATA_EXPANSION_REPORT.md",
+    "note": "written after this JSON from these literal values"
+  },
+  "phase_1_audit": {
+    "cache_dir": "experiments\\exp-004-win32-model\\cache",
+    "cache_key": "56a00b1c8d49aade",
+    "schema_id": "4e90a866324b0758",
+    "schema_version": "1.2.0",
+    "n_features": 373,
+    "row_dtype": "float64",
+    "physical_rows": 1862117,
+    "cache_audit_quoted": {
+      "distinct_samples": 1862117,
+      "label_conflict_groups": 0,
+      "class_distribution_raw": {
+        "0": 910082,
+        "1": 952035
+      },
+      "zero_filled_mean_per_row": 0.040407772443944175,
+      "required_key_violations": 0,
+      "non_finite_cells": 0
+    },
+    "source_files": {
+      "count": 128,
+      "by_split_token": {
+        "challenge": 64,
+        "test": 12,
+        "train": 52
+      },
+      "weeks_min": 738787,
+      "weeks_max": 739228,
+      "week_count": 64,
+      "total_bytes": 31851360858
+    },
+    "labels_raw": {
+      "benign": 910082,
+      "malicious": 952035
+    },
+    "dataset_digest_inherited": "ed7039b440059223eda6e564a79fba0c9c38ab9b726be9099382a3d13f3cc873",
+    "dataset_digest_recipe_attempts": {
+      "sha256_newline_join_all_128": "c035fc4ef2dd53d06c847646c28dbf6d878233f1d61fa0333148e76860e82613",
+      "sha256_concat_all_128": "ea7894d82de8e6ecd5e58ca30c2c0f392a88e5d504e645d2cbb3b489a80acc26",
+      "sha256_newline_join_win32_64": "4d68a6820825c3f57ee4a95729c2d396adeb05f00bfda99325d65f272f9b36a5",
+      "sha256_concat_win32_64": "fd230b56872280ba47c8e05011f624285857887e1a1f10135e86ab9048e51ac0"
+    },
+    "dataset_digest_recipe_match": [],
+    "exp004_split_fingerprint": null,
+    "exp004_dataset_digest": "85727204bf452b5ad2929d63d7a162efd0e3a2c811c72fbbefe3f24c777b0323",
+    "exp004_cache_key": "56a00b1c8d49aade",
+    "exp004_protocol_has_split_fingerprint": false,
+    "sidecar_split_fingerprint": null,
+    "sidecar_split_sizes": {
+      "train": 1276916,
+      "validation": 232333,
+      "test": 346553,
+      "challenge": 6315
+    }
+  },
+  "phase_1_candidate_baseline": {
+    "path": "experiments\\win32_candidate_v0.1.0.json",
+    "joblib": "experiments\\win32_candidate_v0.1.0.joblib",
+    "name": "win32_candidate",
+    "version": "0.1.0",
+    "model_type": "xgboost",
+    "n_features": 373,
+    "random_seed": 20261004,
+    "threshold": 0.4173818315437171,
+    "threshold_objective_recorded": "youden_j",
+    "schema_id_artifact_level": "92971803014c27c0",
+    "schema_id_contract": "4e90a866324b0758",
+    "schema_id_this_run": "4e90a866324b0758",
+    "dataset_digest": "ed7039b440059223eda6e564a79fba0c9c38ab9b726be9099382a3d13f3cc873",
+    "split_fingerprint_sidecar": null,
+    "split_fingerprint_evaluation": null,
+    "is_active": false,
+    "experimental": true,
+    "coverage_note": "measured on the evaluation pool for coverage reporting only; these subtypes are NOT claimed as supported and can_score() is False for each of them",
+    "subtype_source": null,
+    "joblib_sha256_this_run": "07e4d024b71a016b1b6202b8f44fd8f3d1fde221b3d8e8a253f4818a4be26a7d",
+    "joblib_sha256_recorded_in_evaluation": "47f0494215d63bd7ea88539a5a93801539dd61f7cda0cae5024472238a4fb47e",
+    "joblib_sha256_recorded_in_sidecar_provenance": "07e4d024b71a016b1b6202b8f44fd8f3d1fde221b3d8e8a253f4818a4be26a7d"
+  },
+  "phase_1_baseline_metrics": {
+    "validation": {
+      "n_rows": 232333,
+      "n_distinct_samples": 232333,
+      "threshold": 0.4173818315437171,
+      "roc_auc": 0.9973817174478241,
+      "average_precision": 0.9976840923888599,
+      "precision": 0.9822335893795014,
+      "recall": 0.9718587606005721,
+      "f1": 0.9770186335403727,
+      "mcc": 0.9535477569911164,
+      "accuracy": 0.9767488906009908,
+      "false_positive_rate": 0.018190735599365907,
+      "false_negative_rate": 0.028141239399427864,
+      "specificity": 0.9818092644006341,
+      "balanced_accuracy": 0.9768340125006031,
+      "brier": 0.018216803995977058,
+      "ece": 0.00893524024285693
+    },
+    "test": {
+      "n_rows": 346553,
+      "n_distinct_samples": 346553,
+      "threshold": 0.4173818315437171,
+      "roc_auc": 0.9973820867704114,
+      "average_precision": 0.9976454716750258,
+      "precision": 0.9841079704372198,
+      "recall": 0.9670028283290004,
+      "f1": 0.9754804200721638,
+      "mcc": 0.9510495389521288,
+      "accuracy": 0.9754496426232062,
+      "false_positive_rate": 0.01593232986277093,
+      "false_negative_rate": 0.03299717167099963,
+      "specificity": 0.9840676701372291,
+      "balanced_accuracy": 0.9755352492331147,
+      "brier": 0.01909076533226449,
+      "ece": 0.011261675939936001
+    },
+    "scope": "frozen EMBER2024 Win32 test partition; threshold selected on validation only and applied here unchanged"
+  },
+  "phase_2_sources": {
+    "local_candidates": {
+      "datasets/dike_ole": {
+        "usable_for_win32_pe": false,
+        "reason": "local sparse checkout contains OLE documents only (1971 .ole files, 0 .exe); the PE subset of the same pinned repository is fetched in phase 3",
+        "pinned_ref": "5200762e5db1d33b77a125a6964fed49b3c2dd2d"
+      },
+      "datasets/napierone_documents": {
+        "usable_for_win32_pe": false,
+        "reason": "zip members are DOC/DOCX/ODS/OXPS/PDF/PPT/PPTX/XLS/XLSX document corpora; no PE executables"
+      },
+      "datasets/contagio_documents": {
+        "usable_for_win32_pe": false,
+        "reason": "archive probe: 17 nested archives of RTF/JAR/PDF/ELF/MachO and mixed document sets; no labeled Win32 PE subset"
+      },
+      "datasets/powershell": {
+        "usable_for_win32_pe": false,
+        "reason": "PowerShell AST corpus (.ps1-derived records), not PE binaries"
+      },
+      "datasets/elf_labeled": {
+        "usable_for_win32_pe": false,
+        "reason": "ELF binaries, wrong executable format"
+      },
+      "datasets/ember2024/pe_win32_test": {
+        "usable_for_win32_pe": false,
+        "reason": "Win32 subtype rows from EMBER2024, the same provider as the active corpus; a same-provider frozen test partition would be leakage, not an independent source"
+      },
+      "datasets/ember2024/pe/raw (JSONL)": {
+        "usable_for_win32_pe": true,
+        "reason": "already the active corpus source (same provider); supplies train/validation/test/temporal/challenge populations and is deliberately not counted as independent"
+      }
+    },
+    "selected": {
+      "name": "DikeDataset PE (exe) subset",
+      "remote": "https://github.com/iosifache/DikeDataset",
+      "pinned_ref": "5200762e5db1d33b77a125a6964fed49b3c2dd2d",
+      "why_selected": "the only independent PE source with explicit per-sample label files reachable inside the bounded search; licensing already recorded in datasets/dike_ole/PROVENANCE.json (MIT repo; figshare CC BY 4.0 PE origin; MalwareBazaar CC0 malicious origin)",
+      "independent": true,
+      "independence_basis": "different collector and period from EMBER2024: assembled from MalwareBazaar (malicious) and a figshare research dataset (benign), not from the EMBER2024 provider"
+    },
+    "rejected_count": 6
+  },
+  "phase_3_intake": {
+    "commitish_info": {
+      "commitish": "5200762e5db1d33b77a125a6964fed49b3c2dd2d",
+      "how": "pinned ref resolved as a commit",
+      "tree_sha": "e485348272b687b2abaa2e8dfd307442c2c17006"
+    },
+    "inventory": {
+      "tree_exe_files": 9952,
+      "tree_exe_benign": 982,
+      "tree_exe_malware": 8970,
+      "tree_other_ext_counts": {
+        "ole": 1971,
+        "md": 3,
+        "csv": 3,
+        "png": 2,
+        "noext": 1,
+        "bib": 1,
+        "py": 1,
+        "sh": 1,
+        "txt": 1
+      }
+    },
+    "screen": {
+      "stride": 4,
+      "round1_screened": 2489,
+      "round2_used": false,
+      "total_screened": 2489,
+      "screen_categories": {
+        "pe": 2485,
+        "header_beyond_prefix": 2,
+        "not_pe": 2
+      },
+      "machine_counts_screened": {
+        "332": 2343,
+        "34404": 142
+      },
+      "candidates_win32": 2345,
+      "download_stride_note": "2345 candidates exceeded cap 1500; stride 2 applied",
+      "download_cap": 1500
+    },
+    "download": {
+      "attempted": 1173,
+      "outcomes": {
+        "accepted": 1156,
+        "subtype_not_win32": 17
+      },
+      "subtype_counts_downloaded": {
+        "dotnet": 16,
+        "unknown": 1,
+        "win32": 1156
+      },
+      "bytes_streamed": 365938287
+    },
+    "accepted": {
+      "rows": 1156,
+      "benign": 36,
+      "malicious": 1120
+    },
+    "rejected_records": [
+      {
+        "path": "files/benign/3cefaa966d5e204fe6601160e7ba4d27910437bd1e83b8e0e9f2c4c3de210227.exe",
+        "label_folder": "benign",
+        "tree_size": 29784,
+        "bytes": 29784,
+        "sha256": "3cefaa966d5e204fe6601160e7ba4d27910437bd1e83b8e0e9f2c4c3de210227",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/463821640265e75e16ca21d4c3977d8bddb774c3018227e27d6b63352e599b6e.exe",
+        "label_folder": "benign",
+        "tree_size": 198072,
+        "bytes": 198072,
+        "sha256": "463821640265e75e16ca21d4c3977d8bddb774c3018227e27d6b63352e599b6e",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/47f2e16177373b0f0fc9ea80f468030c39808d1a8c72271f71a7358a4a1bc0e5.exe",
+        "label_folder": "benign",
+        "tree_size": 72344,
+        "bytes": 72344,
+        "sha256": "47f2e16177373b0f0fc9ea80f468030c39808d1a8c72271f71a7358a4a1bc0e5",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/499010e852571b6bbfe8e7a6b9f396283efffac99fd844d2ca390e61aee2ce8f.exe",
+        "label_folder": "benign",
+        "tree_size": 97368,
+        "bytes": 97368,
+        "sha256": "499010e852571b6bbfe8e7a6b9f396283efffac99fd844d2ca390e61aee2ce8f",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/60fd82f9261ab7faf0d168d623c0e16f8b587ea7ec5aa441c3a5944f439cbacb.exe",
+        "label_folder": "benign",
+        "tree_size": 660568,
+        "bytes": 660568,
+        "sha256": "60fd82f9261ab7faf0d168d623c0e16f8b587ea7ec5aa441c3a5944f439cbacb",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/6ae58e05e226ed3476b1c3d8463dd49c7ab0aee54164f69b491780c7b4ac59a4.exe",
+        "label_folder": "benign",
+        "tree_size": 33800,
+        "bytes": 33800,
+        "sha256": "6ae58e05e226ed3476b1c3d8463dd49c7ab0aee54164f69b491780c7b4ac59a4",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/70bffc9c81bde425bbd3b2eaf54fb82764d15808f92e9338d2b954a5b912b43b.exe",
+        "label_folder": "benign",
+        "tree_size": 31832,
+        "bytes": 31832,
+        "sha256": "70bffc9c81bde425bbd3b2eaf54fb82764d15808f92e9338d2b954a5b912b43b",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/832bdee44d637d7334b3300db73550de552988d6c15af917572eba6b0077770c.exe",
+        "label_folder": "benign",
+        "tree_size": 42176,
+        "bytes": 42176,
+        "sha256": "832bdee44d637d7334b3300db73550de552988d6c15af917572eba6b0077770c",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/8e9dd45d81352c2fe6f6b6ab124ae81d2b6485dba434bd59cfe8ce44f7628b24.exe",
+        "label_folder": "benign",
+        "tree_size": 169048,
+        "bytes": 169048,
+        "sha256": "8e9dd45d81352c2fe6f6b6ab124ae81d2b6485dba434bd59cfe8ce44f7628b24",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/aa10bfe51228e5210c7e34372d4e9ebe75e920ba85edb2e6350c2e390899cf09.exe",
+        "label_folder": "benign",
+        "tree_size": 865880,
+        "bytes": 865880,
+        "sha256": "aa10bfe51228e5210c7e34372d4e9ebe75e920ba85edb2e6350c2e390899cf09",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/de2d114af3df793d3f2d107f3114b5451934768b206473b293b6b03a0c7fbec0.exe",
+        "label_folder": "benign",
+        "tree_size": 123552,
+        "bytes": 123552,
+        "sha256": "de2d114af3df793d3f2d107f3114b5451934768b206473b293b6b03a0c7fbec0",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/e60878f2f9a9c3cd70720b8a8b3fe98dfd37dc2c5da9a79dd043a09a8f5fc423.exe",
+        "label_folder": "benign",
+        "tree_size": 58336,
+        "bytes": 58336,
+        "sha256": "e60878f2f9a9c3cd70720b8a8b3fe98dfd37dc2c5da9a79dd043a09a8f5fc423",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/e87bde4257e33f4f185dc872e0d7fc0a378741233ea3dd6a2665bfcf44bad1d4.exe",
+        "label_folder": "benign",
+        "tree_size": 84312,
+        "bytes": 84312,
+        "sha256": "e87bde4257e33f4f185dc872e0d7fc0a378741233ea3dd6a2665bfcf44bad1d4",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/ed36e4398c8bcccc7c7f34f0134620b30f8989c2c99c6244175b2a7d769e4a9f.exe",
+        "label_folder": "benign",
+        "tree_size": 674376,
+        "bytes": 674376,
+        "sha256": "ed36e4398c8bcccc7c7f34f0134620b30f8989c2c99c6244175b2a7d769e4a9f",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/f5cad84947ed80047edb5ccb213286921635ce6bebb57f5e4c0f6d2a62fe2e2f.exe",
+        "label_folder": "benign",
+        "tree_size": 19968,
+        "bytes": 19968,
+        "sha256": "f5cad84947ed80047edb5ccb213286921635ce6bebb57f5e4c0f6d2a62fe2e2f",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "unknown",
+        "zero_filled_optional": 52,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/benign/fc9ead313b5a4a2f353551677acb9a31b02b028aeb242824bc6e582bb74696ad.exe",
+        "label_folder": "benign",
+        "tree_size": 464072,
+        "bytes": 464072,
+        "sha256": "fc9ead313b5a4a2f353551677acb9a31b02b028aeb242824bc6e582bb74696ad",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      },
+      {
+        "path": "files/malware/7acfd653701c03f7bc055bd9c26aefdb63b3e5a63d1c1cb034a091af8d10998d.exe",
+        "label_folder": "malware",
+        "tree_size": 90461,
+        "bytes": 90461,
+        "sha256": "7acfd653701c03f7bc055bd9c26aefdb63b3e5a63d1c1cb034a091af8d10998d",
+        "malice": 0.890625,
+        "family_top": {
+          "family": "generic",
+          "score": 0.4675324675324675
+        },
+        "subtype": "dotnet",
+        "zero_filled_optional": 0,
+        "outcome": "subtype_not_win32"
+      }
+    ]
+  },
+  "phase_4_dedup": {
+    "ember": {
+      "physical_rows": 1862117,
+      "distinct_samples": 1862117,
+      "duplicate_groups": 0,
+      "duplicated_rows_removed": 0,
+      "label_conflict_groups": 0,
+      "label_conflict_rows": 0,
+      "multiplicity_histogram": {
+        "1": 1862117
+      },
+      "retained_ids_unique": true,
+      "cache_meta_distinct_samples": 1862117,
+      "matches_cache_meta_distinct": true
+    },
+    "dike": {
+      "rows_in": 1156,
+      "cross_source_duplicates_vs_ember": 0,
+      "rule": "ember ids take dedup precedence; duplicate dike rows are excluded, never merged"
+    }
+  },
+  "phase_5_validation": {
+    "policy": "required keys must appear in the flattened record (flatten_pe_features always emits them; a check against the raw extractor dict was rejected after the first smoke run because it never holds) or the row is rejected; every vector must be finite; subtype decided by production detect_pe_subtype on machine + dd_15_size",
+    "subtype_coverage_by_source_split": {
+      "train": {
+        "win32": 1276916
+      },
+      "validation": {
+        "win32": 232333
+      },
+      "test_early": {
+        "win32": 172604
+      },
+      "test_late": {
+        "win32": 173949
+      },
+      "challenge_probe": {
+        "dotnet": 842,
+        "unknown": 1447,
+        "win32": 3212,
+        "win64": 814
+      }
+    },
+    "subtype_counts_all_retained": {
+      "dotnet": 842,
+      "unknown": 1447,
+      "win32": 1859014,
+      "win64": 814
+    },
+    "unassigned_week_rows": 0,
+    "exp004_anchor_values": {
+      "distinct_samples": 1862117,
+      "train_rows_win32": 1276916,
+      "validation_rows_win32": 232333,
+      "test_rows_win32": 346553,
+      "challenge_rows_win32": 3212
+    },
+    "exp004_anchor_match": {
+      "distinct_samples": true,
+      "train_rows_win32": true,
+      "validation_rows_win32": true,
+      "test_rows_win32": true,
+      "challenge_rows_win32": true,
+      "all": true
+    }
+  },
+  "phase_6_splits": {
+    "week_rules": {
+      "train_max": 739088,
+      "validation_range": [
+        739095,
+        739144
+      ],
+      "test_early_range": [
+        739151,
+        739186
+      ],
+      "test_late_range": [
+        739193,
+        739228
+      ],
+      "challenge_probe": "cache split token == challenge, any week",
+      "independent": "source-held-out dike rows, no week notion"
+    },
+    "ember": {
+      "train": {
+        "win32_rows": 1276916,
+        "positives": 652551,
+        "negatives": 624365,
+        "fingerprint": "f412856e2234a830b513a0f9216dc914f4b33a11be9bafac07b8374a0b84917b",
+        "week_min": 738787,
+        "week_max": 739088
+      },
+      "validation": {
+        "win32_rows": 232333,
+        "positives": 118154,
+        "negatives": 114179,
+        "fingerprint": "3b0353cae9e5b2ce03c68d9a732513ce16e1c4de7646d1fbb1a839fef2e064b7",
+        "week_min": 739095,
+        "week_max": 739144
+      },
+      "test_early": {
+        "win32_rows": 172604,
+        "positives": 86650,
+        "negatives": 85954,
+        "fingerprint": "1e6d20d4b6823d6cb4f5f90f7cea7b2afaaf65ce0357749b54375f7aeb8e37c5",
+        "week_min": 739151,
+        "week_max": 739186
+      },
+      "test_late": {
+        "win32_rows": 173949,
+        "positives": 88365,
+        "negatives": 85584,
+        "fingerprint": "cd589db33008f8eb40ed5c1cfeb764adb1c0a741420d4f19d6f83d57455510cc",
+        "week_min": 739193,
+        "week_max": 739228
+      },
+      "challenge_probe": {
+        "win32_rows": 3212,
+        "positives": 3212,
+        "negatives": 0,
+        "fingerprint": "86a45ada6aac1ab5d24f4f0019b506b487857e613a31a92bcf1a0e7dc68c057d",
+        "week_min": 738787,
+        "week_max": 739228
+      }
+    },
+    "dike": {
+      "win32_pool_after_cross_source_dedup": 1156,
+      "holdout_status": "INDEPENDENT_SOURCE_HOLDOUT_AVAILABLE",
+      "train_rows": 694,
+      "holdout_rows": 462,
+      "train_fingerprint": "b458ce08aedda2ba4916c8c46eaeebaa390121acd44c7eacf84dded3e3a7ac76",
+      "holdout_fingerprint": "6a32222c42aac1d99d1b329059beeeed1beaa25ddfc1d82f720b8b36ba2c081d",
+      "split_rule": "per label, sort by sha256 id, first 60% -> train, last 40% -> independent holdout; requires pool >= 200",
+      "train_positives": 672,
+      "train_negatives": 22,
+      "holdout_positives": 448,
+      "holdout_negatives": 14
+    }
+  },
+  "phase_7_configs": {
+    "configs": [
+      {
+        "label": "c1_xgb_400_d6_lr010",
+        "params": {
+          "n_estimators": 400,
+          "max_depth": 6,
+          "learning_rate": 0.1,
+          "random_state": 20261004
+        },
+        "fit_seconds": 114.737,
+        "fit_metrics": {
+          "train_accuracy": 0.9821400896987343,
+          "val_accuracy": 0.9696341027748964
+        },
+        "validation_threshold": 0.46,
+        "validation_mcc": 0.9399414501763929,
+        "validation_report": {
+          "threshold": 0.46,
+          "n": 232333,
+          "positives": 118154,
+          "negatives": 114179,
+          "metrics": {
+            "n": 232333,
+            "positives": 118154,
+            "negatives": 114179,
+            "tp": 113628,
+            "fp": 2468,
+            "tn": 111711,
+            "fn": 4526,
+            "accuracy": 0.9698966569535967,
+            "auc_roc": 0.9959433126583145,
+            "precision": 0.9787417309812569,
+            "recall": 0.9616940602941924,
+            "f1": 0.9701430096051228,
+            "mcc": 0.9399414501763929,
+            "false_positive_rate": 0.021615183177291795,
+            "false_negative_rate": 0.03830593970580767,
+            "true_positive_rate": 0.9616940602941924,
+            "true_negative_rate": 0.9783848168227082
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 113628,
+            "false_positive": 2468,
+            "false_negative": 4526,
+            "true_negative": 111711,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                111711,
+                2468
+              ],
+              [
+                4526,
+                113628
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        }
+      },
+      {
+        "label": "c2_xgb_400_d6_lr030",
+        "params": {
+          "n_estimators": 400,
+          "max_depth": 6,
+          "learning_rate": 0.3,
+          "random_state": 20261004
+        },
+        "fit_seconds": 110.203,
+        "fit_metrics": {
+          "train_accuracy": 0.9917306533292632,
+          "val_accuracy": 0.975647023883822
+        },
+        "validation_threshold": 0.41,
+        "validation_mcc": 0.9521491106158118,
+        "validation_report": {
+          "threshold": 0.41,
+          "n": 232333,
+          "positives": 118154,
+          "negatives": 114179,
+          "metrics": {
+            "n": 232333,
+            "positives": 118154,
+            "negatives": 114179,
+            "tp": 114723,
+            "fp": 2134,
+            "tn": 112045,
+            "fn": 3431,
+            "accuracy": 0.9760473114021685,
+            "auc_roc": 0.9973013128318688,
+            "precision": 0.98173836398333,
+            "recall": 0.970961626352049,
+            "f1": 0.976320257349656,
+            "mcc": 0.9521491106158118,
+            "false_positive_rate": 0.018689951742439502,
+            "false_negative_rate": 0.02903837364795098,
+            "true_positive_rate": 0.970961626352049,
+            "true_negative_rate": 0.9813100482575605
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 114723,
+            "false_positive": 2134,
+            "false_negative": 3431,
+            "true_negative": 112045,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                112045,
+                2134
+              ],
+              [
+                3431,
+                114723
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        }
+      },
+      {
+        "label": "c3_xgb_600_d6_lr005",
+        "params": {
+          "n_estimators": 600,
+          "max_depth": 6,
+          "learning_rate": 0.05,
+          "random_state": 20261004
+        },
+        "fit_seconds": 165.967,
+        "fit_metrics": {
+          "train_accuracy": 0.978759558863816,
+          "val_accuracy": 0.9663715442920291
+        },
+        "validation_threshold": 0.45,
+        "validation_mcc": 0.9337441356207884,
+        "validation_report": {
+          "threshold": 0.45,
+          "n": 232333,
+          "positives": 118154,
+          "negatives": 114179,
+          "metrics": {
+            "n": 232333,
+            "positives": 118154,
+            "negatives": 114179,
+            "tp": 113485,
+            "fp": 3038,
+            "tn": 111141,
+            "fn": 4669,
+            "accuracy": 0.9668277859796068,
+            "auc_roc": 0.9952946411372298,
+            "precision": 0.9739278940638328,
+            "recall": 0.9604837754117508,
+            "f1": 0.9671591165729918,
+            "mcc": 0.9337441356207884,
+            "false_positive_rate": 0.026607344608027744,
+            "false_negative_rate": 0.03951622458824924,
+            "true_positive_rate": 0.9604837754117508,
+            "true_negative_rate": 0.9733926553919723
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 113485,
+            "false_positive": 3038,
+            "false_negative": 4669,
+            "true_negative": 111141,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                111141,
+                3038
+              ],
+              [
+                4669,
+                113485
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        }
+      }
+    ],
+    "selected_index": 1,
+    "selected_label": "c2_xgb_400_d6_lr030",
+    "selection_metric": "validation MCC only (no test access)",
+    "train_rows_total": 1277610,
+    "train_rows_ember": 1276916,
+    "train_rows_dike": 694,
+    "validation_rows": 232333
+  },
+  "phase_8_evaluations": {
+    "thresholds": {
+      "new": 0.41,
+      "old": 0.4173818315437171,
+      "new_source": "validation argmax MCC, grid 0.01..0.99 step 0.01, ties -> closest to 0.5",
+      "old_source": "recorded in v0.1.0 artifact; objective recorded by exp-004 as youden_j on validation"
+    },
+    "new_model": {
+      "validation": {
+        "threshold": 0.41,
+        "n": 232333,
+        "positives": 118154,
+        "negatives": 114179,
+        "metrics": {
+          "n": 232333,
+          "positives": 118154,
+          "negatives": 114179,
+          "tp": 114723,
+          "fp": 2134,
+          "tn": 112045,
+          "fn": 3431,
+          "accuracy": 0.9760473114021685,
+          "auc_roc": 0.9973013128318688,
+          "precision": 0.98173836398333,
+          "recall": 0.970961626352049,
+          "f1": 0.976320257349656,
+          "mcc": 0.9521491106158118,
+          "false_positive_rate": 0.018689951742439502,
+          "false_negative_rate": 0.02903837364795098,
+          "true_positive_rate": 0.970961626352049,
+          "true_negative_rate": 0.9813100482575605
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 114723,
+          "false_positive": 2134,
+          "false_negative": 3431,
+          "true_negative": 112045,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              112045,
+              2134
+            ],
+            [
+              3431,
+              114723
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "test_early": {
+        "threshold": 0.41,
+        "n": 172604,
+        "positives": 86650,
+        "negatives": 85954,
+        "metrics": {
+          "n": 172604,
+          "positives": 86650,
+          "negatives": 85954,
+          "tp": 84362,
+          "fp": 1169,
+          "tn": 84785,
+          "fn": 2288,
+          "accuracy": 0.9799714954462238,
+          "auc_roc": 0.9979401603195182,
+          "precision": 0.9863324408693924,
+          "recall": 0.9735949221004039,
+          "f1": 0.9799222910774127,
+          "mcc": 0.9600251309716038,
+          "false_positive_rate": 0.013600297833725015,
+          "false_negative_rate": 0.026405077899596077,
+          "true_positive_rate": 0.9735949221004039,
+          "true_negative_rate": 0.986399702166275
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 84362,
+          "false_positive": 1169,
+          "false_negative": 2288,
+          "true_negative": 84785,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              84785,
+              1169
+            ],
+            [
+              2288,
+              84362
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "test_late": {
+        "threshold": 0.41,
+        "n": 173949,
+        "positives": 88365,
+        "negatives": 85584,
+        "metrics": {
+          "n": 173949,
+          "positives": 88365,
+          "negatives": 85584,
+          "tp": 84854,
+          "fp": 2294,
+          "tn": 83290,
+          "fn": 3511,
+          "accuracy": 0.9666281496300639,
+          "auc_roc": 0.996235414346905,
+          "precision": 0.9736769633267545,
+          "recall": 0.960267074067787,
+          "f1": 0.9669255268840484,
+          "mcc": 0.9333455521671397,
+          "false_positive_rate": 0.0268040755281361,
+          "false_negative_rate": 0.03973292593221298,
+          "true_positive_rate": 0.960267074067787,
+          "true_negative_rate": 0.9731959244718639
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 84854,
+          "false_positive": 2294,
+          "false_negative": 3511,
+          "true_negative": 83290,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              83290,
+              2294
+            ],
+            [
+              3511,
+              84854
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "challenge_probe": {
+        "threshold": 0.41,
+        "n": 3212,
+        "positives": 3212,
+        "negatives": 0,
+        "metrics": {
+          "n": 3212,
+          "positives": 3212,
+          "negatives": 0,
+          "tp": 2142,
+          "fp": 0,
+          "tn": 0,
+          "fn": 1070,
+          "accuracy": 0.6668742216687422,
+          "auc_roc": null,
+          "precision": 1.0,
+          "recall": 0.6668742216687422,
+          "f1": 0.8001494209936496,
+          "mcc": null,
+          "false_positive_rate": null,
+          "false_negative_rate": 0.3331257783312578,
+          "true_positive_rate": 0.6668742216687422,
+          "true_negative_rate": null
+        },
+        "undefined_metrics": {
+          "auc_roc": "ROC AUC is undefined with only one class present",
+          "mcc": "MCC is undefined with only one class present",
+          "false_positive_rate": "FPR is undefined when no negative sample exists",
+          "true_negative_rate": "TNR is undefined with no negatives"
+        },
+        "confusion_matrix": {
+          "true_positive": 2142,
+          "false_positive": 0,
+          "false_negative": 1070,
+          "true_negative": 0,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              0,
+              0
+            ],
+            [
+              1070,
+              2142
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "independent_holdout": {
+        "threshold": 0.41,
+        "n": 462,
+        "positives": 448,
+        "negatives": 14,
+        "metrics": {
+          "n": 462,
+          "positives": 448,
+          "negatives": 14,
+          "tp": 448,
+          "fp": 1,
+          "tn": 13,
+          "fn": 0,
+          "accuracy": 0.9978354978354979,
+          "auc_roc": 0.9972895408163266,
+          "precision": 0.9977728285077951,
+          "recall": 1.0,
+          "f1": 0.9988851727982163,
+          "mcc": 0.962550435435587,
+          "false_positive_rate": 0.07142857142857142,
+          "false_negative_rate": 0.0,
+          "true_positive_rate": 1.0,
+          "true_negative_rate": 0.9285714285714286
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 448,
+          "false_positive": 1,
+          "false_negative": 0,
+          "true_negative": 13,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              13,
+              1
+            ],
+            [
+              0,
+              448
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "test_pooled_derived": {
+        "threshold": 0.41,
+        "n": 346553,
+        "positives": 175015,
+        "negatives": 171538,
+        "metrics": {
+          "n": 346553,
+          "positives": 175015,
+          "negatives": 171538,
+          "tp": 169216,
+          "fp": 3463,
+          "tn": 168075,
+          "fn": 5799,
+          "accuracy": 0.9732739292402605,
+          "auc_roc": 0.9971586839036152,
+          "precision": 0.9799454479120218,
+          "recall": 0.9668656972259521,
+          "f1": 0.9733616340805421,
+          "mcc": 0.946635729556833,
+          "false_positive_rate": 0.02018794669402698,
+          "false_negative_rate": 0.03313430277404794,
+          "true_positive_rate": 0.9668656972259521,
+          "true_negative_rate": 0.979812053305973
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 169216,
+          "false_positive": 3463,
+          "false_negative": 5799,
+          "true_negative": 168075,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              168075,
+              3463
+            ],
+            [
+              5799,
+              169216
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": null,
+        "derived_from": [
+          "test_early",
+          "test_late"
+        ]
+      }
+    },
+    "old_model": {
+      "validation": {
+        "inherited_from": "experiments\\win32_candidate_v0.1.0.json",
+        "note": "identical validation rows and recorded threshold; not rescored",
+        "metrics": {
+          "n_rows": 232333,
+          "n_distinct_samples": 232333,
+          "threshold": 0.4173818315437171,
+          "roc_auc": 0.9973817174478241,
+          "average_precision": 0.9976840923888599,
+          "precision": 0.9822335893795014,
+          "recall": 0.9718587606005721,
+          "f1": 0.9770186335403727,
+          "mcc": 0.9535477569911164,
+          "accuracy": 0.9767488906009908,
+          "false_positive_rate": 0.018190735599365907,
+          "false_negative_rate": 0.028141239399427864,
+          "specificity": 0.9818092644006341,
+          "balanced_accuracy": 0.9768340125006031,
+          "brier": 0.018216803995977058,
+          "ece": 0.00893524024285693
+        }
+      },
+      "test_early": {
+        "threshold": 0.4173818315437171,
+        "n": 172604,
+        "positives": 86650,
+        "negatives": 85954,
+        "metrics": {
+          "n": 172604,
+          "positives": 86650,
+          "negatives": 85954,
+          "tp": 84345,
+          "fp": 1166,
+          "tn": 84788,
+          "fn": 2305,
+          "accuracy": 0.9798903849273481,
+          "auc_roc": 0.9980039232058276,
+          "precision": 0.9863643273964753,
+          "recall": 0.973398730525101,
+          "f1": 0.9798386394131074,
+          "mcc": 0.9598658498514478,
+          "false_positive_rate": 0.013565395444074738,
+          "false_negative_rate": 0.02660126947489902,
+          "true_positive_rate": 0.973398730525101,
+          "true_negative_rate": 0.9864346045559252
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 84345,
+          "false_positive": 1166,
+          "false_negative": 2305,
+          "true_negative": 84788,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              84788,
+              1166
+            ],
+            [
+              2305,
+              84345
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "test_late": {
+        "threshold": 0.4173818315437171,
+        "n": 173949,
+        "positives": 88365,
+        "negatives": 85584,
+        "metrics": {
+          "n": 173949,
+          "positives": 88365,
+          "negatives": 85584,
+          "tp": 84895,
+          "fp": 1567,
+          "tn": 84017,
+          "fn": 3470,
+          "accuracy": 0.9710432368107894,
+          "auc_roc": 0.9966627061662368,
+          "precision": 0.9818764312646018,
+          "recall": 0.960731058677078,
+          "f1": 0.9711886607903814,
+          "mcc": 0.942317472845999,
+          "false_positive_rate": 0.018309497102262106,
+          "false_negative_rate": 0.03926894132292197,
+          "true_positive_rate": 0.960731058677078,
+          "true_negative_rate": 0.9816905028977378
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 84895,
+          "false_positive": 1567,
+          "false_negative": 3470,
+          "true_negative": 84017,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              84017,
+              1567
+            ],
+            [
+              3470,
+              84895
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "challenge_probe": {
+        "threshold": 0.4173818315437171,
+        "n": 3212,
+        "positives": 3212,
+        "negatives": 0,
+        "metrics": {
+          "n": 3212,
+          "positives": 3212,
+          "negatives": 0,
+          "tp": 2141,
+          "fp": 0,
+          "tn": 0,
+          "fn": 1071,
+          "accuracy": 0.6665628891656289,
+          "auc_roc": null,
+          "precision": 1.0,
+          "recall": 0.6665628891656289,
+          "f1": 0.7999252755464226,
+          "mcc": null,
+          "false_positive_rate": null,
+          "false_negative_rate": 0.3334371108343711,
+          "true_positive_rate": 0.6665628891656289,
+          "true_negative_rate": null
+        },
+        "undefined_metrics": {
+          "auc_roc": "ROC AUC is undefined with only one class present",
+          "mcc": "MCC is undefined with only one class present",
+          "false_positive_rate": "FPR is undefined when no negative sample exists",
+          "true_negative_rate": "TNR is undefined with no negatives"
+        },
+        "confusion_matrix": {
+          "true_positive": 2141,
+          "false_positive": 0,
+          "false_negative": 1071,
+          "true_negative": 0,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              0,
+              0
+            ],
+            [
+              1071,
+              2141
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "independent_holdout": {
+        "threshold": 0.4173818315437171,
+        "n": 462,
+        "positives": 448,
+        "negatives": 14,
+        "metrics": {
+          "n": 462,
+          "positives": 448,
+          "negatives": 14,
+          "tp": 417,
+          "fp": 1,
+          "tn": 13,
+          "fn": 31,
+          "accuracy": 0.9307359307359307,
+          "auc_roc": 0.9870854591836734,
+          "precision": 0.9976076555023924,
+          "recall": 0.9308035714285714,
+          "f1": 0.9630484988452656,
+          "mcc": 0.5018469178418539,
+          "false_positive_rate": 0.07142857142857142,
+          "false_negative_rate": 0.06919642857142858,
+          "true_positive_rate": 0.9308035714285714,
+          "true_negative_rate": 0.9285714285714286
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 417,
+          "false_positive": 1,
+          "false_negative": 31,
+          "true_negative": 13,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              13,
+              1
+            ],
+            [
+              31,
+              417
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "test_pooled_derived": {
+        "threshold": 0.4173818315437171,
+        "n": 346553,
+        "positives": 175015,
+        "negatives": 171538,
+        "metrics": {
+          "n": 346553,
+          "positives": 175015,
+          "negatives": 171538,
+          "tp": 169240,
+          "fp": 2733,
+          "tn": 168805,
+          "fn": 5775,
+          "accuracy": 0.9754496426232062,
+          "auc_roc": 0.9973820867704114,
+          "precision": 0.9841079704372198,
+          "recall": 0.9670028283290004,
+          "f1": 0.9754804200721638,
+          "mcc": 0.9510495389521288,
+          "false_positive_rate": 0.01593232986277093,
+          "false_negative_rate": 0.03299717167099963,
+          "true_positive_rate": 0.9670028283290004,
+          "true_negative_rate": 0.9840676701372291
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 169240,
+          "false_positive": 2733,
+          "false_negative": 5775,
+          "true_negative": 168805,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              168805,
+              2733
+            ],
+            [
+              5775,
+              169240
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": null,
+        "derived_from": [
+          "test_early",
+          "test_late"
+        ]
+      }
+    },
+    "challenge_recall_crosscheck": {
+      "sidecar_recorded": 0.6665628891656289,
+      "rescored_this_run": 0.6665628891656289,
+      "exact_match": true,
+      "anchor_source": "exp-004 evaluation.json challenge.detected_win32_only.recall"
+    }
+  },
+  "phase_9_comparison": {
+    "by_split": {
+      "test_early": {
+        "n": 172604,
+        "auc_roc": {
+          "new": 0.9979401603195182,
+          "old": 0.9980039232058276
+        },
+        "mcc": {
+          "new": 0.9600251309716038,
+          "old": 0.9598658498514478
+        },
+        "f1": {
+          "new": 0.9799222910774127,
+          "old": 0.9798386394131074
+        },
+        "accuracy": {
+          "new": 0.9799714954462238,
+          "old": 0.9798903849273481
+        },
+        "precision": {
+          "new": 0.9863324408693924,
+          "old": 0.9863643273964753
+        },
+        "recall": {
+          "new": 0.9735949221004039,
+          "old": 0.973398730525101
+        },
+        "false_positive_rate": {
+          "new": 0.013600297833725015,
+          "old": 0.013565395444074738
+        },
+        "false_negative_rate": {
+          "new": 0.026405077899596077,
+          "old": 0.02660126947489902
+        }
+      },
+      "test_late": {
+        "n": 173949,
+        "auc_roc": {
+          "new": 0.996235414346905,
+          "old": 0.9966627061662368
+        },
+        "mcc": {
+          "new": 0.9333455521671397,
+          "old": 0.942317472845999
+        },
+        "f1": {
+          "new": 0.9669255268840484,
+          "old": 0.9711886607903814
+        },
+        "accuracy": {
+          "new": 0.9666281496300639,
+          "old": 0.9710432368107894
+        },
+        "precision": {
+          "new": 0.9736769633267545,
+          "old": 0.9818764312646018
+        },
+        "recall": {
+          "new": 0.960267074067787,
+          "old": 0.960731058677078
+        },
+        "false_positive_rate": {
+          "new": 0.0268040755281361,
+          "old": 0.018309497102262106
+        },
+        "false_negative_rate": {
+          "new": 0.03973292593221298,
+          "old": 0.03926894132292197
+        }
+      },
+      "challenge_probe": {
+        "n": 3212,
+        "auc_roc": {
+          "new": null,
+          "old": null
+        },
+        "mcc": {
+          "new": null,
+          "old": null
+        },
+        "f1": {
+          "new": 0.8001494209936496,
+          "old": 0.7999252755464226
+        },
+        "accuracy": {
+          "new": 0.6668742216687422,
+          "old": 0.6665628891656289
+        },
+        "precision": {
+          "new": 1.0,
+          "old": 1.0
+        },
+        "recall": {
+          "new": 0.6668742216687422,
+          "old": 0.6665628891656289
+        },
+        "false_positive_rate": {
+          "new": null,
+          "old": null
+        },
+        "false_negative_rate": {
+          "new": 0.3331257783312578,
+          "old": 0.3334371108343711
+        }
+      },
+      "independent_holdout": {
+        "n": 462,
+        "auc_roc": {
+          "new": 0.9972895408163266,
+          "old": 0.9870854591836734
+        },
+        "mcc": {
+          "new": 0.962550435435587,
+          "old": 0.5018469178418539
+        },
+        "f1": {
+          "new": 0.9988851727982163,
+          "old": 0.9630484988452656
+        },
+        "accuracy": {
+          "new": 0.9978354978354979,
+          "old": 0.9307359307359307
+        },
+        "precision": {
+          "new": 0.9977728285077951,
+          "old": 0.9976076555023924
+        },
+        "recall": {
+          "new": 1.0,
+          "old": 0.9308035714285714
+        },
+        "false_positive_rate": {
+          "new": 0.07142857142857142,
+          "old": 0.07142857142857142
+        },
+        "false_negative_rate": {
+          "new": 0.0,
+          "old": 0.06919642857142858
+        }
+      },
+      "test_pooled_derived": {
+        "n": 346553,
+        "auc_roc": {
+          "new": 0.9971586839036152,
+          "old": 0.9973820867704114
+        },
+        "mcc": {
+          "new": 0.946635729556833,
+          "old": 0.9510495389521288
+        },
+        "f1": {
+          "new": 0.9733616340805421,
+          "old": 0.9754804200721638
+        },
+        "accuracy": {
+          "new": 0.9732739292402605,
+          "old": 0.9754496426232062
+        },
+        "precision": {
+          "new": 0.9799454479120218,
+          "old": 0.9841079704372198
+        },
+        "recall": {
+          "new": 0.9668656972259521,
+          "old": 0.9670028283290004
+        },
+        "false_positive_rate": {
+          "new": 0.02018794669402698,
+          "old": 0.01593232986277093
+        },
+        "false_negative_rate": {
+          "new": 0.03313430277404794,
+          "old": 0.03299717167099963
+        }
+      }
+    },
+    "gaps": {
+      "new_val_minus_pooled_test_mcc": 0.005513381058978806,
+      "old_val_minus_test_mcc_sidecar": 0.002498218038987532,
+      "new_temporal_minus_pooled_test_fnr": 0.0065986231581650415,
+      "new_challenge_minus_pooled_test_fnr": 0.29999147555720984,
+      "old_test_minus_challenge_fnr_sidecar": -0.30043993916337147,
+      "new_independent_minus_pooled_test_mcc": 0.0159147058787541,
+      "new_independent_minus_pooled_test_fnr": -0.03313430277404794
+    },
+    "access_counts": {
+      "new_model": {
+        "validation": 1,
+        "test_early": 1,
+        "test_late": 1,
+        "challenge_probe": 1,
+        "independent_holdout": 1
+      },
+      "old_model": {
+        "test_early": 1,
+        "test_late": 1,
+        "challenge_probe": 1,
+        "independent_holdout": 1
+      }
+    }
+  },
+  "integrity": {
+    "checks": {
+      "exp004_anchors_match": true,
+      "week_unassigned_rows_zero": true,
+      "splits_nonempty": true,
+      "all_split_fingerprints_present": true,
+      "independent_source_rows_accepted": true,
+      "challenge_rescore_matches_sidecar": true,
+      "single_pass_new": true,
+      "single_pass_old": true,
+      "protected_artifacts_byte_identical": true
+    },
+    "all_passed": true,
+    "protected_artifacts_sha256_before": {
+      "experiments\\win32_candidate_v0.1.0.joblib": "07e4d024b71a016b1b6202b8f44fd8f3d1fde221b3d8e8a253f4818a4be26a7d",
+      "experiments\\win32_candidate_v0.1.0.json": "b971fab996adfcf27c93913ea8c5e3fda33447629a096033e4ff511cbe7e75d0",
+      "experiments\\exp-004-win32-model\\win32_candidate.sidecar.json": "1c0a427965d7cad3e97ec7d52a6bd87c2233a3d7f95ad0b91a35002de4b61961",
+      "experiments\\exp-004-win32-model\\evaluation.json": "a5909db8f8d6f7ff6c3e9751af2d5869ce0ecaba190feed923306c922b32ff0b",
+      "experiments\\exp-004-win32-model\\provenance.json": "89a3ecf1e0e9140ce9fe77e34a728ae0f5e7ab701df42eac02a84bdd11aa400f",
+      "models\\xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8"
+    },
+    "protected_artifacts_sha256_after": {
+      "experiments\\win32_candidate_v0.1.0.joblib": "07e4d024b71a016b1b6202b8f44fd8f3d1fde221b3d8e8a253f4818a4be26a7d",
+      "experiments\\win32_candidate_v0.1.0.json": "b971fab996adfcf27c93913ea8c5e3fda33447629a096033e4ff511cbe7e75d0",
+      "experiments\\exp-004-win32-model\\win32_candidate.sidecar.json": "1c0a427965d7cad3e97ec7d52a6bd87c2233a3d7f95ad0b91a35002de4b61961",
+      "experiments\\exp-004-win32-model\\evaluation.json": "a5909db8f8d6f7ff6c3e9751af2d5869ce0ecaba190feed923306c922b32ff0b",
+      "experiments\\exp-004-win32-model\\provenance.json": "89a3ecf1e0e9140ce9fe77e34a728ae0f5e7ab701df42eac02a84bdd11aa400f",
+      "models\\xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8"
+    }
+  },
+  "phase_10_candidate": {
+    "rule": "integrity clean AND new challenge recall > old challenge recall AND new pooled test MCC >= old test MCC - 0.02",
+    "integrity_ok": true,
+    "new_challenge_recall": 0.6668742216687422,
+    "old_challenge_recall": 0.6665628891656289,
+    "old_challenge_recall_source": "exp-004 evaluation.json challenge.detected_win32_only.recall",
+    "new_pooled_test_mcc": 0.946635729556833,
+    "old_pooled_test_mcc": 0.9510495389521288,
+    "justified": true,
+    "unmet_reasons": [],
+    "written": true,
+    "activated": false,
+    "never_replaces": "win32_candidate v0.1.0 remains the recorded experimental candidate; this run does not modify it",
+    "joblib": "experiments\\win32_candidate_v0.2.0.joblib",
+    "json": "experiments\\win32_candidate_v0.2.0.json",
+    "artifact_sha256": "999711e7ab61dc8240d08e0e44530b1a91e452f9a9189d53e17e9bc00b1b1413"
+  },
+  "production_safety": {
+    "protected_artifacts_sha256_before": {
+      "experiments\\win32_candidate_v0.1.0.joblib": "07e4d024b71a016b1b6202b8f44fd8f3d1fde221b3d8e8a253f4818a4be26a7d",
+      "experiments\\win32_candidate_v0.1.0.json": "b971fab996adfcf27c93913ea8c5e3fda33447629a096033e4ff511cbe7e75d0",
+      "experiments\\exp-004-win32-model\\win32_candidate.sidecar.json": "1c0a427965d7cad3e97ec7d52a6bd87c2233a3d7f95ad0b91a35002de4b61961",
+      "experiments\\exp-004-win32-model\\evaluation.json": "a5909db8f8d6f7ff6c3e9751af2d5869ce0ecaba190feed923306c922b32ff0b",
+      "experiments\\exp-004-win32-model\\provenance.json": "89a3ecf1e0e9140ce9fe77e34a728ae0f5e7ab701df42eac02a84bdd11aa400f",
+      "models\\xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8"
+    },
+    "protected_artifacts_sha256_after": {
+      "experiments\\win32_candidate_v0.1.0.joblib": "07e4d024b71a016b1b6202b8f44fd8f3d1fde221b3d8e8a253f4818a4be26a7d",
+      "experiments\\win32_candidate_v0.1.0.json": "b971fab996adfcf27c93913ea8c5e3fda33447629a096033e4ff511cbe7e75d0",
+      "experiments\\exp-004-win32-model\\win32_candidate.sidecar.json": "1c0a427965d7cad3e97ec7d52a6bd87c2233a3d7f95ad0b91a35002de4b61961",
+      "experiments\\exp-004-win32-model\\evaluation.json": "a5909db8f8d6f7ff6c3e9751af2d5869ce0ecaba190feed923306c922b32ff0b",
+      "experiments\\exp-004-win32-model\\provenance.json": "89a3ecf1e0e9140ce9fe77e34a728ae0f5e7ab701df42eac02a84bdd11aa400f",
+      "models\\xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8"
+    },
+    "all_unchanged": true,
+    "note": "active universal model, v0.1.0 candidate, exp-004 evidence, routing, UI, risk engine, Docker and CI are untouched"
+  },
+  "elapsed_seconds": 1362.993
+}
