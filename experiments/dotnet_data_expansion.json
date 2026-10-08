@@ -1,0 +1,2931 @@
+{
+  "run": {
+    "script": "scripts/ml/expand_dotnet_data.py",
+    "mode": "full",
+    "generated_utc": "2026-10-08T05:45:52.523090+00:00",
+    "git_head": "43234ce7601ad04dbf3fd9215a5b6c604245e457",
+    "seed": 20261004,
+    "configs": [
+      {
+        "label": "c1_lgb_400_d-1_lr010",
+        "n_estimators": 400,
+        "max_depth": -1,
+        "learning_rate": 0.1
+      },
+      {
+        "label": "c2_lgb_400_d8_lr010",
+        "n_estimators": 400,
+        "max_depth": 8,
+        "learning_rate": 0.1
+      },
+      {
+        "label": "c3_lgb_600_d-1_lr005",
+        "n_estimators": 600,
+        "max_depth": -1,
+        "learning_rate": 0.05
+      }
+    ]
+  },
+  "stop_condition": "DOTNET_TRAINING_BLOCKED",
+  "stop_condition_detail": "expansion and training completed but the a-priori candidate rule was not met; see phase_10_candidate.unmet_reasons. The dataset expansion itself is fully recorded in this file.",
+  "decision_rules": {
+    "stop_conditions": [
+      "DOTNET_CANDIDATE_V02_CREATED",
+      "DOTNET_DATA_EXPANSION_BLOCKED",
+      "DOTNET_TRAINING_BLOCKED"
+    ],
+    "stop_condition_ladder": "smoke -> SMOKE_RUN; data-phase exception, integrity failure or 0 independent rows -> DOTNET_DATA_EXPANSION_BLOCKED; training-phase exception -> DOTNET_TRAINING_BLOCKED; candidate written -> DOTNET_CANDIDATE_V02_CREATED; training completed but the candidate rule was not met -> DOTNET_TRAINING_BLOCKED (the allowed list has no 'expanded-only' outcome)",
+    "candidate_rule": "integrity clean AND independent holdout >= 40 rows with >= 5 positives AND new pooled test MCC >= old - 0.02 AND new challenge recall >= old AND holdout non-inferiority vs v0.1.0 (FNR <= old, FPR <= old + 0.02, MCC >= old - 0.05)",
+    "independent_holdout_rule": "100% of accepted independent-source rows -> independent holdout; the source never enters training or validation; status AVAILABLE iff pool >= 100",
+    "blocked_rules": [
+      "phase 1-6 exception -> DOTNET_DATA_EXPANSION_BLOCKED",
+      "integrity failure or 0 independent rows accepted -> DOTNET_DATA_EXPANSION_BLOCKED",
+      "phase 7-10 exception -> DOTNET_TRAINING_BLOCKED"
+    ]
+  },
+  "phase_15_report": {
+    "path": "docs\\ml\\DOTNET_DATA_EXPANSION_REPORT.md",
+    "note": "written after this JSON from these literal values"
+  },
+  "phase_1_audit": {
+    "cache_dir": "experiments\\exp-002-pe-dotnet-win64\\cache",
+    "cache_key": "e412ee4ac6809f43",
+    "schema_id": "4e90a866324b0758",
+    "schema_version": "1.2.0",
+    "n_features": 373,
+    "row_dtype": "float64",
+    "physical_rows": 1926315,
+    "cache_audit_quoted": {
+      "distinct_samples": 966261,
+      "label_conflict_groups": 0,
+      "class_distribution_raw": {
+        "0": 960000,
+        "1": 966315
+      },
+      "invalid_rows": 0,
+      "zero_filled_mean_per_row": 0.06612418010553829,
+      "required_key_violations": 0,
+      "non_finite_cells": 0
+    },
+    "source_files": {
+      "count": 192,
+      "by_split_token": {
+        "challenge": 64,
+        "test": 24,
+        "train": 104
+      },
+      "weeks_min": 738787,
+      "weeks_max": 739228,
+      "week_count": 64,
+      "total_bytes": 39256527412
+    },
+    "labels_raw": {
+      "benign": 960000,
+      "malicious": 966315
+    },
+    "dataset_digest_inherited": "4aae88c3821fdd693b0ed647553be85b290deb822fd1590da37b9507f0f664ad",
+    "dataset_digest_recipe_attempts": {
+      "sha256_newline_join_all_files": "f12c2d8f8d05d049a6d4931f6b2d993792913d06d45e05cbc882ad6bf43b8397",
+      "sha256_concat_all_files": "c8825f125315d725368cc9ea41ad270f611ce296104bab90ea61a8c9f92165f5"
+    },
+    "dataset_digest_recipe_match": [],
+    "exp006_split_fingerprint_evaluation": "07e1a793c0a98195517c7eb42321a2ba",
+    "exp006_split_fingerprint_sidecar": "0b128fd3a1d870118f1f1a97599f5f46",
+    "exp006_full_cache_split_sizes": {
+      "train": 660000,
+      "validation": 120000,
+      "test": 179946,
+      "challenge": 6315
+    },
+    "exp006_dedup_recorded": {
+      "physical_rows": 1926315,
+      "distinct_samples": 966261,
+      "rows_after_dedup": 966261,
+      "duplicate_groups": 959946,
+      "duplicated_rows_removed": 960054,
+      "largest_duplicate_group": 4,
+      "multiplicity_histogram": {
+        "1": 6315,
+        "2": 959892,
+        "4": 54
+      }
+    },
+    "exp006_cache_key": "e412ee4ac6809f43",
+    "sidecar_split_sizes": {
+      "train": 226441,
+      "validation": 40378,
+      "test": 60436,
+      "challenge": 842
+    },
+    "exp006_anchors_quoted": {
+      "train": 226441,
+      "validation": 40378,
+      "test": 60436,
+      "challenge": 842,
+      "distinct_samples": 966261
+    }
+  },
+  "phase_1_candidate_baseline": {
+    "path": "experiments\\dotnet_candidate_v0.1.0.json",
+    "joblib": "experiments\\dotnet_candidate_v0.1.0.joblib",
+    "name": "dotnet_candidate",
+    "version": "0.1.0",
+    "model_type": "lightgbm",
+    "n_features": 373,
+    "random_seed": 20261004,
+    "threshold": 0.5638518014236128,
+    "threshold_objective_recorded": "youden_j",
+    "schema_id_artifact_level": "92971803014c27c0",
+    "schema_id_contract": "4e90a866324b0758",
+    "schema_id_this_run": "4e90a866324b0758",
+    "dataset_digest": "4aae88c3821fdd693b0ed647553be85b290deb822fd1590da37b9507f0f664ad",
+    "split_fingerprint_sidecar": "0b128fd3a1d870118f1f1a97599f5f46",
+    "split_fingerprint_evaluation": "07e1a793c0a98195517c7eb42321a2ba",
+    "is_active": false,
+    "experimental": true,
+    "supported_pe_subtypes": [
+      "dotnet"
+    ],
+    "subtype_source": "extracted PE metadata via production detect_pe_subtype, applied to every row of the cache; the EMBER2024 filename token selected source files only",
+    "joblib_sha256_this_run": "691e686b0790b067d5c861af8075cf9b0e9ea557d3fbac7766d47d3c33d88a2c",
+    "joblib_sha256_recorded_in_sidecar_provenance": "691e686b0790b067d5c861af8075cf9b0e9ea557d3fbac7766d47d3c33d88a2c",
+    "joblib_sha256_recorded_in_evaluation": "13050dd7155a80a8749b8bf453c4c12fc8ef260ce1fc0995470c725cd7d1f061",
+    "joblib_sha_matches_registered_provenance": true
+  },
+  "phase_1_baseline_metrics": {
+    "validation": {
+      "n_rows": 40378,
+      "distinct_samples": 40378,
+      "threshold": 0.5638518014236128,
+      "roc_auc": 0.9971280851902213,
+      "average_precision": 0.9972124267825979,
+      "precision": 0.9741256333316937,
+      "recall": 0.9782157676348547,
+      "f1": 0.9761664160895177,
+      "mcc": 0.9521101641458416,
+      "accuracy": 0.9760513150725643,
+      "false_positive_rate": 0.02612496274957783,
+      "false_negative_rate": 0.021784232365145227,
+      "specificity": 0.9738750372504221,
+      "balanced_accuracy": 0.9760454024426384
+    },
+    "test": {
+      "n_rows": 60436,
+      "distinct_samples": 60436,
+      "threshold": 0.5638518014236128,
+      "roc_auc": 0.997221446862166,
+      "average_precision": 0.9972820381487763,
+      "precision": 0.976193620814898,
+      "recall": 0.9765160523186682,
+      "f1": 0.9763548099468313,
+      "mcc": 0.9526108740185537,
+      "accuracy": 0.9763055132702363,
+      "false_positive_rate": 0.023905835543766577,
+      "false_negative_rate": 0.02348394768133175,
+      "specificity": 0.9760941644562334,
+      "balanced_accuracy": 0.9763051083874508
+    },
+    "test_confusion_matrix": [
+      [
+        29565,
+        711
+      ],
+      [
+        721,
+        29439
+      ]
+    ],
+    "challenge": {
+      "n_rows": 842,
+      "recall": 0.8598574821852731,
+      "f1": 0.9246487867177522,
+      "false_negative_rate": 0.14014251781472684
+    },
+    "scope": "EMBER2024 dotnet rows detected by production detect_pe_subtype, on the frozen EMBER2024 test weeks; the threshold was selected on validation only and applied here unchanged. The challenge figure is a post-hoc false-negative probe on AV-evasive samples and was never used for selection."
+  },
+  "phase_2_sources": {
+    "local_candidates": {
+      "datasets/sorel": {
+        "usable_for_dotnet_pe": false,
+        "reason": "directory exists but contains no files"
+      },
+      "datasets/bodmas": {
+        "usable_for_dotnet_pe": false,
+        "reason": "directory exists but contains no files"
+      },
+      "datasets/drebin": {
+        "usable_for_dotnet_pe": false,
+        "reason": "Android APK/Dex dataset; not PE"
+      },
+      "datasets/cic_maldroid": {
+        "usable_for_dotnet_pe": false,
+        "reason": "Android dataset; not PE"
+      },
+      "datasets/elf_labeled": {
+        "usable_for_dotnet_pe": false,
+        "reason": "ELF binaries, wrong executable format"
+      },
+      "datasets/napierone_documents": {
+        "usable_for_dotnet_pe": false,
+        "reason": "document corpora (DOC/DOCX/ODS/PDF/PPT/XLS); no PE executables"
+      },
+      "datasets/contagio_documents": {
+        "usable_for_dotnet_pe": false,
+        "reason": "nested archives of RTF/JAR/PDF/ELF/MachO and mixed document sets; no labeled PE subset"
+      },
+      "datasets/powershell": {
+        "usable_for_dotnet_pe": false,
+        "reason": "PowerShell AST corpus (.ps1-derived records), not PE binaries"
+      },
+      "datasets/dike_ole": {
+        "usable_for_dotnet_pe": false,
+        "reason": "local sparse checkout contains OLE documents only (1971 .ole files, 0 .exe); the PE subset of the same pinned repository is fetched in phase 3",
+        "pinned_ref": "5200762e5db1d33b77a125a6964fed49b3c2dd2d"
+      },
+      "datasets/ember2024/pe (raw JSONL)": {
+        "usable_for_dotnet_pe": false,
+        "reason": "not present locally (datasets/MANIFEST.json: state 'missing') and the same provider as the incumbent corpus; a same-provider partition would be leakage, not an independent source"
+      },
+      "experiments/exp-002-pe-dotnet-win64/cache": {
+        "usable_for_dotnet_pe": true,
+        "reason": "already the active corpus source (EMBER2024 rows, frozen); supplies train/validation/test/temporal/challenge populations and is deliberately not counted as independent"
+      }
+    },
+    "selected": {
+      "name": "DikeDataset PE (exe) subset",
+      "remote": "https://github.com/iosifache/DikeDataset",
+      "source_url": "https://github.com/iosifache/DikeDataset",
+      "pinned_ref": "5200762e5db1d33b77a125a6964fed49b3c2dd2d",
+      "version_or_commit": "5200762e5db1d33b77a125a6964fed49b3c2dd2d",
+      "license": "MIT (repository LICENSE, (c) 2021 Iosif George-Andrei); the PE subset originates from the figshare 'Malware Detection PE-Based Analysis Using Deep Learning Algorithm Dataset' (CC BY 4.0); MalwareBazaar (CC0) applies to the OLE subset",
+      "label_definition": "benign = file in files/benign/ AND its row in labels/benign.csv with malice == 0 (dataset author's explicit benign class); malicious = file in files/malware/ AND its row in labels/malware.csv (VT-vote-derived malice score recorded, never used to relabel)",
+      "retrieval_date": "pinned ref reused from datasets/dike_ole/PROVENANCE.json (fetched_utc 2026-10-07); this run streams exe bytes fresh from the pinned commit",
+      "archive_sha256": "per-file sha256 asserted against the repository tree and the dataset's content-hash filenames; the local OLE checkout's identity_digest (08de1b457bf237871f9594318c49ee32452c441d5bbdb1e926bfeefcecfd07b8) covers that subset only",
+      "why_selected": "the only independent PE source with explicit per-sample label files reachable inside the bounded search; every other local candidate is the wrong format, empty, or the incumbent provider",
+      "independent": true,
+      "independence_basis": "different collector, period and label pipeline from EMBER2024: figshare research dataset (both classes) republished by DikeDataset with author-set labels, not the EMBER2024 provider"
+    },
+    "rejected_count": 10,
+    "bounded_search_note": "search stopped once the pinned independent source was identified; no further sources were sought"
+  },
+  "phase_3_intake": {
+    "commitish_info": {
+      "commitish": "5200762e5db1d33b77a125a6964fed49b3c2dd2d",
+      "how": "pinned ref resolved as a commit",
+      "tree_sha": "e485348272b687b2abaa2e8dfd307442c2c17006"
+    },
+    "inventory": {
+      "tree_exe_files": 9952,
+      "tree_exe_benign": 982,
+      "tree_exe_malware": 8970,
+      "tree_other_ext_counts": {
+        "ole": 1971,
+        "md": 3,
+        "csv": 3,
+        "png": 2,
+        "noext": 1,
+        "bib": 1,
+        "py": 1,
+        "sh": 1,
+        "txt": 1
+      }
+    },
+    "screen": {
+      "stride": 1,
+      "round1_screened": 9952,
+      "total_screened": 9952,
+      "screen_categories": {
+        "pe": 9932,
+        "not_pe": 14,
+        "header_beyond_prefix": 6
+      },
+      "clr_positive_screened": 154,
+      "machine_counts_screened": {
+        "332": 9408,
+        "512": 1,
+        "34404": 523
+      },
+      "candidates_dotnet_or_unscreenable": 160,
+      "download_stride_note": null,
+      "download_cap": 1500
+    },
+    "download": {
+      "attempted": 160,
+      "outcomes": {
+        "accepted": 151,
+        "subtype_not_dotnet": 9
+      },
+      "subtype_counts_downloaded": {
+        "dotnet": 151,
+        "unknown": 6,
+        "win32": 3
+      },
+      "bytes_streamed": 36894337
+    },
+    "accepted": {
+      "rows": 151,
+      "benign": 136,
+      "malicious": 15,
+      "machines": {
+        "332.0": 133,
+        "512.0": 1,
+        "34404.0": 17
+      }
+    },
+    "rejected_records": [
+      {
+        "path": "files/benign/03aed529543ac4ce2d9bb6b325f59686a06f1e9df112cf719a8e5222fffda801.exe",
+        "label_folder": "benign",
+        "tree_size": 43850,
+        "bytes": 43850,
+        "sha256": "03aed529543ac4ce2d9bb6b325f59686a06f1e9df112cf719a8e5222fffda801",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "unknown",
+        "machine": 0.0,
+        "clr_header_size": 0.0,
+        "zero_filled_optional": 52,
+        "outcome": "subtype_not_dotnet"
+      },
+      {
+        "path": "files/benign/3846f2ce94d43e9ef6c08cd0abfb5c6c6c993b00d8690bbea40cc525b44cc0a3.exe",
+        "label_folder": "benign",
+        "tree_size": 273322,
+        "bytes": 273322,
+        "sha256": "3846f2ce94d43e9ef6c08cd0abfb5c6c6c993b00d8690bbea40cc525b44cc0a3",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "unknown",
+        "machine": 0.0,
+        "clr_header_size": 0.0,
+        "zero_filled_optional": 52,
+        "outcome": "subtype_not_dotnet"
+      },
+      {
+        "path": "files/benign/8bc26373fc7a9bbdd4bcab1227d76970d25c070589dd24415c3c3a8fb02f6f8e.exe",
+        "label_folder": "benign",
+        "tree_size": 30640,
+        "bytes": 30640,
+        "sha256": "8bc26373fc7a9bbdd4bcab1227d76970d25c070589dd24415c3c3a8fb02f6f8e",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "unknown",
+        "machine": 0.0,
+        "clr_header_size": 0.0,
+        "zero_filled_optional": 52,
+        "outcome": "subtype_not_dotnet"
+      },
+      {
+        "path": "files/benign/bb9f775dc3b13eccd5b1b4c6c71c8cd7f98246f9c65806f5b4749eb87c38da87.exe",
+        "label_folder": "benign",
+        "tree_size": 17376,
+        "bytes": 17376,
+        "sha256": "bb9f775dc3b13eccd5b1b4c6c71c8cd7f98246f9c65806f5b4749eb87c38da87",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "unknown",
+        "machine": 0.0,
+        "clr_header_size": 0.0,
+        "zero_filled_optional": 52,
+        "outcome": "subtype_not_dotnet"
+      },
+      {
+        "path": "files/benign/c3592db1a64fdc0bbaea76fe15754f5a44a9fe53575572fb46744224a5cfd444.exe",
+        "label_folder": "benign",
+        "tree_size": 23080,
+        "bytes": 23080,
+        "sha256": "c3592db1a64fdc0bbaea76fe15754f5a44a9fe53575572fb46744224a5cfd444",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "unknown",
+        "machine": 0.0,
+        "clr_header_size": 0.0,
+        "zero_filled_optional": 52,
+        "outcome": "subtype_not_dotnet"
+      },
+      {
+        "path": "files/benign/f5cad84947ed80047edb5ccb213286921635ce6bebb57f5e4c0f6d2a62fe2e2f.exe",
+        "label_folder": "benign",
+        "tree_size": 19968,
+        "bytes": 19968,
+        "sha256": "f5cad84947ed80047edb5ccb213286921635ce6bebb57f5e4c0f6d2a62fe2e2f",
+        "malice": 0.0,
+        "family_top": {
+          "family": "generic",
+          "score": 0.0
+        },
+        "subtype": "unknown",
+        "machine": 0.0,
+        "clr_header_size": 0.0,
+        "zero_filled_optional": 52,
+        "outcome": "subtype_not_dotnet"
+      },
+      {
+        "path": "files/malware/0b3883ee2f88db3b2cd6d263f10ca27a435556d00faaf7f6bfed265b892647c2.exe",
+        "label_folder": "malware",
+        "tree_size": 47700,
+        "bytes": 47700,
+        "sha256": "0b3883ee2f88db3b2cd6d263f10ca27a435556d00faaf7f6bfed265b892647c2",
+        "malice": 0.875,
+        "family_top": {
+          "family": "generic",
+          "score": 0.4722222222222222
+        },
+        "subtype": "win32",
+        "machine": 332.0,
+        "clr_header_size": 0.0,
+        "zero_filled_optional": 10,
+        "outcome": "subtype_not_dotnet"
+      },
+      {
+        "path": "files/malware/44208490902610f4c6ab6a5b28d9e2a762e4c74d830ecc19bbcfbfa4a6fa2d3f.exe",
+        "label_folder": "malware",
+        "tree_size": 47689,
+        "bytes": 47689,
+        "sha256": "44208490902610f4c6ab6a5b28d9e2a762e4c74d830ecc19bbcfbfa4a6fa2d3f",
+        "malice": 0.8571428571428571,
+        "family_top": {
+          "family": "generic",
+          "score": 0.47761194029850745
+        },
+        "subtype": "win32",
+        "machine": 332.0,
+        "clr_header_size": 0.0,
+        "zero_filled_optional": 10,
+        "outcome": "subtype_not_dotnet"
+      },
+      {
+        "path": "files/malware/46e6b7337ec9733619ea3730f9b30986dddcbd9f5eb12ff6a0f8fdab9f49aafa.exe",
+        "label_folder": "malware",
+        "tree_size": 49025,
+        "bytes": 49025,
+        "sha256": "46e6b7337ec9733619ea3730f9b30986dddcbd9f5eb12ff6a0f8fdab9f49aafa",
+        "malice": 0.8837209302325582,
+        "family_top": {
+          "family": "generic",
+          "score": 0.4305555555555556
+        },
+        "subtype": "win32",
+        "machine": 332.0,
+        "clr_header_size": 0.0,
+        "zero_filled_optional": 10,
+        "outcome": "subtype_not_dotnet"
+      }
+    ]
+  },
+  "phase_4_dedup": {
+    "rule": "global raw-byte sha256 identity; first occurrence wins; identity groups with conflicting labels are excluded entirely; ember ids take dedup precedence and duplicate independent-source rows are excluded, never merged",
+    "ember": {
+      "physical_rows": 1926315,
+      "distinct_samples": 966261,
+      "duplicate_groups": 959946,
+      "duplicated_rows_removed": 960054,
+      "label_conflict_groups": 0,
+      "label_conflict_rows": 0,
+      "multiplicity_histogram": {
+        "1": 6315,
+        "2": 959892,
+        "4": 54
+      },
+      "retained_ids_unique": true,
+      "cache_meta_distinct_samples": 966261,
+      "matches_cache_meta_distinct": true,
+      "matches_exp006_dedup_distinct": true
+    },
+    "dike": {
+      "rows_in": 151,
+      "cross_source_duplicates_vs_ember": 0,
+      "rule": "ember ids take dedup precedence; duplicate dike rows are excluded, never merged"
+    }
+  },
+  "phase_5_validation": {
+    "policy": "required keys must appear in the flattened record (flatten_pe_features always emits them) or the row is rejected; every vector must be finite; subtype decided by production detect_pe_subtype on machine + dd_15_size (CLR Runtime Header present => dotnet, before any machine test, so AnyCPU assemblies are not misfiled)",
+    "subtype_coverage_by_source_split": {
+      "train": {
+        "dotnet": 226441,
+        "unknown": 38,
+        "win32": 4,
+        "win64": 433517
+      },
+      "validation": {
+        "dotnet": 40378,
+        "unknown": 32,
+        "win64": 79590
+      },
+      "test_early": {
+        "dotnet": 30251,
+        "unknown": 8,
+        "win32": 2,
+        "win64": 59688
+      },
+      "test_late": {
+        "dotnet": 30185,
+        "unknown": 1,
+        "win32": 1,
+        "win64": 59810
+      },
+      "challenge_probe": {
+        "dotnet": 842,
+        "unknown": 1447,
+        "win32": 3212,
+        "win64": 814
+      }
+    },
+    "subtype_counts_all_retained": {
+      "dotnet": 328097,
+      "unknown": 1526,
+      "win32": 3219,
+      "win64": 633419
+    },
+    "accepted_dotnet_rows": 328097,
+    "rejected_non_dotnet_rows": 638164,
+    "unassigned_week_rows": 0,
+    "exp006_anchor_values": {
+      "distinct_samples": 966261,
+      "train_rows_dotnet": 226441,
+      "validation_rows_dotnet": 40378,
+      "test_rows_dotnet": 60436,
+      "challenge_rows_dotnet": 842
+    },
+    "exp006_anchor_match": {
+      "distinct_samples": true,
+      "train_rows_dotnet": true,
+      "validation_rows_dotnet": true,
+      "test_rows_dotnet": true,
+      "challenge_rows_dotnet": true,
+      "all": true
+    },
+    "fingerprint_recipe_attempts": {
+      "sha256_sorted_id_label_newline": "027c085c64765cc31f6c6cf409cf3bb542f4e1f40a92416549c44f8c91a01a39",
+      "sha256_sorted_id_label_newline_32": "027c085c64765cc31f6c6cf409cf3bb5",
+      "sha256_sorted_ids_newline_32": "32f9cacc2c6541ec071a9537fab40004",
+      "sha256_sorted_ids_concat_32": "4ab39f4e1fc06fd3edbed1ee49c14ee5",
+      "md5_sorted_id_label_newline": "1aceadee457f6e12365764735e966cfe",
+      "sha256_row_count": "88af6e311c28b3a2f6e6efbe1b2fe1a2"
+    },
+    "fingerprint_recipe_targets": {
+      "sidecar": "0b128fd3a1d870118f1f1a97599f5f46",
+      "evaluation": "07e1a793c0a98195517c7eb42321a2ba"
+    },
+    "fingerprint_recipe_match": {
+      "sidecar": [],
+      "evaluation": []
+    }
+  },
+  "phase_6_splits": {
+    "week_rules": {
+      "train_max": 739088,
+      "validation_range": [
+        739095,
+        739144
+      ],
+      "test_early_range": [
+        739151,
+        739186
+      ],
+      "test_late_range": [
+        739193,
+        739228
+      ],
+      "challenge_probe": "cache split token == challenge, any week",
+      "independent": "source-held-out dike rows, no week notion"
+    },
+    "split_labels": {
+      "train": "TRAIN",
+      "validation": "VALIDATION",
+      "test_early": "IN_DISTRIBUTION_TEST",
+      "test_late": "TEMPORAL_HOLDOUT (same provider)",
+      "challenge_probe": "CHALLENGE_PROBE",
+      "independent_holdout": "INDEPENDENT_SOURCE_HOLDOUT (source fully excluded from training and validation)"
+    },
+    "ember": {
+      "train": {
+        "dotnet_rows": 226441,
+        "positives": 111854,
+        "negatives": 114587,
+        "fingerprint": "85d5db449645d1c3e1de147acce5feb0a0f787743892a16b75235c922db234cb",
+        "week_min": 738787,
+        "week_max": 739088,
+        "role": "TRAIN"
+      },
+      "validation": {
+        "dotnet_rows": 40378,
+        "positives": 20244,
+        "negatives": 20134,
+        "fingerprint": "01a377e2172c0fae2d7047b1829e2bae9373996f11dbdd9a94ee64d4505fba94",
+        "week_min": 739095,
+        "week_max": 739144,
+        "role": "VALIDATION (selection + threshold only)"
+      },
+      "test_early": {
+        "dotnet_rows": 30251,
+        "positives": 15195,
+        "negatives": 15056,
+        "fingerprint": "aaf4e2b51f72c1712f8e61c273f7f5f7cc8936b7a9ea141ab44813dec7e6187e",
+        "week_min": 739151,
+        "week_max": 739186,
+        "role": "IN_DISTRIBUTION_TEST"
+      },
+      "test_late": {
+        "dotnet_rows": 30185,
+        "positives": 15081,
+        "negatives": 15104,
+        "fingerprint": "b00a9d84493ba7426f0cbd8b9ed26e9b660fb43d61f4975f96eae0d4685ef309",
+        "week_min": 739193,
+        "week_max": 739228,
+        "role": "TEMPORAL_HOLDOUT (same provider, later weeks)"
+      },
+      "challenge_probe": {
+        "dotnet_rows": 842,
+        "positives": 842,
+        "negatives": 0,
+        "fingerprint": "0ac0657ca26c55f6012780e527840cfcfab13fb12803599f874ef944c59cab48",
+        "week_min": 738787,
+        "week_max": 739228,
+        "role": "CHALLENGE_PROBE (post-hoc, never selection)"
+      }
+    },
+    "independent_source": {
+      "dotnet_pool_after_cross_source_dedup": 151,
+      "holdout_status": "INDEPENDENT_SOURCE_HOLDOUT_AVAILABLE",
+      "split_rule": "100% of accepted independent-source rows -> independent holdout; the source is completely excluded from training and validation (no dike row contributes to model fitting, config selection, threshold selection or preprocessing)",
+      "holdout_rows": 151,
+      "holdout_positives": 15,
+      "holdout_negatives": 136,
+      "holdout_fingerprint": "e391abcdacd3210ed18e853cb88a50dad60dc7e52e6e2a9d63f972e7c1bd22b0",
+      "holdout_support_target": ">= 50 benign AND >= 50 malicious",
+      "holdout_benign_support": "MET",
+      "holdout_malicious_support": "THIN",
+      "family_distribution_holdout": {
+        "generic": 149,
+        "trojan": 2
+      },
+      "machine_distribution_holdout": {
+        "332.0": 133,
+        "512.0": 1,
+        "34404.0": 17
+      },
+      "temporal_metadata": "the label files carry no per-sample timestamps; a temporal split of this source is not measurable and is documented as such"
+    }
+  },
+  "phase_7_configs": {
+    "configs": [
+      {
+        "label": "c1_lgb_400_d-1_lr010",
+        "params": {
+          "n_estimators": 400,
+          "max_depth": -1,
+          "learning_rate": 0.1,
+          "random_state": 20261004
+        },
+        "fit_seconds": 10.881,
+        "fit_metrics": {
+          "train_accuracy": 0.9934817457969184,
+          "val_accuracy": 0.9736242508296598
+        },
+        "validation_threshold": 0.6,
+        "validation_mcc": 0.9488836469965954,
+        "validation_report": {
+          "threshold": 0.6,
+          "n": 40378,
+          "positives": 20244,
+          "negatives": 20134,
+          "metrics": {
+            "n": 40378,
+            "positives": 20244,
+            "negatives": 20134,
+            "tp": 19744,
+            "fp": 532,
+            "tn": 19602,
+            "fn": 500,
+            "accuracy": 0.9744415275645153,
+            "auc_roc": 0.9967471742918573,
+            "precision": 0.9737620832511343,
+            "recall": 0.9753013238490417,
+            "f1": 0.9745310957551826,
+            "mcc": 0.9488836469965954,
+            "false_positive_rate": 0.02642296612694944,
+            "false_negative_rate": 0.024698676150958308,
+            "true_positive_rate": 0.9753013238490417,
+            "true_negative_rate": 0.9735770338730506
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 19744,
+            "false_positive": 532,
+            "false_negative": 500,
+            "true_negative": 19602,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                19602,
+                532
+              ],
+              [
+                500,
+                19744
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        }
+      },
+      {
+        "label": "c2_lgb_400_d8_lr010",
+        "params": {
+          "n_estimators": 400,
+          "max_depth": 8,
+          "learning_rate": 0.1,
+          "random_state": 20261004
+        },
+        "fit_seconds": 10.287,
+        "fit_metrics": {
+          "train_accuracy": 0.9926956690705305,
+          "val_accuracy": 0.9728565060181287
+        },
+        "validation_threshold": 0.58,
+        "validation_mcc": 0.946853691136275,
+        "validation_report": {
+          "threshold": 0.58,
+          "n": 40378,
+          "positives": 20244,
+          "negatives": 20134,
+          "metrics": {
+            "n": 40378,
+            "positives": 20244,
+            "negatives": 20134,
+            "tp": 19729,
+            "fp": 558,
+            "tn": 19576,
+            "fn": 515,
+            "accuracy": 0.9734261231363613,
+            "auc_roc": 0.9966933951142246,
+            "precision": 0.972494701040075,
+            "recall": 0.9745603635645129,
+            "f1": 0.9735264365547359,
+            "mcc": 0.946853691136275,
+            "false_positive_rate": 0.02771431409555975,
+            "false_negative_rate": 0.025439636435487058,
+            "true_positive_rate": 0.9745603635645129,
+            "true_negative_rate": 0.9722856859044402
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 19729,
+            "false_positive": 558,
+            "false_negative": 515,
+            "true_negative": 19576,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                19576,
+                558
+              ],
+              [
+                515,
+                19729
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        }
+      },
+      {
+        "label": "c3_lgb_600_d-1_lr005",
+        "params": {
+          "n_estimators": 600,
+          "max_depth": -1,
+          "learning_rate": 0.05,
+          "random_state": 20261004
+        },
+        "fit_seconds": 16.11,
+        "fit_metrics": {
+          "train_accuracy": 0.9901122146607726,
+          "val_accuracy": 0.972286888899896
+        },
+        "validation_threshold": 0.65,
+        "validation_mcc": 0.945876847425546,
+        "validation_report": {
+          "threshold": 0.65,
+          "n": 40378,
+          "positives": 20244,
+          "negatives": 20134,
+          "metrics": {
+            "n": 40378,
+            "positives": 20244,
+            "negatives": 20134,
+            "tp": 19641,
+            "fp": 490,
+            "tn": 19644,
+            "fn": 603,
+            "accuracy": 0.9729308039031156,
+            "auc_roc": 0.9965922426637399,
+            "precision": 0.9756594307287269,
+            "recall": 0.9702133965619443,
+            "f1": 0.9729287925696595,
+            "mcc": 0.945876847425546,
+            "false_positive_rate": 0.024336942485348168,
+            "false_negative_rate": 0.029786603438055722,
+            "true_positive_rate": 0.9702133965619443,
+            "true_negative_rate": 0.9756630575146519
+          },
+          "undefined_metrics": {},
+          "confusion_matrix": {
+            "true_positive": 19641,
+            "false_positive": 490,
+            "false_negative": 603,
+            "true_negative": 19644,
+            "labels": [
+              "negative",
+              "positive"
+            ],
+            "matrix": [
+              [
+                19644,
+                490
+              ],
+              [
+                603,
+                19641
+              ]
+            ],
+            "rows": "true",
+            "columns": "predicted"
+          }
+        }
+      }
+    ],
+    "selected_index": 0,
+    "selected_label": "c1_lgb_400_d-1_lr010",
+    "selection_metric": "validation MCC only (no test access)",
+    "train_rows_total": 226441,
+    "train_rows_ember": 226441,
+    "train_rows_independent_source": 0,
+    "validation_rows": 40378,
+    "model_family": "lightgbm (the v0.1.0 model family)"
+  },
+  "phase_8_evaluations": {
+    "thresholds": {
+      "new": 0.6,
+      "old": 0.5638518014236128,
+      "new_source": "validation argmax MCC, grid 0.01..0.99 step 0.01, ties -> closest to 0.5",
+      "old_source": "recorded in v0.1.0 artifact; objective recorded by exp-006 as youden_j on validation"
+    },
+    "new_model": {
+      "validation": {
+        "threshold": 0.6,
+        "n": 40378,
+        "positives": 20244,
+        "negatives": 20134,
+        "metrics": {
+          "n": 40378,
+          "positives": 20244,
+          "negatives": 20134,
+          "tp": 19744,
+          "fp": 532,
+          "tn": 19602,
+          "fn": 500,
+          "accuracy": 0.9744415275645153,
+          "auc_roc": 0.9967471742918573,
+          "precision": 0.9737620832511343,
+          "recall": 0.9753013238490417,
+          "f1": 0.9745310957551826,
+          "mcc": 0.9488836469965954,
+          "false_positive_rate": 0.02642296612694944,
+          "false_negative_rate": 0.024698676150958308,
+          "true_positive_rate": 0.9753013238490417,
+          "true_negative_rate": 0.9735770338730506
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 19744,
+          "false_positive": 532,
+          "false_negative": 500,
+          "true_negative": 19602,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              19602,
+              532
+            ],
+            [
+              500,
+              19744
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "test_early": {
+        "threshold": 0.6,
+        "n": 30251,
+        "positives": 15195,
+        "negatives": 15056,
+        "metrics": {
+          "n": 30251,
+          "positives": 15195,
+          "negatives": 15056,
+          "tp": 14789,
+          "fp": 312,
+          "tn": 14744,
+          "fn": 406,
+          "accuracy": 0.976265247429837,
+          "auc_roc": 0.9972165470911448,
+          "precision": 0.9793391166147937,
+          "recall": 0.9732806844356696,
+          "f1": 0.9763005017163982,
+          "mcc": 0.9525492428034555,
+          "false_positive_rate": 0.020722635494155154,
+          "false_negative_rate": 0.02671931556433037,
+          "true_positive_rate": 0.9732806844356696,
+          "true_negative_rate": 0.9792773645058448
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 14789,
+          "false_positive": 312,
+          "false_negative": 406,
+          "true_negative": 14744,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              14744,
+              312
+            ],
+            [
+              406,
+              14789
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "test_late": {
+        "threshold": 0.6,
+        "n": 30185,
+        "positives": 15081,
+        "negatives": 15104,
+        "metrics": {
+          "n": 30185,
+          "positives": 15081,
+          "negatives": 15104,
+          "tp": 14680,
+          "fp": 451,
+          "tn": 14653,
+          "fn": 401,
+          "accuracy": 0.971774059963558,
+          "auc_roc": 0.996629728421327,
+          "precision": 0.9701936421915274,
+          "recall": 0.9734102513095949,
+          "f1": 0.9717992850522971,
+          "mcc": 0.9435534075538955,
+          "false_positive_rate": 0.029859639830508475,
+          "false_negative_rate": 0.026589748690405146,
+          "true_positive_rate": 0.9734102513095949,
+          "true_negative_rate": 0.9701403601694916
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 14680,
+          "false_positive": 451,
+          "false_negative": 401,
+          "true_negative": 14653,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              14653,
+              451
+            ],
+            [
+              401,
+              14680
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "challenge_probe": {
+        "threshold": 0.6,
+        "n": 842,
+        "positives": 842,
+        "negatives": 0,
+        "metrics": {
+          "n": 842,
+          "positives": 842,
+          "negatives": 0,
+          "tp": 691,
+          "fp": 0,
+          "tn": 0,
+          "fn": 151,
+          "accuracy": 0.8206650831353919,
+          "auc_roc": null,
+          "precision": 1.0,
+          "recall": 0.8206650831353919,
+          "f1": 0.9015003261578604,
+          "mcc": null,
+          "false_positive_rate": null,
+          "false_negative_rate": 0.17933491686460806,
+          "true_positive_rate": 0.8206650831353919,
+          "true_negative_rate": null
+        },
+        "undefined_metrics": {
+          "auc_roc": "ROC AUC is undefined with only one class present",
+          "mcc": "MCC is undefined with only one class present",
+          "false_positive_rate": "FPR is undefined when no negative sample exists",
+          "true_negative_rate": "TNR is undefined with no negatives"
+        },
+        "confusion_matrix": {
+          "true_positive": 691,
+          "false_positive": 0,
+          "false_negative": 151,
+          "true_negative": 0,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              0,
+              0
+            ],
+            [
+              151,
+              691
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "independent_holdout": {
+        "threshold": 0.6,
+        "n": 151,
+        "positives": 15,
+        "negatives": 136,
+        "metrics": {
+          "n": 151,
+          "positives": 15,
+          "negatives": 136,
+          "tp": 15,
+          "fp": 27,
+          "tn": 109,
+          "fn": 0,
+          "accuracy": 0.8211920529801324,
+          "auc_roc": 0.9985294117647059,
+          "precision": 0.35714285714285715,
+          "recall": 1.0,
+          "f1": 0.5263157894736842,
+          "mcc": 0.535013547303542,
+          "false_positive_rate": 0.19852941176470587,
+          "false_negative_rate": 0.0,
+          "true_positive_rate": 1.0,
+          "true_negative_rate": 0.8014705882352942
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 15,
+          "false_positive": 27,
+          "false_negative": 0,
+          "true_negative": 109,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              109,
+              27
+            ],
+            [
+              0,
+              15
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "test_pooled_derived": {
+        "threshold": 0.6,
+        "n": 60436,
+        "positives": 30276,
+        "negatives": 30160,
+        "metrics": {
+          "n": 60436,
+          "positives": 30276,
+          "negatives": 30160,
+          "tp": 29469,
+          "fp": 763,
+          "tn": 29397,
+          "fn": 807,
+          "accuracy": 0.9740221060295188,
+          "auc_roc": 0.9969250742418205,
+          "precision": 0.9747618417570786,
+          "recall": 0.9733452239397543,
+          "f1": 0.9740530177827725,
+          "mcc": 0.9480451708755049,
+          "false_positive_rate": 0.02529840848806366,
+          "false_negative_rate": 0.02665477606024574,
+          "true_positive_rate": 0.9733452239397543,
+          "true_negative_rate": 0.9747015915119364
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 29469,
+          "false_positive": 763,
+          "false_negative": 807,
+          "true_negative": 29397,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              29397,
+              763
+            ],
+            [
+              807,
+              29469
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": null,
+        "derived_from": [
+          "test_early",
+          "test_late"
+        ]
+      }
+    },
+    "old_model": {
+      "validation": {
+        "inherited_from": "experiments\\dotnet_candidate_v0.1.0.json",
+        "note": "identical validation rows and recorded threshold; not rescored",
+        "metrics": {
+          "n_rows": 40378,
+          "distinct_samples": 40378,
+          "threshold": 0.5638518014236128,
+          "roc_auc": 0.9971280851902213,
+          "average_precision": 0.9972124267825979,
+          "precision": 0.9741256333316937,
+          "recall": 0.9782157676348547,
+          "f1": 0.9761664160895177,
+          "mcc": 0.9521101641458416,
+          "accuracy": 0.9760513150725643,
+          "false_positive_rate": 0.02612496274957783,
+          "false_negative_rate": 0.021784232365145227,
+          "specificity": 0.9738750372504221,
+          "balanced_accuracy": 0.9760454024426384
+        }
+      },
+      "test_early": {
+        "threshold": 0.5638518014236128,
+        "n": 30251,
+        "positives": 15195,
+        "negatives": 15056,
+        "metrics": {
+          "n": 30251,
+          "positives": 15195,
+          "negatives": 15056,
+          "tp": 14845,
+          "fp": 308,
+          "tn": 14748,
+          "fn": 350,
+          "accuracy": 0.978248652937093,
+          "auc_roc": 0.9975359382228689,
+          "precision": 0.979673991948789,
+          "recall": 0.976966107272129,
+          "f1": 0.9783181758270726,
+          "mcc": 0.9565006300352358,
+          "false_positive_rate": 0.020456960680127523,
+          "false_negative_rate": 0.02303389272787101,
+          "true_positive_rate": 0.976966107272129,
+          "true_negative_rate": 0.9795430393198725
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 14845,
+          "false_positive": 308,
+          "false_negative": 350,
+          "true_negative": 14748,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              14748,
+              308
+            ],
+            [
+              350,
+              14845
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "test_late": {
+        "threshold": 0.5638518014236128,
+        "n": 30185,
+        "positives": 15081,
+        "negatives": 15104,
+        "metrics": {
+          "n": 30185,
+          "positives": 15081,
+          "negatives": 15104,
+          "tp": 14720,
+          "fp": 413,
+          "tn": 14691,
+          "fn": 361,
+          "accuracy": 0.9743581248964718,
+          "auc_roc": 0.9968977461678686,
+          "precision": 0.9727086499702636,
+          "recall": 0.9760625953186128,
+          "f1": 0.9743827364797776,
+          "mcc": 0.9487219857471332,
+          "false_positive_rate": 0.02734375,
+          "false_negative_rate": 0.023937404681387175,
+          "true_positive_rate": 0.9760625953186128,
+          "true_negative_rate": 0.97265625
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 14720,
+          "false_positive": 413,
+          "false_negative": 361,
+          "true_negative": 14691,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              14691,
+              413
+            ],
+            [
+              361,
+              14720
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "challenge_probe": {
+        "threshold": 0.5638518014236128,
+        "n": 842,
+        "positives": 842,
+        "negatives": 0,
+        "metrics": {
+          "n": 842,
+          "positives": 842,
+          "negatives": 0,
+          "tp": 724,
+          "fp": 0,
+          "tn": 0,
+          "fn": 118,
+          "accuracy": 0.8598574821852731,
+          "auc_roc": null,
+          "precision": 1.0,
+          "recall": 0.8598574821852731,
+          "f1": 0.9246487867177522,
+          "mcc": null,
+          "false_positive_rate": null,
+          "false_negative_rate": 0.14014251781472684,
+          "true_positive_rate": 0.8598574821852731,
+          "true_negative_rate": null
+        },
+        "undefined_metrics": {
+          "auc_roc": "ROC AUC is undefined with only one class present",
+          "mcc": "MCC is undefined with only one class present",
+          "false_positive_rate": "FPR is undefined when no negative sample exists",
+          "true_negative_rate": "TNR is undefined with no negatives"
+        },
+        "confusion_matrix": {
+          "true_positive": 724,
+          "false_positive": 0,
+          "false_negative": 118,
+          "true_negative": 0,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              0,
+              0
+            ],
+            [
+              118,
+              724
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "independent_holdout": {
+        "threshold": 0.5638518014236128,
+        "n": 151,
+        "positives": 15,
+        "negatives": 136,
+        "metrics": {
+          "n": 151,
+          "positives": 15,
+          "negatives": 136,
+          "tp": 15,
+          "fp": 38,
+          "tn": 98,
+          "fn": 0,
+          "accuracy": 0.7483443708609272,
+          "auc_roc": 0.9965686274509804,
+          "precision": 0.2830188679245283,
+          "recall": 1.0,
+          "f1": 0.4411764705882353,
+          "mcc": 0.4515972393545767,
+          "false_positive_rate": 0.27941176470588236,
+          "false_negative_rate": 0.0,
+          "true_positive_rate": 1.0,
+          "true_negative_rate": 0.7205882352941176
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 15,
+          "false_positive": 38,
+          "false_negative": 0,
+          "true_negative": 98,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              98,
+              38
+            ],
+            [
+              0,
+              15
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": 1
+      },
+      "test_pooled_derived": {
+        "threshold": 0.5638518014236128,
+        "n": 60436,
+        "positives": 30276,
+        "negatives": 30160,
+        "metrics": {
+          "n": 60436,
+          "positives": 30276,
+          "negatives": 30160,
+          "tp": 29565,
+          "fp": 721,
+          "tn": 29439,
+          "fn": 711,
+          "accuracy": 0.9763055132702363,
+          "auc_roc": 0.997221446862166,
+          "precision": 0.976193620814898,
+          "recall": 0.9765160523186682,
+          "f1": 0.9763548099468313,
+          "mcc": 0.9526108740185537,
+          "false_positive_rate": 0.023905835543766577,
+          "false_negative_rate": 0.02348394768133175,
+          "true_positive_rate": 0.9765160523186682,
+          "true_negative_rate": 0.9760941644562334
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 29565,
+          "false_positive": 721,
+          "false_negative": 711,
+          "true_negative": 29439,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              29439,
+              721
+            ],
+            [
+              711,
+              29565
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "access_count": null,
+        "derived_from": [
+          "test_early",
+          "test_late"
+        ]
+      }
+    },
+    "challenge_recall_crosscheck": {
+      "sidecar_recorded": 0.8598574821852731,
+      "exp006_evaluation_recorded": 0.8598574821852731,
+      "rescored_this_run": 0.8598574821852731,
+      "exact_match": true,
+      "anchor_source": "experiments/dotnet_candidate_v0.1.0.json metrics.challenge.recall"
+    },
+    "split_roles": {
+      "test_early": "in-distribution test",
+      "test_late": "temporal holdout (same provider)",
+      "independent_holdout": "independent-source holdout",
+      "challenge_probe": "post-hoc challenge probe"
+    }
+  },
+  "phase_8_architecture_slices": {
+    "test_early": {
+      "0": {
+        "threshold": 0.6,
+        "n": 130,
+        "positives": 12,
+        "negatives": 118,
+        "metrics": {
+          "n": 130,
+          "positives": 12,
+          "negatives": 118,
+          "tp": 12,
+          "fp": 0,
+          "tn": 118,
+          "fn": 0,
+          "accuracy": 1.0,
+          "auc_roc": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "mcc": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0,
+          "true_positive_rate": 1.0,
+          "true_negative_rate": 1.0
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 12,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 118,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              118,
+              0
+            ],
+            [
+              0,
+              12
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 0,
+        "machine_name": "IMAGE_FILE_MACHINE_UNKNOWN",
+        "n_sufficient": true
+      },
+      "332": {
+        "threshold": 0.6,
+        "n": 26313,
+        "positives": 13443,
+        "negatives": 12870,
+        "metrics": {
+          "n": 26313,
+          "positives": 13443,
+          "negatives": 12870,
+          "tp": 13133,
+          "fp": 257,
+          "tn": 12613,
+          "fn": 310,
+          "accuracy": 0.9784517158818835,
+          "auc_roc": 0.9976382598118818,
+          "precision": 0.980806572068708,
+          "recall": 0.9769396712043442,
+          "f1": 0.9788693027242574,
+          "mcc": 0.9568945396047663,
+          "false_positive_rate": 0.01996891996891997,
+          "false_negative_rate": 0.02306032879565573,
+          "true_positive_rate": 0.9769396712043442,
+          "true_negative_rate": 0.9800310800310801
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 13133,
+          "false_positive": 257,
+          "false_negative": 310,
+          "true_negative": 12613,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              12613,
+              257
+            ],
+            [
+              310,
+              13133
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 332,
+        "machine_name": "IMAGE_FILE_MACHINE_I386",
+        "n_sufficient": true
+      },
+      "452": {
+        "threshold": 0.6,
+        "n": 3,
+        "positives": 0,
+        "negatives": 3,
+        "metrics": {
+          "n": 3,
+          "positives": 0,
+          "negatives": 3,
+          "tp": 0,
+          "fp": 0,
+          "tn": 3,
+          "fn": 0,
+          "accuracy": 1.0,
+          "auc_roc": null,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "mcc": null,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": null,
+          "true_positive_rate": null,
+          "true_negative_rate": 1.0
+        },
+        "undefined_metrics": {
+          "auc_roc": "ROC AUC is undefined with only one class present",
+          "precision": "precision is undefined when no sample is predicted positive",
+          "recall": "recall is undefined when no positive sample exists",
+          "f1": "F1 is undefined when no sample is predicted positive",
+          "mcc": "MCC is undefined with only one class present",
+          "false_negative_rate": "FNR is undefined when no positive sample exists",
+          "true_positive_rate": "TPR is undefined with no positives"
+        },
+        "confusion_matrix": {
+          "true_positive": 0,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 3,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              3,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 452,
+        "machine_name": "IMAGE_FILE_MACHINE_ARMNT",
+        "n_sufficient": false,
+        "warning": "n=3 < 100: metrics are unstable for this slice and must not be read as a capability claim"
+      },
+      "34404": {
+        "threshold": 0.6,
+        "n": 3756,
+        "positives": 1717,
+        "negatives": 2039,
+        "metrics": {
+          "n": 3756,
+          "positives": 1717,
+          "negatives": 2039,
+          "tp": 1621,
+          "fp": 55,
+          "tn": 1984,
+          "fn": 96,
+          "accuracy": 0.9597976570820022,
+          "auc_roc": 0.9933578275463065,
+          "precision": 0.9671837708830548,
+          "recall": 0.9440885264997088,
+          "f1": 0.9554966106690245,
+          "mcc": 0.9190701371419905,
+          "false_positive_rate": 0.026974006866110838,
+          "false_negative_rate": 0.05591147350029121,
+          "true_positive_rate": 0.9440885264997088,
+          "true_negative_rate": 0.9730259931338892
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 1621,
+          "false_positive": 55,
+          "false_negative": 96,
+          "true_negative": 1984,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              1984,
+              55
+            ],
+            [
+              96,
+              1621
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 34404,
+        "machine_name": "IMAGE_FILE_MACHINE_AMD64",
+        "n_sufficient": true
+      },
+      "43620": {
+        "threshold": 0.6,
+        "n": 49,
+        "positives": 23,
+        "negatives": 26,
+        "metrics": {
+          "n": 49,
+          "positives": 23,
+          "negatives": 26,
+          "tp": 23,
+          "fp": 0,
+          "tn": 26,
+          "fn": 0,
+          "accuracy": 1.0,
+          "auc_roc": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "mcc": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0,
+          "true_positive_rate": 1.0,
+          "true_negative_rate": 1.0
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 23,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 26,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              26,
+              0
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 43620,
+        "machine_name": "IMAGE_FILE_MACHINE_ARM64",
+        "n_sufficient": false,
+        "warning": "n=49 < 100: metrics are unstable for this slice and must not be read as a capability claim"
+      }
+    },
+    "test_late": {
+      "0": {
+        "threshold": 0.6,
+        "n": 227,
+        "positives": 0,
+        "negatives": 227,
+        "metrics": {
+          "n": 227,
+          "positives": 0,
+          "negatives": 227,
+          "tp": 0,
+          "fp": 0,
+          "tn": 227,
+          "fn": 0,
+          "accuracy": 1.0,
+          "auc_roc": null,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "mcc": null,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": null,
+          "true_positive_rate": null,
+          "true_negative_rate": 1.0
+        },
+        "undefined_metrics": {
+          "auc_roc": "ROC AUC is undefined with only one class present",
+          "precision": "precision is undefined when no sample is predicted positive",
+          "recall": "recall is undefined when no positive sample exists",
+          "f1": "F1 is undefined when no sample is predicted positive",
+          "mcc": "MCC is undefined with only one class present",
+          "false_negative_rate": "FNR is undefined when no positive sample exists",
+          "true_positive_rate": "TPR is undefined with no positives"
+        },
+        "confusion_matrix": {
+          "true_positive": 0,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 227,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              227,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 0,
+        "machine_name": "IMAGE_FILE_MACHINE_UNKNOWN",
+        "n_sufficient": true
+      },
+      "332": {
+        "threshold": 0.6,
+        "n": 25903,
+        "positives": 13248,
+        "negatives": 12655,
+        "metrics": {
+          "n": 25903,
+          "positives": 13248,
+          "negatives": 12655,
+          "tp": 12939,
+          "fp": 396,
+          "tn": 12259,
+          "fn": 309,
+          "accuracy": 0.9727830753194611,
+          "auc_roc": 0.9968395876636948,
+          "precision": 0.9703037120359955,
+          "recall": 0.9766757246376812,
+          "f1": 0.9734792912763797,
+          "mcc": 0.9455505884891937,
+          "false_positive_rate": 0.03129197945476096,
+          "false_negative_rate": 0.02332427536231884,
+          "true_positive_rate": 0.9766757246376812,
+          "true_negative_rate": 0.9687080205452391
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 12939,
+          "false_positive": 396,
+          "false_negative": 309,
+          "true_negative": 12259,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              12259,
+              396
+            ],
+            [
+              309,
+              12939
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 332,
+        "machine_name": "IMAGE_FILE_MACHINE_I386",
+        "n_sufficient": true
+      },
+      "34404": {
+        "threshold": 0.6,
+        "n": 3971,
+        "positives": 1832,
+        "negatives": 2139,
+        "metrics": {
+          "n": 3971,
+          "positives": 1832,
+          "negatives": 2139,
+          "tp": 1740,
+          "fp": 55,
+          "tn": 2084,
+          "fn": 92,
+          "accuracy": 0.962981616721229,
+          "auc_roc": 0.994832146189196,
+          "precision": 0.9693593314763231,
+          "recall": 0.9497816593886463,
+          "f1": 0.9594706368899917,
+          "mcc": 0.9255730899986855,
+          "false_positive_rate": 0.025712949976624593,
+          "false_negative_rate": 0.05021834061135371,
+          "true_positive_rate": 0.9497816593886463,
+          "true_negative_rate": 0.9742870500233755
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 1740,
+          "false_positive": 55,
+          "false_negative": 92,
+          "true_negative": 2084,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              2084,
+              55
+            ],
+            [
+              92,
+              1740
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 34404,
+        "machine_name": "IMAGE_FILE_MACHINE_AMD64",
+        "n_sufficient": true
+      },
+      "43620": {
+        "threshold": 0.6,
+        "n": 84,
+        "positives": 1,
+        "negatives": 83,
+        "metrics": {
+          "n": 84,
+          "positives": 1,
+          "negatives": 83,
+          "tp": 1,
+          "fp": 0,
+          "tn": 83,
+          "fn": 0,
+          "accuracy": 1.0,
+          "auc_roc": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "mcc": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0,
+          "true_positive_rate": 1.0,
+          "true_negative_rate": 1.0
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 1,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 83,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              83,
+              0
+            ],
+            [
+              0,
+              1
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 43620,
+        "machine_name": "IMAGE_FILE_MACHINE_ARM64",
+        "n_sufficient": false,
+        "warning": "n=84 < 100: metrics are unstable for this slice and must not be read as a capability claim"
+      }
+    },
+    "challenge_probe": {
+      "332": {
+        "threshold": 0.6,
+        "n": 757,
+        "positives": 757,
+        "negatives": 0,
+        "metrics": {
+          "n": 757,
+          "positives": 757,
+          "negatives": 0,
+          "tp": 639,
+          "fp": 0,
+          "tn": 0,
+          "fn": 118,
+          "accuracy": 0.8441215323645971,
+          "auc_roc": null,
+          "precision": 1.0,
+          "recall": 0.8441215323645971,
+          "f1": 0.9154727793696275,
+          "mcc": null,
+          "false_positive_rate": null,
+          "false_negative_rate": 0.15587846763540292,
+          "true_positive_rate": 0.8441215323645971,
+          "true_negative_rate": null
+        },
+        "undefined_metrics": {
+          "auc_roc": "ROC AUC is undefined with only one class present",
+          "mcc": "MCC is undefined with only one class present",
+          "false_positive_rate": "FPR is undefined when no negative sample exists",
+          "true_negative_rate": "TNR is undefined with no negatives"
+        },
+        "confusion_matrix": {
+          "true_positive": 639,
+          "false_positive": 0,
+          "false_negative": 118,
+          "true_negative": 0,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              0,
+              0
+            ],
+            [
+              118,
+              639
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 332,
+        "machine_name": "IMAGE_FILE_MACHINE_I386",
+        "n_sufficient": true
+      },
+      "34404": {
+        "threshold": 0.6,
+        "n": 85,
+        "positives": 85,
+        "negatives": 0,
+        "metrics": {
+          "n": 85,
+          "positives": 85,
+          "negatives": 0,
+          "tp": 52,
+          "fp": 0,
+          "tn": 0,
+          "fn": 33,
+          "accuracy": 0.611764705882353,
+          "auc_roc": null,
+          "precision": 1.0,
+          "recall": 0.611764705882353,
+          "f1": 0.7591240875912408,
+          "mcc": null,
+          "false_positive_rate": null,
+          "false_negative_rate": 0.38823529411764707,
+          "true_positive_rate": 0.611764705882353,
+          "true_negative_rate": null
+        },
+        "undefined_metrics": {
+          "auc_roc": "ROC AUC is undefined with only one class present",
+          "mcc": "MCC is undefined with only one class present",
+          "false_positive_rate": "FPR is undefined when no negative sample exists",
+          "true_negative_rate": "TNR is undefined with no negatives"
+        },
+        "confusion_matrix": {
+          "true_positive": 52,
+          "false_positive": 0,
+          "false_negative": 33,
+          "true_negative": 0,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              0,
+              0
+            ],
+            [
+              33,
+              52
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 34404,
+        "machine_name": "IMAGE_FILE_MACHINE_AMD64",
+        "n_sufficient": false,
+        "warning": "n=85 < 100: metrics are unstable for this slice and must not be read as a capability claim"
+      }
+    },
+    "independent_holdout": {
+      "332": {
+        "threshold": 0.6,
+        "n": 133,
+        "positives": 15,
+        "negatives": 118,
+        "metrics": {
+          "n": 133,
+          "positives": 15,
+          "negatives": 118,
+          "tp": 15,
+          "fp": 24,
+          "tn": 94,
+          "fn": 0,
+          "accuracy": 0.8195488721804511,
+          "auc_roc": 0.9983050847457627,
+          "precision": 0.38461538461538464,
+          "recall": 1.0,
+          "f1": 0.5555555555555556,
+          "mcc": 0.5535237363722624,
+          "false_positive_rate": 0.2033898305084746,
+          "false_negative_rate": 0.0,
+          "true_positive_rate": 1.0,
+          "true_negative_rate": 0.7966101694915254
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 15,
+          "false_positive": 24,
+          "false_negative": 0,
+          "true_negative": 94,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              94,
+              24
+            ],
+            [
+              0,
+              15
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 332,
+        "machine_name": "IMAGE_FILE_MACHINE_I386",
+        "n_sufficient": true
+      },
+      "512": {
+        "threshold": 0.6,
+        "n": 1,
+        "positives": 0,
+        "negatives": 1,
+        "metrics": {
+          "n": 1,
+          "positives": 0,
+          "negatives": 1,
+          "tp": 0,
+          "fp": 0,
+          "tn": 1,
+          "fn": 0,
+          "accuracy": 1.0,
+          "auc_roc": null,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "mcc": null,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": null,
+          "true_positive_rate": null,
+          "true_negative_rate": 1.0
+        },
+        "undefined_metrics": {
+          "auc_roc": "ROC AUC is undefined with only one class present",
+          "precision": "precision is undefined when no sample is predicted positive",
+          "recall": "recall is undefined when no positive sample exists",
+          "f1": "F1 is undefined when no sample is predicted positive",
+          "mcc": "MCC is undefined with only one class present",
+          "false_negative_rate": "FNR is undefined when no positive sample exists",
+          "true_positive_rate": "TPR is undefined with no positives"
+        },
+        "confusion_matrix": {
+          "true_positive": 0,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 1,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              1,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 512,
+        "machine_name": "IMAGE_FILE_MACHINE_IA64",
+        "n_sufficient": false,
+        "warning": "n=1 < 100: metrics are unstable for this slice and must not be read as a capability claim"
+      },
+      "34404": {
+        "threshold": 0.6,
+        "n": 17,
+        "positives": 0,
+        "negatives": 17,
+        "metrics": {
+          "n": 17,
+          "positives": 0,
+          "negatives": 17,
+          "tp": 0,
+          "fp": 3,
+          "tn": 14,
+          "fn": 0,
+          "accuracy": 0.8235294117647058,
+          "auc_roc": null,
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "mcc": null,
+          "false_positive_rate": 0.17647058823529413,
+          "false_negative_rate": null,
+          "true_positive_rate": null,
+          "true_negative_rate": 0.8235294117647058
+        },
+        "undefined_metrics": {
+          "auc_roc": "ROC AUC is undefined with only one class present",
+          "recall": "recall is undefined when no positive sample exists",
+          "mcc": "MCC is undefined with only one class present",
+          "false_negative_rate": "FNR is undefined when no positive sample exists",
+          "true_positive_rate": "TPR is undefined with no positives"
+        },
+        "confusion_matrix": {
+          "true_positive": 0,
+          "false_positive": 3,
+          "false_negative": 0,
+          "true_negative": 14,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              14,
+              3
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 34404,
+        "machine_name": "IMAGE_FILE_MACHINE_AMD64",
+        "n_sufficient": false,
+        "warning": "n=17 < 100: metrics are unstable for this slice and must not be read as a capability claim"
+      }
+    },
+    "test_pooled": {
+      "0": {
+        "threshold": 0.6,
+        "n": 357,
+        "positives": 12,
+        "negatives": 345,
+        "metrics": {
+          "n": 357,
+          "positives": 12,
+          "negatives": 345,
+          "tp": 12,
+          "fp": 0,
+          "tn": 345,
+          "fn": 0,
+          "accuracy": 1.0,
+          "auc_roc": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "mcc": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0,
+          "true_positive_rate": 1.0,
+          "true_negative_rate": 1.0
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 12,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 345,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              345,
+              0
+            ],
+            [
+              0,
+              12
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 0,
+        "machine_name": "IMAGE_FILE_MACHINE_UNKNOWN",
+        "n_sufficient": true
+      },
+      "332": {
+        "threshold": 0.6,
+        "n": 52216,
+        "positives": 26691,
+        "negatives": 25525,
+        "metrics": {
+          "n": 52216,
+          "positives": 26691,
+          "negatives": 25525,
+          "tp": 26072,
+          "fp": 653,
+          "tn": 24872,
+          "fn": 619,
+          "accuracy": 0.9756396506817834,
+          "auc_roc": 0.9972451435812129,
+          "precision": 0.9755659494855005,
+          "recall": 0.9768086620958375,
+          "f1": 0.976186910289052,
+          "mcc": 0.9512543842137492,
+          "false_positive_rate": 0.025582761998041135,
+          "false_negative_rate": 0.023191337904162453,
+          "true_positive_rate": 0.9768086620958375,
+          "true_negative_rate": 0.9744172380019589
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 26072,
+          "false_positive": 653,
+          "false_negative": 619,
+          "true_negative": 24872,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              24872,
+              653
+            ],
+            [
+              619,
+              26072
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 332,
+        "machine_name": "IMAGE_FILE_MACHINE_I386",
+        "n_sufficient": true
+      },
+      "452": {
+        "threshold": 0.6,
+        "n": 3,
+        "positives": 0,
+        "negatives": 3,
+        "metrics": {
+          "n": 3,
+          "positives": 0,
+          "negatives": 3,
+          "tp": 0,
+          "fp": 0,
+          "tn": 3,
+          "fn": 0,
+          "accuracy": 1.0,
+          "auc_roc": null,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "mcc": null,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": null,
+          "true_positive_rate": null,
+          "true_negative_rate": 1.0
+        },
+        "undefined_metrics": {
+          "auc_roc": "ROC AUC is undefined with only one class present",
+          "precision": "precision is undefined when no sample is predicted positive",
+          "recall": "recall is undefined when no positive sample exists",
+          "f1": "F1 is undefined when no sample is predicted positive",
+          "mcc": "MCC is undefined with only one class present",
+          "false_negative_rate": "FNR is undefined when no positive sample exists",
+          "true_positive_rate": "TPR is undefined with no positives"
+        },
+        "confusion_matrix": {
+          "true_positive": 0,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 3,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              3,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 452,
+        "machine_name": "IMAGE_FILE_MACHINE_ARMNT",
+        "n_sufficient": false,
+        "warning": "n=3 < 100: metrics are unstable for this slice and must not be read as a capability claim"
+      },
+      "34404": {
+        "threshold": 0.6,
+        "n": 7727,
+        "positives": 3549,
+        "negatives": 4178,
+        "metrics": {
+          "n": 7727,
+          "positives": 3549,
+          "negatives": 4178,
+          "tp": 3361,
+          "fp": 110,
+          "tn": 4068,
+          "fn": 188,
+          "accuracy": 0.9614339329623398,
+          "auc_roc": 0.9941380071733205,
+          "precision": 0.9683088447133391,
+          "recall": 0.9470273316427162,
+          "f1": 0.9575498575498576,
+          "mcc": 0.9224158278309125,
+          "false_positive_rate": 0.026328386787936812,
+          "false_negative_rate": 0.052972668357283745,
+          "true_positive_rate": 0.9470273316427162,
+          "true_negative_rate": 0.9736716132120632
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 3361,
+          "false_positive": 110,
+          "false_negative": 188,
+          "true_negative": 4068,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              4068,
+              110
+            ],
+            [
+              188,
+              3361
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 34404,
+        "machine_name": "IMAGE_FILE_MACHINE_AMD64",
+        "n_sufficient": true
+      },
+      "43620": {
+        "threshold": 0.6,
+        "n": 133,
+        "positives": 24,
+        "negatives": 109,
+        "metrics": {
+          "n": 133,
+          "positives": 24,
+          "negatives": 109,
+          "tp": 24,
+          "fp": 0,
+          "tn": 109,
+          "fn": 0,
+          "accuracy": 1.0,
+          "auc_roc": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "mcc": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0,
+          "true_positive_rate": 1.0,
+          "true_negative_rate": 1.0
+        },
+        "undefined_metrics": {},
+        "confusion_matrix": {
+          "true_positive": 24,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 109,
+          "labels": [
+            "negative",
+            "positive"
+          ],
+          "matrix": [
+            [
+              109,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "rows": "true",
+          "columns": "predicted"
+        },
+        "machine_code": 43620,
+        "machine_name": "IMAGE_FILE_MACHINE_ARM64",
+        "n_sufficient": true
+      }
+    }
+  },
+  "phase_9_comparison": {
+    "by_split": {
+      "test_early": {
+        "n": 30251,
+        "auc_roc": {
+          "new": 0.9972165470911448,
+          "old": 0.9975359382228689
+        },
+        "mcc": {
+          "new": 0.9525492428034555,
+          "old": 0.9565006300352358
+        },
+        "f1": {
+          "new": 0.9763005017163982,
+          "old": 0.9783181758270726
+        },
+        "accuracy": {
+          "new": 0.976265247429837,
+          "old": 0.978248652937093
+        },
+        "precision": {
+          "new": 0.9793391166147937,
+          "old": 0.979673991948789
+        },
+        "recall": {
+          "new": 0.9732806844356696,
+          "old": 0.976966107272129
+        },
+        "false_positive_rate": {
+          "new": 0.020722635494155154,
+          "old": 0.020456960680127523
+        },
+        "false_negative_rate": {
+          "new": 0.02671931556433037,
+          "old": 0.02303389272787101
+        }
+      },
+      "test_late": {
+        "n": 30185,
+        "auc_roc": {
+          "new": 0.996629728421327,
+          "old": 0.9968977461678686
+        },
+        "mcc": {
+          "new": 0.9435534075538955,
+          "old": 0.9487219857471332
+        },
+        "f1": {
+          "new": 0.9717992850522971,
+          "old": 0.9743827364797776
+        },
+        "accuracy": {
+          "new": 0.971774059963558,
+          "old": 0.9743581248964718
+        },
+        "precision": {
+          "new": 0.9701936421915274,
+          "old": 0.9727086499702636
+        },
+        "recall": {
+          "new": 0.9734102513095949,
+          "old": 0.9760625953186128
+        },
+        "false_positive_rate": {
+          "new": 0.029859639830508475,
+          "old": 0.02734375
+        },
+        "false_negative_rate": {
+          "new": 0.026589748690405146,
+          "old": 0.023937404681387175
+        }
+      },
+      "challenge_probe": {
+        "n": 842,
+        "auc_roc": {
+          "new": null,
+          "old": null
+        },
+        "mcc": {
+          "new": null,
+          "old": null
+        },
+        "f1": {
+          "new": 0.9015003261578604,
+          "old": 0.9246487867177522
+        },
+        "accuracy": {
+          "new": 0.8206650831353919,
+          "old": 0.8598574821852731
+        },
+        "precision": {
+          "new": 1.0,
+          "old": 1.0
+        },
+        "recall": {
+          "new": 0.8206650831353919,
+          "old": 0.8598574821852731
+        },
+        "false_positive_rate": {
+          "new": null,
+          "old": null
+        },
+        "false_negative_rate": {
+          "new": 0.17933491686460806,
+          "old": 0.14014251781472684
+        }
+      },
+      "independent_holdout": {
+        "n": 151,
+        "auc_roc": {
+          "new": 0.9985294117647059,
+          "old": 0.9965686274509804
+        },
+        "mcc": {
+          "new": 0.535013547303542,
+          "old": 0.4515972393545767
+        },
+        "f1": {
+          "new": 0.5263157894736842,
+          "old": 0.4411764705882353
+        },
+        "accuracy": {
+          "new": 0.8211920529801324,
+          "old": 0.7483443708609272
+        },
+        "precision": {
+          "new": 0.35714285714285715,
+          "old": 0.2830188679245283
+        },
+        "recall": {
+          "new": 1.0,
+          "old": 1.0
+        },
+        "false_positive_rate": {
+          "new": 0.19852941176470587,
+          "old": 0.27941176470588236
+        },
+        "false_negative_rate": {
+          "new": 0.0,
+          "old": 0.0
+        }
+      },
+      "test_pooled_derived": {
+        "n": 60436,
+        "auc_roc": {
+          "new": 0.9969250742418205,
+          "old": 0.997221446862166
+        },
+        "mcc": {
+          "new": 0.9480451708755049,
+          "old": 0.9526108740185537
+        },
+        "f1": {
+          "new": 0.9740530177827725,
+          "old": 0.9763548099468313
+        },
+        "accuracy": {
+          "new": 0.9740221060295188,
+          "old": 0.9763055132702363
+        },
+        "precision": {
+          "new": 0.9747618417570786,
+          "old": 0.976193620814898
+        },
+        "recall": {
+          "new": 0.9733452239397543,
+          "old": 0.9765160523186682
+        },
+        "false_positive_rate": {
+          "new": 0.02529840848806366,
+          "old": 0.023905835543766577
+        },
+        "false_negative_rate": {
+          "new": 0.02665477606024574,
+          "old": 0.02348394768133175
+        }
+      }
+    },
+    "gaps": {
+      "new_val_minus_pooled_test_mcc": 0.0008384761210905589,
+      "old_val_minus_test_mcc_sidecar": -0.0005007098727121129,
+      "new_temporal_minus_pooled_test_fnr": -6.50273698405944e-05,
+      "new_challenge_minus_pooled_test_fnr": 0.15268014080436232,
+      "old_test_minus_challenge_fnr_sidecar": -0.11665857013339509,
+      "new_independent_minus_pooled_test_mcc": -0.4130316235719629,
+      "new_independent_minus_pooled_test_fnr": -0.02665477606024574,
+      "new_independent_minus_pooled_test_fpr": 0.1732310032766422
+    },
+    "access_counts": {
+      "new_model": {
+        "validation": 1,
+        "test_early": 1,
+        "test_late": 1,
+        "challenge_probe": 1,
+        "independent_holdout": 1
+      },
+      "old_model": {
+        "test_early": 1,
+        "test_late": 1,
+        "challenge_probe": 1,
+        "independent_holdout": 1
+      }
+    }
+  },
+  "phase_9_leakage": {
+    "sha256_overlap": {
+      "cross_source_duplicates_vs_ember": 0,
+      "note": "identity is raw-byte sha256 on both sides; ember ids are provider sha256, dike ids are content sha256 asserted against the repository tree"
+    },
+    "pairwise_split_id_overlap": {
+      "train__vs__validation": 0,
+      "train__vs__test_early": 0,
+      "train__vs__test_late": 0,
+      "train__vs__challenge_probe": 0,
+      "validation__vs__test_early": 0,
+      "validation__vs__test_late": 0,
+      "validation__vs__challenge_probe": 0,
+      "test_early__vs__test_late": 0,
+      "test_early__vs__challenge_probe": 0,
+      "test_late__vs__challenge_probe": 0
+    },
+    "pairwise_all_zero": true,
+    "same_sample_different_filename": "both providers name rows by content hash, so the same sample under different filenames collapses to one identity in the pre-split dedup; no filename is used as a key anywhere",
+    "source_leakage": {
+      "train": "ember only (independent source rows in training: 0)",
+      "validation": "ember only (independent source rows in validation: 0)",
+      "independent_holdout": "dike only",
+      "rule": "the independent source is completely excluded from training, validation, selection and thresholding"
+    },
+    "family_leakage": {
+      "dike_family_distribution_holdout": {
+        "generic": 149,
+        "trojan": 2
+      },
+      "malicious_independent_rows_in_training": 0,
+      "note": "no family clustering was built (the sprint forbids it); because 100% of the independent source is held out, no family label from it can appear in training"
+    },
+    "temporal_leakage": {
+      "train_week_max": 739088,
+      "validation_week_min": 739095,
+      "validation_week_max": 739144,
+      "test_early_week_min": 739151,
+      "test_early_week_max": 739186,
+      "test_late_week_min": 739193,
+      "test_late_week_max": 739228,
+      "strictly_ordered": true
+    },
+    "cannot_be_measured": [
+      "EMBER2024 label latency (label publication lag vs collection week) is not recorded in the cache",
+      "the independent source carries no per-sample timestamps, so temporal ordering between it and the corpus is not measurable",
+      "malware-family ground truth beyond the independent source's own top-family score column is not available for the provider corpus"
+    ]
+  },
+  "cardinality": {
+    "raw_count": 1926315,
+    "deduplicated_count": 966261,
+    "duplicates_removed": 960054,
+    "label_conflicts": 0,
+    "invalid_samples": 0,
+    "non_finite_cells": 0,
+    "required_key_violations": 0,
+    "valid_dotnet_count_provider": 328097,
+    "valid_dotnet_count_independent": 151,
+    "independent_rows_after_cross_source_dedup": 151,
+    "class_balance_provider_dotnet": {
+      "benign": 164881,
+      "malicious": 163216
+    },
+    "class_balance_independent": {
+      "benign": 136,
+      "malicious": 15
+    },
+    "benign_to_malicious_ratio_provider": 1.0102,
+    "benign_to_malicious_ratio_independent": 9.0667,
+    "source_count": 2,
+    "samples_per_source": {
+      "ember2024_dotnet": 328097,
+      "dike_dotnet": 151
+    },
+    "benign_per_source": {
+      "ember2024_dotnet": 164881,
+      "dike_dotnet": 136
+    },
+    "malicious_per_source": {
+      "ember2024_dotnet": 163216,
+      "dike_dotnet": 15
+    }
+  },
+  "integrity": {
+    "checks": {
+      "exp006_anchors_match": true,
+      "week_unassigned_rows_zero": true,
+      "splits_nonempty": true,
+      "all_split_fingerprints_present": true,
+      "independent_source_rows_accepted": true,
+      "independent_holdout_fingerprint_present": true,
+      "challenge_rescore_matches_sidecar": true,
+      "feature_schema_matches_v01": true,
+      "single_pass_new": true,
+      "single_pass_old": true,
+      "protected_artifacts_byte_identical": true
+    },
+    "all_passed": true,
+    "protected_artifacts_sha256_before": {
+      "experiments\\dotnet_candidate_v0.1.0.joblib": "691e686b0790b067d5c861af8075cf9b0e9ea557d3fbac7766d47d3c33d88a2c",
+      "experiments\\dotnet_candidate_v0.1.0.json": "bb73805a4346cbd6154c4454eccae74d51375c46c9b6c6b5a414bd69eb88f9d3",
+      "experiments\\exp-006-dotnet-model\\dotnet_candidate.sidecar.json": "a412a9a2f743d6fb23c09123c8cfa1718f54a93e24f04dfc86d248ac997dba06",
+      "experiments\\exp-006-dotnet-model\\evaluation.json": "98e7011cbca52fac6435be270911338f64c7daf3bcb86b1eb84f0836341c3383",
+      "experiments\\exp-006-dotnet-model\\provenance.json": "b7dc6adb1d223ddb35aacd5b303253ed02670c1e6ea75f0c39745e760c74f36a",
+      "models\\xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+      "experiments\\exp-006-dotnet-model\\exp-006-dotnet-model.joblib": "13050dd7155a80a8749b8bf453c4c12fc8ef260ce1fc0995470c725cd7d1f061",
+      "experiments\\win32_candidate_v0.1.0.joblib": "07e4d024b71a016b1b6202b8f44fd8f3d1fde221b3d8e8a253f4818a4be26a7d",
+      "experiments\\win32_candidate_v0.1.0.json": "b971fab996adfcf27c93913ea8c5e3fda33447629a096033e4ff511cbe7e75d0",
+      "experiments\\win32_candidate_v0.2.0.joblib": "999711e7ab61dc8240d08e0e44530b1a91e452f9a9189d53e17e9bc00b1b1413",
+      "experiments\\win32_candidate_v0.2.0.json": "e476b3cf8573740745df7ff8c966b6d3e194c34b426d871b75a9407d26fa4166",
+      "experiments\\win64_candidate_v0.1.0.joblib": "88a90dfef5b98d69d914d7c628b94324446a3c15ddb669b818efe3a07b3c83ea",
+      "experiments\\win64_candidate_v0.1.0.json": "7635d5212e3ff92d5888ee843699333aa657065cea4f7141b735c06b66820a21",
+      "experiments\\win64_candidate_v0.2.0.joblib": "50af2508334c7f379faf58c9183fe4644d38d9fc0fc0b262e1d353911690a518",
+      "experiments\\win64_candidate_v0.2.0.json": "3c4f7af24cf9b39f3483227ea00ad0c1aacdcf862d18398748afd8c7b0036ce9",
+      "experiments\\elf_malware_candidate_v0.1.0.joblib": "5ddaed390f52fafaf7a49a096ca6c15006011dd52ca791dd82caf230d796a431",
+      "experiments\\elf_malware_candidate_v0.1.0.json": "16937b0aa23d22503d2b54050f922248e7869ff62be9bde8271c6fd860bfeeb7"
+    },
+    "protected_artifacts_sha256_after": {
+      "experiments\\dotnet_candidate_v0.1.0.joblib": "691e686b0790b067d5c861af8075cf9b0e9ea557d3fbac7766d47d3c33d88a2c",
+      "experiments\\dotnet_candidate_v0.1.0.json": "bb73805a4346cbd6154c4454eccae74d51375c46c9b6c6b5a414bd69eb88f9d3",
+      "experiments\\exp-006-dotnet-model\\dotnet_candidate.sidecar.json": "a412a9a2f743d6fb23c09123c8cfa1718f54a93e24f04dfc86d248ac997dba06",
+      "experiments\\exp-006-dotnet-model\\evaluation.json": "98e7011cbca52fac6435be270911338f64c7daf3bcb86b1eb84f0836341c3383",
+      "experiments\\exp-006-dotnet-model\\provenance.json": "b7dc6adb1d223ddb35aacd5b303253ed02670c1e6ea75f0c39745e760c74f36a",
+      "models\\xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+      "experiments\\exp-006-dotnet-model\\exp-006-dotnet-model.joblib": "13050dd7155a80a8749b8bf453c4c12fc8ef260ce1fc0995470c725cd7d1f061",
+      "experiments\\win32_candidate_v0.1.0.joblib": "07e4d024b71a016b1b6202b8f44fd8f3d1fde221b3d8e8a253f4818a4be26a7d",
+      "experiments\\win32_candidate_v0.1.0.json": "b971fab996adfcf27c93913ea8c5e3fda33447629a096033e4ff511cbe7e75d0",
+      "experiments\\win32_candidate_v0.2.0.joblib": "999711e7ab61dc8240d08e0e44530b1a91e452f9a9189d53e17e9bc00b1b1413",
+      "experiments\\win32_candidate_v0.2.0.json": "e476b3cf8573740745df7ff8c966b6d3e194c34b426d871b75a9407d26fa4166",
+      "experiments\\win64_candidate_v0.1.0.joblib": "88a90dfef5b98d69d914d7c628b94324446a3c15ddb669b818efe3a07b3c83ea",
+      "experiments\\win64_candidate_v0.1.0.json": "7635d5212e3ff92d5888ee843699333aa657065cea4f7141b735c06b66820a21",
+      "experiments\\win64_candidate_v0.2.0.joblib": "50af2508334c7f379faf58c9183fe4644d38d9fc0fc0b262e1d353911690a518",
+      "experiments\\win64_candidate_v0.2.0.json": "3c4f7af24cf9b39f3483227ea00ad0c1aacdcf862d18398748afd8c7b0036ce9",
+      "experiments\\elf_malware_candidate_v0.1.0.joblib": "5ddaed390f52fafaf7a49a096ca6c15006011dd52ca791dd82caf230d796a431",
+      "experiments\\elf_malware_candidate_v0.1.0.json": "16937b0aa23d22503d2b54050f922248e7869ff62be9bde8271c6fd860bfeeb7"
+    }
+  },
+  "phase_10_candidate": {
+    "rule": "integrity clean AND independent holdout >= 40 rows with >= 5 positives AND new pooled test MCC >= old - 0.02 AND new challenge recall >= old AND holdout non-inferiority vs v0.1.0 (FNR <= old, FPR <= old + 0.02, MCC >= old - 0.05)",
+    "integrity_ok": true,
+    "holdout_rows": 151,
+    "holdout_positives": 15,
+    "new_challenge_recall": 0.8206650831353919,
+    "old_challenge_recall": 0.8598574821852731,
+    "old_challenge_recall_source": "experiments/dotnet_candidate_v0.1.0.json metrics.challenge.recall",
+    "new_pooled_test_mcc": 0.9480451708755049,
+    "old_pooled_test_mcc": 0.9526108740185537,
+    "justified": false,
+    "unmet_reasons": [
+      "new challenge recall 0.8206650831353919 below old 0.8598574821852731"
+    ],
+    "written": false,
+    "activated": false,
+    "never_replaces": "dotnet_candidate v0.1.0 remains the recorded experimental candidate; this run does not modify it"
+  },
+  "production_safety": {
+    "protected_artifacts_sha256_before": {
+      "experiments\\dotnet_candidate_v0.1.0.joblib": "691e686b0790b067d5c861af8075cf9b0e9ea557d3fbac7766d47d3c33d88a2c",
+      "experiments\\dotnet_candidate_v0.1.0.json": "bb73805a4346cbd6154c4454eccae74d51375c46c9b6c6b5a414bd69eb88f9d3",
+      "experiments\\exp-006-dotnet-model\\dotnet_candidate.sidecar.json": "a412a9a2f743d6fb23c09123c8cfa1718f54a93e24f04dfc86d248ac997dba06",
+      "experiments\\exp-006-dotnet-model\\evaluation.json": "98e7011cbca52fac6435be270911338f64c7daf3bcb86b1eb84f0836341c3383",
+      "experiments\\exp-006-dotnet-model\\provenance.json": "b7dc6adb1d223ddb35aacd5b303253ed02670c1e6ea75f0c39745e760c74f36a",
+      "models\\xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+      "experiments\\exp-006-dotnet-model\\exp-006-dotnet-model.joblib": "13050dd7155a80a8749b8bf453c4c12fc8ef260ce1fc0995470c725cd7d1f061",
+      "experiments\\win32_candidate_v0.1.0.joblib": "07e4d024b71a016b1b6202b8f44fd8f3d1fde221b3d8e8a253f4818a4be26a7d",
+      "experiments\\win32_candidate_v0.1.0.json": "b971fab996adfcf27c93913ea8c5e3fda33447629a096033e4ff511cbe7e75d0",
+      "experiments\\win32_candidate_v0.2.0.joblib": "999711e7ab61dc8240d08e0e44530b1a91e452f9a9189d53e17e9bc00b1b1413",
+      "experiments\\win32_candidate_v0.2.0.json": "e476b3cf8573740745df7ff8c966b6d3e194c34b426d871b75a9407d26fa4166",
+      "experiments\\win64_candidate_v0.1.0.joblib": "88a90dfef5b98d69d914d7c628b94324446a3c15ddb669b818efe3a07b3c83ea",
+      "experiments\\win64_candidate_v0.1.0.json": "7635d5212e3ff92d5888ee843699333aa657065cea4f7141b735c06b66820a21",
+      "experiments\\win64_candidate_v0.2.0.joblib": "50af2508334c7f379faf58c9183fe4644d38d9fc0fc0b262e1d353911690a518",
+      "experiments\\win64_candidate_v0.2.0.json": "3c4f7af24cf9b39f3483227ea00ad0c1aacdcf862d18398748afd8c7b0036ce9",
+      "experiments\\elf_malware_candidate_v0.1.0.joblib": "5ddaed390f52fafaf7a49a096ca6c15006011dd52ca791dd82caf230d796a431",
+      "experiments\\elf_malware_candidate_v0.1.0.json": "16937b0aa23d22503d2b54050f922248e7869ff62be9bde8271c6fd860bfeeb7"
+    },
+    "protected_artifacts_sha256_after": {
+      "experiments\\dotnet_candidate_v0.1.0.joblib": "691e686b0790b067d5c861af8075cf9b0e9ea557d3fbac7766d47d3c33d88a2c",
+      "experiments\\dotnet_candidate_v0.1.0.json": "bb73805a4346cbd6154c4454eccae74d51375c46c9b6c6b5a414bd69eb88f9d3",
+      "experiments\\exp-006-dotnet-model\\dotnet_candidate.sidecar.json": "a412a9a2f743d6fb23c09123c8cfa1718f54a93e24f04dfc86d248ac997dba06",
+      "experiments\\exp-006-dotnet-model\\evaluation.json": "98e7011cbca52fac6435be270911338f64c7daf3bcb86b1eb84f0836341c3383",
+      "experiments\\exp-006-dotnet-model\\provenance.json": "b7dc6adb1d223ddb35aacd5b303253ed02670c1e6ea75f0c39745e760c74f36a",
+      "models\\xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+      "experiments\\exp-006-dotnet-model\\exp-006-dotnet-model.joblib": "13050dd7155a80a8749b8bf453c4c12fc8ef260ce1fc0995470c725cd7d1f061",
+      "experiments\\win32_candidate_v0.1.0.joblib": "07e4d024b71a016b1b6202b8f44fd8f3d1fde221b3d8e8a253f4818a4be26a7d",
+      "experiments\\win32_candidate_v0.1.0.json": "b971fab996adfcf27c93913ea8c5e3fda33447629a096033e4ff511cbe7e75d0",
+      "experiments\\win32_candidate_v0.2.0.joblib": "999711e7ab61dc8240d08e0e44530b1a91e452f9a9189d53e17e9bc00b1b1413",
+      "experiments\\win32_candidate_v0.2.0.json": "e476b3cf8573740745df7ff8c966b6d3e194c34b426d871b75a9407d26fa4166",
+      "experiments\\win64_candidate_v0.1.0.joblib": "88a90dfef5b98d69d914d7c628b94324446a3c15ddb669b818efe3a07b3c83ea",
+      "experiments\\win64_candidate_v0.1.0.json": "7635d5212e3ff92d5888ee843699333aa657065cea4f7141b735c06b66820a21",
+      "experiments\\win64_candidate_v0.2.0.joblib": "50af2508334c7f379faf58c9183fe4644d38d9fc0fc0b262e1d353911690a518",
+      "experiments\\win64_candidate_v0.2.0.json": "3c4f7af24cf9b39f3483227ea00ad0c1aacdcf862d18398748afd8c7b0036ce9",
+      "experiments\\elf_malware_candidate_v0.1.0.joblib": "5ddaed390f52fafaf7a49a096ca6c15006011dd52ca791dd82caf230d796a431",
+      "experiments\\elf_malware_candidate_v0.1.0.json": "16937b0aa23d22503d2b54050f922248e7869ff62be9bde8271c6fd860bfeeb7"
+    },
+    "all_unchanged": true,
+    "note": "active universal model, dotnet v0.1.0 candidate, exp-006 evidence, win32/win64/elf candidates, routing, UI, risk engine, Docker and CI are untouched"
+  },
+  "elapsed_seconds": 1868.923
+}
