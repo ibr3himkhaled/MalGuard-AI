@@ -1,0 +1,145 @@
+{
+  "dataset_name": "MalGuard benign raw-PDF acquisition (complement to Zenodo 3464032)",
+  "dataset_version_or_commit": "benign-acquisition-2026-10-09",
+  "source_name": null,
+  "source_url": null,
+  "source_license": null,
+  "retrieval_date": "2026-10-09T14:48:59.757697+00:00",
+  "label_definition": "Benign = raw PDF bytes from a source whose documentation explicitly supports interpreting its samples as benign according to a documented methodology (e.g. an explicit benign label or AV failure-to-detect proxy). Valid/provenance-only and parser-safety labels are NOT accepted as benign.",
+  "raw_sample_count": 0,
+  "accepted_sample_count": 0,
+  "rejected_sample_count": 0,
+  "quarantined_sample_count": 0,
+  "duplicate_count": 0,
+  "conflict_count": 0,
+  "dataset_digest": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+  "digest_algorithm": "sha256",
+  "digest_scope": "sha256 of sorted 'label:sha256' lines + newline, over accepted samples",
+  "license_review_status": "LICENSE_REVIEW_REQUIRED",
+  "samples": [],
+  "source_records": [
+    {
+      "candidate_id": "A",
+      "source_name": "Zenodo record 3464032 — CLEAN_PDF_9000_files.zip",
+      "source_url": "https://zenodo.org/records/3464032",
+      "dataset_version_or_commit": "record revision 4 (created 2019-09-28, modified 2020-01-20)",
+      "raw_file_access_status": "BLOCKED_ENCRYPTED_NO_PUBLISHED_PASSWORD",
+      "documented_label_definition": "Record description: '9000 benign PDF files' in CLEAN_PDF_9000_files.zip, 'labeled benign by antivirus systems'. Methodology is explicit (antivirus failure-to-detect proxy).",
+      "source_license": "cc-by-4.0",
+      "source_file_inventory": "CLEAN_PDF_9000_files.zip | 683,344,001 bytes | md5 1fee26f6ef5d01816a13164bfc8a7d27 | 9,000 PDF members, all ZipCrypto-encrypted",
+      "known_limitations": "AV-based benign label is a failure-to-detect proxy (undetected malware possible); archive members are encrypted and no password is published; password recovery is prohibited by this sprint's rules.",
+      "acceptable_label_methodology": true,
+      "raw_bytes_accessible": false,
+      "acceptance_status": "rejected",
+      "acceptance_or_rejection_reason": "rejected_access_blocked_encrypted_no_published_password: the benign label methodology qualifies, but raw bytes cannot be obtained without bypassing access controls (not permitted)."
+    },
+    {
+      "candidate_id": "B",
+      "source_name": "IUST-PDFCorpus (Zenodo record 3484013)",
+      "source_url": "https://zenodo.org/records/3484013",
+      "dataset_version_or_commit": "Zenodo 3484013 (2019); GitHub m-zakeri/iust_deep_fuzz",
+      "raw_file_access_status": "ACCESSIBLE_RAW",
+      "documented_label_definition": "None for benign/malicious. Documentation describes provenance only: Mozilla PDF.js open test corpus, AFL seed PDFs, e-books, software documents and public web PDFs, collected to test/debug/qualify real-world PDF readers.",
+      "source_license": "cc-by-4.0",
+      "source_file_inventory": "iust_pdfs_6141_files.zip | 477,474,196 bytes | md5 66b4eeaa1febde23c9da6bcdb4bc3829 | 6,141 PDFs (single ZIP, not encrypted)",
+      "known_limitations": "No explicit benign label. Documentation asserts document VALIDITY, not benignity; valid real-world PDFs are not necessarily benign (malicious PDFs are typically valid too). Not AV-screened.",
+      "acceptable_label_methodology": false,
+      "raw_bytes_accessible": true,
+      "acceptance_status": "rejected",
+      "acceptance_or_rejection_reason": "rejected_benign_label_absent: documentation supports a 'valid real-world PDF' interpretation, not a benign interpretation; acceptance would require upgrading an absent label silently (forbidden)."
+    },
+    {
+      "candidate_id": "C",
+      "source_name": "Digital Corpora SAFEDOCS (CC-MAIN-2021-31-PDF-UNTRUNCATED)",
+      "source_url": "https://digitalcorpora.org/corpora/file-corpora/cc-main-2021-31-pdf-untruncated/",
+      "dataset_version_or_commit": "CC-MAIN-2021-31 crawl",
+      "raw_file_access_status": "ACCESSIBLE_RAW",
+      "documented_label_definition": "Datasets are split into SAFEDOCS (real-world, unmodified) and UNSAFE-DOCS (malformed/fuzzed). The label axis is DARPA SafeDocs parser-safety, not malware benignity.",
+      "source_license": "Digital Corpora terms of use (freely redistributable)",
+      "source_file_inventory": "zipfiles/NNNN-0999/NNNN.zip | 1,000 PDFs per shard | ~1.0-1.7 GB per shard | ~8M PDFs total",
+      "known_limitations": "'SAFE' means parser-safe, not malware-free. Real-world web PDFs may include malicious documents; no explicit benign label exists.",
+      "acceptable_label_methodology": false,
+      "raw_bytes_accessible": true,
+      "acceptance_status": "rejected",
+      "acceptance_or_rejection_reason": "rejected_benign_label_absent: parser-safety label is not a malware-benign label."
+    }
+  ],
+  "secondary_candidates": [
+    {
+      "source_name": "CIC-Evasive-PDFMal2022",
+      "source_url": "https://www.unb.ca/cic/datasets/pdfmal-2022.html",
+      "raw_file_access_status": "REGISTRATION_REQUIRED",
+      "documented_label_definition": "5,557 malicious + 4,468 benign (documented labels)",
+      "source_license": "CIC terms, redistribution with citation",
+      "acceptance_status": "rejected",
+      "acceptance_or_rejection_reason": "rejected_feature_only_and_registration_gated: published data is a feature CSV; browse.php returns HTTP 403 'Registration required'."
+    },
+    {
+      "source_name": "PdfRep (IEEE DataPort, DOI 10.21227/7hnq-dc32, UMBC)",
+      "source_url": "https://ieee-dataport.org/documents/pdfrep",
+      "raw_file_access_status": "LOGIN_REQUIRED",
+      "documented_label_definition": "Raw PDFs incl. Govdocs benign; documented categories",
+      "source_license": "LICENSE_REVIEW_REQUIRED",
+      "acceptance_status": "rejected",
+      "acceptance_or_rejection_reason": "rejected_access_blocked: login-gated raw tar.gz."
+    },
+    {
+      "source_name": "RIT-PDFMal-2026 (Mo-Alani/RIT-PDFMal-2026)",
+      "source_url": "https://github.com/Mo-Alani/RIT-PDFMal-2026",
+      "raw_file_access_status": "ACCESSIBLE_RAW",
+      "documented_label_definition": "13,235 benign / 11,102 malicious (label documented)",
+      "source_license": "LICENSE_REVIEW_REQUIRED",
+      "acceptance_status": "rejected",
+      "acceptance_or_rejection_reason": "rejected_feature_only: only rit-pdfmal-2026.csv.zip (extracted features) is released; no raw PDF bytes."
+    },
+    {
+      "source_name": "Govdocs1",
+      "source_url": "https://digitalcorpora.org/corpora/files/",
+      "raw_file_access_status": "ACCESSIBLE_RAW",
+      "documented_label_definition": "~1M .gov files, freely redistributable; no benign claim",
+      "source_license": "Public-domain / freely redistributable",
+      "acceptance_status": "rejected",
+      "acceptance_or_rejection_reason": "rejected_label_absent: by_type/ exposes no PDF subset and there is no documented benign-label methodology."
+    },
+    {
+      "source_name": "Kaggle fouadtrad2/evasive-pdf-samples",
+      "source_url": "https://www.kaggle.com/datasets/fouadtrad2/evasive-pdf-samples",
+      "raw_file_access_status": "ACCESSIBLE_RAW",
+      "documented_label_definition": "450K malicious / 50K benign (generated)",
+      "source_license": "LICENSE_REVIEW_REQUIRED",
+      "acceptance_status": "rejected",
+      "acceptance_or_rejection_reason": "rejected_synthetic_features: 27 MB of generated evasive records, not raw PDF bytes."
+    }
+  ],
+  "coverage_against_existing_corpus": {
+    "existing_source": {
+      "source": "zenodo:3464032",
+      "manifest_present": true,
+      "malicious_count": 10485,
+      "benign_count": 0,
+      "total": 10485,
+      "dataset_digest": "1d0d5537dc7fde438aaa629081975a59afee267f52013e833892f2043b16b479"
+    },
+    "benign_count_after_acquisition": 0,
+    "malicious_count": 10485,
+    "malicious_dataset_digest": "1d0d5537dc7fde438aaa629081975a59afee267f52013e833892f2043b16b479",
+    "cross_source_duplicate_count": 0
+  },
+  "notes": {
+    "static_analysis_only": true,
+    "no_rendering_or_execution": true,
+    "pdf_signature_check": "%PDF- at byte 0",
+    "raw_samples_not_stored_in_repo": true,
+    "acceptance_policy": "reject_or_quarantine_absent_or_weak_labels: never upgrade an absent/weak label to a benign guarantee",
+    "bounded_source_count": 3,
+    "sources_with_documented_benign_label": [
+      "Zenodo record 3464032 — CLEAN_PDF_9000_files.zip"
+    ],
+    "sources_with_accessible_raw_bytes": [
+      "IUST-PDFCorpus (Zenodo record 3484013)",
+      "Digital Corpora SAFEDOCS (CC-MAIN-2021-31-PDF-UNTRUNCATED)"
+    ],
+    "publisher_checksum_policy": "verify published md5/size when available; never invent md5/sha256"
+  },
+  "final_decision": "BENIGN_PDF_SOURCE_BLOCKED"
+}
