@@ -1,0 +1,435 @@
+{
+  "experiment_id": "powershell-data-source-diversity-v0.1.0",
+  "generated_utc": "2026-10-09T17:12:59.638824+00:00",
+  "objective": "establish whether an independent, trustworthy, labeled PowerShell source exists — dataset foundation only, no training",
+  "existing_baseline": {
+    "dataset_name": "wwe123/Benign_and_malicious_PowerShell_scripts",
+    "source_url": "https://huggingface.co/datasets/wwe123/Benign_and_malicious_PowerShell_scripts",
+    "archive_url": "https://huggingface.co/datasets/wwe123/Benign_and_malicious_PowerShell_scripts/resolve/main/ast_ps1_by_label.tar.gz",
+    "archive_bytes": 5211688057,
+    "archive_sha256": "1faaea0e93851f98f74a27e9d64430e1db1da80bd6c56b58c5ffbe7ae12f9fa0",
+    "raw_samples": 30595,
+    "distinct_sha256": 26260,
+    "benign_count": 15173,
+    "malicious_count": 15422,
+    "license": "NOT DECLARED — no license file is declared on the dataset card; usage terms are therefore the publisher's default (all rights reserved)",
+    "license_record_location": "experiments/script_ml_foundation.json -> dataset.license",
+    "license_note": "verbatim from the committed baseline: 'no license file is declared on the dataset card; usage terms are therefore the publisher's default (all rights reserved) and this is recorded as a limitation rather than assumed away'. The exp-009 provenance record carries no license key at all.",
+    "label_convention": {
+      "0": "benign",
+      "1": "malicious"
+    },
+    "reverified_this_sprint": {
+      "members_hashed": 30595,
+      "distinct_sha256": 26260,
+      "matches_committed_value": true,
+      "hashed_utc": "2026-10-09T16:49:43.939968+00:00",
+      "elapsed_s": 107.02
+    }
+  },
+  "existing_candidate": {
+    "name": "script_candidate",
+    "version": "0.1.0",
+    "schema_id": "26869606c400d673",
+    "n_features": 55,
+    "is_active": false,
+    "activated": false,
+    "supported_script_types": [
+      "powershell"
+    ],
+    "status": "experimental_candidate",
+    "modified_by_this_sprint": false
+  },
+  "candidates": [
+    {
+      "source_name": "MPSD (das-lab/mpsd)",
+      "source_url": "https://github.com/das-lab/mpsd",
+      "source_version_or_commit": "default branch 'main'; repository id 307735836; created 2020-10-27T14:58:31Z; last push 2021-08-30T08:43:13Z; not archived",
+      "retrieval_date": "2026-10-09T16:44:39.658431+00:00",
+      "source_license": null,
+      "source_license_evidence": "GitHub /license API -> HTTP 404; repository metadata 'license' field -> null; no LICENSE blob in the main tree (12,721 files enumerated)",
+      "raw_bytes_available": true,
+      "raw_bytes_form": "gzip tarball of plain-text .ps1 members",
+      "powerShell_type_confirmed": true,
+      "benign_count": 4316,
+      "malicious_count": 4202,
+      "synthetic_excluded_count": 4202,
+      "label_definition_benign": "README, verbatim: '**powershell_benign_dataset**: The samples in it are benign.' The repository does NOT document how that determination was made (no provenance, collection source, signature, AV verdict or analyst review is described).",
+      "label_definition_malicious": "README, verbatim: '**malicious_pure**: The samples are malicious.' The underlying evidence is NOT documented in the repository; the accompanying paper is paywalled, so the evidence basis could not be verified from an accessible source.",
+      "label_qualification_retained": "source-asserted category labels; NOT verified ground truth; the source's own qualification ('The samples are malicious/benign') is preserved verbatim and not upgraded",
+      "number_of_sources_within_corpus": null,
+      "number_of_sources_within_corpus_note": "NOT MEASURED — the repository supplies no per-sample origin metadata",
+      "documented_collection_period": null,
+      "documented_collection_period_note": "NOT DOCUMENTED — no dates in README or file metadata",
+      "known_family_or_campaign_metadata": null,
+      "known_family_or_campaign_metadata_note": "NOT SUPPLIED — no family/campaign labels in the corpus",
+      "known_overlap_with_existing_data": "6954 of 8518 raw samples (81.64%) are byte-identical to a sample already present in wwe123/Benign_and_malicious_PowerShell_scripts",
+      "known_overlap_with_existing_data_count": 6954,
+      "known_overlap_with_existing_data_share": 0.816389,
+      "license_review_status": "LICENSE_REVIEW_REQUIRED",
+      "acceptance_status": "accepted_with_material_limitations",
+      "rejection_reason": null,
+      "limitations": [
+        "81.6% byte-identical overlap with the existing corpus: the source is NOT independent at corpus level, only its 1543 non-overlapping samples are",
+        "label evidence undocumented in the repository (paper paywalled)",
+        "no LICENSE file; only a citation request in the README",
+        "after deduplication and the PowerShell type gate the accepted set is 1541 benign / 2 malicious, so it functions as a one-class benign supplement, not a two-class expansion"
+      ]
+    },
+    {
+      "source_name": "rr4433/Powershell_Malware_Detection_Dataset",
+      "source_url": "https://huggingface.co/datasets/rr4433/Powershell_Malware_Detection_Dataset",
+      "source_version_or_commit": "sha f1cc55e05f89eb679d515d400b1a74559b42e705; last modified 2024-11-27T01:24:07Z",
+      "retrieval_date": "2026-10-09",
+      "source_license": null,
+      "source_license_evidence": "Hugging Face dataset card carries no 'license:' tag and the README YAML has no license key",
+      "raw_bytes_available": true,
+      "raw_bytes_form": "parquet shards with filename/content/label columns",
+      "powerShell_type_confirmed": null,
+      "powerShell_type_confirmed_note": "NOT MEASURED — not downloaded (rejected earlier on labels)",
+      "benign_count": null,
+      "malicious_count": null,
+      "row_count": 37559,
+      "row_count_evidence": "train 25,832 + test 11,727 (verified HF dataset_info)",
+      "download_size_bytes": 7363407260,
+      "label_definition_benign": "NOT DOCUMENTED",
+      "label_definition_malicious": "NOT DOCUMENTED — the card exposes an integer column 'label' with no stated semantics; the README is auto-generated YAML only (no prose)",
+      "label_qualification_retained": null,
+      "number_of_sources_within_corpus": null,
+      "documented_collection_period": null,
+      "known_family_or_campaign_metadata": null,
+      "known_overlap_with_existing_data": null,
+      "known_overlap_with_existing_data_note": "NOT MEASURED — source rejected before acquisition",
+      "license_review_status": "LICENSE_REVIEW_REQUIRED",
+      "acceptance_status": "rejected",
+      "rejection_reason": "label semantics undocumented (gate 3): a bare integer 'label' with no definition cannot support labeled training; no license declared either",
+      "limitations": []
+    },
+    {
+      "source_name": "dessertlab/offensive-powershell (-> PSStrikes-commands)",
+      "source_url": "https://huggingface.co/datasets/dessertlab/offensive-powershell",
+      "source_version_or_commit": "resolved id dessertlab/PSStrikes-commands; sha 1b71c152af5ebc8701c475c77097adcb5928b711; last modified 2024-05-02T14:02:45Z",
+      "retrieval_date": "2026-10-09",
+      "source_license": "gpl-3.0",
+      "source_license_evidence": "'license: gpl-3.0' in README YAML and HF license tag",
+      "raw_bytes_available": true,
+      "raw_bytes_form": "3 parquet shards",
+      "powerShell_type_confirmed": null,
+      "powerShell_type_confirmed_note": "NOT MEASURED — rejected on absence of labels",
+      "benign_count": 0,
+      "malicious_count": 0,
+      "row_count": 1127,
+      "row_count_evidence": "train 901 + test 113 + dev 113 (verified HF dataset_info)",
+      "label_definition_benign": "NOT APPLICABLE — no label column exists",
+      "label_definition_malicious": "NOT APPLICABLE — no label column exists",
+      "label_qualification_retained": null,
+      "number_of_sources_within_corpus": null,
+      "documented_collection_period": null,
+      "known_family_or_campaign_metadata": null,
+      "known_overlap_with_existing_data": null,
+      "known_overlap_with_existing_data_note": "NOT MEASURED — source rejected before acquisition",
+      "license_review_status": "LICENSE_REVIEW_COMPLETED",
+      "acceptance_status": "rejected",
+      "rejection_reason": "no benign/malicious label field at all (gate 3): features are 'nl' and 'code' only, so it cannot serve as a labeled source for either class",
+      "limitations": [
+        "one-class and unlabeled by construction"
+      ]
+    }
+  ],
+  "candidates_investigated": 3,
+  "candidates_accepted": 1,
+  "candidates_rejected": 2,
+  "local_records_inspected": [
+    {
+      "path": "docs/audit/DATASET_STRATEGY.md",
+      "finding": "prior project record listed 'PowerShell malicious-detection (das-lab)' at https://github.com/das-lab/malicious-powershell-detection as ABSENT with license 'verify' — re-verified this sprint: HTTP 404, repository does not exist under that name",
+      "verified_status": 404
+    },
+    {
+      "path": "experiments/script_ml_foundation.json",
+      "finding": "existing single-source baseline and license gap"
+    }
+  ],
+  "independence_assessment": {
+    "claim_tested": "a different repository URL implies independent samples",
+    "result": "REFUTED",
+    "evidence": "6954 of 8518 MPSD samples (81.64%) are byte-identical to samples in the existing wwe123 corpus",
+    "disposition_by_label": {
+      "benign": {
+        "accepted": 1541,
+        "cross_source_duplicate": 2754,
+        "duplicate_within_source": 1,
+        "type_mismatch": 20
+      },
+      "malicious": {
+        "accepted": 2,
+        "cross_source_duplicate": 4194,
+        "cross_source_label_conflict": 6
+      }
+    },
+    "cross_source_label_conflicts": 6,
+    "independent_subset_size": 1543
+  },
+  "acquisition": {
+    "source_name": "MPSD (das-lab/mpsd)",
+    "download_url": "https://codeload.github.com/das-lab/mpsd/tar.gz/refs/heads/main",
+    "expected_bytes": null,
+    "actual_bytes": 38184070,
+    "publisher_checksum": "NOT_PUBLISHED",
+    "locally_calculated_sha256": "ed6e7f8b2809e5c02076d0c93918d2cc1c3f56a737bbf7b4ce84d686d714c047",
+    "locally_calculated_sha256_reverified": "ed6e7f8b2809e5c02076d0c93918d2cc1c3f56a737bbf7b4ce84d686d714c047",
+    "archive_integrity_verified": true,
+    "retrieval_timestamp": "2026-10-09T16:44:39.658431+00:00",
+    "download_outcome": "SUCCESS",
+    "download_elapsed_s": 15.12,
+    "archive_members": 12721,
+    "synthetic_members_excluded": 4202,
+    "raw_sample_count": 8518,
+    "storage_path": "E:\\MalGuard-data\\powershell\\mpsd",
+    "storage_note": "raw bytes stored outside the repository (project convention)"
+  },
+  "deduplication": {
+    "partition": {
+      "invalid_sample": 0,
+      "cross_source_duplicate": 6948,
+      "cross_source_label_conflict": 6,
+      "label_conflict": 0,
+      "duplicate_within_source": 1,
+      "type_mismatch": 20,
+      "accepted": 1543,
+      "total": 8518
+    },
+    "precedence": [
+      "invalid_sample",
+      "cross_source_duplicate",
+      "cross_source_label_conflict",
+      "label_conflict",
+      "duplicate_within_source",
+      "type_mismatch",
+      "accepted"
+    ],
+    "raw_sample_count": 8518,
+    "accepted_sample_count": 1543,
+    "duplicate_count": 1,
+    "type_mismatch_count": 20,
+    "within_source_repeated_hashes": 557,
+    "within_source_repeated_copies": 2316,
+    "cross_source_duplicate_count": 6948,
+    "cross_source_label_conflict_count": 6,
+    "label_conflict_count": 0,
+    "invalid_sample_count": 0,
+    "raw_overlap_count": 6954,
+    "raw_overlap_share": 0.816389,
+    "cross_source_examples": [
+      {
+        "sha256": "12910b0b5ea46a62ccd433167b316a37bfc4e9b4a4af8a749a03adcc66e3b4e8",
+        "declared_label": "benign",
+        "mps_d_filename": "1.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00008-of-00010_row01125.ps1"
+      },
+      {
+        "sha256": "c98771e65e854ae643dbefaf18d6b3389a55724da76a55fe34dc3308814dce46",
+        "declared_label": "benign",
+        "mps_d_filename": "10.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00007-of-00010_row00202.ps1"
+      },
+      {
+        "sha256": "fdd192340e4d55484c4377495b40a879aa15044b1566ea8f981edcc6e45894f1",
+        "declared_label": "benign",
+        "mps_d_filename": "100.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00009-of-00010_row01441.ps1"
+      },
+      {
+        "sha256": "a1013233c3481f80fa929247d3df53cba663e716994dd5ad79d6600212eb674b",
+        "declared_label": "benign",
+        "mps_d_filename": "1000.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00006-of-00010_row01471.ps1"
+      },
+      {
+        "sha256": "659966bad738ac4af89eec253a3b543d7b5f5393502c4310950ff2cc351d0cc7",
+        "declared_label": "benign",
+        "mps_d_filename": "1001.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00009-of-00010_row01690.ps1"
+      },
+      {
+        "sha256": "66526beea33067d5fefc038584b01130cedf747ca63331dd19600f7ac279d4e7",
+        "declared_label": "benign",
+        "mps_d_filename": "1002.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00009-of-00010_row02411.ps1"
+      },
+      {
+        "sha256": "553018136aca96b9cebdfeb87caed01442bed781f4fb90ef6555bbbcff0dc3bd",
+        "declared_label": "benign",
+        "mps_d_filename": "1003.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00009-of-00010_row02515.ps1"
+      },
+      {
+        "sha256": "26b62a32ab836508f96573702f487cc5d49becb52cdbd6947230e6e82e75cd90",
+        "declared_label": "benign",
+        "mps_d_filename": "1004.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00006-of-00010_row01237.ps1"
+      },
+      {
+        "sha256": "f8fb2e3fed7ff42404cd5d6f5cd084352733f7fec78adf0d22982dbc10c89f78",
+        "declared_label": "benign",
+        "mps_d_filename": "1005.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00005-of-00010_row02404.ps1"
+      },
+      {
+        "sha256": "6a7da85d4c76d85f78dc7594c86f24e1f096dd1ef31f8d0feead565ad6a4c8bf",
+        "declared_label": "benign",
+        "mps_d_filename": "1006.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00005-of-00010_row01629.ps1"
+      }
+    ],
+    "label_conflict_examples": [
+      {
+        "sha256": "9191183f24df72011b68655ca9bce5f2d1d1313a64ba67a42aa0c677add868ca",
+        "kind": "cross_source",
+        "mps_d_label": "malicious",
+        "existing_label": "benign",
+        "mps_d_filename": "git_130.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00007-of-00010_row02222.ps1"
+      },
+      {
+        "sha256": "e776d82de21ab5b31bf7f82827a29fbcedf3f6aa0e95e3e725eda9e4be061fb3",
+        "kind": "cross_source",
+        "mps_d_label": "malicious",
+        "existing_label": "benign",
+        "mps_d_filename": "git_18.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00005-of-00010_row02243.ps1"
+      },
+      {
+        "sha256": "2fb27fc77617861e83a76a4366ce22acfa00f1654627d1c8ff4d97a237e93cb0",
+        "kind": "cross_source",
+        "mps_d_label": "malicious",
+        "existing_label": "benign",
+        "mps_d_filename": "git_49.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00008-of-00010_row01159.ps1"
+      },
+      {
+        "sha256": "8bacaffcb88b895658b7268dee3f4d87733594824cdd520e6a467866940a4045",
+        "kind": "cross_source",
+        "mps_d_label": "malicious",
+        "existing_label": "benign",
+        "mps_d_filename": "git_51.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00009-of-00010_row00554.ps1"
+      },
+      {
+        "sha256": "38cacab664e22f8782e6417860d26d2c4989147f56671f6bdf9b7616c07e94e9",
+        "kind": "cross_source",
+        "mps_d_label": "malicious",
+        "existing_label": "benign",
+        "mps_d_filename": "git_60.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00005-of-00010_row01304.ps1"
+      },
+      {
+        "sha256": "4aecb6af96e94d2397c7a3f568bb592c65d6980839ac8841c67baa856711c2d9",
+        "kind": "cross_source",
+        "mps_d_label": "malicious",
+        "existing_label": "benign",
+        "mps_d_filename": "git_9.ps1",
+        "existing_member": "./ast_ps1_by_label/0/train-00007-of-00010_row01616.ps1"
+      }
+    ],
+    "existing_corpus_distinct_sha256": 26260,
+    "dataset_digest": "5c8c1312eac241cb8f6beab8784ca8be544d7ca51de9587156cd02b59e286a5a",
+    "digest_algorithm": "sha256",
+    "digest_scope": "sha256 over sorted 'declared_label:content_sha256' lines of accepted samples"
+  },
+  "validation": {
+    "method": "static byte/text inspection only; samples never executed",
+    "raw_sample_count": 8518,
+    "nonempty_count": 8518,
+    "invalid_sample_count": 0,
+    "sha256_reproducible": true,
+    "detected_type_distribution_all_valid": {
+      "powershell": 8489,
+      "unknown": 25,
+      "python": 3,
+      "javascript": 1
+    },
+    "type_gate": "accepted manifest requires detected_type == 'powershell'",
+    "type_mismatch_count": 20,
+    "type_mismatch_distribution": {
+      "unknown": 18,
+      "python": 1,
+      "javascript": 1
+    },
+    "powershell_confirmed_count": 1543,
+    "detected_type_distribution_accepted": {
+      "powershell": 1543
+    },
+    "non_powershell_accepted": {},
+    "powershell_share_of_accepted": 1.0,
+    "powershell_share_of_dedup_passed": 0.987204,
+    "byte_size_accepted": {
+      "min": 16,
+      "max": 1263733,
+      "median": 2483
+    },
+    "feature_extraction_performed": false,
+    "feature_extraction_note": "not performed — source validation does not require it and the sprint forbids schema changes"
+  },
+  "benign_count": 1541,
+  "malicious_count": 2,
+  "class_completeness": "two_class",
+  "class_note": "The accepted supplemental set is reported verbatim. It must not be described as a balanced or complete two-class dataset.",
+  "coverage": {
+    "measured_samples": 1543,
+    "non_ascii_byte_samples": 1528,
+    "non_ascii_share": 0.990279,
+    "utf16_le_bom_samples": 0,
+    "utf8_bom_samples": 1527,
+    "encoding_artifact_by_label": {
+      "benign": {
+        "total": 4316,
+        "utf8_bom": 1530,
+        "utf16_bom": 0,
+        "utf8_bom_share": 0.354495
+      },
+      "malicious": {
+        "total": 4202,
+        "utf8_bom": 0,
+        "utf16_bom": 0,
+        "utf8_bom_share": 0.0
+      }
+    },
+    "encoding_artifact_note": "byte-order-mark presence measured over ALL raw samples by declared label; a class-correlated encoding artifact is a leakage risk, not evidence of maliciousness",
+    "crlf_line_ending_samples": 0,
+    "crlf_share": 0.0,
+    "static_marker_counts": {
+      "reflection": 107,
+      "frombase64": 21,
+      "invoke_expression": 27,
+      "join_obfuscation": 97,
+      "char_cast": 54,
+      "downloadstring": 10,
+      "amsi": 1,
+      "encoded_command": 1
+    },
+    "static_marker_note": "substring presence in raw bytes only; a marker is NOT an indicator of maliciousness and is not used to assign or alter any label",
+    "line_count": {
+      "min": 1,
+      "max": 9206,
+      "median": 84
+    },
+    "collection_period": null,
+    "collection_period_note": "NOT DOCUMENTED by the source",
+    "family_or_campaign_metadata": null,
+    "family_or_campaign_note": "NOT SUPPLIED by the source"
+  },
+  "class_assessment": "near-one-class: 1541 benign / 2 malicious accepted. The malicious class is too small to train on or evaluate against and must not be presented as a complete two-class expansion.",
+  "limitations": [
+    "The accepted supplemental set is 1541 benign / 2 malicious — effectively a one-class benign supplement.",
+    "81.6% of the acquired source is byte-identical to the existing corpus, so corpus-level independence was REFUTED.",
+    "Label evidence for both classes is undocumented in the accessible repository (accompanying paper paywalled); labels remain source-asserted.",
+    "No LICENSE file exists for the accepted source — LICENSE_REVIEW_REQUIRED; redistribution rights are not established.",
+    "No collection period, family or campaign metadata is supplied.",
+    "No model was trained; no generalization, accuracy or discrimination claim is made or supported by this sprint."
+  ],
+  "training_performed": false,
+  "production_changes": false,
+  "final_decision": "POWERSHELL_SOURCE_PARTIALLY_VALIDATED",
+  "final_decision_rationale": "An independent raw-PS1 two-class source with explicit, verbatim category definitions was acquired and reproducibly validated (archive SHA-256 re-verified, exact-partition deduplication, static PowerShell type gating), but three material limitations remain: label evidence is undocumented, the license is unresolved (LICENSE_REVIEW_REQUIRED), and 81.6% overlap means the source is not independent — the usable remainder is a one-class benign supplement (1541 benign / 2 malicious)."
+}
