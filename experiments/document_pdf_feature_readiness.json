@@ -1,0 +1,1443 @@
+{
+  "experiment": "document_pdf_feature_readiness",
+  "purpose": "static feature-extraction readiness & structural coverage assessment for the acquired malicious-only PDF corpus; NOT a classification experiment",
+  "manifest_baseline": {
+    "manifest_path": "experiments/document_pdf_acquisition_manifest.json",
+    "manifest_sample_count": 10485,
+    "accepted_benign": 0,
+    "accepted_malicious": 10485,
+    "manifest_dataset_digest": "1d0d5537dc7fde438aaa629081975a59afee267f52013e833892f2043b16b479",
+    "baseline_verified": true
+  },
+  "feature_schema": {
+    "schema_version": "0.1.0",
+    "schema_id": "21ea8c11811f05a1",
+    "feature_count": 89,
+    "measurement_feature_count": 88,
+    "feature_groups": {
+      "reused_base": 38,
+      "document_malware": 50,
+      "document_type_code": 1
+    },
+    "pdf_specific_feature_count": 17,
+    "pdf_structure_reused_count": 6,
+    "pdf_malware_count": 11,
+    "bounds": {
+      "analysis_window": 16777216,
+      "text_region": 1048576
+    }
+  },
+  "smoke_test": {
+    "subset_size": 100,
+    "selection": "first 100 manifest samples by sorted SHA-256",
+    "selected": 100,
+    "successful": 100,
+    "failed": 0,
+    "raw_sha256_verified": 100,
+    "vector_dimension": 88,
+    "passed": true
+  },
+  "full_corpus_extraction": {
+    "manifest_sample_count": 10485,
+    "extraction_records_count": 10485,
+    "resolved_sample_count": 10485,
+    "missing_sample_count": 0,
+    "raw_sha256_verification_count": 10485,
+    "valid_pdf_count": 10485,
+    "successful_extraction_count": 10485,
+    "failed_extraction_count": 0,
+    "failure_rate": 0.0,
+    "zero_length_feature_vectors": 0,
+    "nonfinite_value_count": 0,
+    "schema_mismatches": 0,
+    "matrix_shape": [
+      10485,
+      88
+    ],
+    "matrix_storage": "E:\\MalGuard-data\\pdf_feature_readiness\\pdf_feature_matrix.npy",
+    "matrix_committed_to_git": false,
+    "extraction_seconds": 33.29,
+    "status": "COMPLETE"
+  },
+  "failure_analysis": {
+    "failed_count": 0,
+    "failure_reasons": {},
+    "note": "no sample failed; no failure category was observed"
+  },
+  "per_feature_coverage": [
+    {
+      "feature_name": "size_bytes_log1p",
+      "feature_group": "byte_structure",
+      "applicability": "D",
+      "nonzero_count": 10485,
+      "zero_count": 0,
+      "nonzero_rate": 1.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 6014,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "entropy_full",
+      "feature_group": "byte_structure",
+      "applicability": "D",
+      "nonzero_count": 10485,
+      "zero_count": 0,
+      "nonzero_rate": 1.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 10444,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "entropy_head_4096",
+      "feature_group": "byte_structure",
+      "applicability": "D",
+      "nonzero_count": 10485,
+      "zero_count": 0,
+      "nonzero_rate": 1.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 9086,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "null_byte_ratio",
+      "feature_group": "byte_structure",
+      "applicability": "D",
+      "nonzero_count": 9127,
+      "zero_count": 1358,
+      "nonzero_rate": 0.870482,
+      "finite_rate": 1.0,
+      "unique_value_count": 7708,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "printable_ratio",
+      "feature_group": "byte_structure",
+      "applicability": "D",
+      "nonzero_count": 10485,
+      "zero_count": 0,
+      "nonzero_rate": 1.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 8976,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "high_byte_ratio",
+      "feature_group": "byte_structure",
+      "applicability": "D",
+      "nonzero_count": 9919,
+      "zero_count": 566,
+      "nonzero_rate": 0.946018,
+      "finite_rate": 1.0,
+      "unique_value_count": 8951,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "alpha_ratio",
+      "feature_group": "byte_structure",
+      "applicability": "D",
+      "nonzero_count": 10485,
+      "zero_count": 0,
+      "nonzero_rate": 1.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 9515,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "digit_ratio",
+      "feature_group": "byte_structure",
+      "applicability": "D",
+      "nonzero_count": 10485,
+      "zero_count": 0,
+      "nonzero_rate": 1.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 9457,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "whitespace_ratio",
+      "feature_group": "byte_structure",
+      "applicability": "D",
+      "nonzero_count": 10485,
+      "zero_count": 0,
+      "nonzero_rate": 1.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 9149,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "mean_byte",
+      "feature_group": "byte_structure",
+      "applicability": "D",
+      "nonzero_count": 10485,
+      "zero_count": 0,
+      "nonzero_rate": 1.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 10301,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "has_zip_magic",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "has_ole_magic",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "has_pdf_magic",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 10485,
+      "zero_count": 0,
+      "nonzero_rate": 1.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "has_rtf_magic",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "zip_entries_count_log1p",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "zip_file_entries_count_log1p",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "zip_compressed_bytes_log1p",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "zip_uncompressed_bytes_log1p",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "zip_mean_compression_ratio",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "zip_content_types_present",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "zip_rels_present",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "zip_xml_entry_count_log1p",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "zip_media_entry_count_log1p",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "zip_embedded_object_count_log1p",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "zip_vba_project_present",
+      "feature_group": "container_structure",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ole_worddocument_marker",
+      "feature_group": "ole_structure",
+      "applicability": "B",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ole_workbook_marker",
+      "feature_group": "ole_structure",
+      "applicability": "B",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ole_powerpoint_marker",
+      "feature_group": "ole_structure",
+      "applicability": "B",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ole_vba_marker",
+      "feature_group": "ole_structure",
+      "applicability": "B",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_object_count_log1p",
+      "feature_group": "pdf_structure",
+      "applicability": "A",
+      "nonzero_count": 10426,
+      "zero_count": 59,
+      "nonzero_rate": 0.994373,
+      "finite_rate": 1.0,
+      "unique_value_count": 135,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_stream_count_log1p",
+      "feature_group": "pdf_structure",
+      "applicability": "A",
+      "nonzero_count": 10408,
+      "zero_count": 77,
+      "nonzero_rate": 0.992656,
+      "finite_rate": 1.0,
+      "unique_value_count": 93,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_javascript_marker",
+      "feature_group": "pdf_structure",
+      "applicability": "A",
+      "nonzero_count": 8833,
+      "zero_count": 1652,
+      "nonzero_rate": 0.842442,
+      "finite_rate": 1.0,
+      "unique_value_count": 2,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_embedded_file_marker",
+      "feature_group": "pdf_structure",
+      "applicability": "A",
+      "nonzero_count": 1516,
+      "zero_count": 8969,
+      "nonzero_rate": 0.144588,
+      "finite_rate": 1.0,
+      "unique_value_count": 2,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_openaction_marker",
+      "feature_group": "pdf_structure",
+      "applicability": "A",
+      "nonzero_count": 6982,
+      "zero_count": 3503,
+      "nonzero_rate": 0.665904,
+      "finite_rate": 1.0,
+      "unique_value_count": 2,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_encrypt_marker",
+      "feature_group": "pdf_structure",
+      "applicability": "A",
+      "nonzero_count": 33,
+      "zero_count": 10452,
+      "nonzero_rate": 0.003147,
+      "finite_rate": 1.0,
+      "unique_value_count": 2,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "macro_vba_present_anywhere",
+      "feature_group": "format_specific",
+      "applicability": "A/B/C",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ole_encrypted_package_marker",
+      "feature_group": "format_specific",
+      "applicability": "A/B/C",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "xml_declaration_present",
+      "feature_group": "format_specific",
+      "applicability": "A/B/C",
+      "nonzero_count": 56,
+      "zero_count": 10429,
+      "nonzero_rate": 0.005341,
+      "finite_rate": 1.0,
+      "unique_value_count": 2,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "url_http_token_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 1543,
+      "zero_count": 8942,
+      "nonzero_rate": 0.147163,
+      "finite_rate": 1.0,
+      "unique_value_count": 59,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "url_hxxp_token_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 1,
+      "zero_count": 10484,
+      "nonzero_rate": 9.5e-05,
+      "finite_rate": 1.0,
+      "unique_value_count": 2,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ipv4_literal_token_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 535,
+      "zero_count": 9950,
+      "nonzero_rate": 0.051025,
+      "finite_rate": 1.0,
+      "unique_value_count": 8,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "powershell_token_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 7,
+      "zero_count": 10478,
+      "nonzero_rate": 0.000668,
+      "finite_rate": 1.0,
+      "unique_value_count": 3,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "shell_binary_token_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 126,
+      "zero_count": 10359,
+      "nonzero_rate": 0.012017,
+      "finite_rate": 1.0,
+      "unique_value_count": 3,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "activex_scripting_token_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 36,
+      "zero_count": 10449,
+      "nonzero_rate": 0.003433,
+      "finite_rate": 1.0,
+      "unique_value_count": 3,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "javascript_scheme_token_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 1,
+      "zero_count": 10484,
+      "nonzero_rate": 9.5e-05,
+      "finite_rate": 1.0,
+      "unique_value_count": 2,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "windows_path_token_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 132,
+      "zero_count": 10353,
+      "nonzero_rate": 0.012589,
+      "finite_rate": 1.0,
+      "unique_value_count": 7,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "hex_escape_token_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 1351,
+      "zero_count": 9134,
+      "nonzero_rate": 0.128851,
+      "finite_rate": 1.0,
+      "unique_value_count": 31,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "base64_long_token_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 1705,
+      "zero_count": 8780,
+      "nonzero_rate": 0.162613,
+      "finite_rate": 1.0,
+      "unique_value_count": 49,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "high_entropy_block_ratio",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 7693,
+      "zero_count": 2792,
+      "nonzero_rate": 0.733715,
+      "finite_rate": 1.0,
+      "unique_value_count": 299,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "long_numeric_token_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 9375,
+      "zero_count": 1110,
+      "nonzero_rate": 0.894134,
+      "finite_rate": 1.0,
+      "unique_value_count": 248,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "embedded_mz_magic_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 1483,
+      "zero_count": 9002,
+      "nonzero_rate": 0.14144,
+      "finite_rate": 1.0,
+      "unique_value_count": 39,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "embedded_ole_magic_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 5,
+      "zero_count": 10480,
+      "nonzero_rate": 0.000477,
+      "finite_rate": 1.0,
+      "unique_value_count": 2,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "embedded_zip_magic_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 2,
+      "zero_count": 10483,
+      "nonzero_rate": 0.000191,
+      "finite_rate": 1.0,
+      "unique_value_count": 2,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "embedded_elf_magic_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 1,
+      "zero_count": 10484,
+      "nonzero_rate": 9.5e-05,
+      "finite_rate": 1.0,
+      "unique_value_count": 2,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "vba_keyword_token_count_log1p",
+      "feature_group": "blob_obfuscation",
+      "applicability": "D",
+      "nonzero_count": 47,
+      "zero_count": 10438,
+      "nonzero_rate": 0.004483,
+      "finite_rate": 1.0,
+      "unique_value_count": 6,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ole_stream_dir_count_log1p",
+      "feature_group": "ole_malware",
+      "applicability": "B",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ole_storage_dir_count_log1p",
+      "feature_group": "ole_malware",
+      "applicability": "B",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ole_macro_stream_count_log1p",
+      "feature_group": "ole_malware",
+      "applicability": "B",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ole_mbd_stream_count_log1p",
+      "feature_group": "ole_malware",
+      "applicability": "B",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ole_object_pool_stream_present",
+      "feature_group": "ole_malware",
+      "applicability": "B",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ole_embedding_storage_count_log1p",
+      "feature_group": "ole_malware",
+      "applicability": "B",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ole_current_user_stream_present",
+      "feature_group": "ole_malware",
+      "applicability": "B",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ooxml_embedding_entry_count_log1p",
+      "feature_group": "ooxml_malware",
+      "applicability": "C",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ooxml_activex_entry_count_log1p",
+      "feature_group": "ooxml_malware",
+      "applicability": "C",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ooxml_vba_project_entry_count_log1p",
+      "feature_group": "ooxml_malware",
+      "applicability": "C",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ooxml_macro_bin_entry_count_log1p",
+      "feature_group": "ooxml_malware",
+      "applicability": "C",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ooxml_ole_object_entry_count_log1p",
+      "feature_group": "ooxml_malware",
+      "applicability": "C",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ooxml_rels_entry_count_log1p",
+      "feature_group": "ooxml_malware",
+      "applicability": "C",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ooxml_custom_xml_entry_count_log1p",
+      "feature_group": "ooxml_malware",
+      "applicability": "C",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ooxml_webextension_entry_count_log1p",
+      "feature_group": "ooxml_malware",
+      "applicability": "C",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "ooxml_external_relation_token_count_log1p",
+      "feature_group": "ooxml_malware",
+      "applicability": "C",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_javascript_token_count_log1p",
+      "feature_group": "pdf_malware",
+      "applicability": "A",
+      "nonzero_count": 8833,
+      "zero_count": 1652,
+      "nonzero_rate": 0.842442,
+      "finite_rate": 1.0,
+      "unique_value_count": 18,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_openaction_token_count_log1p",
+      "feature_group": "pdf_malware",
+      "applicability": "A",
+      "nonzero_count": 6982,
+      "zero_count": 3503,
+      "nonzero_rate": 0.665904,
+      "finite_rate": 1.0,
+      "unique_value_count": 4,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_aa_token_count_log1p",
+      "feature_group": "pdf_malware",
+      "applicability": "A",
+      "nonzero_count": 405,
+      "zero_count": 10080,
+      "nonzero_rate": 0.038627,
+      "finite_rate": 1.0,
+      "unique_value_count": 12,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_launch_token_count_log1p",
+      "feature_group": "pdf_malware",
+      "applicability": "A",
+      "nonzero_count": 186,
+      "zero_count": 10299,
+      "nonzero_rate": 0.01774,
+      "finite_rate": 1.0,
+      "unique_value_count": 3,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_uri_token_count_log1p",
+      "feature_group": "pdf_malware",
+      "applicability": "A",
+      "nonzero_count": 266,
+      "zero_count": 10219,
+      "nonzero_rate": 0.02537,
+      "finite_rate": 1.0,
+      "unique_value_count": 34,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_embedded_file_token_count_log1p",
+      "feature_group": "pdf_malware",
+      "applicability": "A",
+      "nonzero_count": 1516,
+      "zero_count": 8969,
+      "nonzero_rate": 0.144588,
+      "finite_rate": 1.0,
+      "unique_value_count": 14,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_acroform_token_count_log1p",
+      "feature_group": "pdf_malware",
+      "applicability": "A",
+      "nonzero_count": 2268,
+      "zero_count": 8217,
+      "nonzero_rate": 0.216309,
+      "finite_rate": 1.0,
+      "unique_value_count": 8,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_xfa_token_count_log1p",
+      "feature_group": "pdf_malware",
+      "applicability": "A",
+      "nonzero_count": 1232,
+      "zero_count": 9253,
+      "nonzero_rate": 0.117501,
+      "finite_rate": 1.0,
+      "unique_value_count": 3,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_richmedia_token_count_log1p",
+      "feature_group": "pdf_malware",
+      "applicability": "A",
+      "nonzero_count": 32,
+      "zero_count": 10453,
+      "nonzero_rate": 0.003052,
+      "finite_rate": 1.0,
+      "unique_value_count": 6,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_objstm_token_count_log1p",
+      "feature_group": "pdf_malware",
+      "applicability": "A",
+      "nonzero_count": 316,
+      "zero_count": 10169,
+      "nonzero_rate": 0.030138,
+      "finite_rate": 1.0,
+      "unique_value_count": 18,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "pdf_xref_stream_token_count_log1p",
+      "feature_group": "pdf_malware",
+      "applicability": "A",
+      "nonzero_count": 533,
+      "zero_count": 9952,
+      "nonzero_rate": 0.050835,
+      "finite_rate": 1.0,
+      "unique_value_count": 20,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "rtf_object_token_count_log1p",
+      "feature_group": "rtf_malware",
+      "applicability": "A/B/C",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "rtf_objdata_token_count_log1p",
+      "feature_group": "rtf_malware",
+      "applicability": "A/B/C",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "rtf_hex_escape_token_count_log1p",
+      "feature_group": "rtf_malware",
+      "applicability": "A/B/C",
+      "nonzero_count": 1371,
+      "zero_count": 9114,
+      "nonzero_rate": 0.130758,
+      "finite_rate": 1.0,
+      "unique_value_count": 27,
+      "constant_feature": false,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "rtf_field_hyperlink_token_count_log1p",
+      "feature_group": "rtf_malware",
+      "applicability": "A/B/C",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "xml_external_entity_token_count_log1p",
+      "feature_group": "xml_dde",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    },
+    {
+      "feature_name": "dde_auto_token_count_log1p",
+      "feature_group": "xml_dde",
+      "applicability": "D",
+      "nonzero_count": 0,
+      "zero_count": 10485,
+      "nonzero_rate": 0.0,
+      "finite_rate": 1.0,
+      "unique_value_count": 1,
+      "constant_feature": true,
+      "extraction_failure_association": "NOT MEASURED"
+    }
+  ],
+  "feature_group_summary": {
+    "byte_structure": {
+      "feature_count": 10,
+      "applicability": "D",
+      "non_constant_features": 10,
+      "features_with_any_signal": 10,
+      "all_zero_features": []
+    },
+    "container_structure": {
+      "feature_count": 15,
+      "applicability": "D",
+      "non_constant_features": 0,
+      "features_with_any_signal": 1,
+      "all_zero_features": [
+        "has_zip_magic",
+        "has_ole_magic",
+        "has_rtf_magic",
+        "zip_entries_count_log1p",
+        "zip_file_entries_count_log1p",
+        "zip_compressed_bytes_log1p",
+        "zip_uncompressed_bytes_log1p",
+        "zip_mean_compression_ratio",
+        "zip_content_types_present",
+        "zip_rels_present",
+        "zip_xml_entry_count_log1p",
+        "zip_media_entry_count_log1p",
+        "zip_embedded_object_count_log1p",
+        "zip_vba_project_present"
+      ]
+    },
+    "ole_structure": {
+      "feature_count": 4,
+      "applicability": "B",
+      "non_constant_features": 0,
+      "features_with_any_signal": 0,
+      "all_zero_features": [
+        "ole_worddocument_marker",
+        "ole_workbook_marker",
+        "ole_powerpoint_marker",
+        "ole_vba_marker"
+      ]
+    },
+    "pdf_structure": {
+      "feature_count": 6,
+      "applicability": "A",
+      "non_constant_features": 6,
+      "features_with_any_signal": 6,
+      "all_zero_features": []
+    },
+    "format_specific": {
+      "feature_count": 3,
+      "applicability": "A/B/C",
+      "non_constant_features": 1,
+      "features_with_any_signal": 1,
+      "all_zero_features": [
+        "macro_vba_present_anywhere",
+        "ole_encrypted_package_marker"
+      ]
+    },
+    "blob_obfuscation": {
+      "feature_count": 17,
+      "applicability": "D",
+      "non_constant_features": 17,
+      "features_with_any_signal": 17,
+      "all_zero_features": []
+    },
+    "ole_malware": {
+      "feature_count": 7,
+      "applicability": "B",
+      "non_constant_features": 0,
+      "features_with_any_signal": 0,
+      "all_zero_features": [
+        "ole_stream_dir_count_log1p",
+        "ole_storage_dir_count_log1p",
+        "ole_macro_stream_count_log1p",
+        "ole_mbd_stream_count_log1p",
+        "ole_object_pool_stream_present",
+        "ole_embedding_storage_count_log1p",
+        "ole_current_user_stream_present"
+      ]
+    },
+    "ooxml_malware": {
+      "feature_count": 9,
+      "applicability": "C",
+      "non_constant_features": 0,
+      "features_with_any_signal": 0,
+      "all_zero_features": [
+        "ooxml_embedding_entry_count_log1p",
+        "ooxml_activex_entry_count_log1p",
+        "ooxml_vba_project_entry_count_log1p",
+        "ooxml_macro_bin_entry_count_log1p",
+        "ooxml_ole_object_entry_count_log1p",
+        "ooxml_rels_entry_count_log1p",
+        "ooxml_custom_xml_entry_count_log1p",
+        "ooxml_webextension_entry_count_log1p",
+        "ooxml_external_relation_token_count_log1p"
+      ]
+    },
+    "pdf_malware": {
+      "feature_count": 11,
+      "applicability": "A",
+      "non_constant_features": 11,
+      "features_with_any_signal": 11,
+      "all_zero_features": []
+    },
+    "rtf_malware": {
+      "feature_count": 4,
+      "applicability": "A/B/C",
+      "non_constant_features": 1,
+      "features_with_any_signal": 1,
+      "all_zero_features": [
+        "rtf_object_token_count_log1p",
+        "rtf_objdata_token_count_log1p",
+        "rtf_field_hyperlink_token_count_log1p"
+      ]
+    },
+    "xml_dde": {
+      "feature_count": 2,
+      "applicability": "D",
+      "non_constant_features": 0,
+      "features_with_any_signal": 0,
+      "all_zero_features": [
+        "xml_external_entity_token_count_log1p",
+        "dde_auto_token_count_log1p"
+      ]
+    }
+  },
+  "pdf_structural_coverage": {
+    "pdf_feature_total": 17,
+    "informative_pdf_features": 17,
+    "constant_or_all_zero_pdf_features": [],
+    "non_zero_pdf_features": [
+      {
+        "feature_name": "pdf_object_count_log1p",
+        "nonzero_count": 10426,
+        "nonzero_rate": 0.994373,
+        "unique_value_count": 135
+      },
+      {
+        "feature_name": "pdf_stream_count_log1p",
+        "nonzero_count": 10408,
+        "nonzero_rate": 0.992656,
+        "unique_value_count": 93
+      },
+      {
+        "feature_name": "pdf_javascript_marker",
+        "nonzero_count": 8833,
+        "nonzero_rate": 0.842442,
+        "unique_value_count": 2
+      },
+      {
+        "feature_name": "pdf_embedded_file_marker",
+        "nonzero_count": 1516,
+        "nonzero_rate": 0.144588,
+        "unique_value_count": 2
+      },
+      {
+        "feature_name": "pdf_openaction_marker",
+        "nonzero_count": 6982,
+        "nonzero_rate": 0.665904,
+        "unique_value_count": 2
+      },
+      {
+        "feature_name": "pdf_encrypt_marker",
+        "nonzero_count": 33,
+        "nonzero_rate": 0.003147,
+        "unique_value_count": 2
+      },
+      {
+        "feature_name": "pdf_javascript_token_count_log1p",
+        "nonzero_count": 8833,
+        "nonzero_rate": 0.842442,
+        "unique_value_count": 18
+      },
+      {
+        "feature_name": "pdf_openaction_token_count_log1p",
+        "nonzero_count": 6982,
+        "nonzero_rate": 0.665904,
+        "unique_value_count": 4
+      },
+      {
+        "feature_name": "pdf_aa_token_count_log1p",
+        "nonzero_count": 405,
+        "nonzero_rate": 0.038627,
+        "unique_value_count": 12
+      },
+      {
+        "feature_name": "pdf_launch_token_count_log1p",
+        "nonzero_count": 186,
+        "nonzero_rate": 0.01774,
+        "unique_value_count": 3
+      },
+      {
+        "feature_name": "pdf_uri_token_count_log1p",
+        "nonzero_count": 266,
+        "nonzero_rate": 0.02537,
+        "unique_value_count": 34
+      },
+      {
+        "feature_name": "pdf_embedded_file_token_count_log1p",
+        "nonzero_count": 1516,
+        "nonzero_rate": 0.144588,
+        "unique_value_count": 14
+      },
+      {
+        "feature_name": "pdf_acroform_token_count_log1p",
+        "nonzero_count": 2268,
+        "nonzero_rate": 0.216309,
+        "unique_value_count": 8
+      },
+      {
+        "feature_name": "pdf_xfa_token_count_log1p",
+        "nonzero_count": 1232,
+        "nonzero_rate": 0.117501,
+        "unique_value_count": 3
+      },
+      {
+        "feature_name": "pdf_richmedia_token_count_log1p",
+        "nonzero_count": 32,
+        "nonzero_rate": 0.003052,
+        "unique_value_count": 6
+      },
+      {
+        "feature_name": "pdf_objstm_token_count_log1p",
+        "nonzero_count": 316,
+        "nonzero_rate": 0.030138,
+        "unique_value_count": 18
+      },
+      {
+        "feature_name": "pdf_xref_stream_token_count_log1p",
+        "nonzero_count": 533,
+        "nonzero_rate": 0.050835,
+        "unique_value_count": 20
+      }
+    ],
+    "implemented_only": true
+  },
+  "determinism": {
+    "repeat_check": {
+      "checked": true,
+      "sha256": "0001dcb7233c85770732d138fcfe529f611b609de36e719542c1ec5dedbb508d",
+      "identical": true,
+      "max_abs_diff": 0.0
+    },
+    "malformed_input": [
+      {
+        "fixture": "empty",
+        "status": "ok",
+        "dimension": 88,
+        "all_finite": true
+      },
+      {
+        "fixture": "truncated_header_only",
+        "status": "ok",
+        "dimension": 88,
+        "all_finite": true
+      },
+      {
+        "fixture": "garbage_after_header",
+        "status": "ok",
+        "dimension": 88,
+        "all_finite": true
+      },
+      {
+        "fixture": "no_eof_no_objects",
+        "status": "ok",
+        "dimension": 88,
+        "all_finite": true
+      },
+      {
+        "fixture": "binary_noise",
+        "status": "ok",
+        "dimension": 88,
+        "all_finite": true
+      },
+      {
+        "fixture": "zip_bytes_as_pdf",
+        "status": "ok",
+        "dimension": 88,
+        "all_finite": true
+      },
+      {
+        "fixture": "ole_bytes_as_pdf",
+        "status": "ok",
+        "dimension": 88,
+        "all_finite": true
+      }
+    ],
+    "isolate_bad_file": {
+      "checked": true,
+      "sequence": [
+        {
+          "kind": "good",
+          "extraction_status": "ok",
+          "failure_reason": null
+        },
+        {
+          "kind": "missing",
+          "extraction_status": "failed",
+          "failure_reason": "read_error:FileNotFoundError"
+        },
+        {
+          "kind": "good",
+          "extraction_status": "ok",
+          "failure_reason": null
+        }
+      ],
+      "good_files_ok": true,
+      "missing_file_failed_safely": true,
+      "batch_completed": true
+    }
+  },
+  "conclusion": {
+    "pdf_extraction_functioning": true,
+    "most_pdf_features_informative": true,
+    "schema_revision_recommended": true,
+    "schema_revision_reason": "the contract is OLE/OOXML-weighted: 41 of 88 measurement features (46.6%) are permanently zero on PDFs -- 14 OLE/CFB-specific, 21 OOXML/OPC-specific, 4 RTF-specific and 2 XML/DDE -- and the candidate's document_type_code mapping has no PDF entry"
+  }
+}
