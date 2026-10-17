@@ -24,7 +24,7 @@ from malguard.common.utils.file_utils import safe_ensure_dir
 from malguard.common.utils.hash_utils import sha256_bytes
 from malguard.common.utils.logger import get_logger
 from malguard.core.events import event_bus
-from malguard.core.exceptions import FileTooLarge, QueueAtCapacity
+from malguard.core.exceptions import FileTooLarge, FileTypeNotSupported, QueueAtCapacity
 from malguard.core.file_type_detector import file_type_detector
 from malguard.core.task_queue import task_queue
 from malguard.execution.contracts import AnalysisJob, limits_from_settings
@@ -73,13 +73,27 @@ async def _read_upload_capped(file: UploadFile) -> bytes:
 
 
 def _persist(contents: bytes, safe_name: str) -> tuple[str, Path, ValidationResult]:
-    """Hash, store and classify the upload away from the event loop."""
+    """Hash, classify and store the upload away from the event loop.
+
+    Classification runs **before** anything is written: an upload whose content
+    does not match any supported signature (a text file named ``.pdf``, a
+    zero-byte ``.pdf``, a generic ZIP named ``.apk``) is refused here rather
+    than persisted and queued for a model it was never measured for. The
+    detector is the single authoritative type decision -- routing downstream
+    consumes ``validation.file_type`` and nothing else.
+    """
     file_hash = sha256_bytes(contents)
+    validation = file_type_detector.detect_from_bytes(contents, safe_name)
+    if not validation.valid:
+        # 422 ``file_type_not_supported``, the established contract (same as an
+        # unsupported extension). ``validation.error`` carries the reason.
+        ext = Path(safe_name).suffix.lower() or safe_name
+        reason = validation.error or "content does not match the declared extension"
+        raise FileTypeNotSupported(f"{ext} -- {reason}")
     upload_dir = safe_ensure_dir(settings.upload_path)
     storage_name = f"{file_hash}_{uuid.uuid4().hex[:8]}{Path(safe_name).suffix}"
     storage_path = upload_dir / storage_name
     storage_path.write_bytes(contents)
-    validation = file_type_detector.detect_from_bytes(contents, safe_name)
     return file_hash, storage_path, validation
 
 

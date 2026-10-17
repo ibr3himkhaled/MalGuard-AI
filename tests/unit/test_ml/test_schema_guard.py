@@ -67,6 +67,30 @@ def test_non_numeric_values_are_rejected() -> None:
     assert report.uncoercible == ("b",)
 
 
+def test_nonfinite_values_are_rejected() -> None:
+    # float('nan')/float('inf') coerce, but they are not measurements. A vector
+    # containing one must not be scored, padded or rounded.
+    for bad in (float("nan"), float("inf"), float("-inf"), "nan"):
+        report = check_feature_schema(
+            {"a": 1.0, "b": bad, "c": 3.0}, ["a", "b", "c"], "model fake"
+        )
+        assert report.compatible is False, bad
+        assert report.nonfinite == ("b",), bad
+        assert "non-finite" in report.describe()
+
+
+def test_engine_predict_refuses_nonfinite_features_without_calling_model() -> None:
+    model = _FakeModel(["alpha", "beta"])
+    engine = MLEngine(registry=_FakeRegistry(model))
+
+    with pytest.raises(FeatureSchemaMismatch):
+        engine.predict(
+            {"alpha": float("nan"), "beta": 1.0}, target_analyzer="universal"
+        )
+
+    assert model.predict_calls == 0, "a non-finite vector must never reach the model"
+
+
 def test_extra_features_do_not_break_compatibility() -> None:
     report = check_feature_schema(
         {"a": 1, "b": 2, "c": 3, "unexpected": 4}, ["a", "b", "c"], "model fake"

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from typing import cast
 
@@ -119,6 +120,23 @@ def _is_coercible(value: object) -> bool:
     return True
 
 
+def _is_finite(value: object) -> bool:
+    """Whether ``value`` is a coercible, finite measurement.
+
+    ``float('nan')`` and ``float('inf')`` are coercible but are not
+    measurements. A vector containing one must not be padded, rounded or
+    scored: a model handed a non-finite column produces a probability that is
+    an artefact of the input, not a classification, so the gate refuses before
+    the model is reached.
+    """
+    if isinstance(value, bool):
+        return True
+    try:
+        return math.isfinite(float(cast("str | bytes | bytearray", value)))
+    except (TypeError, ValueError):
+        return False
+
+
 @dataclass(frozen=True)
 class SchemaCompatibility:
     compatible: bool
@@ -131,6 +149,7 @@ class SchemaCompatibility:
     uncoercible: tuple[str, ...]
     required_count: int = 0
     zero_filled: tuple[str, ...] = ()
+    nonfinite: tuple[str, ...] = ()
 
     @property
     def coverage(self) -> float:
@@ -165,6 +184,9 @@ class SchemaCompatibility:
         if self.uncoercible:
             shown = ", ".join(self.uncoercible[:5])
             parts.append(f"non-numeric: {shown}")
+        if self.nonfinite:
+            shown = ", ".join(self.nonfinite[:5])
+            parts.append(f"non-finite: {shown}")
         return "feature schema mismatch: " + "; ".join(parts)
 
 
@@ -198,6 +220,11 @@ def check_feature_schema(
     )
     matched = [name for name in expected if name in provided]
     uncoercible = tuple(name for name in matched if not _is_coercible(features[name]))
+    nonfinite = tuple(
+        name
+        for name in matched
+        if _is_coercible(features[name]) and not _is_finite(features[name])
+    )
 
     coverage = (len(matched) / len(expected)) if expected else 0.0
     coverage_floor = REQUIRED_COVERAGE if required_names is None else 0.0
@@ -205,6 +232,7 @@ def check_feature_schema(
         bool(expected)
         and not missing_required
         and not uncoercible
+        and not nonfinite
         and coverage >= coverage_floor
     )
     return SchemaCompatibility(
@@ -218,4 +246,5 @@ def check_feature_schema(
         uncoercible=uncoercible,
         required_count=len(required),
         zero_filled=missing_optional,
+        nonfinite=nonfinite,
     )

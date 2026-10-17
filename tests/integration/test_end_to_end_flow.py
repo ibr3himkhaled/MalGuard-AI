@@ -40,6 +40,18 @@ def _zip_bytes(*names: str) -> bytes:
     return buf.getvalue()
 
 
+def _apk_bytes() -> bytes:
+    """A minimal Android package: a ZIP with an ``AndroidManifest.xml``.
+
+    Detection recognises an APK by that structure, not by the ``.apk`` name, so
+    a bare ``PK`` local-file header would now be classified as a generic
+    archive. Feature extraction degrades to a zero vector if androguard cannot
+    parse the synthetic manifest, which is exactly what the routing test needs
+    to pin: a *valid* APK still reaches the active production model.
+    """
+    return _zip_bytes("AndroidManifest.xml", "classes.dex")
+
+
 def _upload(client: TestClient, name: str, payload: bytes) -> dict:
     """POST the file and wait for the terminal result payload."""
     created = client.post(
@@ -150,7 +162,7 @@ class TestCapabilityAndMLSurface:
     def test_apk_scored_by_the_active_production_model(
         self, client: TestClient
     ) -> None:
-        result = _upload(client, "sample.apk", b"PK\x03\x04" + b"\x00" * 200)
+        result = _upload(client, "sample.apk", _apk_bytes())
 
         assert result["status"] == "completed"
         assert result["file_type"] == "apk"
@@ -218,7 +230,7 @@ class TestCapabilityAndMLSurface:
                 assert result["verdict"] == "inconclusive"
                 assert result["ml_error"], "a refusal must be recorded"
 
-        _assert_consistent(_upload(client, "sample.apk", b"PK\x03\x04\x00" * 8))
+        _assert_consistent(_upload(client, "sample.apk", _apk_bytes()))
         _assert_consistent(_upload(client, "evil.ps1", b'Invoke-Expression "x"'))
         _assert_consistent(
             _upload(client, "broken.exe", b"MZ" + b"\x00" * 4096)
@@ -231,7 +243,7 @@ class TestHistoryAndResultPresentation:
     def test_history_exposes_detection_ml_status_and_timestamps(
         self, client: TestClient
     ) -> None:
-        _upload(client, "sample.apk", b"PK\x03\x04" + b"\x00" * 200)
+        _upload(client, "sample.apk", _apk_bytes())
         _upload(client, "realistic.exe", _build_minimal_pe())
 
         history = client.get("/api/v1/analyze?page_size=10")
@@ -262,7 +274,7 @@ class TestHistoryAndResultPresentation:
         self, client: TestClient
     ) -> None:
         pe_result = _upload(client, "realistic.exe", _build_minimal_pe())
-        apk_result = _upload(client, "sample.apk", b"PK\x03\x04" + b"\x00" * 200)
+        apk_result = _upload(client, "sample.apk", _apk_bytes())
 
         pe_page = client.get(
             f"/dashboard/analysis/{pe_result['analysis_id']}"

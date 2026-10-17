@@ -57,9 +57,15 @@ class TestAnalyzeEndpoint:
         assert response.status_code in (400, 422)
 
     def test_analyze_apk(self, client: TestClient) -> None:
+        # An APK is a ZIP carrying an Android package structure. A bare
+        # PK local-file header is not one and is classified as an archive.
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("AndroidManifest.xml", "<manifest/>")
+            zf.writestr("classes.dex", "dex")
         response = client.post(
             "/api/v1/analyze/analyze",
-            files={"file": ("test.apk", b"PK\x03\x04" + b"\x00" * 200, "application/octet-stream")},
+            files={"file": ("test.apk", buf.getvalue(), "application/octet-stream")},
         )
         assert response.status_code == 200
         data = response.json()

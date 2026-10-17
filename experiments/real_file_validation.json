@@ -1,0 +1,532 @@
+{
+  "sprint": "real-file-validation",
+  "base_url": "http://127.0.0.1:8000",
+  "upload_cap_bytes": 209715200,
+  "authentication": {
+    "login_status": 200,
+    "session_ttl_seconds": 43200,
+    "user": {
+      "id": "ca539726ed3b43e1a661149c178c4101",
+      "username": "rfv_admin",
+      "role": "admin",
+      "created_at": "2026-10-11T15:09:25.967939+00:00",
+      "last_login_at": "2026-10-17T16:52:18.966531+00:00"
+    },
+    "csrf_source": "POST /api/v1/auth/login response body"
+  },
+  "samples": [
+    {
+      "sample_id": "S01",
+      "filename": "app-release.apk",
+      "bytes": 2442596,
+      "sha256": "d5fae6c7646bbc736daa4b7a9341543eb2e1911416bd714e0196f0561e0369b2",
+      "expected_format": "apk",
+      "test_class": "production-ml-path",
+      "provenance": "locally built Android release APK (real build output)",
+      "upload_http_status": 200,
+      "upload_seconds": 0.12,
+      "upload_body_excerpt": {
+        "status": "queued",
+        "file_type": "apk",
+        "file_name": "app-release.apk",
+        "error": null
+      },
+      "analysis_id": "2c05f211-c014-498b-ad9d-54ca3d6ddf18",
+      "poll_http_status": 200,
+      "poll_attempts": 12,
+      "total_seconds": 2.933,
+      "poll_seconds": 2.814,
+      "detected_format": "apk",
+      "final_status": "completed",
+      "verdict": "malicious",
+      "is_malicious": true,
+      "risk_score": 36.1,
+      "risk_level": "medium",
+      "risk_score_basis": "static analysis indicators plus one bounded model signal",
+      "findings_count": 2,
+      "findings": [
+        {
+          "factor_name": "Model prediction (malicious)",
+          "severity": "medium",
+          "category": "machine_learning",
+          "contribution": 19.7
+        },
+        {
+          "factor_name": "High Entropy",
+          "severity": "high",
+          "category": "structural",
+          "contribution": 16.4
+        }
+      ],
+      "explanation_present": true,
+      "explanation_excerpt": "Risk Score: 36.1/100 \u2014 MEDIUM\n\nRisk Breakdown:\n  Model prediction (malicious): +19.7 pts  [MEDIUM]\n    Model xgboost v1.0 predicted malicious at 66% confidence. This is a probabilistic model output, not an observed behaviour, and it does not raise indicator severity.\n  High Entropy: +16.4 pts  [HIGH",
+      "pe_subtype": null,
+      "error": null,
+      "response_sha256": "d5fae6c7646bbc736daa4b7a9341543eb2e1911416bd714e0196f0561e0369b2",
+      "sha256_matches_upload": true,
+      "inference": {
+        "inference_ran": true,
+        "model_name": "xgboost",
+        "model_version": "1.0",
+        "schema_id": "9e8169dd826762ec",
+        "feature_schema_id": "d0382dd831d6348a",
+        "ml_prediction": 1,
+        "ml_confidence": 0.6569036245346069,
+        "is_scored": true,
+        "ml_error": null,
+        "basis": "model_name + ml_prediction + is_scored all present"
+      },
+      "detail_page": {
+        "http_status": 200,
+        "rendered": true,
+        "html_bytes": 46408,
+        "shows_traceback": false,
+        "mentions_unsupported_ml": false
+      }
+    },
+    {
+      "sample_id": "S02",
+      "filename": "0001-pdf.pdf",
+      "bytes": 1461493,
+      "sha256": "3f7a8798847f5007989069a05345101d137afcc1e971bc69dbc9fc8f5615b886",
+      "expected_format": "pdf",
+      "test_class": "production-ml-path",
+      "provenance": "Napierone corpus PDF (real-world corpus member)",
+      "upload_http_status": 200,
+      "upload_seconds": 0.073,
+      "upload_body_excerpt": {
+        "status": "queued",
+        "file_type": "pdf",
+        "file_name": "0001-pdf.pdf",
+        "error": null
+      },
+      "analysis_id": "6b55a171-1d1b-4963-8139-696859dcc070",
+      "poll_http_status": 200,
+      "poll_attempts": 5,
+      "total_seconds": 1.096,
+      "poll_seconds": 1.024,
+      "detected_format": "pdf",
+      "final_status": "completed",
+      "verdict": "benign",
+      "is_malicious": false,
+      "risk_score": 19.5,
+      "risk_level": "low",
+      "risk_score_basis": "static analysis indicators only; the model produced no malicious signal",
+      "findings_count": 1,
+      "findings": [
+        {
+          "factor_name": "High Entropy",
+          "severity": "high",
+          "category": "structural",
+          "contribution": 19.5
+        }
+      ],
+      "explanation_present": true,
+      "explanation_excerpt": "Risk Score: 19.5/100 \u2014 LOW\n\nRisk Breakdown:\n  High Entropy: +19.5 pts  [HIGH]\n    File entropy is 7.95 (threshold: 6.0)\n\nTop contributors: High Entropy",
+      "pe_subtype": null,
+      "error": null,
+      "response_sha256": "3f7a8798847f5007989069a05345101d137afcc1e971bc69dbc9fc8f5615b886",
+      "sha256_matches_upload": true,
+      "inference": {
+        "inference_ran": true,
+        "model_name": "xgboost",
+        "model_version": "1.0",
+        "schema_id": "9e8169dd826762ec",
+        "feature_schema_id": "d0382dd831d6348a",
+        "ml_prediction": 0,
+        "ml_confidence": 0.011227571405470371,
+        "is_scored": true,
+        "ml_error": null,
+        "basis": "model_name + ml_prediction + is_scored all present"
+      },
+      "detail_page": {
+        "http_status": 200,
+        "rendered": true,
+        "html_bytes": 45123,
+        "shows_traceback": false,
+        "mentions_unsupported_ml": false
+      }
+    },
+    {
+      "sample_id": "S03",
+      "filename": "where.exe",
+      "bytes": 61440,
+      "sha256": "ade557dd65848c5cf6565913cf6e01cf5c9a8033f0d784c4d6932394958d743e",
+      "expected_format": "pe",
+      "test_class": "experimental-blocked-path",
+      "provenance": "Microsoft Windows System32 executable (real, signed PE)",
+      "upload_http_status": 200,
+      "upload_seconds": 0.056,
+      "upload_body_excerpt": {
+        "status": "queued",
+        "file_type": "pe",
+        "file_name": "where.exe",
+        "error": null
+      },
+      "analysis_id": "41c14cc1-3961-40e5-87c5-af2991ed4bd9",
+      "poll_http_status": 200,
+      "poll_attempts": 3,
+      "total_seconds": 0.569,
+      "poll_seconds": 0.513,
+      "detected_format": "pe",
+      "final_status": "completed",
+      "verdict": "inconclusive",
+      "is_malicious": null,
+      "risk_score": 10.0,
+      "risk_level": "low",
+      "risk_score_basis": "static analysis indicators only; no model prediction was available",
+      "findings_count": 1,
+      "findings": [
+        {
+          "factor_name": "Suspicious API Calls",
+          "severity": "medium",
+          "category": "behavioral",
+          "contribution": 10.0
+        }
+      ],
+      "explanation_present": true,
+      "explanation_excerpt": "Risk Score: 10.0/100 \u2014 LOW\n\nRisk Breakdown:\n  Suspicious API Calls: +10.0 pts  [MEDIUM]\n    Found 4 suspicious API calls\n\nTop contributors: Suspicious API Calls",
+      "pe_subtype": "win64",
+      "error": null,
+      "response_sha256": "ade557dd65848c5cf6565913cf6e01cf5c9a8033f0d784c4d6932394958d743e",
+      "sha256_matches_upload": true,
+      "inference": {
+        "inference_ran": false,
+        "model_name": null,
+        "model_version": null,
+        "schema_id": null,
+        "feature_schema_id": null,
+        "ml_prediction": null,
+        "ml_confidence": null,
+        "is_scored": true,
+        "ml_error": "ML classification was withheld: the only validated model for this PE file is an experimental candidate that is explicitly inactive (win64_candidate v0.1.0; is_active=false). An experimental candidate is not invoked for scoring until it has been explicitly activated; static analysis stands and no probability was produced.",
+        "basis": "one or more of model_name / ml_prediction / is_scored absent"
+      },
+      "detail_page": {
+        "http_status": 200,
+        "rendered": true,
+        "html_bytes": 18514,
+        "shows_traceback": false,
+        "mentions_unsupported_ml": false
+      }
+    },
+    {
+      "sample_id": "S04",
+      "filename": "ps_sample_01.ps1",
+      "bytes": 1100469,
+      "sha256": "2f28e6aa02a66d5f313acde3d8b6dba770be7afa057dd72c8489780ed569c3a8",
+      "expected_format": "powershell",
+      "test_class": "static-heuristic-path",
+      "provenance": "wwe123 PowerShell corpus sample (real corpus member)",
+      "upload_http_status": 200,
+      "upload_seconds": 0.065,
+      "upload_body_excerpt": {
+        "status": "queued",
+        "file_type": "script",
+        "file_name": "ps_sample_01.ps1",
+        "error": null
+      },
+      "analysis_id": "55af5363-8c99-4c77-bd15-48ba1475f2c9",
+      "poll_http_status": 200,
+      "poll_attempts": 4,
+      "total_seconds": 0.835,
+      "poll_seconds": 0.769,
+      "detected_format": "script",
+      "final_status": "completed",
+      "verdict": "inconclusive",
+      "is_malicious": null,
+      "risk_score": 52.8,
+      "risk_level": "high",
+      "risk_score_basis": "static analysis indicators only; no model prediction was available",
+      "findings_count": 4,
+      "findings": [
+        {
+          "factor_name": "Encoded Payload",
+          "severity": "high",
+          "category": "obfuscation",
+          "contribution": 15.0
+        },
+        {
+          "factor_name": "Network Indicators",
+          "severity": "medium",
+          "category": "network",
+          "contribution": 16.0
+        },
+        {
+          "factor_name": "Obfuscation Indicators",
+          "severity": "medium",
+          "category": "obfuscation",
+          "contribution": 3.8
+        },
+        {
+          "factor_name": "Dangerous Cmdlets",
+          "severity": "high",
+          "category": "behavioral",
+          "contribution": 18.0
+        }
+      ],
+      "explanation_present": true,
+      "explanation_excerpt": "Risk Score: 52.8/100 \u2014 HIGH\n\nRisk Breakdown:\n  Encoded Payload: +15.0 pts  [HIGH]\n    Detected encoded/obfuscated payload in file\n  Network Indicators: +16.0 pts  [MEDIUM]\n    Found 4 network-related indicators\n  Obfuscation Indicators: +3.8 pts  [MEDIUM]\n    Obfuscation score: 0.38\n  Dangerous Cmdl",
+      "pe_subtype": null,
+      "error": null,
+      "response_sha256": "2f28e6aa02a66d5f313acde3d8b6dba770be7afa057dd72c8489780ed569c3a8",
+      "sha256_matches_upload": true,
+      "inference": {
+        "inference_ran": false,
+        "model_name": null,
+        "model_version": null,
+        "schema_id": null,
+        "feature_schema_id": null,
+        "ml_prediction": null,
+        "ml_confidence": null,
+        "is_scored": true,
+        "ml_error": "model 'universal' (schema 1.0.0) was not trained on 'script' files; supported file types: pe, apk, pdf",
+        "basis": "one or more of model_name / ml_prediction / is_scored absent"
+      },
+      "detail_page": {
+        "http_status": 200,
+        "rendered": true,
+        "html_bytes": 21492,
+        "shows_traceback": false,
+        "mentions_unsupported_ml": false
+      }
+    },
+    {
+      "sample_id": "S05",
+      "filename": "XLS-small.zip",
+      "bytes": 127314754,
+      "sha256": "4d9636de8b0a383c86fa36313ab5f02087ef9fd20f7dc55e1621df5b4f406ee5",
+      "expected_format": "archive",
+      "test_class": "heuristic-path",
+      "provenance": "Napierone corpus ZIP archive (real archive, unmodified)",
+      "upload_http_status": 200,
+      "upload_seconds": 1.639,
+      "upload_body_excerpt": {
+        "status": "queued",
+        "file_type": "archive",
+        "file_name": "XLS-small.zip",
+        "error": null
+      },
+      "analysis_id": "9992c868-4f76-4d19-acbe-6f18ec6ba56d",
+      "poll_http_status": 200,
+      "poll_attempts": 2,
+      "total_seconds": 1.898,
+      "poll_seconds": 0.259,
+      "detected_format": "archive",
+      "final_status": "completed",
+      "verdict": "inconclusive",
+      "is_malicious": null,
+      "risk_score": 0.0,
+      "risk_level": "low",
+      "risk_score_basis": "static analysis indicators only; no model prediction was available",
+      "findings_count": 0,
+      "findings": [],
+      "explanation_present": true,
+      "explanation_excerpt": "Risk Score: 0/100 \u2014 LOW\n\nNo specific risk factors identified.",
+      "pe_subtype": null,
+      "error": null,
+      "response_sha256": "4d9636de8b0a383c86fa36313ab5f02087ef9fd20f7dc55e1621df5b4f406ee5",
+      "sha256_matches_upload": true,
+      "inference": {
+        "inference_ran": false,
+        "model_name": null,
+        "model_version": null,
+        "schema_id": null,
+        "feature_schema_id": null,
+        "ml_prediction": null,
+        "ml_confidence": null,
+        "is_scored": true,
+        "ml_error": "model 'universal' (schema 1.0.0) was not trained on 'archive' files; supported file types: pe, apk, pdf",
+        "basis": "one or more of model_name / ml_prediction / is_scored absent"
+      },
+      "detail_page": {
+        "http_status": 200,
+        "rendered": true,
+        "html_bytes": 16788,
+        "shows_traceback": false,
+        "mentions_unsupported_ml": false
+      }
+    },
+    {
+      "sample_id": "S06",
+      "filename": "README.md",
+      "bytes": 7789,
+      "sha256": "d3189adc08c79ddde8879dea01d919c3314f92104d8e15750d6ea977405522aa",
+      "expected_format": "unknown",
+      "test_class": "unsupported-path",
+      "provenance": "repository README (real file, unsupported extension)",
+      "upload_http_status": 422,
+      "upload_seconds": 0.002,
+      "upload_body_excerpt": {
+        "detail": "Unsupported file type: .md",
+        "error": "file_type_not_supported"
+      },
+      "analysis_id": null,
+      "final_status": "no analysis created"
+    },
+    {
+      "sample_id": "S07",
+      "filename": "empty.pdf",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_format": "pdf",
+      "test_class": "malformed-control",
+      "provenance": "synthetic negative control: zero-byte file, supported extension",
+      "upload_http_status": 200,
+      "upload_seconds": 0.051,
+      "upload_body_excerpt": {
+        "status": "queued",
+        "file_type": "pdf",
+        "file_name": "empty.pdf",
+        "error": null
+      },
+      "analysis_id": "6b23306b-d90e-4bdd-b26a-c5bc11adf7e0",
+      "poll_http_status": 200,
+      "poll_attempts": 2,
+      "total_seconds": 0.311,
+      "poll_seconds": 0.259,
+      "detected_format": "pdf",
+      "final_status": "completed",
+      "verdict": "inconclusive",
+      "is_malicious": null,
+      "risk_score": 0.0,
+      "risk_level": "low",
+      "risk_score_basis": "static analysis indicators only; no model prediction was available",
+      "findings_count": 0,
+      "findings": [],
+      "explanation_present": true,
+      "explanation_excerpt": "Risk Score: 0/100 \u2014 LOW\n\nNo specific risk factors identified.",
+      "pe_subtype": null,
+      "error": null,
+      "response_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256_matches_upload": true,
+      "inference": {
+        "inference_ran": false,
+        "model_name": null,
+        "model_version": null,
+        "schema_id": null,
+        "feature_schema_id": null,
+        "ml_prediction": null,
+        "ml_confidence": null,
+        "is_scored": true,
+        "ml_error": "feature schema mismatch: model xgboost v1.0 expects 231 features (schema d0382dd831d6348a); analyzer supplied 16; 2 matched (0.9% coverage); missing: ac_num_certs, ac_parse_error, ac_self_signed, avg_string_length, bent_max (+48 more)",
+        "basis": "one or more of model_name / ml_prediction / is_scored absent"
+      },
+      "detail_page": {
+        "http_status": 200,
+        "rendered": true,
+        "html_bytes": 16986,
+        "shows_traceback": false,
+        "mentions_unsupported_ml": false
+      }
+    },
+    {
+      "sample_id": "S08",
+      "filename": "notreally.pdf",
+      "bytes": 220,
+      "sha256": "6c86ebcd045ae3ae282d23cf2e02db67af9e3df60e801b479110426f2c7b7ce0",
+      "expected_format": "pdf",
+      "test_class": "malformed-control",
+      "provenance": "synthetic negative control: plain text with a supported extension",
+      "upload_http_status": 200,
+      "upload_seconds": 0.052,
+      "upload_body_excerpt": {
+        "status": "queued",
+        "file_type": "pdf",
+        "file_name": "notreally.pdf",
+        "error": null
+      },
+      "analysis_id": "52e3f7eb-75a1-40a9-bc7f-cef0efe6e43c",
+      "poll_http_status": 200,
+      "poll_attempts": 2,
+      "total_seconds": 0.311,
+      "poll_seconds": 0.259,
+      "detected_format": "pdf",
+      "final_status": "completed",
+      "verdict": "benign",
+      "is_malicious": false,
+      "risk_score": 0.0,
+      "risk_level": "low",
+      "risk_score_basis": "static analysis indicators only; the model produced no malicious signal",
+      "findings_count": 0,
+      "findings": [],
+      "explanation_present": true,
+      "explanation_excerpt": "Risk Score: 0/100 \u2014 LOW\n\nNo specific risk factors identified.",
+      "pe_subtype": null,
+      "error": null,
+      "response_sha256": "6c86ebcd045ae3ae282d23cf2e02db67af9e3df60e801b479110426f2c7b7ce0",
+      "sha256_matches_upload": true,
+      "inference": {
+        "inference_ran": true,
+        "model_name": "xgboost",
+        "model_version": "1.0",
+        "schema_id": "9e8169dd826762ec",
+        "feature_schema_id": "d0382dd831d6348a",
+        "ml_prediction": 0,
+        "ml_confidence": 0.34098827838897705,
+        "is_scored": true,
+        "ml_error": null,
+        "basis": "model_name + ml_prediction + is_scored all present"
+      },
+      "detail_page": {
+        "http_status": 200,
+        "rendered": true,
+        "html_bytes": 43942,
+        "shows_traceback": false,
+        "mentions_unsupported_ml": false
+      }
+    }
+  ],
+  "error_cases": [
+    {
+      "case_id": "E01",
+      "purpose": "anonymous GET is refused by the access policy",
+      "http_status": 401,
+      "body_excerpt": "{\"detail\": \"Authentication required.\", \"error\": \"unauthorized\"}"
+    },
+    {
+      "case_id": "E02",
+      "purpose": "POST without X-CSRF-Token is refused",
+      "http_status": 403,
+      "body_excerpt": "{\"detail\": \"CSRF validation failed. Reload the page and try again.\", \"error\": \"csrf_failed\"}"
+    },
+    {
+      "case_id": "E03",
+      "purpose": "path-traversal filename is refused",
+      "http_status": 422,
+      "body_excerpt": "{\"detail\": \"Path traversal detected in: ../../evil.pdf\", \"error\": \"path_traversal_detected\"}"
+    },
+    {
+      "case_id": "E04",
+      "purpose": "unknown analysis id returns 404 (API)",
+      "http_status": 404,
+      "body_excerpt": "{\"detail\": \"Analysis not found\"}"
+    },
+    {
+      "case_id": "E05",
+      "purpose": "unknown analysis id returns 404 (detail page)",
+      "http_status": 404,
+      "body_excerpt": "{\"detail\": \"Analysis not found\"}"
+    },
+    {
+      "case_id": "E06",
+      "purpose": "multipart request without a file part is refused",
+      "http_status": 429,
+      "body_excerpt": "{\"detail\": \"Too many requests. Please retry later.\", \"error\": \"rate_limited\"}"
+    },
+    {
+      "case_id": "E07",
+      "purpose": "oversized upload is refused by the incremental size guard",
+      "http_status": 429,
+      "body_excerpt": "{\"detail\": \"Too many requests. Please retry later.\", \"error\": \"rate_limited\"}",
+      "declared_limit_bytes": 209715200
+    }
+  ],
+  "post_error_health_status": 200,
+  "history_item_count_before_errors": 24,
+  "history_item_count_after_errors": 24,
+  "api_models_endpoint": {
+    "http_status": 307,
+    "body": ""
+  }
+}

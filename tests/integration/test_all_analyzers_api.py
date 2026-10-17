@@ -8,14 +8,32 @@ from fastapi.testclient import TestClient
 
 class TestAllAnalyzersAPI:
     def test_upload_apk(self, client: TestClient) -> None:
+        # An APK is a ZIP with an Android package structure; recognition reads
+        # the central directory for AndroidManifest.xml (no extraction).
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("AndroidManifest.xml", "<manifest/>")
+            zf.writestr("classes.dex", "dex")
         response = client.post(
             "/api/v1/analyze/upload",
-            files={"file": ("test.apk", b"PK\x03\x04" + b"\x00" * 100, "application/octet-stream")},
+            files={"file": ("test.apk", buf.getvalue(), "application/octet-stream")},
         )
         assert response.status_code == 200
         data = response.json()
         assert data["file_type"] == "apk"
         assert data["status"] == "queued"
+
+    def test_upload_generic_zip_named_apk_is_archive(self, client: TestClient) -> None:
+        # A generic ZIP renamed .apk must not be routed to the APK model.
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("payload.txt", "not an android package")
+        response = client.post(
+            "/api/v1/analyze/upload",
+            files={"file": ("fake.apk", buf.getvalue(), "application/octet-stream")},
+        )
+        assert response.status_code == 200
+        assert response.json()["file_type"] == "archive"
 
     def test_upload_script_ps1(self, client: TestClient) -> None:
         response = client.post(

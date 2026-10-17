@@ -1,0 +1,211 @@
+{
+  "sprint": "FILE_TYPE_VALIDATION",
+  "title": "Signature-first file-type detection and pre-inference compatibility gating",
+  "decision": "FILE_TYPE_VALIDATION_FIXED",
+  "generated_at": "2026-10-17",
+  "repository": {
+    "root": "D:/MalGuard",
+    "branch": "main",
+    "base_commit": "d675b3cd31af690818a60bc2927f26b12f1d718c",
+    "pushed": false
+  },
+  "original_defect": {
+    "summary": "The upload path classified files by filename extension before content signature, so plainly non-PDF content and zero-byte content were routed to the PDF malware model.",
+    "observed": [
+      {
+        "case": "S08",
+        "file": "notreally.pdf",
+        "content": "220 bytes of plain text ('This is not a PDF...')",
+        "old_detected_type": "pdf",
+        "old_outcome": "HTTP 200, queued, completed, verdict=benign, ml_confidence=0.0, inference ran = true"
+      },
+      {
+        "case": "S07",
+        "file": "empty.pdf",
+        "content": "0 bytes",
+        "old_detected_type": "pdf",
+        "old_outcome": "HTTP 200, queued, completed, verdict=inconclusive; the model was only withheld incidentally by a feature-count mismatch, not by an integrity check"
+      }
+    ],
+    "evidence_source": "REAL_FILE_VALIDATION sprint (S01-S08, E01-E07) recorded in docs/product/REAL_FILE_VALIDATION_REPORT.md"
+  },
+  "root_cause": {
+    "statement": "FileTypeDetector.detect/detect_from_bytes preferred the extension when a content signature was absent, and treated a bare missing signature as valid for the extension's family.",
+    "details": [
+      "ValidationResult.valid was True for any recognised extension, even when no content signature was present.",
+      "The API persisted and queued the file on the strength of that extension-only type, so an analysis job existed for content the model was never measured on.",
+      "A zero-byte .pdf passed the size checks (no zero-length rejection existed) and reached feature extraction; ML was refused only later because 16 of 231 features were present."
+    ]
+  },
+  "detection_policy": {
+    "order": "content_signature_then_extension_only_for_signatureless_families",
+    "rules": [
+      "Offset-0 '%PDF' => pdf, regardless of extension.",
+      "Offset-0 'MZ' => pe, regardless of extension.",
+      "Offset-0 ZIP magic (PK\\x03\\x04 / PK\\x05\\x06 / PK\\x07\\x08) => archive; upgraded to apk only if the ZIP central directory contains AndroidManifest.xml.",
+      "Offset-0 RAR / 7z / gzip magic => archive.",
+      "No signature and extension in {.pdf, .exe, .dll, .sys, .scr, .ocx, .cpl, .com, .msi, .apk} => unknown / valid=false (refused).",
+      "No signature and extension in SCRIPT_EXTENSIONS => script (extension is the contract; scripts have no offset-0 signature).",
+      "No signature and extension in ARCHIVE_EXTENSIONS (.zip/.rar/.7z/.tar/.gz) => archive (preserves existing .tar/.gz recognition).",
+      "Otherwise => unknown / valid=false."
+    ],
+    "apk_recognition": "A .apk is an APK only when its ZIP container has an 'AndroidManifest.xml' root entry. Only the ZIP central directory is read; nothing is extracted and no DEX/manifest/payload is executed.",
+    "pdf_recognition": "Recognition is a '\\u0025PDF' prefix check (the pre-existing offset-0 contract). A header is sufficient; successful rendering is not required, so malformed/truncated PDFs remain recognisable for static analysis."
+  },
+  "extension_mismatch_matrix": [
+    {"id": "A", "input": "valid PDF, .pdf", "detected": "pdf", "http": 200, "route": "pdf analyzer", "model_reachable": true, "proof": ["test_file_type_detector.py::TestDetectPDF::test_pdf_header_is_pdf", "test_file_type_validation.py::TestCompatibleRoutesPreserved::test_valid_pdf_is_routed_to_pdf"]},
+    {"id": "B", "input": "empty file, .pdf", "detected": "unknown", "http": 422, "route": "none", "model_reachable": false, "proof": ["test_file_type_detector.py::TestDetectPDF::test_empty_file_named_pdf_is_refused", "test_file_type_validation.py::TestRejectedBeforeAnyJob::test_empty_file_named_pdf_is_rejected"]},
+    {"id": "C", "input": "plain text, .pdf", "detected": "unknown", "http": 422, "route": "none", "model_reachable": false, "proof": ["test_file_type_detector.py::TestDetectPDF::test_plain_text_named_pdf_is_refused", "test_file_type_validation.py::TestRejectedBeforeAnyJob::test_plain_text_named_pdf_is_rejected"]},
+    {"id": "D", "input": "ZIP archive, .pdf", "detected": "archive", "http": 200, "route": "archive analyzer", "model_reachable": false, "proof": ["test_file_type_detector.py::TestDetectArchive::test_zip_container_named_pdf_is_archive_not_pdf", "test_file_type_validation.py::TestContentDecidesTheRoute::test_zip_named_pdf_is_not_routed_to_pdf", "test_file_type_validation.py::TestInferenceGate::test_archive_is_refused_before_the_model"]},
+    {"id": "E-misleading", "input": "valid PDF, .zip", "detected": "pdf", "http": 200, "route": "pdf analyzer", "model_reachable": true, "proof": ["test_file_type_detector.py::TestDetectPDF::test_pdf_content_with_misleading_zip_extension_is_pdf", "test_file_type_validation.py::TestContentDecidesTheRoute::test_pdf_with_misleading_extension_uses_content"]},
+    {"id": "E-missing", "input": "valid PDF, no extension", "detected": "rejected by upload allow-list before detection", "http": 422, "route": "none", "model_reachable": false, "proof": ["test_file_type_validation.py::TestContentDecidesTheRoute::test_pdf_with_no_extension_is_rejected_by_upload_contract"]},
+    {"id": "F", "input": "valid PE (MZ), .exe", "detected": "pe", "http": 200, "route": "pe analyzer", "model_reachable": "pe subtype gate (inconclusive when no measured subtype)", "proof": ["test_file_type_detector.py::TestDetectPE::test_mz_header_is_pe", "test_file_type_validation.py::TestCompatibleRoutesPreserved::test_valid_pe_is_routed_to_pe"]},
+    {"id": "G", "input": "non-PE bytes, .exe", "detected": "unknown", "http": 422, "route": "none", "model_reachable": false, "proof": ["test_file_type_detector.py::TestDetectPE::test_non_pe_bytes_named_exe_are_refused", "test_file_type_validation.py::TestRejectedBeforeAnyJob::test_non_pe_bytes_named_exe_are_rejected"]},
+    {"id": "H", "input": "valid APK (ZIP + AndroidManifest.xml), .apk", "detected": "apk", "http": 200, "route": "apk analyzer -> universal model", "model_reachable": true, "proof": ["test_file_type_detector.py::TestDetectAPK::test_android_package_structure_is_apk", "test_file_type_validation.py::TestCompatibleRoutesPreserved::test_valid_apk_is_routed_to_apk", "test_end_to_end_flow.py::TestCapabilityAndMLSurface::test_apk_scored_by_the_active_production_model"]},
+    {"id": "I", "input": "generic ZIP, .apk", "detected": "archive", "http": 200, "route": "archive analyzer", "model_reachable": false, "proof": ["test_file_type_detector.py::TestDetectAPK::test_bare_zip_magic_named_apk_is_not_an_apk", "test_file_type_detector.py::TestDetectArchive::test_generic_zip_named_apk_is_archive_not_apk", "test_file_type_validation.py::TestContentDecidesTheRoute::test_generic_zip_named_apk_is_not_routed_to_apk", "test_all_analyzers_api.py::TestAllAnalyzersAPI::test_upload_generic_zip_named_apk_is_archive"]},
+    {"id": "J", "input": "unsupported type (.md / .xyz)", "detected": "unknown", "http": 422, "route": "none", "model_reachable": false, "proof": ["test_file_type_detector.py::TestDetectUnknown::test_unsupported_text_extension_is_refused", "test_file_type_validation.py::TestRejectedBeforeAnyJob::test_unsupported_extension_is_rejected"]},
+    {"id": "K", "input": "malformed/truncated PDF ('%PDF-1.4\\n' only)", "detected": "pdf", "http": 200, "route": "pdf analyzer; ML only if schema-compatible", "model_reachable": "gated by feature-schema compatibility; never forced", "proof": ["test_file_type_validation.py::TestContentDecidesTheRoute::test_truncated_pdf_header_is_still_recognised", "test_schema_guard.py::test_predict_raises_for_incompatible_features"]},
+    {"id": "L", "input": "feature-vector dimension mismatch", "detected": "n/a", "http": "n/a (engine level)", "route": "none", "model_reachable": false, "proof": ["test_schema_guard.py::test_predict_raises_for_incompatible_features"]},
+    {"id": "M", "input": "non-finite feature values (nan/inf)", "detected": "n/a", "http": "n/a (engine level)", "route": "none", "model_reachable": false, "proof": ["test_schema_guard.py::test_nonfinite_values_are_rejected", "test_schema_guard.py::test_engine_predict_refuses_nonfinite_features_without_calling_model"]},
+    {"id": "N", "input": "inactive experimental PE candidate (win32)", "detected": "pe", "http": "n/a (routing level)", "route": "refused: ExperimentalCandidateInactive", "model_reachable": false, "proof": ["test_win32_model_routing.py::TestWin32Routing::test_a_win32_upload_does_not_invoke_the_inactive_win32_candidate"]},
+    {"id": "O", "input": "valid APK end-to-end", "detected": "apk", "http": 200, "route": "apk analyzer -> active universal model", "model_reachable": true, "proof": ["test_end_to_end_flow.py::TestCapabilityAndMLSurface::test_apk_scored_by_the_active_production_model"]}
+  ],
+  "invalid_input_behavior": {
+    "mechanism": "malguard.api.routes.analyze._persist classifies before writing or queueing; an invalid detection raises core.exceptions.FileTypeNotSupported, mapped by the server to HTTP 422 with error='file_type_not_supported'.",
+    "properties": [
+      "The upload is not written to the upload directory.",
+      "No analysis record is created and no worker job is scheduled, so no model can be invoked.",
+      "validation.error carries the machine-readable reason (empty content, missing PDF header, missing PE header, non-Android ZIP, unrecognised signature).",
+      "The 422 envelope is the pre-existing contract, identical to an unsupported extension."
+    ]
+  },
+  "pre_inference_gate": {
+    "entry_point": "malguard.ml.inference.InferenceService.predict / predict_pe -> malguard.ml.engine.MLEngine.predict",
+    "conditions": [
+      {"condition": "actual input type is known", "enforced_by": "FileTypeDetector (detection) + upload rejection", "status": "enforced"},
+      {"condition": "type-specific validation passed", "enforced_by": "PDF '%PDF' prefix check; PE 'MZ' prefix check; APK AndroidManifest.xml structural check", "status": "enforced"},
+      {"condition": "selected capability supports the type", "enforced_by": "malguard.ml.inference.InferenceService.check via malguard.ml.compatibility", "status": "pre-existing, unchanged"},
+      {"condition": "model is active", "enforced_by": "registry is_active gate (ExperimentalCandidateInactive)", "status": "pre-existing, unchanged"},
+      {"condition": "feature vector satisfies the schema contract", "enforced_by": "malguard.ml.schema.check_feature_schema (required-key coverage)", "status": "pre-existing, unchanged"},
+      {"condition": "feature vector contains finite measurements", "enforced_by": "malguard.ml.schema.check_feature_schema nonfinite rejection (ADDED)", "status": "added"},
+      {"condition": "model/schema identity compatible", "enforced_by": "malguard.ml.engine._schema_for / feature_schema_id", "status": "pre-existing, unchanged"}
+    ],
+    "on_failure": [
+      "The model is not invoked (proven by predict_calls == 0 in schema_guard tests and by absence of a job for 422 rejections).",
+      "No prediction is fabricated and no probability is displayed; the response carries an absent ml_prediction and a recorded ml_error.",
+      "Static findings and the honest 'inconclusive' verdict are preserved."
+    ],
+    "no_silent_zero_fill": "Missing required keys are refused; only keys the schema declares optional retain the training-time zero-fill contract. Non-finite values are refused rather than coerced."
+  },
+  "valid_regression": {
+    "pdf": {"status": "preserved", "proof": "test_valid_pdf_is_routed_to_pdf (200, pdf); test_pdf_analyzer.py::TestPDFAnalyzer (2) and TestPDFFeatures (7) pass"},
+    "pe": {"status": "preserved", "proof": "test_valid_pe_is_routed_to_pe (200, pe); test_pe_analyzer.py (9 tests) pass; PE subtype gate unchanged (inconclusive, model withheld) as asserted in test_end_to_end_flow.py"},
+    "apk": {"status": "preserved and scored", "proof": "test_apk_scored_by_the_active_production_model asserts completed, apk, ml_prediction in (0,1), ml_confidence in [0,1], model_name='xgboost', model_version='1.0', schema_id present"},
+    "archive": {"status": "preserved", "proof": "test_analyze_archive, TestArchive route to archive analyzer, no model"}
+  },
+  "model_identity": {
+    "name": "xgboost",
+    "version": "1.0",
+    "model_type": "xgboost",
+    "target_analyzer": "universal",
+    "is_active": true,
+    "n_features": 231,
+    "feature_schema_id": "d0382dd831d6348a",
+    "artifact_path": "models/xgboost_v1.0.joblib",
+    "artifact_sha256": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+    "sidecar_path": "models/xgboost_v1.0.json",
+    "sidecar_sha256": "77ada6cbeb4d92f0dd4c21d572f990c38d819a95c3b53f68538a3a61f4780769",
+    "changed_by_this_sprint": false
+  },
+  "experimental_candidates": {
+    "activated_by_this_sprint": [],
+    "all_inactive_and_unchanged": [
+      "dotnet_candidate v0.1.0",
+      "elf_malware_candidate v0.1.0",
+      "win32_candidate v0.1.0",
+      "win64_candidate v0.1.0",
+      "apk_candidate v0.1.0",
+      "apk_candidate v0.2.0",
+      "script_candidate v0.1.0",
+      "document_type_candidate v0.1.0",
+      "document_malware_candidate v0.1.0"
+    ],
+    "note": "No model or experiment artifact is modified by this sprint (git shows no change under models/ or experiments/). 'experiments/pe_opt_v1.json' carries is_active=true but is not discovered by InferenceService.pe_models() and predates this sprint; it is not activated here."
+  },
+  "focused_test_runs": {
+    "total": 181,
+    "passed": 181,
+    "failed": 0,
+    "files": [
+      {"path": "tests/unit/test_analyzers/test_file_type_detector.py", "tests": 18, "new": true},
+      {"path": "tests/unit/test_ml/test_schema_guard.py", "tests": 11, "new_tests_added": 2},
+      {"path": "tests/unit/test_ml/test_inference_service.py", "tests": 10},
+      {"path": "tests/unit/test_analyzers/test_analyzer_router.py", "tests": 6},
+      {"path": "tests/unit/test_analyzers/test_apk_analyzer.py", "tests": 7},
+      {"path": "tests/unit/test_analyzers/test_pdf_analyzer.py", "tests": 9},
+      {"path": "tests/unit/test_analyzers/test_pe_analyzer.py", "tests": 9},
+      {"path": "tests/integration/test_file_type_validation.py", "tests": 14, "new": true},
+      {"path": "tests/integration/test_all_analyzers_api.py", "tests": 12, "new_tests_added": 1},
+      {"path": "tests/integration/test_analyze_endpoint.py", "tests": 6},
+      {"path": "tests/integration/test_analysis_workflow.py", "tests": 6},
+      {"path": "tests/integration/test_analysis_status.py", "tests": 7},
+      {"path": "tests/integration/test_end_to_end_flow.py", "tests": 12},
+      {"path": "tests/unit/test_ml/test_win32_model_routing.py", "tests": 54}
+    ],
+    "matrix_file": "tests/integration/test_file_type_validation.py (14 tests, matrix A-O at the HTTP and inference-gate boundary)"
+  },
+  "inference_not_invoked_proofs": [
+    "tests/integration/test_file_type_validation.py::TestRejectedBeforeAnyJob::test_plain_text_named_pdf_is_rejected",
+    "tests/integration/test_file_type_validation.py::TestRejectedBeforeAnyJob::test_empty_file_named_pdf_is_rejected",
+    "tests/integration/test_file_type_validation.py::TestRejectedBeforeAnyJob::test_non_pe_bytes_named_exe_are_rejected",
+    "tests/integration/test_file_type_validation.py::TestInferenceGate::test_archive_is_refused_before_the_model",
+    "tests/unit/test_ml/test_schema_guard.py::test_engine_predict_refuses_nonfinite_features_without_calling_model",
+    "tests/unit/test_ml/test_schema_guard.py::test_predict_raises_for_incompatible_features",
+    "tests/unit/test_ml/test_schema_guard.py::test_check_compatibility_never_runs_inference",
+    "tests/unit/test_ml/test_win32_model_routing.py::TestWin32Routing::test_a_win32_upload_does_not_invoke_the_inactive_win32_candidate"
+  ],
+  "proof_mechanisms": {
+    "http_rejection": "A 422 response carries no analysis_id and the history total is unchanged after the request, so no job exists that could reach a model.",
+    "engine_spy": "A fake model records predict invocations; the gate raises before predict, asserted as predict_calls == 0.",
+    "service_spy": "A recording engine captures calls; InferenceService.predict refuses an unsupported file type before the engine's predict is called (recorded == []).",
+    "inactive_candidate": "Routing names an inactive candidate but InferenceService raises ExperimentalCandidateInactive without scoring."
+  },
+  "static_analysis_output": {
+    "ruff_command": ".venv/Scripts/python.exe -m ruff check malguard/core/file_type_detector.py malguard/api/routes/analyze.py malguard/ml/schema.py tests/conftest.py tests/unit/test_analyzers/test_file_type_detector.py tests/unit/test_ml/test_schema_guard.py tests/integration/test_file_type_validation.py tests/integration/test_all_analyzers_api.py tests/integration/test_analyze_endpoint.py tests/integration/test_end_to_end_flow.py",
+    "ruff_result": "All checks passed!"
+  },
+  "files_changed": [
+    {"path": "malguard/core/file_type_detector.py", "kind": "source", "change": "signature-first classification + APK structural recognition + reason strings"},
+    {"path": "malguard/api/routes/analyze.py", "kind": "source", "change": "_persist classifies before writing and raises FileTypeNotSupported on invalid content"},
+    {"path": "malguard/ml/schema.py", "kind": "source", "change": "non-finite feature rejection added to the pre-inference schema gate"},
+    {"path": "tests/conftest.py", "kind": "test", "change": "sample_apk_bytes now returns a structurally valid Android package"},
+    {"path": "tests/unit/test_analyzers/test_file_type_detector.py", "kind": "test", "change": "detection contract rewritten to the signature-first matrix (18 tests)"},
+    {"path": "tests/unit/test_ml/test_schema_guard.py", "kind": "test", "change": "non-finite rejection tests (2 added)"},
+    {"path": "tests/integration/test_file_type_validation.py", "kind": "test", "change": "new API/gate regression matrix (14 tests)"},
+    {"path": "tests/integration/test_all_analyzers_api.py", "kind": "test", "change": "real APK fixture + generic-ZIP-as-APK negative case"},
+    {"path": "tests/integration/test_analyze_endpoint.py", "kind": "test", "change": "test_analyze_apk uses a structurally valid APK"},
+    {"path": "tests/integration/test_end_to_end_flow.py", "kind": "test", "change": "APK uploads use a structurally valid Android package (4 call sites)"},
+    {"path": "docs/product/FILE_TYPE_VALIDATION_REPORT.md", "kind": "doc", "change": "this sprint's report"},
+    {"path": "experiments/file_type_validation.json", "kind": "data", "change": "this machine-readable record"}
+  ],
+  "out_of_scope_and_untouched": [
+    "No model training, tuning, or activation.",
+    "No feature-schema change to the universal (231-feature) contract.",
+    "No risk-engine, UI, Docker, or CI change.",
+    "No unrelated analyzer refactor.",
+    "No push to any remote."
+  ],
+  "remaining_limitations": [
+    "PDF recognition is an offset-0 '%PDF' prefix check. The PDF specification tolerates a header within the first 1024 bytes; documents with leading junk before '%PDF' are refused. This preserves the pre-existing contract and is documented rather than silently widened.",
+    "APK recognition requires an 'AndroidManifest.xml' root entry. A resource-only or protected APK without it is classified as a generic archive.",
+    "The non-finite gate rejects nan/inf values; it does not attempt to repair or impute them.",
+    "The live-server REAL_FILE_VALIDATION harness (scripts/verify_real_file_validation.py) was superseded for this sprint by deterministic in-process TestClient tests; the harness is not re-run here because it depends on a separately started server process."
+  ],
+  "non_claims": [
+    "A valid signature does not prove a file is benign.",
+    "Matching an extension does not prove file identity.",
+    "A valid PDF is not necessarily harmless.",
+    "High entropy is not evidence of malware.",
+    "An inconclusive verdict does not mean a file is safe."
+  ]
+}

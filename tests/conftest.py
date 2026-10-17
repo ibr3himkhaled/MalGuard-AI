@@ -683,7 +683,20 @@ def sample_pdf_bytes() -> bytes:
 
 @pytest.fixture
 def sample_apk_bytes() -> bytes:
-    return b"PK\x03\x04" + b"\x00" * 100
+    """A minimal Android package: a ZIP carrying ``AndroidManifest.xml``.
+
+    Recognition reads the ZIP central directory only; nothing is extracted or
+    executed. A bare ``PK\x03\\x04`` prefix is deliberately *not* used here --
+    that is not a valid Android package and is classified as a generic archive.
+    """
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("AndroidManifest.xml", "<manifest/>")
+        zf.writestr("classes.dex", "dex")
+    return buf.getvalue()
 
 
 @pytest.fixture

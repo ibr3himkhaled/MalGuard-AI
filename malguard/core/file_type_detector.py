@@ -1,5 +1,33 @@
+"""The single authoritative file-type decision.
+
+Content is the ground truth. A filename extension is a hint that may never
+override a contradicting or absent content signature: routing a plain-text
+``notreally.pdf`` or a zero-byte ``empty.pdf`` to the PDF malware model is the
+defect this module exists to prevent.
+
+The policy, in order:
+
+1. A strong offset-0 signature decides the family, whatever the extension
+   says. ``%PDF`` is PDF, ``MZ`` is PE and a ZIP/RAR/7z/gzip container is an
+   archive.
+2. A ZIP container proposed as an APK (``.apk``) is only an APK when the
+   Android package structure is actually present. A generic ZIP renamed
+   ``.apk`` stays an archive and never reaches the APK model.
+3. When content carries no signature, an extension that *requires* one
+   (``.pdf``/``.exe``/``.dll``/``.apk`` ...) is not enough to claim that
+   family. The result is ``unknown``/``valid=False`` -- a rejection, never a
+   mislabelled model route.
+4. Scripts and archives have no offset-0 signature, so for those the
+   extension remains the contract, exactly as it always was.
+
+An empty upload is ``unknown`` unless its extension names a signatureless
+family (a script); it is never a PDF, a PE or an APK.
+"""
+
 from __future__ import annotations
 
+import io
+import zipfile
 from pathlib import Path
 
 from malguard.common.constants import (
@@ -13,42 +41,120 @@ from malguard.common.constants import (
 )
 from malguard.common.types import ValidationResult
 
+#: Root entry that marks a ZIP container as an Android package. Read from the
+#: central directory only -- the archive is never extracted and no DEX bytecode,
+#: manifest component or embedded payload is executed.
+ANDROID_MANIFEST_ENTRY = "AndroidManifest.xml"
+
 
 class FileTypeDetector:
-    MAGIC_PE = {b"MZ"}
-    MAGIC_PDF = {b"%PDF"}
-    MAGIC_ZIP = {b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"}
-    MAGIC_RAR = {b"Rar!\x1a\x07"}
-    MAGIC_7Z = {b"7z\xbc\xaf\x27\x1c"}
-    MAGIC_GZ = {b"\x1f\x8b"}
-    MAGIC_TAR = {b"ustar", b"ustar\x00"}
-    MAGIC_APK_SIG = {b"PK\x03\x04"}
+    #: Offset-0 signatures. Tuples because ``bytes.startswith`` accepts them and
+    #: because RAR/7z/gzip must match a variable-length prefix, not a fixed slice.
+    MAGIC_PDF = (b"%PDF",)
+    MAGIC_PE = (b"MZ",)
+    MAGIC_ZIP = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
+    MAGIC_RAR = (b"Rar!\x1a\x07",)
+    MAGIC_7Z = (b"7z\xbc\xaf\x27\x1c",)
+    MAGIC_GZ = (b"\x1f\x8b",)
 
     def detect(self, file_path: Path) -> ValidationResult:
+        """Classify a file on disk. The APK check reads the ZIP directory only."""
         ext = file_path.suffix.lower()
         magic = self._read_magic(file_path)
-        mime_type = self._detect_mime(ext, magic)
         file_type = self._classify(ext, magic)
-
-        return ValidationResult(
-            valid=file_type != FileType.UNKNOWN,
-            file_type=file_type.value,
-            mime_type=mime_type,
-            extensions=[ext] if ext else [],
-        )
+        if file_type is FileType.ARCHIVE and ext in APK_EXTENSIONS:
+            file_type = self._confirm_apk(file_path)
+        return self._result(file_type, ext, magic, len(magic))
 
     def detect_from_bytes(self, data: bytes, filename: str) -> ValidationResult:
+        """Classify an uploaded body. Same policy as :meth:`detect`."""
         ext = Path(filename).suffix.lower()
         magic = data[:8]
-        mime_type = self._detect_mime(ext, magic)
         file_type = self._classify(ext, magic)
+        if file_type is FileType.ARCHIVE and ext in APK_EXTENSIONS:
+            file_type = self._confirm_apk(io.BytesIO(data))
+        return self._result(file_type, ext, magic, len(data))
 
+    # --------------------------------------------------------------- internals
+
+    def _classify(self, ext: str, magic: bytes) -> FileType:
+        """Content signature first; the extension is used only where the format
+        has no signature to check."""
+        if magic.startswith(self.MAGIC_PDF):
+            return FileType.PDF
+        if magic.startswith(self.MAGIC_PE):
+            return FileType.PE
+        if magic.startswith(self.MAGIC_ZIP):
+            # APK is ZIP-based; identity is confirmed structurally by the caller.
+            return FileType.ARCHIVE
+        if magic.startswith(self.MAGIC_RAR + self.MAGIC_7Z + self.MAGIC_GZ):
+            return FileType.ARCHIVE
+        # No content signature. An extension alone cannot claim a family that
+        # must carry one -- refusing here is what keeps text-as-PDF and
+        # binary-as-EXE out of a model they were never measured for.
+        if ext in PDF_EXTENSIONS or ext in PE_EXTENSIONS or ext in MSI_EXTENSIONS:
+            return FileType.UNKNOWN
+        if ext in APK_EXTENSIONS:
+            return FileType.UNKNOWN
+        # Signatureless families: the extension is the contract.
+        if ext in SCRIPT_EXTENSIONS:
+            return FileType.SCRIPT
+        if ext in ARCHIVE_EXTENSIONS:
+            return FileType.ARCHIVE
+        return FileType.UNKNOWN
+
+    def _confirm_apk(self, source) -> FileType:
+        """APK if the container carries an ``AndroidManifest.xml``; else archive.
+
+        ``source`` is a path or a seekable byte stream. Only the ZIP central
+        directory is read; nothing is extracted or executed.
+        """
+        try:
+            with zipfile.ZipFile(source) as archive:
+                names = archive.namelist()
+        except (zipfile.BadZipFile, NotImplementedError, OSError, ValueError):
+            return FileType.ARCHIVE
+        if ANDROID_MANIFEST_ENTRY in names:
+            return FileType.APK
+        return FileType.ARCHIVE
+
+    def _result(
+        self, file_type: FileType, ext: str, magic: bytes, size: int
+    ) -> ValidationResult:
+        valid = file_type is not FileType.UNKNOWN
         return ValidationResult(
-            valid=file_type != FileType.UNKNOWN,
+            valid=valid,
             file_type=file_type.value,
-            mime_type=mime_type,
+            mime_type=self._detect_mime(ext, magic),
             extensions=[ext] if ext else [],
+            error=None if valid else self._reason(file_type, ext, magic, size),
         )
+
+    @staticmethod
+    def _reason(file_type: FileType, ext: str, magic: bytes, size: int) -> str:
+        """A machine-readable reason; the API surfaces it on the 422."""
+        if size == 0:
+            return "empty upload: no content to identify"
+        if ext in PDF_EXTENSIONS:
+            return (
+                "content does not begin with a PDF header (%PDF); refusing to "
+                f"treat a {ext} file with no PDF signature as a PDF"
+            )
+        if ext in PE_EXTENSIONS or ext in MSI_EXTENSIONS:
+            return (
+                f"content does not carry a PE (MZ) header; refusing to treat a {ext} "
+                "file with no PE signature as a PE"
+            )
+        if ext in APK_EXTENSIONS:
+            return (
+                f"content is not a ZIP container with an Android package structure; "
+                f"refusing to treat a {ext} file as an APK"
+            )
+        if ext in ARCHIVE_EXTENSIONS:
+            return f"content carries no archive signature; refusing to treat as {ext} archive"
+        if not magic:
+            return f"unrecognised content for extension {ext or '<none>'}"
+        return f"unrecognised content signature for extension {ext or '<none>'}"
 
     def _read_magic(self, file_path: Path) -> bytes:
         try:
@@ -83,34 +189,6 @@ class FileTypeDetector:
         if ext in APK_EXTENSIONS:
             return "application/vnd.android.package-archive"
         return "application/octet-stream"
-
-    def _classify(self, ext: str, magic: bytes) -> FileType:
-        if ext in PE_EXTENSIONS or ext in MSI_EXTENSIONS:
-            return FileType.PE
-        if ext in SCRIPT_EXTENSIONS:
-            return FileType.SCRIPT
-        if ext in ARCHIVE_EXTENSIONS:
-            return FileType.ARCHIVE
-        if ext in PDF_EXTENSIONS:
-            return FileType.PDF
-        if ext in APK_EXTENSIONS:
-            return FileType.APK
-        return self._classify_by_magic(magic)
-
-    def _classify_by_magic(self, magic: bytes) -> FileType:
-        if magic[:2] in self.MAGIC_PE:
-            return FileType.PE
-        if magic[:4] == b"%PDF":
-            return FileType.PDF
-        if magic[:4] in self.MAGIC_ZIP:
-            return FileType.ARCHIVE
-        if magic[:7] in self.MAGIC_RAR:
-            return FileType.ARCHIVE
-        if magic[:6] in self.MAGIC_7Z:
-            return FileType.ARCHIVE
-        if magic[:2] in self.MAGIC_GZ:
-            return FileType.ARCHIVE
-        return FileType.UNKNOWN
 
 
 file_type_detector = FileTypeDetector()
