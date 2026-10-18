@@ -87,9 +87,13 @@ class TestUploadAndDetectionSafety:
     def test_unsupported_extensions_are_rejected_at_the_upload_gate(
         self, client: TestClient
     ) -> None:
+        # ``.docx`` is a supported extension since OOXML analysis landed: a
+        # bare ZIP named ``report.docx`` is *accepted* and honestly analysed as
+        # an archive (see test_ooxml_validation.py), so the refused cases here
+        # are the extensions the gate still refuses outright.
         for name, body in (
             ("sample.elf", b"\x7fELF" + b"\x00" * 64),
-            ("report.docx", _zip_bytes("word/document.xml")),
+            ("report.doc", b"\xd0\xcf\x11\xe0legacy OLE bytes"),
             ("mystery.xyz", b"not a known type"),
         ):
             response = client.post(

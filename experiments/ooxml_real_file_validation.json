@@ -1,0 +1,112 @@
+{
+  "task": "OOXML Real-File Validation and Risk Calibration",
+  "decision": "OOXML_VALIDATION_PASSED",
+  "date": "2026-10-18",
+  "git_baseline": {
+    "head_before_sprint": "8dd94cb",
+    "head_before_sprint_message": "Add bounded static analysis for Office Open XML packages",
+    "branch": "main",
+    "ahead_of_origin": 17,
+    "tree_clean_before": true,
+    "pushed": false
+  },
+  "scope": {
+    "product_code_changed": false,
+    "files_changed": [
+      "tests/integration/test_ooxml_validation.py (new)",
+      "tests/integration/test_end_to_end_flow.py (stale assertion only)"
+    ],
+    "model_trained": false,
+    "dataset_acquired": false,
+    "candidate_activated": false,
+    "artifacts_modified": false,
+    "pushed": false
+  },
+  "real_samples": {
+    "available": ["0001-pdf.pdf", "app-release.apk", "empty.pdf", "notreally.pdf", "ps_sample_01.ps1", "where.exe", "XLS-small.zip"],
+    "rejected_as_ooxml_samples": ["XLS-small.zip is a corpus archive, not a spreadsheet"],
+    "used_this_sprint": ["0001-pdf.pdf", "app-release.apk", "where.exe", "notreally.pdf"],
+    "ooxml_real_samples": "REAL_SAMPLE_NOT_AVAILABLE",
+    "searched": ["D:\\", "E:\\MalGuard-data (recursive)"],
+    "note": "No .docx/.docm/.xlsx/.xlsm/.pptx/.pptm file exists locally; all six OOXML formats covered by labelled deterministic synthetic structural fixtures only. No fixture is claimed to represent real-world malware. No sample was ever executed."
+  },
+  "detection_workflow_results": [
+    {"input": "valid synthetic DOCX package named .docx", "file_type": "ooxml", "status": "completed"},
+    {"input": "generic ZIP (plain text member) renamed .docx", "file_type": "archive", "status": "completed", "note": "ZIP signature alone establishes nothing Office-like"},
+    {"input": "malformed container (PK magic + garbage) named .docx", "file_type": "archive", "note": "never silently accepted as Office"},
+    {"input": "plain text named .docx", "http": 422, "detail": "content is not a ZIP package with an Office Open XML structure"},
+    {"input": "zero-byte file named .docx", "http": 422},
+    {"input": "real text masquerading as .pdf (notreally.pdf)", "http": 422, "detail": "content does not begin with a PDF header (%PDF)"},
+    {"input": "legacy OLE bytes named .doc", "http": 422, "note": "legacy extension set unchanged"}
+  ],
+  "structural_indicators": [
+    {"indicator": "has_vba_project / macro_part_count", "fixture": "1 inert word/vbaProject.bin", "measured": "present / 1", "risk_factor": "Office Macro Project (VBA) +12.0 medium, evidence static_indicator"},
+    {"indicator": "external_relationship_count -> network_indicators", "fixture": "1 external target", "measured": "1 -> 1", "risk_factor": "Network Indicators +4.0"},
+    {"indicator": "external_relationship_count -> network_indicators", "fixture": "2 external targets", "measured": "2", "risk_factor": "Network Indicators +8.0"},
+    {"indicator": "num_embedded_files (embedded OLE + ActiveX)", "fixture": "1 oleObject + 1 activeX part", "measured": "2", "risk_factor": "Embedded Objects +6.0"},
+    {"indicator": "xml_parse_warning_count", "fixture": "XML declaration missing version attribute", "measured": "1", "risk_factor": "none (warning only); analyzer degrades safely"},
+    {"indicator": "sigmoid/entropy-style package strength", "status": "deliberately not emitted (carried over): ZIP container entropy is the format, not a threat"}
+  ],
+  "risk_scenarios": [
+    {"id": "S1", "package": "macro-free OOXML (synthetic)", "risk_score": 0.0, "level": "low", "verdict": "inconclusive", "is_malicious": null, "breakdown": []},
+    {"id": "S2", "package": "VBA project only (synthetic)", "risk_score": 12.0, "level": "low", "verdict": "inconclusive", "is_malicious": null, "breakdown": [{"factor": "Office Macro Project (VBA)", "contribution": 12.0, "severity": "medium", "evidence": "static_indicator", "description_contains": "not a verdict of malicious behaviour"}]},
+    {"id": "S3", "package": "2 external relationships only", "risk_score": 8.0, "level": "low", "verdict": "inconclusive", "breakdown": [{"factor": "Network Indicators", "contribution": 8.0}]},
+    {"id": "S4", "package": "VBA + 1 external + embedded OLE + ActiveX", "risk_score": 22.0, "level": "low", "verdict": "inconclusive", "breakdown": [{"factor": "Office Macro Project (VBA)", "contribution": 12.0}, {"factor": "Network Indicators", "contribution": 4.0}, {"factor": "Embedded Objects", "contribution": 6.0}], "determinism": "byte-identical re-upload produced identical sha256, score, breakdown and verdict"},
+    {"id": "S5", "package": "malformed container", "routed": "archive before any analyzer ran"}
+  ],
+  "vba_plus_12_assessment": {
+    "correction_needed": false,
+    "rationale": "+12 is the largest static Office weight and still lands 12 <= 25 (LOW), inconclusive, is_malicious=null; the combined maximum static stack (22.0) also stayed below the MEDIUM threshold (25). No scenario produced a malicious or benign verdict from static evidence alone. The finding language states the observation is not a verdict of malicious behaviour, and the test suite asserts this."
+  },
+  "explanation_ui": {
+    "detail_page_contains": [
+      "Office Macro Project (VBA)",
+      "not a verdict of malicious behaviour",
+      "The risk score below comes from the rule-based risk engine only."
+    ],
+    "detail_page_absent": ["Confirmed malicious"],
+    "risk_score_basis_returned_by_product": "static analysis indicators only; no model prediction was available",
+    "ml_withholding": {
+      "ml_prediction": null,
+      "model_name": null,
+      "ml_error_contains": "was not trained on 'ooxml' files"
+    }
+  },
+  "end_to_end": {
+    "method": "real FastAPI app via TestClient: real lifespan, worker pool, CSRF login, upload route, status polling, persistence, detail page fetch",
+    "browser_automation": "not used this sprint (Playwright absent); browser-level result UI was validated in the earlier live-GUI acceptance sprint (LIVE_GUI_ACCEPTANCE_PASSED, commit 8cc1973), same templates",
+    "tests_passing": 14
+  },
+  "regression": [
+    {"check": "real PDF production inference", "file": "0001-pdf.pdf", "result": "completed, ml_prediction present, model_name 'xgboost', is_scored true"},
+    {"check": "real APK production inference", "file": "app-release.apk", "result": "completed, ml_prediction present, model_name 'xgboost'"},
+    {"check": "real PE static-only, inactive candidates blocked", "file": "where.exe", "result": "completed, ml_prediction null, refusal recorded, pe_subtype named, verdict inconclusive"},
+    {"check": "text-as-PDF signature refusal", "file": "notreally.pdf", "result": "422"},
+    {"check": "archive/script/refusal behaviours", "files": "existing suites", "result": "passed"}
+  ],
+  "tests": {
+    "new_focused_suite": "tests/integration/test_ooxml_validation.py",
+    "new_focused_tests": 14,
+    "suites_rerun": [
+      {"name": "test_ooxml_validation.py (new)", "result": "14 passed"},
+      {"name": "test_ooxml_analyzer.py (unit)", "result": "23 passed"},
+      {"name": "contract/gate/honesty batches with OOXML validation suite", "result": "90 passed total; 53 across the three pre-existing files"},
+      {"name": "test_end_to_end_flow.py", "result": "12 passed"},
+      {"name": "test_risk_engine.py + test_verdict.py + test_analysis_workflow.py", "result": "20 passed"}
+    ],
+    "full_suite_run": false,
+    "ruff": "passes on both touched files"
+  },
+  "defects": [
+    {"id": 1, "kind": "stale test assertion", "where": "tests/integration/test_end_to_end_flow.py::test_unsupported_extensions_are_rejected_at_the_upload_gate", "detail": "expected .docx to be refused as an unsupported extension, contradicting the OOXML-enabled contract; a bare ZIP named report.docx is accepted and honestly analysed as an archive", "fixed": "refusal case list updated (.docx removed as supported, legacy .doc added), product behavior already correct"},
+    {"id": 2, "kind": "fixture trap, not a product defect", "detail": "<<?xml?> without a version attribute is invalid XML and degrades indicator accounting in hand-built fixtures; analyzer behaviour in that case is correct (warning recorded, no score invented)"}
+  ],
+  "remaining_limitations": [
+    "REAL_SAMPLE_NOT_AVAILABLE for all six OOXML formats; subtype separation and indicator accuracy rest on labelled synthetic fixtures plus prior unit coverage",
+    "no browser run this sprint; page honesty verified against real rendered templates",
+    "VBA analysis remains name/presence-based; vbaProject.bin stream analysis (module inventory, auto-open entrypoints) is future work"
+  ],
+  "recommended_next_step": "vbaProject.bin stream analysis (module inventory, auto-run entrypoints) while remaining static and bounded; re-run this validation with real Office files when a trusted benign/macro-labeled corpus becomes available",
+  "candidate_activation_status": "document_type_candidate and document_malware_candidate remain is_active=false; universal xgboost contract still refuses 'ooxml' honestly",
+  "production_artifacts_unchanged": true
+}
