@@ -16,7 +16,6 @@ from malguard.common.constants import (
     ALL_EXTENSIONS,
     APK_EXTENSIONS,
     ARCHIVE_EXTENSIONS,
-    MSI_EXTENSIONS,
     PDF_EXTENSIONS,
     PE_EXTENSIONS,
     SCRIPT_EXTENSIONS,
@@ -446,8 +445,9 @@ async def upload_page(request: Request):
 
 
 #: Office document formats surfaced on the upload page as *planned* inputs.
-#: They are recognised input types but are not yet accepted by the upload
-#: pipeline, so they deliberately live apart from the shared extension sets --
+#: They are recognised *names* only: the upload sanitizer refuses every one of
+#: these extensions today (verified against ``sanitize_upload``), so they are
+#: deliberately listed apart from the shared extension sets --
 #: ``ALL_EXTENSIONS`` (and therefore the upload sanitizer) is left untouched.
 PLANNED_DOCUMENT_EXTENSIONS: tuple[str, ...] = (
     ".doc",
@@ -479,16 +479,26 @@ def _types_in_order(order: Sequence[str], members: AbstractSet[str]) -> tuple[st
 #: Recognised input types presented on the upload page, grouped for readability.
 #:
 #: The extension groups take their *membership* from the shared extension sets
-#: the sanitizer recognises (plus the planned Office formats above). ELF has no
-#: extension -- it is matched by file signature -- so it is listed on its own.
-#: This is presentation only: it does not change what the upload pipeline
-#: accepts or how any file type is analysed.
+#: the sanitizer recognises, so the supported groups cannot drift from what the
+#: upload pipeline accepts. ELF and the Office formats are in the *Planned*
+#: group instead: they are names the product recognises, not inputs its gate
+#: accepts -- every ELF naming (extensionless, ``.elf``, ``.so``) and every
+#: Office/RTF/ODF extension is refused by ``sanitize_upload`` today. ``.msi``
+#: is here too: the *extension* is accepted, but its genuine content is OLE
+#: (no ``MZ`` header), so signature-first detection refuses it -- only an
+#: ``.msi`` that is actually a PE ships through, as PE. This is presentation
+#: only: it does not change what the upload pipeline accepts or how any file
+#: type is analysed.
+#: ELF has no place in an extension set: it is a format name, listed as-is
+#: rather than as a ".elf" chip, exactly as the previous list stated.
+PLANNED_CHIP: str = "ELF"
+PLANNED_UPLOADS: tuple[str, ...] = PLANNED_DOCUMENT_EXTENSIONS + (".msi", PLANNED_CHIP)
 UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "Windows",
         _types_in_order(
-            (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com", ".msi"),
-            PE_EXTENSIONS | MSI_EXTENSIONS,
+            (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com"),
+            PE_EXTENSIONS,
         ),
     ),
     (
@@ -498,13 +508,7 @@ UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             SCRIPT_EXTENSIONS,
         ),
     ),
-    (
-        "Documents",
-        _types_in_order(
-            (".pdf",) + PLANNED_DOCUMENT_EXTENSIONS,
-            PDF_EXTENSIONS | set(PLANNED_DOCUMENT_EXTENSIONS),
-        ),
-    ),
+    ("Documents", _types_in_order((".pdf",), PDF_EXTENSIONS)),
     (
         "Archives",
         _types_in_order(
@@ -513,9 +517,9 @@ UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     ("Android", _types_in_order((".apk",), APK_EXTENSIONS)),
-    #: ELF is matched by file signature, not filename extension, so it is
-    #: listed as-is rather than as a ".elf" entry -- that is the statement.
-    ("Linux", ("ELF",)),
+    #: Explicitly marked planned: these names render, but today the upload gate
+    #: refuses them (see PLANNED_UPLOADS above for the per-kind reason).
+    ("Planned (not analysable yet)", PLANNED_UPLOADS),
 )
 
 

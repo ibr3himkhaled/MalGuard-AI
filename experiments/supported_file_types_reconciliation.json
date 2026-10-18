@@ -1,0 +1,129 @@
+{
+  "task": "Reconcile Supported File Types UI with actual backend capabilities",
+  "date": "2026-10-18",
+  "decision": "SUPPORTED_TYPES_RECONCILED",
+  "base_commit": "8cc1973cf436e93b8e26748968a24a00676ad7d3",
+  "method": {
+    "summary": "Every UI-listed type driven through the four real seams in order: upload sanitizer, signature-first detector, analyzer router, model capability records. No model loaded, no dataset touched, no sample executed.",
+    "seams": [
+      "malguard.security.upload_sanitizer.sanitize_upload",
+      "malguard.core.file_type_detector.FileTypeDetector.detect_from_bytes",
+      "malguard.core.analyzer_router.analyzer_router.get_analyzer",
+      "malguard.ml.compatibility.MODEL_COMPATIBILITY + models/xgboost_v1.0.json + experiments/*_v*.json sidecars"
+    ],
+    "payloads": "synthetic safe bytes per family (MZ header, %PDF, PK containers, manifest-bearing APK zip, OLE/ELF magic prefixes, one-line scripts); no real samples"
+  },
+  "support_states": {
+    "production_ml": "A: active compatible production model serves the format",
+    "static_only": "B: accepted with a defined static/heuristic analysis path",
+    "experimental_withheld": "C: experimental model exists but is inactive and never served",
+    "accepted_incomplete": "D: accepted by one gate but the analysis path cannot complete",
+    "unsupported": "E: refused by the backend in its genuine form"
+  },
+  "ui_before": {
+    "source": "UPLOAD_TYPE_GROUPS @ malguard/dashboard/routes.py",
+    "groups": {
+      "Windows": [".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com", ".msi"],
+      "Scripts": [".ps1", ".bat", ".cmd", ".js", ".jse", ".vbs", ".wsf"],
+      "Documents": [".pdf", ".doc", ".docx", ".docm", ".xls", ".xlsx", ".xlsm", ".ppt", ".pptx", ".pptm", ".rtf", ".odt", ".ods", ".odp"],
+      "Archives": [".zip", ".rar", ".7z", ".tar", ".gz"],
+      "Android": [".apk"],
+      "Linux": ["ELF"]
+    },
+    "footer_claim_defects": [
+      "claimed Office formats are merely 'planned inputs' while rendering them inside the accepted Documents group",
+      "claimed 'ELF is matched by file signature' although the gate rejects ELF in every naming before the detector runs",
+      "did not say which formats receive the model score"
+    ]
+  },
+  "ui_after": {
+    "groups": {
+      "Windows": [".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com"],
+      "Scripts": [".ps1", ".bat", ".cmd", ".js", ".jse", ".vbs", ".wsf"],
+      "Documents": [".pdf"],
+      "Archives": [".zip", ".rar", ".7z", ".tar", ".gz"],
+      "Android": [".apk"],
+      "Planned (not analysable yet)": [".doc", ".docx", ".docm", ".xls", ".xlsx", ".xlsm", ".ppt", ".pptx", ".pptm", ".rtf", ".odt", ".ods", ".odp", ".msi", "ELF"]
+    },
+    "footer_now_states": "accepted groups analysed statically; PDF and APK also scored by the active production model; PE model signal withheld until a PE-capable model is active; inconclusive instead of a verdict without a compatible model; Planned formats refused at the gate (Office/RTF/ODF/ELF) or only analysed with a PE header (.msi)"
+  },
+  "capability_matrix": [
+    {"group": "Documents", "type": ".pdf", "gate": "accepted", "detector": "requires %PDF", "analyzer": "PDFAnalyzer", "ml": "xgboost v1.0 active, per-format pdf metrics recorded", "state": "production_ml"},
+    {"group": "Android", "type": ".apk", "gate": "accepted", "detector": "ZIP + AndroidManifest.xml structural check", "analyzer": "APKAnalyzer", "ml": "xgboost v1.0 active, per-format apk metrics recorded", "state": "production_ml"},
+    {"group": "Windows", "type": ".exe .dll .sys .scr .cpl .ocx", "gate": "accepted", "detector": "MZ required; text/OLE refused", "analyzer": "PEAnalyzer", "ml": "contract permits pe; no active PE-capable model (candidates inactive / not router-eligible); inference withheld", "state": "static_only + experimental_withheld"},
+    {"group": "Windows", "type": ".com", "gate": "accepted", "detector": "MZ required; genuine DOS-COM content refused", "analyzer": "PEAnalyzer (MZ content only)", "ml": "as PE", "state": "static_only + experimental_withheld"},
+    {"group": "Scripts", "type": ".ps1 .bat .cmd .js .jse .vbs .wsf", "gate": "accepted", "detector": "extension contract", "analyzer": "ScriptAnalyzer", "ml": "contract refuses script", "state": "static_only"},
+    {"group": "Archives", "type": ".zip .rar .7z .tar .gz", "gate": "accepted", "detector": "magic or extension contract", "analyzer": "ArchiveAnalyzer", "ml": "contract refuses archive", "state": "static_only"},
+    {"group": "Planned", "type": "office/rtf/odf extensions", "gate": "refused FileTypeNotSupported (all 13)", "detector": "never reached", "analyzer": "none", "ml": "none; document feature/schema work is training-side only", "state": "unsupported"},
+    {"group": "Planned", "type": ".msi", "gate": "extension accepted", "detector": "genuine MSI content is OLE (D0CF11E0), refused pre-analysis; MZ content ships through as PE", "analyzer": "PEAnalyzer only when content is really PE", "ml": "as PE", "state": "accepted_incomplete -> presented as planned"},
+    {"group": "Planned", "type": "ELF (extensionless, .elf, .so)", "gate": "refused FileTypeNotSupported in every naming", "detector": "never reached", "analyzer": "none (no ELF analyzer; elf_features/elf_schema are training-side)", "ml": "elf_malware_candidate v0.1.0 is_active=false", "state": "unsupported (experimental withheld)"}
+  ],
+  "mismatches_found": [
+    {"id": "M1", "finding": "13 Office/RTF/ODF extensions rendered inside Documents as accepted; gate refuses all of them", "resolution": "moved to explicit Planned group; allowed-list untouched"},
+    {"id": "M2", "finding": "'Linux: ELF' presented as signature-recognised; gate rejects ELF in all namings; no analyzer; candidate inactive", "resolution": "moved to Planned; false signature claim removed from note"},
+    {"id": "M3", "finding": ".msi rendered as a normal Windows supported type; genuine OLE .msi content is refused by signature-first validation", "resolution": "moved to Planned with exact behaviour stated"},
+    {"id": "M4", "finding": "footer hedge did not identify which formats receive a model score", "resolution": "note rewritten naming served (PDF, APK), withheld (PE) and refused (Planned)"}
+  ],
+  "fixes_applied": {
+    "malguard/dashboard/routes.py": "PLANNED_UPLOADS constant + 'Planned (not analysable yet)' group; .msi removed from Windows; planned Office formats removed from Documents; MSI_EXTENSIONS union/import dropped; comments record verified gate behaviour",
+    "malguard/dashboard/templates/upload.html": "footer note rewritten, single <p>, no structural change"
+  },
+  "backend_untouched": [
+    "malguard/common/constants.py (ALL_EXTENSIONS unchanged)",
+    "malguard/security/upload_sanitizer.py",
+    "malguard/core/file_type_detector.py",
+    "malguard/core/analyzer_router.py",
+    "malguard/ml/compatibility.py",
+    "all analyzers; risk engine; model artifacts; datasets; candidate activation states; Docker; CI"
+  ],
+  "focused_tests": {
+    "new": "tests/integration/test_supported_types_contract.py (25 tests)",
+    "covers": [
+      "accepted-group chips accepted by the gate (5 parametrized)",
+      "accepted chips equal documented extension sets; every accepted family has an analyzer (2)",
+      "planned Office/ODF/ELF uploads refused by the gate in every naming (3)",
+      "genuine OLE .msi refused pre-analysis; MZ-content .msi routes as PE (2)",
+      "signature-first intact: content decides, extensions cannot override (10 parametrized)",
+      "model honesty: contract never claims script/archive/unknown; active sidecar has apk/pdf metrics and no pe metrics; no PE/ELF candidate active-and-eligible; no elf family/analyzer (5)"
+    ],
+    "results": [
+      {"suite": "test_supported_types_contract.py + test_dashboard_rendering.py", "result": "52 passed"},
+      {"suite": "test_file_type_detector.py + test_analyze_endpoint.py + test_all_analyzers_api.py + test_file_type_validation.py", "result": "50 passed"}
+    ],
+    "full_suite_run": false
+  },
+  "ruff": [
+    {"file": "malguard/dashboard/routes.py", "result": "all checks passed"},
+    {"file": "tests/integration/test_supported_types_contract.py", "result": "all checks passed"}
+  ],
+  "model_artifacts_unchanged": {
+    "models/xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+    "models/xgboost_v1.0.json": "77ada6cbeb4d92f0dd4c21d572f990c38d819a95c3b53f68538a3a61f4780769"
+  },
+  "experimental_models_remain_inactive": {
+    "pe": ["dotnet_candidate v0.1.0", "win32_candidate v0.1.0", "win32_candidate v0.2.0", "win64_candidate v0.1.0", "win64_candidate v0.2.0", "pe_partial_v1", "pe_unit_v1.1.0"],
+    "pe_note": "pe_opt_v1 records is_active=true but declares no supported_pe_subtypes, so discovery refuses it for routing; no PE-capable model is servable",
+    "elf": ["elf_malware_candidate v0.1.0 (is_active=false)"],
+    "activation_state_changed": false
+  },
+  "remaining_unsupported_or_planned": [
+    ".doc .docx .docm .xls .xlsx .xlsm .ppt .pptx .pptm .rtf .odt .ods .odp (planned: needs gate work + analysis path)",
+    ".msi (planned: needs OLE/MSI parsing or an honest refusal path)",
+    "ELF (planned: needs gate work, an ELF analyzer, and an explicitly activated candidate)"
+  ],
+  "remaining_limitations": [
+    "PE stays static-only until a PE-capable model is explicitly activated; the universal contract naming 'pe' is a contract, not a served capability",
+    ".com behaves exactly like .exe (MZ content required); a DOS-COM analyzer is not planned",
+    "history filter list and About-page capability tiles reviewed and left unchanged (they claim analysis features, not model capability)"
+  ],
+  "out_of_scope_honored": {
+    "no_model_training_or_activation": true,
+    "no_dataset_changes": true,
+    "no_new_analyzers": true,
+    "no_allowlist_change": true,
+    "no_signature_first_weakening": true,
+    "no_ui_redesign": true,
+    "no_docker_or_ci_change": true,
+    "no_push_to_remote": true
+  }
+}

@@ -1,0 +1,214 @@
+﻿"""The upload page's supported-type list matches the backend's real behaviour.
+
+Every claim the UI makes about a file type is checked here against the seams
+that decide it: the upload sanitizer (what the gate accepts), the signature-first
+detector (what content may claim a family), the analyzer router (which body of
+code will handle it), and the model capability contract (what the active
+production model is allowed to score). Nothing here launches a model or touches
+a dataset: the capability contract and candidate sidecars are read as data, and
+the sanitizer/detector/router are pure in-process functions.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from malguard.common.constants import FileType
+from malguard.core.analyzer_router import analyzer_router
+from malguard.core.exceptions import FileTypeNotSupported
+from malguard.core.file_type_detector import FileTypeDetector
+from malguard.ml.compatibility import MODEL_COMPATIBILITY
+from malguard.security.upload_sanitizer import sanitize_upload
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+DETECTOR = FileTypeDetector()
+
+#: The groups the upload page presents as analysable today, and one small
+#: representative payload per family (synthetic, never a real sample).
+ACCEPTED_PAYLOAD: dict[str, bytes] = {
+    ".exe": b"MZ" + b"\x00" * 64,
+    ".ps1": b"# analysis-only smoke content\n",
+    ".bat": b"@echo off\r\n",
+    ".js": b"var x = 1;\n",
+    ".vbs": b"' analysis-only smoke content\n",
+    ".pdf": b"%PDF-1.4\n%%EOF\n",
+    ".zip": None,  # built below from the same builder the UI tests use
+    ".rar": b"Rar!\x1a\x07\x01\x00" + b"\x00" * 24,
+    ".7z": b"7z\xbc\xaf'\x1c" + b"\x00" * 24,
+    ".gz": b"\x1f\x8b\x08\x00" + b"\x00" * 24,
+    ".apk": None,
+}
+
+
+def _zip(*entries: tuple[str, str]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, content in entries:
+            archive.writestr(name, content)
+    return buffer.getvalue()
+
+
+ACCEPTED_PAYLOAD[".zip"] = _zip(("a.txt", "x"))
+ACCEPTED_PAYLOAD[".apk"] = _zip(("AndroidManifest.xml", "<manifest/>"), ("classes.dex", "dex\n"))
+
+#: Content classes the accepted names must survive: a word-like document and an
+#: ELF image, uploaded under an accepted name only where the gate allows it.
+OLE_CONTENT = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 40
+ELF_CONTENT = b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 24
+TEXT_CONTENT = b"plain text, not a program\n"
+
+
+class TestAcceptedGroupsMatchTheGate:
+    """Windows/Scripts/Documents/Archives/Android: gate + router both agree."""
+
+    ACCEPTED_GROUPS: dict[str, tuple[str, ...]] = {
+        "Windows": (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com"),
+        "Scripts": (".ps1", ".bat", ".cmd", ".js", ".jse", ".vbs", ".wsf"),
+        "Documents": (".pdf",),
+        "Archives": (".zip", ".rar", ".7z", ".tar", ".gz"),
+        "Android": (".apk",),
+    }
+
+    @pytest.mark.parametrize(
+        "group", ACCEPTED_GROUPS.keys(), ids=lambda group: f"accepted[{group}]"
+    )
+    def test_every_accepted_chip_is_accepted_by_the_gate(self, group: str) -> None:
+        for ext in self.ACCEPTED_GROUPS[group]:
+            payload = ACCEPTED_PAYLOAD.get(ext, TEXT_CONTENT)
+            name, size, parsed = sanitize_upload(payload, f"probe{ext}")
+            assert parsed == ext, f"{ext} must keep its extension through the gate"
+            assert size == len(payload)
+            assert name == f"probe{ext}"
+
+    def test_the_gate_accepts_exactly_the_documented_extension_sets(self) -> None:
+        from malguard.dashboard.routes import UPLOAD_TYPE_GROUPS
+
+        accepted = {
+            ext
+            for label, types in UPLOAD_TYPE_GROUPS
+            if label != "Planned (not analysable yet)"
+            for ext in types
+        }
+        assert accepted == {
+            ".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com",
+            ".ps1", ".bat", ".cmd", ".js", ".jse", ".vbs", ".wsf",
+            ".pdf",
+            ".zip", ".rar", ".7z", ".tar", ".gz",
+            ".apk",
+        }
+
+    def test_each_accepted_family_has_an_analyzer(self) -> None:
+        for family in ("pe", "pdf", "apk", "script", "archive"):
+            assert analyzer_router.get_analyzer(family) is not None
+
+
+class TestPlannedGroupMatchesTheGate:
+    """The Planned group is presented as not analysable, and really is."""
+
+    def test_document_and_odf_extensions_are_refused_by_the_gate(self) -> None:
+        from malguard.dashboard.routes import PLANNED_DOCUMENT_EXTENSIONS
+
+        for ext in PLANNED_DOCUMENT_EXTENSIONS:
+            with pytest.raises(FileTypeNotSupported):
+                sanitize_upload(TEXT_CONTENT, f"probe{ext}")
+
+    def test_elf_is_refused_in_every_naming(self) -> None:
+        for name in ("probe", "probe.elf", "probe.so"):
+            with pytest.raises(FileTypeNotSupported):
+                sanitize_upload(ELF_CONTENT, name)
+
+    def test_genuine_msi_content_never_reaches_an_analyzer(self) -> None:
+        """The .msi chip is accepted by the gate, refused by signature-first."""
+        sanitize_upload(OLE_CONTENT, "probe.msi")  # gate accepts the extension
+        validation = DETECTOR.detect_from_bytes(OLE_CONTENT, "probe.msi")
+        assert not validation.valid
+        assert validation.file_type == FileType.UNKNOWN.value
+        with pytest.raises(FileTypeNotSupported):
+            analyzer_router.get_analyzer(FileType.UNKNOWN.value)
+
+    def test_msi_content_carrying_a_pe_header_routes_as_pe(self) -> None:
+        """An .msi that is really a PE ships through, as PE -- as documented."""
+        sanitize_upload(ACCEPTED_PAYLOAD[".exe"], "probe.msi")
+        validation = DETECTOR.detect_from_bytes(ACCEPTED_PAYLOAD[".exe"], "probe.msi")
+        assert validation.valid
+        assert validation.file_type == FileType.PE.value
+
+
+class TestSignatureFirstRoutesUnchanged:
+    """The reconciliation must not have weakened the file-type validation."""
+
+    @pytest.mark.parametrize(
+        ("ext", "content", "family"),
+        [
+            (".exe", OLE_CONTENT, FileType.UNKNOWN.value),
+            (".exe", TEXT_CONTENT, FileType.UNKNOWN.value),
+            (".com", TEXT_CONTENT, FileType.UNKNOWN.value),
+            (".msi", OLE_CONTENT, FileType.UNKNOWN.value),
+            (".pdf", TEXT_CONTENT, FileType.UNKNOWN.value),
+            (".apk", TEXT_CONTENT, FileType.UNKNOWN.value),
+            (".pdf", b"%PDF-1.7\n%%EOF\n", FileType.PDF.value),
+            (".exe", b"MZ" + b"\x00" * 64, FileType.PE.value),
+            (".apk", _zip(("a.txt", "x")), FileType.ARCHIVE.value),
+            (".apk", ACCEPTED_PAYLOAD[".apk"], FileType.APK.value),
+        ],
+    )
+    def test_content_decides_and_extensions_cannot_override_it(
+        self, ext: str, content: bytes, family: str
+    ) -> None:
+        validation = DETECTOR.detect_from_bytes(content, f"probe{ext}")
+        assert validation.file_type == family
+        assert validation.valid == (family != FileType.UNKNOWN.value)
+
+
+class TestModelHonesty:
+    """What the active production model may and may not be told about."""
+
+    def test_the_universal_contract_never_claims_script_or_archive(self) -> None:
+        universal = MODEL_COMPATIBILITY["universal"]
+        assert not universal.supports(FileType.SCRIPT.value)
+        assert not universal.supports(FileType.ARCHIVE.value)
+        assert not universal.supports(FileType.UNKNOWN.value)
+
+    def test_the_active_production_model_is_serving_the_contract(self) -> None:
+        sidecar = json.loads(
+            (REPO_ROOT / "models" / "xgboost_v1.0.json").read_text(encoding="utf-8")
+        )
+        assert sidecar["is_active"] is True
+        assert sidecar["name"] == "xgboost"
+        # The model's own metrics are the honest statement of what it was
+        # measured on: apk and pdf have per-format numbers, pe does not.
+        metrics = (sidecar.get("provenance") or {}).get("metrics") or {}
+        assert metrics.get("apk_test_accuracy") is not None
+        assert metrics.get("pdf_test_accuracy") is not None
+        assert metrics.get("pe_test_accuracy") is None
+
+    def test_no_pe_model_is_active_for_scoring(self) -> None:
+        """Every PE-targeted recording is inactive or unsubtypable -- no pe ML."""
+        active_pe: list[str] = []
+        elven: list[str] = []
+        for sidecar in sorted((REPO_ROOT / "experiments").glob("*_v*.json")):
+            metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+            if not isinstance(metadata, dict) or not metadata.get("model_type"):
+                continue
+            if metadata.get("target_analyzer") == "pe":
+                eligible = metadata.get("is_active") and metadata.get(
+                    "supported_pe_subtypes"
+                )
+                if eligible:
+                    active_pe.append(sidecar.name)
+            if metadata.get("target_analyzer") == "elf" and metadata.get("is_active"):
+                elven.append(sidecar.name)
+        assert active_pe == [], f"an inactive-by-contract PE candidate is active: {active_pe}"
+        assert elven == [], "no ELF candidate may claim activation"
+
+    def test_no_elf_analyzer_exists_to_dispatch(self) -> None:
+        """ELF stays planned: no family, no analyzer, nothing to route."""
+        assert not any(ft.value == "elf" for ft in FileType)
+        with pytest.raises(FileTypeNotSupported):
+            analyzer_router.get_analyzer("elf")

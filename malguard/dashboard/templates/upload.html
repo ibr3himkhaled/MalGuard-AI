@@ -87,7 +87,7 @@
             </div>
             {% endfor %}
         </div>
-        <p class="text-xs text-surface-500">Recognised input types. Most are matched by filename extension; ELF is matched by file signature. Office document formats are planned inputs, and not every listed type is backed by a detection model yet — some analyses may return an inconclusive result.</p>
+        <p class="text-xs text-surface-500">Recognised input types. Extensions in the accepted groups are analysed statically; PDF and APK are also scored by the active production model, and the PE model signal is withheld until a PE-capable model is active — an analysis without a compatible model is inconclusive, never a verdict. Formats under Planned are not analysable yet: Office, RTF, ODF and ELF uploads are refused by the upload gate, and an .msi is only analysed when its content carries a PE header.</p>
         <p class="text-xs text-surface-500 mt-1">Maximum file size: {{ max_upload_mb }} MB. Uploaded samples are deleted after analysis; analysis metadata is retained in history.</p>
     </div>
 
