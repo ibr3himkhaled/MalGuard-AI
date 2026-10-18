@@ -34,6 +34,7 @@ from malguard.common.constants import (
     APK_EXTENSIONS,
     ARCHIVE_EXTENSIONS,
     MSI_EXTENSIONS,
+    OOXML_EXTENSIONS,
     PDF_EXTENSIONS,
     PE_EXTENSIONS,
     SCRIPT_EXTENSIONS,
@@ -45,6 +46,12 @@ from malguard.common.types import ValidationResult
 #: central directory only -- the archive is never extracted and no DEX bytecode,
 #: manifest component or embedded payload is executed.
 ANDROID_MANIFEST_ENTRY = "AndroidManifest.xml"
+
+#: Structural minima that mark a ZIP container as an Office Open XML package:
+#: the OPC part must be present, and one of the three Office family roots.
+#: A generic ZIP that carries neither is an archive, never an Office document.
+OOXML_CONTENT_TYPES_ENTRY = "[Content_Types].xml"
+OOXML_FAMILY_PREFIXES: tuple[str, ...] = ("word/", "xl/", "ppt/")
 
 
 class FileTypeDetector:
@@ -64,6 +71,8 @@ class FileTypeDetector:
         file_type = self._classify(ext, magic)
         if file_type is FileType.ARCHIVE and ext in APK_EXTENSIONS:
             file_type = self._confirm_apk(file_path)
+        if file_type is FileType.ARCHIVE and ext in OOXML_EXTENSIONS:
+            file_type = self._confirm_ooxml(file_path)
         return self._result(file_type, ext, magic, len(magic))
 
     def detect_from_bytes(self, data: bytes, filename: str) -> ValidationResult:
@@ -73,6 +82,8 @@ class FileTypeDetector:
         file_type = self._classify(ext, magic)
         if file_type is FileType.ARCHIVE and ext in APK_EXTENSIONS:
             file_type = self._confirm_apk(io.BytesIO(data))
+        if file_type is FileType.ARCHIVE and ext in OOXML_EXTENSIONS:
+            file_type = self._confirm_ooxml(io.BytesIO(data))
         return self._result(file_type, ext, magic, len(data))
 
     # --------------------------------------------------------------- internals
@@ -92,9 +103,13 @@ class FileTypeDetector:
         # No content signature. An extension alone cannot claim a family that
         # must carry one -- refusing here is what keeps text-as-PDF and
         # binary-as-EXE out of a model they were never measured for.
-        if ext in PDF_EXTENSIONS or ext in PE_EXTENSIONS or ext in MSI_EXTENSIONS:
-            return FileType.UNKNOWN
-        if ext in APK_EXTENSIONS:
+        if (
+            ext in PDF_EXTENSIONS
+            or ext in PE_EXTENSIONS
+            or ext in MSI_EXTENSIONS
+            or ext in APK_EXTENSIONS
+            or ext in OOXML_EXTENSIONS
+        ):
             return FileType.UNKNOWN
         # Signatureless families: the extension is the contract.
         if ext in SCRIPT_EXTENSIONS:
@@ -116,6 +131,28 @@ class FileTypeDetector:
             return FileType.ARCHIVE
         if ANDROID_MANIFEST_ENTRY in names:
             return FileType.APK
+        return FileType.ARCHIVE
+
+    def _confirm_ooxml(self, source) -> FileType:
+        """Office Open XML if the package shows the OPC structure; else archive.
+
+        ``source`` is a path or a seekable byte stream. As with the APK check,
+        only the ZIP central directory is read: a DOCX is a package with
+        ``[Content_Types].xml`` *and* an Office family root (``word/``, ``xl/``
+        or ``ppt/`` members), so a generic or other-format ZIP renamed
+        ``.docx`` stays an archive and never reaches the OOXML analyzer.
+        """
+        try:
+            with zipfile.ZipFile(source) as archive:
+                names = archive.namelist()
+        except (zipfile.BadZipFile, NotImplementedError, OSError, ValueError):
+            return FileType.ARCHIVE
+        lowered = (name.lower() for name in names)
+        has_content_types = any(n == OOXML_CONTENT_TYPES_ENTRY.lower() for n in lowered)
+        if not has_content_types:
+            return FileType.ARCHIVE
+        if any(n.startswith(OOXML_FAMILY_PREFIXES) for n in lowered):
+            return FileType.OOXML
         return FileType.ARCHIVE
 
     def _result(
@@ -149,6 +186,13 @@ class FileTypeDetector:
             return (
                 f"content is not a ZIP container with an Android package structure; "
                 f"refusing to treat a {ext} file as an APK"
+            )
+        if ext in OOXML_EXTENSIONS:
+            return (
+                f"content is not a ZIP package with an Office Open XML structure "
+                f"([Content_Types].xml and a word/xl/ppt package root); refusing "
+                f"to treat a {ext} file with no OOXML package structure as an "
+                "Office document"
             )
         if ext in ARCHIVE_EXTENSIONS:
             return f"content carries no archive signature; refusing to treat as {ext} archive"
@@ -188,6 +232,25 @@ class FileTypeDetector:
             }.get(ext, "text/plain")
         if ext in APK_EXTENSIONS:
             return "application/vnd.android.package-archive"
+        if ext in OOXML_EXTENSIONS:
+            ooxml_mime = {
+                ".docx": (
+                    "application/vnd.openxmlformats-officedocument"
+                    ".wordprocessingml.document"
+                ),
+                ".docm": "application/vnd.ms-word.document.macroEnabled.12",
+                ".xlsx": (
+                    "application/vnd.openxmlformats-officedocument"
+                    ".spreadsheetml.sheet"
+                ),
+                ".xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
+                ".pptx": (
+                    "application/vnd.openxmlformats-officedocument"
+                    ".presentationml.presentation"
+                ),
+                ".pptm": "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+            }
+            return ooxml_mime.get(ext, "application/octet-stream")
         return "application/octet-stream"
 
 

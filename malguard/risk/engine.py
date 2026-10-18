@@ -304,6 +304,24 @@ class RiskEngine:
                 )
             )
 
+        has_vba_project = features.get("has_vba_project", False)
+        if has_vba_project:
+            factors.append(
+                RiskFinding(
+                    factor_name="Office Macro Project (VBA)",
+                    contribution=12.0,
+                    description=(
+                        "The Office package carries a VBA macro project: "
+                        f"{int(features.get('macro_part_count', 0) or 0)} macro part(s) "
+                        "observed by name in the package structure. Macros are never "
+                        "executed, opened or analysed here; a macro project is an "
+                        "observed package property, not a verdict of malicious behaviour."
+                    ),
+                    severity=Severity.MEDIUM,
+                    category="behavioral",
+                )
+            )
+
         return factors
 
     def _determine_level(self, score: float) -> RiskLevel:

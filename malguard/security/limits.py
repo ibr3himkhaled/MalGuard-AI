@@ -11,6 +11,9 @@ PER_ANALYZER_MAX_SIZE: dict[str, int] = {
     "pdf": 50 * 1024 * 1024,
     "script": 10 * 1024 * 1024,
     "archive": 200 * 1024 * 1024,
+    # Office Open XML packages sit with documents, not with archives: the same
+    # ceiling as PDF, and nothing in the upload or analysis pipelines changes.
+    "ooxml": 50 * 1024 * 1024,
 }
 
 

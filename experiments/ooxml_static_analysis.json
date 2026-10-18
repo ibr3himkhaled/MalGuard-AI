@@ -1,0 +1,157 @@
+{
+  "task": "Implement safe static analysis for Microsoft Office Open XML files",
+  "date": "2026-10-18",
+  "decision": "OOXML_STATIC_ANALYSIS_ENABLED",
+  "base_head": "b71f810",
+  "implemented_formats": [".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm"],
+  "still_planned_formats": [".doc", ".xls", ".ppt", ".rtf", ".odt", ".ods", ".odp", ".msi", "ELF"],
+  "detection_rules": [
+    "signature-first policy unchanged: %PDF/MZ/ZIP/RAR/7z/gzip magic decides families before extensions are consulted (bd86732 fix preserved)",
+    "ZIP content proposed as .docx/.docm/.xlsx/.xlsm/.pptx/.pptm is OOXML only when the central directory contains [Content_Types].xml AND a word/ or xl/ or ppt/ family root",
+    "generic ZIP renamed .docx -> archive (never Office); DOCX renamed .zip -> archive (existing content policy); text/empty .docx -> refused 422",
+    "malformed package named .docx -> archive, analysed safely by the existing archive analyzer",
+    "subtype decided structurally: canonical root part (word/document.xml | xl/workbook.xml | ppt/presentation.xml); macro-enabled declaration or vbaProject/vbaData part -> docm/xlsm/pptm; unreadable declaration without macro evidence -> 'undetermined', never a guess"
+  ],
+  "architecture": {
+    "analyzer": "malguard/analyzers/ooxml/analyzer.py (OOXMLAnalyzer, BaseAnalyzer contract)",
+    "package_inspection": "malguard/analyzers/ooxml/package.py (streaming central-directory walk, PackageSummary)",
+    "features": "malguard/analyzers/ooxml/features.py (FeatureVector incl. analysis_mode=static_heuristic)",
+    "router": "malguard/core/analyzer_router.py registers FileType.OOXML",
+    "constants": "FileType.OOXML + OOXML_EXTENSIONS added to ALL_EXTENSIONS (upload gate accepts the six extensions)",
+    "ml_path_unchanged": "executor._predict -> InferenceService.check('ooxml') -> UnsupportedFileType refusal; verdict stays inconclusive, no vector is ever built for the model"
+  },
+  "security_limits": {
+    "analyzer_max_size_mb": 50,
+    "member_count_cap": "settings.max_archive_entries (10000), reused ArchiveBudget",
+    "total_uncompressed_cap": "settings.max_total_extracted_bytes (512MB), reused ArchiveBudget",
+    "decompression_ratio_cap": "settings.max_decompression_ratio (100), reused",
+    "time_budget": "settings.archive_time_budget_seconds (15s), checked before every XML parse",
+    "per_member_read_cap_bytes": 262144,
+    "max_relationship_parts_parsed": 32,
+    "extraction_to_disk": "never; members opened in-memory only",
+    "global_limits_raised": false,
+    "execution": "nothing executed, rendered, converted; zip decryption never attempted"
+  },
+  "xml_safety": "defusedxml.ElementTree for .rels parts only, on bytes capped at 256KiB; no entity expansion; no external references; [Content_Types].xml decided by text match without parsing; malformed XML is a recorded warning (analysis completes)",
+  "indicators": [
+    {"name": "vba_project_present", "keys": ["has_vba_project", "macro_part_count", "vba_part_names"], "measured": "member names only, contents never read"},
+    {"name": "external_relationships", "keys": ["external_relationship_count", "external_targets"], "measured": ".rels TargetMode=External count (evidence records up to 16 targets)"},
+    {"name": "relationship_total", "keys": ["relationship_count", "relationships_parsed"]},
+    {"name": "embedded_ole_objects", "keys": ["embedded_object_count"], "measured": "embeddings/ or oleobject member names"},
+    {"name": "active_x_parts", "keys": ["active_x_count"], "measured": "activeX member names"},
+    {"name": "executable_members", "keys": ["executable_member_count"], "measured": "member extension vs archive suspicious-extension set (no risk factor assigned)"},
+    {"name": "encrypted_members", "keys": ["encrypted_member_count"]},
+    {"name": "unreadable_structural_members", "keys": ["unreadable_member_count"]},
+    {"name": "unsafe_package_paths", "keys": ["unsafe_path_count"], "measured": "reused is_safe_archive_member_name"},
+    {"name": "malformed_xml", "keys": ["xml_parse_warning_count"]},
+    {"name": "package_scale", "keys": ["entry_count", "file_count", "directory_count", "total_uncompressed_size", "max_member_compression_ratio"]},
+    {"name": "budget_truncation", "keys": ["limits_truncated", "truncated_reason"]}
+  ],
+  "honesty_rules": [
+    "macro present != malicious; external relationship != malicious; embedded object != malicious",
+    "no indicator alone can produce a malicious outcome; no ML -> verdict is always inconclusive",
+    "package entropy deliberately NOT emitted (compressed-container entropy is the format, not a threat)",
+    "no fabricated risk points: only one new engine factor, in the engine's own established pattern"
+  ],
+  "example_findings": {
+    "sample": "synthetic docm: vbaProject.bin + embedded oleObject + ActiveX part + 2 external relationships",
+    "score": 22.0,
+    "level": "low",
+    "breakdown": [
+      {"factor": "Network Indicators", "contribution": 4.0, "severity": "medium"},
+      {"factor": "Embedded Objects", "contribution": 6.0, "severity": "medium"},
+      {"factor": "Office Macro Project (VBA)", "contribution": 12.0, "severity": "medium", "description": "observed macro parts by name; macros never executed/opened/analysed"}
+    ],
+    "basis": "static analysis indicators only; no model prediction was available",
+    "clean_docx_reference": {"score": 4.0, "level": "low", "breakdown": ["Network Indicators +4.0 (1 external relationship)"]}
+  },
+  "risk_behavior": {
+    "engine_change": "exactly one factor added: has_vba_project -> 'Office Macro Project (VBA)' +12.0 medium, with non-overstated description",
+    "existing_mapping_unchanged": [
+      "embedded OLE + ActiveX -> num_embedded_files ('Embedded Objects', 3 pts each, cap 15)",
+      "external relationship targets -> network_indicators ('Network Indicators', 4 pts each, cap 20)"
+    ]
+  },
+  "ml_status": {
+    "analysis_mode": "static_heuristic",
+    "universal_contract": "refuses ooxml ('not trained on ooxml files; supported: pe, apk, pdf')",
+    "document_type_candidate_v0_1_0": "inactive (is_active=false, asserted by test)",
+    "document_malware_candidate_v0_1_0": "inactive (is_active=false, asserted by test)",
+    "ml_probability_shown": false
+  },
+  "ui_changes": {
+    "upload_page": "new 'Office documents (static analysis)' group with the six chips; they left 'Planned (not analysable yet)' (now .doc .xls .ppt .rtf .odt .ods .odp .msi ELF)",
+    "claim": "static package analysis available; macros/embedded objects/ActiveX counted, never executed; ML classification unavailable"
+  },
+  "tests": {
+    "focused_file": "tests/unit/test_analyzers/test_ooxml_analyzer.py",
+    "focused_count": 23,
+    "focused_result": "23 passed",
+    "matrix_coverage": {
+      "valid_docx_id": true,
+      "valid_xlsx_id": true,
+      "valid_pptx_id": true,
+      "macro_docm_xlsm_pptm": true,
+      "generic_zip_renamed_docx": true,
+      "docx_misleading_extension": true,
+      "empty_file_rejection": true,
+      "malformed_zip": true,
+      "excessive_member_count": true,
+      "excessive_uncompressed_size": true,
+      "macro_indicator": true,
+      "external_relationship_indicator": true,
+      "malformed_xml": true,
+      "inactive_ml_candidates": true,
+      "ui_capability_status": true
+    },
+    "regression_results": [
+      {"suites": "tests/unit/test_analyzers (detector, apk, archive, limits, pdf, pe, script, risk engine, router, ooxml) + test_file_type_validation + test_analyze_endpoint + test_all_analyzers_api + test_analysis_workflow + test_honest_verdicts", "result": "172 passed"},
+      {"suites": "test_ml_capability_readiness + test_result_detail_honesty + test_m6_explainability + test_history_api + test_upload_progress + test_win32_model_routing", "result": "186 passed"},
+      {"suites": "test_supported_types_contract (updated to new truthful contract) + test_dashboard_rendering", "result": "54 passed"}
+    ],
+    "full_suite_run": false
+  },
+  "ruff": {
+    "touched_files": [
+      "malguard/common/constants.py",
+      "malguard/core/file_type_detector.py",
+      "malguard/core/analyzer_router.py",
+      "malguard/security/limits.py",
+      "malguard/analyzers/ooxml/*.py",
+      "malguard/ml/compatibility.py",
+      "malguard/risk/engine.py",
+      "malguard/dashboard/routes.py",
+      "tests/unit/test_analyzers/test_ooxml_analyzer.py",
+      "tests/integration/test_supported_types_contract.py"
+    ],
+    "result": "all checks passed"
+  },
+  "production_artifacts_unchanged": {
+    "models/xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+    "models/xgboost_v1.0.json": "77ada6cbeb4d92f0dd4c21d572f990c38d819a95c3b53f68538a3a61f4780769",
+    "candidate_sidecars_modified": false
+  },
+  "limitations": [
+    "static observations only; no malware-classification accuracy established or claimed for Office formats",
+    "VBA contents not parsed (presence/counting only); P-code analysis is a separate task",
+    "executable_member_count is an observation without an assigned risk factor",
+    "ZIP-encrypted members counted and unreadable; subtype falls back to 'undetermined' where the declaration is unreadable",
+    "all fixtures are synthetic deterministic packages; no real Office corpus used"
+  ],
+  "recommended_next": [
+    "vbaProject.bin stream analysis: module inventory and auto-run entrypoints as additional static indicators",
+    "Office ML readiness review as a separate task (labeled data requirement; candidates stay inactive until then)",
+    "legacy OLE (.doc/.xls/.ppt) and RTF/ODF remain planned"
+  ],
+  "out_of_scope_honored": {
+    "no_model_training": true,
+    "no_dataset_acquisition": true,
+    "no_candidate_activation": true,
+    "no_git_push": true,
+    "no_docker_or_ci_change": true,
+    "no_universal_or_pdf_schema_change": true,
+    "no_legacy_ole_rtf_odf_elf_implementation": true,
+    "no_dashboard_redesign": true,
+    "signature_first_detection_not_weakened": true
+  }
+}

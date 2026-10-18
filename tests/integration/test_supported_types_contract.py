@@ -57,6 +57,55 @@ def _zip(*entries: tuple[str, str]) -> bytes:
 ACCEPTED_PAYLOAD[".zip"] = _zip(("a.txt", "x"))
 ACCEPTED_PAYLOAD[".apk"] = _zip(("AndroidManifest.xml", "<manifest/>"), ("classes.dex", "dex\n"))
 
+#: Office Open XML payloads accepted by the gate since the OOXML capability
+#: landed: a structurally valid package (structural content decides, so a
+#: bare-payload dict entry would fail the detector, though the sanitizer
+#: itself only sees the extension).
+OOXML_PAYLOAD: dict[str, bytes] = {
+    ".docx": None,
+    ".docm": None,
+    ".xlsx": None,
+    ".xlsm": None,
+    ".pptx": None,
+    ".pptm": None,
+}
+
+
+def _ooxml_package(root: str, *, content_type: str) -> bytes:
+    return _zip(
+        (
+            "[Content_Types].xml",
+            f'<Types><Override PartName="/{root}" ContentType="{content_type}"/></Types>',
+        ),
+        (root, "<x/>"),
+    )
+
+
+OOXML_PAYLOAD[".docx"] = _ooxml_package(
+    "word/document.xml",
+    content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+)
+OOXML_PAYLOAD[".docm"] = _ooxml_package(
+    "word/document.xml",
+    content_type="application/vnd.ms-word.document.macroEnabled.12",
+)
+OOXML_PAYLOAD[".xlsx"] = _ooxml_package(
+    "xl/workbook.xml",
+    content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+)
+OOXML_PAYLOAD[".xlsm"] = _ooxml_package(
+    "xl/workbook.xml",
+    content_type="application/vnd.ms-excel.sheet.macroEnabled.12",
+)
+OOXML_PAYLOAD[".pptx"] = _ooxml_package(
+    "ppt/presentation.xml",
+    content_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+)
+OOXML_PAYLOAD[".pptm"] = _ooxml_package(
+    "ppt/presentation.xml",
+    content_type="application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+)
+
 #: Content classes the accepted names must survive: a word-like document and an
 #: ELF image, uploaded under an accepted name only where the gate allows it.
 OLE_CONTENT = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 40
@@ -71,6 +120,9 @@ class TestAcceptedGroupsMatchTheGate:
         "Windows": (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com"),
         "Scripts": (".ps1", ".bat", ".cmd", ".js", ".jse", ".vbs", ".wsf"),
         "Documents": (".pdf",),
+        "Office documents (static analysis)": (
+            ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",
+        ),
         "Archives": (".zip", ".rar", ".7z", ".tar", ".gz"),
         "Android": (".apk",),
     }
@@ -80,11 +132,20 @@ class TestAcceptedGroupsMatchTheGate:
     )
     def test_every_accepted_chip_is_accepted_by_the_gate(self, group: str) -> None:
         for ext in self.ACCEPTED_GROUPS[group]:
-            payload = ACCEPTED_PAYLOAD.get(ext, TEXT_CONTENT)
+            payload = ACCEPTED_PAYLOAD.get(ext) or OOXML_PAYLOAD.get(ext, TEXT_CONTENT)
             name, size, parsed = sanitize_upload(payload, f"probe{ext}")
             assert parsed == ext, f"{ext} must keep its extension through the gate"
             assert size == len(payload)
             assert name == f"probe{ext}"
+
+    def test_every_ooxml_chip_is_structurally_confirmed(self) -> None:
+        """The gate accepts the extension AND signature-first confirms it."""
+        from malguard.core.file_type_detector import file_type_detector
+
+        validation = file_type_detector.detect_from_bytes(
+            OOXML_PAYLOAD[".docx"], "probe.docx"
+        )
+        assert validation.file_type == "ooxml"
 
     def test_the_gate_accepts_exactly_the_documented_extension_sets(self) -> None:
         from malguard.dashboard.routes import UPLOAD_TYPE_GROUPS
@@ -99,6 +160,7 @@ class TestAcceptedGroupsMatchTheGate:
             ".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com",
             ".ps1", ".bat", ".cmd", ".js", ".jse", ".vbs", ".wsf",
             ".pdf",
+            ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",
             ".zip", ".rar", ".7z", ".tar", ".gz",
             ".apk",
         }

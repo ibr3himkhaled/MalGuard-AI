@@ -9,6 +9,9 @@ class FileType(str, Enum):
     PDF = "pdf"
     SCRIPT = "script"
     ARCHIVE = "archive"
+    #: Office Open XML packages (.docx/.docm/.xlsx/.xlsm/.pptx/.pptm). Static
+    #: analysis only: no model may score this family (see ml.compatibility).
+    OOXML = "ooxml"
     UNKNOWN = "unknown"
 
 
@@ -62,6 +65,11 @@ SCRIPT_EXTENSIONS: set[str] = {".ps1", ".bat", ".cmd", ".vbs", ".js", ".jse", ".
 ARCHIVE_EXTENSIONS: set[str] = {".zip", ".rar", ".7z", ".tar", ".gz"}
 PDF_EXTENSIONS: set[str] = {".pdf"}
 APK_EXTENSIONS: set[str] = {".apk"}
+#: Office Open XML packages. ZIP-based, so like ``.apk`` these names require the
+#: *structure* to be confirmed, not just the extension.
+OOXML_EXTENSIONS: set[str] = {
+    ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",
+}
 
 ALL_EXTENSIONS: set[str] = (
     PE_EXTENSIONS
@@ -70,6 +78,7 @@ ALL_EXTENSIONS: set[str] = (
     | ARCHIVE_EXTENSIONS
     | PDF_EXTENSIONS
     | APK_EXTENSIONS
+    | OOXML_EXTENSIONS
 )
 
 RISK_THRESHOLDS: dict[RiskLevel, int] = {

@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from malguard.analyzers.base import BaseAnalyzer
+from malguard.analyzers.ooxml.features import extract_ooxml_features
+from malguard.common.constants import OOXML_EXTENSIONS
+from malguard.common.types import FeatureVector, ValidationResult
+from malguard.core.file_type_detector import file_type_detector
+from malguard.security.limits import get_max_size_for_analyzer
+
+
+class OOXMLAnalyzer(BaseAnalyzer):
+    """Office Open XML packages are analysed statically, nothing else.
+
+    The ``ooxml`` family was never part of the universal model's training
+    population and no Office malware model is active: the compatibility matrix
+    refuses the type, so inference is withheld and the verdict stays
+    ``inconclusive``. What this analyzer produces is the opposite of a
+    fabricated probability -- measured, bounded observations of the package
+    structure, with macros, embedded objects and ActiveX parts counted and
+    never opened, parsed or executed.
+    """
+
+    file_type = "ooxml"
+    supported_extensions = OOXML_EXTENSIONS
+    max_file_size = get_max_size_for_analyzer("ooxml")
+
+    def validate(self, file_path: Path) -> ValidationResult:
+        return file_type_detector.detect(file_path)
+
+    def extract_features(self, file_path: Path) -> FeatureVector:
+        return extract_ooxml_features(file_path)

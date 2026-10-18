@@ -16,6 +16,7 @@ from malguard.common.constants import (
     ALL_EXTENSIONS,
     APK_EXTENSIONS,
     ARCHIVE_EXTENSIONS,
+    OOXML_EXTENSIONS,
     PDF_EXTENSIONS,
     PE_EXTENSIONS,
     SCRIPT_EXTENSIONS,
@@ -444,21 +445,18 @@ async def upload_page(request: Request):
     )
 
 
-#: Office document formats surfaced on the upload page as *planned* inputs.
-#: They are recognised *names* only: the upload sanitizer refuses every one of
-#: these extensions today (verified against ``sanitize_upload``), so they are
-#: deliberately listed apart from the shared extension sets --
-#: ``ALL_EXTENSIONS`` (and therefore the upload sanitizer) is left untouched.
+#: Office document formats surfaced on the upload page as *planned* inputs:
+#: legacy binary/ODF/RTF formats the upload gate still refuses. The six Office
+#: Open XML extensions are no longer here -- they are accepted, structurally
+#: confirmed and analysed (see OOXML_EXTENSIONS), so they live in the
+#: "Office documents" group -- but they must stay apart from the shared
+#: extension sets this list is checked against: ``ALL_EXTENSIONS`` (and
+#: therefore the upload sanitizer) is deliberately untouched by this
+#: presentation list.
 PLANNED_DOCUMENT_EXTENSIONS: tuple[str, ...] = (
     ".doc",
-    ".docx",
-    ".docm",
     ".xls",
-    ".xlsx",
-    ".xlsm",
     ".ppt",
-    ".pptx",
-    ".pptm",
     ".rtf",
     ".odt",
     ".ods",
@@ -509,6 +507,13 @@ UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     ("Documents", _types_in_order((".pdf",), PDF_EXTENSIONS)),
+    (
+        "Office documents (static analysis)",
+        _types_in_order(
+            (".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm"),
+            OOXML_EXTENSIONS,
+        ),
+    ),
     (
         "Archives",
         _types_in_order(
