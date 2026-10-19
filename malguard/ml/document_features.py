@@ -285,8 +285,10 @@ _OLE_FREESECT = 0xFFFFFFFF
 _OLE_ENDOFCHAIN = 0xFFFFFFFE
 
 
-def _ole_directory_streams(window: bytes) -> list[str] | None:
-    """Stream names from the CFB *directory* of the outer compound file.
+def _ole_directory_inventory(
+    window: bytes,
+) -> tuple[list[str], list[str], bool] | None:
+    """Stream *and* storage names from the CFB directory of the outer file.
 
     The directory is the authoritative inventory of the file's own streams.
     A stream *inside an embedded object* never appears here -- an embedded XLS
@@ -295,10 +297,12 @@ def _ole_directory_streams(window: bytes) -> list[str] | None:
     NapierOne's mixed corpus) is decided from its own directory rather than by
     a byte scan that also sees the embedded file's markers.
 
-    Returns ``None`` when the CFB structure cannot be walked (the caller then
-    falls back to the lenient byte scan); otherwise the decoded stream names,
-    lower-cased. Parsing stays strictly inside the analysis window, so a
-    multi-gigabyte member still costs a bounded amount of work.
+    Returns ``(stream_names, storage_names, saw_root)``, all lower-cased, or
+    ``None`` when the CFB structure cannot be walked. Parsing stays strictly
+    inside the analysis window, so a multi-gigabyte member still costs a
+    bounded amount of work. This is the single bounded CFB walker for both the
+    document-feature path and the legacy Office static analyzer; it is never
+    given unbounded input.
     """
     if len(window) < 512 or not window.startswith(_OLE_MAGIC):
         return None
@@ -369,6 +373,7 @@ def _ole_directory_streams(window: bytes) -> list[str] | None:
         return _OLE_ENDOFCHAIN
 
     streams: list[str] = []
+    storages: list[str] = []
     saw_root = False
     sector_id = directory_start
     guard = 0
@@ -396,11 +401,26 @@ def _ole_directory_streams(window: bytes) -> list[str] | None:
                 continue
             if object_type == 2:
                 streams.append(name)
+            else:
+                storages.append(name)
         guard += 1
         sector_id = chain_next(sector_id)
     if not saw_root:
         return None
-    return streams
+    return streams, storages, saw_root
+
+
+def _ole_directory_streams(window: bytes) -> list[str] | None:
+    """Stream names from the CFB *directory* of the outer compound file.
+
+    Thin view over :func:`_ole_directory_inventory` kept under the former
+    signature so the document-feature path keeps its exact semantics; the
+    legacy Office static analyzer consumes the full inventory.
+    """
+    inventory = _ole_directory_inventory(window)
+    if inventory is None:
+        return None
+    return inventory[0]
 
 
 _OLE_DIRECTORY_MARKERS: tuple[tuple[str, str], ...] = (

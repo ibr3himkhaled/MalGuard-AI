@@ -1,0 +1,164 @@
+{
+  "sprint": "legacy_office_static_analysis",
+  "decision": "LEGACY_OFFICE_STATIC_ANALYSIS_ENABLED",
+  "date": "2026-10-19",
+  "git_baseline": "7b5cacfe0ab68fe6806f734cfe0d5fe259c15c46",
+  "branch": "main",
+  "branch_state": "ahead 1 of origin/main, not pushed (sprint rule)",
+  "formats_implemented": {
+    "doc": {
+      "extension": ".doc",
+      "container": "ole_cfb",
+      "subtype_markers": ["worddocument"],
+      "analyzer": "legacy_office",
+      "fixture": "SYNTHETIC (tests.conftest.build_legacy_office_cfb_fixture)"
+    },
+    "xls": {
+      "extension": ".xls",
+      "container": "ole_cfb",
+      "subtype_markers": ["workbook", "book"],
+      "analyzer": "legacy_office",
+      "fixture": "SYNTHETIC"
+    },
+    "ppt": {
+      "extension": ".ppt",
+      "container": "ole_cfb",
+      "subtype_markers": ["powerpoint document", "current user"],
+      "analyzer": "legacy_office",
+      "fixture": "SYNTHETIC"
+    }
+  },
+  "detection_policy": {
+    "signature": "D0 CF 11 E0 A1 B1 1A E1 at offset 0 marks a CFB container only",
+    "subtype_decision": "root-level CFB directory entry names, lower-cased UTF-16LE decode",
+    "no_guessing": "CFB without an Office subtype marker is refused as unknown regardless of extension",
+    "embedded_objects_invisible": "outer directory cannot see inside embedded storages, so embedded XLS in a DOC never reclassifies it",
+    "conflict": "subtype undetermined + subtype_conflict true; analyzer result still reaches completion, verdict inconclusive",
+    "malformed_cfb": "walk returns None -> refuse, server healthy",
+    "empty_input": "existing empty-upload refusal preserved",
+    "msi_preserved": "OLE magic outside the legacy extension set stays on the PE-header refusal path",
+    "mime_map": {
+      ".doc": "application/msword",
+      ".xls": "application/vnd.ms-excel",
+      ".ppt": "application/vnd.ms-powerpoint"
+    }
+  },
+  "parser_reuse": {
+    "walker": "malguard.ml.document_features._ole_directory_inventory (single bounded CFB walker)",
+    "relationship_to_ml": "_ole_directory_streams is now a thin wrapper; document-feature behaviour unchanged (62 ML-path statements re-passed)",
+    "stream_bodies_read": false
+  },
+  "resource_limits": {
+    "analysis_window_bytes": 16777216,
+    "window_convention": "shared ANALYSIS_WINDOW from malguard.ml.document_features",
+    "window_truncation_recorded": "window_truncated feature flag, never guessed around",
+    "per_analyzer_max_bytes": 52428800,
+    "global_upload_limit_changed": false,
+    "directory_chain_guard": "existing per-sector guard bounded by window sector count"
+  },
+  "static_indicators": [
+    "legacy_subtype",
+    "cfb_signature_valid",
+    "directory_readable",
+    "window_truncated",
+    "directory_entry_count",
+    "stream_count",
+    "storage_count",
+    "root_entry_present",
+    "has_word_document_stream",
+    "has_workbook_stream",
+    "has_powerpoint_document_stream",
+    "has_current_user_stream",
+    "subtype_conflict",
+    "subtype_evidence",
+    "has_vba_project (names _VBA_PROJECT_CUR/_VBA_PROJECT/VBA)",
+    "vba_name_count",
+    "has_object_pool",
+    "has_ole10native",
+    "embedded_object_count (Obj*/MBD*/Ole10Native names)",
+    "num_embedded_files (risk-engine key, exact convention)"
+  ],
+  "risk_engine": {
+    "vba_factor": {
+      "name": "Office Macro Project (VBA)",
+      "contribution": 12.0,
+      "applied_once": true,
+      "description": "pre-existing observation, 'not a verdict of malicious behaviour'"
+    },
+    "embedded_factor": {
+      "name": "Embedded Objects",
+      "rule": "3.0 per object, capped 15.0",
+      "measured_in_tests": 6.0,
+      "vba_plus_embedded_total": 18.0,
+      "level_at_18": "low"
+    },
+    "keys_not_emitted": ["entropy", "network_indicators", "any unmeasured key"],
+    "engine_source_changed": false
+  },
+  "ml_status": {
+    "universal_refusal": "model 'universal' (schema 1.0.0) was not trained on 'legacy_office' files; supported file types: pe, apk, pdf",
+    "legacy_office_supported": false,
+    "document_type_candidate_v010": {
+      "is_active": false,
+      "invoked": false
+    },
+    "document_malware_candidate_v010": {
+      "is_active": false,
+      "invoked": false
+    },
+    "analysis_mode": "static_heuristic",
+    "verdict_without_model": "inconclusive"
+  },
+  "ui": {
+    "planned_extensions_after": [".rtf", ".odt", ".ods", ".odp"],
+    "new_group": "Legacy Office (static analysis) [.doc, .xls, .ppt]",
+    "footer_updated": true,
+    "detail_page": "renders Format: LEGACY_OFFICE + not-a-verdict VBA explanation"
+  },
+  "tests": {
+    "new_unit_tests": {
+      "file": "tests/unit/test_analyzers/test_legacy_office_analyzer.py",
+      "count": 16,
+      "fixture_builder": "tests.conftest.build_legacy_office_cfb (deterministic, synthetic, labelled)"
+    },
+    "new_integration_tests": {
+      "file": "tests/integration/test_legacy_office_validation.py",
+      "count": 11,
+      "harness": "shared TestClient workflow (upload -> analysis -> detail/history)"
+    },
+    "adjacent_regression_updated": {
+      "tests/unit/test_ml/test_compatibility_matrix.py": "UNSUPPORTED era tuple now includes ooxml, legacy_office (derived from KNOWN_FILE_TYPES)",
+      "tests/integration/test_supported_types_contract.py": "legacy group added, genuine payload fixtures, analyzer asserted"
+    },
+    "session_results": {
+      "batch_1_contract_detector_compatibility_sanitizer_inference": 100,
+      "batch_2_ooxml_validation_file_type_detail_honesty_document_candidates": 62,
+      "final_consolidated_rerun": 64,
+      "failed": 0
+    },
+    "ruff": "clean on all 16 touched Python files"
+  },
+  "production_artifacts_unchanged": {
+    "xgboost_v1.0.joblib_sha256": "a763c06f3bc03798...cf706e7fc58c7ab8",
+    "xgboost_v1.0.json_sha256": "77ada6cbeb4d92f0...538a3a61f4780769",
+    "size_joblib": 4331553,
+    "size_json": 13898
+  },
+  "verification": {
+    "office_content_executed": false,
+    "macro_executed": false,
+    "embedded_object_launched": false,
+    "external_target_fetched": false,
+    "non_cfb_reaches_legacy_analyzer": false,
+    "subtype_via_extension_alone": false,
+    "raw_office_samples_committed": false,
+    "credentials_committed": false
+  },
+  "limitations": [
+    "REAL_SAMPLE_NOT_AVAILABLE: no real .doc/.xls/.ppt corpus on this machine; coverage is synthetic-fixture + live-workflow only",
+    "no stream-body parsing: no VBA module inventory, no FIB encryption flags, no summary properties",
+    "flat directory inventory cannot attribute children to parents; embedded count is name-based across the whole directory",
+    "formats still planned: .rtf, .odt, .ods, .odp, .msi (except PE payloads), ELF"
+  ],
+  "recommended_next": "real-sample acceptance run for .doc/.xls/.ppt when a trusted corpus exists; bounded vbaProject stream content analysis (module inventory, auto-open entrypoints)"
+}

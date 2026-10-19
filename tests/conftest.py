@@ -177,6 +177,90 @@ def wait_for_analysis(
     )
 
 
+def build_legacy_office_cfb(
+    entries: tuple[tuple[str, int], ...],
+) -> bytes:
+    """Build a minimal, structurally valid OLE/CFB container for tests.
+
+    512-byte sectors: a header, one FAT sector, one directory sector holding
+    the ``Root Entry`` plus the given ``(name, type)`` entries (1 = storage,
+    2 = stream). Deterministic, synthetic and deliberately *labelled* as a
+    fixture: it is not claimed to be a real Office document. Only its
+    directory is ever parsed -- the fixture carries no stream bodies at all.
+    """
+    import struct
+
+    _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+    header = bytearray(512)
+    header[0:8] = _OLE_MAGIC
+    struct.pack_into("<H", header, 30, 9)      # sector shift: 512-byte sectors
+    struct.pack_into("<H", header, 32, 6)      # mini sector shift
+    struct.pack_into("<H", header, 26, 0x003E)  # minor version
+    header[24] = 3                              # CFB version 3
+    header[27] = 9                              # mini sector shift
+    struct.pack_into("<I", header, 44, 1)       # one FAT sector
+    struct.pack_into("<I", header, 48, 1)       # directory starts at sector 1
+    struct.pack_into("<I", header, 56, 3)       # lowest directory sector? unused
+    struct.pack_into("<I", header, 76, 0)       # DIFAT[0] -> FAT in sector 0
+
+    fat = bytearray(512)
+    for index in range(128):
+        struct.pack_into("<I", fat, 4 * index, 0xFFFFFFFF)
+    struct.pack_into("<I", fat, 0, 0xFFFFFFFD)   # the FAT sector itself
+
+    # Directory: as many chained sectors as the entries need (4 per sector).
+    slots_needed = 1 + len(entries)
+    dir_sectors = (slots_needed + 3) // 4
+    directory = bytearray(dir_sectors * 512)
+    for dir_sector in range(dir_sectors):
+        chain_id = 1 + dir_sector
+        fat[4 * chain_id : 4 * chain_id + 4] = struct.pack(
+            "<I",
+            0xFFFFFFFE if dir_sector == dir_sectors - 1 else chain_id + 1,
+        )
+        struct.pack_into("<I", header, 76, 0)    # DIFAT[0] -> FAT in sector 0
+
+    def _entry(slot: int, name: str, object_type: int) -> None:
+        encoded = name.encode("utf-16-le") + b"\x00\x00"
+        base = slot * 128
+        directory[base : base + len(encoded)] = encoded
+        struct.pack_into("<H", directory, base + 64, len(encoded))
+        directory[base + 66] = object_type
+        struct.pack_into("<I", directory, base + 116, 0xFFFFFFFE)  # stream start
+
+    _entry(0, "Root Entry", 5)
+    slot = 1
+    for name, object_type in entries:
+        _entry(slot, name, object_type)
+        slot += 1
+
+    return bytes(header) + bytes(fat) + bytes(directory)
+
+
+def build_legacy_office_cfb_fixture(  # noqa: ANN201 - small typed aliases below
+    subtype: str, *, vba: bool = False, embedded: bool = False
+) -> bytes:
+    """Convenience: a labelled synthetic DOC/XLS/PPT fixture for one subtype.
+
+    ``subtype`` is ``doc``, ``xls`` or ``ppt``; ``vba`` adds the VBA project
+    storage names; ``embedded`` adds an ObjectPool storage with one embedded
+    object entry. Every entry name exists in real legacy Office files.
+    """
+    marker: dict[str, tuple[tuple[str, int], ...]] = {
+        "doc": (("WordDocument", 2), ("1Table", 2)),
+        "xls": (("Workbook", 2),),
+        "ppt": (("PowerPoint Document", 2), ("Current User", 2)),
+    }
+    entries = list(marker[subtype])
+    if vba:
+        entries.append(("_VBA_PROJECT_CUR", 1))
+        entries.append(("VBA", 1))
+    if embedded:
+        entries.append(("ObjectPool", 1))
+        entries.append(("Obj1", 1))
+    return build_legacy_office_cfb(tuple(entries))
+
+
 def _build_minimal_pe() -> bytes:
     """Build a structurally valid PE32 image (DOS + COFF + optional + 1 section).
 

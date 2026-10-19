@@ -5,6 +5,7 @@ from pathlib import Path
 from malguard.analyzers.apk.analyzer import APKAnalyzer
 from malguard.analyzers.archive.analyzer import ArchiveAnalyzer
 from malguard.analyzers.base import BaseAnalyzer
+from malguard.analyzers.legacy_office.analyzer import LegacyOfficeAnalyzer
 from malguard.analyzers.ooxml.analyzer import OOXMLAnalyzer
 from malguard.analyzers.pdf.analyzer import PDFAnalyzer
 from malguard.analyzers.pe.analyzer import PEAnalyzer
@@ -23,6 +24,7 @@ class AnalyzerRouter:
             FileType.SCRIPT.value: ScriptAnalyzer(),
             FileType.ARCHIVE.value: ArchiveAnalyzer(),
             FileType.OOXML.value: OOXMLAnalyzer(),
+            FileType.LEGACY_OFFICE.value: LegacyOfficeAnalyzer(),
         }
 
     def get_analyzer(self, file_type: str) -> BaseAnalyzer:

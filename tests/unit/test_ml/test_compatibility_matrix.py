@@ -17,7 +17,10 @@ from tests.conftest import requires_models  # noqa: E402
 pytestmark = requires_models
 
 SUPPORTED = ("pe", "apk", "pdf")
-UNSUPPORTED = ("script", "archive", "unknown")
+#: Refused since the migration sprint. ``legacy_office`` (and ``ooxml``) were
+#: never part of the training population: they are refused by the matrix,
+#: never silently unsupported.
+UNSUPPORTED = ("script", "archive", "unknown", "ooxml", "legacy_office")
 
 
 class TestCompatibilityMatrix:

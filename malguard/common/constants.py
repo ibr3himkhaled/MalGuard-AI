@@ -12,6 +12,9 @@ class FileType(str, Enum):
     #: Office Open XML packages (.docx/.docm/.xlsx/.xlsm/.pptx/.pptm). Static
     #: analysis only: no model may score this family (see ml.compatibility).
     OOXML = "ooxml"
+    #: Legacy Office documents in OLE/CFB containers (.doc/.xls/.ppt). Static
+    #: analysis only: no model may score this family (see ml.compatibility).
+    LEGACY_OFFICE = "legacy_office"
     UNKNOWN = "unknown"
 
 
@@ -70,6 +73,10 @@ APK_EXTENSIONS: set[str] = {".apk"}
 OOXML_EXTENSIONS: set[str] = {
     ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",
 }
+#: Legacy Office documents carried in OLE Compound File Binary containers.
+#: Like the OOXML names, the extension alone proves nothing: the CFB signature
+#: and the document's own directory streams must confirm the subtype.
+LEGACY_OFFICE_EXTENSIONS: set[str] = {".doc", ".xls", ".ppt"}
 
 ALL_EXTENSIONS: set[str] = (
     PE_EXTENSIONS
@@ -79,6 +86,7 @@ ALL_EXTENSIONS: set[str] = (
     | PDF_EXTENSIONS
     | APK_EXTENSIONS
     | OOXML_EXTENSIONS
+    | LEGACY_OFFICE_EXTENSIONS
 )
 
 RISK_THRESHOLDS: dict[RiskLevel, int] = {

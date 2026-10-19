@@ -24,6 +24,7 @@ from malguard.core.exceptions import FileTypeNotSupported
 from malguard.core.file_type_detector import FileTypeDetector
 from malguard.ml.compatibility import MODEL_COMPATIBILITY
 from malguard.security.upload_sanitizer import sanitize_upload
+from tests.conftest import build_legacy_office_cfb_fixture
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -113,6 +114,17 @@ ELF_CONTENT = b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 24
 TEXT_CONTENT = b"plain text, not a program\n"
 
 
+#: Legacy Office payloads accepted by the gate since the CFB capability
+#: landed: structurally valid fixtures (synthetic, deterministic), because a
+#: bare OLE signature without a document root stream must never reach an
+#: analyzer.
+LEGACY_CFB_PAYLOAD: dict[str, bytes] = {
+    ".doc": build_legacy_office_cfb_fixture("doc"),
+    ".xls": build_legacy_office_cfb_fixture("xls"),
+    ".ppt": build_legacy_office_cfb_fixture("ppt"),
+}
+
+
 class TestAcceptedGroupsMatchTheGate:
     """Windows/Scripts/Documents/Archives/Android: gate + router both agree."""
 
@@ -123,6 +135,7 @@ class TestAcceptedGroupsMatchTheGate:
         "Office documents (static analysis)": (
             ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",
         ),
+        "Legacy Office (static analysis)": (".doc", ".xls", ".ppt"),
         "Archives": (".zip", ".rar", ".7z", ".tar", ".gz"),
         "Android": (".apk",),
     }
@@ -132,7 +145,11 @@ class TestAcceptedGroupsMatchTheGate:
     )
     def test_every_accepted_chip_is_accepted_by_the_gate(self, group: str) -> None:
         for ext in self.ACCEPTED_GROUPS[group]:
-            payload = ACCEPTED_PAYLOAD.get(ext) or OOXML_PAYLOAD.get(ext, TEXT_CONTENT)
+            payload = (
+                ACCEPTED_PAYLOAD.get(ext)
+                or OOXML_PAYLOAD.get(ext)
+                or LEGACY_CFB_PAYLOAD.get(ext, TEXT_CONTENT)
+            )
             name, size, parsed = sanitize_upload(payload, f"probe{ext}")
             assert parsed == ext, f"{ext} must keep its extension through the gate"
             assert size == len(payload)
@@ -161,6 +178,7 @@ class TestAcceptedGroupsMatchTheGate:
             ".ps1", ".bat", ".cmd", ".js", ".jse", ".vbs", ".wsf",
             ".pdf",
             ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",
+            ".doc", ".xls", ".ppt",
             ".zip", ".rar", ".7z", ".tar", ".gz",
             ".apk",
         }
@@ -168,6 +186,8 @@ class TestAcceptedGroupsMatchTheGate:
     def test_each_accepted_family_has_an_analyzer(self) -> None:
         for family in ("pe", "pdf", "apk", "script", "archive"):
             assert analyzer_router.get_analyzer(family) is not None
+        assert analyzer_router.get_analyzer("ooxml") is not None
+        assert analyzer_router.get_analyzer("legacy_office") is not None
 
 
 class TestPlannedGroupMatchesTheGate:

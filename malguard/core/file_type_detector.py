@@ -33,6 +33,7 @@ from pathlib import Path
 from malguard.common.constants import (
     APK_EXTENSIONS,
     ARCHIVE_EXTENSIONS,
+    LEGACY_OFFICE_EXTENSIONS,
     MSI_EXTENSIONS,
     OOXML_EXTENSIONS,
     PDF_EXTENSIONS,
@@ -41,6 +42,7 @@ from malguard.common.constants import (
     FileType,
 )
 from malguard.common.types import ValidationResult
+from malguard.ml.document_features import ANALYSIS_WINDOW, _ole_directory_inventory
 
 #: Root entry that marks a ZIP container as an Android package. Read from the
 #: central directory only -- the archive is never extracted and no DEX bytecode,
@@ -53,6 +55,17 @@ ANDROID_MANIFEST_ENTRY = "AndroidManifest.xml"
 OOXML_CONTENT_TYPES_ENTRY = "[Content_Types].xml"
 OOXML_FAMILY_PREFIXES: tuple[str, ...] = ("word/", "xl/", "ppt/")
 
+#: Directory-entry names (lower-cased) that prove a legacy Office subtype
+#: inside a CFB container. Shared with the structural confirm below.
+_WORD_STREAM_MARKERS: tuple[str, ...] = ("worddocument",)
+_XLS_STREAM_MARKERS: tuple[str, ...] = ("workbook", "book")
+_PPT_STREAM_MARKERS: tuple[str, ...] = ("powerpoint document", "current user")
+_LEGACY_MARKER_NAMES: tuple[tuple[str, ...], ...] = (
+    _WORD_STREAM_MARKERS,
+    _XLS_STREAM_MARKERS,
+    _PPT_STREAM_MARKERS,
+)
+
 
 class FileTypeDetector:
     #: Offset-0 signatures. Tuples because ``bytes.startswith`` accepts them and
@@ -60,6 +73,7 @@ class FileTypeDetector:
     MAGIC_PDF = (b"%PDF",)
     MAGIC_PE = (b"MZ",)
     MAGIC_ZIP = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
+    MAGIC_OLE = (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",)
     MAGIC_RAR = (b"Rar!\x1a\x07",)
     MAGIC_7Z = (b"7z\xbc\xaf\x27\x1c",)
     MAGIC_GZ = (b"\x1f\x8b",)
@@ -73,6 +87,8 @@ class FileTypeDetector:
             file_type = self._confirm_apk(file_path)
         if file_type is FileType.ARCHIVE and ext in OOXML_EXTENSIONS:
             file_type = self._confirm_ooxml(file_path)
+        if file_type is FileType.ARCHIVE and ext in LEGACY_OFFICE_EXTENSIONS:
+            file_type = self._confirm_legacy_office(file_path)
         return self._result(file_type, ext, magic, len(magic))
 
     def detect_from_bytes(self, data: bytes, filename: str) -> ValidationResult:
@@ -84,6 +100,8 @@ class FileTypeDetector:
             file_type = self._confirm_apk(io.BytesIO(data))
         if file_type is FileType.ARCHIVE and ext in OOXML_EXTENSIONS:
             file_type = self._confirm_ooxml(io.BytesIO(data))
+        if file_type is FileType.ARCHIVE and ext in LEGACY_OFFICE_EXTENSIONS:
+            file_type = self._confirm_legacy_office(io.BytesIO(data))
         return self._result(file_type, ext, magic, len(data))
 
     # --------------------------------------------------------------- internals
@@ -95,6 +113,15 @@ class FileTypeDetector:
             return FileType.PDF
         if magic.startswith(self.MAGIC_PE):
             return FileType.PE
+        if magic.startswith(self.MAGIC_OLE):
+            # A CFB container is *not* a legacy Office document by signature
+            # alone: other applications ship CFB too (the MSI refusal relies
+            # on this). Only the confirmed Office subtypes are accepted, and
+            # only through the structural confirm below.
+            if ext in LEGACY_OFFICE_EXTENSIONS:
+                # Container form; the subtype is confirmed structurally.
+                return FileType.ARCHIVE
+            return FileType.UNKNOWN
         if magic.startswith(self.MAGIC_ZIP):
             # APK is ZIP-based; identity is confirmed structurally by the caller.
             return FileType.ARCHIVE
@@ -160,6 +187,38 @@ class FileTypeDetector:
             return FileType.OOXML
         return FileType.ARCHIVE
 
+    def _confirm_legacy_office(self, source) -> FileType:
+        """Legacy Office if the CFB container carries a document's own root
+        stream; anything else stays refused.
+
+        ``source`` is a seekable byte stream or a path. The compound file
+        directory is walked with the project's single bounded CFB parser
+        (``malguard.ml.document_features._ole_directory_inventory``), inside
+        the shared 16 MiB analysis window; only *directory entry names* are
+        read, never stream contents.
+
+        ``WordDocument`` / ``Workbook``/``Book`` / ``PowerPoint Document``
+        (plus the PowerPoint-only ``Current User`` stream) decide DOC/XLS/PPT.
+        A valid CFB without such a marker is deliberately NOT a legacy Office
+        document: other applications ship CFB containers, and a subtype is
+        never guessed from the extension.
+        """
+        window = source.read(ANALYSIS_WINDOW)
+        inventory = _ole_directory_inventory(window)
+        if inventory is None:
+            # Malformed, truncated or non-CFB content: refused, never analyzed.
+            return FileType.UNKNOWN
+        streams = inventory[0]
+        stream_set = set(streams)
+        if any(
+            marker in stream_set
+            for markers in _LEGACY_MARKER_NAMES
+            for marker in markers
+        ):
+            return FileType.LEGACY_OFFICE
+        # A real CFB without a legacy Office subtype stays refused, too.
+        return FileType.UNKNOWN
+
     def _result(
         self, file_type: FileType, ext: str, magic: bytes, size: int
     ) -> ValidationResult:
@@ -199,6 +258,14 @@ class FileTypeDetector:
                 f"to treat a {ext} file with no OOXML package structure as an "
                 "Office document"
             )
+        if ext in LEGACY_OFFICE_EXTENSIONS:
+            return (
+                f"content is not an OLE compound file carrying a legacy Office "
+                f"document structure (CFB signature D0 CF 11 E0 and a "
+                f"WordDocument/Workbook/PowerPoint Document root stream); "
+                f"refusing to treat a {ext} file with no legacy Office package "
+                "structure as an Office document"
+            )
         if ext in ARCHIVE_EXTENSIONS:
             return f"content carries no archive signature; refusing to treat as {ext} archive"
         if not magic:
@@ -217,6 +284,13 @@ class FileTypeDetector:
             return "application/x-msdownload" if ext in PE_EXTENSIONS else "application/x-msi"
         if ext in PDF_EXTENSIONS:
             return "application/pdf"
+        if ext in LEGACY_OFFICE_EXTENSIONS:
+            legacy_mime = {
+                ".doc": "application/msword",
+                ".xls": "application/vnd.ms-excel",
+                ".ppt": "application/vnd.ms-powerpoint",
+            }
+            return legacy_mime.get(ext, "application/octet-stream")
         if ext in ARCHIVE_EXTENSIONS:
             return {
                 ".zip": "application/zip",

@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from malguard.analyzers.base import BaseAnalyzer
+from malguard.analyzers.legacy_office.features import extract_legacy_office_features
+from malguard.common.constants import LEGACY_OFFICE_EXTENSIONS
+from malguard.common.types import FeatureVector, ValidationResult
+from malguard.core.file_type_detector import file_type_detector
+from malguard.security.limits import get_max_size_for_analyzer
+
+
+class LegacyOfficeAnalyzer(BaseAnalyzer):
+    """Legacy Office documents (OLE/CFB) are analysed statically, nothing else.
+
+    The ``legacy_office`` family was never part of the universal model's
+    training population and no Office model is active: the compatibility
+    matrix refuses the type, so inference is withheld and the verdict stays
+    ``inconclusive``. What this analyzer produces is measured, bounded
+    observations of the compound file's directory -- VBA storage names,
+    embedded-object storages, subtype evidence -- counted by name and never
+    opened, parsed deeper, or executed.
+    """
+
+    file_type = "legacy_office"
+    supported_extensions = LEGACY_OFFICE_EXTENSIONS
+    max_file_size = get_max_size_for_analyzer("legacy_office")
+
+    def validate(self, file_path: Path) -> ValidationResult:
+        return file_type_detector.detect(file_path)
+
+    def extract_features(self, file_path: Path) -> FeatureVector:
+        return extract_legacy_office_features(file_path)
