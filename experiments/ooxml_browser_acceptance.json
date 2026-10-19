@@ -1,0 +1,881 @@
+{
+  "started_at": "2026-10-19T03:41:10+0300",
+  "browser": {
+    "engine": "Google Chrome, system install",
+    "protocol": "chromedevtools",
+    "headless": true
+  },
+  "sample_dir": "external scratch directory, outside the repository",
+  "samples": {
+    "docx": {
+      "available": true,
+      "file_name": "mg-intro.docx",
+      "sha256": "8582b662c8027e602d75da5c5adca2743262ed501620abce773c2bf27dd675a4",
+      "bytes": 36628,
+      "sample_origin": "generated_with_office_library"
+    },
+    "xlsx": {
+      "available": true,
+      "file_name": "mg-sheet.xlsx",
+      "sha256": "6c440814f6f6e7d9c3d9f2e444e82acacea378622f77ef311e90b8f769e883f5",
+      "bytes": 4918,
+      "sample_origin": "generated_with_office_library"
+    },
+    "pptx": {
+      "available": true,
+      "file_name": "mg-deck.pptx",
+      "sha256": "5d0d3b8b5aa3d3c6b175b4933eb8177e81b3e1f790d84b81415877519c24f6d6",
+      "bytes": 28311,
+      "sample_origin": "generated_with_office_library"
+    },
+    "docm_fixture": {
+      "available": true,
+      "file_name": "mg-fixture.docm",
+      "sha256": "57663d7797d6d572dee6f82d4fd69d3ce3b9b54ec3737f4065b3c5c3cc0d2c37",
+      "bytes": 594,
+      "sample_origin": "synthetic_structural_fixture"
+    },
+    "zip_renamed_docx": {
+      "available": true,
+      "file_name": "zip-renamed.docx",
+      "sha256": "ad2bea0b66e90adeffec9be701f521bfb8d65118ed53cd5cb9e1e7f22210abdc",
+      "bytes": 231,
+      "sample_origin": "locally_built_zip"
+    },
+    "empty_docx": {
+      "available": true,
+      "file_name": "empty.docx",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "sample_origin": "empty_file_control"
+    },
+    "malformed_docx": {
+      "available": true,
+      "file_name": "malformed.docx",
+      "sha256": "ba95abac2fe28ef06d87077f6ead58591f0bfbdafd817195311bfb039f7a095b",
+      "bytes": 84,
+      "sample_origin": "corrupt_zip_control"
+    },
+    "docx_renamed_pdf": {
+      "available": true,
+      "file_name": "renamed.pdf",
+      "sha256": "8582b662c8027e602d75da5c5adca2743262ed501620abce773c2bf27dd675a4",
+      "bytes": 36628,
+      "sample_origin": "generated_content_mislabeled"
+    },
+    "pdf_renamed_docx": {
+      "available": true,
+      "file_name": "pdf-renamed.docx",
+      "sha256": "3f7a8798847f5007989069a05345101d137afcc1e971bc69dbc9fc8f5615b886",
+      "bytes": 1461493,
+      "sample_origin": "existing_local_file_renamed"
+    },
+    "mystery_xyz": {
+      "available": true,
+      "file_name": "mystery.xyz",
+      "sha256": "e3d897c5ff96feed90da7ca6b40d58ab37234a24d83b875bf673ab3e1c3c9f08",
+      "bytes": 25,
+      "sample_origin": "unsupported_extension_control"
+    }
+  },
+  "structural_precheck": {
+    "docx": {
+      "detector_family": "ooxml",
+      "subtype": "docx",
+      "analysis_mode": "static_heuristic",
+      "has_vba_project": false
+    },
+    "xlsx": {
+      "detector_family": "ooxml",
+      "subtype": "xlsx",
+      "analysis_mode": "static_heuristic",
+      "has_vba_project": false
+    },
+    "pptx": {
+      "detector_family": "ooxml",
+      "subtype": "pptx",
+      "analysis_mode": "static_heuristic",
+      "has_vba_project": false
+    },
+    "docm_fixture": {
+      "detector_family": "ooxml",
+      "subtype": "docm",
+      "analysis_mode": "static_heuristic",
+      "has_vba_project": true
+    },
+    "zip_renamed_docx": {
+      "detector_family": "archive",
+      "subtype": null
+    },
+    "empty_docx": {
+      "detector_family": "unknown",
+      "subtype": null
+    },
+    "malformed_docx": {
+      "detector_family": "archive",
+      "subtype": null
+    },
+    "docx_renamed_pdf": {
+      "detector_family": "archive",
+      "subtype": null
+    },
+    "pdf_renamed_docx": {
+      "detector_family": "pdf",
+      "subtype": null
+    },
+    "mystery_xyz": {
+      "detector_family": "unknown",
+      "subtype": null
+    }
+  },
+  "support": {
+    "login": {
+      "status": "passed",
+      "login_http": 200,
+      "credentials_rendered": {
+        "user": true,
+        "pass": true,
+        "submit": true
+      },
+      "landed_on": "/dashboard",
+      "authenticated_marker_seen": "Files Analyzed",
+      "session_cookie_present": true,
+      "seconds": 0.58
+    },
+    "history_and_detail": {
+      "history_rows_total": 50,
+      "history_leaked_sensitive_content": [],
+      "row_names": [
+        "malformed.docx",
+        "mg-deck.pptx",
+        "mg-fixture.docm",
+        "mg-intro.docx",
+        "mg-sheet.xlsx",
+        "pdf-renamed.docx",
+        "renamed.pdf",
+        "sample_043.exe",
+        "sample_044.pdf",
+        "sample_045.exe",
+        "sample_046.pdf",
+        "sample_047.exe",
+        "sample_048.pdf",
+        "sample_049.exe",
+        "sample_050.pdf",
+        "sample_051.exe",
+        "sample_052.pdf",
+        "sample_053.exe",
+        "sample_054.pdf",
+        "sample_055.exe",
+        "sample_056.pdf",
+        "sample_057.exe",
+        "sample_058.pdf",
+        "sample_059.exe",
+        "zip-renamed.docx"
+      ],
+      "detail_from_history": {
+        "row": "mg-intro.docx",
+        "path": "/dashboard/analysis/4be3731e-dd67-4294-a8aa-2f43ba65b6e6",
+        "format_line": "Format: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict for this file.",
+        "verdict_line": "Verdict: Inconclusive\n|\nModel: none\n|\nFormat: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this m",
+        "model_line": "Model: none\n|\nFormat: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict",
+        "leaked_sensitive_content": []
+      }
+    },
+    "health_after": {
+      "status": "alive"
+    },
+    "successful_files_in_history": {
+      "mg-intro.docx": true,
+      "mg-sheet.xlsx": true,
+      "mg-deck.pptx": true,
+      "mg-fixture.docm": true,
+      "zip-renamed.docx": true,
+      "malformed.docx": true,
+      "renamed.pdf": true,
+      "pdf-renamed.docx": true
+    },
+    "rejected_files_absent_from_history": {
+      "empty.docx": true,
+      "mystery.xyz": true
+    }
+  },
+  "cases": [
+    {
+      "id": "O1",
+      "label": "generated DOCX (library-built)",
+      "sample": {
+        "available": true,
+        "file_name": "mg-intro.docx",
+        "sha256": "8582b662c8027e602d75da5c5adca2743262ed501620abce773c2bf27dd675a4",
+        "bytes": 36628,
+        "sample_origin": "generated_with_office_library"
+      },
+      "expected_detected": "ooxml",
+      "expected_path": "ooxml-static-path",
+      "status": "passed",
+      "upload_screen": {
+        "url": "/dashboard/upload",
+        "hasForm": true,
+        "hasFileInput": true,
+        "hasDropZone": true,
+        "submitDisabled": false,
+        "initialProgressHidden": true
+      },
+      "selected": {
+        "name": "mg-intro.docx",
+        "size": "35.8 KB",
+        "submitEnabled": true
+      },
+      "processing_state": null,
+      "upload_http": 200,
+      "detected_file_type": "ooxml",
+      "analysis_id_present": true,
+      "detail_path": "/dashboard/analysis/4be3731e-dd67-4294-a8aa-2f43ba65b6e6",
+      "rendered": {
+        "path": "/dashboard/analysis/4be3731e-dd67-4294-a8aa-2f43ba65b6e6",
+        "title": "MalGuard AI \u2014 Analysis \u2014 mg-intro.docx",
+        "format": "Format: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict for this file.",
+        "verdict": "Verdict: Inconclusive\n|\nModel: none\n|\nFormat: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this m",
+        "model": "Model: none\n|\nFormat: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict",
+        "capability": "Model capability: No model capability record is available for this model.\n\nNo model verdict for this file. model 'universal' (schema 1.0.0) was not trained on '",
+        "shows_model_score": false,
+        "risk_breakdown": true,
+        "score_basis": "Score basis: static analysis indicators only; no model prediction was available. Observed findings are properties read out of the file; model output is a probab",
+        "no_risk_score_block": false,
+        "inconclusive_block": true,
+        "pe_declined_block": false,
+        "failed_block": false,
+        "static_hold_text": true
+      },
+      "page_model_present": "Model: none\n|\nFormat: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict",
+      "leaked_sensitive_content": [],
+      "detail_http": 200,
+      "ml": {
+        "is_scored": true,
+        "ml_prediction": null,
+        "ml_confidence": null,
+        "model_name": null,
+        "model_version": null,
+        "ml_error_present": true
+      },
+      "presentation_issue": null,
+      "risk_score": 0.0,
+      "model_matches_active_universal": null,
+      "seconds": 2.44,
+      "ooxml_page_markers": {
+        "static_rule_engine": true,
+        "static_indicators_basis": true,
+        "no_model_verdict_block": true,
+        "vba_factor_shown": false,
+        "vba_not_a_verdict": false
+      }
+    },
+    {
+      "id": "O2",
+      "label": "generated XLSX (library-built)",
+      "sample": {
+        "available": true,
+        "file_name": "mg-sheet.xlsx",
+        "sha256": "6c440814f6f6e7d9c3d9f2e444e82acacea378622f77ef311e90b8f769e883f5",
+        "bytes": 4918,
+        "sample_origin": "generated_with_office_library"
+      },
+      "expected_detected": "ooxml",
+      "expected_path": "ooxml-static-path",
+      "status": "passed",
+      "upload_screen": {
+        "url": "/dashboard/upload",
+        "hasForm": true,
+        "hasFileInput": true,
+        "hasDropZone": true,
+        "submitDisabled": false,
+        "initialProgressHidden": true
+      },
+      "selected": {
+        "name": "mg-sheet.xlsx",
+        "size": "4.8 KB",
+        "submitEnabled": true
+      },
+      "processing_state": null,
+      "upload_http": 200,
+      "detected_file_type": "ooxml",
+      "analysis_id_present": true,
+      "detail_path": "/dashboard/analysis/8fc64bd2-5512-4b2b-9367-2b17a0574c26",
+      "rendered": {
+        "path": "/dashboard/analysis/8fc64bd2-5512-4b2b-9367-2b17a0574c26",
+        "title": "MalGuard AI \u2014 Analysis \u2014 mg-sheet.xlsx",
+        "format": "Format: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict for this file.",
+        "verdict": "Verdict: Inconclusive\n|\nModel: none\n|\nFormat: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this m",
+        "model": "Model: none\n|\nFormat: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict",
+        "capability": "Model capability: No model capability record is available for this model.\n\nNo model verdict for this file. model 'universal' (schema 1.0.0) was not trained on '",
+        "shows_model_score": false,
+        "risk_breakdown": true,
+        "score_basis": "Score basis: static analysis indicators only; no model prediction was available. Observed findings are properties read out of the file; model output is a probab",
+        "no_risk_score_block": false,
+        "inconclusive_block": true,
+        "pe_declined_block": false,
+        "failed_block": false,
+        "static_hold_text": true
+      },
+      "page_model_present": "Model: none\n|\nFormat: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict",
+      "leaked_sensitive_content": [],
+      "detail_http": 200,
+      "ml": {
+        "is_scored": true,
+        "ml_prediction": null,
+        "ml_confidence": null,
+        "model_name": null,
+        "model_version": null,
+        "ml_error_present": true
+      },
+      "presentation_issue": null,
+      "risk_score": 0.0,
+      "model_matches_active_universal": null,
+      "seconds": 2.44,
+      "ooxml_page_markers": {
+        "static_rule_engine": true,
+        "static_indicators_basis": true,
+        "no_model_verdict_block": true,
+        "vba_factor_shown": false,
+        "vba_not_a_verdict": false
+      }
+    },
+    {
+      "id": "O3",
+      "label": "generated PPTX (library-built)",
+      "sample": {
+        "available": true,
+        "file_name": "mg-deck.pptx",
+        "sha256": "5d0d3b8b5aa3d3c6b175b4933eb8177e81b3e1f790d84b81415877519c24f6d6",
+        "bytes": 28311,
+        "sample_origin": "generated_with_office_library"
+      },
+      "expected_detected": "ooxml",
+      "expected_path": "ooxml-static-path",
+      "status": "passed",
+      "upload_screen": {
+        "url": "/dashboard/upload",
+        "hasForm": true,
+        "hasFileInput": true,
+        "hasDropZone": true,
+        "submitDisabled": false,
+        "initialProgressHidden": true
+      },
+      "selected": {
+        "name": "mg-deck.pptx",
+        "size": "27.6 KB",
+        "submitEnabled": true
+      },
+      "processing_state": null,
+      "upload_http": 200,
+      "detected_file_type": "ooxml",
+      "analysis_id_present": true,
+      "detail_path": "/dashboard/analysis/ef85eca5-8a95-4934-b5a7-e1080724e79c",
+      "rendered": {
+        "path": "/dashboard/analysis/ef85eca5-8a95-4934-b5a7-e1080724e79c",
+        "title": "MalGuard AI \u2014 Analysis \u2014 mg-deck.pptx",
+        "format": "Format: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict for this file.",
+        "verdict": "Verdict: Inconclusive\n|\nModel: none\n|\nFormat: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this m",
+        "model": "Model: none\n|\nFormat: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict",
+        "capability": "Model capability: No model capability record is available for this model.\n\nNo model verdict for this file. model 'universal' (schema 1.0.0) was not trained on '",
+        "shows_model_score": false,
+        "risk_breakdown": true,
+        "score_basis": "Score basis: static analysis indicators only; no model prediction was available. Observed findings are properties read out of the file; model output is a probab",
+        "no_risk_score_block": false,
+        "inconclusive_block": true,
+        "pe_declined_block": false,
+        "failed_block": false,
+        "static_hold_text": true
+      },
+      "page_model_present": "Model: none\n|\nFormat: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict",
+      "leaked_sensitive_content": [],
+      "detail_http": 200,
+      "ml": {
+        "is_scored": true,
+        "ml_prediction": null,
+        "ml_confidence": null,
+        "model_name": null,
+        "model_version": null,
+        "ml_error_present": true
+      },
+      "presentation_issue": null,
+      "risk_score": 0.0,
+      "model_matches_active_universal": null,
+      "seconds": 2.43,
+      "ooxml_page_markers": {
+        "static_rule_engine": true,
+        "static_indicators_basis": true,
+        "no_model_verdict_block": true,
+        "vba_factor_shown": false,
+        "vba_not_a_verdict": false
+      }
+    },
+    {
+      "id": "O4",
+      "label": "synthetic macro fixture DOCM (labelled)",
+      "sample": {
+        "available": true,
+        "file_name": "mg-fixture.docm",
+        "sha256": "57663d7797d6d572dee6f82d4fd69d3ce3b9b54ec3737f4065b3c5c3cc0d2c37",
+        "bytes": 594,
+        "sample_origin": "synthetic_structural_fixture"
+      },
+      "expected_detected": "ooxml",
+      "expected_path": "ooxml-static-path",
+      "status": "passed",
+      "upload_screen": {
+        "url": "/dashboard/upload",
+        "hasForm": true,
+        "hasFileInput": true,
+        "hasDropZone": true,
+        "submitDisabled": false,
+        "initialProgressHidden": true
+      },
+      "selected": {
+        "name": "mg-fixture.docm",
+        "size": "594 B",
+        "submitEnabled": true
+      },
+      "processing_state": null,
+      "upload_http": 200,
+      "detected_file_type": "ooxml",
+      "analysis_id_present": true,
+      "detail_path": "/dashboard/analysis/bf9fe3a6-181a-4d1d-8c84-1df6265be3cc",
+      "rendered": {
+        "path": "/dashboard/analysis/bf9fe3a6-181a-4d1d-8c84-1df6265be3cc",
+        "title": "MalGuard AI \u2014 Analysis \u2014 mg-fixture.docm",
+        "format": "Format: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict for this file.",
+        "verdict": "Verdict: Inconclusive\n|\nModel: none\n|\nFormat: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this m",
+        "model": "Model: none\n|\nFormat: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict",
+        "capability": "Model capability: No model capability record is available for this model.\n\nNo model verdict for this file. model 'universal' (schema 1.0.0) was not trained on '",
+        "shows_model_score": false,
+        "risk_breakdown": true,
+        "score_basis": "Score basis: static analysis indicators only; no model prediction was available. Observed findings are properties read out of the file; model output is a probab",
+        "no_risk_score_block": false,
+        "inconclusive_block": true,
+        "pe_declined_block": false,
+        "failed_block": false,
+        "static_hold_text": true
+      },
+      "page_model_present": "Model: none\n|\nFormat: OOXML\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict",
+      "leaked_sensitive_content": [],
+      "detail_http": 200,
+      "ml": {
+        "is_scored": true,
+        "ml_prediction": null,
+        "ml_confidence": null,
+        "model_name": null,
+        "model_version": null,
+        "ml_error_present": true
+      },
+      "presentation_issue": null,
+      "risk_score": 12.0,
+      "model_matches_active_universal": null,
+      "seconds": 2.44,
+      "ooxml_page_markers": {
+        "static_rule_engine": true,
+        "static_indicators_basis": true,
+        "no_model_verdict_block": true,
+        "vba_factor_shown": true,
+        "vba_not_a_verdict": true
+      }
+    },
+    {
+      "id": "N1",
+      "label": "generic ZIP renamed .docx",
+      "sample": {
+        "available": true,
+        "file_name": "zip-renamed.docx",
+        "sha256": "ad2bea0b66e90adeffec9be701f521bfb8d65118ed53cd5cb9e1e7f22210abdc",
+        "bytes": 231,
+        "sample_origin": "locally_built_zip"
+      },
+      "expected_detected": "archive",
+      "expected_path": "archive-static-path",
+      "status": "passed",
+      "upload_screen": {
+        "url": "/dashboard/upload",
+        "hasForm": true,
+        "hasFileInput": true,
+        "hasDropZone": true,
+        "submitDisabled": false,
+        "initialProgressHidden": true
+      },
+      "selected": {
+        "name": "zip-renamed.docx",
+        "size": "231 B",
+        "submitEnabled": true
+      },
+      "processing_state": null,
+      "upload_http": 200,
+      "detected_file_type": "archive",
+      "analysis_id_present": true,
+      "detail_path": "/dashboard/analysis/49dfcfed-86a4-4892-8560-0b7f9db4536a",
+      "rendered": {
+        "path": "/dashboard/analysis/49dfcfed-86a4-4892-8560-0b7f9db4536a",
+        "title": "MalGuard AI \u2014 Analysis \u2014 zip-renamed.docx",
+        "format": "Format: ARCHIVE\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict for this fil",
+        "verdict": "Verdict: Inconclusive\n|\nModel: none\n|\nFormat: ARCHIVE\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this",
+        "model": "Model: none\n|\nFormat: ARCHIVE\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdic",
+        "capability": "Model capability: No model capability record is available for this model.\n\nNo model verdict for this file. model 'universal' (schema 1.0.0) was not trained on '",
+        "shows_model_score": false,
+        "risk_breakdown": true,
+        "score_basis": "Score basis: static analysis indicators only; no model prediction was available. Observed findings are properties read out of the file; model output is a probab",
+        "no_risk_score_block": false,
+        "inconclusive_block": true,
+        "pe_declined_block": false,
+        "failed_block": false,
+        "static_hold_text": true
+      },
+      "page_model_present": "Model: none\n|\nFormat: ARCHIVE\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdic",
+      "leaked_sensitive_content": [],
+      "detail_http": 200,
+      "ml": {
+        "is_scored": true,
+        "ml_prediction": null,
+        "ml_confidence": null,
+        "model_name": null,
+        "model_version": null,
+        "ml_error_present": true
+      },
+      "presentation_issue": null,
+      "risk_score": 0.0,
+      "model_matches_active_universal": null,
+      "seconds": 2.43,
+      "ooxml_page_markers": {
+        "static_rule_engine": true,
+        "static_indicators_basis": true,
+        "no_model_verdict_block": true,
+        "vba_factor_shown": false,
+        "vba_not_a_verdict": false
+      }
+    },
+    {
+      "id": "N2",
+      "label": "empty file named .docx",
+      "sample": {
+        "available": true,
+        "file_name": "empty.docx",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "sample_origin": "empty_file_control"
+      },
+      "expected_detected": "rejected",
+      "expected_path": "rejected-before-inference",
+      "status": "passed",
+      "upload_screen": {
+        "url": "/dashboard/upload",
+        "hasForm": true,
+        "hasFileInput": true,
+        "hasDropZone": true,
+        "submitDisabled": false,
+        "initialProgressHidden": true
+      },
+      "selected": {
+        "name": "empty.docx",
+        "size": "0 B",
+        "submitEnabled": true
+      },
+      "processing_state": {
+        "visible": false,
+        "stage": "Queued",
+        "badge": "Queued"
+      },
+      "upload_http": 422,
+      "ui_error_notice": "Analysis could not be started\nUnsupported file type: .docx -- empty upload: no content to identify",
+      "no_analysis_created": true,
+      "api_detail": "Unsupported file type: .docx -- empty upload: no content to identify",
+      "detected_file_type": "not classified (rejected before analysis)",
+      "rejection_message_honours_validation": true,
+      "seconds": 2.42,
+      "ooxml_page_markers": {
+        "static_rule_engine": false,
+        "static_indicators_basis": false,
+        "no_model_verdict_block": false,
+        "vba_factor_shown": false,
+        "vba_not_a_verdict": false
+      },
+      "leaked_sensitive_content": []
+    },
+    {
+      "id": "N3",
+      "label": "malformed OOXML named .docx",
+      "sample": {
+        "available": true,
+        "file_name": "malformed.docx",
+        "sha256": "ba95abac2fe28ef06d87077f6ead58591f0bfbdafd817195311bfb039f7a095b",
+        "bytes": 84,
+        "sample_origin": "corrupt_zip_control"
+      },
+      "expected_detected": "archive",
+      "expected_path": "archive-static-path",
+      "status": "passed",
+      "upload_screen": {
+        "url": "/dashboard/upload",
+        "hasForm": true,
+        "hasFileInput": true,
+        "hasDropZone": true,
+        "submitDisabled": false,
+        "initialProgressHidden": true
+      },
+      "selected": {
+        "name": "malformed.docx",
+        "size": "84 B",
+        "submitEnabled": true
+      },
+      "processing_state": null,
+      "upload_http": 200,
+      "detected_file_type": "archive",
+      "analysis_id_present": true,
+      "detail_path": "/dashboard/analysis/3742e4c1-3a95-484b-b613-4f860c09440b",
+      "rendered": {
+        "path": "/dashboard/analysis/3742e4c1-3a95-484b-b613-4f860c09440b",
+        "title": "MalGuard AI \u2014 Analysis \u2014 malformed.docx",
+        "format": "Format: ARCHIVE\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict for this fil",
+        "verdict": "Verdict: Inconclusive\n|\nModel: none\n|\nFormat: ARCHIVE\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this",
+        "model": "Model: none\n|\nFormat: ARCHIVE\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdic",
+        "capability": "Model capability: No model capability record is available for this model.\n\nNo model verdict for this file. model 'universal' (schema 1.0.0) was not trained on '",
+        "shows_model_score": false,
+        "risk_breakdown": true,
+        "score_basis": "Score basis: static analysis indicators only; no model prediction was available. Observed findings are properties read out of the file; model output is a probab",
+        "no_risk_score_block": false,
+        "inconclusive_block": true,
+        "pe_declined_block": false,
+        "failed_block": false,
+        "static_hold_text": true
+      },
+      "page_model_present": "Model: none\n|\nFormat: ARCHIVE\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdic",
+      "leaked_sensitive_content": [],
+      "detail_http": 200,
+      "ml": {
+        "is_scored": true,
+        "ml_prediction": null,
+        "ml_confidence": null,
+        "model_name": null,
+        "model_version": null,
+        "ml_error_present": true
+      },
+      "presentation_issue": null,
+      "risk_score": 0.0,
+      "model_matches_active_universal": null,
+      "seconds": 2.41,
+      "ooxml_page_markers": {
+        "static_rule_engine": true,
+        "static_indicators_basis": true,
+        "no_model_verdict_block": true,
+        "vba_factor_shown": false,
+        "vba_not_a_verdict": false
+      }
+    },
+    {
+      "id": "N4",
+      "label": "valid DOCX renamed .pdf (content decides)",
+      "sample": {
+        "available": true,
+        "file_name": "renamed.pdf",
+        "sha256": "8582b662c8027e602d75da5c5adca2743262ed501620abce773c2bf27dd675a4",
+        "bytes": 36628,
+        "sample_origin": "generated_content_mislabeled"
+      },
+      "expected_detected": "archive",
+      "expected_path": "archive-static-path",
+      "status": "passed",
+      "upload_screen": {
+        "url": "/dashboard/upload",
+        "hasForm": true,
+        "hasFileInput": true,
+        "hasDropZone": true,
+        "submitDisabled": false,
+        "initialProgressHidden": true
+      },
+      "selected": {
+        "name": "renamed.pdf",
+        "size": "35.8 KB",
+        "submitEnabled": true
+      },
+      "processing_state": null,
+      "upload_http": 200,
+      "detected_file_type": "archive",
+      "analysis_id_present": true,
+      "detail_path": "/dashboard/analysis/2d3f2073-f570-41e3-b3dd-c35488bfe3bb",
+      "rendered": {
+        "path": "/dashboard/analysis/2d3f2073-f570-41e3-b3dd-c35488bfe3bb",
+        "title": "MalGuard AI \u2014 Analysis \u2014 renamed.pdf",
+        "format": "Format: ARCHIVE\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict for this fil",
+        "verdict": "Verdict: Inconclusive\n|\nModel: none\n|\nFormat: ARCHIVE\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this",
+        "model": "Model: none\n|\nFormat: ARCHIVE\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdic",
+        "capability": "Model capability: No model capability record is available for this model.\n\nNo model verdict for this file. model 'universal' (schema 1.0.0) was not trained on '",
+        "shows_model_score": false,
+        "risk_breakdown": true,
+        "score_basis": "Score basis: static analysis indicators only; no model prediction was available. Observed findings are properties read out of the file; model output is a probab",
+        "no_risk_score_block": false,
+        "inconclusive_block": true,
+        "pe_declined_block": false,
+        "failed_block": false,
+        "static_hold_text": true
+      },
+      "page_model_present": "Model: none\n|\nFormat: ARCHIVE\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: No model capability record is available for this model.\n\nNo model verdic",
+      "leaked_sensitive_content": [],
+      "detail_http": 200,
+      "ml": {
+        "is_scored": true,
+        "ml_prediction": null,
+        "ml_confidence": null,
+        "model_name": null,
+        "model_version": null,
+        "ml_error_present": true
+      },
+      "presentation_issue": null,
+      "risk_score": 0.0,
+      "model_matches_active_universal": null,
+      "seconds": 2.44,
+      "ooxml_page_markers": {
+        "static_rule_engine": true,
+        "static_indicators_basis": true,
+        "no_model_verdict_block": true,
+        "vba_factor_shown": false,
+        "vba_not_a_verdict": false
+      }
+    },
+    {
+      "id": "N5",
+      "label": "valid PDF content named .docx",
+      "sample": {
+        "available": true,
+        "file_name": "pdf-renamed.docx",
+        "sha256": "3f7a8798847f5007989069a05345101d137afcc1e971bc69dbc9fc8f5615b886",
+        "bytes": 1461493,
+        "sample_origin": "existing_local_file_renamed"
+      },
+      "expected_detected": "pdf",
+      "expected_path": "production-ml-path",
+      "status": "passed",
+      "upload_screen": {
+        "url": "/dashboard/upload",
+        "hasForm": true,
+        "hasFileInput": true,
+        "hasDropZone": true,
+        "submitDisabled": false,
+        "initialProgressHidden": true
+      },
+      "selected": {
+        "name": "pdf-renamed.docx",
+        "size": "1.4 MB",
+        "submitEnabled": true
+      },
+      "processing_state": {
+        "visible": true,
+        "stage": "Processing",
+        "badge": "Processing"
+      },
+      "upload_http": 200,
+      "detected_file_type": "pdf",
+      "analysis_id_present": true,
+      "detail_path": "/dashboard/analysis/a16a28ec-2df5-49da-9f24-40e09dc02bf8",
+      "rendered": {
+        "path": "/dashboard/analysis/a16a28ec-2df5-49da-9f24-40e09dc02bf8",
+        "title": "MalGuard AI \u2014 Analysis \u2014 pdf-renamed.docx",
+        "format": "Format: PDF\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: Served for APK, PDF, PE; measured per format for APK, PDF only.\n\nmeasured on formats apk,",
+        "verdict": "Verdict: Benign\n|\nModel score: 1.1%\n|\nModel: xgboost v1.0\n|\nFormat: PDF\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: Served for APK, PDF, PE; measu",
+        "model": "Model: xgboost v1.0\n|\nFormat: PDF\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: Served for APK, PDF, PE; measured per format for APK, PDF only.\n\nmea",
+        "capability": "Model capability: Served for APK, PDF, PE; measured per format for APK, PDF only.\n\nmeasured on formats apk, pdf only; no PE subtype measurement is recorded; pe",
+        "shows_model_score": true,
+        "risk_breakdown": true,
+        "score_basis": "Score basis: static analysis indicators only; the model produced no malicious signal. Observed findings are properties read out of the file; model output is a p",
+        "no_risk_score_block": false,
+        "inconclusive_block": false,
+        "pe_declined_block": false,
+        "failed_block": false,
+        "static_hold_text": false
+      },
+      "page_model_present": "Model: xgboost v1.0\n|\nFormat: PDF\n|\nStatus: Completed\n|\nDate: 2026-10-19\n\nModel capability: Served for APK, PDF, PE; measured per format for APK, PDF only.\n\nmea",
+      "leaked_sensitive_content": [],
+      "detail_http": 200,
+      "ml": {
+        "is_scored": true,
+        "ml_prediction": 0,
+        "ml_confidence": 0.011227571405470371,
+        "model_name": "xgboost",
+        "model_version": "1.0",
+        "ml_error_present": false
+      },
+      "presentation_issue": null,
+      "risk_score": 19.5,
+      "model_matches_active_universal": true,
+      "seconds": 6.51,
+      "note": "the harness's first ML snapshot was a processing-era body; the terminal API state and the rendered page agree",
+      "ooxml_page_markers": {
+        "static_rule_engine": false,
+        "static_indicators_basis": true,
+        "no_model_verdict_block": false,
+        "vba_factor_shown": false,
+        "vba_not_a_verdict": false
+      }
+    },
+    {
+      "id": "N6",
+      "label": "unsupported extension",
+      "sample": {
+        "available": true,
+        "file_name": "mystery.xyz",
+        "sha256": "e3d897c5ff96feed90da7ca6b40d58ab37234a24d83b875bf673ab3e1c3c9f08",
+        "bytes": 25,
+        "sample_origin": "unsupported_extension_control"
+      },
+      "expected_detected": "rejected",
+      "expected_path": "rejected-before-inference",
+      "status": "passed",
+      "upload_screen": {
+        "url": "/dashboard/upload",
+        "hasForm": true,
+        "hasFileInput": true,
+        "hasDropZone": true,
+        "submitDisabled": false,
+        "initialProgressHidden": true
+      },
+      "selected": {
+        "name": "mystery.xyz",
+        "size": "25 B",
+        "submitEnabled": true
+      },
+      "processing_state": {
+        "visible": false,
+        "stage": "Queued",
+        "badge": "Queued"
+      },
+      "upload_http": 422,
+      "ui_error_notice": "Analysis could not be started\nUnsupported file type: .xyz",
+      "no_analysis_created": true,
+      "api_detail": "Unsupported file type: .xyz",
+      "detected_file_type": "not classified (rejected before analysis)",
+      "rejection_message_honours_validation": true,
+      "seconds": 2.42,
+      "ooxml_page_markers": {
+        "static_rule_engine": false,
+        "static_indicators_basis": false,
+        "no_model_verdict_block": false,
+        "vba_factor_shown": false,
+        "vba_not_a_verdict": false
+      },
+      "leaked_sensitive_content": []
+    }
+  ],
+  "instance": {
+    "entry_point": "uvicorn malguard.api.server:app (documented browser start)",
+    "base_url": "http://127.0.0.1:8843",
+    "data_store": "external scratch run directory, isolated from production data",
+    "disposable_guards": [
+      "MALGUARD_REQUIRE_DISPOSABLE_DB=1",
+      "MALGUARD_REQUIRE_DISPOSABLE_STORES=1"
+    ],
+    "fixture_account": "browser-admin",
+    "health": {
+      "status": "alive"
+    }
+  },
+  "screenshots": {
+    "location": "external scratch run directory, outside the repository",
+    "count": 21
+  },
+  "ended_at": "2026-10-19T03:41:54+0300"
+}

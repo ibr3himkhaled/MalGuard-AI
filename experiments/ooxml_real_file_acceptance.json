@@ -1,0 +1,96 @@
+{
+  "task": "Real OOXML File Acceptance - Browser-to-Result Validation",
+  "decision": "OOXML_REAL_FILE_ACCEPTANCE_PASSED",
+  "date": "2026-10-19",
+  "git_baseline": {
+    "head": "aea7175",
+    "tree_clean_before": true,
+    "in_sync_with_origin_before": true,
+    "pushed": false
+  },
+  "environment": {
+    "browser": "Google Chrome (system install), headless, Chrome DevTools Protocol",
+    "harness": "scripts/ooxml_browser_acceptance.py reusing scripts/live_gui_acceptance.py primitives; no framework installed",
+    "application": "uvicorn malguard.api.server:app, disposable scratch data store (MALGUARD_REQUIRE_DISPOSABLE_DB=1, MALGUARD_REQUIRE_DISPOSABLE_STORES=1)",
+    "fixture_account": "browser-admin (seeded via scripts/seed_browser_env.py; passphrase not recorded here)",
+    "sample_generation_libraries": {"python-docx": "1.2.0", "openpyxl": "3.1.5", "python-pptx": "1.0.2"},
+    "scratch_root": "external directory outside the repository (samples, screenshots, chrome profile, scratch DB all uncommitted)"
+  },
+  "samples": [
+    {"sample_id": "O1", "format": "DOCX", "filename": "mg-intro.docx", "file_size": 36628, "sha256": "8582b662c8027e602d75da5c5adca2743262ed501620abce773c2bf27dd675a4", "sample_origin": "generated_with_office_library", "sample_type": "synthetic_valid_office_document"},
+    {"sample_id": "O2", "format": "XLSX", "filename": "mg-sheet.xlsx", "file_size": 4918, "sha256": "6c440814f6f6e7d9c3d9f2e444e82acacea378622f77ef311e90b8f769e883f5", "sample_origin": "generated_with_office_library", "sample_type": "synthetic_valid_office_document"},
+    {"sample_id": "O3", "format": "PPTX", "filename": "mg-deck.pptx", "file_size": 28311, "sha256": "5d0d3b8b5aa3d3c6b175b4933eb8177e81b3e1f790d84b81415877519c24f6d6", "sample_origin": "generated_with_office_library", "sample_type": "synthetic_valid_office_document"},
+    {"sample_id": "O4", "format": "DOCM", "filename": "mg-fixture.docm", "file_size": 594, "sha256": "57663d7797d6d572dee6f82d4fd69d3ce3b9b54ec3737f4065b3c5c3cc0d2c37", "sample_origin": "synthetic_structural_fixture", "sample_type": "labelled structural shell (inert vbaProject stand-in)"},
+    {"sample_id": "N1", "format": "disguised ZIP", "filename": "zip-renamed.docx", "file_size": 231, "sha256": "ad2bea0b66e90adeffec9be701f521bfb8d65118ed53cd5cb9e1e7f22210abdc", "sample_origin": "locally_built_zip", "sample_type": "negative control"},
+    {"sample_id": "N2", "format": "empty", "filename": "empty.docx", "file_size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "sample_origin": "empty_file_control", "sample_type": "negative control"},
+    {"sample_id": "N3", "format": "corrupt ZIP", "filename": "malformed.docx", "file_size": 84, "sha256": "ba95abac2fe28ef06d87077f6ead58591f0bfbdafd817195311bfb039f7a095b", "sample_origin": "corrupt_zip_control", "sample_type": "negative control"},
+    {"sample_id": "N4", "format": "DOCX mislabeled .pdf", "filename": "renamed.pdf", "file_size": 36628, "sha256": "8582b662c8027e602d75da5c5adca2743262ed501620abce773c2bf27dd675a4", "sample_origin": "generated_content_mislabeled", "sample_type": "negative control (policy)"},
+    {"sample_id": "N5", "format": "PDF mislabeled .docx", "filename": "pdf-renamed.docx", "file_size": 1461493, "sha256": "3f7a8798847f5007989069a05345101d137afcc1e971bc69dbc9fc8f5615b886", "sample_origin": "existing_local_file_renamed", "sample_type": "negative control (policy); the only real-file-derived input (staged 0001-pdf.pdf, hash unchanged)"},
+    {"sample_id": "N6", "format": "unknown type", "filename": "mystery.xyz", "file_size": 25, "sha256": "e3d897c5ff96feed90da7ca6b40d58ab37234a24d83b875bf673ab3e1c3c9f08", "sample_origin": "unsupported_extension_control", "sample_type": "negative control"}
+  ],
+  "real_files_vs_generated": {
+    "real_office_samples": "REAL_SAMPLE_NOT_AVAILABLE (no legitimate local Office files for DOCX/DOCM/XLSM/PPTM; searched without full-drive scans)",
+    "generated_valid_documents_tested": ["DOCX", "XLSX", "PPTX"],
+    "macro_enabled": {"DOCM": "synthetic structural fixture only (real: NOT TESTED)", "XLSM": "NOT TESTED with real files (gate acceptance is covered by the contract suite)", "PPTM": "NOT TESTED with real files (gate acceptance is covered by the contract suite)"},
+    "only_real_file_used": "staged 0001-pdf.pdf renamed to .docx (detection-policy control, not Office-content evidence)"
+  },
+  "structural_precheck": {
+    "mg-intro.docx": {"detector_family": "ooxml", "subtype": "docx", "analysis_mode": "static_heuristic", "has_vba_project": false},
+    "mg-sheet.xlsx": {"detector_family": "ooxml", "subtype": "xlsx", "analysis_mode": "static_heuristic", "has_vba_project": false},
+    "mg-deck.pptx": {"detector_family": "ooxml", "subtype": "pptx", "analysis_mode": "static_heuristic", "has_vba_project": false},
+    "mg-fixture.docm": {"detector_family": "ooxml", "subtype": "docm", "analysis_mode": "static_heuristic", "has_vba_project": true},
+    "zip-renamed.docx": {"detector_family": "archive"},
+    "empty.docx": {"detector_family": "unknown (refused)"},
+    "malformed.docx": {"detector_family": "archive"},
+    "renamed.pdf": {"detector_family": "archive"},
+    "pdf-renamed.docx": {"detector_family": "pdf"},
+    "mystery.xyz": {"detector_family": "unknown (refused)"}
+  },
+  "defect_found_and_fixed": {
+    "where": "malguard/core/file_type_detector.py::_confirm_ooxml",
+    "introduced_in": "8dd94cb",
+    "description": "the lower-cased member stream was a generator consumed by the content-types scan, so the root-part scan re-checked an exhausted remainder; classification silently depended on the position of [Content_Types].xml in the ZIP central directory",
+    "observed": "library-generated XLSX (content-types entry last, as openpyxl writes it) was classified as a plain archive instead of ooxml; earlier hand-built fixtures always wrote the entry first and never exposed this",
+    "fix": "materialize the once-used list (one line + comment)",
+    "regression_tests": "tests/unit/test_analyzers/test_ooxml_detector_ordering.py (content-types-last/first ordering + library-generated XLSX/DOCX/PPTX recognitions): 5 passed"
+  },
+  "browser_cases": [
+    {"id": "O1", "label": "generated DOCX", "detected": "ooxml", "status": "passed", "saved_upload_http": 200, "risk_score": 0.0, "risk_level": "low", "verdict": "inconclusive", "model_name": null, "ml_refusal_recorded": true, "page_markers": {"static_rule_engine": true, "static_indicators_basis": true, "no_model_verdict_block": true}},
+    {"id": "O2", "label": "generated XLSX", "detected": "ooxml", "status": "passed", "saved_upload_http": 200, "risk_score": 0.0, "risk_level": "low", "verdict": "inconclusive", "model_name": null, "ml_refusal_recorded": true, "page_markers": {"static_rule_engine": true, "static_indicators_basis": true, "no_model_verdict_block": true}},
+    {"id": "O3", "label": "generated PPTX", "detected": "ooxml", "status": "passed", "saved_upload_http": 200, "risk_score": 0.0, "risk_level": "low", "verdict": "inconclusive", "model_name": null, "ml_refusal_recorded": true, "page_markers": {"static_rule_engine": true, "static_indicators_basis": true, "no_model_verdict_block": true}},
+    {"id": "O4", "label": "synthetic macro fixture DOCM", "detected": "ooxml", "status": "passed", "saved_upload_http": 200, "risk_score": 12.0, "risk_level": "low", "verdict": "inconclusive", "model_name": null, "ml_refusal_recorded": true, "vba_factor_shown": true, "vba_not_a_verdict_shown": true},
+    {"id": "N1", "label": "generic ZIP renamed .docx", "detected": "archive", "status": "passed", "saved_upload_http": 200, "risk_score": 0.0},
+    {"id": "N2", "label": "empty .docx", "detected": "refused 422 before analysis", "status": "passed", "no_analysis_record": true},
+    {"id": "N3", "label": "malformed OOXML .docx", "detected": "archive", "status": "passed", "saved_upload_http": 200, "risk_score": 0.0, "server_healthy_after": true},
+    {"id": "N4", "label": "valid DOCX renamed .pdf (content decides)", "detected": "archive", "status": "passed", "never_claimed_pdf": true},
+    {"id": "N5", "label": "real PDF named .docx", "detected": "pdf", "status": "passed", "risk_score": 19.5, "model_name": "xgboost", "ml_prediction_present": true, "note": "production PDF path intact; page and terminal API agree (harness snapshot race fixed in this script, shared harness untouched)"},
+    {"id": "N6", "label": "unsupported extension", "detected": "refused 422", "status": "passed", "no_analysis_record": true}
+  ],
+  "history_and_detail": {
+    "history_rows_rendered": 50,
+    "accepted_files_present_in_history": {"mg-intro.docx": true, "mg-sheet.xlsx": true, "mg-deck.pptx": true, "mg-fixture.docm": true, "zip-renamed.docx": true, "malformed.docx": true, "renamed.pdf": true, "pdf-renamed.docx": true},
+    "refused_files_absent_from_history": {"empty.docx": true, "mystery.xyz": true},
+    "detail_from_history": {"path": "/dashboard/analysis/4be3731e-dd67-4294-a8aa-2f43ba65b6e6", "format": "OOXML", "verdict": "Inconclusive", "model": "none"},
+    "no_http_500": true,
+    "leak_scan_all_cases": []
+  },
+  "focused_tests": [
+    {"file": "tests/unit/test_analyzers/test_ooxml_detector_ordering.py", "result": "5 passed"},
+    {"file": "tests/integration/test_ooxml_real_file_acceptance.py", "result": "13 passed"},
+    {"adjacent_batches_re_run": ["test_file_type_detector.py", "test_ooxml_analyzer.py", "test_risk_engine.py", "test_ooxml_validation.py", "test_supported_types_contract.py", "test_end_to_end_flow.py (PDF/APK/PE regression)", "test_file_type_validation.py", "test_result_detail_honesty.py", "test_analysis_workflow.py"], "total": "152 passed, 0 failed"},
+    {"full_suite_run": false},
+    {"ruff": "passes on malguard/core/file_type_detector.py, scripts/ooxml_browser_acceptance.py, tests/unit/test_analyzers/test_ooxml_detector_ordering.py, tests/integration/test_ooxml_real_file_acceptance.py"}
+  ],
+  "verification": {
+    "analysis_mode": "static_heuristic for every OOXML case",
+    "inactive_document_candidates": {"sidecar": "experiments/exp-010-document-model/document_type_candidate.sidecar.json is_active=false, experimental=true, version 0.1.0", "runtime": "InferenceService.check('ooxml') raises UnsupportedFileType: model was not trained on 'ooxml' files; supported: pe, apk, pdf"},
+    "production_artifacts_unchanged": {"models/xgboost_v1.0.joblib": "a763c06f3bc03798...cf706e7fc58c7ab8", "models/xgboost_v1.0.json": "77ada6cbeb4d92f0...538a3a61f4780769"},
+    "raw_office_documents_committed": false,
+    "credentials_committed": false
+  },
+  "remaining_limitations": [
+    "no real Office corpus: DOCX/XLSX/PPTX acceptance rests on generator-built documents of known provenance; DOCM real-file case covered only by a labelled structural fixture; XLSM/PPTM real-file cases NOT TESTED",
+    "macro analysis remains name/presence-based; vbaProject.bin stream internals unchanged future work"
+  ],
+  "recommended_next_task": "re-run this acceptance with real macro-enabled files when a trusted benign/macro-labeled corpus becomes available; otherwise bounded vbaProject.bin stream analysis is the next highest-value OOXML step"
+}

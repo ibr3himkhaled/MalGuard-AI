@@ -147,7 +147,12 @@ class FileTypeDetector:
                 names = archive.namelist()
         except (zipfile.BadZipFile, NotImplementedError, OSError, ValueError):
             return FileType.ARCHIVE
-        lowered = (name.lower() for name in names)
+        # A list, not a generator: the content-types scan below consumes the
+        # stream, and a generator would leave the root-part scan an exhausted
+        # continuation -- so every package that stored ``[Content_Types].xml``
+        # after its family parts (real XLSX files do) degraded into a plain
+        # archive. Observed with a library-generated workbook, 2026-10-19.
+        lowered = [name.lower() for name in names]
         has_content_types = any(n == OOXML_CONTENT_TYPES_ENTRY.lower() for n in lowered)
         if not has_content_types:
             return FileType.ARCHIVE
