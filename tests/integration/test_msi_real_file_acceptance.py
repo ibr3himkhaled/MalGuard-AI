@@ -1,15 +1,20 @@
 """Real-file MSI acceptance against out-of-repo validated samples.
 
-Two *genuine* Windows Installer databases are staged in the established
+Three *genuine* Windows Installer databases are staged in the established
 real-file corpus directory **outside the repository** (never committed),
-from two independent publishers with independently verified provenance:
+from three independent publishers with documented provenance:
 
 * ``wix-cli-x64.msi`` -- the WiX Toolset project (v7.0.0 release asset,
   published SHA-256 matched byte-exactly; Authenticode Valid, signed by
   FireGiant with a Microsoft timestamp authority);
 * ``node-v22.23.3-x64.msi`` -- the Node.js project (official dist server,
   SHA-256 matching the officially published ``SHASUMS256.txt``;
-  Authenticode Valid, signed by the OpenJS Foundation).
+  Authenticode Valid, signed by the OpenJS Foundation);
+* ``mercurial-1.6.2.msi`` -- the Mercurial project's original release
+  server (2010 build, packaged with Python distutils ``bdist_msi``;
+  Authenticode Valid, signed by its release maintainer; no
+  publisher-published digest exists for a file this old, so the recorded
+  SHA-256 is locally computed only).
 
 Everything below is read-only static inspection: no installation, no
 ``msiexec``, no stream-body reads, no cabinet extraction, no network
@@ -46,6 +51,10 @@ def _real_wix_msi() -> Path:
 
 def _real_node_msi() -> Path:
     return _real_msi("node-v22.23.3-x64.msi")
+
+
+def _real_mercurial_msi() -> Path:
+    return _real_msi("mercurial-1.6.2.msi")
 
 
 @pytest.fixture(autouse=True)
@@ -262,6 +271,96 @@ class TestCrossAuthorRealFile:
         submitted = client.post(
             "/api/v1/analyze/upload",
             files={"file": ("node-v22.23.3-x64.msi", data, "application/octet-stream")},
+        ).json()
+        done = wait_for_analysis(client, submitted["analysis_id"])
+        assert done["status"] == "completed"
+        rows = client.get("/api/v1/analyze?limit=50").json()["items"]
+        row = next(r for r in rows if r["analysis_id"] == done["analysis_id"])
+        assert row["file_type"] == "msi"
+        assert client.get("/api/v1/health").json()["status"] == "healthy"
+
+
+class TestCrossLayoutRealFile:
+    """A third genuine package with a materially different CFB layout.
+
+    ``mercurial-1.6.2.msi`` (2010, Mercurial project release server, signed
+    by its release maintainer) is the first real package here that is
+    *not* the CFB-v4/4096-byte class: the validated header declares CFB
+    major version 3 with 512-byte sectors, and the directory sits near the
+    file head inside even the shared window -- the opposite corner from
+    the Node.js package. Notably, its table streams carry the same
+    name-mangling (it is in-database, not tooling-version specific), so
+    the same identity rule confirms it with no publisher-specific code.
+    The one difference to honestly record: 512-byte sectors exercise the
+    walker's v3 path on a real file for the first time.
+    """
+
+    def test_cfb_v3_512_byte_sector_msi_is_recognized_from_content(self) -> None:
+        from malguard.core.file_type_detector import file_type_detector
+
+        validation = file_type_detector.detect(_real_mercurial_msi())
+        assert validation.valid
+        assert validation.file_type == "msi"
+        assert validation.mime_type == "application/x-msi"
+        assert not validation.error
+
+    def test_cfb_v3_inventory_is_complete_and_honest(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+        from malguard.analyzers.msi.package import inspect_msi_file
+
+        summary = inspect_msi_file(_real_mercurial_msi())
+        assert summary.inventory_readable
+        assert summary.confirmed
+        assert summary.summary_information_stream
+        assert summary.mangled_string_pool_present
+        assert summary.stream_count == 59
+        assert len(summary.stream_names) == 48  # bounded recording cap
+        assert summary.duplicate_stream_names == 0
+        assert summary.file_size == 5726208
+        assert summary.in_window_bytes == 5726208
+        assert not summary.window_truncated
+        features = extract_msi_features(_real_mercurial_msi())
+        assert features["table_contents_decoded"] is False
+        assert features["package_properties_decoded"] is False
+        assert features["window_truncated"] is False
+        assert features["in_window_bytes"] == 5726208
+        assert "num_embedded_files" not in features
+        assert "network_indicators" not in features
+
+    def test_cfb_v3_msi_completes_statically_through_the_real_api(
+        self, client, monkeypatch
+    ) -> None:
+        spy = _InferenceSpy(monkeypatch)
+        data = (REAL_SAMPLES_DIR / "mercurial-1.6.2.msi").read_bytes()
+        response = client.post(
+            "/api/v1/analyze/upload",
+            files={"file": ("mercurial-1.6.2.msi", data, "application/octet-stream")},
+        )
+        assert response.status_code == 200, response.text
+        submitted = response.json()
+        assert submitted["file_type"] == "msi"
+        done = wait_for_analysis(client, submitted["analysis_id"])
+        assert done["status"] == "completed"
+        assert done["file_type"] == "msi"
+        assert done["verdict"] == "inconclusive"
+        assert done["risk_score"] == 0.0
+        assert done["risk_level"] == "low"
+        assert done["is_scored"] is True
+        assert done["risk_score_basis"] == (
+            "static analysis indicators only; no model prediction was available"
+        )
+        assert done["breakdown"] == []
+        assert done["model_name"] is None and done["model_version"] is None
+        assert "was not trained on 'msi' files" in (done["ml_error"] or "")
+        assert spy.calls == [
+            {"file_type": "msi", "target_analyzer": "universal", "scored": False}
+        ]
+
+    def test_cfb_v3_history_and_health(self, client) -> None:
+        data = (REAL_SAMPLES_DIR / "mercurial-1.6.2.msi").read_bytes()
+        submitted = client.post(
+            "/api/v1/analyze/upload",
+            files={"file": ("mercurial-1.6.2.msi", data, "application/octet-stream")},
         ).json()
         done = wait_for_analysis(client, submitted["analysis_id"])
         assert done["status"] == "completed"

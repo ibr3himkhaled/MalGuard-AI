@@ -1,0 +1,73 @@
+{
+  "sprint": "msi_cross_layout_acceptance",
+  "decision": "MSI_CROSS_LAYOUT_ACCEPTANCE_PASSED",
+  "date": "2026-10-19",
+  "base_commit": "e857cad",
+  "commit_message": "test(msi): genuine CFB v3 / 512-byte-sector installer validates the cross-layout path without code changes (MSI_CROSS_LAYOUT_ACCEPTANCE_PASSED)",
+  "genuine_packages_tested": 1,
+  "sample": {
+    "name": "mercurial-1.6.2.msi",
+    "product": "Mercurial 1.6.2 Windows Installer database, win32 (2010, distutils bdist_msi packaging)",
+    "source": "official Mercurial project release server (mercurial-scm.org/release/windows/)",
+    "bytes": 5726208,
+    "sha256_local": "9b53e47345ac689d7e82ce600384b7b02c4700272c36e1480f4d6b9a3825889d",
+    "sha256_published_by_official_record": false,
+    "sha256_note": "no publisher digest exists for this 2010 release; locally computed only, not cryptographically authenticated provenance",
+    "authenticode": "Valid (CN=Steven Borho, OU=Open Source Developer, O=TortoiseHg, C=US - individual developer signature)",
+    "signer_differs_from_previous_packages": true,
+    "cfb_magic_offset0": true,
+    "staging": "out-of-repo real-sample corpus, index entry msi_cross_layout; never committed",
+    "validated_at": "2026-10-19"
+  },
+  "cross_layout_evidence": {
+    "cfb_major_version": 3,
+    "sector_size_bytes": 512,
+    "directory_position": "near the file head, fully inside the shared 16 MiB window",
+    "streams": 59,
+    "duplicate_stream_names": 0,
+    "name_layout": "mangled authoring/in-database encoding (same \\u4840 family) plus plain \\x05SummaryInformation",
+    "material_difference_from_prior_samples": "CFB v3 + 512-byte sectors + directory inside even the shared window (prior two were CFB v4 / 4096 B; Node additionally needed the 50 MiB family window)",
+    "notable_finding": "name mangling spans CFB v3 and v4 alike - it is in-database naming, not modern-tooling specific; the same multi-indicator identity rule confirms without publisher- or layout-specific code",
+    "same_class_candidates_rejected": [
+      "IIS URL Rewrite 2.1 (rewrite_amd64_en-US.msi, Microsoft-signer, 6078464 B): CFB v4 / 4096 B / mangled - same layout class, rejected as cross-layout evidence but recorded as additional publisher coverage",
+      "Python 3.4.4 amd64 (python-3.4.4.amd64.msi, Python Software Foundation-signer, 26054656 B, GPG-signed .asc published on python.org): CFB v4 / 4096 B - same layout class, not used further",
+      "rewrite_2.0_rtw_x64.msi (2008): official download link dead (404)"
+    ]
+  },
+  "real_file_results": {
+    "detection": "msi from content, mime application/x-msi, no error, no legacy/generic misrouting",
+    "analyzer": "inventory readable and confirmed; stream_count 59 complete; names under the 48-name bounded-recording cap; 0 duplicates; in_window_bytes == file_size == 5726208; not truncated",
+    "api_workflow": "real authenticated upload -> completed; verdict inconclusive; risk_score 0.0 (never scored); risk_score_basis 'static analysis indicators only; no model prediction was available'; breakdown empty",
+    "ml_isolation": "exactly one InferenceService.predict call ({file_type: 'msi', target_analyzer: 'universal', scored: false}); refusal verbatim \"was not trained on 'msi' files; supported file types: pe, apk, pdf\"; no candidate selected, no prediction executed",
+    "history_and_health": "history row file_type msi; /health healthy after analysis"
+  },
+  "production_code_changed": false,
+  "tests": {
+    "gated_real_file_suite": {"tests/integration/test_msi_real_file_acceptance.py": {"run": 14, "skipped": 0}},
+    "regressions": {
+      "msi unit + msi integration + file-type-validation": 58
+    },
+    "lint": "ruff check on the touched file: All checks passed!"
+  },
+  "artifact_hashes_after_sprint": {
+    "models/xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+    "models/lightgbm_v1.0.joblib": "71cea658cb6f875882965f107915a1be33e2d88c6aaeccdb636f75a091ded5fe",
+    "models/random_forest_v1.0.joblib": "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd"
+  },
+  "model_state": "no model trained, activated, promoted, replaced or modified; no schema, threshold, compatibility entry or sidecar changed",
+  "limitations": [
+    "all three genuine packages share the mangled-name representation; a real plain-named MSI remains covered only by synthetic fixtures",
+    "the Mercurial package has no publisher-published digest and an individual-developer Authenticode signature (recorded limitation)",
+    "three packages do not establish universal MSI reliability"
+  ],
+  "safety": {
+    "msi_installed_or_executed": false,
+    "msiexec_or_installer_service_called": false,
+    "custom_actions_or_payloads_run": false,
+    "stream_bodies_or_cabinets_read_or_extracted": false,
+    "network_requests_or_scanning_services": false,
+    "signature_verification_method": "Windows Authenticode metadata check only (Get-AuthenticodeSignature); provenance via official TLS-served project repository",
+    "repository_contents": "no installer binary, raw package data, scratch path or credential committed",
+    "push_to_remote": false
+  }
+}
