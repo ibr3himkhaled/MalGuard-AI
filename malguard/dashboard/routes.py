@@ -17,6 +17,7 @@ from malguard.common.constants import (
     APK_EXTENSIONS,
     ARCHIVE_EXTENSIONS,
     LEGACY_OFFICE_EXTENSIONS,
+    ODF_EXTENSIONS,
     OOXML_EXTENSIONS,
     PDF_EXTENSIONS,
     PE_EXTENSIONS,
@@ -447,19 +448,15 @@ async def upload_page(request: Request):
     )
 
 
-#: Office document formats surfaced on the upload page as *planned* inputs:
-#: ODF formats the upload gate still refuses. The legacy Office extensions
-#: (`.doc/.xls/.ppt`) left this list when the CFB static-analysis capability
-#: landed (see LEGACY_OFFICE_EXTENSIONS) and `.rtf` left it when the RTF
-#: analyzer landed. They must stay
-#: apart from the shared extension sets this list is checked against:
-#: ``ALL_EXTENSIONS`` (and therefore the upload sanitizer) is deliberately
-#: untouched by this presentation list.
-PLANNED_DOCUMENT_EXTENSIONS: tuple[str, ...] = (
-    ".odt",
-    ".ods",
-    ".odp",
-)
+#: Office document formats surfaced on the upload page as *planned* inputs.
+#: Empty today: every Office naming that used to live here has landed its
+#: static-analysis capability (.doc/.xls/.ppt, .rtf, and now .odt/.ods/.odp)
+#: and left this list (see LEGACY_OFFICE_EXTENSIONS, RTF_EXTENSIONS and
+#: ODF_EXTENSIONS). The tuple stays so ``PLANNED_UPLOADS`` keeps its shape;
+#: it must stay apart from the shared extension sets this list was checked
+#: against: ``ALL_EXTENSIONS`` (and therefore the upload sanitizer) only ever
+#: reads the shared sets.
+PLANNED_DOCUMENT_EXTENSIONS: tuple[str, ...] = ()
 
 
 def _types_in_order(order: Sequence[str], members: AbstractSet[str]) -> tuple[str, ...]:
@@ -478,10 +475,11 @@ def _types_in_order(order: Sequence[str], members: AbstractSet[str]) -> tuple[st
 #: the sanitizer recognises, so the supported groups cannot drift from what the
 #: upload pipeline accepts. ELF and the Office formats are in the *Planned*
 #: group instead: they are names the product recognises, not inputs its gate
-#: accepts -- every ELF naming (extensionless, ``.elf``, ``.so``) and every
-#: ODF extension is refused by ``sanitize_upload`` today. ``.rtf`` moved to its
-#: accepted "Rich Text (static analysis)" group when the RTF analyzer landed.
-#: ``.msi``
+#: accepts -- every ELF naming (extensionless, ``.elf``, ``.so``) is refused
+#: by ``sanitize_upload`` today. ``.rtf`` moved to its accepted "Rich Text
+#: (static analysis)" group when the RTF analyzer landed, and
+#: ``.odt/.ods/.odp`` moved to their accepted "OpenDocument (static
+#: analysis)" group when the ODF analyzer landed. ``.msi``
 #: is here too: the *extension* is accepted, but its genuine content is OLE
 #: (no ``MZ`` header), so signature-first detection refuses it -- only an
 #: ``.msi`` that is actually a PE ships through, as PE. This is presentation
@@ -521,6 +519,10 @@ UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "Rich Text (static analysis)",
         _types_in_order((".rtf",), RTF_EXTENSIONS),
+    ),
+    (
+        "OpenDocument (static analysis)",
+        _types_in_order((".odt", ".ods", ".odp"), ODF_EXTENSIONS),
     ),
     (
         "Archives",

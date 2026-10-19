@@ -1,0 +1,138 @@
+{
+  "sprint": "odf_static_analysis",
+  "decision": "ODF_STATIC_ANALYSIS_IMPLEMENTED",
+  "date": "2026-10-19",
+  "base_commit": "dca7e13",
+  "commit_message": "feat(odf): content-first OpenDocument detection and bounded static analysis (ODF_STATIC_ANALYSIS_IMPLEMENTED)",
+  "scope": [
+    "malguard/common/constants.py",
+    "malguard/core/file_type_detector.py",
+    "malguard/analyzers/odf/__init__.py",
+    "malguard/analyzers/odf/package.py",
+    "malguard/analyzers/odf/features.py",
+    "malguard/analyzers/odf/analyzer.py",
+    "malguard/core/analyzer_router.py",
+    "malguard/security/limits.py",
+    "malguard/ml/compatibility.py",
+    "malguard/dashboard/routes.py",
+    "malguard/dashboard/templates/upload.html",
+    "tests/conftest.py",
+    "tests/unit/test_analyzers/test_odf_analyzer.py",
+    "tests/integration/test_odf_validation.py",
+    "tests/integration/test_supported_types_contract.py",
+    "tests/unit/test_ml/test_compatibility_matrix.py"
+  ],
+  "formats_implemented": ["odt", "ods", "odp"],
+  "detection": {
+    "content_first": true,
+    "rule": "ZIP magic + ODF extension -> mimetype entry value must declare application/vnd.oasis.opendocument.*; missing/unreadable mimetype accepted only via ODF-namespace content.xml + META-INF/manifest.xml content proof; non-ODF mimetype declares not-ODF (stays archive)",
+    "mime": {
+      ".odt": "application/vnd.oasis.opendocument.text",
+      ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+      ".odp": "application/vnd.oasis.opendocument.presentation"
+    },
+    "subtype_policy": "declared base (text|spreadsheet|presentation|graphics|formula) decides; no readable declaration -> odf_subtype=undetermined, never guessed",
+    "mimetype_ordering": {
+      "validated": true,
+      "enforced": false,
+      "recorded_fields": ["mimetype_first_member", "mimetype_stored_uncompressed"],
+      "compatibility_note": "valid ODF mimetype outside the spec-ordered slot is accepted; refusal over member order would reject real documents from deviating generators"
+    },
+    "mislabel_cases_verified": [
+      "generic ZIP named .odt -> archive",
+      "OOXML package named .odt -> archive",
+      "ODS content named .odt -> odf with honest spreadsheet subtype",
+      "ODF content named .pdf -> archive (existing content rule)",
+      "plain text named .odt/.ods -> unknown, refused",
+      "empty named .odp -> unknown, refused"
+    ]
+  },
+  "indicators": [
+    "package_readable", "odf_subtype", "mimetype_entry_present", "mimetype_first_member",
+    "mimetype_stored_uncompressed", "mimetype_declared", "content_fallback_accepted",
+    "has_content_xml", "has_styles_xml", "has_manifest", "manifest_entry_count",
+    "manifest_script_media_types", "script_member_count", "script_member_names",
+    "event_listener_count", "event_listener_languages", "external_link_count",
+    "external_targets", "embedded_object_count", "picture_count", "entry_count",
+    "file_count", "directory_count", "total_uncompressed_size",
+    "max_member_compression_ratio", "duplicate_member_count", "encrypted_member_count",
+    "unreadable_member_count", "unsafe_path_count", "executable_member_count",
+    "xml_part_count", "xml_parse_warning_count", "limits_truncated", "truncated_reason"
+  ],
+  "risk_engine_keys": {
+    "num_embedded_files": "draw:object/draw:object-ole count -> Embedded Objects +3.0 each capped 15.0 (pre-existing rule, OOXML-equivalent semantics)",
+    "network_indicators": "external xlink:href count -> Network Indicators +4.0 each capped 20.0 (pre-existing rule)",
+    "script_evidence": "NOT scored: the only document-macro rule is named 'Office Macro Project (VBA)' and ODF Basic/script listeners are not VBA; reported unscored (test-asserted)"
+  },
+  "limits": {
+    "analyzer_max_file_size_mib": 50,
+    "budget": "malguard.security.limits.ArchiveBudget (max_archive_entries, max_total_extracted_bytes, max_decompression_ratio, time budget) shared with archive/OOXML analyzers",
+    "per_member_read_cap_bytes": 2097152,
+    "detection_fallback_prefix_bytes": 4096,
+    "global_limits_unchanged": true
+  },
+  "safety": {
+    "in_memory_only": true,
+    "extracts_to_disk": false,
+    "executes_scripts_macros_objects": false,
+    "recursively_analyzes_embedded_objects": false,
+    "attempts_zip_decryption": false,
+    "parses_xml_with": "defusedxml (no entity expansion, no external entities, no DTD fetching)",
+    "external_url_resolution": false,
+    "duplicate_members": "counted; reads resolve to FIRST occurrence deterministically",
+    "external_applications_launched": false
+  },
+  "focused_tests": {
+    "unit_odf": {"file": "tests/unit/test_analyzers/test_odf_analyzer.py", "passed": 28, "failed": 0},
+    "integration_odf": {"file": "tests/integration/test_odf_validation.py", "passed": 10, "failed": 0},
+    "supported_types_contract": {"file": "tests/integration/test_supported_types_contract.py", "passed": 31, "failed": 0},
+    "regression_batch": {
+      "files": [
+        "test_legacy_office_analyzer.py", "test_legacy_office_validation.py", "test_legacy_office_acceptance.py",
+        "test_ooxml_analyzer.py", "test_ooxml_detector_ordering.py", "test_ooxml_validation.py",
+        "test_file_type_detector.py", "test_compatibility_matrix.py",
+        "test_rtf_analyzer.py", "test_rtf_validation.py", "test_dashboard_rendering.py"
+      ],
+      "passed": 163,
+      "failed": 0
+    }
+  },
+  "lint": {"tool": "ruff", "result": "clean on all touched files (1 auto-fix: import order)"},
+  "end_to_end_verified": true,
+  "browser_cdp_run_executed": false,
+  "authoring_tool_available": false,
+  "authoring_note": "LibreOffice not installed in this environment and installing tools is out of scope; no ODT/ODS/ODP from a document authoring tool was tested",
+  "fixture_provenance": "all fixtures are harmless locally built synthetic ZIP/XML packages (build_odf_package); synthetic fixtures are NOT a substitute for a labelled real-world malware evaluation; no real ODF corpus was downloaded or executed",
+  "inference_withholding": {
+    "spy": "InferenceService.predict monkeypatched record; single documented inference path",
+    "valid_odf_calls": [{"file_type": "odf", "target_analyzer": "universal", "scored": false, "refusal_contains": "was not trained on 'odf' files"}],
+    "rejected_uploads_calls": 0,
+    "model_artifacts_verified_byte_identical": {
+      "models/xgboost_v1.0.joblib": "a763c06f3bc03798",
+      "models/xgboost_v1.0.json": "77ada6cbeb4d92f0"
+    }
+  },
+  "ml_statement": "no model trained, re-trained, activated, promoted, or modified; no artifact, registry, schema or candidate-activation change",
+  "rules_honored": {
+    "no_model_training": true,
+    "no_dataset_acquisition": true,
+    "no_candidate_activation": true,
+    "no_push": true,
+    "no_document_content_execution": true,
+    "no_extraction_to_disk": true,
+    "no_network_requests": true,
+    "no_external_parsing_applications": true,
+    "upload_window_limits_preserved": true
+  },
+  "limitations": [
+    "no real-world ODF corpus evaluation (accuracy/generalization NOT established)",
+    "no CDP browser-level acceptance run this sprint (FastAPI integration validation instead)",
+    "mimetype ordering recorded but not enforced (compatibility trade-off)",
+    "flat-XML ODF (.fodt) not recognized (out of scope)",
+    "embedded-object sub-package contents not inspected (counted by element reference only)",
+    "script evidence beyond member names and manifest media types is not read"
+  ],
+  "ui_updated": true,
+  "ui_group": "OpenDocument (static analysis)",
+  "planned_document_extensions_now_empty": true
+}

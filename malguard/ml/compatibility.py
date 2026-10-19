@@ -32,6 +32,7 @@ KNOWN_FILE_TYPES: tuple[str, ...] = (
     FileType.OOXML.value,
     FileType.LEGACY_OFFICE.value,
     FileType.RTF.value,
+    FileType.ODF.value,
     FileType.UNKNOWN.value,
 )
 
@@ -74,9 +75,9 @@ UNIVERSAL_RATIONALE = (
     "through the byte-level thrember extractor, so pe, apk and pdf map onto that "
     "population. `script` was never part of the training set, and an archive is "
     "not an ELF, so neither may be scored. `ooxml` packages, `legacy_office` "
-    "compound files and `rtf` documents are analysed statically only: no Office "
-    "or RTF model is trained, registered or active, and the document candidates "
-    "stay experimental and inactive."
+    "compound files, `rtf` documents and `odf` packages are analysed statically "
+    "only: no Office, RTF or ODF model is trained, registered or active, and "
+    "the document candidates stay experimental and inactive."
 )
 
 MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {

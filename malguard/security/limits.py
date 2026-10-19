@@ -14,11 +14,14 @@ PER_ANALYZER_MAX_SIZE: dict[str, int] = {
     # Office Open XML packages and legacy Office OLE/CFB files sit with
     # documents, not with archives: the same ceiling as PDF, and nothing in
     # the upload or analysis pipelines changes.
-    "ooxml": 50 * 1024 * 1024,
-    "legacy_office": 50 * 1024 * 1024,
     # Rich Text Format sits with the document formats as well: the same
     # ceiling as PDF, and nothing in the upload or analysis pipelines changes.
     "rtf": 50 * 1024 * 1024,
+    # OpenDocument joins the document formats with the same ceiling; nothing
+    # in the upload or analysis pipelines changes for any other type.
+    "odf": 50 * 1024 * 1024,
+    "ooxml": 50 * 1024 * 1024,
+    "legacy_office": 50 * 1024 * 1024,
 }
 
 

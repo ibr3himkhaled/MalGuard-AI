@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import io
 import os
 import struct
 import time
+import zipfile
 from pathlib import Path
 from typing import Any, Generator
 
@@ -259,6 +261,108 @@ def build_legacy_office_cfb_fixture(  # noqa: ANN201 - small typed aliases below
         entries.append(("ObjectPool", 1))
         entries.append(("Obj1", 1))
     return build_legacy_office_cfb(tuple(entries))
+
+
+#: The ODF namespace marker content.xml carries in every real OpenDocument
+#: package; the content-based detection fallback keys on it.
+ODF_NAMESPACE_MARKER = b"urn:oasis:names:tc:opendocument"
+
+_ODF_MIMETYPE: dict[str, str] = {
+    "text": "application/vnd.oasis.opendocument.text",
+    "spreadsheet": "application/vnd.oasis.opendocument.spreadsheet",
+    "presentation": "application/vnd.oasis.opendocument.presentation",
+}
+
+_MINIMAL_ODF_CONTENT = (
+    b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+    b"<office:document-content "
+    b"xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" "
+    b"xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" "
+    b"xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" "
+    b"xmlns:xlink=\"http://www.w3.org/1999/xlink\" "
+    b"office:version=\"1.2\"><office:body><office:text>"
+    b"<text:p>Hello MalGuard AI acceptance document.</text:p>"
+    b"</office:text></office:body></office:document-content>"
+)
+
+_MINIMAL_ODF_STYLES = (
+    b"<office:document-styles "
+    b"xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" "
+    b"office:version=\"1.2\"/>"
+)
+
+
+def _odf_manifest(subtype: str | None) -> bytes:
+    media = _ODF_MIMETYPE.get(subtype or "", "") if subtype else ""
+    root = (
+        b"<manifest:manifest "
+        b"xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" "
+        b"manifest:version=\"1.2\">"
+    )
+    if media:
+        root += (
+            b"<manifest:file-entry manifest:full-path=\"/\" "
+            b"manifest:media-type=\""
+            + media.encode()
+            + b"\"/>"
+        )
+        root += (
+            b"<manifest:file-entry manifest:full-path=\"content.xml\" "
+            b"manifest:media-type=\"text/xml\"/>"
+        )
+    return root + b"</manifest:manifest>"
+
+
+def build_odf_package(
+    subtype: str | None = "text",
+    *,
+    mimetype: bool = True,
+    mimetype_first: bool = True,
+    mimetype_stored: bool = True,
+    manifest: bool = True,
+    styles: bool = False,
+    content: bytes | None = None,
+    extra_members: list[tuple[str, bytes]] | None = None,
+    duplicate_mimetype: bool = False,
+) -> bytes:
+    """Build a synthetic OpenDocument package (never claimed to be real).
+
+    ``subtype`` is ``text``/``spreadsheet``/``presentation`` (used for the
+    declared mimetype) or ``None`` to omit the mimetype entirely.
+    ``mimetype_first`` and ``mimetype_stored`` control how that entry is
+    packaged; omitting or mis-placing it exercises the content-based
+    detection fallback. ``content`` replaces the minimal body XML;
+    ``extra_members`` appends named members (script-library names, pictures,
+    whoever else the case needs). Everything is harmless: structural
+    markers only, never script bodies or real embedded artefacts.
+    """
+    mimetype_value = (_ODF_MIMETYPE.get(subtype or "", "") if subtype else "").encode()
+    content_xml = content if content is not None else _MINIMAL_ODF_CONTENT
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as archive:
+        mimetype_info = zipfile.ZipInfo("mimetype")
+        mimetype_info.compress_type = (
+            zipfile.ZIP_STORED if mimetype_stored else zipfile.ZIP_DEFLATED
+        )
+        if mimetype:
+            if mimetype_first:
+                archive.writestr(mimetype_info, mimetype_value)
+                archive.writestr("content.xml", content_xml)
+            else:
+                archive.writestr("content.xml", content_xml)
+                archive.writestr(mimetype_info, mimetype_value)
+        else:
+            archive.writestr("content.xml", content_xml)
+        if styles:
+            archive.writestr("styles.xml", _MINIMAL_ODF_STYLES)
+        if manifest:
+            archive.writestr("META-INF/manifest.xml", _odf_manifest(subtype))
+        for name, data in extra_members or []:
+            archive.writestr(name, data)
+        if duplicate_mimetype and mimetype:
+            archive.writestr("mimetype", mimetype_value)
+    return buf.getvalue()
 
 
 def _build_minimal_pe() -> bytes:

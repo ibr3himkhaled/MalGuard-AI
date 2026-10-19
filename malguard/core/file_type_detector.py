@@ -35,6 +35,7 @@ from malguard.common.constants import (
     ARCHIVE_EXTENSIONS,
     LEGACY_OFFICE_EXTENSIONS,
     MSI_EXTENSIONS,
+    ODF_EXTENSIONS,
     OOXML_EXTENSIONS,
     PDF_EXTENSIONS,
     PE_EXTENSIONS,
@@ -91,6 +92,8 @@ class FileTypeDetector:
             file_type = self._confirm_ooxml(file_path)
         if file_type is FileType.ARCHIVE and ext in LEGACY_OFFICE_EXTENSIONS:
             file_type = self._confirm_legacy_office(file_path)
+        if file_type is FileType.ARCHIVE and ext in ODF_EXTENSIONS:
+            file_type = self._confirm_odf(file_path)
         return self._result(file_type, ext, magic, len(magic))
 
     def detect_from_bytes(self, data: bytes, filename: str) -> ValidationResult:
@@ -104,6 +107,8 @@ class FileTypeDetector:
             file_type = self._confirm_ooxml(io.BytesIO(data))
         if file_type is FileType.ARCHIVE and ext in LEGACY_OFFICE_EXTENSIONS:
             file_type = self._confirm_legacy_office(io.BytesIO(data))
+        if file_type is FileType.ARCHIVE and ext in ODF_EXTENSIONS:
+            file_type = self._confirm_odf(io.BytesIO(data))
         return self._result(file_type, ext, magic, len(data))
 
     # --------------------------------------------------------------- internals
@@ -229,6 +234,85 @@ class FileTypeDetector:
         # A real CFB without a legacy Office subtype stays refused, too.
         return FileType.UNKNOWN
 
+    def _confirm_odf(self, source) -> FileType:
+        """OpenDocument if the package's own mimetype entry declares it; else
+        archive.
+
+        ``source`` is a seekable byte stream or a path. Only the ZIP central
+        directory plus (at most) the tiny ``mimetype`` member and a bounded
+        prefix of ``content.xml`` are read -- nothing is extracted to disk.
+
+        The ODF spec requires ``mimetype`` to be the package's *first* member,
+        stored without compression, containing
+        ``application/vnd.oasis.opendocument.<base>``. The declaration's
+        *value* decides (text/spreadsheet/presentation/graphics/formula...);
+        the first-stored pair is validated and recorded by the analyzer, but a
+        package that carries a valid ODF mimetype outside the spec-ordered
+        slot is still accepted -- generation tools deviate, and refusing real
+        documents over member order would trade honesty for rigidity.
+
+        A package whose mimetype is missing or unreadable is only ODF when its
+        own content proves it: a ``content.xml`` member carrying the ODF
+        namespace plus the ``META-INF/manifest.xml`` structural member. A ZIP
+        whose mimetype declares something else (or a generic ZIP) is *not*
+        ODF -- it stays an archive exactly as an OOXML package would. A
+        subtype is never guessed from the extension.
+        """
+        ODF_NS_MARKER = b"urn:oasis:names:tc:opendocument"
+        try:
+            with zipfile.ZipFile(source) as archive:
+                infos = archive.infolist()
+                mimetype_info = next(
+                    (info for info in infos if (info.filename or "") == "mimetype"),
+                    None,
+                )
+                if mimetype_info is not None:
+                    # Encrypted, truncated or malformed -> reads as b"": below,
+                    # that routes through the content-based fallback, never a guess.
+                    try:
+                        with archive.open(mimetype_info) as handle:
+                            declared = handle.read(256).strip()
+                    except (
+                        zipfile.BadZipFile,
+                        NotImplementedError,
+                        OSError,
+                        RuntimeError,
+                        ValueError,
+                    ):
+                        declared = b""
+                    if declared:
+                        if not declared.startswith(
+                            b"application/vnd.oasis.opendocument."
+                        ):
+                            # The package's own mimetype says it is not a
+                            # document of this family. Stays an archive.
+                            return FileType.ARCHIVE
+                        return FileType.ODF
+                    # Missing mimetype value: fall through to content proof.
+                names = {(info.filename or "").replace("\\", "/") for info in infos}
+                if "content.xml" not in names or "META-INF/manifest.xml" not in names:
+                    return FileType.ARCHIVE
+                content_info = next(
+                    (info for info in infos if (info.filename or "") == "content.xml"),
+                    None,
+                )
+                try:
+                    with archive.open(content_info) as handle:
+                        prefix = handle.read(4096)
+                except (
+                    zipfile.BadZipFile,
+                    NotImplementedError,
+                    OSError,
+                    RuntimeError,
+                    ValueError,
+                ):
+                    return FileType.ARCHIVE
+                if ODF_NS_MARKER in prefix:
+                    return FileType.ODF
+                return FileType.ARCHIVE
+        except (zipfile.BadZipFile, NotImplementedError, OSError, ValueError):
+            return FileType.ARCHIVE
+
     def _result(
         self, file_type: FileType, ext: str, magic: bytes, size: int
     ) -> ValidationResult:
@@ -282,6 +366,14 @@ class FileTypeDetector:
                 f"({{\\rtf1 at offset 0); refusing to treat a {ext} file whose "
                 "body is not an RTF document as one"
             )
+        if ext in ODF_EXTENSIONS:
+            return (
+                f"content is not a ZIP package with an OpenDocument structure "
+                f"(a mimetype entry declaring application/vnd.oasis.opendocument"
+                f".*, or a content.xml member carrying the ODF namespace plus a "
+                f"META-INF/manifest.xml member); refusing to treat a {ext} file "
+                "with no ODF package structure as an ODF document"
+            )
         if ext in ARCHIVE_EXTENSIONS:
             return f"content carries no archive signature; refusing to treat as {ext} archive"
         if not magic:
@@ -309,6 +401,12 @@ class FileTypeDetector:
             return legacy_mime.get(ext, "application/octet-stream")
         if ext in RTF_EXTENSIONS:
             return "application/rtf"
+        if ext in ODF_EXTENSIONS:
+            return {
+                ".odt": "application/vnd.oasis.opendocument.text",
+                ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+                ".odp": "application/vnd.oasis.opendocument.presentation",
+            }.get(ext, "application/octet-stream")
         if ext in ARCHIVE_EXTENSIONS:
             return {
                 ".zip": "application/zip",

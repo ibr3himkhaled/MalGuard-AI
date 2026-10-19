@@ -18,6 +18,10 @@ class FileType(str, Enum):
     #: Rich Text Format documents (.rtf). Static analysis only: no model may
     #: score this family (see ml.compatibility).
     RTF = "rtf"
+    #: OpenDocument packages (.odt/.ods/.odp). ZIP-based, one family with the
+    #: subtype decided by the package's own mimetype entry. Static analysis
+    #: only: no model may score this family (see ml.compatibility).
+    ODF = "odf"
     UNKNOWN = "unknown"
 
 
@@ -83,6 +87,9 @@ LEGACY_OFFICE_EXTENSIONS: set[str] = {".doc", ".xls", ".ppt"}
 #: Rich Text Format documents. Plain-text based, so the extension alone proves
 #: nothing: the document must present its actual RTF header at offset 0.
 RTF_EXTENSIONS: set[str] = {".rtf"}
+#: OpenDocument packages. ZIP-based, so like .apk these names require the
+#: *package structure* to be confirmed, not just the extension.
+ODF_EXTENSIONS: set[str] = {".odt", ".ods", ".odp"}
 
 ALL_EXTENSIONS: set[str] = (
     PE_EXTENSIONS
@@ -94,6 +101,7 @@ ALL_EXTENSIONS: set[str] = (
     | OOXML_EXTENSIONS
     | LEGACY_OFFICE_EXTENSIONS
     | RTF_EXTENSIONS
+    | ODF_EXTENSIONS
 )
 
 RISK_THRESHOLDS: dict[RiskLevel, int] = {

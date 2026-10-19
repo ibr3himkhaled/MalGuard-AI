@@ -24,7 +24,7 @@ from malguard.core.exceptions import FileTypeNotSupported
 from malguard.core.file_type_detector import FileTypeDetector
 from malguard.ml.compatibility import MODEL_COMPATIBILITY
 from malguard.security.upload_sanitizer import sanitize_upload
-from tests.conftest import build_legacy_office_cfb_fixture
+from tests.conftest import build_legacy_office_cfb_fixture, build_odf_package
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -129,6 +129,13 @@ RTF_PAYLOAD = (
     b"{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}\\f0\\fs20 Harmless text.\\par}"
 )
 
+#: Harmless, valid OpenDocument packages (synthetic, structurally real).
+ODF_PAYLOAD: dict[str, bytes] = {
+    ".odt": build_odf_package("text"),
+    ".ods": build_odf_package("spreadsheet"),
+    ".odp": build_odf_package("presentation"),
+}
+
 
 class TestAcceptedGroupsMatchTheGate:
     """Windows/Scripts/Documents/Archives/Android: gate + router both agree."""
@@ -142,6 +149,7 @@ class TestAcceptedGroupsMatchTheGate:
         ),
         "Legacy Office (static analysis)": (".doc", ".xls", ".ppt"),
         "Rich Text (static analysis)": (".rtf",),
+        "OpenDocument (static analysis)": (".odt", ".ods", ".odp"),
         "Archives": (".zip", ".rar", ".7z", ".tar", ".gz"),
         "Android": (".apk",),
     }
@@ -155,7 +163,7 @@ class TestAcceptedGroupsMatchTheGate:
                 ACCEPTED_PAYLOAD.get(ext)
                 or OOXML_PAYLOAD.get(ext)
                 or LEGACY_CFB_PAYLOAD.get(ext)
-                or ({"rtf": RTF_PAYLOAD}.get(ext[1:], TEXT_CONTENT))
+                or ({"rtf": RTF_PAYLOAD}.get(ext[1:]) or ODF_PAYLOAD.get(ext, TEXT_CONTENT))
             )
             name, size, parsed = sanitize_upload(payload, f"probe{ext}")
             assert parsed == ext, f"{ext} must keep its extension through the gate"
@@ -187,6 +195,7 @@ class TestAcceptedGroupsMatchTheGate:
             ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",
             ".doc", ".xls", ".ppt",
             ".rtf",
+            ".odt", ".ods", ".odp",
             ".zip", ".rar", ".7z", ".tar", ".gz",
             ".apk",
         }
@@ -197,17 +206,28 @@ class TestAcceptedGroupsMatchTheGate:
         assert analyzer_router.get_analyzer("ooxml") is not None
         assert analyzer_router.get_analyzer("legacy_office") is not None
         assert analyzer_router.get_analyzer("rtf") is not None
+        assert analyzer_router.get_analyzer("odf") is not None
 
 
 class TestPlannedGroupMatchesTheGate:
     """The Planned group is presented as not analysable, and really is."""
 
-    def test_document_and_odf_extensions_are_refused_by_the_gate(self) -> None:
+    def test_no_document_format_is_planned_anymore(self) -> None:
+        # The planned Office list emptied out as the document capabilities
+        # landed (.doc/.xls/.ppt, then .rtf, now .odt/.ods/.odp); only .msi
+        # and ELF remain planned names, and both behave as documented below.
         from malguard.dashboard.routes import PLANNED_DOCUMENT_EXTENSIONS
 
-        for ext in PLANNED_DOCUMENT_EXTENSIONS:
-            with pytest.raises(FileTypeNotSupported):
-                sanitize_upload(TEXT_CONTENT, f"probe{ext}")
+        assert PLANNED_DOCUMENT_EXTENSIONS == ()
+
+    def test_odf_extensions_are_no_longer_planned_but_genuinely_supported(self) -> None:
+        for ext in (".odt", ".ods", ".odp"):
+            payload = ODF_PAYLOAD[ext]
+            name, size, parsed = sanitize_upload(payload, f"probe{ext}")
+            assert parsed == ext
+            validation = DETECTOR.detect_from_bytes(payload, f"probe{ext}")
+            assert validation.valid
+            assert validation.file_type == FileType.ODF.value
 
     def test_elf_is_refused_in_every_naming(self) -> None:
         for name in ("probe", "probe.elf", "probe.so"):
