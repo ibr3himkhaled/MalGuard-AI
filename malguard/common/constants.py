@@ -26,6 +26,9 @@ class FileType(str, Enum):
     #: ELF candidate stays inactive and no model may score this family
     #: (see ml.compatibility and ml.inference deployment gate).
     ELF = "elf"
+    #: Windows Installer database packages (.msi), CFB containers. Static
+    #: analysis only: no model may score this family (see ml.compatibility).
+    MSI = "msi"
     UNKNOWN = "unknown"
 
 

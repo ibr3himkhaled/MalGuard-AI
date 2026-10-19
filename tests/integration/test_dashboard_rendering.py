@@ -140,8 +140,8 @@ class TestTheUploadPageListsSupportedTypes:
 
     This list is *presentation*, deliberately decoupled from the upload
     sanitizer: ``ALL_EXTENSIONS`` (and therefore what the backend actually
-    accepts) is untouched. Planned (``.msi``) is shown as a recognised input
-    without claiming a detection model for it.
+    accepts) is untouched. Nothing is planned today: every listed name,
+    including ``.msi``, has landed a static-analysis capability.
     """
 
     CHIP = re.compile(r'<span class="px-3 py-1.5 bg-surface-100[^"]*">([^<]+)</span>')
@@ -170,15 +170,18 @@ class TestTheUploadPageListsSupportedTypes:
             assert label in html, f"group {label!r} is missing"
 
     def test_document_formats_are_planned_inputs(self, html: str) -> None:
-        """The office/RTF/ODF/ELF names graduated into accepted, analysed
-        groups; only ``.msi`` remains planned."""
+        """The office/RTF/ODF/ELF/MSI names all graduated into accepted,
+        analysed groups; nothing remains planned."""
         chips = set(self._chips(html))
-        planned = {".msi"}
-        assert planned <= chips
-        for graduated in (".doc", ".docx", ".rtf", ".odt", ".elf", ".so"):
+        for graduated in (".doc", ".docx", ".rtf", ".odt", ".elf", ".so", ".msi"):
             assert graduated in chips
-            assert graduated not in planned
         assert ".pdf" in chips
+        assert "Planned (not analysable yet)" not in html
+
+    def test_msi_is_listed_with_its_accepted_extension(self, html: str) -> None:
+        chips = set(self._chips(html))
+        assert ".msi" in chips
+        assert "Windows Installer (static analysis)" in html
 
     def test_elf_is_listed_with_its_accepted_extensions(self, html: str) -> None:
         chips = set(self._chips(html))

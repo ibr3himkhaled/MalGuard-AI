@@ -1,0 +1,150 @@
+{
+  "sprint": "msi_static_analysis",
+  "decision": "MSI_STATIC_ANALYSIS_IMPLEMENTED",
+  "date": "2026-10-19",
+  "base_commit": "0278573",
+  "commit_message": "feat(msi): content-first MSI detection and bounded directory-inventory static analysis (MSI_STATIC_ANALYSIS_IMPLEMENTED)",
+  "scope": [
+    "malguard/common/constants.py",
+    "malguard/ml/msi_streams.py",
+    "malguard/core/file_type_detector.py",
+    "malguard/analyzers/msi/__init__.py",
+    "malguard/analyzers/msi/package.py",
+    "malguard/analyzers/msi/features.py",
+    "malguard/analyzers/msi/analyzer.py",
+    "malguard/core/analyzer_router.py",
+    "malguard/security/limits.py",
+    "malguard/ml/compatibility.py",
+    "malguard/dashboard/routes.py",
+    "malguard/dashboard/templates/upload.html",
+    "tests/conftest.py",
+    "tests/unit/test_analyzers/test_msi_analyzer.py",
+    "tests/integration/test_msi_validation.py",
+    "tests/integration/test_supported_types_contract.py",
+    "tests/integration/test_dashboard_rendering.py",
+    "tests/unit/test_ml/test_compatibility_matrix.py",
+    "tests/unit/test_analyzers/test_legacy_office_analyzer.py",
+    "tests/unit/test_analyzers/test_ooxml_analyzer.py"
+  ],
+  "formats_implemented": ["msi (CFB-based Windows Installer database)"],
+  "extensions": [".msi"],
+  "mime": {".msi": "application/x-msi"},
+  "detection": {
+    "content_first": true,
+    "rule": "CFB magic (D0 CF 11 E0 A1 B1 1A E1) or the .msi extension alone never claims the family: _confirm_msi walks the CFB directory with the project's single bounded parser (names only, shared 16 MiB window) and requires multiple structural indicators -- plain layout (>=2 system streams AND >=1 known table stream), mangled layout (encoded _StringPool/_StringData pair plus summary-info or a mangled table name), or the fallback (>=2 known tables AND the root \\x05SummaryInformation stream); anything else stays refused unknown with an explicit 'no MSI database evidence' reason",
+    "identity_source": "malguard/ml/msi_streams.py msi_identity_from_names over _ole_directory_inventory",
+    "system_streams_matched": ["_stringpool", "_stringdata", "_tables", "_columns", "_streams", "_validations"],
+    "table_streams_matched": ["property", "file", "component", "directory", "media", "binary", "customaction", "installexecutesequence", "installuisequence", "upgrade", "condition", "launchcondition", "registry", "environment", "icon", "shortcut", "msifilehash", "validation"],
+    "mislabel_cases_verified": [
+      "genuine MSI named .msi -> msi",
+      "genuine MSI named .doc -> msi (content-first, legacy confirm took its shot first)",
+      "legacy doc/xls/ppt named .msi -> unknown, refused (MSI-specific reason)",
+      "generic CFB named .msi -> unknown, refused",
+      "single misleading stream name (CustomAction only) -> unknown, refused",
+      "mangled-layout CFB -> msi",
+      "text body named .msi -> unknown, refused",
+      "truncated/corrupt CFB named .msi -> unknown, refused",
+      "empty .msi -> refused with 'empty upload' reason",
+      "ZIP named .msi -> archive (unchanged)",
+      "PE named .msi -> pe (unchanged; PE/ELF/PDF magic precedence untouched)"
+    ]
+  },
+  "analyzer_layer": "malguard/analyzers/msi: directory inventory only (names); no stream body is ever read",
+  "indicators": [
+    "analysis_mode=static_heuristic",
+    "msi_cfb_inventory_readable",
+    "msi_structurally_confirmed",
+    "summary_information_stream_present",
+    "system_stream_count",
+    "system_stream_names (bounded 8)",
+    "recognized_table_count",
+    "recognized_table_names (bounded 16)",
+    "has_property_table",
+    "has_file_table",
+    "has_component_table",
+    "has_media_table",
+    "has_binary_table",
+    "has_customaction_table",
+    "has_installexecutesequence_table",
+    "has_installuisequence_table",
+    "mangled_string_pool_present",
+    "mangled_table_streams_present",
+    "directory_stream_count",
+    "directory_storage_count",
+    "duplicate_stream_names",
+    "directory_stream_names (bounded 48)",
+    "table_contents_decoded=False (permanent honesty key)",
+    "package_properties_decoded=False",
+    "structural_warnings",
+    "file_size",
+    "in_window_bytes",
+    "window_truncated"
+  ],
+  "not_implemented_and_documented": [
+    "table row decoding (string pool + _Columns schema + sector-chain reads = an MSI database engine; out of sprint scope)",
+    "package property values (ProductName/Manufacturer/ProductVersion/ProductCode/UpgradeCode): unavailable, never reported",
+    "CustomAction record counts, Type values, Source/Target fields, immediate/deferred inference: presence-only",
+    "embedded cabinet detection/counting: requires stream-body reads; no num_embedded_files key is emitted; nothing extracted or decompressed",
+    "URL/external-reference scanning: no stream read, no honest count; no network requests, nothing followed",
+    "extensionless MSI naming: stays refused by the extension-based upload gate (documented limitation)"
+  ],
+  "risk_engine": {
+    "new_rules": 0,
+    "weights_changed": 0,
+    "scored_keys_emitted": [],
+    "behavior": "no existing rule's semantics transfer to directory-presence observations; valid MSI uploads complete static-only with score 0.0 (never scored zero), verdict inconclusive, empty breakdown; CustomAction/InstallExecuteSequence presence, embedded cabinets, File/Component tables, ordinary installer metadata and script-related names are explicitly NOT evidence of malware"
+  },
+  "ml_isolation": {
+    "trained": false,
+    "activated": false,
+    "promoted": false,
+    "modified": false,
+    "compatibility": "KNOWN_FILE_TYPES += 'msi'; universal supports (pe, apk, pdf) unchanged; refusal text verbatim \"was not trained on 'msi' files; supported file types: pe, apk, pdf\"",
+    "inference_spy_result": "exactly one refused InferenceService.predict call per MSI analysis (target_analyzer 'universal', scored False); 422 refusals produce zero calls and no persisted records",
+    "candidate_state": "no MSI candidate sidecar created; no existing candidate touched; no schema, threshold or activation change"
+  },
+  "artifact_hashes_after_sprint": {
+    "models/xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+    "models/xgboost_v1.0.json": "77ada6cbeb4d92f0dd4c21d572f990c38d819a95c3b53f68538a3a61f4780769",
+    "models/lightgbm_v1.0.joblib": "71cea658cb6f875882965f107915a1be33e2d88c6aaeccdb636f75a091ded5fe",
+    "models/random_forest_v1.0.joblib": "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd"
+  },
+  "correctness_fix_disclosed": {
+    "location": "malguard/core/file_type_detector.py _confirm_legacy_office",
+    "bug": "source.read(...) raised AttributeError for a Path; path-based detect() of a legacy-ext CFB never worked (only the bytes path exercised it)",
+    "fix": "dual handling matching the existing _confirm_elf pattern (hasattr(source, 'read'))",
+    "impact": "no semantic change in any confirmed/refused outcome; exposed by the new MSI-renamed-.doc routing test which needs the legacy confirm to run on a Path first"
+  },
+  "tests": {
+    "focused_new": {"tests/unit/test_analyzers/test_msi_analyzer.py": 24, "tests/integration/test_msi_validation.py": 13},
+    "regressions": {
+      "tests/unit/test_analyzers": 252,
+      "detector+risk+file_type_validation": 40,
+      "supported_types_contract+dashboard_rendering": 66,
+      "compatibility_matrix": 9,
+      "capability_routing+inference_service": 101,
+      "analysis_workflow+elf+legacy+ooxml_acceptance": 41,
+      "security": 6
+    },
+    "lint": "ruff check on all 17 touched files: All checks passed!"
+  },
+  "real_workflow_tested": true,
+  "real_msi_package_available": false,
+  "safety": {
+    "msi_installed": false,
+    "msi_executed": false,
+    "msiexec_or_installer_service_called": false,
+    "custom_actions_run": false,
+    "stream_bodies_read": false,
+    "cabinets_extracted_or_decompressed": false,
+    "network_requests": false,
+    "model_training_or_activation": false,
+    "push_to_remote": false,
+    "fixtures": "synthetic, deterministic, harmless CFB containers built locally (build_msi_bytes over the shared build_legacy_office_cfb writer); labelled as fixtures, never claimed to be real installers; no real MSI corpus (benign or malicious) analyzed"
+  },
+  "ui": {
+    "new_group": "Windows Installer (static analysis): (.msi,)",
+    "planned_group": "empty (PLANNED_UPLOADS == ()); no longer rendered on the upload page",
+    "footer": "updated to describe MSI static-only treatment with no table decode and no Custom Action execution"
+  }
+}

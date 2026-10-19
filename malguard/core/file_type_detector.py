@@ -47,6 +47,7 @@ from malguard.common.constants import (
 )
 from malguard.common.types import ValidationResult
 from malguard.ml.document_features import ANALYSIS_WINDOW, _ole_directory_inventory
+from malguard.ml.msi_streams import msi_identity_from_names
 
 
 def validate_elf_header(header: bytes) -> bool:
@@ -133,6 +134,13 @@ class FileTypeDetector:
             file_type = self._confirm_ooxml(file_path)
         if file_type is FileType.ARCHIVE and ext in LEGACY_OFFICE_EXTENSIONS:
             file_type = self._confirm_legacy_office(file_path)
+        if file_type is FileType.UNKNOWN and (
+            ext in MSI_EXTENSIONS or ext in LEGACY_OFFICE_EXTENSIONS
+        ):
+            # Legacy Office took its shot above (when the extension asked for
+            # it) and refused; a genuine MSI named .doc falls through here
+            # instead of being misrouted to the document analyzer.
+            file_type = self._confirm_msi(file_path)
         if file_type is FileType.ARCHIVE and ext in ODF_EXTENSIONS:
             file_type = self._confirm_odf(file_path)
         if file_type is FileType.ELF:
@@ -150,6 +158,10 @@ class FileTypeDetector:
             file_type = self._confirm_ooxml(io.BytesIO(data))
         if file_type is FileType.ARCHIVE and ext in LEGACY_OFFICE_EXTENSIONS:
             file_type = self._confirm_legacy_office(io.BytesIO(data))
+        if file_type is FileType.UNKNOWN and (
+            ext in MSI_EXTENSIONS or ext in LEGACY_OFFICE_EXTENSIONS
+        ):
+            file_type = self._confirm_msi(io.BytesIO(data))
         if file_type is FileType.ARCHIVE and ext in ODF_EXTENSIONS:
             file_type = self._confirm_odf(io.BytesIO(data))
         if file_type is FileType.ELF:
@@ -270,7 +282,11 @@ class FileTypeDetector:
         document: other applications ship CFB containers, and a subtype is
         never guessed from the extension.
         """
-        window = source.read(ANALYSIS_WINDOW)
+        if hasattr(source, "read"):
+            window = source.read(ANALYSIS_WINDOW)
+        else:
+            with open(source, "rb") as handle:
+                window = handle.read(ANALYSIS_WINDOW)
         inventory = _ole_directory_inventory(window)
         if inventory is None:
             # Malformed, truncated or non-CFB content: refused, never analyzed.
@@ -285,6 +301,31 @@ class FileTypeDetector:
             return FileType.LEGACY_OFFICE
         # A real CFB without a legacy Office subtype stays refused, too.
         return FileType.UNKNOWN
+
+    def _confirm_msi(self, source) -> FileType:
+        """MSI only when the CFB directory carries real database evidence.
+
+        ``.msi`` is a CFB container, but so is every legacy Office document,
+        so the CFB magic alone (or the extension alone) never claims the
+        family. The project's single bounded CFB walker lists the directory's
+        stream names; ``malguard.ml.msi_streams`` then requires *multiple*
+        structural indicators -- the database system streams plus a known
+        table stream, or the name-mangled layout, or two known tables backed
+        by the SummaryInformation property set. Only *names* are read, never
+        stream contents, and a Word/XLS/PPT document answers to none of the
+        branches.
+        """
+        if hasattr(source, "read"):
+            window = source.read(ANALYSIS_WINDOW)
+        else:
+            with open(source, "rb") as handle:
+                window = handle.read(ANALYSIS_WINDOW)
+        inventory = _ole_directory_inventory(window)
+        if inventory is None:
+            # Malformed, truncated or non-CFB content: never guessed into MSI.
+            return FileType.UNKNOWN
+        identity = msi_identity_from_names(inventory[0], inventory[1])
+        return FileType.MSI if identity.confirmed else FileType.UNKNOWN
 
     def _confirm_odf(self, source) -> FileType:
         """OpenDocument if the package's own mimetype entry declares it; else
@@ -426,7 +467,16 @@ class FileTypeDetector:
                 "content does not begin with a PDF header (%PDF); refusing to "
                 f"treat a {ext} file with no PDF signature as a PDF"
             )
-        if ext in PE_EXTENSIONS or ext in MSI_EXTENSIONS:
+        if ext in MSI_EXTENSIONS:
+            return (
+                "content is not a Windows Installer database (a CFB container "
+                "whose directory must carry the MSI database system streams "
+                "such as _Tables/_StringPool plus recognizable table streams, "
+                "the name-mangled layout, or two known table streams backed by "
+                "the SummaryInformation property set); refusing to treat an "
+                f"{ext} file with no MSI database evidence as an MSI"
+            )
+        if ext in PE_EXTENSIONS:
             return (
                 f"content does not carry a PE (MZ) header; refusing to treat a {ext} "
                 "file with no PE signature as a PE"

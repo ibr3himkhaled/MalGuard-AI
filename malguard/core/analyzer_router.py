@@ -7,6 +7,7 @@ from malguard.analyzers.archive.analyzer import ArchiveAnalyzer
 from malguard.analyzers.base import BaseAnalyzer
 from malguard.analyzers.elf.analyzer import ELFAnalyzer
 from malguard.analyzers.legacy_office.analyzer import LegacyOfficeAnalyzer
+from malguard.analyzers.msi.analyzer import MSIAnalyzer
 from malguard.analyzers.odf.analyzer import ODFAnalyzer
 from malguard.analyzers.ooxml.analyzer import OOXMLAnalyzer
 from malguard.analyzers.pdf.analyzer import PDFAnalyzer
@@ -31,6 +32,7 @@ class AnalyzerRouter:
             FileType.RTF.value: RTFAnalyzer(),
             FileType.ODF.value: ODFAnalyzer(),
             FileType.ELF.value: ELFAnalyzer(),
+            FileType.MSI.value: MSIAnalyzer(),
         }
 
     def get_analyzer(self, file_type: str) -> BaseAnalyzer:

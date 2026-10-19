@@ -154,6 +154,7 @@ class TestAcceptedGroupsMatchTheGate:
         "Rich Text (static analysis)": (".rtf",),
         "OpenDocument (static analysis)": (".odt", ".ods", ".odp"),
         "Linux ELF (static analysis)": (".elf", ".so"),
+        "Windows Installer (static analysis)": (".msi",),
         "Archives": (".zip", ".rar", ".7z", ".tar", ".gz"),
         "Android": (".apk",),
     }
@@ -201,6 +202,7 @@ class TestAcceptedGroupsMatchTheGate:
             ".rtf",
             ".odt", ".ods", ".odp",
             ".elf", ".so",
+            ".msi",
             ".zip", ".rar", ".7z", ".tar", ".gz",
             ".apk",
         }
@@ -212,6 +214,8 @@ class TestAcceptedGroupsMatchTheGate:
         assert analyzer_router.get_analyzer("legacy_office") is not None
         assert analyzer_router.get_analyzer("rtf") is not None
         assert analyzer_router.get_analyzer("odf") is not None
+        assert analyzer_router.get_analyzer("elf") is not None
+        assert analyzer_router.get_analyzer("msi") is not None
 
 
 class TestPlannedGroupMatchesTheGate:
@@ -219,12 +223,12 @@ class TestPlannedGroupMatchesTheGate:
 
     def test_no_document_format_is_planned_anymore(self) -> None:
         # The planned list emptied out as the capabilities landed
-        # (.doc/.xls/.ppt, then .rtf, then .odt/.ods/.odp, then .elf/.so);
-        # only .msi remains a planned name, behaving as documented below.
+        # (.doc/.xls/.ppt, then .rtf, then .odt/.ods/.odp, then .elf/.so, then
+        # .msi); nothing remains a planned name.
         from malguard.dashboard.routes import PLANNED_DOCUMENT_EXTENSIONS, PLANNED_UPLOADS
 
         assert PLANNED_DOCUMENT_EXTENSIONS == ()
-        assert PLANNED_UPLOADS == (".msi",)
+        assert PLANNED_UPLOADS == ()
 
     def test_odf_extensions_are_no_longer_planned_but_genuinely_supported(self) -> None:
         for ext in (".odt", ".ods", ".odp"):
@@ -262,14 +266,26 @@ class TestPlannedGroupMatchesTheGate:
         assert not validation.valid
         assert "structurally valid ELF" in validation.error
 
-    def test_genuine_msi_content_never_reaches_an_analyzer(self) -> None:
-        """The .msi chip is accepted by the gate, refused by signature-first."""
+    def test_generic_cfb_named_msi_never_reaches_the_msi_analyzer(self) -> None:
+        """The .msi chip is accepted by the gate, but a generic CFB without
+        MSI database evidence is refused by signature-first detection."""
         sanitize_upload(OLE_CONTENT, "probe.msi")  # gate accepts the extension
         validation = DETECTOR.detect_from_bytes(OLE_CONTENT, "probe.msi")
         assert not validation.valid
         assert validation.file_type == FileType.UNKNOWN.value
         with pytest.raises(FileTypeNotSupported):
             analyzer_router.get_analyzer(FileType.UNKNOWN.value)
+
+    def test_msi_with_database_evidence_reaches_the_msi_family(self) -> None:
+        """MSI identity is established beyond the CFB magic: system streams
+        plus table streams route a valid synthetic database to ``msi``."""
+        from tests.conftest import build_msi_bytes
+
+        data = build_msi_bytes()
+        sanitize_upload(data, "probe.msi")
+        validation = DETECTOR.detect_from_bytes(data, "probe.msi")
+        assert validation.valid
+        assert validation.file_type == FileType.MSI.value
 
     def test_msi_content_carrying_a_pe_header_routes_as_pe(self) -> None:
         """An .msi that is really a PE ships through, as PE -- as documented."""
@@ -361,3 +377,19 @@ class TestModelHonesty:
         data = build_elf_bytes()
         validation = detector.detect_from_bytes(data, "probe.elf")
         assert validation.file_type == "elf"
+
+    def test_msi_family_has_an_analyzer_but_no_model(self) -> None:
+        """The MSI capability is static analysis only: an analyzer exists and
+        is routed, no MSI candidate exists, and no compatibility entry claims
+        msi for any model."""
+        from malguard.core.file_type_detector import file_type_detector as detector
+
+        assert any(ft.value == "msi" for ft in FileType)
+        assert analyzer_router.get_analyzer("msi") is not None
+        universal = MODEL_COMPATIBILITY["universal"]
+        assert not universal.supports("msi")
+        from tests.conftest import build_msi_bytes
+
+        data = build_msi_bytes()
+        validation = detector.detect_from_bytes(data, "probe.msi")
+        assert validation.file_type == "msi"

@@ -84,7 +84,7 @@ class TestSignatureAndSubtypeDetection:
         content = build_legacy_office_cfb_fixture("doc")
         verdict = file_type_detector.detect_from_bytes(content, "probe.msi")
         assert verdict.file_type == "unknown"
-        assert "PE" in (verdict.error or "")
+        assert "MSI database evidence" in (verdict.error or "")
 
 
 class TestBoundedStaticFeatures:

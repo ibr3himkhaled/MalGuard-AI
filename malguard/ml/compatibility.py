@@ -34,6 +34,7 @@ KNOWN_FILE_TYPES: tuple[str, ...] = (
     FileType.RTF.value,
     FileType.ODF.value,
     FileType.ELF.value,
+    FileType.MSI.value,
     FileType.UNKNOWN.value,
 )
 
@@ -82,7 +83,9 @@ UNIVERSAL_RATIONALE = (
     "analysed statically only as well: the experimental ELF candidate "
     "(elf_malware_candidate) stays inactive and no ELF model is registered or "
     "active, so a structural verdict must never be mistaken for the ELF "
-    "candidate's output."
+    "candidate's output. `msi` packages join the static-only families the same "
+    "way: no MSI model is trained, registered or active, so an MSI database "
+    "inspection never produces a model verdict."
 )
 
 MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {

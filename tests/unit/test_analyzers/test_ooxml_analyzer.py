@@ -299,8 +299,9 @@ class TestFrontOfHouse:
         office = dict(UPLOAD_TYPE_GROUPS)["Office documents (static analysis)"]
         assert set(office) == set(OOXML_EXTENSIONS)
         assert len(office) == 6
-        planned = dict(UPLOAD_TYPE_GROUPS)["Planned (not analysable yet)"]
-        assert set(OOXML_EXTENSIONS).isdisjoint(planned)
+        # Nothing is planned any more: every listed name has landed a
+        # static-analysis capability, so the planned group is gone entirely.
+        assert "Planned (not analysable yet)" not in dict(UPLOAD_TYPE_GROUPS)
 
     def test_ui_states_static_available_and_ml_unavailable(self, client) -> None:
         html = client.get("/dashboard/upload").text

@@ -263,6 +263,42 @@ def build_legacy_office_cfb_fixture(  # noqa: ANN201 - small typed aliases below
     return build_legacy_office_cfb(tuple(entries))
 
 
+#: The name-mangled MSI layout: common authoring tools encode the database's
+#: system and table stream names into high-code-point form; the encoded
+#: ``_StringPool``/``_StringData`` pair is a fixed pattern.
+MSI_MANGLED_STRING_POOL = "\u4840\u3F3F\u4577\u446C\u3E6A\u44B2\u482F"
+MSI_MANGLED_STRING_DATA = "\u4840\u3F3F\u4577\u446C\u3B6A\u45E4\u4824"
+
+
+def build_msi_bytes(  # noqa: ANN201 - small typed aliases below
+    *,
+    system_streams: tuple[str, ...] = ("_Tables", "_Columns", "_StringPool", "_StringData"),
+    table_streams: tuple[str, ...] = (
+        "Property",
+        "File",
+        "Component",
+        "Directory",
+        "Media",
+        "CustomAction",
+        "InstallExecuteSequence",
+    ),
+    summary_information: bool = True,
+) -> bytes:
+    """Build a synthetic, structurally valid, harmless MSI-like CFB fixture.
+
+    Same writer the legacy Office fixtures use: 512-byte sectors, one FAT
+    sector, a directory that carries the given ``(name, stream)`` entries with
+    no stream bodies at all. Renaming tables/system streams off, or clearing
+    ``summary_information``, produces the negative variants (insufficient
+    database evidence, missing SummaryInformation). It is *labelled* as a
+    fixture: it is never claimed to be a real installer.
+    """
+    entries = [(name, 2) for name in system_streams + table_streams]
+    if summary_information:
+        entries.append(("\x05SummaryInformation", 2))
+    return build_legacy_office_cfb(tuple(entries))
+
+
 #: The ODF namespace marker content.xml carries in every real OpenDocument
 #: package; the content-based detection fallback keys on it.
 ODF_NAMESPACE_MARKER = b"urn:oasis:names:tc:opendocument"

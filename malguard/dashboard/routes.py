@@ -18,6 +18,7 @@ from malguard.common.constants import (
     ARCHIVE_EXTENSIONS,
     ELF_EXTENSIONS,
     LEGACY_OFFICE_EXTENSIONS,
+    MSI_EXTENSIONS,
     ODF_EXTENSIONS,
     OOXML_EXTENSIONS,
     PDF_EXTENSIONS,
@@ -451,12 +452,12 @@ async def upload_page(request: Request):
 
 #: Office document formats surfaced on the upload page as *planned* inputs.
 #: Empty today: every Office naming that used to live here has landed its
-#: static-analysis capability (.doc/.xls/.ppt, .rtf, and now .odt/.ods/.odp)
-#: and left this list (see LEGACY_OFFICE_EXTENSIONS, RTF_EXTENSIONS and
-#: ODF_EXTENSIONS). The tuple stays so ``PLANNED_UPLOADS`` keeps its shape;
-#: it must stay apart from the shared extension sets this list was checked
-#: against: ``ALL_EXTENSIONS`` (and therefore the upload sanitizer) only ever
-#: reads the shared sets.
+#: static-analysis capability (.doc/.xls/.ppt, .rtf, .odt/.ods/.odp, and now
+#: .msi) and left this list (see LEGACY_OFFICE_EXTENSIONS, RTF_EXTENSIONS,
+#: ODF_EXTENSIONS and MSI_EXTENSIONS). The tuple stays so ``PLANNED_UPLOADS``
+#: keeps its shape; it must stay apart from the shared extension sets this
+#: list was checked against: ``ALL_EXTENSIONS`` (and therefore the upload
+#: sanitizer) only ever reads the shared sets.
 PLANNED_DOCUMENT_EXTENSIONS: tuple[str, ...] = ()
 
 
@@ -475,13 +476,11 @@ def _types_in_order(order: Sequence[str], members: AbstractSet[str]) -> tuple[st
 #: The extension groups take their *membership* from the shared extension sets
 #: the sanitizer recognises, so the supported groups cannot drift from what the
 #: upload pipeline accepts. ELF naming moved to its accepted "Linux ELF
-#: (static analysis)" group when the ELF analyzer landed; ``.msi`` is in
-#: *Planned*: the *extension* is accepted, but its genuine content is OLE
-#: (no ``MZ`` header), so signature-first detection refuses it -- only an
-#: ``.msi`` that is actually a PE ships through, as PE. This is presentation
-#: only: it does not change what the upload pipeline accepts or how any file
-#: type is analysed.
-PLANNED_UPLOADS: tuple[str, ...] = PLANNED_DOCUMENT_EXTENSIONS + (".msi",)
+#: (static analysis)" group when the ELF analyzer landed, and ``.msi`` moved to
+#: its accepted "Windows Installer (static analysis)" group when the MSI
+#: directory-inventory analyzer landed. This is presentation only: it does not
+#: change what the upload pipeline accepts or how any file type is analysed.
+PLANNED_UPLOADS: tuple[str, ...] = PLANNED_DOCUMENT_EXTENSIONS
 UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "Windows",
@@ -522,6 +521,10 @@ UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         _types_in_order((".elf", ".so"), ELF_EXTENSIONS),
     ),
     (
+        "Windows Installer (static analysis)",
+        _types_in_order((".msi",), MSI_EXTENSIONS),
+    ),
+    (
         "Archives",
         _types_in_order(
             (".zip", ".rar", ".7z", ".tar", ".gz"),
@@ -529,9 +532,8 @@ UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     ("Android", _types_in_order((".apk",), APK_EXTENSIONS)),
-    #: Explicitly marked planned: these names render, but today the upload gate
-    #: refuses them (see PLANNED_UPLOADS above for the per-kind reason).
-    ("Planned (not analysable yet)", PLANNED_UPLOADS),
+    #: PLANNED_UPLOADS is empty today (see above), so no planned group is
+    #: rendered: a heading with no chips would read as a broken page.
 )
 
 
