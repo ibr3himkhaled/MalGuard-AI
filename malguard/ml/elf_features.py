@@ -332,7 +332,7 @@ def _parse_header(
         if len(data) < 64:
             return None
         e_type, e_machine, e_version, e_entry, e_phoff, e_shoff, e_flags = (
-            struct.unpack_from(order + "HHIIQQI", data, 16)
+            struct.unpack_from(order + "HHIQQQI", data, 16)
         )
         e_ehsize, e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx = (
             struct.unpack_from(order + "HHHHHH", data, 52)

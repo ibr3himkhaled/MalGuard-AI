@@ -16,6 +16,7 @@ from malguard.common.constants import (
     ALL_EXTENSIONS,
     APK_EXTENSIONS,
     ARCHIVE_EXTENSIONS,
+    ELF_EXTENSIONS,
     LEGACY_OFFICE_EXTENSIONS,
     ODF_EXTENSIONS,
     OOXML_EXTENSIONS,
@@ -473,22 +474,14 @@ def _types_in_order(order: Sequence[str], members: AbstractSet[str]) -> tuple[st
 #:
 #: The extension groups take their *membership* from the shared extension sets
 #: the sanitizer recognises, so the supported groups cannot drift from what the
-#: upload pipeline accepts. ELF and the Office formats are in the *Planned*
-#: group instead: they are names the product recognises, not inputs its gate
-#: accepts -- every ELF naming (extensionless, ``.elf``, ``.so``) is refused
-#: by ``sanitize_upload`` today. ``.rtf`` moved to its accepted "Rich Text
-#: (static analysis)" group when the RTF analyzer landed, and
-#: ``.odt/.ods/.odp`` moved to their accepted "OpenDocument (static
-#: analysis)" group when the ODF analyzer landed. ``.msi``
-#: is here too: the *extension* is accepted, but its genuine content is OLE
+#: upload pipeline accepts. ELF naming moved to its accepted "Linux ELF
+#: (static analysis)" group when the ELF analyzer landed; ``.msi`` is in
+#: *Planned*: the *extension* is accepted, but its genuine content is OLE
 #: (no ``MZ`` header), so signature-first detection refuses it -- only an
 #: ``.msi`` that is actually a PE ships through, as PE. This is presentation
 #: only: it does not change what the upload pipeline accepts or how any file
 #: type is analysed.
-#: ELF has no place in an extension set: it is a format name, listed as-is
-#: rather than as a ".elf" chip, exactly as the previous list stated.
-PLANNED_CHIP: str = "ELF"
-PLANNED_UPLOADS: tuple[str, ...] = PLANNED_DOCUMENT_EXTENSIONS + (".msi", PLANNED_CHIP)
+PLANNED_UPLOADS: tuple[str, ...] = PLANNED_DOCUMENT_EXTENSIONS + (".msi",)
 UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "Windows",
@@ -523,6 +516,10 @@ UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "OpenDocument (static analysis)",
         _types_in_order((".odt", ".ods", ".odp"), ODF_EXTENSIONS),
+    ),
+    (
+        "Linux ELF (static analysis)",
+        _types_in_order((".elf", ".so"), ELF_EXTENSIONS),
     ),
     (
         "Archives",

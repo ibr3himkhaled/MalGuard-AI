@@ -18,9 +18,9 @@ pytestmark = requires_models
 
 SUPPORTED = ("pe", "apk", "pdf")
 #: Refused since the migration sprint. ``legacy_office`` (and ``ooxml``,
-#: ``rtf`` and ``odf``) were never part of the training population: they are
-#: refused by the matrix, never silently unsupported.
-UNSUPPORTED = ("script", "archive", "unknown", "ooxml", "legacy_office", "rtf", "odf")
+#: ``rtf``, ``odf`` and ``elf``) were never part of the training population:
+#: they are refused by the matrix, never silently unsupported.
+UNSUPPORTED = ("script", "archive", "unknown", "ooxml", "legacy_office", "rtf", "odf", "elf")
 
 
 class TestCompatibilityMatrix:

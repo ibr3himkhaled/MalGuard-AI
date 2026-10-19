@@ -901,3 +901,223 @@ def sample_archive_bytes() -> bytes:
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("test.txt", "hello")
     return buf.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# ELF fixtures
+# ---------------------------------------------------------------------------
+#
+# Everything here is synthetic, deterministic, harmless bytes produced by a
+# small specification-based builder. Nothing is executed, loaded or linked;
+# the builder exists so detection, header validation and the bounded
+# structural parser can be exercised across the class/endianness/e-type
+# matrix, plus deliberately malformed inputs (built valid here, then patched
+# by the test that needs the malformed variant).
+
+ELFCLASS32 = 1
+ELFCLASS64 = 2
+ELFDATA2LSB = 1
+ELFDATA2MSB = 2
+
+ET_REL = 1
+ET_EXEC = 2
+ET_DYN = 3
+ET_CORE = 4
+
+PT_LOAD = 1
+PT_DYNAMIC = 2
+PT_INTERP = 3
+PT_GNU_STACK = 0x6474E551
+PF_X = 0x1
+PF_W = 0x2
+PF_R = 0x4
+
+SHT_PROGBITS = 1
+SHT_STRTAB = 3
+SHT_DYNAMIC = 6
+SHT_NOBITS = 8
+
+DT_NULL = 0
+DT_NEEDED = 1
+DT_STRTAB = 5
+DT_STRSZ = 10
+
+
+def build_elf_bytes(
+    *,
+    elf_class: int = ELFCLASS64,
+    endian: int = ELFDATA2LSB,
+    e_type: int = ET_EXEC,
+    e_machine: int = 62,
+    interp: str | None = None,
+    gnu_stack_flags: int | None = None,
+    wx_load: bool = False,
+    needed: "list[str] | None" = None,
+    first_needed_tag: int = DT_NEEDED,
+    section_names: "list[str] | None" = None,
+) -> bytes:
+    """Build a synthetic, structurally real, harmless ELF image.
+
+    Default shape: ELF header + ordinary program headers (a read-execute
+    ``PT_LOAD`` segment of retired no-op bytes, a read-write ``PT_LOAD``
+    segment, optional ``PT_INTERP``, ``PT_GNU_STACK`` and ``PT_DYNAMIC``) +
+    a section table whose members reference the real content (``.text``,
+    ``.data``, ``.dynstr``/``.dynamic`` when dynamic metadata is
+    synthesised, ``.shstrtab``). Malformed variants are produced by patching
+    specific bytes of a valid image inside the test that needs them.
+    """
+    order = "<" if endian == ELFDATA2LSB else ">"
+    is64 = elf_class == ELFCLASS64
+    ehsize = 64 if is64 else 52
+    phentsize = 56 if is64 else 32
+    shentsize = 64 if is64 else 40
+    dyn_fmt = order + ("qQ" if is64 else "iI")
+    ident = (b"\x7fELF" + bytes([elf_class, endian, 1, 0, 0])).ljust(16, b"\x00")
+
+    # ---- bodies (placed once, referenced by phdrs and shdrs alike) ---------
+    code = b"\x90\x31\xc0\xc3\x48\x31\xff\x00\x00\x00"  # nop/xor/ret; never run
+    rw_data = b"data\x00\x00\x00"
+    interp_data = (interp.encode() + b"\x00") if interp else b""
+    dynstr = b"".join(name.encode() + b"\x00" for name in (needed or []))
+    phdrs: list[dict[str, Any]] = []
+    phdrs.append({"type": PT_LOAD, "flags": PF_R | (PF_X | PF_W if wx_load else PF_X),
+                  "body": ("code", len(code))})
+    phdrs.append({"type": PT_LOAD, "flags": PF_R | PF_W, "body": ("rw", len(rw_data))})
+    if interp:
+        phdrs.append({"type": PT_INTERP, "flags": PF_R, "body": ("interp", len(interp_data))})
+    if gnu_stack_flags is not None:
+        phdrs.append({"type": PT_GNU_STACK, "flags": gnu_stack_flags, "body": ("", 0)})
+    if needed:
+        phdrs.append({"type": PT_DYNAMIC, "flags": PF_R, "body": ("dyn", None)})
+
+    phoff = ehsize
+    phdr_table_size = len(phdrs) * phentsize
+    body_offsets: dict[str, int] = {}
+    running = phoff + phdr_table_size
+
+    def _place(key: str, data: bytes) -> None:
+        nonlocal running
+        if not data:
+            body_offsets[key] = running
+            return
+        body_offsets[key] = running
+        running += len(data)
+
+    _place("code", code)
+    _place("rw", rw_data)
+    _place("interp", interp_data)
+    if needed:
+        _place("dynstr", dynstr)
+        entries: list[tuple[int, int]] = [(DT_STRTAB, body_offsets["dynstr"]),
+                                          (DT_STRSZ, len(dynstr))]
+        for name in needed:
+            entries.append((first_needed_tag, dynstr.find(name.encode() + b"\x00")))
+        entries.append((DT_NULL, 0))
+        dyn_table = b"".join(struct.pack(dyn_fmt, tag, val) for (tag, val) in entries)
+        _place("dyn", dyn_table)
+
+    # ---- section names + shstrtab body --------------------------------------
+    sec_names = [".text", ".data"]
+    if needed:
+        sec_names += [".dynstr", ".dynamic"]
+    sec_names += list(section_names or [])
+    sec_names.append(".shstrtab")
+    name_offsets: dict[str, int] = {"": 0}
+    shstr = bytearray(b"\x00")
+    for name in sec_names:
+        name_offsets[name] = len(shstr)
+        shstr += name.encode() + b"\x00"
+    shstr_bytes = bytes(shstr)
+    shstrndx = len(sec_names) - 1
+
+    _place("shstr", shstr_bytes)
+    shoff = running + (-running % 8)  # keep the section table 8-aligned
+    shnum = len(sec_names)
+
+    def _shdr(index: int) -> bytes:
+        name = sec_names[index]
+        if name == ".text":
+            offset, size, sh_type, sh_flags = (
+                body_offsets["code"], len(code), SHT_PROGBITS, 0x6,
+            )
+        elif name == ".data":
+            offset, size, sh_type, sh_flags = (
+                body_offsets["rw"], len(rw_data), SHT_PROGBITS, 0x3,
+            )
+        elif name == ".dynstr":
+            offset, size, sh_type, sh_flags = (
+                body_offsets["dynstr"], len(dynstr), SHT_STRTAB, 0x2,
+            )
+        elif name == ".dynamic":
+            offset, size, sh_type, sh_flags = (
+                body_offsets["dyn"], len(dyn_table), SHT_DYNAMIC, 0x3,
+            )
+        elif name == ".shstrtab":
+            offset, size, sh_type, sh_flags = (
+                body_offsets["shstr"], len(shstr_bytes), SHT_STRTAB, 0x0,
+            )
+        else:
+            offset, size, sh_type, sh_flags = body_offsets["shstr"], 0, SHT_PROGBITS, 0x0
+        if is64:
+            return struct.pack(
+                order + "IIQQQQIIQQ", name_offsets[name], sh_type, sh_flags, 0,
+                offset, size, 0, 0, 8, 0,
+            )
+        return struct.pack(
+            order + "IIIIIIIIII", name_offsets[name], sh_type, sh_flags, 0,
+            offset, size, 0, 0, 8, 0,
+        )
+
+    def _phdr(spec: dict[str, Any]) -> bytes:
+        key, size = spec["body"]
+        offset = body_offsets.get(key, 0)
+        if key == "interp":
+            size = len(interp_data)
+        if key == "dyn":
+            size = len(dyn_table)
+        p_type, p_flags = spec["type"], spec["flags"]
+        if is64:
+            return struct.pack(
+                order + "IIQQQQQQ", p_type, p_flags, offset, offset,
+                offset, size, size, 8,
+            )
+        return struct.pack(
+            order + "IIIIIIII", p_type, offset, offset, offset, size, size,
+            p_flags, 8,
+        )
+
+    out = bytearray(
+        ident
+        + (
+            struct.pack(
+                order + "HHIQQQI", e_type, e_machine, 1, 0x1000, phoff, shoff, 0
+            )
+            if is64
+            else struct.pack(
+                order + "HHIIIII", e_type, e_machine, 1, 0x1000, phoff, shoff, 0
+            )
+        )
+        + struct.pack(
+            order + "HHHHHH", ehsize, phentsize, len(phdrs), shentsize, shnum,
+            shstrndx,
+        )
+    )
+    assert len(out) == ehsize
+    for spec in phdrs:
+        out += _phdr(spec)
+    _put_start = len(out)
+    out += b"\x00" * (body_offsets["code"] - len(out))  # skip to first body
+    out += code
+    out += rw_data
+    out += interp_data
+    if needed:
+        out += dynstr
+        out += dyn_table
+    out += shstr_bytes
+    # pad to the section table offset
+    out += b"\x00" * (shoff - len(out)) if shoff >= len(out) else b""
+    for index in range(shnum):
+        out += _shdr(index)
+    assert len(out) == shoff + shnum * shentsize
+    return bytes(out)
+

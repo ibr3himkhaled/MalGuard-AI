@@ -1,0 +1,168 @@
+{
+  "sprint": "elf_static_analysis",
+  "decision": "ELF_STATIC_ANALYSIS_IMPLEMENTED",
+  "date": "2026-10-19",
+  "base_commit": "2289928",
+  "commit_message": "feat(elf): content-first ELF detection and bounded static analysis (ELF_STATIC_ANALYSIS_IMPLEMENTED)",
+  "scope": [
+    "malguard/common/constants.py",
+    "malguard/core/file_type_detector.py",
+    "malguard/analyzers/elf/__init__.py",
+    "malguard/analyzers/elf/package.py",
+    "malguard/analyzers/elf/features.py",
+    "malguard/analyzers/elf/analyzer.py",
+    "malguard/core/analyzer_router.py",
+    "malguard/security/limits.py",
+    "malguard/ml/compatibility.py",
+    "malguard/dashboard/routes.py",
+    "malguard/dashboard/templates/upload.html",
+    "malguard/ml/elf_features.py",
+    "tests/conftest.py",
+    "tests/unit/test_analyzers/test_elf_analyzer.py",
+    "tests/integration/test_elf_validation.py",
+    "tests/integration/test_supported_types_contract.py",
+    "tests/integration/test_dashboard_rendering.py",
+    "tests/unit/test_ml/test_compatibility_matrix.py"
+  ],
+  "formats_implemented": ["elf32", "elf64"],
+  "endianness": ["little", "big"],
+  "e_types_supported": {"ET_REL": 1, "ET_EXEC": 2, "ET_DYN": 3, "ET_CORE": 4},
+  "extensions": [".elf", ".so"],
+  "detection": {
+    "content_first": true,
+    "rule": "ELF magic (7F 45 4C 46) is the first classify branch anywhere a file is named; the magic alone is NOT the family claim: _confirm_elf validates EI_CLASS in {1,2}, EI_DATA in {1,2}, EI_VERSION == 1, e_type in {1,2,3,4} (ET_NONE/OS/processor-specific refused), and e_ehsize within [class minimum, file size] from the first 64 bytes; anything else is refused unknown with an explicit magic-present or non-ELF-body reason",
+    "mime": {".elf": "application/x-executable", ".so": "application/x-sharedlib"},
+    "mislabel_cases_verified": [
+      "non-ELF body named .elf/.so -> unknown, refused",
+      "truncated magic-only header -> unknown, refused",
+      "invalid EI_CLASS/EI_DATA/EI_VERSION/EH-size -> unknown, refused",
+      "ET_NONE -> unknown, refused (unsupported type)",
+      "PE body named .elf -> pe (MZ content wins)",
+      "PDF body named .elf -> pdf (content wins, no ELF override of non-ELF content)",
+      "ZIP body named .elf -> archive",
+      "ELF content named .pdf -> elf (content-first)",
+      "ELF-like string inside a body -> unknown, refused (magic must be at offset 0)",
+      "extensionless 'probe' naming -> refused by the extension-based upload gate (documented limitation)"
+    ]
+  },
+  "parser_source": "malguard/ml/elf_features.py shared struct-based spec parser (same reuse precedent as _ole_directory_inventory), driven over the shared analysis window with analyzer-level bounds on top",
+  "parser_bug_fixed_and_disclosed": {
+    "location": "malguard/ml/elf_features.py _parse_header ELF64 branch",
+    "bug": "struct format 'HHIIQQI' collapses e_entry/e_phoff/e_shoff for ELF64 (spec requires 'HHIQQQI'); all 64-bit table offsets were misread",
+    "fix": "format string corrected to 'HHIQQQI'",
+    "impact_of_fix": "feature names, schema, artifacts, sidecar is_active=false, thresholds and registration state untouched; candidate inactive and never scored, so no produced verdict ever depended on the misaligned values; no retraining",
+    "candidate_tests_after_fix": "tests/unit/test_ml/test_elf_candidate.py: 23 passed"
+  },
+  "indicators": [
+    "elf_header_structurally_valid", "elf_class", "elf_byte_order", "elf_osabi",
+    "elf_type", "elf_type_raw", "elf_machine", "elf_machine_raw", "elf_e_version",
+    "entry_point_address", "program_header_count_declared", "program_header_count",
+    "program_header_table_truncated", "load_segment_count",
+    "writable_executable_load_segments", "has_program_interpreter", "interpreter_path",
+    "gnu_stack_present", "stack_executable_state", "section_header_count_declared",
+    "section_header_count", "section_table_absent", "section_table_undetermined",
+    "section_table_truncated", "section_names", "has_symtab", "has_dynsym",
+    "has_strtab", "has_dynamic_section", "stripped_no_symbol_table",
+    "dynamic_entry_count", "shared_library_dependencies", "dependency_names",
+    "has_rpath", "has_runpath", "has_soname", "has_textrel", "has_bind_now",
+    "dynamic_symbol_count", "url_like_reference_count", "has_ipv4_like_reference",
+    "shell_reference_count", "string_run_count", "max_string_run_length",
+    "structural_warnings", "evidence_beyond_analysis_window", "file_size",
+    "in_window_bytes", "window_truncated"
+  ],
+  "honesty_semantics": {
+    "stack_executable_state": "enabled | disabled | undetermined (undetermined when PT_GNU_STACK is absent; absence never implied as a negative)",
+    "et_dyn_label": "keeps 'dyn'; never labelled a shared object (PIC executables share the type)",
+    "section_table_absent": "an absent section table (e_shoff=0/e_shnum=0) is a valid stripped ELF, never malformity",
+    "extended_numbering": "PN_XNUM-style counts recorded undetermined (-1) with an explicit warning, never guessed",
+    "beyond_window_vs_corrupt": "a header table outside the analysis window of an oversized file is 'beyond_analysis_window' evidence, never 'truncated' corruption",
+    "dynamic_symbol_count_bounds": "capped at MAX_DYN_ENTRIES before reporting"
+  },
+  "risk_engine_keys": {
+    "network_indicators": "URL-like references + IPv4-like presence from the bounded string scan -> Network Indicators +4.0 each capped 20.0 (pre-existing rule, same semantics as OOXML external relationships)",
+    "num_embedded_files": "deliberately NOT emitted: an ELF image has no embedded-file specifier whose meaning matches the Embedded Objects rule",
+    "unscored_observations": "W+X load segments, executable stack, entry point, dynamic linking, RPATH/RUNPATH, stripped sections: reported only, no rule, no weight, risk-engine test asserts they cannot score"
+  },
+  "limits": {
+    "analyzer_max_file_size_mib": 50,
+    "analysis_window": "shared 16 MiB window (ANALYSIS_WINDOW); string scans capped by the parser's SCAN_LIMIT (8 MiB)",
+    "max_phdrs": 2048,
+    "max_sections": 4096,
+    "max_dyn_entries": 4096,
+    "recorded_strings": "sections/deps 24 x 64 chars; interp 512 bytes",
+    "global_limits_unchanged": true
+  },
+  "safety": {
+    "in_memory_only": true,
+    "extracts_to_disk": false,
+    "executes_or_loads_or_links_anything": false,
+    "subprocess_or_debugger_or_loader": false,
+    "disassembly_emulation_unpacking": false,
+    "external_url_resolution": false,
+    "network_requests": false,
+    "follows_untrusted_offsets_beyond_buffer": false
+  },
+  "focused_tests": {
+    "unit_elf": {"file": "tests/unit/test_analyzers/test_elf_analyzer.py", "passed": 39, "failed": 0},
+    "integration_elf": {"file": "tests/integration/test_elf_validation.py", "passed": 11, "failed": 0},
+    "supported_types_contract_plus_matrix": {
+      "files": ["tests/integration/test_supported_types_contract.py", "tests/unit/test_ml/test_compatibility_matrix.py"],
+      "passed": 44, "failed": 0
+    },
+    "final_lint_pass_rerun": {
+      "files": ["test_elf_analyzer.py", "test_elf_validation.py", "test_supported_types_contract.py",
+                "test_dashboard_rendering.py", "test_file_type_detector.py", "test_file_type_validation.py"],
+      "passed": 144, "failed": 0
+    }
+  },
+  "regression_batches": [
+    {"files": ["tests/unit/test_analyzers/*", "tests/integration/test_rtf_validation.py", "tests/integration/test_odf_validation.py"], "passed": 247, "failed": 0},
+    {"files": ["test_capability_routing.py", "test_ml_capability_readiness.py", "test_file_type_detector.py", "test_upload_sanitizer.py"], "passed": 130, "failed": 0},
+    {"files": ["tests/unit/test_ml/test_elf_candidate.py", "tests/integration/test_file_type_validation.py"], "passed": 23, "failed": 0},
+    {"files": ["test_all_analyzers_api.py", "test_analysis_workflow.py", "test_analyze_endpoint.py", "test_upload_progress.py", "test_end_to_end_flow.py"], "passed": 53, "failed": 0},
+    {"files": ["test_analyzer_router.py", "test_risk_engine.py", "test_ooxml_detector_ordering.py", "test_inference_service.py", "test_schema_contract.py"], "passed": 40, "failed": 0},
+    {"files": ["tests/integration/test_dashboard_rendering.py"], "passed": 27, "failed": 0}
+  ],
+  "lint": {"tool": "ruff", "result": "All checks passed! (auto-fixes applied first: import order in analyzers/elf/package.py, unused imports/locals in analyzers/elf, tests; line-length fixes manual)"},
+  "end_to_end_verified": true,
+  "end_to_end_details": "real FastAPI upload + wait-for-completion for .elf and .so (et_exec/et_dyn); verdicts completed/inconclusive, risk 0.0 static-only basis, ml_error lists 'elf'; string-bearing fixture produced exactly {Network Indicators: 4.0}; detail page shows 'No model verdict for this file.' and 'rule-based risk engine only.'; history rows file_type=='elf'",
+  "browser_cdp_run_executed": false,
+  "browser_note": "UI change verified by the live dashboard rendering suite (chips, group headings, footer text); the CDP acceptance harness proven in the OOXML/legacy sprints was not needed for this scope",
+  "fixture_provenance": "all fixtures are harmless synthetic locally built ELF images (tests/conftest.py build_elf_bytes) or byte patches thereof; the fixture code bytes contain retired no-op sequences that were NEVER executed, loaded, linked or run by the product or any test; no compiler or toolchain installed; no real ELF sample used",
+  "inference_withholding": {
+    "spy": "InferenceService.predict monkeypatched record; single documented inference path",
+    "valid_elf_calls": [{"file_type": "elf", "target_analyzer": "universal", "scored": false, "refusal_contains": "was not trained on 'elf' files"}],
+    "rejected_uploads_calls": 0,
+    "elf_candidate_never_selected": "the workflow routes non-PE types to the 'universal' contract only; the inactive elf_malware_candidate (target_analyzer='elf') is unreachable by design and asserted inactive",
+    "model_artifacts_verified_byte_identical": {
+      "models/xgboost_v1.0.joblib": "a763c06f3bc03798…cf706e7fc58c7ab8",
+      "models/xgboost_v1.0.json": "77ada6cbeb4d92f0…538a3a61f4780769",
+      "models/lightgbm_v1.0.joblib": "71cea658cb6f8758…636f75a091ded5fe",
+      "models/random_forest_v1.0.joblib": "9925e613ed71f1e0…0d1cee28e0d19ebd"
+    }
+  },
+  "ml_statement": "no model trained, re-trained, activated, promoted, or modified; no artifact, registry, schema, feature-name or candidate-activation change",
+  "rules_honored": {
+    "no_model_training": true,
+    "no_dataset_acquisition": true,
+    "no_candidate_activation": true,
+    "no_push": true,
+    "no_binary_execution_or_loading_or_linking": true,
+    "no_extraction_to_disk": true,
+    "no_network_requests": true,
+    "no_new_risk_weights_or_thresholds": true,
+    "upload_window_limits_preserved": true
+  },
+  "limitations": [
+    "no real-world ELF corpus evaluation (accuracy/generalization NOT established)",
+    "extensionless ELF naming and multi-suffix library names (.so.1) stay refused by the extension-based upload gate (documented limitation)",
+    "no CDP browser-level acceptance run this sprint (dashboard rendering suite instead)",
+    "no code disassembly or instruction-level inspection: structural and string observations only",
+    "PT_NOTE core-note contents not parsed; OS-ABI recorded raw rather than named",
+    "extended numbering beyond detection is not parsed (recorded undetermined)",
+    "ELF32 header validation shares the same rules; both classes fully supported, but only synthetic fixtures were exercised"
+  ],
+  "ui_updated": true,
+  "ui_group": "Linux ELF (static analysis)",
+  "planned_group_now": [".msi"]
+}

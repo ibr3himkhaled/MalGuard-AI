@@ -22,6 +22,10 @@ class FileType(str, Enum):
     #: subtype decided by the package's own mimetype entry. Static analysis
     #: only: no model may score this family (see ml.compatibility).
     ODF = "odf"
+    #: Linux ELF binaries (.elf/.so). Static analysis only: the experimental
+    #: ELF candidate stays inactive and no model may score this family
+    #: (see ml.compatibility and ml.inference deployment gate).
+    ELF = "elf"
     UNKNOWN = "unknown"
 
 
@@ -90,6 +94,11 @@ RTF_EXTENSIONS: set[str] = {".rtf"}
 #: OpenDocument packages. ZIP-based, so like .apk these names require the
 #: *package structure* to be confirmed, not just the extension.
 ODF_EXTENSIONS: set[str] = {".odt", ".ods", ".odp"}
+#: Linux ELF binaries. A four-byte magic (7F 45 4C 46) alone is *not* the
+#: family claim: detection validates the header structure itself, and the
+#: extension only opens the gate. Extensionless (``probe``) naming stays
+#: outside ``ALL_EXTENSIONS`` exactly as before.
+ELF_EXTENSIONS: set[str] = {".elf", ".so"}
 
 ALL_EXTENSIONS: set[str] = (
     PE_EXTENSIONS
@@ -102,6 +111,7 @@ ALL_EXTENSIONS: set[str] = (
     | LEGACY_OFFICE_EXTENSIONS
     | RTF_EXTENSIONS
     | ODF_EXTENSIONS
+    | ELF_EXTENSIONS
 )
 
 RISK_THRESHOLDS: dict[RiskLevel, int] = {

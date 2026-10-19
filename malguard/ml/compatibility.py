@@ -33,6 +33,7 @@ KNOWN_FILE_TYPES: tuple[str, ...] = (
     FileType.LEGACY_OFFICE.value,
     FileType.RTF.value,
     FileType.ODF.value,
+    FileType.ELF.value,
     FileType.UNKNOWN.value,
 )
 
@@ -77,7 +78,11 @@ UNIVERSAL_RATIONALE = (
     "not an ELF, so neither may be scored. `ooxml` packages, `legacy_office` "
     "compound files, `rtf` documents and `odf` packages are analysed statically "
     "only: no Office, RTF or ODF model is trained, registered or active, and "
-    "the document candidates stay experimental and inactive."
+    "the document candidates stay experimental and inactive. `elf` uploads are "
+    "analysed statically only as well: the experimental ELF candidate "
+    "(elf_malware_candidate) stays inactive and no ELF model is registered or "
+    "active, so a structural verdict must never be mistaken for the ELF "
+    "candidate's output."
 )
 
 MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {

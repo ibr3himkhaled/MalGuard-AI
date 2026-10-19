@@ -20,6 +20,10 @@ PER_ANALYZER_MAX_SIZE: dict[str, int] = {
     # OpenDocument joins the document formats with the same ceiling; nothing
     # in the upload or analysis pipelines changes for any other type.
     "odf": 50 * 1024 * 1024,
+    # Linux ELF binaries join the static-analysis families with the same
+    # ceiling; nothing in the upload or analysis pipelines changes for any
+    # other type.
+    "elf": 50 * 1024 * 1024,
     "ooxml": 50 * 1024 * 1024,
     "legacy_office": 50 * 1024 * 1024,
 }

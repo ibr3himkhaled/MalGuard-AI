@@ -27,12 +27,14 @@ family (a script); it is never a PDF, a PE or an APK.
 from __future__ import annotations
 
 import io
+import struct
 import zipfile
 from pathlib import Path
 
 from malguard.common.constants import (
     APK_EXTENSIONS,
     ARCHIVE_EXTENSIONS,
+    ELF_EXTENSIONS,
     LEGACY_OFFICE_EXTENSIONS,
     MSI_EXTENSIONS,
     ODF_EXTENSIONS,
@@ -45,6 +47,44 @@ from malguard.common.constants import (
 )
 from malguard.common.types import ValidationResult
 from malguard.ml.document_features import ANALYSIS_WINDOW, _ole_directory_inventory
+
+
+def validate_elf_header(header: bytes) -> bool:
+    """Structural validation of an ELF file header beyond the four-byte magic.
+
+    Returns ``True`` only when the identification area and the executable
+    header are mutually consistent and inside the parser's supported space:
+    ELF32/ELF64, little- or big-endian, ``EI_VERSION == 1``, a basic ``e_type``
+    (ET_REL/ET_EXEC/ET_DYN/ET_CORE) and an ``e_ehsize`` at least as large as
+    the class's ELF header and no larger than the input itself. Unsupported
+    classes, endianness, types and inconsistent sizes all return ``False`` --
+    a valid-looking magic alone never claims the ELF family.
+    """
+    if len(header) < 16 or header[:4] != b"\x7fELF":
+        return False
+    elf_class, endian, version = header[4], header[5], header[6]
+    if elf_class not in (1, 2) or endian not in (1, 2) or version != 1:
+        return False
+    order = "<" if endian == 1 else ">"
+    try:
+        if elf_class == 2:
+            if len(header) < 64:
+                return False
+            e_type, _machine, e_version = struct.unpack_from(order + "HHI", header, 16)
+            (e_ehsize,) = struct.unpack_from(order + "H", header, 52)
+            min_ehsize = 64
+        else:
+            if len(header) < 52:
+                return False
+            e_type, _machine, e_version = struct.unpack_from(order + "HHI", header, 16)
+            (e_ehsize,) = struct.unpack_from(order + "H", header, 40)
+            min_ehsize = 52
+    except struct.error:
+        return False
+    if e_type not in (1, 2, 3, 4):
+        return False
+    return min_ehsize <= e_ehsize <= len(header)
+
 
 #: Root entry that marks a ZIP container as an Android package. Read from the
 #: central directory only -- the archive is never extracted and no DEX bytecode,
@@ -76,6 +116,7 @@ class FileTypeDetector:
     MAGIC_PE = (b"MZ",)
     MAGIC_ZIP = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
     MAGIC_OLE = (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",)
+    MAGIC_ELF = b"\x7fELF"
     MAGIC_RTF = (b"{\\rtf1",)
     MAGIC_RAR = (b"Rar!\x1a\x07",)
     MAGIC_7Z = (b"7z\xbc\xaf\x27\x1c",)
@@ -94,6 +135,8 @@ class FileTypeDetector:
             file_type = self._confirm_legacy_office(file_path)
         if file_type is FileType.ARCHIVE and ext in ODF_EXTENSIONS:
             file_type = self._confirm_odf(file_path)
+        if file_type is FileType.ELF:
+            file_type = self._confirm_elf(file_path)
         return self._result(file_type, ext, magic, len(magic))
 
     def detect_from_bytes(self, data: bytes, filename: str) -> ValidationResult:
@@ -109,6 +152,8 @@ class FileTypeDetector:
             file_type = self._confirm_legacy_office(io.BytesIO(data))
         if file_type is FileType.ARCHIVE and ext in ODF_EXTENSIONS:
             file_type = self._confirm_odf(io.BytesIO(data))
+        if file_type is FileType.ELF:
+            file_type = self._confirm_elf(io.BytesIO(data))
         return self._result(file_type, ext, magic, len(data))
 
     # --------------------------------------------------------------- internals
@@ -116,6 +161,13 @@ class FileTypeDetector:
     def _classify(self, ext: str, magic: bytes) -> FileType:
         """Content signature first; the extension is used only where the format
         has no signature to check."""
+        if magic.startswith(self.MAGIC_ELF):
+            # ELF magic is the strongest unambiguous signature in this code
+            # path, and ELF content must never fall into the generic archive,
+            # RTF or ODF families whatever its name says. The four magic bytes
+            # alone are NOT the family claim: the header structure is
+            # validated by the confirm step below before ``elf`` is final.
+            return FileType.ELF
         if magic.startswith(self.MAGIC_PDF):
             return FileType.PDF
         if magic.startswith(self.MAGIC_PE):
@@ -313,6 +365,37 @@ class FileTypeDetector:
         except (zipfile.BadZipFile, NotImplementedError, OSError, ValueError):
             return FileType.ARCHIVE
 
+    def _confirm_elf(self, source) -> FileType:
+        """ELF only when the header structure itself validates; else unknown.
+
+        The four magic bytes (7F 45 4C 46) open the question; they are not the
+        family claim. Validated here, from the identification area plus the
+        executable-header fields only:
+
+        * ``EI_CLASS`` is ELF32 or ELF64 (the parser supports both),
+        * ``EI_DATA`` is little- or big-endian (both supported),
+        * ``EI_VERSION`` is 1 (the ELF spec requires it),
+        * ``e_type`` is a supported basic type
+          (ET_REL/ET_EXEC/ET_DYN/ET_CORE; anything else -- ET_NONE, OS- or
+          processor-specific ranges -- is refused as unsupported rather than
+          guessed),
+        * ``e_ehsize`` is at least the class's ELF-header size and no larger
+          than the file itself.
+
+        Anything failing these checks is refused with an honest reason rather
+        than routed somewhere else. Only the first 64 bytes of the stream are
+        read; the bytes are validated, never executed or decompiled.
+        """
+        try:
+            if hasattr(source, "read"):
+                header = source.read(64)
+            else:
+                with open(source, "rb") as handle:
+                    header = handle.read(64)
+        except OSError:
+            return FileType.UNKNOWN
+        return FileType.ELF if validate_elf_header(header) else FileType.UNKNOWN
+
     def _result(
         self, file_type: FileType, ext: str, magic: bytes, size: int
     ) -> ValidationResult:
@@ -330,6 +413,14 @@ class FileTypeDetector:
         """A machine-readable reason; the API surfaces it on the 422."""
         if size == 0:
             return "empty upload: no content to identify"
+        if magic[:4] == b"\x7fELF":
+            return (
+                "ELF magic is present but the ELF header fails structural "
+                "validation (unreadable/unsupported EI_CLASS, unsupported "
+                "EI_DATA, EI_VERSION != 1, unsupported e_type, or an "
+                "e_ehsize inconsistent with the declared class); a valid-looking "
+                "magic alone does not claim the ELF family"
+            )
         if ext in PDF_EXTENSIONS:
             return (
                 "content does not begin with a PDF header (%PDF); refusing to "
@@ -374,6 +465,13 @@ class FileTypeDetector:
                 f"META-INF/manifest.xml member); refusing to treat a {ext} file "
                 "with no ODF package structure as an ODF document"
             )
+        if ext in ELF_EXTENSIONS:
+            return (
+                f"content is not a structurally valid ELF file (ELF magic "
+                f"7F 45 4C 46 with a consistent EI_CLASS/EI_DATA/EI_VERSION "
+                f"identification and a parseable ELF header); refusing to "
+                f"treat a {ext} file whose body is not an ELF binary as one"
+            )
         if ext in ARCHIVE_EXTENSIONS:
             return f"content carries no archive signature; refusing to treat as {ext} archive"
         if not magic:
@@ -406,6 +504,11 @@ class FileTypeDetector:
                 ".odt": "application/vnd.oasis.opendocument.text",
                 ".ods": "application/vnd.oasis.opendocument.spreadsheet",
                 ".odp": "application/vnd.oasis.opendocument.presentation",
+            }.get(ext, "application/octet-stream")
+        if ext in ELF_EXTENSIONS:
+            return {
+                ".elf": "application/x-executable",
+                ".so": "application/x-sharedlib",
             }.get(ext, "application/octet-stream")
         if ext in ARCHIVE_EXTENSIONS:
             return {

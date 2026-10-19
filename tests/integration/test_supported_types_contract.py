@@ -24,7 +24,11 @@ from malguard.core.exceptions import FileTypeNotSupported
 from malguard.core.file_type_detector import FileTypeDetector
 from malguard.ml.compatibility import MODEL_COMPATIBILITY
 from malguard.security.upload_sanitizer import sanitize_upload
-from tests.conftest import build_legacy_office_cfb_fixture, build_odf_package
+from tests.conftest import (
+    build_elf_bytes,
+    build_legacy_office_cfb_fixture,
+    build_odf_package,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -107,10 +111,9 @@ OOXML_PAYLOAD[".pptm"] = _ooxml_package(
     content_type="application/vnd.ms-powerpoint.presentation.macroEnabled.12",
 )
 
-#: Content classes the accepted names must survive: a word-like document and an
-#: ELF image, uploaded under an accepted name only where the gate allows it.
+#: Content classes the accepted names must survive: a word-like document and
+#: text (ELF image payloads are built per-test with ``build_elf_bytes``).
 OLE_CONTENT = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 40
-ELF_CONTENT = b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 24
 TEXT_CONTENT = b"plain text, not a program\n"
 
 
@@ -150,6 +153,7 @@ class TestAcceptedGroupsMatchTheGate:
         "Legacy Office (static analysis)": (".doc", ".xls", ".ppt"),
         "Rich Text (static analysis)": (".rtf",),
         "OpenDocument (static analysis)": (".odt", ".ods", ".odp"),
+        "Linux ELF (static analysis)": (".elf", ".so"),
         "Archives": (".zip", ".rar", ".7z", ".tar", ".gz"),
         "Android": (".apk",),
     }
@@ -196,6 +200,7 @@ class TestAcceptedGroupsMatchTheGate:
             ".doc", ".xls", ".ppt",
             ".rtf",
             ".odt", ".ods", ".odp",
+            ".elf", ".so",
             ".zip", ".rar", ".7z", ".tar", ".gz",
             ".apk",
         }
@@ -213,12 +218,13 @@ class TestPlannedGroupMatchesTheGate:
     """The Planned group is presented as not analysable, and really is."""
 
     def test_no_document_format_is_planned_anymore(self) -> None:
-        # The planned Office list emptied out as the document capabilities
-        # landed (.doc/.xls/.ppt, then .rtf, now .odt/.ods/.odp); only .msi
-        # and ELF remain planned names, and both behave as documented below.
-        from malguard.dashboard.routes import PLANNED_DOCUMENT_EXTENSIONS
+        # The planned list emptied out as the capabilities landed
+        # (.doc/.xls/.ppt, then .rtf, then .odt/.ods/.odp, then .elf/.so);
+        # only .msi remains a planned name, behaving as documented below.
+        from malguard.dashboard.routes import PLANNED_DOCUMENT_EXTENSIONS, PLANNED_UPLOADS
 
         assert PLANNED_DOCUMENT_EXTENSIONS == ()
+        assert PLANNED_UPLOADS == (".msi",)
 
     def test_odf_extensions_are_no_longer_planned_but_genuinely_supported(self) -> None:
         for ext in (".odt", ".ods", ".odp"):
@@ -229,10 +235,32 @@ class TestPlannedGroupMatchesTheGate:
             assert validation.valid
             assert validation.file_type == FileType.ODF.value
 
-    def test_elf_is_refused_in_every_naming(self) -> None:
-        for name in ("probe", "probe.elf", "probe.so"):
+    def test_elf_extensionless_naming_is_refused_but_accepted_ones_reach_the_elf_family(
+        self,
+    ) -> None:
+        """ELF moved from Planned to accepted: ``.elf``/``.so`` naming passes
+        the gate and routes to the elf family from content; extensionless
+        naming stays refused by the extension-based gate."""
+        from malguard.core.exceptions import FileTypeNotSupported
+        from malguard.security.upload_sanitizer import validate_file_extension
+
+        for name in ("probe",):
             with pytest.raises(FileTypeNotSupported):
-                sanitize_upload(ELF_CONTENT, name)
+                validate_file_extension(name)
+        for ext in (".elf", ".so"):
+            data = build_elf_bytes()
+            sanitize_upload(data, f"probe{ext}")
+            validation = DETECTOR.detect_from_bytes(data, f"probe{ext}")
+            assert validation.valid
+            assert validation.file_type == FileType.ELF.value
+
+    def test_non_elf_named_elf_is_refused_by_detection(
+        self,
+    ) -> None:
+        sanitize_upload(TEXT_CONTENT, "probe.elf")
+        validation = DETECTOR.detect_from_bytes(TEXT_CONTENT, "probe.elf")
+        assert not validation.valid
+        assert "structurally valid ELF" in validation.error
 
     def test_genuine_msi_content_never_reaches_an_analyzer(self) -> None:
         """The .msi chip is accepted by the gate, refused by signature-first."""
@@ -261,6 +289,8 @@ class TestSignatureFirstRoutesUnchanged:
             (".exe", TEXT_CONTENT, FileType.UNKNOWN.value),
             (".com", TEXT_CONTENT, FileType.UNKNOWN.value),
             (".msi", OLE_CONTENT, FileType.UNKNOWN.value),
+            (".elf", OLE_CONTENT, FileType.UNKNOWN.value),
+            (".so", TEXT_CONTENT, FileType.UNKNOWN.value),
             (".pdf", TEXT_CONTENT, FileType.UNKNOWN.value),
             (".apk", TEXT_CONTENT, FileType.UNKNOWN.value),
             (".pdf", b"%PDF-1.7\n%%EOF\n", FileType.PDF.value),
@@ -318,8 +348,16 @@ class TestModelHonesty:
         assert active_pe == [], f"an inactive-by-contract PE candidate is active: {active_pe}"
         assert elven == [], "no ELF candidate may claim activation"
 
-    def test_no_elf_analyzer_exists_to_dispatch(self) -> None:
-        """ELF stays planned: no family, no analyzer, nothing to route."""
-        assert not any(ft.value == "elf" for ft in FileType)
-        with pytest.raises(FileTypeNotSupported):
-            analyzer_router.get_analyzer("elf")
+    def test_elf_family_has_an_analyzer_but_no_model(self) -> None:
+        """The ELF capability is static analysis only: an analyzer exists and
+        is routed, while the experimental ELF candidate stays inactive and no
+        compatibility entry claims ELF for any model."""
+        from malguard.core.file_type_detector import file_type_detector as detector
+
+        assert any(ft.value == "elf" for ft in FileType)
+        assert analyzer_router.get_analyzer("elf") is not None
+        universal = MODEL_COMPATIBILITY["universal"]
+        assert not universal.supports("elf")
+        data = build_elf_bytes()
+        validation = detector.detect_from_bytes(data, "probe.elf")
+        assert validation.file_type == "elf"

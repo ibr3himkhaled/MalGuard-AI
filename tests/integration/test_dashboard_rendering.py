@@ -140,9 +140,8 @@ class TestTheUploadPageListsSupportedTypes:
 
     This list is *presentation*, deliberately decoupled from the upload
     sanitizer: ``ALL_EXTENSIONS`` (and therefore what the backend actually
-    accepts) is untouched. Planned Office formats and signature-based ELF are
-    shown as recognised inputs without claiming a detection model for every
-    one of them.
+    accepts) is untouched. Planned (``.msi``) is shown as a recognised input
+    without claiming a detection model for it.
     """
 
     CHIP = re.compile(r'<span class="px-3 py-1.5 bg-surface-100[^"]*">([^<]+)</span>')
@@ -171,18 +170,20 @@ class TestTheUploadPageListsSupportedTypes:
             assert label in html, f"group {label!r} is missing"
 
     def test_document_formats_are_planned_inputs(self, html: str) -> None:
+        """The office/RTF/ODF/ELF names graduated into accepted, analysed
+        groups; only ``.msi`` remains planned."""
         chips = set(self._chips(html))
-        planned = {
-            ".doc", ".docx", ".docm", ".xls", ".xlsx", ".xlsm",
-            ".ppt", ".pptx", ".pptm", ".rtf", ".odt", ".ods", ".odp",
-        }
+        planned = {".msi"}
         assert planned <= chips
+        for graduated in (".doc", ".docx", ".rtf", ".odt", ".elf", ".so"):
+            assert graduated in chips
+            assert graduated not in planned
         assert ".pdf" in chips
 
-    def test_elf_is_present_without_an_elf_extension(self, html: str) -> None:
+    def test_elf_is_listed_with_its_accepted_extensions(self, html: str) -> None:
         chips = set(self._chips(html))
-        assert "ELF" in chips
-        assert not any(chip.lower() == ".elf" for chip in chips)
+        assert {".elf", ".so"} <= chips
+        assert "ELF" not in chips
 
     def test_the_page_does_not_claim_ml_for_every_type(self, html: str) -> None:
         lowered = html.lower()
