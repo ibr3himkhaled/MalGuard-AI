@@ -117,6 +117,28 @@ DEFAULT_REGISTRY_COLUMNS = (
     ("Value", 0x9D14),
     ("Component_", 0x9D14),
 )
+DEFAULT_SERVICE_INSTALL_COLUMNS = (
+    ("ServiceInstall", 0x9D14),
+    ("Name", 0x9D14),
+    ("DisplayName", 0x9D14),
+    ("ServiceType", 0x8104),
+    ("StartType", 0x8104),
+    ("ErrorControl", 0x8104),
+    ("LoadOrderGroup", 0x9D14),
+    ("Dependencies", 0x9D14),
+    ("StartName", 0x9D14),
+    ("Password", 0x9D14),
+    ("Arguments", 0x9D14),
+    ("Component_", 0x9D14),
+)
+DEFAULT_SERVICE_CONTROL_COLUMNS = (
+    ("ServiceControl", 0x9D14),
+    ("Name", 0x9D14),
+    ("Event", 0x8502),
+    ("Arguments", 0x9D14),
+    ("Wait", 0x8502),
+    ("Component_", 0x9D14),
+)
 
 
 def _encode_payloads(
@@ -163,6 +185,33 @@ def _encode_payloads(
         ...,
     ] = (),
     registry_columns: tuple[tuple[str, int], ...] = DEFAULT_REGISTRY_COLUMNS,
+    service_install_rows: tuple[
+        tuple[
+            str,
+            str,
+            str | None,
+            int,
+            int,
+            int,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+        ],
+        ...,
+    ] = (),
+    service_install_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_SERVICE_INSTALL_COLUMNS
+    ),
+    service_control_rows: tuple[
+        tuple[str, str, int, str | None, int | None, str | None],
+        ...,
+    ] = (),
+    service_control_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_SERVICE_CONTROL_COLUMNS
+    ),
 ) -> dict[str, bytes]:
     """Build the database stream bodies for one synthetic database.
 
@@ -493,6 +542,146 @@ def _encode_payloads(
             put("component_", intern(component) if component is not None else 0)
         return values
 
+    def service_install_value_columns(
+        rows: tuple[
+            tuple[
+                str,
+                str,
+                str | None,
+                int,
+                int,
+                int,
+                str | None,
+                str | None,
+                str | None,
+                str | None,
+                str | None,
+                str | None,
+            ],
+            ...,
+        ],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the ServiceInstall table.
+
+        ``rows`` are ``(serviceinstall, name, display_name, service_type,
+        start_type, error_control, load_order_group, dependencies,
+        start_name, password, arguments, component)`` tuples; ``None``
+        encodes a null string cell.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in columns
+            if not (type_id & 0x800)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: object) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        def debias_int(column: str, value: int) -> int:
+            """XOR the width's own sign bit; raw ``0`` stays the null cell."""
+            if not value:
+                return 0
+            width = raw_widths.get(column, 2)
+            span = 1 << (width * 8)
+            return ((value & (span - 1)) ^ (span >> 1)) & (span - 1)
+
+        for raw_row in rows:
+            (
+                service_key,
+                name,
+                display,
+                service_type,
+                start_type,
+                error_control,
+                group,
+                dependencies,
+                start_name,
+                password,
+                arguments,
+                component,
+            ) = raw_row[:12]
+            put("serviceinstall", intern(service_key))
+            put("name", intern(name))
+            put("displayname", intern(display) if display is not None else 0)
+            put("servicetype", debias_int("servicetype", service_type or 0))
+            put("starttype", debias_int("starttype", start_type or 0))
+            put("errorcontrol", debias_int("errorcontrol", error_control or 0))
+            put(
+                "loadordergroup",
+                intern(group) if group is not None else 0,
+            )
+            put(
+                "dependencies",
+                intern(dependencies) if dependencies is not None else 0,
+            )
+            put(
+                "startname",
+                intern(start_name) if start_name is not None else 0,
+            )
+            put("password", intern(password) if password is not None else 0)
+            put("arguments", intern(arguments) if arguments is not None else 0)
+            put("component_", intern(component) if component is not None else 0)
+            put(
+                "description",
+                intern(raw_row[12])
+                if len(raw_row) > 12 and raw_row[12] is not None
+                else 0,
+            )
+        return values
+
+    def service_control_value_columns(
+        rows: tuple[
+            tuple[str, str, int, str | None, int | None, str | None],
+            ...,
+        ],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the ServiceControl table.
+
+        ``rows`` are ``(servicecontrol, name, event, arguments, wait,
+        component)`` tuples; ``None`` encodes a null cell. A null Wait
+        is the documented default-wait shape.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in columns
+            if not (type_id & 0x800)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: object) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        def debias_int(column: str, value: int) -> int:
+            """XOR the width's own sign bit; raw ``0`` stays the null cell."""
+            if not value:
+                return 0
+            width = raw_widths.get(column, 2)
+            span = 1 << (width * 8)
+            return ((value & (span - 1)) ^ (span >> 1)) & (span - 1)
+
+        for service_key, name, event, arguments, wait, component in rows:
+            put("servicecontrol", intern(service_key))
+            put("name", intern(name))
+            put("event", debias_int("event", event or 0))
+            put(
+                "arguments",
+                intern(arguments) if arguments is not None else 0,
+            )
+            put("wait", debias_int("wait", wait) if wait is not None else 0)
+            put("component_", intern(component) if component is not None else 0)
+        return values
+
     # ---- File table (only when rows are requested) -----------------------
     if file_rows:
         table_specs.append(
@@ -593,6 +782,28 @@ def _encode_payloads(
                 registry_value_columns(registry_rows, registry_columns),
             )
         )
+    if service_install_rows:
+        table_specs.append(
+            (
+                "serviceinstall",
+                intern("ServiceInstall"),
+                [(intern(n), t) for n, t in service_install_columns],
+                service_install_value_columns(
+                    service_install_rows, service_install_columns
+                ),
+            )
+        )
+    if service_control_rows:
+        table_specs.append(
+            (
+                "servicecontrol",
+                intern("ServiceControl"),
+                [(intern(n), t) for n, t in service_control_columns],
+                service_control_value_columns(
+                    service_control_rows, service_control_columns
+                ),
+            )
+        )
 
     # ---- pool / data ------------------------------------------------------
     data = bytearray()
@@ -664,6 +875,8 @@ def build_msi_database_bytes(
         "launchcondition",
         "upgrade",
         "registry",
+        "serviceinstall",
+        "servicecontrol",
     ),
     mangled: bool = True,
     sector_shift: int = 9,
@@ -713,12 +926,41 @@ def build_msi_database_bytes(
         ...,
     ] = (),
     registry_columns: tuple[tuple[str, int], ...] = DEFAULT_REGISTRY_COLUMNS,
+    service_install_rows: tuple[
+        tuple[
+            str,
+            str,
+            str | None,
+            int,
+            int,
+            int,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+        ],
+        ...,
+    ] = (),
+    service_install_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_SERVICE_INSTALL_COLUMNS
+    ),
+    service_control_rows: tuple[
+        tuple[str, str, int, str | None, int | None, str | None],
+        ...,
+    ] = (),
+    service_control_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_SERVICE_CONTROL_COLUMNS
+    ),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
     ui_override: bytes | None = None,
     launch_condition_override: bytes | None = None,
     upgrade_override: bytes | None = None,
     registry_override: bytes | None = None,
+    service_install_override: bytes | None = None,
+    service_control_override: bytes | None = None,
     file_override: bytes | None = None,
     component_override: bytes | None = None,
     media_override: bytes | None = None,
@@ -762,6 +1004,10 @@ def build_msi_database_bytes(
         upgrade_columns=upgrade_columns,
         registry_rows=registry_rows,
         registry_columns=registry_columns,
+        service_install_rows=service_install_rows,
+        service_install_columns=service_install_columns,
+        service_control_rows=service_control_rows,
+        service_control_columns=service_control_columns,
     )
     bodies.update(
         {
@@ -780,6 +1026,8 @@ def build_msi_database_bytes(
                 ("launchcondition", launch_condition_override),
                 ("upgrade", upgrade_override),
                 ("registry", registry_override),
+                ("serviceinstall", service_install_override),
+                ("servicecontrol", service_control_override),
             )
             if override is not None
         }
@@ -836,6 +1084,8 @@ def _write_cfb(
                 "launchcondition": "LaunchCondition",
                 "upgrade": "Upgrade",
                 "registry": "Registry",
+                "serviceinstall": "ServiceInstall",
+                "servicecontrol": "ServiceControl",
             }.get(name, name)
             pname = (
                 encode_stream_name(title_case, is_table=True)
@@ -4032,3 +4282,688 @@ def test_summary_wires_registry_inventory(tmp_path) -> None:
     assert summary.registry_status == "decoded"
     assert summary.registry_inventory["rows_decoded"] == 8
     assert summary.registry_inventory["root_counts"]["hkey_local_machine"] == 4
+
+# ==================================================================
+# ServiceInstall and ServiceControl tables
+# ==================================================================
+
+SVC_INSTALL_ROWS = (
+    # own process, auto start, normal error control, group + dependencies
+    (
+        "SvcInstallA",
+        "FixtureService",
+        "Fixture Service",
+        0x10,
+        2,
+        1,
+        "GroupAlpha",
+        "svc1[~]svc2[~][~]",
+        None,
+        None,
+        None,
+        "WixExe",
+    ),
+    # shared+interactive, demand start, vital error control; casefolded
+    # duplicate service name; sensitive cells present (never exposed)
+    (
+        "SvcInstallB",
+        "fixtureservice",
+        "Second Fixture",
+        0x120,
+        3,
+        0x8000,
+        None,
+        None,
+        ".\\AdminAccount",
+        "SuperSecretPassword1",
+        "-q --flag",
+        "NodeFiles",
+    ),
+    # disabled start, critical error, +prefixed group dependency,
+    # StartName present-but-withheld
+    (
+        "SvcInstallC",
+        "UniqueService",
+        None,
+        0x10,
+        4,
+        3,
+        None,
+        "+GroupOmega[~][~]",
+        "LocalSystem",
+        None,
+        None,
+        "WixExe",
+    ),
+    # documented-but-unsupported driver type; system-start and error 2 are
+    # outside the documented installer sets -> unknown; unresolved component
+    (
+        "SvcInstallD",
+        "DriverSvc",
+        "Driver Fixture",
+        0x1,
+        1,
+        2,
+        None,
+        None,
+        None,
+        None,
+        None,
+        "GhostComponent",
+    ),
+)
+SVC_CONTROL_ROWS = (
+    # start+stop install events; matches two casefolded definitions
+    ("SvcControlA", "FixtureService", 0x3, None, None, "WixExe"),
+    # install+uninstall start events; wait 1; unresolved component
+    ("SvcControlB", "UniqueService", 0x11, None, 1, "GhostComponent"),
+    # uninstall stop+delete; wait 2 undocumented; not defined in ServiceInstall
+    ("SvcControlC", "OutsideService", 0xA0, "-v --target", 2, "WixExe"),
+    # undocumented event bits only; resolved definition
+    ("SvcControlD", "UniqueService", 0x400, None, None, "WixExe"),
+)
+
+
+def test_service_tables_full_classification() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            service_install_rows=SVC_INSTALL_ROWS,
+            service_control_rows=SVC_CONTROL_ROWS,
+        )
+    )
+    assert result.properties.status == "decoded"
+    assert result.registry.status == "registry_table_absent"
+    si = result.service_installs
+    assert si.status == "decoded" and si.decoded
+    assert (si.rows_read, si.rows_decoded, si.rows_invalid) == (4, 4, 0)
+    assert si.duplicate_service_name_rows == 1
+    assert (si.unknown_service_type_rows, si.unknown_start_type_rows) == (0, 1)
+    assert si.unknown_error_control_rows == 1
+    assert si.vital_error_control_rows == 1
+    assert si.service_type_counts == {
+        "win32_own_process": 2,
+        "win32_shared_process": 1,
+        "interactive": 1,
+        "kernel_driver": 1,
+    }
+    assert si.start_type_counts == {
+        "auto_start": 1,
+        "demand_start": 1,
+        "disabled": 1,
+    }
+    assert si.error_control_counts == {
+        "normal": 1,
+        "ignore": 1,
+        "critical": 1,
+    }
+    assert (si.references_resolved, si.references_missing) == (3, 1)
+    first, second, third, fourth = si.entries
+    assert first["service_name"] == "FixtureService"
+    assert first["display_name"] == "Fixture Service"
+    assert first["display_name_status"] == "decoded"
+    assert first["service_type_decomposed"] == {
+        "kernel_driver": False,
+        "file_system_driver": False,
+        "win32_own_process": True,
+        "win32_shared_process": False,
+        "interactive": False,
+    }
+    assert first["service_type_status"] == "decoded"
+    assert first["start_type_label"] == "auto_start"
+    assert first["error_control_label"] == "normal"
+    assert first["error_control_vital"] is False
+    assert first["load_order_group"] == "GroupAlpha"
+    assert first["load_order_group_status"] == "decoded"
+    assert first["dependencies_status"] == "present"
+    assert first["dependency_entry_count"] == 2
+    assert first["start_name_status"] == "absent"
+    assert first["password_status"] == "absent"
+    assert first["arguments_status"] == "absent"
+    assert first["component_status"] == "resolved"
+    assert second["service_type_decomposed"]["interactive"] is True
+    assert second["service_type_decomposed"]["win32_shared_process"] is True
+    assert second["start_type_label"] == "demand_start"
+    assert second["error_control_vital"] is True
+    assert second["error_control_label"] == "ignore"  # 0x8000 vital + base 0
+    assert second["load_order_group_status"] == "absent"
+    assert second["start_name_status"] == "present_not_exposed"
+    assert second["password_status"] == "present_not_exposed"
+    assert second["arguments_status"] == "present_not_exposed"
+    assert third["start_type_label"] == "disabled"
+    assert third["error_control_label"] == "critical"
+    assert third["dependencies_status"] == "present"  # documented [~] list
+    assert third["dependency_entry_count"] == 1  # '+GroupOmega only
+    assert fourth["service_type_value"] == 0x1  # documented driver bit
+    assert fourth["service_type_decomposed"]["kernel_driver"] is True
+    assert fourth["start_type_status"] == "unknown"  # 1: unsupported by MSI
+    assert fourth["error_control_status"] == "unknown"  # 2: undocumented
+    assert fourth["component_status"] == "unresolved"
+
+    sc = result.service_controls
+    assert sc.status == "decoded" and sc.decoded
+    assert (sc.rows_read, sc.rows_decoded, sc.rows_invalid) == (4, 4, 0)
+    assert sc.install_event_rows == 2
+    assert sc.uninstall_event_rows == 2
+    assert sc.unknown_event_rows == 1
+    assert (sc.definitions_resolved, sc.definitions_ambiguous) == (2, 1)
+    assert sc.definitions_not_found == 1
+    assert sc.definitions_unavailable == 0
+    assert (sc.references_resolved, sc.references_missing) == (3, 1)
+    cfirst, csecond, cthird, cfourth = sc.entries
+    assert cfirst["service_name"] == "FixtureService"
+    assert cfirst["install_events"] == ["start", "stop"]
+    assert cfirst["uninstall_events"] == []
+    assert cfirst["unknown_event_bits"] is False
+    assert cfirst["service_definition_status"] == "ambiguous"
+    assert cfirst["arguments_status"] == "absent"
+    assert cfirst["wait_status"] == "absent"  # documented default wait
+    assert csecond["install_events"] == ["start"]
+    assert csecond["uninstall_events"] == ["start"]
+    assert csecond["wait_status"] == "decoded"
+    assert csecond["wait_value"] == 1
+    assert csecond["service_definition_status"] == "resolved"
+    assert csecond["component_status"] == "unresolved"
+    assert cthird["uninstall_events"] == ["stop", "delete"]
+    assert cthird["wait_status"] == "unknown"  # 2 is undocumented
+    assert cthird["wait_value"] == 2
+    assert cthird["arguments_status"] == "present_not_exposed"
+    assert cthird["service_definition_status"] == "not_found_in_decoded_service_installs"
+    assert cfourth["unknown_event_bits"] is True
+    assert cfourth["install_events"] == [] and cfourth["uninstall_events"] == []
+    assert cfourth["service_definition_status"] == "resolved"
+    assert sc.duplicate_service_control_rows == 0
+
+
+def test_service_tables_absent() -> None:
+    result = decode_database_inventory(build_msi_database_bytes())
+    assert result.service_installs.status == "service_install_table_absent"
+    assert result.service_installs.decoded is False
+    assert result.service_controls.status == "service_control_table_absent"
+    assert result.service_controls.decoded is False
+    assert result.registry.status == "registry_table_absent"
+    assert result.files.status == "media_table_absent" or result.files.status
+
+
+def test_service_control_mapping_without_installs_is_unavailable() -> None:
+    sc = decode_database_inventory(
+        build_msi_database_bytes(service_control_rows=SVC_CONTROL_ROWS)
+    ).service_controls
+    assert sc.status == "decoded"
+    assert sc.definitions_resolved == 0
+    assert sc.definitions_unavailable == 4
+    assert all(
+        e["service_definition_status"] == "unavailable" for e in sc.entries
+    )
+
+
+def test_service_status_vocabularies() -> None:
+    from malguard.analyzers.msi.database import (
+        SERVICE_CONTROL_INSTALL_EVENTS,
+        SERVICE_CONTROL_UNINSTALL_EVENTS,
+        SERVICE_DEFINITION_STATUSES,
+        SERVICE_DEPENDENCY_STATUSES,
+        SERVICE_ERROR_CONTROL_BASE,
+        SERVICE_FIELD_STATUSES,
+        SERVICE_GROUP_STATUSES,
+        SERVICE_START_TYPES,
+        SERVICE_TYPE_FLAGS,
+        SERVICE_WAIT_STATUSES,
+    )
+
+    assert dict(SERVICE_TYPE_FLAGS) == {
+        0x0001: "kernel_driver",
+        0x0002: "file_system_driver",
+        0x0010: "win32_own_process",
+        0x0020: "win32_shared_process",
+        0x0100: "interactive",
+    }
+    assert SERVICE_START_TYPES == {
+        0x0002: "auto_start",
+        0x0003: "demand_start",
+        0x0004: "disabled",
+    }
+    assert SERVICE_ERROR_CONTROL_BASE == {
+        0x0000: "ignore",
+        0x0001: "normal",
+        0x0003: "critical",
+    }
+    assert dict(SERVICE_CONTROL_INSTALL_EVENTS) == {
+        0x0001: "start",
+        0x0002: "stop",
+        0x0008: "delete",
+    }
+    assert dict(SERVICE_CONTROL_UNINSTALL_EVENTS) == {
+        0x0010: "start",
+        0x0020: "stop",
+        0x0080: "delete",
+    }
+    assert set(SERVICE_FIELD_STATUSES) == {
+        "absent", "present_not_exposed", "unavailable", None
+    }
+    assert set(SERVICE_DEPENDENCY_STATUSES) == {
+        "absent", "empty", "present", "unavailable", None
+    }
+    assert set(SERVICE_GROUP_STATUSES) == {
+        "absent", "empty", "decoded", "unavailable", None
+    }
+    assert set(SERVICE_WAIT_STATUSES) == {
+        "absent", "decoded", "unknown", "unavailable", None
+    }
+    assert set(SERVICE_DEFINITION_STATUSES) == {
+        "resolved",
+        "ambiguous",
+        "not_found_in_decoded_service_installs",
+        "unavailable",
+    }
+
+
+def test_service_install_schema_refusals() -> None:
+    for columns, expected in (
+        (
+            DEFAULT_SERVICE_INSTALL_COLUMNS[:11],
+            "serviceinstall:component_column_missing_or_not_string",
+        ),
+        (
+            DEFAULT_SERVICE_INSTALL_COLUMNS[:1]
+            + (("Name", 0x8104),)
+            + DEFAULT_SERVICE_INSTALL_COLUMNS[2:],
+            "serviceinstall:name_column_missing_or_not_string",
+        ),
+        (
+            DEFAULT_SERVICE_INSTALL_COLUMNS[:3]
+            + (("ServiceType", 0x9D14),)
+            + DEFAULT_SERVICE_INSTALL_COLUMNS[4:],
+            "serviceinstall:servicetype_column_missing_or_not_integer",
+        ),
+    ):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                service_install_rows=SVC_INSTALL_ROWS[:1],
+                service_install_columns=columns,
+            )
+        )
+        assert result.service_installs.status == "schema_unsupported", expected
+        assert result.service_installs.detail == expected
+
+
+def test_service_install_optional_columns_tolerated() -> None:
+    # the documented Description column may trail: it is tolerated by the
+    # schema policy and simply not exposed
+    columns = DEFAULT_SERVICE_INSTALL_COLUMNS + (("Description", 0x9D14),)
+    rows = (
+        (*SVC_INSTALL_ROWS[0], "First description"),
+        (  # same 12 fields + a trailing Description text
+            *SVC_INSTALL_ROWS[1],
+            "Fixture description text",
+        ),
+    )
+    si = decode_database_inventory(
+        build_msi_database_bytes(
+            service_install_rows=rows,
+            service_install_columns=columns,
+            component_rows=FIXTURE_COMPONENTS,
+        )
+    ).service_installs
+    assert si.status == "decoded"
+    assert (si.rows_read, si.rows_decoded, si.rows_invalid) == (2, 2, 0)
+
+
+def test_service_control_schema_refusals() -> None:
+    for columns, expected in (
+        (
+            DEFAULT_SERVICE_CONTROL_COLUMNS[:1] + DEFAULT_SERVICE_CONTROL_COLUMNS[2:],
+            "servicecontrol:name_column_missing_or_not_string",
+        ),
+        (
+            DEFAULT_SERVICE_CONTROL_COLUMNS[:2]
+            + (("Event", 0x9D14),)
+            + DEFAULT_SERVICE_CONTROL_COLUMNS[3:],
+            "servicecontrol:event_column_missing_or_not_integer",
+        ),
+        (
+            DEFAULT_SERVICE_CONTROL_COLUMNS[:4]
+            + (("Wait", 0x9D14),)
+            + DEFAULT_SERVICE_CONTROL_COLUMNS[5:],
+            "servicecontrol:wait_column_not_integer",
+        ),
+        (
+            DEFAULT_SERVICE_CONTROL_COLUMNS[:3]
+            + (("Arguments", 0x8502),)
+            + DEFAULT_SERVICE_CONTROL_COLUMNS[4:],
+            "servicecontrol:arguments_column_not_string",
+        ),
+    ):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                service_control_rows=SVC_CONTROL_ROWS[:1],
+                service_control_columns=columns,
+            )
+        )
+        assert result.service_controls.status == "schema_unsupported", expected
+        assert result.service_controls.detail == expected
+
+
+def test_service_required_cells_and_sensitive_refs() -> None:
+    def install_row(
+        pk, name, display, stype, start, errc, group, deps, sname, pw, args, comp
+    ) -> bytes:
+        return struct.pack(
+            "<3H3I6H",
+            pk, name, display, stype, start, errc, group, deps, sname, pw, args, comp,
+        )
+
+    null_stype = decode_database_inventory(
+        build_msi_database_bytes(
+            service_install_rows=SVC_INSTALL_ROWS[:1],
+            service_install_override=install_row(
+                1, 1, 0, 0, 0x8002, 0x8001, 0, 0, 0, 0, 0, 1
+            ),
+        )
+    ).service_installs
+    assert (null_stype.rows_decoded, null_stype.rows_invalid) == (0, 1)
+    bad_password = decode_database_inventory(
+        build_msi_database_bytes(
+            service_install_rows=SVC_INSTALL_ROWS[:1],
+            service_install_override=install_row(
+                1, 1, 0, 0x80000010, 0x8002, 0x8001, 0, 0, 0, 0x9FFF, 0, 1
+            ),
+        )
+    ).service_installs
+    assert (bad_password.rows_decoded, bad_password.rows_invalid) == (1, 0)
+    assert bad_password.entries[0]["password_status"] == "unavailable"
+
+    def control_row(pk, name, event, args, wait, comp) -> bytes:
+        return struct.pack("<6H", pk, name, event, args, wait, comp)
+
+    bad_pk = decode_database_inventory(
+        build_msi_database_bytes(
+            service_control_rows=SVC_CONTROL_ROWS[:1],
+            service_control_override=control_row(0x9FFF, 1, 0x8003, 0, 0, 1),
+        )
+    ).service_controls
+    assert (bad_pk.rows_decoded, bad_pk.rows_invalid) == (0, 1)
+    null_event = decode_database_inventory(
+        build_msi_database_bytes(
+            service_control_rows=SVC_CONTROL_ROWS[:1],
+            service_control_override=control_row(1, 1, 0, 0, 0, 1),
+        )
+    ).service_controls
+    assert (null_event.rows_decoded, null_event.rows_invalid) == (0, 1)
+    bad_name = decode_database_inventory(
+        build_msi_database_bytes(
+            service_control_rows=SVC_CONTROL_ROWS[:1],
+            service_control_override=control_row(1, 0x9FFF, 0x8003, 0, 0, 1),
+        )
+    ).service_controls
+    assert (bad_name.rows_decoded, bad_name.rows_invalid) == (0, 1)
+
+
+def test_service_caps_partial_mapping_and_misaligned() -> None:
+    import malguard.analyzers.msi.database as db
+
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            service_install_rows=SVC_INSTALL_ROWS,
+            service_control_rows=SVC_CONTROL_ROWS,
+            service_install_override=b"\x01",
+        )
+    )
+    assert result.service_installs.status == "unreadable"
+    assert result.service_installs.detail == "table_rows_misaligned"
+    assert result.service_controls.status == "decoded"  # control unaffected
+
+    looped = decode_database_inventory(
+        build_msi_database_bytes(
+            service_control_rows=SVC_CONTROL_ROWS,
+            fat_loop_for="servicecontrol",
+        )
+    ).service_controls
+    assert looped.status == "unreadable"
+    mirrored = decode_database_inventory(
+        build_msi_database_bytes(columns_override=b"\x01\x00")
+    )
+    assert (
+        mirrored.service_installs.status,
+        mirrored.service_installs.detail,
+    ) == ("unreadable", "column_rows_misaligned")
+    assert (
+        mirrored.service_controls.status,
+        mirrored.service_controls.detail,
+    ) == ("unreadable", "column_rows_misaligned")
+
+    original_rows = db._MAX_SERVICE_INSTALL_ROWS
+    try:
+        db._MAX_SERVICE_INSTALL_ROWS = 1
+        row_capped = decode_database_inventory(
+            build_msi_database_bytes(
+                service_install_rows=SVC_INSTALL_ROWS,
+                service_control_rows=SVC_CONTROL_ROWS,
+            )
+        )
+        assert row_capped.service_installs.rows_truncated is True
+        assert row_capped.service_installs.rows_decoded == 1
+        # truncated install decoding cannot prove a definition is missing
+        assert all(
+            e["service_definition_status"] == "unavailable"
+            for e in row_capped.service_controls.entries
+        )
+        assert row_capped.service_controls.definitions_unavailable == 4
+    finally:
+        db._MAX_SERVICE_INSTALL_ROWS = original_rows
+    monkey_rows = SVC_CONTROL_ROWS
+    original_entries = db._MAX_SERVICE_CONTROL_ENTRIES
+    try:
+        db._MAX_SERVICE_CONTROL_ENTRIES = 2
+        entry_capped = decode_database_inventory(
+            build_msi_database_bytes(service_control_rows=monkey_rows)
+        ).service_controls
+        assert entry_capped.rows_truncated is False
+        assert entry_capped.entries_truncated is True
+        assert len(entry_capped.entries) == 2
+        assert entry_capped.rows_decoded == 4
+    finally:
+        db._MAX_SERVICE_CONTROL_ENTRIES = original_entries
+
+
+def test_service_cfb_v4_sector_path() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            service_install_rows=SVC_INSTALL_ROWS,
+            service_control_rows=SVC_CONTROL_ROWS,
+            component_rows=FIXTURE_COMPONENTS,
+            sector_shift=12,  # CFB v4: 4096-byte sectors
+        )
+    )
+    assert result.service_installs.status == "decoded"
+    assert result.service_installs.rows_decoded == 4
+    assert result.service_controls.status == "decoded"
+    assert result.service_controls.definitions_resolved == 2
+
+
+def test_service_privacy_and_sanitization() -> None:
+    import json
+
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            service_install_rows=SVC_INSTALL_ROWS,
+            service_control_rows=SVC_CONTROL_ROWS,
+        )
+    )
+    serialized = json.dumps(
+        result.service_installs.as_payload()
+    ) + json.dumps(result.service_controls.as_payload())
+    for secret in (
+        "SuperSecretPassword1",
+        "AdminAccount",
+        "LocalSystem",
+        "--flag",
+        "--target",
+        "svc1",
+        "GroupOmega",
+    ):
+        assert secret not in serialized
+    # sanitized inert service/display names still honor Unicode + control chars
+    sanitized = decode_database_inventory(
+        build_msi_database_bytes(
+            service_install_rows=(
+                (
+                    "SvcSanitize",
+                    "S\xf8rvice\x07Name",
+                    "Script <script>alert(1)</script>",
+                    0x10,
+                    2,
+                    1,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    "GhostComponent",
+                ),
+            ),
+        )
+    ).service_installs
+    entry = sanitized.entries[0]
+    assert entry["service_name"] == "S\xf8rviceName"
+    assert "\x07" not in entry["service_name"]
+    assert entry["display_name"] == "Script <script>alert(1)</script>"  # inert
+
+
+def test_service_install_entry_and_control_cap_flags(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import malguard.analyzers.msi.database as db
+
+    monkeypatch.setattr(db, "_MAX_SERVICE_INSTALL_ENTRIES", 2)
+    capped = decode_database_inventory(
+        build_msi_database_bytes(service_install_rows=SVC_INSTALL_ROWS)
+    ).service_installs
+    assert capped.entries_truncated is True
+    assert len(capped.entries) == 2
+    assert capped.rows_decoded == 4
+    assert capped.rows_truncated is False
+
+
+def test_features_expose_service_allowlists(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            service_install_rows=SVC_INSTALL_ROWS,
+            service_control_rows=SVC_CONTROL_ROWS,
+            component_rows=FIXTURE_COMPONENTS,
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["service_install_status"] == "decoded"
+    assert features["service_install_decoded"] is True
+    assert features["service_control_status"] == "decoded"
+    assert features["service_control_decoded"] is True
+    install_inventory = features["service_install_inventory"]
+    control_inventory = features["service_control_inventory"]
+    assert set(install_inventory) == {
+        "status",
+        "detail",
+        "decoded",
+        "rows_read",
+        "rows_decoded",
+        "rows_invalid",
+        "rows_truncated",
+        "entries",
+        "entries_truncated",
+        "duplicate_service_name_rows",
+        "unknown_service_type_rows",
+        "unknown_start_type_rows",
+        "unknown_error_control_rows",
+        "component_names_known",
+        "references_resolved",
+        "references_missing",
+        "references_unknown",
+        "service_type_counts",
+        "start_type_counts",
+        "error_control_counts",
+        "vital_error_control_rows",
+    }
+    assert set(control_inventory) == {
+        "status",
+        "detail",
+        "decoded",
+        "rows_read",
+        "rows_decoded",
+        "rows_invalid",
+        "rows_truncated",
+        "entries",
+        "entries_truncated",
+        "duplicate_service_control_rows",
+        "install_event_rows",
+        "uninstall_event_rows",
+        "unknown_event_rows",
+        "component_names_known",
+        "references_resolved",
+        "references_missing",
+        "references_unknown",
+        "definitions_resolved",
+        "definitions_ambiguous",
+        "definitions_not_found",
+        "definitions_unavailable",
+    }
+    for entry in install_inventory["entries"]:
+        assert set(entry) <= {
+            "service_name",
+            "display_name",
+            "display_name_status",
+            "service_type_value",
+            "service_type_decomposed",
+            "service_type_unknown_bits",
+            "service_type_status",
+            "start_type_value",
+            "start_type_label",
+            "start_type_status",
+            "error_control_value",
+            "error_control_label",
+            "error_control_vital",
+            "error_control_status",
+            "load_order_group",
+            "load_order_group_status",
+            "dependencies_status",
+            "dependency_entry_count",
+            "dependencies_truncated",
+            "start_name_status",
+            "password_status",
+            "arguments_status",
+            "component_status",
+        }
+    for entry in control_inventory["entries"]:
+        assert set(entry) <= {
+            "service_name",
+            "event_value",
+            "install_events",
+            "uninstall_events",
+            "unknown_event_bits",
+            "arguments_status",
+            "wait_status",
+            "wait_value",
+            "service_definition_status",
+            "component_status",
+        }
+    assert not any("risk" in key or "verdict" in key for key in features)
+    assert features["table_contents_decoded"] is False
+
+
+def test_summary_wires_service_inventories(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            service_install_rows=SVC_INSTALL_ROWS,
+            service_control_rows=SVC_CONTROL_ROWS,
+            component_rows=FIXTURE_COMPONENTS,
+        )
+    )
+    summary = inspect_msi_bytes(path.read_bytes())
+    assert summary.service_install_attempted
+    assert summary.service_install_status == "decoded"
+    assert summary.service_install_inventory["rows_decoded"] == 4
+    assert summary.service_control_attempted
+    assert summary.service_control_status == "decoded"
+    assert summary.service_control_inventory["definitions_ambiguous"] == 1

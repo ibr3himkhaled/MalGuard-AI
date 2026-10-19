@@ -100,6 +100,15 @@ class MsiSummary:
     registry_status: str = "not_attempted"
     registry_detail: str | None = None
     registry_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- ServiceInstall/ServiceControl tables (bounded; never an SCM access) ----
+    service_install_attempted: bool = False
+    service_install_status: str = "not_attempted"
+    service_install_detail: str | None = None
+    service_install_inventory: dict[str, object] = field(default_factory=dict)
+    service_control_attempted: bool = False
+    service_control_status: str = "not_attempted"
+    service_control_detail: str | None = None
+    service_control_inventory: dict[str, object] = field(default_factory=dict)
 
 
 def inspect_msi_file(file_path: Path) -> MsiSummary:
@@ -201,3 +210,13 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.registry_status = registry.status
     summary.registry_detail = registry.detail
     summary.registry_inventory = registry.as_payload()
+    service_installs = attempt.service_installs
+    summary.service_install_attempted = service_installs.attempted
+    summary.service_install_status = service_installs.status
+    summary.service_install_detail = service_installs.detail
+    summary.service_install_inventory = service_installs.as_payload()
+    service_controls = attempt.service_controls
+    summary.service_control_attempted = service_controls.attempted
+    summary.service_control_status = service_controls.status
+    summary.service_control_detail = service_controls.detail
+    summary.service_control_inventory = service_controls.as_payload()

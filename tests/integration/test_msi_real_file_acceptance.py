@@ -1142,3 +1142,83 @@ class TestRealRegistryInventory:
             assert not any(
                 "risk" in key or "verdict" in key for key in features
             )
+
+
+class TestRealServiceInventories:
+    """ServiceInstall/ServiceControl decoded from the real databases.
+
+    Static declarations only: no Service Control Manager query, no
+    service start/stop/delete, no registry access, and no account,
+    password or argument content is ever read or serialized. None of
+    the three genuine packages declares a service, so every result is
+    honestly absent — the fixture-based unit tests carry the decode
+    coverage.
+    """
+
+    @staticmethod
+    def _install(features: dict) -> dict:
+        return features["service_install_inventory"]
+
+    @staticmethod
+    def _control(features: dict) -> dict:
+        return features["service_control_inventory"]
+
+    def test_wix_reports_absent_service_tables(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_wix_msi())
+        si = self._install(features)
+        sc = self._control(features)
+        assert si["status"] == "service_install_table_absent"
+        assert si["decoded"] is False and si["rows_read"] == 0
+        assert si["detail"] is None
+        assert features["service_install_attempted"] is True
+        assert features["service_install_decoded"] is False
+        assert sc["status"] == "service_control_table_absent"
+        assert sc["decoded"] is False and sc["rows_read"] == 0
+        assert features["service_control_attempted"] is True
+        assert features["service_control_decoded"] is False
+        json.dumps(si, ensure_ascii=False)
+        json.dumps(sc, ensure_ascii=False)
+        # everything from earlier sprints stays decoded beside the absences
+        assert features["registry_status"] == "registry_table_absent"
+        assert features["custom_action_status"] == "decoded"
+        assert features["launch_condition_status"] == "decoded"
+
+    def test_node_and_mercurial_report_absent_service_tables(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        for msi_path in (_real_node_msi(), _real_mercurial_msi()):
+            features = extract_msi_features(msi_path)
+            si = self._install(features)
+            sc = self._control(features)
+            assert si["status"] == "service_install_table_absent"
+            assert sc["status"] == "service_control_table_absent"
+            assert features["service_install_status"] == "service_install_table_absent"
+            assert features["service_control_status"] == "service_control_table_absent"
+            # the genuinely decodable inventories remain intact
+            assert features["registry_status"] == "decoded"
+            assert features["file_table_status"] == "decoded"
+            assert features["media_table_status"] == "decoded"
+
+    def test_service_absence_never_adds_risk_semantics(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        for msi_path in (_real_wix_msi(), _real_node_msi(), _real_mercurial_msi()):
+            features = extract_msi_features(msi_path)
+            serialized_si = json.dumps(si := self._install(features))
+            serialized_sc = json.dumps(sc := self._control(features))
+            assert not any(
+                "risk" in key or "verdict" in key for key in features
+            )
+            assert features["table_contents_decoded"] is False
+            assert si["entries"] == [] and sc["entries"] == []
+            assert si["references_resolved"] == 0
+            assert sc["definitions_resolved"] == 0
+            # no sensitive-field placeholder can even exist without rows
+            assert "password_status" not in serialized_si
+            assert "password_status" not in serialized_sc

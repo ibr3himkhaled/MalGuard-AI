@@ -57,6 +57,22 @@ package metadata; the honesty keys state the boundaries outright:
   labels and Component_ relationship statuses against the existing
   Component inventory. The local Windows Registry is never read,
   written, enumerated or resolved; nothing here is a risk input.
+* ``service_install_inventory`` carries the bounded ServiceInstall
+  declarations: sanitized service/display names, documented-only
+  ServiceType/StartType/ErrorControl decomposition with unknown values
+  preserved, ``[~]``-null-separated dependency token counts (names
+  withheld), LoadOrderGroup as sanitized inert text and
+  presence-only StartName/Password/Arguments statuses established from
+  the raw string references alone. No service manager is contacted, no
+  account identity or credential is exposed, nothing is installed; none
+  of this is a risk input.
+* ``service_control_inventory`` carries the bounded ServiceControl
+  declarations: sanitized service-name references, the documented
+  install-time/uninstall-time event bits with unknown bits flagged,
+  presence-only Arguments and the documented null/0/1 Wait semantics.
+  References map against the decoded ServiceInstall names only, and an
+  unmatched control row is never a malicious verdict — services may be
+  managed elsewhere; nothing here is a risk input.
 * ``table_contents_decoded`` is still always ``False`` — defined as the
   *general* ability to decode arbitrary table rows (``CustomAction``
   targets, ``Directory`` paths, embedded-cabinet references), which no
@@ -156,6 +172,18 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "registry_status": summary.registry_status,
         "registry_decoded": summary.registry_status == "decoded",
         "registry_inventory": dict(summary.registry_inventory),
+        # ---- bounded ServiceInstall/ServiceControl declarations (never a
+        # risk input; a declared service is not an installed one, a service-
+        # control bit is not an executed event, and account/password cells
+        # are presence-only via their raw string references) ----
+        "service_install_attempted": summary.service_install_attempted,
+        "service_install_status": summary.service_install_status,
+        "service_install_decoded": summary.service_install_status == "decoded",
+        "service_install_inventory": dict(summary.service_install_inventory),
+        "service_control_attempted": summary.service_control_attempted,
+        "service_control_status": summary.service_control_status,
+        "service_control_decoded": summary.service_control_status == "decoded",
+        "service_control_inventory": dict(summary.service_control_inventory),
         # ---- structural validation and window honesty ----
         "structural_warnings": summary.structural_warnings,
         "file_size": summary.file_size,

@@ -96,6 +96,20 @@ __all__ = [
     "REGISTRY_VALUE_CATEGORIES",
     "REGISTRY_DECLARED_OPERATIONS",
     "REGISTRY_COMPONENT_STATUSES",
+    "ServiceInstallInventory",
+    "SERVICE_INSTALL_STATUSES",
+    "SERVICE_TYPE_FLAGS",
+    "SERVICE_START_TYPES",
+    "SERVICE_ERROR_CONTROL_BASE",
+    "SERVICE_FIELD_STATUSES",
+    "SERVICE_DEPENDENCY_STATUSES",
+    "SERVICE_GROUP_STATUSES",
+    "ServiceControlInventory",
+    "SERVICE_CONTROL_STATUSES",
+    "SERVICE_CONTROL_INSTALL_EVENTS",
+    "SERVICE_CONTROL_UNINSTALL_EVENTS",
+    "SERVICE_WAIT_STATUSES",
+    "SERVICE_DEFINITION_STATUSES",
     "PackageProperties",
     "decode_database_inventory",
     "decode_package_properties",
@@ -426,6 +440,124 @@ REGISTRY_COMPONENT_STATUSES: tuple[str, ...] = (
     "unknown",
 )
 
+#: Honest, mutually exclusive outcomes of one ServiceInstall-table decode
+#: and one ServiceControl-table decode.
+SERVICE_INSTALL_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "service_install_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+SERVICE_CONTROL_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "service_control_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
+#: Documented ServiceInstall.ServiceType bit flags (Microsoft Learn
+#: "ServiceInstall Table"). 0x0001/0x0002 are documented service types
+#: the installer itself cannot install; 0x0010/0x0020/0x0100 are the
+#: installable Win32 categories. Any other bit is unknown, never guessed.
+SERVICE_TYPE_FLAGS: tuple[tuple[int, str], ...] = (
+    (0x0001, "kernel_driver"),
+    (0x0002, "file_system_driver"),
+    (0x0010, "win32_own_process"),
+    (0x0020, "win32_shared_process"),
+    (0x0100, "interactive"),
+)
+_SERVICE_DOCUMENTED_TYPE_MASK = 0x0001 | 0x0002 | 0x0010 | 0x0020 | 0x0100
+
+#: Documented ServiceInstall.StartType values. A service-start
+#: declaration is package metadata, not a configured machine state.
+SERVICE_START_TYPES: dict[int, str] = {
+    0x0002: "auto_start",
+    0x0003: "demand_start",
+    0x0004: "disabled",
+}
+
+#: Documented ServiceInstall.ErrorControl base values plus the
+#: msidbServiceInstallErrorControlVital composite bit (0x8000).
+SERVICE_ERROR_CONTROL_BASE: dict[int, str] = {
+    0x0000: "ignore",
+    0x0001: "normal",
+    0x0003: "critical",
+}
+_SERVICE_ERROR_CONTROL_VITAL = 0x8000
+_SERVICE_ERROR_CONTROL_MASK = 0x0003 | 0x8000
+
+#: Documented ServiceControl.Event bit fields, per Microsoft Learn's
+#: "ServiceControl Table": install-time (0x0001 start, 0x0002 stop,
+#: 0x0008 delete) and uninstall-time (0x0010 start, 0x0020 stop,
+#: 0x0080 delete) events; 0x0004/0x0040 are documented as reserved and
+#: carry no event semantics, so they trip the unknown-bits flag too.
+SERVICE_CONTROL_INSTALL_EVENTS: tuple[tuple[int, str], ...] = (
+    (0x0001, "start"),
+    (0x0002, "stop"),
+    (0x0008, "delete"),
+)
+SERVICE_CONTROL_UNINSTALL_EVENTS: tuple[tuple[int, str], ...] = (
+    (0x0010, "start"),
+    (0x0020, "stop"),
+    (0x0080, "delete"),
+)
+_SERVICE_EVENT_MASK = 0x0001 | 0x0002 | 0x0008 | 0x0010 | 0x0020 | 0x0080
+
+#: Honest per-row account/password/arguments field states — presence
+#: only, established from the raw string-pool reference without ever
+#: decoding the sensitive content.
+SERVICE_FIELD_STATUSES: tuple[str, ...] = (
+    "absent",
+    "present_not_exposed",
+    "unavailable",
+    None,
+)
+
+#: Honest per-row Dependency-field states ([~]-null-separated documented
+#: list; token counts only, names never exposed).
+SERVICE_DEPENDENCY_STATUSES: tuple[str, ...] = (
+    "absent",
+    "empty",
+    "present",
+    "unavailable",
+    None,
+)
+
+#: Honest per-row LoadOrderGroup states.
+SERVICE_GROUP_STATUSES: tuple[str, ...] = (
+    "absent",
+    "empty",
+    "decoded",
+    "unavailable",
+    None,
+)
+
+#: Honest per-row Wait states: null is documented (wait 30 s), 0 and 1
+#: are the documented values; anything else stays unknown.
+SERVICE_WAIT_STATUSES: tuple[str, ...] = (
+    "absent",
+    "decoded",
+    "unknown",
+    "unavailable",
+    None,
+)
+
+#: Honest ServiceControl.Name -> ServiceInstall.Name mapping outcomes.
+SERVICE_DEFINITION_STATUSES: tuple[str, ...] = (
+    "resolved",
+    "ambiguous",
+    "not_found_in_decoded_service_installs",
+    "unavailable",
+)
+
 _FREESECT = 0xFFFFFFFF
 _ENDOFCHAIN = 0xFFFFFFFE
 #: MS-CFB: streams smaller than this live in the root entry's mini stream.
@@ -460,6 +592,8 @@ _MAX_SEQUENCE_TABLE_BYTES = 2 * 1024 * 1024
 _MAX_LAUNCH_CONDITION_BYTES = 512 * 1024
 _MAX_UPGRADE_BYTES = 1024 * 1024
 _MAX_REGISTRY_BYTES = 2 * 1024 * 1024
+_MAX_SERVICE_INSTALL_BYTES = 512 * 1024
+_MAX_SERVICE_CONTROL_BYTES = 512 * 1024
 _MAX_FILE_ROWS = 20000
 _MAX_FILE_INVENTORY_ENTRIES = 128
 _MAX_COMPONENT_ROWS = 60000
@@ -475,6 +609,10 @@ _MAX_UPGRADE_ROWS = 4096
 _MAX_UPGRADE_ENTRIES = 128
 _MAX_REGISTRY_ROWS = 4096
 _MAX_REGISTRY_ENTRIES = 128
+_MAX_SERVICE_INSTALL_ROWS = 4096
+_MAX_SERVICE_INSTALL_ENTRIES = 128
+_MAX_SERVICE_CONTROL_ROWS = 4096
+_MAX_SERVICE_CONTROL_ENTRIES = 128
 _MAX_FILENAME_LENGTH = 256
 _MAX_EXTENSION_LENGTH = 16
 _MAX_CABINET_NAME_LENGTH = 128
@@ -491,6 +629,9 @@ _MAX_LANGUAGE_ENTRIES = 32
 _MAX_REMOVE_ENTRIES = 128
 _MAX_REGISTRY_KEY_LENGTH = 256
 _MAX_REGISTRY_VALUE_REPORT = 65535
+_MAX_SERVICE_NAME_LENGTH = 256
+_MAX_LOAD_ORDER_GROUP_LENGTH = 128
+_MAX_DEPENDENCY_TOKENS = 64
 #: Overflow-safe aggregate bound: declared sizes saturate here and say so
 #: instead of growing without bound.
 _MAX_DECLARED_SIZE_TOTAL = 1 << 48
@@ -532,6 +673,8 @@ _READER_CAPS: dict[str, int] = {
     "launchcondition": _MAX_LAUNCH_CONDITION_BYTES,
     "upgrade": _MAX_UPGRADE_BYTES,
     "registry": _MAX_REGISTRY_BYTES,
+    "serviceinstall": _MAX_SERVICE_INSTALL_BYTES,
+    "servicecontrol": _MAX_SERVICE_CONTROL_BYTES,
 }
 
 _TABLE_MARKER = "\u4840"
@@ -1008,6 +1151,133 @@ class RegistryInventory:
 
 
 @dataclass
+class ServiceInstallInventory:
+    """One bounded, honest attempt at the ServiceInstall table.
+
+    Rows are *declarations* the installer database makes about services
+    it would install. Service names and display names are sanitized
+    inert text; the numeric fields are decomposed only where Microsoft
+    Learn's ServiceInstall-table page establishes the meaning; account
+    (StartName) and Password cells are established from the raw
+    string-pool reference alone — their content is never decoded,
+    returned, logged or expanded. No service manager is contacted and
+    no row proves a service exists on the machine.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    entries: list[dict[str, object]] = field(default_factory=list)
+    entries_truncated: bool = False
+    duplicate_service_name_rows: int = 0
+    unknown_service_type_rows: int = 0
+    unknown_start_type_rows: int = 0
+    unknown_error_control_rows: int = 0
+    component_names_known: int = 0
+    references_resolved: int = 0
+    references_missing: int = 0
+    references_unknown: int = 0
+    service_type_counts: dict[str, int] = field(default_factory=dict)
+    start_type_counts: dict[str, int] = field(default_factory=dict)
+    error_control_counts: dict[str, int] = field(default_factory=dict)
+    vital_error_control_rows: int = 0
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "entries": list(self.entries),
+            "entries_truncated": self.entries_truncated,
+            "duplicate_service_name_rows": self.duplicate_service_name_rows,
+            "unknown_service_type_rows": self.unknown_service_type_rows,
+            "unknown_start_type_rows": self.unknown_start_type_rows,
+            "unknown_error_control_rows": self.unknown_error_control_rows,
+            "component_names_known": self.component_names_known,
+            "references_resolved": self.references_resolved,
+            "references_missing": self.references_missing,
+            "references_unknown": self.references_unknown,
+            "service_type_counts": dict(self.service_type_counts),
+            "start_type_counts": dict(self.start_type_counts),
+            "error_control_counts": dict(self.error_control_counts),
+            "vital_error_control_rows": self.vital_error_control_rows,
+        }
+
+
+@dataclass
+class ServiceControlInventory:
+    """One bounded, honest attempt at the ServiceControl table.
+
+    Event bit fields are decomposed exactly per the documented table
+    (install-time vs uninstall-time), with unknown bits flagged and the
+    validated numeric value preserved. Raw Arguments are never exposed;
+    Wait follows the documented null/0/1 semantics with anything else
+    unknown. References resolve only against the decoded ServiceInstall
+    inventory — a service-control reference without a ServiceInstall
+    row targets a service managed elsewhere and is not malicious.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    entries: list[dict[str, object]] = field(default_factory=list)
+    entries_truncated: bool = False
+    duplicate_service_control_rows: int = 0
+    install_event_rows: int = 0
+    uninstall_event_rows: int = 0
+    unknown_event_rows: int = 0
+    component_names_known: int = 0
+    references_resolved: int = 0
+    references_missing: int = 0
+    references_unknown: int = 0
+    definitions_resolved: int = 0
+    definitions_ambiguous: int = 0
+    definitions_not_found: int = 0
+    definitions_unavailable: int = 0
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "entries": list(self.entries),
+            "entries_truncated": self.entries_truncated,
+            "duplicate_service_control_rows": self.duplicate_service_control_rows,
+            "install_event_rows": self.install_event_rows,
+            "uninstall_event_rows": self.uninstall_event_rows,
+            "unknown_event_rows": self.unknown_event_rows,
+            "component_names_known": self.component_names_known,
+            "references_resolved": self.references_resolved,
+            "references_missing": self.references_missing,
+            "references_unknown": self.references_unknown,
+            "definitions_resolved": self.definitions_resolved,
+            "definitions_ambiguous": self.definitions_ambiguous,
+            "definitions_not_found": self.definitions_not_found,
+            "definitions_unavailable": self.definitions_unavailable,
+        }
+
+
+@dataclass
 class DatabaseInventory:
     """Everything one bounded database decode reports."""
 
@@ -1018,6 +1288,8 @@ class DatabaseInventory:
     launch_conditions: LaunchConditionInventory
     upgrade: UpgradeInventory
     registry: RegistryInventory
+    service_installs: ServiceInstallInventory
+    service_controls: ServiceControlInventory
 
 
 def _sanitize_text(value: str, limit: int) -> str:
@@ -2731,6 +3003,579 @@ def _decode_registry(
     return inventory
 
 
+def _service_ref_status(raw_ref: int, strings: list[str]) -> str | None:
+    """Presence-only status for one sensitive Formatted cell.
+
+    The raw string-pool reference alone establishes absence (raw ``0``)
+    or a valid non-empty presence — the referenced content is never
+    decoded, returned, logged or expanded.
+    """
+    if raw_ref == 0:
+        return "absent"
+    if 1 <= raw_ref <= len(strings):
+        return "present_not_exposed"
+    return "unavailable"
+
+
+def _decode_service_installs(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+) -> ServiceInstallInventory:
+    """Decode the bounded ServiceInstall table.
+
+    Service declarations only: names/display names are sanitized inert
+    text, numeric fields decompose per the documented ServiceInstall
+    TableRow semantics, Dependencies are counted as documented
+    ``[~]``-null-separated tokens (never exposed), StartName and
+    Password are presence-only via their raw pool references, and
+    Components resolve against the existing bounded inventory. Nothing
+    is installed, installed, queried or executed.
+    """
+    inventory = ServiceInstallInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(status: str, detail: str | None = None) -> ServiceInstallInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    blocks = _column_blocks(payloads)
+    if blocks is None:
+        return fail("unreadable", "column_rows_misaligned")
+    stream_status, stream_detail, payload = _table_stream_status(
+        reader, "serviceinstall"
+    )
+    if stream_status == "absent":
+        return fail("service_install_table_absent")
+    if stream_status != "present":
+        return fail(stream_status, stream_detail)
+    try:
+        columns = _table_schema(strings, blocks, "serviceinstall")
+    except ValueError as exc:
+        return fail("schema_unsupported", str(exc))
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    if "serviceinstall" not in widths or not widths["serviceinstall"][1]:
+        return fail(
+            "schema_unsupported",
+            "serviceinstall:serviceinstall_column_missing_or_not_string",
+        )
+    if "name" not in widths or not widths["name"][1]:
+        return fail("schema_unsupported", "serviceinstall:name_column_missing_or_not_string")
+    for required_int in ("servicetype", "starttype", "errorcontrol"):
+        if required_int not in widths or widths[required_int][1]:
+            return fail(
+                "schema_unsupported",
+                f"serviceinstall:{required_int}_column_missing_or_not_integer",
+            )
+    if "component_" not in widths or not widths["component_"][1]:
+        return fail(
+            "schema_unsupported",
+            "serviceinstall:component_column_missing_or_not_string",
+        )
+    for optional in (
+        "displayname",
+        "loadordergroup",
+        "dependencies",
+        "startname",
+        "password",
+        "arguments",
+        "description",
+    ):
+        if optional in widths and not widths[optional][1]:
+            return fail(
+                "schema_unsupported", f"serviceinstall:{optional}_column_not_string"
+            )
+    try:
+        rows, cells = _decode_table_cells(payload, columns)
+    except ValueError as exc:
+        return fail("unreadable", str(exc))
+    inventory.rows_read = rows
+    if rows > _MAX_SERVICE_INSTALL_ROWS:
+        inventory.rows_truncated = True
+    processed = min(rows, _MAX_SERVICE_INSTALL_ROWS)
+
+    service_type_width = widths["servicetype"][0]
+    start_type_width = widths["starttype"][0]
+    error_control_width = widths["errorcontrol"][0]
+
+    component_names, (component_status, _detail, _rr, _rd, _rt) = (
+        _decode_component_table(reader, strings, blocks)
+    )
+    if component_status == "decoded":
+        inventory.component_names_known = len(component_names)
+    component_folded = (
+        {name.casefold() for name in component_names}
+        if component_status == "decoded"
+        else set()
+    )
+
+    type_counts: dict[str, int] = {}
+    start_counts: dict[str, int] = {}
+    error_counts: dict[str, int] = {}
+
+    def bump(counter: dict[str, int], label: str | None) -> None:
+        if label is None:
+            return
+        counter[label] = counter.get(label, 0) + 1
+
+    seen_names: set[str] = set()
+    for row_index in range(processed):
+        try:
+            service_key = _string_cell(
+                cells["serviceinstall"][row_index], strings
+            )
+        except ValueError:
+            inventory.rows_invalid += 1  # ServiceInstall is the primary key
+            continue
+        try:
+            name_text = _string_cell(cells["name"][row_index], strings)
+        except ValueError:
+            name_text = None
+        try:
+            component_text = _string_cell(
+                cells["component_"][row_index], strings
+            )
+        except ValueError:
+            component_text = None
+        service_type = _int_cell(cells["servicetype"][row_index], service_type_width)
+        start_type = _int_cell(cells["starttype"][row_index], start_type_width)
+        error_control = _int_cell(
+            cells["errorcontrol"][row_index], error_control_width
+        )
+        if (
+            service_key is None
+            or name_text is None
+            or service_type is None
+            or start_type is None
+            or error_control is None
+            or component_text is None
+        ):
+            # ServiceInstall, Name, ServiceType, StartType, ErrorControl
+            # and Component_ are all required (non-null per the table)
+            inventory.rows_invalid += 1
+            continue
+        folded_name = name_text.casefold()
+        if folded_name in seen_names:
+            inventory.duplicate_service_name_rows += 1
+        else:
+            seen_names.add(folded_name)
+
+        unknown_type_bits = bool(
+            service_type & ~_SERVICE_DOCUMENTED_TYPE_MASK
+        )
+        type_decomposed = {
+            flag: bool(service_type & mask) for mask, flag in SERVICE_TYPE_FLAGS
+        }
+        if unknown_type_bits or service_type == 0:
+            type_status = "unknown"
+            inventory.unknown_service_type_rows += 1
+        else:
+            type_status = "decoded"
+        if type_status == "decoded":
+            for mask, flag in SERVICE_TYPE_FLAGS:
+                if type_decomposed[flag]:
+                    bump(type_counts, flag)
+
+        start_label = SERVICE_START_TYPES.get(start_type)
+        start_status = "decoded" if start_label is not None else "unknown"
+        if start_status == "decoded":
+            bump(start_counts, start_label)
+        else:
+            inventory.unknown_start_type_rows += 1
+
+        error_unknown_bits = bool(
+            error_control & ~_SERVICE_ERROR_CONTROL_MASK
+        )
+        error_vital = bool(error_control & _SERVICE_ERROR_CONTROL_VITAL)
+        error_label = (
+            SERVICE_ERROR_CONTROL_BASE.get(error_control & 0x0003)
+            if not error_unknown_bits
+            else None
+        )
+        if error_label is not None and not error_unknown_bits:
+            error_status = "decoded"
+            bump(error_counts, error_label)
+        else:
+            error_status = "unknown"
+            inventory.unknown_error_control_rows += 1
+        if error_vital:
+            inventory.vital_error_control_rows += 1
+
+        display_name: str | None = None
+        display_status: str | None
+        if "displayname" in widths:
+            try:
+                raw_display = _string_cell(
+                    cells["displayname"][row_index], strings
+                )
+            except ValueError:
+                display_status = "unavailable"
+            else:
+                if raw_display is None:
+                    display_status = "absent"
+                else:
+                    display_name = _sanitize_text(
+                        raw_display, _MAX_SERVICE_NAME_LENGTH
+                    )
+                    display_status = "decoded"
+        else:
+            display_status = None
+
+        group_status: str | None
+        group_text: str | None = None
+        if "loadordergroup" in widths:
+            try:
+                raw_group = _string_cell(
+                    cells["loadordergroup"][row_index], strings
+                )
+            except ValueError:
+                group_status = "unavailable"
+            else:
+                if raw_group is None:
+                    group_status = "absent"
+                elif raw_group == "":
+                    group_status = "empty"  # documented: not in a group
+                else:
+                    group_status = "decoded"
+                    group_text = _sanitize_text(
+                        raw_group, _MAX_LOAD_ORDER_GROUP_LENGTH
+                    )
+        else:
+            group_status = None
+
+        dependency_status: str | None
+        dependency_count: int | None = None
+        dependencies_truncated = False
+        if "dependencies" in widths:
+            try:
+                raw_deps = _string_cell(cells["dependencies"][row_index], strings)
+            except ValueError:
+                dependency_status = "unavailable"
+            else:
+                if raw_deps is None:
+                    dependency_status = "absent"
+                elif raw_deps == "":
+                    dependency_status = "empty"
+                else:
+                    tokens = [t for t in raw_deps.split("[~]") if t.strip()]
+                    if len(tokens) > _MAX_DEPENDENCY_TOKENS:
+                        dependencies_truncated = True
+                    dependency_count = len(tokens)
+                    dependency_status = "present"
+        else:
+            dependency_status = None
+
+        start_name_status: str | None = (
+            _service_ref_status(cells["startname"][row_index], strings)
+            if "startname" in widths
+            else None
+        )
+        password_status: str | None = (
+            _service_ref_status(cells["password"][row_index], strings)
+            if "password" in widths
+            else None
+        )
+        arguments_status: str | None = (
+            _service_ref_status(cells["arguments"][row_index], strings)
+            if "arguments" in widths
+            else None
+        )
+
+        if component_status == "decoded":
+            if component_text.casefold() in component_folded:
+                component_ref_status = "resolved"
+                inventory.references_resolved += 1
+            else:
+                component_ref_status = "unresolved"
+                inventory.references_missing += 1
+        else:
+            component_ref_status = "unknown"
+            inventory.references_unknown += 1
+
+        inventory.rows_decoded += 1
+        if len(inventory.entries) < _MAX_SERVICE_INSTALL_ENTRIES:
+            inventory.entries.append(
+                {
+                    "service_name": _sanitize_text(
+                        name_text, _MAX_SERVICE_NAME_LENGTH
+                    ),
+                    "display_name": display_name,
+                    "display_name_status": display_status,
+                    "service_type_value": service_type,
+                    "service_type_decomposed": type_decomposed,
+                    "service_type_unknown_bits": unknown_type_bits,
+                    "service_type_status": type_status,
+                    "start_type_value": start_type,
+                    "start_type_label": start_label,
+                    "start_type_status": start_status,
+                    "error_control_value": error_control,
+                    "error_control_label": error_label,
+                    "error_control_vital": error_vital,
+                    "error_control_status": error_status,
+                    "load_order_group": group_text,
+                    "load_order_group_status": group_status,
+                    "dependencies_status": dependency_status,
+                    "dependency_entry_count": dependency_count,
+                    "dependencies_truncated": dependencies_truncated,
+                    "start_name_status": start_name_status,
+                    "password_status": password_status,
+                    "arguments_status": arguments_status,
+                    "component_status": component_ref_status,
+                }
+            )
+        else:
+            inventory.entries_truncated = True
+    inventory.service_type_counts = type_counts
+    inventory.start_type_counts = start_counts
+    inventory.error_control_counts = error_counts
+    inventory.decoded = True
+    return inventory
+
+
+def _decode_service_controls(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    service_installs: ServiceInstallInventory,
+) -> ServiceControlInventory:
+    """Decode the bounded ServiceControl table.
+
+    Event bits decompose exactly per the documented table, Arguments
+    stay presence-only via their raw pool references, Wait follows the
+    documented null/0/1 semantics, and every Name reference maps against
+    the decoded ServiceInstall names only — honestly unknown when that
+    inventory is unavailable or truncated, and never a malicious verdict
+    for definitions managed elsewhere.
+    """
+    inventory = ServiceControlInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(status: str, detail: str | None = None) -> ServiceControlInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    blocks = _column_blocks(payloads)
+    if blocks is None:
+        return fail("unreadable", "column_rows_misaligned")
+    stream_status, stream_detail, payload = _table_stream_status(
+        reader, "servicecontrol"
+    )
+    if stream_status == "absent":
+        return fail("service_control_table_absent")
+    if stream_status != "present":
+        return fail(stream_status, stream_detail)
+    try:
+        columns = _table_schema(strings, blocks, "servicecontrol")
+    except ValueError as exc:
+        return fail("schema_unsupported", str(exc))
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    if "servicecontrol" not in widths or not widths["servicecontrol"][1]:
+        return fail(
+            "schema_unsupported",
+            "servicecontrol:servicecontrol_column_missing_or_not_string",
+        )
+    if "name" not in widths or not widths["name"][1]:
+        return fail(
+            "schema_unsupported", "servicecontrol:name_column_missing_or_not_string"
+        )
+    if "event" not in widths or widths["event"][1]:
+        return fail(
+            "schema_unsupported", "servicecontrol:event_column_missing_or_not_integer"
+        )
+    if "component_" not in widths or not widths["component_"][1]:
+        return fail(
+            "schema_unsupported",
+            "servicecontrol:component_column_missing_or_not_string",
+        )
+    if "arguments" in widths and not widths["arguments"][1]:
+        return fail("schema_unsupported", "servicecontrol:arguments_column_not_string")
+    if "wait" in widths and widths["wait"][1]:
+        return fail(
+            "schema_unsupported", "servicecontrol:wait_column_not_integer"
+        )
+    try:
+        rows, cells = _decode_table_cells(payload, columns)
+    except ValueError as exc:
+        return fail("unreadable", str(exc))
+    inventory.rows_read = rows
+    if rows > _MAX_SERVICE_CONTROL_ROWS:
+        inventory.rows_truncated = True
+    processed = min(rows, _MAX_SERVICE_CONTROL_ROWS)
+    event_width = widths["event"][0]
+    wait_width = widths.get("wait", (2, False))[0]
+
+    component_names, (component_status, _detail, _rr, _rd, _rt) = (
+        _decode_component_table(reader, strings, blocks)
+    )
+    if component_status == "decoded":
+        inventory.component_names_known = len(component_names)
+    component_folded = (
+        {name.casefold() for name in component_names}
+        if component_status == "decoded"
+        else set()
+    )
+
+    # cross-table mapping basis: honest availability only — a truncated
+    # ServiceInstall decode (rows or serialized entries) cannot prove a
+    # service is NOT defined there
+    install_names_available = (
+        service_installs.decoded
+        and not service_installs.rows_truncated
+        and not service_installs.entries_truncated
+    )
+    definition_counts: dict[str, int] = {}
+    if install_names_available:
+        for name_fold in (
+            str(entry["service_name"]).casefold()
+            for entry in service_installs.entries
+        ):
+            definition_counts[name_fold] = (
+                definition_counts.get(name_fold, 0) + 1
+            )
+
+    seen_controls: set[str] = set()
+    for row_index in range(processed):
+        try:
+            service_key = _string_cell(
+                cells["servicecontrol"][row_index], strings
+            )
+        except ValueError:
+            inventory.rows_invalid += 1  # ServiceControl is the primary key
+            continue
+        try:
+            name_text = _string_cell(cells["name"][row_index], strings)
+        except ValueError:
+            name_text = None
+        try:
+            component_text = _string_cell(
+                cells["component_"][row_index], strings
+            )
+        except ValueError:
+            component_text = None
+        event_value = _int_cell(cells["event"][row_index], event_width)
+        if (
+            service_key is None
+            or name_text is None
+            or event_value is None
+            or component_text is None
+        ):
+            # ServiceControl, Name, Event and Component_ are all required
+            inventory.rows_invalid += 1
+            continue
+        folded_key = service_key.casefold()
+        if folded_key in seen_controls:
+            inventory.duplicate_service_control_rows += 1
+        else:
+            seen_controls.add(folded_key)
+
+        unknown_event_bits = bool(
+            event_value & ~_SERVICE_EVENT_MASK
+        )
+        install_events = [
+            label
+            for mask, label in SERVICE_CONTROL_INSTALL_EVENTS
+            if event_value & mask
+        ]
+        uninstall_events = [
+            label
+            for mask, label in SERVICE_CONTROL_UNINSTALL_EVENTS
+            if event_value & mask
+        ]
+        if install_events:
+            inventory.install_event_rows += 1
+        if uninstall_events:
+            inventory.uninstall_event_rows += 1
+        if unknown_event_bits:
+            inventory.unknown_event_rows += 1
+
+        wait_value: int | None
+        wait_status: str | None
+        if "wait" in widths:
+            raw_wait = _int_cell(cells["wait"][row_index], wait_width)
+            if raw_wait is None:
+                wait_status = "absent"  # documented: wait like value 1
+                wait_value = None
+            elif raw_wait in (0, 1):
+                wait_status = "decoded"
+                wait_value = raw_wait
+            else:
+                wait_status = "unknown"
+                wait_value = raw_wait
+        else:
+            wait_status = None
+            wait_value = None
+
+        arguments_status: str | None = (
+            _service_ref_status(cells["arguments"][row_index], strings)
+            if "arguments" in widths
+            else None
+        )
+
+        if not install_names_available:
+            definition_status = "unavailable"
+            inventory.definitions_unavailable += 1
+        else:
+            name_fold = name_text.casefold()
+            count = definition_counts.get(name_fold, 0)
+            if count == 1:
+                definition_status = "resolved"
+                inventory.definitions_resolved += 1
+            elif count > 1:
+                definition_status = "ambiguous"
+                inventory.definitions_ambiguous += 1
+            else:
+                definition_status = "not_found_in_decoded_service_installs"
+                inventory.definitions_not_found += 1
+
+        if component_status == "decoded":
+            if component_text.casefold() in component_folded:
+                component_ref_status = "resolved"
+                inventory.references_resolved += 1
+            else:
+                component_ref_status = "unresolved"
+                inventory.references_missing += 1
+        else:
+            component_ref_status = "unknown"
+            inventory.references_unknown += 1
+
+        inventory.rows_decoded += 1
+        if len(inventory.entries) < _MAX_SERVICE_CONTROL_ENTRIES:
+            inventory.entries.append(
+                {
+                    "service_name": _sanitize_text(
+                        name_text, _MAX_SERVICE_NAME_LENGTH
+                    ),
+                    "event_value": event_value,
+                    "install_events": install_events,
+                    "uninstall_events": uninstall_events,
+                    "unknown_event_bits": unknown_event_bits,
+                    "arguments_status": arguments_status,
+                    "wait_status": wait_status,
+                    "wait_value": wait_value,
+                    "service_definition_status": definition_status,
+                    "component_status": component_ref_status,
+                }
+            )
+        else:
+            inventory.entries_truncated = True
+    inventory.decoded = True
+    return inventory
+
+
+def _service_decoders(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+) -> tuple[ServiceInstallInventory, ServiceControlInventory]:
+    """Decode both service tables; installs provide the mapping basis."""
+    installs = _decode_service_installs(reader, strings, payloads)
+    return installs, _decode_service_controls(reader, strings, payloads, installs)
+
+
 def _decode_custom_actions_table(
     reader: _BoundedCfbReader, strings: list[str], blocks: list[list[int]]
 ) -> CustomActionInventory:
@@ -3191,6 +4036,18 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            ServiceInstallInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
+            ServiceControlInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
         )
     assert reader is not None and payloads is not None and strings is not None
     files, media = _decode_file_inventory(reader, payloads, strings)
@@ -3202,6 +4059,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         _decode_launch_conditions(reader, strings, payloads),
         _decode_upgrade(reader, strings, payloads),
         _decode_registry(reader, strings, payloads),
+        *_service_decoders(reader, strings, payloads),
     )
 
 

@@ -1,0 +1,147 @@
+{
+  "sprint": "msi_service_install_control_static_analysis",
+  "decision": "MSI_SERVICE_INSTALL_CONTROL_STATIC_ANALYSIS_IMPLEMENTED",
+  "date": "2026-10-19",
+  "base_commit": "e39d57a",
+  "commit_message": "feat(msi): decode the bounded ServiceInstall and ServiceControl tables with documented-only service/event semantics, presence-only sensitive cells and safe cross-table reference mapping (MSI_SERVICE_INSTALL_CONTROL_STATIC_ANALYSIS_IMPLEMENTED)",
+  "scope": "bounded static decoding of the MSI ServiceInstall and ServiceControl tables: schema validated from actual _Columns metadata, documented-only ServiceType/StartType/ErrorControl/Event/Wait semantics with unknown values preserved, presence-only StartName/Password/Arguments via raw string-pool references (content never decoded), [~] dependency token counts with names withheld, sanitized inert service/display names, Component_ resolution against the reused Component inventory, and ServiceControl-to-ServiceInstall mapping with honest unavailability; declarations only - no service is installed, started, stopped, queried or deleted, nothing is executed and no service controller is contacted",
+  "realized_capabilities": [
+    "ServiceInstall table decoded through the validated _Columns schema (no hard-coded layout; declared integer widths honored generically)",
+    "Documented ServiceType flag decomposition: kernel_driver / file_system_driver / win32_own_process / win32_shared_process / interactive; unknown bits or a zero value stay unknown with the value preserved",
+    "Documented StartType labels: auto_start / demand_start / disabled; boot, system and any other value stays unknown (start declarations are never treated as machine state)",
+    "Documented ErrorControl labels: ignore / normal / critical plus the 0x8000 vital composite bit; base 2 or undocumented bits stay unknown",
+    "Documented LoadOrderGroup handling: sanitized bounded inert text, present/absent/empty/unavailable statuses",
+    "Dependencies parsed for counts only per the documented [~]-null-separated syntax; dependency and group names never exposed; truncated counts flagged",
+    "StartName, Password and Arguments are presence-only by construction (raw pool ref > 0 implies present_not_exposed without decoding the string); no account classification by substring",
+    "ServiceControl Event decomposition: install-time start/stop/delete (0x1/0x2/0x8) and uninstall-time start/stop/delete (0x10/0x20/0x80); reserved 0x4/0x40 and undocumented bits flag unknown_event_bits with the numeric value preserved",
+    "ServiceControl Wait per documented semantics: null = absent (default wait), 0/1 decoded, anything else unknown; values never treated as loosely interchangeable booleans",
+    "Component_ resolution statuses (resolved/unresolved/unknown) against the reused _decode_component_table name set; identifiers never exposed",
+    "ServiceControl.Name mapped casefolded against decoded ServiceInstall names: resolved / ambiguous (duplicates counted) / not_found_in_decoded_service_installs / unavailable; an unmatched reference is never a malicious verdict",
+    "Rows/entries caps with separate truncation flags; truncated install decoding honestly degrades mapping to unavailable instead of proving definitions absent",
+    "Aggregate counts: service_type_counts, start_type_counts, error_control_counts, vital_error_control_rows, install/uninstall/unknown event rows, definition-status counts",
+    "Duplicate ServiceInstall names (casefolded) and duplicate ServiceControl primary keys counted honestly"
+  ],
+  "schemas_observed": {
+    "service_install_fixture_schema": "(serviceinstall str, name str, displayname str, servicetype i4, starttype i4, errorcontrol i4, loadordergroup str, dependencies str, startname str, password str, arguments str, component_ str)",
+    "service_control_fixture_schema": "(servicecontrol str, name str, event i2, arguments str, wait i2, component_ str)",
+    "real_packages": "none of the three genuine packages carries either table (honestly reported absent; no data observed, so no real-package schema is claimed)",
+    "schema_policy": "required serviceinstall/servicecontrol, name, component_ string columns and the required integer columns; optional fields must be correctly typed when present; the documented trailing Description column is tolerated and not exposed; failures reported as schema_unsupported with the exact column detail before any row decode"
+  },
+  "numeric_semantics_implemented": {
+    "reference": "Microsoft Learn 'ServiceInstall Table' and 'ServiceControl Table' pages",
+    "service_type": {
+      "kernel_driver": "0x0001 (documented type the installer cannot install)",
+      "file_system_driver": "0x0002 (documented type the installer cannot install)",
+      "win32_own_process": "0x0010",
+      "win32_shared_process": "0x0020",
+      "interactive": "0x0100 (combined with own/shared)",
+      "unknown_policy": "any other bit or zero value: status unknown with the raw value preserved; never guessed"
+    },
+    "start_type": {
+      "auto_start": "0x0002",
+      "demand_start": "0x0003",
+      "disabled": "0x0004",
+      "unknown_policy": "boot/system (0x0/0x1) are documented values the installer cannot use and stay unknown with the value preserved"
+    },
+    "error_control": {
+      "ignore": "0x0000",
+      "normal": "0x0001",
+      "critical": "0x0003",
+      "vital_composite_bit": "0x8000 reported as error_control_vital",
+      "unknown_policy": "base 2, undocumented bits, or unknown-bits present: status unknown with the raw value preserved"
+    },
+    "event": {
+      "install_time": {"start": "0x0001", "stop": "0x0002", "delete": "0x0008"},
+      "uninstall_time": {"start": "0x0010", "stop": "0x0020", "delete": "0x0080"},
+      "unknown_policy": "reserved 0x0004/0x0040 and every undocumented bit set unknown_event_bits; the validated numeric value is always preserved; decoding a bit is not executing an event"
+    },
+    "wait": {
+      "absent": "null cell (documented: behave like value 1)",
+      "decoded": "0 = pending-state only, 1 = wait",
+      "unknown_policy": "any other value stays unknown with the value preserved; never loosely mapped onto booleans"
+    }
+  },
+  "exposure_policy": {
+    "service_and_display_names": "sanitized bounded inert text (256 cap; control chars stripped; Unicode kept; script-like text inert)",
+    "load_order_group": "sanitized bounded inert text (128 cap; unexpanded; never used to query a group)",
+    "dependencies": "counted [~]-separated tokens only (cap 64, truncation flagged); dependency/group names never exposed",
+    "start_name": "presence-only via the raw string-pool reference: absent / present_not_exposed / unavailable; account identity never decoded, classified or logged",
+    "password": "presence-only via the raw string-pool reference; content never decoded, returned, logged or expanded",
+    "arguments": "presence-only via the raw string-pool reference in both tables; never expanded, resolved or interpreted",
+    "service_control_references": "casefolded name mapping status only; unmatched controls are services managed elsewhere, never malicious and never queried",
+    "component_identifiers": "relationship status only",
+    "risk_inputs": "none - no risk key exists anywhere in either inventory and no risk weight was added for any service observation"
+  },
+  "resource_limits": {
+    "serviceinstall_stream_budget_bytes": 524288,
+    "servicecontrol_stream_budget_bytes": 524288,
+    "rows_processed_per_table": 4096,
+    "serialized_entries_per_table": 128,
+    "name_cap": 256,
+    "load_order_group_cap": 128,
+    "dependency_token_cap": 64,
+    "msi_inspection_window": "unchanged, 50 MiB"
+  },
+  "status_vocabularies": {
+    "service_install": ["not_attempted", "decoded", "service_install_table_absent", "unreadable", "refs_too_wide", "codepage_unsupported", "limit_exceeded", "schema_unsupported"],
+    "service_control": ["not_attempted", "decoded", "service_control_table_absent", "unreadable", "refs_too_wide", "codepage_unsupported", "limit_exceeded", "schema_unsupported"],
+    "sensitive_field": ["absent", "present_not_exposed", "unavailable", "schema-absent None"],
+    "dependency_field": ["absent", "empty", "present", "unavailable", "schema-absent None"],
+    "group_field": ["absent", "empty", "decoded", "unavailable", "schema-absent None"],
+    "wait_field": ["absent", "decoded", "unknown", "unavailable", "schema-absent None"],
+    "service_definition": ["resolved", "ambiguous", "not_found_in_decoded_service_installs", "unavailable"],
+    "component_relationship": ["resolved", "unresolved", "unknown"],
+    "partial_result_semantics": "row truncation and entry truncation flagged separately; truncated install decoding yields honest unavailable mapping (cannot prove a definition is absent); every failure path preserves all previously decoded inventories"
+  },
+  "real_package_inventory": {
+    "samples_kept_outside_repository": true,
+    "packages_tested": [
+      {"file": "wix-cli-x64.msi", "service_install": "service_install_table_absent", "service_control": "service_control_table_absent", "other_inventories": "intact (registry honestly absent for WiX as documented previously)"},
+      {"file": "node-v22.23.3-x64.msi", "service_install": "service_install_table_absent", "service_control": "service_control_table_absent", "other_inventories": "intact incl. decoded Registration metadata"},
+      {"file": "mercurial-1.6.2.msi", "service_install": "service_install_table_absent", "service_control": "service_control_table_absent", "other_inventories": "intact incl. decoded Registry inventory"}
+    ],
+    "honest_absence_rule": "a valid but absent table is never reported as malformed and present-but-unsupported schemas are never reported as empty; no rows were fabricated for packages without services"
+  },
+  "coverage_consequence": {
+    "statement": "because no genuine package carries a service table, decode coverage rests on synthetic CFB fixtures exercising the real schema validation and row-decoding code (not mocks) across CFB v3 and the CFB v4 4096-sector path",
+    "synthetic_classification_counts": {
+      "service_install_rows": 4,
+      "service_control_rows": 4,
+      "duplicate_service_name_rows": 1,
+      "ambiguous_definitions": 1,
+      "vital_error_control_rows": 1,
+      "unknown_start_type_rows": 1,
+      "unknown_error_control_rows": 1,
+      "unknown_event_rows": 1
+    }
+  },
+  "tests": {
+    "decoder_unit": {"file": "tests/unit/test_analyzers/test_msi_database.py", "passed": 156, "new": 14},
+    "real_file_acceptance": {"file": "tests/integration/test_msi_real_file_acceptance.py", "passed": 37, "new": 3},
+    "msi_regression_sweep": {"scope": "test_msi_analyzer.py + tests/integration/test_msi_validation.py + decoder tests", "passed": 200},
+    "ml_compatibility_gate": {"scope": "test_compatibility_matrix.py + test_capability_routing.py", "passed": 100, "note": "MSI remains static-only; refused inference is not a prediction"},
+    "fastapi_workflow_subset": {"passed": 3},
+    "ruff": "All checks passed! on all five touched files (2 auto-fixes: import sort, line split)"
+  },
+  "privacy_proofs": {
+    "password_text_absent_from_serialization": "verified for fixture rows (SuperSecretPassword1, AdminAccount, LocalSystem, argument strings, dependency/group names withheld; GroupAlpha exposed deliberately as inert load-order text)",
+    "real_packages": "no service rows exist, so no sensitive placeholder can appear; test asserts password_status absent from serialized payloads"
+  },
+  "safety_confirmations": {
+    "no_service_manager_access": "no SCM or Windows service API call exists in the diff; nothing installed, started, stopped, queried or deleted",
+    "no_registry_access": "the local Windows Registry was never read or written by this sprint's code",
+    "no_execution": "no CustomAction, condition, service bit, command argument or dependency was evaluated or executed",
+    "no_risk_weights": "no risk key, weight or verdict shortcut exists for service presence, counts, start types, driver types, error control, events, dependencies, accounts, passwords, references or component relations",
+    "ml_unchanged": "no training, activation, promotion or routing change; model artifacts byte-identical (xgboost a763c06f...cf706e7fc58c7ab8, lightgbm 71cea658...a091ded5fe, random_forest 9925e613...e28e0d19eb)",
+    "artifacts_hygiene": "no binaries, installers, CABs, samples, credentials or scratch paths committed",
+    "push": false
+  },
+  "known_limitations": [
+    "fixture numeric widths: ServiceType/StartType/ErrorControl i4 and Event/Wait i2 in the default schema; other declared widths are honored generically but less exercised",
+    "a synthetic Wait = 0 is indistinguishable from null in the fixture raw encoding (raw 0 is the null cell); the decoder distinguishes them from real encodings (raw 0x8000 debiases to 0) and null is documented as wait-like",
+    "ServiceInstall.Description is tolerated in the schema but not exposed",
+    "zero-row service tables report *_table_absent (zero-size-stream absence convention carried from the Registry sprint)",
+    "no genuine package defines or controls a service, so real-file coverage asserts honest absence plus intact neighboring inventories",
+    "all previously documented limitations (sensitive MSI fields withheld, Property allowlist, CA ExtendedType, no general arbitrary-row decoding, long-refs refusal) remain unchanged"
+  ]
+}
