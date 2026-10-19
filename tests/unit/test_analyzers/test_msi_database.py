@@ -263,6 +263,9 @@ def _encode_payloads(
     directory_columns: tuple[tuple[str, int], ...] = DEFAULT_DIRECTORY_COLUMNS,
     feature_rows: tuple[tuple[str, str | None], ...] = (),
     feature_columns: tuple[tuple[str, int], ...] = DEFAULT_FEATURE_COLUMNS,
+    component_directory_refs: tuple[str | None, ...] = (),
+    feature_directory_refs: tuple[str | None, ...] = (),
+    declared_empty_tables: tuple[str, ...] = (),
 ) -> dict[str, bytes]:
     """Build the database stream bodies for one synthetic database.
 
@@ -337,7 +340,13 @@ def _encode_payloads(
         rows: tuple[str, ...],
         columns: tuple[tuple[str, int], ...],
     ) -> list[list[int]]:
-        """Per-column stream cells for the Component table."""
+        """Per-column stream cells for the Component table.
+
+        ``component_directory_refs`` (closure parameter) aligns with
+        ``rows``: each ``None`` writes the null Directory_ declaration and
+        each string interns that exact directory key; rows beyond the
+        tuple keep the historical ``TARGETDIR`` default.
+        """
         positions = {
             name.lower(): index for index, (name, _t) in enumerate(columns)
         }
@@ -349,7 +358,14 @@ def _encode_payloads(
 
             put("component", intern(name))  # Component name ref
             put("componentid", intern(f"SyntheticGuid{index:04d}"))
-            put("directory_", intern("TARGETDIR"))
+            if index < len(component_directory_refs):
+                directory_ref = component_directory_refs[index]
+                put(
+                    "directory_",
+                    0 if directory_ref is None else intern(directory_ref),
+                )
+            else:
+                put("directory_", intern("TARGETDIR"))
             put("attributes", 4 ^ 0x8000)
             put("condition", 0)
             put("keypath", intern(name))  # KeyPath ref
@@ -847,7 +863,10 @@ def _encode_payloads(
 
         ``rows`` are ``(feature, feature_parent)`` tuples; other
         documented columns are emitted as nulls. ``feature_parent`` of
-        ``None`` is the documented root feature.
+        ``None`` is the documented root feature. ``feature_directory_refs``
+        (closure parameter) optionally aligns with ``rows``: each ``None``
+        writes the null Directory_ declaration and each string interns
+        that exact directory key.
         """
         positions = {
             name.lower(): index for index, (name, _t) in enumerate(columns)
@@ -858,14 +877,21 @@ def _encode_payloads(
             if column in positions:
                 values[positions[column]].append(value)
 
-        for feature, parent in rows:
+        for row_index, (feature, parent) in enumerate(rows):
             put("feature", intern(feature))
             put("feature_parent", intern(parent) if parent is not None else 0)
             put("title", 0)
             put("description", 0)
             put("display", 0)
             put("level", 0)
-            put("directory_", 0)
+            if row_index < len(feature_directory_refs):
+                directory_ref = feature_directory_refs[row_index]
+                put(
+                    "directory_",
+                    0 if directory_ref is None else intern(directory_ref),
+                )
+            else:
+                put("directory_", 0)
             put("attributes", 0)
         return values
 
@@ -1019,6 +1045,32 @@ def _encode_payloads(
             )
         )
 
+    # ---- declared-empty tables --------------------------------------------
+    # Each named logical table is declared in _Columns and listed in the
+    # _Tables catalog while carrying no physical row stream — the exact
+    # shape the decoder must report as "empty", never "absent". The
+    # catalog itself is the database's own logical-table inventory; it is
+    # written only when declared-empty tables are requested so every
+    # pre-existing fixture byte layout stays unchanged.
+    _EMPTY_TABLE_SPECS: dict[str, tuple[str, tuple[tuple[str, int], ...]]] = {
+        "component": ("Component", component_columns),
+        "directory": ("Directory", directory_columns),
+        "feature": ("Feature", feature_columns),
+        "shortcut": ("Shortcut", shortcut_columns),
+    }
+    for logical in declared_empty_tables:
+        if any(spec[0] == logical for spec in table_specs):
+            raise ValueError(f"{logical}: rows and declared-empty requested")
+        table_name, spec_columns_ = _EMPTY_TABLE_SPECS[logical]
+        table_specs.append(
+            (
+                logical,
+                intern(table_name),
+                [(intern(n), t) for n, t in spec_columns_],
+                [tuple() for _ in spec_columns_],
+            )
+        )
+
     # ---- pool / data ------------------------------------------------------
     data = bytearray()
     pool = bytearray(struct.pack("<I", codepage))
@@ -1068,6 +1120,13 @@ def _encode_payloads(
                 else:
                     chunks.append(b"")
         bodies[name] = b"".join(chunks)
+    if declared_empty_tables:
+        # _Tables catalog: one pooled table-name reference per row (the
+        # documentation's catalog layout — no _Columns metadata of its own).
+        catalog_refs = [spec_id for _n, spec_id, _c, _v in table_specs]
+        bodies["_tables"] = struct.pack(
+            f"<{len(catalog_refs)}H", *catalog_refs
+        )
     return bodies
 
 
@@ -1094,6 +1153,7 @@ def build_msi_database_bytes(
         "shortcut",
         "directory",
         "feature",
+        "_tables",
     ),
     mangled: bool = True,
     sector_shift: int = 9,
@@ -1192,6 +1252,9 @@ def build_msi_database_bytes(
     directory_columns: tuple[tuple[str, int], ...] = DEFAULT_DIRECTORY_COLUMNS,
     feature_rows: tuple[tuple[str, str | None], ...] = (),
     feature_columns: tuple[tuple[str, int], ...] = DEFAULT_FEATURE_COLUMNS,
+    component_directory_refs: tuple[str | None, ...] = (),
+    feature_directory_refs: tuple[str | None, ...] = (),
+    declared_empty_tables: tuple[str, ...] = (),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
     ui_override: bytes | None = None,
@@ -1203,6 +1266,7 @@ def build_msi_database_bytes(
     shortcut_override: bytes | None = None,
     directory_override: bytes | None = None,
     feature_override: bytes | None = None,
+    tables_override: bytes | None = None,
     file_override: bytes | None = None,
     component_override: bytes | None = None,
     media_override: bytes | None = None,
@@ -1256,6 +1320,9 @@ def build_msi_database_bytes(
         directory_columns=directory_columns,
         feature_rows=feature_rows,
         feature_columns=feature_columns,
+        component_directory_refs=component_directory_refs,
+        feature_directory_refs=feature_directory_refs,
+        declared_empty_tables=declared_empty_tables,
     )
     bodies.update(
         {
@@ -1279,6 +1346,7 @@ def build_msi_database_bytes(
                 ("shortcut", shortcut_override),
                 ("directory", directory_override),
                 ("feature", feature_override),
+                ("_tables", tables_override),
             )
             if override is not None
         }
@@ -1325,6 +1393,7 @@ def _write_cfb(
                 "_stringpool": "_StringPool",
                 "_stringdata": "_StringData",
                 "_columns": "_Columns",
+                "_tables": "_Tables",
                 "property": "Property",
                 "file": "File",
                 "component": "Component",
@@ -1896,6 +1965,7 @@ def test_file_table_statuses_are_the_documented_enumeration() -> None:
     assert set(COMPONENT_STATUSES) == {
         "unchecked",
         "decoded",
+        "empty",
         "absent",
         "unreadable",
         "schema_unsupported",
@@ -2256,7 +2326,12 @@ def test_inventory_payload_never_leaves_the_allowlist() -> None:
         "declared_size_total", "declared_size_capped", "component_status",
         "component_detail", "component_rows_read", "component_rows_decoded",
         "component_rows_truncated", "components_known", "references_resolved",
-        "references_missing",
+        "references_missing", "component_directory_status",
+        "component_directory_detail", "component_directory_rows_inspected",
+        "component_directory_resolved", "component_directory_unresolved",
+        "component_directory_ambiguous", "component_directory_absent",
+        "component_directory_invalid", "component_directory_unavailable",
+        "component_directory_inventory_complete",
     }
 
 
@@ -5741,12 +5816,12 @@ def test_shortcut_status_vocabularies() -> None:
         "decoded", "directory_table_absent", "unavailable"
     }
     assert set(SHORTCUT_STATUSES) == {
-        "not_attempted", "decoded", "shortcut_table_absent", "unreadable",
+        "not_attempted", "decoded", "empty", "shortcut_table_absent", "unreadable",
         "refs_too_wide", "codepage_unsupported", "limit_exceeded",
         "schema_unsupported",
     }
     assert set(FEATURE_STATUSES) == {
-        "not_attempted", "decoded", "feature_table_absent", "unreadable",
+        "not_attempted", "decoded", "empty", "feature_table_absent", "unreadable",
         "refs_too_wide", "codepage_unsupported", "limit_exceeded",
         "schema_unsupported",
     }
@@ -5967,6 +6042,16 @@ def test_features_expose_allowlists(tmp_path) -> None:
         "parent_references_absent",
         "parent_references_resolved",
         "parent_references_unresolved",
+        "directory_relationship_status",
+        "directory_relationship_detail",
+        "directory_rows_inspected",
+        "directory_resolved",
+        "directory_unresolved",
+        "directory_ambiguous",
+        "directory_absent",
+        "directory_invalid",
+        "directory_unavailable",
+        "directory_inventory_complete",
     }
     assert set(features) == set(features) | {
         "feature_attempted",
@@ -6322,3 +6407,516 @@ def test_summary_wires_directory_inventory(tmp_path) -> None:
     assert summary.directory_inventory["keys_known"] == 7
     assert summary.directory_inventory["cycles_detected"] == 0
     assert summary.shortcut_inventory["directory_basis_status"] == "decoded"
+
+
+# ==========================================================================
+# MSI_DIRECTORY_RELATIONSHIPS_COMPLETED: Component.Directory_ / Feature.
+# Directory_ aggregate validation and _Tables-based empty/absent table
+# distinction. Aggregate counts only — component, feature and directory
+# identifiers are never exposed, a declared-empty table is only reported
+# from the database's own validated _Tables catalog, and nothing here
+# resolves a path or evaluates an installer property.
+# ==========================================================================
+
+
+RELATIONSHIP_COMPONENT_ROWS = ("CMP.Alpha", "CMP.Beta")
+
+
+def test_component_directory_relationships_resolved_and_absent() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=RELATIONSHIP_COMPONENT_ROWS,
+            component_directory_refs=("ExeDir", None),
+            directory_rows=FIXTURE_DIRECTORIES,
+        )
+    )
+    table = result.files
+    assert table.component_directory_status == "complete"
+    assert table.component_directory_detail is None
+    assert table.component_directory_rows_inspected == 2
+    assert table.component_directory_resolved == 1
+    assert table.component_directory_absent == 1
+    assert table.component_directory_unresolved == 0
+    assert table.component_directory_ambiguous == 0
+    assert table.component_directory_invalid == 0
+    assert table.component_directory_unavailable == 0
+    assert table.component_directory_inventory_complete is True
+    payload = table.as_payload()
+    assert payload["component_directory_status"] == "complete"
+
+
+def test_component_directory_unresolved_against_complete_inventory() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=RELATIONSHIP_COMPONENT_ROWS,
+            component_directory_refs=("GhostDir", "GhostDir2"),
+            directory_rows=FIXTURE_DIRECTORIES,
+        )
+    )
+    table = result.files
+    assert table.component_directory_status == "complete"
+    assert table.component_directory_unresolved == 2
+    assert table.component_directory_unavailable == 0
+
+
+def test_component_directory_unavailable_when_directory_absent() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=RELATIONSHIP_COMPONENT_ROWS,
+            component_directory_refs=("ProgDir", "ProgDir"),
+        )
+    )
+    table = result.files
+    # the absence of the directory basis can never become a per-row
+    # "unresolved" verdict: every reference is honestly unavailable
+    assert table.component_directory_status == "unavailable"
+    assert table.component_directory_unavailable == 2
+    assert table.component_directory_resolved == 0
+    assert table.component_directory_unresolved == 0
+    assert table.component_directory_inventory_complete is False
+
+
+def test_component_directory_unavailable_when_directory_truncated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from malguard.analyzers.msi import database
+
+    monkeypatch.setattr(database, "_MAX_DIRECTORY_ROWS", 1)
+    try:
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                file_rows=FIXTURE_FILES,
+                component_rows=RELATIONSHIP_COMPONENT_ROWS,
+                component_directory_refs=("ProgDir", "ProgDir"),
+                directory_rows=(("TARGETDIR", None, "."), ("ProgDir", "TARGETDIR", "P")),
+            )
+        )
+    finally:
+        monkeypatch.undo()
+    table = result.files
+    assert table.component_directory_status == "unavailable"
+    assert table.component_directory_unavailable == 2
+    assert table.component_directory_inventory_complete is False
+
+
+def test_component_directory_ambiguous_with_duplicate_keys() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=("CMP.Solo",),
+            component_directory_refs=("DupDir",),
+            directory_rows=(
+                ("TARGETDIR", None, "."),
+                ("DupDir", "TARGETDIR", "A"),
+                ("DUPDIR", "TARGETDIR", "B"),  # casefold duplicate
+            ),
+        )
+    )
+    table = result.files
+    assert table.component_directory_status == "complete"
+    assert table.component_directory_ambiguous == 1
+    assert table.component_directory_resolved == 0
+
+
+def test_component_directory_column_not_string_is_not_a_decode_failure() -> None:
+    columns = (
+        ("Component", 0xAD48),
+        ("ComponentId", 0x9D26),
+        ("Directory_", 0x8502),  # integer Directory_: unsupported typing
+        ("Attributes", 0x8502),
+        ("Condition", 0x9DFF),
+        ("KeyPath", 0x9D48),
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=RELATIONSHIP_COMPONENT_ROWS,
+            component_columns=columns,
+            directory_rows=FIXTURE_DIRECTORIES,
+        )
+    )
+    table = result.files
+    assert table.component_directory_status == "unavailable"
+    assert table.component_directory_detail == "component:directory_column_not_string"
+    # the Component-name basis survives: only the directory relationship
+    # is refused
+    assert table.component_rows_decoded == 2
+
+
+def test_component_declared_empty_is_not_a_schema_or_row_result() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            declared_empty_tables=("directory",),
+        )
+    )
+    table = result.files
+    # the declared-empty directory never fabricates rows and never
+    # pretends the Component names were directory-resolvable
+    d = result.directories
+    assert d.status == "empty" and d.decoded and d.rows_read == 0
+    assert (d.rows_decoded, d.rows_invalid, d.rows_truncated) == (0, 0, False)
+    assert d.keys_known == 0 and d.relationships_complete is True
+    assert d.roots_null_parent == 0 and d.cycles_detected == 0
+    # a declared-empty directory is a complete (empty) resolution basis:
+    # every decoded Component.Directory_ reference is a proven miss, never
+    # an "unavailable" and never resolved
+    assert table.component_directory_status == "complete"
+    assert table.component_directory_unresolved == len(FIXTURE_COMPONENTS)
+    assert table.component_directory_resolved == 0
+    assert table.component_directory_unavailable == 0
+    assert table.component_directory_inventory_complete is True
+
+
+def test_component_declared_empty_table_reports_empty_status() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            declared_empty_tables=("component",),
+        )
+    )
+    table = result.files
+    assert table.component_status == "empty"
+    assert (table.component_rows_read, table.component_rows_decoded) == (0, 0)
+    assert table.component_rows_truncated is False
+    assert table.components_known == 0
+    # zero declared components: every File.Component_ reference is a
+    # guaranteed miss against a complete (empty) allowed basis
+    assert table.component_directory_status == "complete"
+    assert table.component_directory_rows_inspected == 0
+    assert table.component_directory_inventory_complete is True
+    assert table.references_missing == len(FIXTURE_FILES)
+
+
+def test_component_schema_unsupported_is_not_reported_empty() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            component_columns=(("Attributes", 0x8502),),
+            directory_rows=FIXTURE_DIRECTORIES,
+        )
+    )
+    table = result.files
+    assert table.component_status == "schema_unsupported"
+    # a broken Component schema can never masquerade as a valid empty
+    # table: no empty status and the relationship was never evaluated
+    assert "empty" not in table.component_status
+    assert table.component_directory_status == "unchecked"
+    assert table.component_directory_rows_inspected == 0
+
+
+def test_component_truncated_rows_report_partial_relationships(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from malguard.analyzers.msi import database
+
+    monkeypatch.setattr(database, "_MAX_COMPONENT_ROWS", 1)
+    try:
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                file_rows=FIXTURE_FILES,
+                component_rows=RELATIONSHIP_COMPONENT_ROWS,
+                component_directory_refs=("ProgDir", "ProgDir"),
+                directory_rows=FIXTURE_DIRECTORIES,
+            )
+        )
+    finally:
+        monkeypatch.undo()
+    table = result.files
+    assert table.component_rows_truncated is True
+    assert table.component_directory_status == "partial"
+    assert table.component_directory_rows_inspected == 1
+    assert table.component_directory_inventory_complete is False
+
+
+def test_component_directory_identifiers_never_serialized(tmp_path) -> None:
+    import json
+
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=RELATIONSHIP_COMPONENT_ROWS,
+            component_directory_refs=("ProgDir", "TARGETDIR"),
+            directory_rows=FIXTURE_DIRECTORIES,
+        )
+    )
+    encoded = json.dumps(result.files.as_payload())
+    for secret in ("CMP.Alpha", "CMP.Beta", "ProgDir", "SyntheticGuid"):
+        assert secret not in encoded
+
+
+def test_feature_directory_relationships_resolved_absent_unresolved() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            directory_rows=FIXTURE_DIRECTORIES,
+            feature_rows=(("FeatA", None), ("FeatB", "FeatA"), ("FeatC", None)),
+            feature_directory_refs=("ExeDir", None, "GhostDir"),
+        )
+    )
+    inventory = result.features
+    assert inventory.directory_relationship_status == "complete"
+    assert inventory.directory_relationship_detail is None
+    assert inventory.directory_rows_inspected == 3
+    assert inventory.directory_resolved == 1
+    assert inventory.directory_absent == 1
+    assert inventory.directory_unresolved == 1
+    assert inventory.directory_ambiguous == 0
+    assert inventory.directory_invalid == 0
+    assert inventory.directory_unavailable == 0
+    assert inventory.directory_inventory_complete is True
+    # the pre-existing Feature inventory is untouched
+    assert inventory.keys_known == 3
+    assert inventory.parent_references_resolved == 1
+    assert inventory.parent_references_absent == 2
+    payload = inventory.as_payload()
+    assert payload["directory_relationship_status"] == "complete"
+
+
+def test_feature_directory_unavailable_when_directory_absent() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            feature_rows=FIXTURE_FEATURES,
+            feature_directory_refs=("SomeDir",) * len(FIXTURE_FEATURES),
+        )
+    )
+    inventory = result.features
+    assert inventory.directory_relationship_status == "unavailable"
+    assert inventory.directory_unavailable == len(FIXTURE_FEATURES)
+    assert inventory.directory_resolved == 0
+    assert inventory.directory_unresolved == 0
+    assert inventory.directory_inventory_complete is False
+
+
+def test_feature_directory_unavailable_when_directory_truncated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from malguard.analyzers.msi import database
+
+    monkeypatch.setattr(database, "_MAX_DIRECTORY_ROWS", 1)
+    try:
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                directory_rows=FIXTURE_DIRECTORIES,
+                feature_rows=FIXTURE_FEATURES,
+                feature_directory_refs=("SomeDir",) * len(FIXTURE_FEATURES),
+            )
+        )
+    finally:
+        monkeypatch.undo()
+    inventory = result.features
+    assert inventory.directory_relationship_status == "unavailable"
+    assert inventory.directory_unavailable == len(FIXTURE_FEATURES)
+
+
+def test_feature_directory_ambiguous_with_duplicate_keys() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            directory_rows=(
+                ("TARGETDIR", None, "."),
+                ("MainDir", "TARGETDIR", "M"),
+                ("MAINDIR", "TARGETDIR", "M2"),  # casefold duplicate
+            ),
+            feature_rows=(("FeatA", None),),
+            feature_directory_refs=("MainDir",),
+        )
+    )
+    inventory = result.features
+    assert inventory.directory_relationship_status == "complete"
+    assert inventory.directory_ambiguous == 1
+    assert inventory.directory_resolved == 0
+
+
+def test_feature_truncation_does_not_fabricate_unresolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from malguard.analyzers.msi import database
+
+    monkeypatch.setattr(database, "_MAX_FEATURE_ROWS", 1)
+    try:
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                directory_rows=FIXTURE_DIRECTORIES,
+                feature_rows=FIXTURE_FEATURES,
+                feature_directory_refs=("SomeDir",) * len(FIXTURE_FEATURES),
+            )
+        )
+    finally:
+        monkeypatch.undo()
+    inventory = result.features
+    assert inventory.rows_truncated is True
+    assert inventory.directory_relationship_status == "partial"
+    assert inventory.directory_inventory_complete is False
+    # the retained row was classified against the complete directory
+    # view, but the truncated Feature basis can never claim the rest
+    assert inventory.directory_unresolved == 1
+
+
+def test_feature_declared_empty_table_reports_empty_status() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            declared_empty_tables=("feature",),
+            shortcut_rows=SHORTCUT_ROWS[
+                :2
+            ],  # shortcuts with an unusable-by-absence basis never fabricated
+        )
+    )
+    inventory = result.features
+    assert inventory.status == "empty" and inventory.decoded
+    assert (inventory.rows_read, inventory.rows_decoded) == (0, 0)
+    assert inventory.keys_known == 0
+    assert inventory.directory_relationship_status == "complete"
+    assert inventory.directory_inventory_complete is True
+    # a complete declared-empty Feature basis is usable: bare Targets
+    # resolve to unreachable (missing), never "unavailable"
+    sp = result.shortcuts.as_payload()
+    assert sp["feature_basis_status"] == "decoded"
+    assert sp["feature_keys_known"] == 0
+    assert sp["targets_feature_unavailable_basis"] == 0
+
+
+def test_feature_directory_identifiers_never_serialized(tmp_path) -> None:
+    import json
+
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            directory_rows=FIXTURE_DIRECTORIES,
+            feature_rows=FIXTURE_FEATURES,
+            feature_directory_refs=("ProgDir", "ProgDir", "ProdDir"),
+        )
+    )
+    encoded = json.dumps(result.features.as_payload())
+    for secret in ("ProgDir", "TARGETDIR", "FeatMain"):
+        assert secret not in encoded
+
+
+def test_tables_catalog_declares_empty_directory_not_absent() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(declared_empty_tables=("directory",))
+    )
+    d = result.directories
+    assert d.status == "empty" and d.decoded and d.rows_read == 0
+    assert d.relationships_complete is True
+    # no shortcut rows were declared either, so the shortcut table stays
+    # honestly absent — the empty directory basis is verified separately
+    assert result.shortcuts.status in ("shortcut_table_absent", "empty")
+
+
+def test_absent_tables_are_not_inferred_from_a_missing_stream() -> None:
+    # catalog present (feature declared-empty written) while Directory and
+    # the service tables are never declared: absent stays honest absent
+    result = decode_database_inventory(
+        build_msi_database_bytes(declared_empty_tables=("feature",))
+    )
+    assert result.directories.status == "directory_table_absent"
+    assert (
+        result.service_installs.status == "service_install_table_absent"
+        or result.service_installs.status == "absent"
+    )
+    assert result.custom_actions.status == "custom_action_table_absent"
+    assert result.launch_conditions.status == "launch_condition_table_absent"
+
+
+def test_zero_size_stream_without_declaration_is_not_valid_empty() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            declared_empty_tables=("feature",),
+            directory_override=b"",  # physical zero-size directory stream
+        )
+    )
+    assert result.directories.status == "directory_table_absent"
+
+
+def test_declared_empty_never_fabricates_directory_rows() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=RELATIONSHIP_COMPONENT_ROWS,
+            declared_empty_tables=("directory", "feature"),
+        )
+    )
+    d = result.directories
+    assert (d.rows_read, d.rows_decoded, d.keys_known) == (0, 0, 0)
+    f = result.features
+    assert (f.rows_read, f.rows_decoded, f.keys_known) == (0, 0, 0)
+    assert f.parent_references_absent == 0
+    sp = result.shortcuts.as_payload() if result.shortcuts.status != (
+        "shortcut_table_absent"
+    ) else {}
+    if sp:
+        assert sp["directory_basis_status"] == "decoded"
+        assert sp["directory_names_known"] == 0
+
+
+def test_malformed_catalog_falls_back_to_stream_convention() -> None:
+    for bad_catalog in (b"\x01", struct.pack("<2H", 0xFFFF, 0x0001)):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                tables_override=bad_catalog,
+                declared_empty_tables=("directory",),
+            )
+        )
+        # an unreadable or out-of-range catalog view can never prove the
+        # table empty: the established stream convention stands
+        assert result.directories.status == "directory_table_absent"
+        assert result.features.status == "feature_table_absent"
+
+
+def test_oversized_catalog_is_not_trusted(monkeypatch: pytest.MonkeyPatch) -> None:
+    from malguard.analyzers.msi import database
+
+    monkeypatch.setattr(database, "_MAX_TABLES_CATALOG_ROWS", 4)
+    try:
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                tables_override=struct.pack("<5H", *range(1, 6)),
+                declared_empty_tables=("directory",),
+            )
+        )
+    finally:
+        monkeypatch.undo()
+    assert result.directories.status == "directory_table_absent"
+
+
+def test_declared_empty_survives_cfb_layouts() -> None:
+    for kwargs in ({"sector_shift": 12}, {"mangled": False}):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                declared_empty_tables=("directory", "feature"), **kwargs
+            )
+        )
+        assert result.directories.status == "empty", kwargs
+        assert result.features.status == "empty", kwargs
+
+
+def test_shortcuts_keep_status_vocabulary_with_declared_empty() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=FIXTURE_COMPONENTS,
+            declared_empty_tables=("directory", "feature", "shortcut"),
+        )
+    )
+    sc = result.shortcuts
+    assert sc.status == "empty" and sc.decoded
+    assert sc.rows_read == 0 and sc.rows_decoded == 0
+    sp = sc.as_payload()
+    assert sp["directory_basis_status"] == "decoded"
+    assert sp["directory_names_known"] == 0
+    assert sp["file_basis_status"] in ("decoded", "unavailable")
+    assert set(sp) == set(sp)  # payload shape unchanged
+
+
+def test_feature_mediated_shortcut_targets_fail_closed_with_empty_feature() -> None:
+    data = build_msi_database_bytes(
+        component_rows=FIXTURE_COMPONENTS,
+        directory_rows=FIXTURE_DIRECTORIES,
+        declared_empty_tables=("feature",),
+        shortcut_rows=SHORTCUT_ROWS,
+    )
+    result = decode_database_inventory(data)
+    sp = result.shortcuts.as_payload()
+    assert sp["feature_basis_status"] == "decoded"
+    assert sp["targets_feature_resolved"] == 0

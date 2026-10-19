@@ -215,7 +215,10 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         # exposed, icon payloads are never read, and no path is ever built) ----
         "shortcut_attempted": summary.shortcut_attempted,
         "shortcut_status": summary.shortcut_status,
-        "shortcut_decoded": summary.shortcut_status == "decoded",
+        # declared-valid-empty tables count as decoded presence: the
+        # database's own _Tables catalog proves the table exists with
+        # zero rows (never a missing-stream inference)
+        "shortcut_decoded": summary.shortcut_status in ("decoded", "empty"),
         "shortcut_inventory": dict(summary.shortcut_inventory),
         # ---- bounded Feature inventory (resolution basis for the documented
         # unbracketed Shortcut.Target semantics; keys withheld, parent counts
@@ -223,14 +226,14 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         # selection or installation state) ----
         "feature_attempted": summary.feature_attempted,
         "feature_status": summary.feature_status,
-        "feature_decoded": summary.feature_status == "decoded",
+        "feature_decoded": summary.feature_status in ("decoded", "empty"),
         "feature_inventory": dict(summary.feature_inventory),
         # ---- bounded Directory inventory (documented hierarchy validation;
         # keys withheld, parent/root/cycle aggregates only, no path
         # construction, never a risk input) ----
         "directory_attempted": summary.directory_attempted,
         "directory_status": summary.directory_status,
-        "directory_decoded": summary.directory_status == "decoded",
+        "directory_decoded": summary.directory_status in ("decoded", "empty"),
         "directory_inventory": dict(summary.directory_inventory),
         # ---- structural validation and window honesty ----
         "structural_warnings": summary.structural_warnings,

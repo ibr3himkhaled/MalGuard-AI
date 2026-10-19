@@ -171,6 +171,7 @@ FILE_TABLE_STATUSES: tuple[str, ...] = (
 COMPONENT_STATUSES: tuple[str, ...] = (
     "unchecked",
     "decoded",
+    "empty",
     "absent",
     "unreadable",
     "schema_unsupported",
@@ -576,6 +577,7 @@ SERVICE_DEFINITION_STATUSES: tuple[str, ...] = (
 SHORTCUT_STATUSES: tuple[str, ...] = (
     "not_attempted",
     "decoded",
+    "empty",
     "shortcut_table_absent",
     "unreadable",
     "refs_too_wide",
@@ -647,6 +649,7 @@ SHORTCUT_REFERENCE_STATUSES: tuple[str, ...] = (
 DIRECTORY_STATUSES: tuple[str, ...] = (
     "not_attempted",
     "decoded",
+    "empty",
     "directory_table_absent",
     "unreadable",
     "refs_too_wide",
@@ -666,6 +669,7 @@ DIRECTORY_BASIS_STATUSES: tuple[str, ...] = (
 FEATURE_STATUSES: tuple[str, ...] = (
     "not_attempted",
     "decoded",
+    "empty",
     "feature_table_absent",
     "unreadable",
     "refs_too_wide",
@@ -726,6 +730,7 @@ _MAX_SHORTCUT_BYTES = 512 * 1024
 _MAX_DIRECTORY_BYTES = 256 * 1024
 _MAX_FEATURE_BYTES = 512 * 1024
 _MAX_DEFAULTDIR_LENGTH = 256
+_MAX_TABLES_CATALOG_BYTES = 256 * 1024
 _MAX_FILE_ROWS = 20000
 _MAX_FILE_INVENTORY_ENTRIES = 128
 _MAX_COMPONENT_ROWS = 60000
@@ -751,6 +756,7 @@ _MAX_DIRECTORY_ROWS = 4096
 _MAX_FEATURE_ROWS = 4096
 _MAX_DIRECTORY_KEY_LENGTH = 128  # bounded analyzer limit; merge-module
 # style dotted identifiers legitimately exceed short name lengths
+_MAX_TABLES_CATALOG_ROWS = 4096
 _MAX_FILENAME_LENGTH = 256
 _MAX_EXTENSION_LENGTH = 16
 _MAX_CABINET_NAME_LENGTH = 128
@@ -819,6 +825,7 @@ _READER_CAPS: dict[str, int] = {
     "shortcut": _MAX_SHORTCUT_BYTES,
     "directory": _MAX_DIRECTORY_BYTES,
     "feature": _MAX_FEATURE_BYTES,
+    "_tables": 64 * 1024,
 }
 
 _TABLE_MARKER = "\u4840"
@@ -946,6 +953,17 @@ class FileTableInventory:
     components_known: int = 0
     references_resolved: int = 0
     references_missing: int = 0
+    # ---- Component.Directory_ aggregate validation ----
+    component_directory_status: str = "unchecked"
+    component_directory_detail: str | None = None
+    component_directory_rows_inspected: int = 0
+    component_directory_resolved: int = 0
+    component_directory_unresolved: int = 0
+    component_directory_ambiguous: int = 0
+    component_directory_absent: int = 0
+    component_directory_invalid: int = 0
+    component_directory_unavailable: int = 0
+    component_directory_inventory_complete: bool = False
 
     def as_payload(self) -> dict[str, object]:
         """Serialization-ready bounded payload for the analysis results."""
@@ -972,6 +990,16 @@ class FileTableInventory:
             "components_known": self.components_known,
             "references_resolved": self.references_resolved,
             "references_missing": self.references_missing,
+            "component_directory_status": self.component_directory_status,
+            "component_directory_detail": self.component_directory_detail,
+            "component_directory_rows_inspected": self.component_directory_rows_inspected,
+            "component_directory_resolved": self.component_directory_resolved,
+            "component_directory_unresolved": self.component_directory_unresolved,
+            "component_directory_ambiguous": self.component_directory_ambiguous,
+            "component_directory_absent": self.component_directory_absent,
+            "component_directory_invalid": self.component_directory_invalid,
+            "component_directory_unavailable": self.component_directory_unavailable,
+            "component_directory_inventory_complete": self.component_directory_inventory_complete,
         }
 
 
@@ -1553,6 +1581,17 @@ class FeatureTableInventory:
     parent_references_absent: int = 0
     parent_references_resolved: int = 0
     parent_references_unresolved: int = 0
+    # ---- Feature.Directory_ aggregate validation (optional secondary) ----
+    directory_relationship_status: str = "unchecked"
+    directory_relationship_detail: str | None = None
+    directory_rows_inspected: int = 0
+    directory_resolved: int = 0
+    directory_unresolved: int = 0
+    directory_ambiguous: int = 0
+    directory_absent: int = 0
+    directory_invalid: int = 0
+    directory_unavailable: int = 0
+    directory_inventory_complete: bool = False
 
     def as_payload(self) -> dict[str, object]:
         """Serialization-ready bounded payload for the analysis results."""
@@ -1570,6 +1609,16 @@ class FeatureTableInventory:
             "parent_references_absent": self.parent_references_absent,
             "parent_references_resolved": self.parent_references_resolved,
             "parent_references_unresolved": self.parent_references_unresolved,
+            "directory_relationship_status": self.directory_relationship_status,
+            "directory_relationship_detail": self.directory_relationship_detail,
+            "directory_rows_inspected": self.directory_rows_inspected,
+            "directory_resolved": self.directory_resolved,
+            "directory_unresolved": self.directory_unresolved,
+            "directory_ambiguous": self.directory_ambiguous,
+            "directory_absent": self.directory_absent,
+            "directory_invalid": self.directory_invalid,
+            "directory_unavailable": self.directory_unavailable,
+            "directory_inventory_complete": self.directory_inventory_complete,
         }
 
 
@@ -2269,26 +2318,54 @@ def _string_cell(raw: int, strings: list[str]) -> str | None:
 
 
 def _decode_component_table(
-    reader: _BoundedCfbReader, strings: list[str], blocks: list[list[int]]
-) -> tuple[set[str], tuple[str, str | None, int, int, bool]]:
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    blocks: list[list[int]],
+    declared: set[str] | None = None,
+    directory_keys: dict[str, int] | None = None,
+) -> tuple[
+    set[str],
+    tuple[str, str | None, int, int, bool],
+    dict[str, object],
+]:
     """Decode the Component names the File rows cross-check against.
 
     Returns ``(name set, (status, detail, rows_read, rows_decoded,
-    rows_truncated))``. Never friendly-named for reporting: names are
-    relationship-only data and are never exposed in any payload.
+    rows_truncated), Component.Directory_ relationship aggregates)``.
+    Never friendly-named for reporting: names and directory references
+    are relationship-only data and are never exposed in any payload.
+    The Directory_ relationships are aggregate counts only, resolved
+    casefolded against the validated Directory inventory; no component
+    identifier or directory identifier ever leaves this module.
     """
+    relationship: dict[str, object] = {
+        "status": "unchecked",
+        "detail": None,
+        "rows_inspected": 0,
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "absent": 0,
+        "invalid": 0,
+        "unavailable": 0,
+        "inventory_complete": False,
+    }
     try:
         payload = reader.read("component")
     except ValueError as exc:
         detail = str(exc) or exc.__class__.__name__
         status = "limit_exceeded" if "over_budget" in detail else "unreadable"
-        return set(), (status, detail, 0, 0, False)
-    if payload is None:
-        return set(), ("absent", None, 0, 0, False)
+        return set(), (status, detail, 0, 0, False), relationship
+    declared_empty = False
+    if payload is None or not payload:
+        if declared is not None and "component" in declared:
+            declared_empty = True
+        else:
+            return set(), ("absent", None, 0, 0, False), relationship
     try:
         columns = _table_schema(strings, blocks, "component")
     except ValueError as exc:
-        return set(), ("schema_unsupported", str(exc), 0, 0, False)
+        return set(), ("schema_unsupported", str(exc), 0, 0, False), relationship
     widths = {name: (width, is_str) for name, width, is_str in columns}
     if "component" not in widths or not widths["component"][1]:
         return set(), (
@@ -2297,14 +2374,75 @@ def _decode_component_table(
             0,
             0,
             False,
-        )
+        ), relationship
+    if "directory_" in widths and not widths["directory_"][1]:
+        relationship["status"] = "unavailable"
+        relationship["detail"] = "component:directory_column_not_string"
+    elif "directory_" not in widths:
+        relationship["status"] = "unavailable"
+        relationship["detail"] = "component:directory_column_missing"
+    if declared_empty:
+        # reachable only after the Component name column and Directory_
+        # typing validated: zero declared rows are a vacuously complete
+        # relationship (a bad Directory_ column keeps "unavailable")
+        if relationship["status"] == "unchecked":
+            relationship["status"] = "complete"
+            relationship["inventory_complete"] = True
+        return set(), ("empty", None, 0, 0, False), relationship
     try:
         rows, cells = _decode_table_cells(payload, columns)
     except ValueError as exc:
-        return set(), ("unreadable", str(exc), 0, 0, False)
+        return set(), ("unreadable", str(exc), 0, 0, False), relationship
     truncated = rows > _MAX_COMPONENT_ROWS
     retained: set[str] = set()
     decoded_rows = 0
+    directory_refs = cells.get("directory_")
+    if (
+        directory_keys is None
+        or directory_refs is None
+        or not widths["directory_"][1]
+    ):
+        relationship["status"] = "unavailable"
+        if relationship["detail"] is None:
+            relationship["detail"] = "directory_inventory_unusable"
+        if directory_refs is not None and widths["directory_"][1]:
+            # a usable schema but an unusable inventory: every decoded
+            # reference is counted, none can be classified
+            processed_rows = min(rows, _MAX_COMPONENT_ROWS)
+            relationship["rows_inspected"] = processed_rows
+            for ref in directory_refs[:processed_rows]:
+                try:
+                    text = _string_cell(ref, strings)
+                except ValueError:
+                    relationship["invalid"] = int(relationship["invalid"]) + 1
+                    continue
+                if text is None:
+                    relationship["absent"] = int(relationship["absent"]) + 1
+                else:
+                    relationship["unavailable"] = int(
+                        relationship["unavailable"]
+                    ) + 1
+    else:
+        processed_rows = min(rows, _MAX_COMPONENT_ROWS)
+        relationship["rows_inspected"] = processed_rows
+        relationship["status"] = "partial" if truncated else "complete"
+        relationship["inventory_complete"] = not truncated
+        for ref in directory_refs[:processed_rows]:
+            try:
+                text = _string_cell(ref, strings)
+            except ValueError:
+                relationship["invalid"] = int(relationship["invalid"]) + 1
+                continue
+            if text is None:
+                relationship["absent"] = int(relationship["absent"]) + 1
+                continue
+            occurrences = directory_keys.get(text.casefold(), 0)
+            if occurrences == 1:
+                relationship["resolved"] = int(relationship["resolved"]) + 1
+            elif occurrences > 1:
+                relationship["ambiguous"] = int(relationship["ambiguous"]) + 1
+            else:
+                relationship["unresolved"] = int(relationship["unresolved"]) + 1
     for ref in cells["component"][: _MAX_COMPONENT_ROWS if truncated else None]:
         try:
             name = _string_cell(ref, strings)
@@ -2313,7 +2451,7 @@ def _decode_component_table(
         if name is not None:
             retained.add(name)
             decoded_rows += 1
-    return retained, ("decoded", None, rows, decoded_rows, truncated)
+    return retained, ("decoded", None, rows, decoded_rows, truncated), relationship
 
 
 def _directory_stream_names(reader: _BoundedCfbReader) -> set[str]:
@@ -2731,18 +2869,64 @@ def _column_blocks(
     ]
 
 
+def _declared_tables(
+    reader: _BoundedCfbReader, strings: list[str]
+) -> set[str] | None:
+    """Decode the ``_Tables`` catalog: casefolded declared logical tables.
+
+    ``_Tables`` is the database's own inventory of logical tables — its
+    ``_Columns`` metadata deliberately does not describe the catalog, so
+    this reader validates its documented single string-reference column
+    directly: one ``i2`` pool reference per row, correct pool ids only
+    (any out-of-range reference into a bounded budget makes the whole
+    view unreliable). ``None`` means the catalog is absent, oversized or
+    inconsistent, in which case callers fall back to the established
+    stream-presence convention instead of claiming declared truth.
+    """
+    try:
+        payload = reader.read("_tables")
+    except ValueError:
+        return None
+    if payload is None or not payload or len(payload) % 2:
+        return None
+    if len(payload) > _MAX_TABLES_CATALOG_BYTES:
+        return None
+    rows = len(payload) // 2
+    if rows > _MAX_TABLES_CATALOG_ROWS:
+        return None
+    declared: set[str] = set()
+    for raw in struct.unpack_from(f"<{rows}H", payload):
+        if raw == 0:
+            continue
+        if not 1 <= raw <= len(strings):
+            return None
+        declared.add(strings[raw - 1].casefold())
+    return declared
+
+
 def _table_stream_status(
     reader: _BoundedCfbReader,
     logical: str,
+    declared: set[str] | None = None,
 ) -> tuple[str, str | None, bytes | None]:
-    """One capped stream read with the honest absent/refusal statuses."""
+    """One capped stream read with the honest absent/empty/refusal statuses.
+
+    Without a readable ``_Tables`` catalog (``declared`` is ``None``) the
+    established zero-size-stream convention applies unchanged: a missing
+    stream means "absent". With a validated catalog, a table the
+    database itself declares but that carries no physical row stream is
+    honestly reported ``empty`` — declared existence, never fabricated
+    rows and never confused with absence.
+    """
     try:
         payload = reader.read(logical)
     except ValueError as exc:
         detail = str(exc) or exc.__class__.__name__
         status = "limit_exceeded" if "over_budget" in detail else "unreadable"
         return status, detail, None
-    if payload is None:
+    if payload is None or not payload:
+        if declared is not None and logical in declared:
+            return "empty", None, None
         return "absent", None, None
     return "present", None, payload
 
@@ -3228,10 +3412,10 @@ def _decode_registry(
 
     # Component names for relationship status only — the existing helper
     # is reused verbatim and its output never enters any payload.
-    component_names, (component_status, _detail, _rr, _rd, _rt) = (
+    component_names, (component_status, _detail, _rr, _rd, _rt), _dir_rel = (
         _decode_component_table(reader, strings, blocks)
     )
-    if component_status == "decoded":
+    if component_status in ("decoded", "empty"):
         inventory.component_names_known = len(component_names)
 
     seen_registry: set[str] = set()
@@ -3340,7 +3524,7 @@ def _decode_registry(
                 else "unknown"
             )
 
-        if component_status == "decoded":
+        if component_status in ("decoded", "empty"):
             if component_text.casefold() in component_folded:
                 component_ref_status = "resolved"
                 inventory.references_resolved += 1
@@ -3479,14 +3663,14 @@ def _decode_service_installs(
     start_type_width = widths["starttype"][0]
     error_control_width = widths["errorcontrol"][0]
 
-    component_names, (component_status, _detail, _rr, _rd, _rt) = (
+    component_names, (component_status, _detail, _rr, _rd, _rt), _dir_rel = (
         _decode_component_table(reader, strings, blocks)
     )
-    if component_status == "decoded":
+    if component_status in ("decoded", "empty"):
         inventory.component_names_known = len(component_names)
     component_folded = (
         {name.casefold() for name in component_names}
-        if component_status == "decoded"
+        if component_status in ("decoded", "empty")
         else set()
     )
 
@@ -3662,7 +3846,7 @@ def _decode_service_installs(
             else None
         )
 
-        if component_status == "decoded":
+        if component_status in ("decoded", "empty"):
             if component_text.casefold() in component_folded:
                 component_ref_status = "resolved"
                 inventory.references_resolved += 1
@@ -3787,14 +3971,14 @@ def _decode_service_controls(
     event_width = widths["event"][0]
     wait_width = widths.get("wait", (2, False))[0]
 
-    component_names, (component_status, _detail, _rr, _rd, _rt) = (
+    component_names, (component_status, _detail, _rr, _rd, _rt), _dir_rel = (
         _decode_component_table(reader, strings, blocks)
     )
-    if component_status == "decoded":
+    if component_status in ("decoded", "empty"):
         inventory.component_names_known = len(component_names)
     component_folded = (
         {name.casefold() for name in component_names}
-        if component_status == "decoded"
+        if component_status in ("decoded", "empty")
         else set()
     )
 
@@ -3910,7 +4094,7 @@ def _decode_service_controls(
                 definition_status = "not_found_in_decoded_service_installs"
                 inventory.definitions_not_found += 1
 
-        if component_status == "decoded":
+        if component_status in ("decoded", "empty"):
             if component_text.casefold() in component_folded:
                 component_ref_status = "resolved"
                 inventory.references_resolved += 1
@@ -4077,6 +4261,7 @@ def _decode_directories(
     reader: _BoundedCfbReader,
     strings: list[str],
     payloads: dict[str, bytes],
+    declared: set[str] | None = None,
 ) -> DirectoryInventory:
     """Decode one bounded, honest Directory-table inventory.
 
@@ -4098,16 +4283,17 @@ def _decode_directories(
             detail="column_rows_misaligned",
         )
     stream_status, stream_detail, payload = _table_stream_status(
-        reader, "directory"
+        reader, "directory", declared
     )
     if stream_status == "absent":
         return DirectoryInventory(
             attempted=True, decoded=False, status="directory_table_absent"
         )
-    if stream_status != "present":
+    if stream_status not in ("present", "empty"):
         return DirectoryInventory(
             attempted=True, decoded=False, status=stream_status, detail=stream_detail
         )
+    declared_empty = stream_status == "empty"
     try:
         columns = _table_schema(strings, blocks, "directory")
     except ValueError as exc:
@@ -4147,7 +4333,7 @@ def _decode_directories(
             detail="directory:directoryparent_column_not_string",
         )
     try:
-        rows, cells = _decode_table_cells(payload, columns)
+        rows, cells = _decode_table_cells(payload or b"", columns)
     except ValueError as exc:
         return DirectoryInventory(
             attempted=True, decoded=False, status="unreadable", detail=str(exc)
@@ -4258,6 +4444,8 @@ def _decode_directories(
     inventory.keys_known = len(key_counts)
     inventory.relationships_complete = not inventory.rows_truncated
     inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
     if inventory.rows_truncated:
         # partial inventory: the basis cannot support definite claims
         inventory._key_counts = {}
@@ -4270,18 +4458,22 @@ def _decode_features(
     reader: _BoundedCfbReader,
     strings: list[str],
     payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+    directory_keys: dict[str, int] | None = None,
 ) -> tuple[FeatureTableInventory, dict[str, int] | None]:
     """Decode the minimal bounded Feature-key inventory.
 
     Primary keys only (validated against the documented 38-character
     maximum and casefolded for matching), with the optional
     Feature_Parent references folded into aggregate counts against the
-    same key set. Returns ``(inventory, basis)`` where ``basis`` is the
-    internal fold→occurrence-count map or ``None`` when the inventory
-    is absent, undecodable or truncated — a truncated decode can never
-    support a "definitively missing" resolution. Feature keys, titles,
-    descriptions and every other column remain internal; no feature
-    state, selection or installation level is evaluated.
+    same key set and the optional Feature.Directory_ references resolved
+    as aggregate counts against the validated Directory inventory.
+    Returns ``(inventory, basis)`` where ``basis`` is the internal
+    fold→occurrence-count map or ``None`` when the inventory is absent,
+    undecodable or truncated — a truncated decode can never support a
+    "definitively missing" resolution. Feature keys, titles, descriptions
+    and every other column remain internal; no feature state, selection
+    or installation level is evaluated.
     """
     inventory = FeatureTableInventory(
         attempted=True, decoded=False, status="decoded"
@@ -4295,11 +4487,14 @@ def _decode_features(
     blocks = _column_blocks(payloads)
     if blocks is None:
         return fail("unreadable", "column_rows_misaligned"), None
-    stream_status, stream_detail, payload = _table_stream_status(reader, "feature")
+    stream_status, stream_detail, payload = _table_stream_status(
+        reader, "feature", declared
+    )
     if stream_status == "absent":
         return fail("feature_table_absent", None), None
-    if stream_status != "present":
+    if stream_status not in ("present", "empty"):
         return fail(stream_status, stream_detail), None
+    declared_empty = stream_status == "empty"
     try:
         columns = _table_schema(strings, blocks, "feature")
     except ValueError as exc:
@@ -4315,8 +4510,10 @@ def _decode_features(
         )
     if "feature_parent" in widths and not widths["feature_parent"][1]:
         return fail("schema_unsupported", "feature:featureparent_column_not_string"), None
+    if "directory_" in widths and not widths["directory_"][1]:
+        return fail("schema_unsupported", "feature:directory_column_not_string"), None
     try:
-        rows, cells = _decode_table_cells(payload, columns)
+        rows, cells = _decode_table_cells(payload or b"", columns)
     except ValueError as exc:
         return fail("unreadable", str(exc)), None
     inventory.rows_read = rows
@@ -4361,8 +4558,61 @@ def _decode_features(
                 inventory.parent_references_resolved += 1
             else:
                 inventory.parent_references_unresolved += 1
+
+    # Feature.Directory_: aggregate relationship counts against the
+    # validated Directory inventory only — no identifier is retained.
+    directory_refs = cells.get("directory_")
+    directory_column_ok = "directory_" in widths and widths["directory_"][1]
+    if not directory_column_ok or directory_refs is None:
+        inventory.directory_relationship_status = "unavailable"
+        inventory.directory_relationship_detail = "feature:directory_column_missing"
+    elif processed == 0 and not inventory.rows_truncated:
+        # declared-empty: no references exist, so the relationship for the
+        # declared zero rows is vacuously complete (never a claim that any
+        # directory data was inspected)
+        inventory.directory_relationship_status = "complete"
+        inventory.directory_inventory_complete = True
+    elif directory_keys is None:
+        inventory.directory_relationship_status = "unavailable"
+        inventory.directory_rows_inspected = processed
+        for ref in directory_refs[:processed]:
+            try:
+                text = _string_cell(ref, strings)
+            except ValueError:
+                inventory.directory_invalid += 1
+                continue
+            if text is None:
+                inventory.directory_absent += 1
+            else:
+                inventory.directory_unavailable += 1
+    else:
+        inventory.directory_rows_inspected = processed
+        for ref in directory_refs[:processed]:
+            try:
+                text = _string_cell(ref, strings)
+            except ValueError:
+                inventory.directory_invalid += 1
+                continue
+            if text is None:
+                inventory.directory_absent += 1
+                continue
+            occurrences = directory_keys.get(text.casefold(), 0)
+            if occurrences == 1:
+                inventory.directory_resolved += 1
+            elif occurrences > 1:
+                inventory.directory_ambiguous += 1
+            else:
+                inventory.directory_unresolved += 1
+        if inventory.rows_truncated:
+            inventory.directory_relationship_status = "partial"
+        else:
+            inventory.directory_relationship_status = "complete"
+            inventory.directory_inventory_complete = True
+
     inventory.keys_known = len(key_counts)
     inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
     if inventory.rows_truncated:
         return inventory, None
     return inventory, key_counts
@@ -4374,6 +4624,7 @@ def _decode_shortcuts(
     payloads: dict[str, bytes],
     directories: DirectoryInventory,
     feature_basis: dict[str, int] | None,
+    declared: set[str] | None = None,
 ) -> ShortcutInventory:
     """Decode the bounded Shortcut table.
 
@@ -4396,11 +4647,14 @@ def _decode_shortcuts(
     blocks = _column_blocks(payloads)
     if blocks is None:
         return fail("unreadable", "column_rows_misaligned")
-    stream_status, stream_detail, payload = _table_stream_status(reader, "shortcut")
+    stream_status, stream_detail, payload = _table_stream_status(
+        reader, "shortcut", declared
+    )
     if stream_status == "absent":
         return fail("shortcut_table_absent")
-    if stream_status != "present":
+    if stream_status not in ("present", "empty"):
         return fail(stream_status, stream_detail)
+    declared_empty = stream_status == "empty"
     try:
         columns = _table_schema(strings, blocks, "shortcut")
     except ValueError as exc:
@@ -4450,7 +4704,7 @@ def _decode_shortcuts(
                 "schema_unsupported", f"shortcut:{optional_int}_column_not_integer"
             )
     try:
-        rows, cells = _decode_table_cells(payload, columns)
+        rows, cells = _decode_table_cells(payload or b"", columns)
     except ValueError as exc:
         return fail("unreadable", str(exc))
     inventory.rows_read = rows
@@ -4461,15 +4715,17 @@ def _decode_shortcuts(
     # Reference bases: two reused bounded decodes — the Component
     # inventory via _decode_component_table, plus minimal key/name bases
     # for File and Directory that never leave this module.
-    component_names, (component_status, _detail, _rr, _rd, _rt) = (
-        _decode_component_table(reader, strings, blocks)
+    component_names, (component_status, _detail, _rr, _rd, _rt), _dir_rel = (
+        _decode_component_table(
+            reader, strings, blocks, declared=declared
+        )
     )
     component_folded = (
         {name.casefold() for name in component_names}
-        if component_status == "decoded"
+        if component_status in ("decoded", "empty")
         else set()
     )
-    component_known = component_status == "decoded"
+    component_known = component_status in ("decoded", "empty")
     inventory.component_names_known = len(component_names) if component_known else 0
 
     file_keys, file_status, _fdetail, file_count = _decode_file_keys(
@@ -4478,17 +4734,22 @@ def _decode_shortcuts(
     inventory.file_basis_status = (
         file_status if file_status != "file_table_absent" else "unavailable"
     )
-    directory_keys = directories._key_counts or None
-    if directory_keys is not None and directories.status != "decoded":
-        directory_keys = None
-    if directories.status == "decoded":
-        inventory.directory_basis_status = (
-            "decoded" if directory_keys else "unavailable"
-        )
-    elif directories.status == "directory_table_absent":
-        inventory.directory_basis_status = "directory_table_absent"
+    # Directory basis: a decoded **or declared-valid-empty** complete
+    # inventory is a usable resolution basis; a truncated decode is not —
+    # a partial view can never support a "definitively missing" claim.
+    if (
+        directories.status in ("decoded", "empty")
+        and not directories.rows_truncated
+    ):
+        directory_keys = directories._key_counts
+        inventory.directory_basis_status = "decoded"
     else:
-        inventory.directory_basis_status = "unavailable"
+        directory_keys = None
+        inventory.directory_basis_status = (
+            "directory_table_absent"
+            if directories.status == "directory_table_absent"
+            else "unavailable"
+        )
     inventory.directory_names_known = len(directory_keys) if directory_keys else 0
     if file_keys is not None:
         inventory.file_keys_known = file_count
@@ -4748,6 +5009,8 @@ def _decode_shortcuts(
             inventory.entries_truncated = True
     inventory.show_cmd_counts = show_cmd_counts
     inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
     return inventory
 
 
@@ -4974,7 +5237,11 @@ def _decode_custom_actions_table(
 
 
 def _decode_file_inventory(
-    reader: _BoundedCfbReader, payloads: dict[str, bytes], strings: list[str]
+    reader: _BoundedCfbReader,
+    payloads: dict[str, bytes],
+    strings: list[str],
+    declared: set[str] | None = None,
+    directory_keys: dict[str, int] | None = None,
 ) -> tuple[FileTableInventory, MediaInventory]:
     """Decode the bounded File-table inventory and the Media mapping."""
 
@@ -5026,7 +5293,13 @@ def _decode_file_inventory(
     if "filesize" in widths and widths["filesize"][1]:
         return refuse("schema_unsupported", "file:filesize_column_not_integer")
 
-    component_ids, component_report = _decode_component_table(reader, strings, blocks)
+    (
+        component_ids,
+        component_report,
+        component_dir_rel,
+    ) = _decode_component_table(
+        reader, strings, blocks, declared=declared, directory_keys=directory_keys
+    )
     inventory = FileTableInventory(
         attempted=True,
         decoded=False,
@@ -5037,6 +5310,22 @@ def _decode_file_inventory(
         component_rows_decoded=component_report[3],
         component_rows_truncated=component_report[4],
         components_known=len(component_ids),
+        component_directory_status=str(component_dir_rel["status"]),
+        component_directory_detail=(
+            str(component_dir_rel["detail"])
+            if component_dir_rel["detail"] is not None
+            else None
+        ),
+        component_directory_rows_inspected=int(component_dir_rel["rows_inspected"]),
+        component_directory_resolved=int(component_dir_rel["resolved"]),
+        component_directory_unresolved=int(component_dir_rel["unresolved"]),
+        component_directory_ambiguous=int(component_dir_rel["ambiguous"]),
+        component_directory_absent=int(component_dir_rel["absent"]),
+        component_directory_invalid=int(component_dir_rel["invalid"]),
+        component_directory_unavailable=int(component_dir_rel["unavailable"]),
+        component_directory_inventory_complete=bool(
+            component_dir_rel["inventory_complete"]
+        ),
     )
 
     if "component_" not in widths or not widths["component_"][1]:
@@ -5044,7 +5333,7 @@ def _decode_file_inventory(
         inventory.component_detail = "file:component_column_missing_or_not_string"
         component_ref_known = False
     else:
-        component_ref_known = component_report[0] == "decoded"
+        component_ref_known = component_report[0] in ("decoded", "empty")
 
     try:
         rows, cells = _decode_table_cells(payload, columns)
@@ -5253,9 +5542,23 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
             ),
         )
     assert reader is not None and payloads is not None and strings is not None
-    files, media = _decode_file_inventory(reader, payloads, strings)
-    features, feature_basis = _decode_features(reader, strings, payloads)
-    directories = _decode_directories(reader, strings, payloads)
+    # The _Tables catalog (when readable) distinguishes declared-but-empty
+    # tables from genuinely absent ones; an unavailable catalog keeps the
+    # established stream-presence convention everywhere.
+    declared = _declared_tables(reader, strings)
+    directories = _decode_directories(reader, strings, payloads, declared)
+    directory_keys: dict[str, int] | None = (
+        directories._key_counts
+        if directories.status in ("decoded", "empty")
+        and not directories.rows_truncated
+        else None
+    )
+    files, media = _decode_file_inventory(
+        reader, payloads, strings, declared, directory_keys
+    )
+    features, feature_basis = _decode_features(
+        reader, strings, payloads, declared, directory_keys
+    )
     return DatabaseInventory(
         _decode_properties(payloads, strings),
         files,
@@ -5265,7 +5568,9 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         _decode_upgrade(reader, strings, payloads),
         _decode_registry(reader, strings, payloads),
         *_service_decoders(reader, strings, payloads),
-        _decode_shortcuts(reader, strings, payloads, directories, feature_basis),
+        _decode_shortcuts(
+            reader, strings, payloads, directories, feature_basis, declared
+        ),
         features,
         directories,
     )

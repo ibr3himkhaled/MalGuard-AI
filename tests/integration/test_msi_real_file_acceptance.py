@@ -1414,6 +1414,16 @@ class TestRealFeatureInventory:
             "parent_references_absent",
             "parent_references_resolved",
             "parent_references_unresolved",
+            "directory_relationship_status",
+            "directory_relationship_detail",
+            "directory_rows_inspected",
+            "directory_resolved",
+            "directory_unresolved",
+            "directory_ambiguous",
+            "directory_absent",
+            "directory_invalid",
+            "directory_unavailable",
+            "directory_inventory_complete",
         }
         for msi_path in (_real_wix_msi(), _real_node_msi(), _real_mercurial_msi()):
             features = extract_msi_features(msi_path)
@@ -1579,3 +1589,112 @@ class TestRealDirectoryInventory:
         assert sc.targets_file_unknown_basis == 3
         assert sc.targets_feature_unavailable_basis == 4  # no feature table here
         assert all(e["target_status"] != "ambiguous" for e in sc.entries)
+
+
+class TestRealDirectoryRelationships:
+    """Component.Directory_ / Feature.Directory_ aggregates from the
+    genuine packages, resolved against the validated Directory inventory.
+
+    Aggregate counts only: no component identifier, no feature key, no
+    directory key and no path is ever serialized. None of these counts is
+    a risk input; an unresolved declaration is never evidence of malware.
+    """
+
+    def test_wix_and_mercurial_and_node_relationships(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        expected = {
+            _real_wix_msi(): {
+                "component": (55, 55), "feature": (1, 0, 1),
+            },
+            _real_node_msi(): {
+                "component": (2036, 2036), "feature": (7, 0, 7),
+            },
+            _real_mercurial_msi(): {
+                "component": (40, 40), "feature": (5, 1, 4),
+            },
+        }
+        for msi_path, want in expected.items():
+            inv = decode_database_inventory(msi_path.read_bytes())
+            fi = inv.files
+            # Component table itself stays a healthy full decode
+            assert fi.component_status == "decoded"
+            assert (fi.component_rows_read, fi.component_rows_decoded) == want["component"]
+            assert fi.component_rows_truncated is False
+            # every Component.Directory_ reference resolves uniquely
+            assert fi.component_directory_status == "complete"
+            assert fi.component_directory_detail is None
+            assert fi.component_directory_rows_inspected == want["component"][0]
+            assert fi.component_directory_resolved == want["component"][1]
+            assert (
+                fi.component_directory_unresolved,
+                fi.component_directory_ambiguous,
+                fi.component_directory_invalid,
+                fi.component_directory_unavailable,
+            ) == (0, 0, 0, 0)
+            assert fi.component_directory_inventory_complete is True
+            fr = inv.features
+            assert fr.status == "decoded"
+            rows, resolved, absent = want["feature"]
+            assert (fr.rows_read, fr.rows_decoded) == (rows, rows)
+            # Feature.Directory_: WiX/Node declare each feature with a
+            # null Directory_; Mercurial resolves one and declares the
+            # rest null — nulls are absent references, never invalid ones
+            assert fr.directory_relationship_status == "complete"
+            assert fr.directory_rows_inspected == rows
+            assert (fr.directory_resolved, fr.directory_absent) == (resolved, absent)
+            assert (
+                fr.directory_unresolved,
+                fr.directory_ambiguous,
+                fr.directory_invalid,
+                fr.directory_unavailable,
+            ) == (0, 0, 0, 0)
+            assert fr.directory_inventory_complete is True
+            # prior decodes unchanged and nothing identifier-shaped leaks
+            assert fi.references_missing == 0
+            di = inv.directories
+            assert di.status == "decoded" and di.relationships_complete is True
+            sp = inv.shortcuts.as_payload() if inv.shortcuts.status == "decoded" else {}
+            if sp:
+                assert sp["file_basis_status"] == "decoded"
+            serialized = json.dumps(
+                {
+                    "component_directory_status": fi.component_directory_status,
+                    "directory_relationship_status": fr.directory_relationship_status,
+                }
+            )
+            assert "\\" not in serialized
+            assert "TARGETDIR" not in serialized
+
+    def test_component_directory_declared_empty_drives_shortcut_honesty(self, tmp_path) -> None:
+        """A catalog-declared-empty Directory table keeps shortcut refs honest."""
+        import sys
+
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        sys.path.insert(0, r"D:\MalGuard")
+        from tests.unit.test_analyzers.test_msi_database import (
+            SHORTCUT_ROWS,
+            build_msi_database_bytes,
+        )
+
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                component_rows=("CMP.Solo",),
+                declared_empty_tables=("directory",),
+                shortcut_rows=SHORTCUT_ROWS,
+            )
+        )
+        assert result.directories.status == "empty"
+        assert result.directories.rows_read == 0
+        sp = result.shortcuts.as_payload()
+        assert sp["directory_basis_status"] == "decoded"
+        assert sp["directory_names_known"] == 0
+        # proven misses against a complete empty basis: unresolved, and
+        # never the unavailable status reserved for unusable bases
+        assert sp["directory_references_resolved"] == 0
+        assert sp["directory_references_ambiguous"] == 0
+        assert sp["directory_references_unresolved"] == 8
+        assert sp["directory_references_unavailable"] == 0

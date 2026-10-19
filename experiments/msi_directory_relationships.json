@@ -1,0 +1,138 @@
+{
+  "sprint": "msi_directory_relationships",
+  "decision": "MSI_DIRECTORY_RELATIONSHIPS_COMPLETED",
+  "date": "2026-10-19",
+  "base_commit": "d3a7afc",
+  "final_commit": "see git log (one focused local commit)",
+  "commit_message": "feat(msi): validate Component.Directory_ and Feature.Directory_ relationships against the Directory inventory and distinguish declared-empty tables from absent ones via the _Tables catalog (MSI_DIRECTORY_RELATIONSHIPS_COMPLETED)",
+  "scope": {
+    "purpose": "aggregate Component/Feature-to-Directory relationship validation plus _Tables-based absent-vs-empty table distinction",
+    "files": [
+      {
+        "path": "malguard/analyzers/msi/database.py",
+        "purpose": "_declared_tables catalog reader, declared-driven empty outcome in _table_stream_status, declared-empty handling in Directory/Feature/Shortcut/Component decoders, component_directory_* aggregates on FileTableInventory, directory_* aggregates on FeatureTableInventory, orchestrator reordering"
+      },
+      {
+        "path": "malguard/analyzers/msi/features.py",
+        "purpose": "declared-empty statuses count as decoded presence for shortcut/feature/directory decode flags"
+      },
+      {
+        "path": "tests/unit/test_analyzers/test_msi_database.py",
+        "purpose": "declared_empty_tables/component_directory_refs/feature_directory_refs/tables_override fixture parameters and _Tables catalog assembly; 27 new relationship and table-presence tests"
+      },
+      {
+        "path": "tests/integration/test_msi_real_file_acceptance.py",
+        "purpose": "TestRealDirectoryRelationships for all three genuine packages; feature-inventory allowlist extension"
+      },
+      {
+        "path": "docs/product/MSI_DIRECTORY_RELATIONSHIPS_COMPLETION_REPORT.md",
+        "purpose": "validated sprint report"
+      }
+    ],
+    "explicitly_excluded": [
+      "FeatureComponents and CreateFolder tables",
+      "path construction or resolution",
+      "property evaluation (TARGETDIR, SourceDir, folder identifiers)",
+      "filesystem or registry access",
+      "ML training, thresholds or activation states",
+      "global risk-weight changes"
+    ]
+  },
+  "table_presence": {
+    "source_of_truth": "_Tables catalog decoded directly (single string-reference column; not described by _Columns; catalog never lists itself)",
+    "declared_view_caps": {
+      "max_catalog_bytes": 262144,
+      "max_catalog_rows": 4096,
+      "reader_stream_cap_bytes": 65536
+    },
+    "fallback": "missing, misaligned, oversized or out-of-range-referencing catalogs return no declared view and the established zero-size-stream convention stands",
+    "statuses": {
+      "declared_with_no_stream": "empty (decoded presence, zero rows, no fabricated data)",
+      "undeclared_with_no_stream": "absent (unchanged convention)",
+      "declared_with_rows": "decoded (unchanged)",
+      "zero_size_stream_without_declaration": "absent (explicit test)"
+    },
+    "tables_covered": ["directory", "component", "feature", "shortcut"],
+    "other_tables": "keep the legacy stream-presence convention unchanged"
+  },
+  "component_directory_relationships": {
+    "carrier": "FileTableInventory (component_directory_* aggregate fields)",
+    "per_reference_statuses": ["resolved", "unresolved", "ambiguous", "absent_null", "invalid", "unavailable"],
+    "relationship_statuses": ["complete", "partial", "unavailable", "unchecked"],
+    "exposure": "aggregate counts only; component names, GUIDs and directory keys never serialized"
+  },
+  "feature_directory_relationships": {
+    "carrier": "FeatureTableInventory (directory_* aggregate fields serialized inside the existing feature_inventory payload)",
+    "per_reference_statuses": ["resolved", "unresolved", "ambiguous", "absent_null", "invalid", "unavailable"],
+    "relationship_statuses": ["complete", "partial", "unavailable", "unchecked"],
+    "preserved": ["Feature primary-key inventory", "Feature_Parent fold counts", "Shortcut.Target resolution semantics"]
+  },
+  "shortcut_changes": {
+    "basis_rule": "Directory inventory status in (decoded, empty) and not truncated = usable basis; truncated stays unusable",
+    "vocabularies_extended": {
+      "COMPONENT_STATUSES": "+empty",
+      "FEATURE_STATUSES": "+empty",
+      "SHORTCUT_STATUSES": "+empty",
+      "DIRECTORY_STATUSES": "+empty"
+    },
+    "unchanged": ["target categories", "[#key] file resolution", "WkDir/Directory statuses", "feature-target resolution"]
+  },
+  "genuine_package_results": [
+    {
+      "sample": "wix-cli-x64.msi",
+      "tables_declared": 29,
+      "directory": {"status": "decoded", "rows": 53},
+      "component": {"status": "decoded", "rows": 55},
+      "feature": {"status": "decoded", "rows": 1},
+      "component_directory": {"status": "complete", "resolved": 55, "unresolved": 0, "ambiguous": 0, "absent": 0, "invalid": 0, "unavailable": 0},
+      "feature_directory": {"status": "complete", "resolved": 0, "unresolved": 0, "ambiguous": 0, "absent": 1, "invalid": 0, "unavailable": 0},
+      "notable": "no Shortcut table declared or physical; service tables absent as before"
+    },
+    {
+      "sample": "node-v22.23.3-x64.msi",
+      "tables_declared": 41,
+      "directory": {"status": "decoded", "rows": 512},
+      "component": {"status": "decoded", "rows": 2036},
+      "feature": {"status": "decoded", "rows": 7},
+      "component_directory": {"status": "complete", "resolved": 2036, "unresolved": 0, "ambiguous": 0, "absent": 0, "invalid": 0, "unavailable": 0},
+      "feature_directory": {"status": "complete", "resolved": 0, "unresolved": 0, "ambiguous": 0, "absent": 7, "invalid": 0, "unavailable": 0}
+    },
+    {
+      "sample": "mercurial-1.6.2.msi",
+      "tables_declared": 45,
+      "directory": {"status": "decoded", "rows": 56},
+      "component": {"status": "decoded", "rows": 40},
+      "feature": {"status": "decoded", "rows": 5},
+      "component_directory": {"status": "complete", "resolved": 40, "unresolved": 0, "ambiguous": 0, "absent": 0, "invalid": 0, "unavailable": 0},
+      "feature_directory": {"status": "complete", "resolved": 1, "unresolved": 0, "ambiguous": 0, "absent": 4, "invalid": 0, "unavailable": 0}
+    }
+  ],
+  "test_results": {
+    "unit_msi_database": {"file": "tests/unit/test_analyzers/test_msi_database.py", "passed": 206, "previous": 179, "new": 27},
+    "real_file_acceptance": {"file": "tests/integration/test_msi_real_file_acceptance.py", "passed": 47, "previous": 45, "new": 2},
+    "regression_msi_and_ml": {"files": ["tests/unit/test_analyzers/test_msi_analyzer.py", "tests/integration/test_msi_validation.py", "tests/unit/test_ml/test_compatibility_matrix.py", "tests/unit/test_ml/test_capability_routing.py"], "passed": 144},
+    "fastapi_subset": {"files": ["tests/integration/test_upload_progress.py", "tests/integration/test_analysis_workflow.py"], "passed": 23},
+    "ruff": "all five touched files clean"
+  },
+  "limitations": [
+    "databases without a readable _Tables catalog keep the legacy stream-presence convention, so a truly empty table there reports absent rather than empty",
+    "_Columns carries no nullability metadata: null Directory_ cells are counted absent without claiming schema permission",
+    "Component relationship reporting still only occurs when the File table decodes (established file-sprint convention)",
+    "catalog caps and the capture of declared tables are analyzer limits, not documented MSI maxima"
+  ],
+  "confirmations": {
+    "no_filesystem_or_installer_state_accessed": true,
+    "no_path_constructed": true,
+    "no_property_evaluated": true,
+    "no_risk_weights_added": true,
+    "verdict_and_thresholds_unchanged": true,
+    "ml_static_only_enforced": true,
+    "model_artifacts_byte_identical": {
+      "xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+      "lightgbm_v1.0.joblib": "71cea658cb6f875882965f107915a1be33e2d88c6aaeccdb636f75a091ded5fe",
+      "random_forest_v1.0.joblib": "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd"
+    },
+    "no_samples_or_binaries_committed": true,
+    "nothing_pushed": true
+  }
+}
