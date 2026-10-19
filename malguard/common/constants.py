@@ -15,6 +15,9 @@ class FileType(str, Enum):
     #: Legacy Office documents in OLE/CFB containers (.doc/.xls/.ppt). Static
     #: analysis only: no model may score this family (see ml.compatibility).
     LEGACY_OFFICE = "legacy_office"
+    #: Rich Text Format documents (.rtf). Static analysis only: no model may
+    #: score this family (see ml.compatibility).
+    RTF = "rtf"
     UNKNOWN = "unknown"
 
 
@@ -77,6 +80,9 @@ OOXML_EXTENSIONS: set[str] = {
 #: Like the OOXML names, the extension alone proves nothing: the CFB signature
 #: and the document's own directory streams must confirm the subtype.
 LEGACY_OFFICE_EXTENSIONS: set[str] = {".doc", ".xls", ".ppt"}
+#: Rich Text Format documents. Plain-text based, so the extension alone proves
+#: nothing: the document must present its actual RTF header at offset 0.
+RTF_EXTENSIONS: set[str] = {".rtf"}
 
 ALL_EXTENSIONS: set[str] = (
     PE_EXTENSIONS
@@ -87,6 +93,7 @@ ALL_EXTENSIONS: set[str] = (
     | APK_EXTENSIONS
     | OOXML_EXTENSIONS
     | LEGACY_OFFICE_EXTENSIONS
+    | RTF_EXTENSIONS
 )
 
 RISK_THRESHOLDS: dict[RiskLevel, int] = {

@@ -20,6 +20,7 @@ from malguard.common.constants import (
     OOXML_EXTENSIONS,
     PDF_EXTENSIONS,
     PE_EXTENSIONS,
+    RTF_EXTENSIONS,
     SCRIPT_EXTENSIONS,
     FileType,
 )
@@ -447,14 +448,14 @@ async def upload_page(request: Request):
 
 
 #: Office document formats surfaced on the upload page as *planned* inputs:
-#: RTF and ODF formats the upload gate still refuses. The legacy Office
-#: extensions (.doc/.xls/.ppt) left this list when the CFB static-analysis
-#: capability landed (see LEGACY_OFFICE_EXTENSIONS) -- but they must stay
+#: ODF formats the upload gate still refuses. The legacy Office extensions
+#: (`.doc/.xls/.ppt`) left this list when the CFB static-analysis capability
+#: landed (see LEGACY_OFFICE_EXTENSIONS) and `.rtf` left it when the RTF
+#: analyzer landed. They must stay
 #: apart from the shared extension sets this list is checked against:
 #: ``ALL_EXTENSIONS`` (and therefore the upload sanitizer) is deliberately
 #: untouched by this presentation list.
 PLANNED_DOCUMENT_EXTENSIONS: tuple[str, ...] = (
-    ".rtf",
     ".odt",
     ".ods",
     ".odp",
@@ -478,7 +479,9 @@ def _types_in_order(order: Sequence[str], members: AbstractSet[str]) -> tuple[st
 #: upload pipeline accepts. ELF and the Office formats are in the *Planned*
 #: group instead: they are names the product recognises, not inputs its gate
 #: accepts -- every ELF naming (extensionless, ``.elf``, ``.so``) and every
-#: Office/RTF/ODF extension is refused by ``sanitize_upload`` today. ``.msi``
+#: ODF extension is refused by ``sanitize_upload`` today. ``.rtf`` moved to its
+#: accepted "Rich Text (static analysis)" group when the RTF analyzer landed.
+#: ``.msi``
 #: is here too: the *extension* is accepted, but its genuine content is OLE
 #: (no ``MZ`` header), so signature-first detection refuses it -- only an
 #: ``.msi`` that is actually a PE ships through, as PE. This is presentation
@@ -514,6 +517,10 @@ UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "Legacy Office (static analysis)",
         _types_in_order((".doc", ".xls", ".ppt"), LEGACY_OFFICE_EXTENSIONS),
+    ),
+    (
+        "Rich Text (static analysis)",
+        _types_in_order((".rtf",), RTF_EXTENSIONS),
     ),
     (
         "Archives",

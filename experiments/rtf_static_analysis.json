@@ -1,0 +1,116 @@
+{
+  "sprint": "rtf_static_analysis",
+  "decision": "RTF_STATIC_ANALYSIS_IMPLEMENTED",
+  "date": "2026-10-19",
+  "base_commit": "1f6ef78",
+  "scope": [
+    "malguard/common/constants.py",
+    "malguard/core/file_type_detector.py",
+    "malguard/analyzers/rtf/__init__.py",
+    "malguard/analyzers/rtf/package.py",
+    "malguard/analyzers/rtf/features.py",
+    "malguard/analyzers/rtf/analyzer.py",
+    "malguard/core/analyzer_router.py",
+    "malguard/security/limits.py",
+    "malguard/ml/compatibility.py",
+    "malguard/dashboard/routes.py",
+    "malguard/dashboard/templates/upload.html",
+    "tests/unit/test_analyzers/test_rtf_analyzer.py",
+    "tests/integration/test_rtf_validation.py",
+    "tests/integration/test_supported_types_contract.py",
+    "tests/unit/test_ml/test_compatibility_matrix.py"
+  ],
+  "detection": {
+    "magic_header": "{\\rtf1 at offset 0",
+    "content_first": true,
+    "mime": "application/rtf",
+    "refusal_reason": "content does not begin with an RTF document header",
+    "cases": [
+      {"case": "valid harmless rtf named .rtf", "file_type": "rtf", "accepted": true},
+      {"case": "plain text named .rtf", "file_type": "unknown", "accepted": false},
+      {"case": "body contains \\rtf1 without header at offset 0", "file_type": "unknown", "accepted": false},
+      {"case": "empty named .rtf", "file_type": "unknown", "accepted": false, "refusal": "empty upload"},
+      {"case": "MZ payload named .rtf", "file_type": "pe", "accepted_as": "pe"},
+      {"case": "generic zip named .rtf", "file_type": "archive"},
+      {"case": "header-valid truncated body", "file_type": "rtf", "accepted": true, "note": "structure_complete=false recorded honestly"}
+    ],
+    "upload_page": {
+      "accepted_group": "Rich Text (static analysis)",
+      "accepted_extension": ".rtf",
+      "removed_from_planned": true,
+      "planned_documents_remaining": [".odt", ".ods", ".odp"]
+    },
+    "router": {"family": "rtf", "analyzer": "malguard.analyzers.rtf.analyzer.RTFAnalyzer"},
+    "limits": {"analyzer_max_file_size_mib": 50, "analysis_window_bytes": 16777216},
+    "compatibility": {
+      "known_file_types_includes_rtf": true,
+      "universal_refusal": true,
+      "rationale_updated": true,
+      "model_artifacts_verified_byte_identical": {
+        "models/xgboost_v1.0.joblib": "a763c06f3bc03798",
+        "models/xgboost_v1.0.json": "77ada6cbeb4d92f0"
+      },
+      "inference_spy": {"tool": "InferenceService.predict monkeypatch record; single documented inference path", "valid_rtf_calls": [{"file_type": "rtf", "target_analyzer": "universal", "scored": false, "refusal_contains": "was not trained on 'rtf' files; supported file types: pe, apk, pdf"}], "rejected_uploads_calls": 0}
+    }
+  },
+  "validation": {
+    "end_to_end": true,
+    "notes": "validated through the FastAPI integration suite on the real upload/analyze path; no CDP browser run this sprint",
+    "results": [
+      {
+        "file": "tests/unit/test_analyzers/test_rtf_analyzer.py",
+        "passed": 19,
+        "failed": 0
+      },
+      {
+        "file": "tests/integration/test_rtf_validation.py",
+        "passed": 9,
+        "failed": 0
+      },
+      {
+        "file": "tests/integration/test_supported_types_contract.py + tests/unit/test_analyzers/test_rtf_analyzer.py combined run",
+        "passed": 48,
+        "failed": 0
+      },
+      {
+        "file": "regression batch (legacy office x3, ooxml analyzer/detector ordering/validation, file detector, compatibility matrix)",
+        "passed": 108,
+        "failed": 0
+      },
+      {
+        "file": "tests/integration/test_dashboard_rendering.py + ooxml analyzer tests",
+        "passed": 50,
+        "failed": 0
+      }
+    ],
+    "lint": {"tool": "ruff", "result": "clean on all touched files"},
+    "e2e_workflow_cases": [
+      {"case": "valid harmless RTF end-to-end", "analysis_status": "completed", "risk_score": 0.0, "risk_level": "low", "is_scored": true, "risk_score_basis": "static analysis indicators only; no model prediction was available", "ml_prediction": null, "verdict": "inconclusive", "inference_calls": 1, "inference_scored": 0},
+      {"case": "object-declaration RTF end-to-end", "analysis_status": "completed", "breakdown": {"Embedded Objects": 3.0}, "risk_score": 3.0, "risk_level": "low", "verdict": "inconclusive"},
+      {"case": "detail page honesty", "expected_markers": ["No model verdict for this file.", "rule-based risk engine only."], "present": true},
+      {"case": "history records rtf family", "endpoint": "GET /api/v1/analyze?limit=50", "file_type_field": "rtf"},
+      {"case": "plain text / body-marker / empty named .rtf", "http": 422, "detail_contains": "RTF document header|Unsupported file type", "analysis_record_created": false},
+      {"case": "truncated header document analysed with warning", "risk_score": 0.0, "verdict": "inconclusive", "rtf_structure_complete_feature_value": false, "note": "malformation recorded honestly, never weaponised"},
+      {"case": "MZ named .rtf routes as pe", "file_type": "pe", "reaches_rtf_analyzer": false}
+    ]
+  },
+  "fixture_provenance": "all fixtures harmless locally generated byte strings (plain RTF formatting, handcrafted object/field/picture/bin groups, synthetic mislabel inputs); no real RTF corpus; no malware samples",
+  "ml_statement": "no model trained, re-trained, activated, promoted, or modified; no artifact, registry state, feature schema or candidate-activation change",
+  "rules_honored": {
+    "no_model_training": true,
+    "no_dataset_acquisition": true,
+    "no_candidate_activation": true,
+    "no_push": true,
+    "no_document_content_execution": true,
+    "no_extraction_to_disk": true,
+    "no_network_requests": true,
+    "upload_window_limits_preserved": true
+  },
+  "limitations": [
+    "no real-world RTF corpus (benign or malicious): detection accuracy, generalization and malware effectiveness NOT established",
+    "no CDP browser-level acceptance run this sprint (integration-suite validation instead)",
+    "escaped-hex (\\'xx) regions treated as content, not decoded",
+    "URL detection covers scheme-prefixed references only",
+    "objdata hex payload contents not inspected (future bounded extension)"
+  ]
+}

@@ -38,6 +38,7 @@ from malguard.common.constants import (
     OOXML_EXTENSIONS,
     PDF_EXTENSIONS,
     PE_EXTENSIONS,
+    RTF_EXTENSIONS,
     SCRIPT_EXTENSIONS,
     FileType,
 )
@@ -74,6 +75,7 @@ class FileTypeDetector:
     MAGIC_PE = (b"MZ",)
     MAGIC_ZIP = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
     MAGIC_OLE = (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",)
+    MAGIC_RTF = (b"{\\rtf1",)
     MAGIC_RAR = (b"Rar!\x1a\x07",)
     MAGIC_7Z = (b"7z\xbc\xaf\x27\x1c",)
     MAGIC_GZ = (b"\x1f\x8b",)
@@ -127,6 +129,14 @@ class FileTypeDetector:
             return FileType.ARCHIVE
         if magic.startswith(self.MAGIC_RAR + self.MAGIC_7Z + self.MAGIC_GZ):
             return FileType.ARCHIVE
+        if ext in RTF_EXTENSIONS:
+            # RTF is plain-text markup: the document header at offset 0 is the
+            # content check. A body that merely *contains* "{\rtf" somewhere
+            # is arbitrary text, never an RTF document, and the extension
+            # alone never claims the family.
+            if magic.startswith(self.MAGIC_RTF):
+                return FileType.RTF
+            return FileType.UNKNOWN
         # No content signature. An extension alone cannot claim a family that
         # must carry one -- refusing here is what keeps text-as-PDF and
         # binary-as-EXE out of a model they were never measured for.
@@ -266,6 +276,12 @@ class FileTypeDetector:
                 f"refusing to treat a {ext} file with no legacy Office package "
                 "structure as an Office document"
             )
+        if ext in RTF_EXTENSIONS:
+            return (
+                f"content does not begin with an RTF document header "
+                f"({{\\rtf1 at offset 0); refusing to treat a {ext} file whose "
+                "body is not an RTF document as one"
+            )
         if ext in ARCHIVE_EXTENSIONS:
             return f"content carries no archive signature; refusing to treat as {ext} archive"
         if not magic:
@@ -291,6 +307,8 @@ class FileTypeDetector:
                 ".ppt": "application/vnd.ms-powerpoint",
             }
             return legacy_mime.get(ext, "application/octet-stream")
+        if ext in RTF_EXTENSIONS:
+            return "application/rtf"
         if ext in ARCHIVE_EXTENSIONS:
             return {
                 ".zip": "application/zip",

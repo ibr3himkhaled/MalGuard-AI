@@ -124,6 +124,11 @@ LEGACY_CFB_PAYLOAD: dict[str, bytes] = {
     ".ppt": build_legacy_office_cfb_fixture("ppt"),
 }
 
+#: A harmless, valid RTF document: header at offset 0, ordinary formatting.
+RTF_PAYLOAD = (
+    b"{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}\\f0\\fs20 Harmless text.\\par}"
+)
+
 
 class TestAcceptedGroupsMatchTheGate:
     """Windows/Scripts/Documents/Archives/Android: gate + router both agree."""
@@ -136,6 +141,7 @@ class TestAcceptedGroupsMatchTheGate:
             ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",
         ),
         "Legacy Office (static analysis)": (".doc", ".xls", ".ppt"),
+        "Rich Text (static analysis)": (".rtf",),
         "Archives": (".zip", ".rar", ".7z", ".tar", ".gz"),
         "Android": (".apk",),
     }
@@ -148,7 +154,8 @@ class TestAcceptedGroupsMatchTheGate:
             payload = (
                 ACCEPTED_PAYLOAD.get(ext)
                 or OOXML_PAYLOAD.get(ext)
-                or LEGACY_CFB_PAYLOAD.get(ext, TEXT_CONTENT)
+                or LEGACY_CFB_PAYLOAD.get(ext)
+                or ({"rtf": RTF_PAYLOAD}.get(ext[1:], TEXT_CONTENT))
             )
             name, size, parsed = sanitize_upload(payload, f"probe{ext}")
             assert parsed == ext, f"{ext} must keep its extension through the gate"
@@ -179,6 +186,7 @@ class TestAcceptedGroupsMatchTheGate:
             ".pdf",
             ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",
             ".doc", ".xls", ".ppt",
+            ".rtf",
             ".zip", ".rar", ".7z", ".tar", ".gz",
             ".apk",
         }
@@ -188,6 +196,7 @@ class TestAcceptedGroupsMatchTheGate:
             assert analyzer_router.get_analyzer(family) is not None
         assert analyzer_router.get_analyzer("ooxml") is not None
         assert analyzer_router.get_analyzer("legacy_office") is not None
+        assert analyzer_router.get_analyzer("rtf") is not None
 
 
 class TestPlannedGroupMatchesTheGate:

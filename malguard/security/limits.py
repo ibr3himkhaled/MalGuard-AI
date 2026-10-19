@@ -16,6 +16,9 @@ PER_ANALYZER_MAX_SIZE: dict[str, int] = {
     # the upload or analysis pipelines changes.
     "ooxml": 50 * 1024 * 1024,
     "legacy_office": 50 * 1024 * 1024,
+    # Rich Text Format sits with the document formats as well: the same
+    # ceiling as PDF, and nothing in the upload or analysis pipelines changes.
+    "rtf": 50 * 1024 * 1024,
 }
 
 
