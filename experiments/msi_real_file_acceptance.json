@@ -1,0 +1,81 @@
+{
+  "sprint": "msi_real_file_acceptance",
+  "decision": "MSI_REAL_FILE_ACCEPTANCE_PASSED_WITH_FIX",
+  "date": "2026-10-19",
+  "base_commit": "e8fb5a4",
+  "commit_message": "fix(cfb): locate sectors at (n+1)*sector_size per MS-CFB; accept genuine 4KiB-sector MSI packages (MSI_REAL_FILE_ACCEPTANCE_PASSED_WITH_FIX)",
+  "genuine_packages_tested": 1,
+  "sample": {
+    "name": "wix-cli-x64.msi",
+    "product": "WiX Toolset v7.0.0 Windows Installer database",
+    "source": "official wixtoolset/wix GitHub release v7.0.0 asset",
+    "bytes": 12365824,
+    "sha256": "16ff3857255e0ffa118d90e6d3a20e47499e55cda109853b5aac4700735f0293",
+    "sha256_published_by_official_release": true,
+    "sha256_matched": true,
+    "authenticode": "Valid (CN=FireGiant, Microsoft RSA timestamp authority)",
+    "cfb_magic_offset0": true,
+    "cstddef_note": "sample staged in the established out-of-repo real-sample corpus directory with an index.json provenance entry; never committed to the repository",
+    "validated_at": "2026-10-19"
+  },
+  "real_structure_observed": {
+    "cfb_layout": "CFB v4, 4096-byte sectors",
+    "streams": 42,
+    "storages": 0,
+    "duplicate_stream_names": 0,
+    "plain_streams": ["\\x05SummaryInformation", "\\x05DigitalSignature", "\\x05MsiDigitalSignatureEx"],
+    "mangled_streams": 39,
+    "encoded_string_pool_matches_project_constants": true,
+    "encoded_string_pool": "\\u4840\\u3F3F\\u4577\\u446C\\u3E6A\\u44B2\\u482F",
+    "plain_table_names_recognized": 0,
+    "table_contents_decoded": false
+  },
+  "defect_found_and_fixed": {
+    "location": "malguard/ml/document_features.py _ole_directory_inventory.sector_offset",
+    "bug": "sector N was located at 512 + N*sector_size; MS-CFB section 2.1 requires (N+1)*sector_size. The formulas coincide for 512-byte sectors (all fixtures and Office files so far), so CFB v4 files with 4096-byte sectors (this genuine installer) were mis-walked: 42 real directory streams read as 3 garbage entries and the verified package was refused with 'no MSI database evidence'",
+    "fix": "sector_offset formula corrected to (sector_id+1)*sector_size; minimum-window guard moved to 2*sector_size; 512-byte behavior byte-identical (same formula value)",
+    "regression_tests": [
+      "tests/unit/test_analyzers/test_msi_analyzer.py::TestNon512SectorCfbLayout (4KiB MSI confirmed, 4KiB legacy Office routes legacy_office, 4KiB generic CFB refused, 512-byte behavior unchanged)",
+      "build_legacy_office_cfb gained a sector_shift parameter (default 9, byte-identical output; 12 reproduces the real layout with synthetic never-committed bytes)"
+    ],
+    "scope": "one formula + one guard; no detector loosening, no fallback rules added, no table decoding added"
+  },
+  "real_file_results": {
+    "detection": "msi from content, mime application/x-msi, no error, no legacy/generic-CFB misrouting (truncated genuine slice guarded)",
+    "analyzer": "inventory_readable, confirmed, summary_information_stream true, mangled pool evidence recorded, 42 stream names bounded-recorded, 0 duplicates, window fully covered",
+    "api_workflow": "real authenticated upload -> completed; verdict inconclusive; risk_score 0.0 (never scored); risk_score_basis 'static analysis indicators only; no model prediction was available'; breakdown empty",
+    "ml_isolation": "exactly one InferenceService.predict call ({file_type: 'msi', target_analyzer: 'universal', scored: false}); refusal verbatim \"was not trained on 'msi' files; supported file types: pe, apk, pdf\"; no candidate selected, no prediction executed",
+    "malformed_control": "600-byte truncated genuine slice -> 422 'MSI database evidence', no persisted record, service healthy",
+    "health_after": "healthy"
+  },
+  "tests": {
+    "new_gated_real_file_suite": {"tests/integration/test_msi_real_file_acceptance.py": {"run": 5, "skipped": 0}},
+    "focused_fix_regressions": {"TestNon512SectorCfbLayout": 4},
+    "regressions": {
+      "tests/unit/test_analyzers + document-feature candidate suites": 278,
+      "msi/legacy/ooxml/elf/workflow/contract/dashboard integration": 134
+    },
+    "lint": "ruff check on all touched files: All checks passed!"
+  },
+  "artifact_hashes_after_sprint": {
+    "models/xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+    "models/lightgbm_v1.0.joblib": "71cea658cb6f875882965f107915a1be33e2d88c6aaeccdb636f75a091ded5fe",
+    "models/random_forest_v1.0.joblib": "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd"
+  },
+  "model_state": "no model trained, activated, promoted, replaced or modified; no schema, threshold, compatibility entry or sidecar changed",
+  "limitations": [
+    "one genuine package validates its layout class only (CFB v4 / 4KiB sectors / mangled names); cross-author MSI reliability is not established",
+    "real table names are mangled, so plain-name table evidence is legitimately empty for this file and identity rests on the encoded system-stream pair plus the property set; no name decoding was added",
+    "the real-sample suite skips (REAL_SAMPLE_NOT_AVAILABLE) on machines without the out-of-repo validated corpus; only the synthetic 4KiB regression runs there"
+  ],
+  "safety": {
+    "msi_installed_or_executed": false,
+    "msiexec_or_installer_service_called": false,
+    "custom_actions_or_payloads_run": false,
+    "stream_bodies_or_cabinets_read_or_extracted": false,
+    "network_requests_or_scanning_services": false,
+    "signature_verification_method": "Windows Authenticode metadata check only (Get-AuthenticodeSignature)",
+    "repository_contents": "no installer binary, raw package data, scratch path or credential committed",
+    "push_to_remote": false
+  }
+}

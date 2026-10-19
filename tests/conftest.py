@@ -181,39 +181,47 @@ def wait_for_analysis(
 
 def build_legacy_office_cfb(
     entries: tuple[tuple[str, int], ...],
+    *,
+    sector_shift: int = 9,
 ) -> bytes:
     """Build a minimal, structurally valid OLE/CFB container for tests.
 
-    512-byte sectors: a header, one FAT sector, one directory sector holding
-    the ``Root Entry`` plus the given ``(name, type)`` entries (1 = storage,
-    2 = stream). Deterministic, synthetic and deliberately *labelled* as a
-    fixture: it is not claimed to be a real Office document. Only its
-    directory is ever parsed -- the fixture carries no stream bodies at all.
+    Sectors of ``1 << sector_shift`` bytes (512 by default; 4096 reproduces
+    the layout real installer packages shipped by modern authoring tools use):
+    a 512-byte header, one FAT sector, and as many chained directory sectors
+    as the ``Root Entry`` plus the given ``(name, type)`` entries (1 =
+    storage, 2 = stream) need. Sectors are laid out at ``(id + 1) *
+    sector_size`` from the file start per MS-CFB section 2.1. Deterministic,
+    synthetic and deliberately *labelled* as a fixture: it is not claimed to
+    be a real Office document or installer. Only its directory is ever
+    parsed -- the fixture carries no stream bodies at all.
     """
     import struct
 
     _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+    sector_size = 1 << sector_shift
+    entries_per_sector = sector_size // 128
     header = bytearray(512)
     header[0:8] = _OLE_MAGIC
-    struct.pack_into("<H", header, 30, 9)      # sector shift: 512-byte sectors
+    struct.pack_into("<H", header, 30, sector_shift)  # sector shift
     struct.pack_into("<H", header, 32, 6)      # mini sector shift
     struct.pack_into("<H", header, 26, 0x003E)  # minor version
-    header[24] = 3                              # CFB version 3
+    header[24] = 4 if sector_shift > 9 else 3   # CFB version: 4 for large sectors
     header[27] = 9                              # mini sector shift
     struct.pack_into("<I", header, 44, 1)       # one FAT sector
     struct.pack_into("<I", header, 48, 1)       # directory starts at sector 1
     struct.pack_into("<I", header, 56, 3)       # lowest directory sector? unused
     struct.pack_into("<I", header, 76, 0)       # DIFAT[0] -> FAT in sector 0
 
-    fat = bytearray(512)
-    for index in range(128):
+    fat = bytearray(sector_size)
+    for index in range(sector_size // 4):
         struct.pack_into("<I", fat, 4 * index, 0xFFFFFFFF)
     struct.pack_into("<I", fat, 0, 0xFFFFFFFD)   # the FAT sector itself
 
-    # Directory: as many chained sectors as the entries need (4 per sector).
+    # Directory: as many chained sectors as the entries need.
     slots_needed = 1 + len(entries)
-    dir_sectors = (slots_needed + 3) // 4
-    directory = bytearray(dir_sectors * 512)
+    dir_sectors = (slots_needed + entries_per_sector - 1) // entries_per_sector
+    directory = bytearray(dir_sectors * sector_size)
     for dir_sector in range(dir_sectors):
         chain_id = 1 + dir_sector
         fat[4 * chain_id : 4 * chain_id + 4] = struct.pack(
@@ -236,7 +244,13 @@ def build_legacy_office_cfb(
         _entry(slot, name, object_type)
         slot += 1
 
-    return bytes(header) + bytes(fat) + bytes(directory)
+    # Sectors live at (id + 1) * sector_size: the header occupies the first
+    # 512 bytes, the FAT is sector 0, the directory chain starts at sector 1.
+    out = bytearray((dir_sectors + 2) * sector_size)
+    out[0:512] = header
+    out[sector_size : 2 * sector_size] = fat
+    out[2 * sector_size : 2 * sector_size + len(directory)] = directory
+    return bytes(out)
 
 
 def build_legacy_office_cfb_fixture(  # noqa: ANN201 - small typed aliases below

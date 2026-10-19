@@ -276,3 +276,57 @@ class TestNegativeGuards:
         )
         validation = file_type_detector.detect(path)
         assert not validation.valid
+
+
+class TestNon512SectorCfbLayout:
+    """4 KiB-sector compound files: the layout real authoring tools ship.
+
+    MS-CFB places sector ``N`` at ``(N + 1) * sector_size``; that coincides
+    with ``512 + N * size`` only for 512-byte sectors, so 4 KiB-sector files
+    were mis-walked (and a genuine installer refused) until the real-file
+    acceptance run exposed it. These fixtures reproduce the layout without
+    ever carrying a real installer: ``build_legacy_office_cfb(sector_shift=12)``.
+    """
+
+    def test_4kib_sector_msi_fixture_is_walked_and_confirmed(self, tmp_path) -> None:
+        data = build_legacy_office_cfb(
+            (
+                (MSI_MANGLED_STRING_POOL, 2),
+                ("\x05SummaryInformation", 2),
+                ("\u4840\u3F3F\u4577\u446C\u4478\u44B2\u4453", 2),
+            ),
+            sector_shift=12,
+        )
+        validation = file_type_detector.detect_from_bytes(data, "installer.msi")
+        assert validation.valid
+        assert validation.file_type == FileType.MSI.value
+        summary = inspect_msi_bytes(data, len(data))
+        assert summary.inventory_readable
+        assert summary.confirmed
+        assert summary.mangled_string_pool_present
+        assert summary.summary_information_stream
+
+    def test_4kib_sector_legacy_office_fixture_still_routes_as_legacy(self, tmp_path) -> None:
+        data = build_legacy_office_cfb(
+            (("WordDocument", 2), ("1Table", 2)),
+            sector_shift=12,
+        )
+        validation = file_type_detector.detect_from_bytes(data, "probe.doc")
+        assert validation.valid
+        assert validation.file_type == FileType.LEGACY_OFFICE.value
+
+    def test_4kib_sector_generic_cfb_is_refused(self, tmp_path) -> None:
+        data = build_legacy_office_cfb((("SomeData", 2),), sector_shift=12)
+        validation = file_type_detector.detect_from_bytes(data, "opaque.msi")
+        assert not validation.valid
+        assert validation.file_type == FileType.UNKNOWN.value
+
+    def test_512_byte_sector_behavior_is_unchanged(self, tmp_path) -> None:
+        data = build_legacy_office_cfb_fixture("doc")
+        validation = file_type_detector.detect_from_bytes(data, "probe.doc")
+        assert validation.valid
+        assert validation.file_type == FileType.LEGACY_OFFICE.value
+        msi = build_msi_bytes()
+        assert file_type_detector.detect_from_bytes(msi, "probe.msi").file_type == (
+            FileType.MSI.value
+        )

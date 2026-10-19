@@ -310,11 +310,17 @@ def _ole_directory_inventory(
     if not (9 <= sector_shift <= 16):  # 512 B .. 64 KiB sectors (v3/v4 files)
         return None
     sector_size = 1 << sector_shift
-    if 512 + sector_size > len(window):
+    if sector_size + sector_size > len(window):
         return None
 
     def sector_offset(sector_id: int) -> int:
-        offset = 512 + sector_id * sector_size
+        # MS-CFB section 2.1: sector N lives at (N+1) * sector_size from the
+        # file start. For 512-byte sectors this is the same as 512 + N * size
+        # (header + first sector), which is why every 512-byte fixture and
+        # Office document parsed correctly so far; 4 KiB-sector compound files
+        # (some installer packages use them) were mis-walked by the shifted
+        # formula until the real-file acceptance run found this.
+        offset = (sector_id + 1) * sector_size
         if offset < 0 or offset + sector_size > len(window):
             return -1
         return offset
