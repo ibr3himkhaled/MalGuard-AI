@@ -114,6 +114,11 @@ class MsiSummary:
     shortcut_status: str = "not_attempted"
     shortcut_detail: str | None = None
     shortcut_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- FeatureComponents table (bounded association-only inventory) ----
+    feature_components_attempted: bool = False
+    feature_components_status: str = "not_attempted"
+    feature_components_detail: str | None = None
+    feature_components_inventory: dict[str, object] = field(default_factory=dict)
     # ---- Feature table (bounded; resolution basis only, keys withheld) ----
     feature_attempted: bool = False
     feature_status: str = "not_attempted"
@@ -240,6 +245,11 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.shortcut_status = shortcuts.status
     summary.shortcut_detail = shortcuts.detail
     summary.shortcut_inventory = shortcuts.as_payload()
+    feature_components = attempt.feature_components
+    summary.feature_components_attempted = feature_components.attempted
+    summary.feature_components_status = feature_components.status
+    summary.feature_components_detail = feature_components.detail
+    summary.feature_components_inventory = feature_components.as_payload()
     features = attempt.features
     summary.feature_attempted = features.attempted
     summary.feature_status = features.status

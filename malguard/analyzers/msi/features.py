@@ -228,6 +228,15 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "feature_status": summary.feature_status,
         "feature_decoded": summary.feature_status in ("decoded", "empty"),
         "feature_inventory": dict(summary.feature_inventory),
+        # ---- bounded FeatureComponents inventory (documented Feature↔
+        # Component association pairs resolved against the decoded
+        # inventories; identifiers and raw pairs withheld, aggregates
+        # only, never a risk input, never installation evidence) ----
+        "feature_components_attempted": summary.feature_components_attempted,
+        "feature_components_status": summary.feature_components_status,
+        "feature_components_decoded": summary.feature_components_status
+        in ("decoded", "empty"),
+        "feature_components_inventory": dict(summary.feature_components_inventory),
         # ---- bounded Directory inventory (documented hierarchy validation;
         # keys withheld, parent/root/cycle aggregates only, no path
         # construction, never a risk input) ----

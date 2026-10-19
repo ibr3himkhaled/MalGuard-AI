@@ -112,6 +112,7 @@ __all__ = [
     "SERVICE_DEFINITION_STATUSES",
     "ShortcutInventory",
     "SHORTCUT_STATUSES",
+    "FEATURE_COMPONENTS_STATUSES",
     "SHORTCUT_TARGET_CATEGORIES",
     "SHORTCUT_NAME_REPRESENTATIONS",
     "SHORTCUT_SHOW_CMD_VALUES",
@@ -586,6 +587,20 @@ SHORTCUT_STATUSES: tuple[str, ...] = (
     "schema_unsupported",
 )
 
+#: Honest, mutually exclusive outcomes of one FeatureComponents-table
+#: decode attempt (the Feature↔Component association table).
+FEATURE_COMPONENTS_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "feature_components_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
 #: Documented Shortcut target categories (Microsoft Learn "Shortcut
 #: Table"): the Target column is of type *Shortcut* — an advertised
 #: shortcut's Target is a foreign key into the Feature table (not
@@ -729,6 +744,7 @@ _MAX_SERVICE_CONTROL_BYTES = 512 * 1024
 _MAX_SHORTCUT_BYTES = 512 * 1024
 _MAX_DIRECTORY_BYTES = 256 * 1024
 _MAX_FEATURE_BYTES = 512 * 1024
+_MAX_FEATURE_COMPONENTS_BYTES = 256 * 1024
 _MAX_DEFAULTDIR_LENGTH = 256
 _MAX_TABLES_CATALOG_BYTES = 256 * 1024
 _MAX_FILE_ROWS = 20000
@@ -754,6 +770,7 @@ _MAX_SHORTCUT_ROWS = 4096
 _MAX_SHORTCUT_ENTRIES = 128
 _MAX_DIRECTORY_ROWS = 4096
 _MAX_FEATURE_ROWS = 4096
+_MAX_FEATURE_COMPONENTS_ROWS = 8192
 _MAX_DIRECTORY_KEY_LENGTH = 128  # bounded analyzer limit; merge-module
 # style dotted identifiers legitimately exceed short name lengths
 _MAX_TABLES_CATALOG_ROWS = 4096
@@ -825,6 +842,7 @@ _READER_CAPS: dict[str, int] = {
     "shortcut": _MAX_SHORTCUT_BYTES,
     "directory": _MAX_DIRECTORY_BYTES,
     "feature": _MAX_FEATURE_BYTES,
+    "featurecomponents": _MAX_FEATURE_COMPONENTS_BYTES,
     "_tables": 64 * 1024,
 }
 
@@ -1703,6 +1721,79 @@ class DirectoryInventory:
 
 
 @dataclass
+class FeatureComponentsInventory:
+    """One bounded, honest attempt at the FeatureComponents table.
+
+    Decodes the documented Feature↔Component association pairs and
+    validates both references against the decoded Feature-key inventory
+    and the decoded Component primary-key inventory. Rows, unique pairs
+    and every per-reference outcome are aggregate counts only: no
+    Feature key, no Component name, no raw pair and no disclosed
+    mapping is ever serialized, and no Feature selection, installation
+    level or runtime state is evaluated or implied. A reference
+    resolution states only that the identifier exists *in the decoded
+    inventory text* — never that anything will be installed.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_pairs: int = 0
+    duplicate_pairs: int = 0
+    feature_references_resolved: int = 0
+    feature_references_unresolved: int = 0
+    feature_references_ambiguous: int = 0
+    feature_references_unavailable: int = 0
+    feature_references_invalid: int = 0
+    component_references_resolved: int = 0
+    component_references_unresolved: int = 0
+    component_references_ambiguous: int = 0
+    component_references_unavailable: int = 0
+    component_references_invalid: int = 0
+    pairs_resolved: int = 0
+    pairs_partial: int = 0
+    pairs_unresolved: int = 0
+    pairs_ambiguous: int = 0
+    rows_unavailable_basis: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_pairs": self.unique_pairs,
+            "duplicate_pairs": self.duplicate_pairs,
+            "feature_references_resolved": self.feature_references_resolved,
+            "feature_references_unresolved": self.feature_references_unresolved,
+            "feature_references_ambiguous": self.feature_references_ambiguous,
+            "feature_references_unavailable": self.feature_references_unavailable,
+            "feature_references_invalid": self.feature_references_invalid,
+            "component_references_resolved": self.component_references_resolved,
+            "component_references_unresolved": self.component_references_unresolved,
+            "component_references_ambiguous": self.component_references_ambiguous,
+            "component_references_unavailable": self.component_references_unavailable,
+            "component_references_invalid": self.component_references_invalid,
+            "pairs_resolved": self.pairs_resolved,
+            "pairs_partial": self.pairs_partial,
+            "pairs_unresolved": self.pairs_unresolved,
+            "pairs_ambiguous": self.pairs_ambiguous,
+            "rows_unavailable_basis": self.rows_unavailable_basis,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
+@dataclass
 class DatabaseInventory:
     """Everything one bounded database decode reports."""
 
@@ -1716,6 +1807,7 @@ class DatabaseInventory:
     service_installs: ServiceInstallInventory
     service_controls: ServiceControlInventory
     shortcuts: ShortcutInventory
+    feature_components: FeatureComponentsInventory
     features: FeatureTableInventory
     directories: DirectoryInventory
 
@@ -2327,16 +2419,20 @@ def _decode_component_table(
     set[str],
     tuple[str, str | None, int, int, bool],
     dict[str, object],
+    dict[str, int],
 ]:
     """Decode the Component names the File rows cross-check against.
 
     Returns ``(name set, (status, detail, rows_read, rows_decoded,
-    rows_truncated), Component.Directory_ relationship aggregates)``.
-    Never friendly-named for reporting: names and directory references
-    are relationship-only data and are never exposed in any payload.
-    The Directory_ relationships are aggregate counts only, resolved
-    casefolded against the validated Directory inventory; no component
-    identifier or directory identifier ever leaves this module.
+    rows_truncated), Component.Directory_ relationship aggregates,
+    internal Component key fold-counts)``.
+    Never friendly-named for reporting: names, directory references and
+    key counts are relationship-only data and are never exposed in any
+    payload. The Directory_ relationships are aggregate counts only,
+    resolved casefolded against the validated Directory inventory; no
+    component identifier or directory identifier ever leaves this
+    module. The fold-count map backs duplicate-Component-key ambiguity
+    detection for the FeatureComponents decoder.
     """
     relationship: dict[str, object] = {
         "status": "unchecked",
@@ -2355,17 +2451,17 @@ def _decode_component_table(
     except ValueError as exc:
         detail = str(exc) or exc.__class__.__name__
         status = "limit_exceeded" if "over_budget" in detail else "unreadable"
-        return set(), (status, detail, 0, 0, False), relationship
+        return set(), (status, detail, 0, 0, False), relationship, {}
     declared_empty = False
     if payload is None or not payload:
         if declared is not None and "component" in declared:
             declared_empty = True
         else:
-            return set(), ("absent", None, 0, 0, False), relationship
+            return set(), ("absent", None, 0, 0, False), relationship, {}
     try:
         columns = _table_schema(strings, blocks, "component")
     except ValueError as exc:
-        return set(), ("schema_unsupported", str(exc), 0, 0, False), relationship
+        return set(), ("schema_unsupported", str(exc), 0, 0, False), relationship, {}
     widths = {name: (width, is_str) for name, width, is_str in columns}
     if "component" not in widths or not widths["component"][1]:
         return set(), (
@@ -2374,7 +2470,7 @@ def _decode_component_table(
             0,
             0,
             False,
-        ), relationship
+        ), relationship, {}
     if "directory_" in widths and not widths["directory_"][1]:
         relationship["status"] = "unavailable"
         relationship["detail"] = "component:directory_column_not_string"
@@ -2388,13 +2484,14 @@ def _decode_component_table(
         if relationship["status"] == "unchecked":
             relationship["status"] = "complete"
             relationship["inventory_complete"] = True
-        return set(), ("empty", None, 0, 0, False), relationship
+        return set(), ("empty", None, 0, 0, False), relationship, {}
     try:
         rows, cells = _decode_table_cells(payload, columns)
     except ValueError as exc:
-        return set(), ("unreadable", str(exc), 0, 0, False), relationship
+        return set(), ("unreadable", str(exc), 0, 0, False), relationship, {}
     truncated = rows > _MAX_COMPONENT_ROWS
     retained: set[str] = set()
+    key_counts: dict[str, int] = {}
     decoded_rows = 0
     directory_refs = cells.get("directory_")
     if (
@@ -2451,7 +2548,14 @@ def _decode_component_table(
         if name is not None:
             retained.add(name)
             decoded_rows += 1
-    return retained, ("decoded", None, rows, decoded_rows, truncated), relationship
+            folded = name.casefold()
+            key_counts[folded] = key_counts.get(folded, 0) + 1
+    return (
+        retained,
+        ("decoded", None, rows, decoded_rows, truncated),
+        relationship,
+        key_counts,
+    )
 
 
 def _directory_stream_names(reader: _BoundedCfbReader) -> set[str]:
@@ -3412,7 +3516,7 @@ def _decode_registry(
 
     # Component names for relationship status only — the existing helper
     # is reused verbatim and its output never enters any payload.
-    component_names, (component_status, _detail, _rr, _rd, _rt), _dir_rel = (
+    component_names, (component_status, _detail, _rr, _rd, _rt), _dir_rel, _ck = (
         _decode_component_table(reader, strings, blocks)
     )
     if component_status in ("decoded", "empty"):
@@ -3663,7 +3767,7 @@ def _decode_service_installs(
     start_type_width = widths["starttype"][0]
     error_control_width = widths["errorcontrol"][0]
 
-    component_names, (component_status, _detail, _rr, _rd, _rt), _dir_rel = (
+    component_names, (component_status, _detail, _rr, _rd, _rt), _dir_rel, _ck = (
         _decode_component_table(reader, strings, blocks)
     )
     if component_status in ("decoded", "empty"):
@@ -3971,7 +4075,7 @@ def _decode_service_controls(
     event_width = widths["event"][0]
     wait_width = widths.get("wait", (2, False))[0]
 
-    component_names, (component_status, _detail, _rr, _rd, _rt), _dir_rel = (
+    component_names, (component_status, _detail, _rr, _rd, _rt), _dir_rel, _ck = (
         _decode_component_table(reader, strings, blocks)
     )
     if component_status in ("decoded", "empty"):
@@ -4618,6 +4722,194 @@ def _decode_features(
     return inventory, key_counts
 
 
+def _decode_feature_components(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+    feature_basis: dict[str, int] | None = None,
+) -> FeatureComponentsInventory:
+    """Decode the bounded FeatureComponents association table.
+
+    The documented table relates one Feature to one Component
+    ``(Feature_, Component_)``. Both references go through the
+    established string-pool decoding and each resolution runs against
+    the complete decoded inventories — ``feature_basis`` (the internal
+    Feature key fold-counts, or ``None`` when the Feature table is
+    absent/truncated/unsupported) and this decoder's own reuse of
+    ``_decode_component_table`` for the Component primary keys. Every
+    public field is an aggregate count or status; no Feature key, no
+    Component name and no raw pair is ever serialized. This table is a
+    declared association only: nothing here activates, selects or
+    installs anything, and none of it is a risk input.
+    """
+    inventory = FeatureComponentsInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(status: str, detail: str | None = None) -> FeatureComponentsInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    blocks = _column_blocks(payloads)
+    if blocks is None:
+        return fail("unreadable", "column_rows_misaligned")
+    stream_status, stream_detail, payload = _table_stream_status(
+        reader, "featurecomponents", declared
+    )
+    if stream_status == "absent":
+        return fail("feature_components_table_absent", None)
+    if stream_status not in ("present", "empty"):
+        return fail(stream_status, stream_detail)
+    declared_empty = stream_status == "empty"
+    try:
+        columns = _table_schema(strings, blocks, "featurecomponents")
+    except ValueError as exc:
+        return fail("schema_unsupported", str(exc))
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    if "feature_" not in widths or not widths["feature_"][1]:
+        return fail("schema_unsupported", "fc:feature_column_missing_or_not_string")
+    if "component_" not in widths or not widths["component_"][1]:
+        return fail("schema_unsupported", "fc:component_column_missing_or_not_string")
+
+    # Reference bases: the Feature fold-counts handed down from the
+    # validated Feature decode, plus one reuse of the Component-name
+    # decode (the same bounded read the Shortcut decoder performs). A
+    # truncated Component table is a partial basis: like a truncated
+    # Feature decode it can never support definitive resolution claims.
+    component_names, (component_status, _cd, _cr, _crd, _crt), _cdir, comp_keys = (
+        _decode_component_table(reader, strings, blocks, declared=declared)
+    )
+    component_known = (
+        component_status in ("decoded", "empty") and not _crt
+    )
+    component_basis = comp_keys if component_known else None
+
+    feature_usable = feature_basis is not None
+    component_usable = component_basis is not None
+    truncated = False
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_FEATURE_COMPONENTS_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_FEATURE_COMPONENTS_ROWS)
+        feature_refs = cells["feature_"]
+        component_refs = cells["component_"]
+        seen_pairs: dict[tuple[str, str], int] = {}
+        for row_index in range(processed):
+            feature_invalid = False
+            component_invalid = False
+            try:
+                feature_text = _string_cell(feature_refs[row_index], strings)
+            except ValueError:
+                feature_text = None
+                feature_invalid = True
+            try:
+                component_text = _string_cell(component_refs[row_index], strings)
+            except ValueError:
+                component_text = None
+                component_invalid = True
+            if feature_text is None:
+                # a null or unreadable cell in a required identifier
+                # column is malformed evidence, not an absent relation
+                feature_invalid = True
+            if component_text is None:
+                component_invalid = True
+            if feature_invalid:
+                inventory.feature_references_invalid += 1
+            if component_invalid:
+                inventory.component_references_invalid += 1
+            if feature_text is None or component_text is None:
+                # both columns are required identifier keys: a row whose
+                # Feature_ or Component_ cell is unreadable or null is
+                # malformed evidence, never a resolvable relationship and
+                # never silently discarded
+                inventory.rows_invalid += 1
+                continue
+            inventory.rows_decoded += 1
+            folded_pair = (
+                feature_text.casefold(),
+                component_text.casefold(),
+            )
+            prior = seen_pairs.get(folded_pair)
+            if prior is None:
+                seen_pairs[folded_pair] = 1
+            else:
+                seen_pairs[folded_pair] = prior + 1
+                inventory.duplicate_pairs += 1
+            occurrences_f = (
+                feature_basis.get(folded_pair[0], 0) if feature_usable else None
+            )
+            occurrences_c = (
+                component_basis.get(folded_pair[1], 0) if component_usable else None
+            )
+            statuses: list[str] = []
+            for occurrences in (occurrences_f, occurrences_c):
+                if occurrences is None:
+                    statuses.append("unavailable")
+                elif occurrences == 1:
+                    statuses.append("resolved")
+                elif occurrences > 1:
+                    statuses.append("ambiguous")
+                else:
+                    statuses.append("unresolved")
+            # per-reference counts stay separate from the pair outcome
+            if occurrences_f is None:
+                inventory.feature_references_unavailable += 1
+            elif occurrences_f == 1:
+                inventory.feature_references_resolved += 1
+            elif occurrences_f > 1:
+                inventory.feature_references_ambiguous += 1
+            else:
+                inventory.feature_references_unresolved += 1
+            if occurrences_c is None:
+                inventory.component_references_unavailable += 1
+            elif occurrences_c == 1:
+                inventory.component_references_resolved += 1
+            elif occurrences_c > 1:
+                inventory.component_references_ambiguous += 1
+            else:
+                inventory.component_references_unresolved += 1
+
+            if "unavailable" in statuses:
+                # an incomplete basis can never yield a definitive claim
+                inventory.rows_unavailable_basis += 1
+            elif "ambiguous" in statuses:
+                inventory.pairs_ambiguous += 1
+            elif "resolved" not in statuses:
+                inventory.pairs_unresolved += 1
+            elif "unresolved" in statuses:
+                inventory.pairs_partial += 1
+            else:
+                inventory.pairs_resolved += 1
+        inventory.unique_pairs = len(seen_pairs)
+    else:
+        # declared-empty: the association table exists with zero rows —
+        # counts stay zero and the completeness verdict below reflects
+        # only the usable reference bases
+        pass
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+        # zero declared rows: every present row (none) is classified, so
+        # the relationship coverage itself is complete regardless of the
+        # reference bases' availability
+        inventory.inventory_complete = not truncated
+    else:
+        inventory.inventory_complete = (
+            not truncated and feature_usable and component_usable
+        )
+    return inventory
+
+
 def _decode_shortcuts(
     reader: _BoundedCfbReader,
     strings: list[str],
@@ -4715,7 +5007,7 @@ def _decode_shortcuts(
     # Reference bases: two reused bounded decodes — the Component
     # inventory via _decode_component_table, plus minimal key/name bases
     # for File and Directory that never leave this module.
-    component_names, (component_status, _detail, _rr, _rd, _rt), _dir_rel = (
+    component_names, (component_status, _detail, _rr, _rd, _rt), _dir_rel, _ck = (
         _decode_component_table(
             reader, strings, blocks, declared=declared
         )
@@ -5297,6 +5589,7 @@ def _decode_file_inventory(
         component_ids,
         component_report,
         component_dir_rel,
+        component_key_counts,
     ) = _decode_component_table(
         reader, strings, blocks, declared=declared, directory_keys=directory_keys
     )
@@ -5528,6 +5821,12 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            FeatureComponentsInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
             FeatureTableInventory(
                 attempted=True,
                 decoded=False,
@@ -5559,6 +5858,9 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
     features, feature_basis = _decode_features(
         reader, strings, payloads, declared, directory_keys
     )
+    feature_components = _decode_feature_components(
+        reader, strings, payloads, declared, feature_basis
+    )
     return DatabaseInventory(
         _decode_properties(payloads, strings),
         files,
@@ -5571,6 +5873,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         _decode_shortcuts(
             reader, strings, payloads, directories, feature_basis, declared
         ),
+        feature_components,
         features,
         directories,
     )

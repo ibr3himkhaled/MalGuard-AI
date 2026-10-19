@@ -1,0 +1,144 @@
+{
+  "sprint": "msi_feature_components_static_analysis",
+  "decision": "MSI_FEATURE_COMPONENTS_STATIC_ANALYSIS_IMPLEMENTED",
+  "date": "2026-10-20",
+  "base_commit": "d527b51",
+  "final_commit": "see git log (one focused local commit)",
+  "commit_message": "feat(msi): decode the FeatureComponents association table and validate Feature_/Component_ references against the decoded Feature and Component inventories with honest duplicate, ambiguous and partial-basis accounting (MSI_FEATURE_COMPONENTS_STATIC_ANALYSIS_IMPLEMENTED)",
+  "scope": {
+    "purpose": "bounded FeatureComponents decoding plus cross-table Feature/Component reference validation, aggregate counts only",
+    "files": [
+      {
+        "path": "malguard/analyzers/msi/database.py",
+        "purpose": "FEATURE_COMPONENTS_STATUSES vocabulary, FeatureComponentsInventory dataclass and payload, _decode_feature_components bounded decoder, 256 KiB / 8192-row caps and reader cap, _decode_component_table extended with internal Component key fold-counts, orchestrator wiring"
+      },
+      {
+        "path": "malguard/analyzers/msi/package.py",
+        "purpose": "MsiSummary.feature_components_* fields and wiring"
+      },
+      {
+        "path": "malguard/analyzers/msi/features.py",
+        "purpose": "feature_components_attempted/status/decoded/inventory extraction keys"
+      },
+      {
+        "path": "tests/unit/test_analyzers/test_msi_database.py",
+        "purpose": "feature_components_rows/feature_components_columns fixture parameters, declared-empty FeatureComponents spec, 19 new tests"
+      },
+      {
+        "path": "tests/integration/test_msi_real_file_acceptance.py",
+        "purpose": "TestRealFeatureComponents for all three genuine packages"
+      },
+      {
+        "path": "docs/product/MSI_FEATURE_COMPONENTS_STATIC_ANALYSIS_REPORT.md",
+        "purpose": "validated sprint report"
+      }
+    ],
+    "explicitly_excluded": [
+      "feature selection, installation levels, conditions, runtime states",
+      "installation modelling or feature-tree construction",
+      "CreateFolder, Icon and other MSI table families",
+      "path construction or filesystem/registry access",
+      "ML training, thresholds or activation states",
+      "global risk-weight changes"
+    ]
+  },
+  "schema_validation": {
+    "source": "_Columns metadata via _table_schema(strings, blocks, 'featurecomponents')",
+    "required_columns": [
+      {"name": "Feature_", "type": "string", "on_violation": "schema_unsupported fc:feature_column_missing_or_not_string"},
+      {"name": "Component_", "type": "string", "on_violation": "schema_unsupported fc:component_column_missing_or_not_string"}
+    ],
+    "rows_never_read_from_unvalidated_schema": true,
+    "nullability": "not claimed from _Columns (no nullability metadata); null required-key cells are malformed rows"
+  },
+  "table_status_vocabulary": [
+    "not_attempted", "decoded", "empty", "feature_components_table_absent",
+    "unreadable", "refs_too_wide", "codepage_unsupported", "limit_exceeded",
+    "schema_unsupported"
+  ],
+  "table_presence": {
+    "mechanism": "_table_stream_status(reader, 'featurecomponents', declared) with the _Tables catalog from the previous sprint",
+    "rules": {
+      "declared_no_stream": "empty (decoded presence, zero rows)",
+      "undeclared_no_stream": "feature_components_table_absent",
+      "declared_zero_rows": "complete regardless of basis availability (vacuously complete; nothing to classify)"
+    }
+  },
+  "reference_resolution": {
+    "feature_basis": "internal Feature key fold-counts from the validated Feature decode; None when absent/truncated/unusable",
+    "component_basis": "internal Component key fold-counts via one reuse of _decode_component_table; unusable when absent or truncated",
+    "per_reference_outcomes": ["resolved", "unresolved", "ambiguous (duplicate primary key)", "unavailable (unusable basis)", "invalid (null or unreadable required cell)"],
+    "row_outcomes": {
+      "invalid_cell_row": "rows_invalid only, never classified",
+      "any_unavailable_basis": "rows_unavailable_basis, never resolved/unresolved claims",
+      "any_ambiguous": "pairs_ambiguous",
+      "both_unresolved": "pairs_unresolved",
+      "one_resolved": "pairs_partial",
+      "both_resolved": "pairs_resolved"
+    },
+    "duplicate_pairs": "counted separately, do not inflate unique_pairs",
+    "inventory_complete": "not truncated and both bases usable (empty table: vacuously true)"
+  },
+  "limits": {
+    "max_stream_bytes": 262144,
+    "max_rows": 8192,
+    "pair_tracking": "bounded folded-key dictionary up to processed rows"
+  },
+  "privacy": {
+    "never_serialized": [
+      "raw Feature primary keys",
+      "raw Component primary keys or GUIDs",
+      "raw FeatureComponents pairs",
+      "unrelated Feature/Component table fields",
+      "arbitrary string-pool contents",
+      "full raw table rows"
+    ],
+    "payload_key_set_tested_exactly": true,
+    "identifier_free_payload_tested_on_genuine_node_database": true
+  },
+  "genuine_package_results": [
+    {
+      "sample": "wix-cli-x64.msi",
+      "feature_components": {"status": "decoded", "rows_read": 55, "rows_decoded": 55, "rows_invalid": 0, "unique_pairs": 55, "duplicate_pairs": 0, "feature_references_resolved": 55, "component_references_resolved": 55, "pairs_resolved": 55, "pairs_partial": 0, "pairs_unresolved": 0, "pairs_ambiguous": 0, "rows_unavailable_basis": 0, "inventory_complete": true}
+    },
+    {
+      "sample": "node-v22.23.3-x64.msi",
+      "feature_components": {"status": "decoded", "rows_read": 2037, "rows_decoded": 2037, "rows_invalid": 0, "unique_pairs": 2037, "duplicate_pairs": 0, "feature_references_resolved": 2037, "component_references_resolved": 2037, "pairs_resolved": 2037, "pairs_partial": 0, "pairs_unresolved": 0, "pairs_ambiguous": 0, "rows_unavailable_basis": 0, "inventory_complete": true}
+    },
+    {
+      "sample": "mercurial-1.6.2.msi",
+      "feature_components": {"status": "decoded", "rows_read": 40, "rows_decoded": 40, "rows_invalid": 0, "unique_pairs": 40, "duplicate_pairs": 0, "feature_references_resolved": 40, "component_references_resolved": 40, "pairs_resolved": 40, "pairs_partial": 0, "pairs_unresolved": 0, "pairs_ambiguous": 0, "rows_unavailable_basis": 0, "inventory_complete": true}
+    }
+  ],
+  "test_results": {
+    "unit_msi_database": {"file": "tests/unit/test_analyzers/test_msi_database.py", "passed": 225, "previous": 206, "new": 19},
+    "real_file_acceptance": {"file": "tests/integration/test_msi_real_file_acceptance.py", "passed": 49, "previous": 47, "new": 2},
+    "regression_msi_and_ml": {"files": ["tests/unit/test_analyzers/test_msi_analyzer.py", "tests/integration/test_msi_validation.py", "tests/unit/test_ml/test_compatibility_matrix.py", "tests/unit/test_ml/test_capability_routing.py"], "passed": 144},
+    "fastapi_subset": {"files": ["tests/integration/test_upload_progress.py", "tests/integration/test_analysis_workflow.py"], "passed": 23},
+    "ruff": "all five touched files clean"
+  },
+  "limitations": [
+    "8192-row and 256 KiB caps are analyzer limits, not documented MSI maxima; oversized tables truncate with inventory_complete=False",
+    "databases without a readable _Tables catalog keep the legacy stream-presence convention (absent, not empty)",
+    "component basis comes from one fresh bounded Component decode; unreadable Component tables yield component_references_unavailable, never unresolved",
+    "per-Feature aggregate counts intentionally not implemented (no public value beyond unique_pairs, added identifier-adjacent surface)",
+    "nullability of Feature_/Component_ is not claimed; null required-key cells are malformed rows"
+  ],
+  "confirmations": {
+    "no_msi_installed_or_executed": true,
+    "no_content_extracted_or_executed": true,
+    "no_feature_selection_or_installation_state_evaluated": true,
+    "no_filesystem_registry_scm_network_access": true,
+    "no_risk_weights_added": true,
+    "verdict_and_thresholds_unchanged": true,
+    "ml_static_only_enforced": true,
+    "no_incompatible_inference_executed": true,
+    "model_artifacts_byte_identical": {
+      "xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+      "lightgbm_v1.0.joblib": "71cea658cb6f875882965f107915a1be33e2d88c6aaeccdb636f75a091ded5fe",
+      "random_forest_v1.0.joblib": "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd"
+    },
+    "no_samples_or_binaries_committed": true,
+    "nothing_pushed": true
+  }
+}

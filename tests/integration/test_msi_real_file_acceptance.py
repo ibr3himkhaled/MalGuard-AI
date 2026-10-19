@@ -1698,3 +1698,70 @@ class TestRealDirectoryRelationships:
         assert sp["directory_references_ambiguous"] == 0
         assert sp["directory_references_unresolved"] == 8
         assert sp["directory_references_unavailable"] == 0
+
+
+class TestRealFeatureComponents:
+    """FeatureComponents association inventory from the genuine packages.
+
+    Every public number is an aggregate count: no Feature key, no
+    Component name, no raw pair. The declared association is never
+    installation evidence and none of it is a risk input.
+    """
+
+    def test_wix_and_mercurial_and_node_feature_components(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        expected = {
+            _real_wix_msi(): 55,
+            _real_node_msi(): 2037,
+            _real_mercurial_msi(): 40,
+        }
+        for msi_path, rows in expected.items():
+            inv = decode_database_inventory(msi_path.read_bytes())
+            fc = inv.feature_components
+            assert fc.status == "decoded" and fc.decoded
+            assert (fc.rows_read, fc.rows_decoded) == (rows, rows)
+            assert fc.rows_invalid == 0
+            assert fc.rows_truncated is False
+            # every declared association pair is unique in these packages
+            assert (fc.unique_pairs, fc.duplicate_pairs) == (rows, 0)
+            # both references resolve uniquely against decoded
+            # inventories; nothing unresolved, ambiguous or unavailable
+            assert fc.feature_references_resolved == rows
+            assert (
+                fc.feature_references_unresolved,
+                fc.feature_references_ambiguous,
+                fc.feature_references_unavailable,
+                fc.feature_references_invalid,
+            ) == (0, 0, 0, 0)
+            assert fc.component_references_resolved == rows
+            assert (
+                fc.component_references_unresolved,
+                fc.component_references_ambiguous,
+                fc.component_references_unavailable,
+                fc.component_references_invalid,
+            ) == (0, 0, 0, 0)
+            assert (fc.pairs_resolved, fc.rows_unavailable_basis) == (rows, 0)
+            assert (fc.pairs_partial, fc.pairs_unresolved, fc.pairs_ambiguous) == (0, 0, 0)
+            assert fc.inventory_complete is True
+            # prior inventories untouched
+            assert inv.files.status == "decoded"
+            assert inv.features.status == "decoded"
+
+    def test_feature_components_payload_is_identifier_free(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        inv = decode_database_inventory(_real_node_msi().read_bytes())
+        payload = inv.feature_components.as_payload()
+        # no Feature key, no Component name/GUID and no pair text is
+        # ever serialized: every value is a count, boolean, status or
+        # null detail — the payload is aggregates only
+        for key, value in payload.items():
+            if key in ("detail",):
+                assert value is None
+            elif key in ("status",):
+                assert value == "decoded"
+            elif key in ("decoded", "rows_truncated", "inventory_complete"):
+                assert value is True or value is False
+            else:
+                assert isinstance(value, int), (key, value)

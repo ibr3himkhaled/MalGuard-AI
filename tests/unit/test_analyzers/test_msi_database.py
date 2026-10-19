@@ -170,11 +170,21 @@ DEFAULT_FEATURE_COLUMNS = (
 )
 
 
+DEFAULT_FEATURE_COMPONENTS_COLUMNS = (
+    ("Feature_", 0x9D14),
+    ("Component_", 0x9D14),
+)
+
+
 def _encode_payloads(
     property_pairs: list[tuple[str, str]],
     property_columns: tuple[tuple[str, int], ...],
     filler_count: int,
     codepage: int,
+    feature_components_rows: tuple[tuple[str, str], ...] = (),
+    feature_components_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_FEATURE_COMPONENTS_COLUMNS
+    ),
     file_rows: tuple[tuple[str, int | None, str], ...] = (),
     component_rows: tuple[str, ...] = (),
     file_columns: tuple[tuple[str, int], ...] = DEFAULT_FILE_COLUMNS,
@@ -1045,6 +1055,44 @@ def _encode_payloads(
             )
         )
 
+    def feature_components_value_columns(
+        rows: tuple[tuple[str, str], ...],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the FeatureComponents table.
+
+        ``rows`` are ``(feature, component)`` association pairs; a ``None``
+        part writes the null cell so malformed-row handling is testable.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        for feature, component in rows:
+            put("feature_", 0 if feature is None else intern(feature))
+            put("component_", 0 if component is None else intern(component))
+        return values
+
+    # ---- FeatureComponents table ------------------------------------------
+    if feature_components_rows:
+        table_specs.append(
+            (
+                "featurecomponents",
+                intern("FeatureComponents"),
+                [
+                    (intern(n), t) for n, t in feature_components_columns
+                ],
+                feature_components_value_columns(
+                    feature_components_rows, feature_components_columns
+                ),
+            )
+        )
+
     # ---- declared-empty tables --------------------------------------------
     # Each named logical table is declared in _Columns and listed in the
     # _Tables catalog while carrying no physical row stream — the exact
@@ -1057,6 +1105,7 @@ def _encode_payloads(
         "directory": ("Directory", directory_columns),
         "feature": ("Feature", feature_columns),
         "shortcut": ("Shortcut", shortcut_columns),
+        "featurecomponents": ("FeatureComponents", feature_components_columns),
     }
     for logical in declared_empty_tables:
         if any(spec[0] == logical for spec in table_specs):
@@ -1153,6 +1202,7 @@ def build_msi_database_bytes(
         "shortcut",
         "directory",
         "feature",
+        "featurecomponents",
         "_tables",
     ),
     mangled: bool = True,
@@ -1254,6 +1304,10 @@ def build_msi_database_bytes(
     feature_columns: tuple[tuple[str, int], ...] = DEFAULT_FEATURE_COLUMNS,
     component_directory_refs: tuple[str | None, ...] = (),
     feature_directory_refs: tuple[str | None, ...] = (),
+    feature_components_rows: tuple[tuple[str, str], ...] = (),
+    feature_components_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_FEATURE_COMPONENTS_COLUMNS
+    ),
     declared_empty_tables: tuple[str, ...] = (),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
@@ -1322,6 +1376,8 @@ def build_msi_database_bytes(
         feature_columns=feature_columns,
         component_directory_refs=component_directory_refs,
         feature_directory_refs=feature_directory_refs,
+        feature_components_rows=feature_components_rows,
+        feature_components_columns=feature_components_columns,
         declared_empty_tables=declared_empty_tables,
     )
     bodies.update(
@@ -6920,3 +6976,404 @@ def test_feature_mediated_shortcut_targets_fail_closed_with_empty_feature() -> N
     sp = result.shortcuts.as_payload()
     assert sp["feature_basis_status"] == "decoded"
     assert sp["targets_feature_resolved"] == 0
+
+
+# ==========================================================================
+# MSI_FEATURE_COMPONENTS_STATIC_ANALYSIS_IMPLEMENTED: bounded
+# FeatureComponents decoding and Feature/Component cross-reference
+# validation. Aggregate counts only — no Feature key, no Component name
+# and no raw pair is ever serialized, and no selection/installation
+# state is evaluated or implied.
+# ==========================================================================
+
+
+FC_ROWS_BASE = (
+    ("FeatA", "CMP.A"),
+    ("FeatA", "CMP.B"),  # same Feature, distinct Component: unique pair
+    ("FeatB", "CMP.A"),  # same Component, distinct Feature: unique pair
+)
+
+
+def test_feature_components_full_classification() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=("CMP.A", "CMP.B"),
+            feature_rows=(("FeatA", None), ("FeatB", "FeatA")),
+            feature_components_rows=FC_ROWS_BASE,
+        )
+    )
+    fc = result.feature_components
+    assert fc.status == "decoded" and fc.decoded
+    assert (fc.rows_read, fc.rows_decoded, fc.rows_invalid) == (3, 3, 0)
+    assert fc.rows_truncated is False
+    # same Feature twice and same Component twice: all three pairs unique
+    assert (fc.unique_pairs, fc.duplicate_pairs) == (3, 0)
+    assert fc.feature_references_resolved == 3
+    assert fc.feature_references_unresolved == 0
+    assert fc.component_references_resolved == 3
+    assert fc.component_references_unresolved == 0
+    assert (
+        fc.feature_references_ambiguous,
+        fc.feature_references_unavailable,
+        fc.feature_references_invalid,
+    ) == (0, 0, 0)
+    assert (
+        fc.component_references_ambiguous,
+        fc.component_references_unavailable,
+        fc.component_references_invalid,
+    ) == (0, 0, 0)
+    assert (fc.pairs_resolved, fc.pairs_partial, fc.pairs_unresolved, fc.pairs_ambiguous) == (
+        3, 0, 0, 0,
+    )
+    assert fc.rows_unavailable_basis == 0
+    assert fc.inventory_complete is True
+    payload = fc.as_payload()
+    assert payload["status"] == "decoded"
+    assert payload["pairs_resolved"] == 3
+
+
+def test_feature_components_forward_reference_resolves() -> None:
+    # FeatureComponents row referencing a Feature declared only later in
+    # the Feature table resolves against the complete key set
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=("CMP.A",),
+            feature_rows=(("FeatB", "FeatA"), ("FeatA", None)),
+            feature_components_rows=(("FeatA", "CMP.A"),),
+        )
+    )
+    fc = result.feature_components
+    assert (fc.pairs_resolved, fc.pairs_unresolved) == (1, 0)
+    assert fc.feature_references_resolved == 1
+
+
+def test_feature_components_malformed_rows_never_classified() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=("CMP.A",),
+            feature_rows=(("FeatA", None),),
+            feature_components_rows=(("FeatA", None), (None, "CMP.A"), (None, None)),
+        )
+    )
+    fc = result.feature_components
+    assert fc.rows_invalid == 3
+    assert fc.rows_decoded == 0
+    assert (fc.feature_references_invalid, fc.component_references_invalid) == (2, 2)
+    assert fc.unique_pairs == 0
+    assert (fc.pairs_resolved, fc.pairs_partial, fc.pairs_unresolved) == (0, 0, 0)
+
+
+def test_feature_components_table_absent() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(component_rows=("CMP.A",))
+    )
+    fc = result.feature_components
+    assert fc.status == "feature_components_table_absent"
+    assert fc.decoded is False and fc.rows_read == 0
+
+
+def test_feature_components_declared_empty() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=("CMP.A",),
+            feature_rows=(("FeatA", None),),
+            declared_empty_tables=("featurecomponents",),
+        )
+    )
+    fc = result.feature_components
+    assert fc.status == "empty" and fc.decoded
+    assert (fc.rows_read, fc.rows_decoded, fc.unique_pairs) == (0, 0, 0)
+    assert fc.inventory_complete is True
+
+
+def test_feature_components_declared_empty_unusable_bases() -> None:
+    # zero declared rows: nothing to classify, so the coverage verdict
+    # does not depend on either basis — but no reference count moves
+    result = decode_database_inventory(
+        build_msi_database_bytes(declared_empty_tables=("featurecomponents",))
+    )
+    fc = result.feature_components
+    assert fc.status == "empty" and fc.decoded
+    assert fc.inventory_complete is True
+    assert fc.feature_references_unavailable == 0
+    assert fc.component_references_unavailable == 0
+
+
+def test_feature_components_schema_variants() -> None:
+    for columns, detail in (
+        (
+            (("Extra", 0x9D14), ("Component_", 0x9D14)),
+            "fc:feature_column_missing_or_not_string",
+        ),
+        (
+            DEFAULT_FEATURE_COMPONENTS_COLUMNS[:1],
+            "fc:component_column_missing_or_not_string",
+        ),
+        (
+            (("Feature_", 0x8502), ("Component_", 0x9D14)),  # integer Feature_
+            "fc:feature_column_missing_or_not_string",
+        ),
+    ):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                component_rows=("CMP.A",),
+                feature_components_rows=FC_ROWS_BASE,
+                feature_components_columns=columns,
+            )
+        )
+        fc = result.feature_components
+        assert fc.status == "schema_unsupported", columns
+        assert fc.detail == detail
+        assert fc.rows_read == 0  # never decoded, never classified
+
+
+def test_feature_components_unavailable_basis_never_fabricates_unresolved() -> None:
+    # feature table absent: every Feature_ reference is honestly
+    # "unavailable", the rows are unclaimed and nothing is "unresolved"
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=("CMP.A", "CMP.B"),
+            feature_components_rows=FC_ROWS_BASE,
+        )
+    )
+    fc = result.feature_components
+    assert fc.feature_references_unavailable == 3
+    assert fc.feature_references_unresolved == 0
+    assert fc.component_references_resolved == 3
+    assert fc.rows_unavailable_basis == 3
+    assert (fc.pairs_resolved, fc.pairs_partial, fc.pairs_unresolved) == (0, 0, 0)
+    assert fc.inventory_complete is False
+
+
+def test_feature_components_component_inventory_absent_and_partial(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from malguard.analyzers.msi import database
+
+    # component table absent entirely: Feature_ still resolves against
+    # the complete Feature inventory (FeatA rows) while the FeatB row
+    # stays honestly unresolved; every Component_ cell is unavailable
+    absent = decode_database_inventory(
+        build_msi_database_bytes(
+            feature_rows=(("FeatA", None),),
+            feature_components_rows=FC_ROWS_BASE,
+        )
+    ).feature_components
+    assert absent.component_references_unavailable == 3
+    assert absent.component_references_unresolved == 0
+    assert absent.feature_references_resolved == 2
+    assert absent.feature_references_unresolved == 1
+    assert absent.pairs_partial == 0
+    assert absent.rows_unavailable_basis == 3
+    assert absent.inventory_complete is False
+
+    # component table truncated to one row: partial basis, same honesty
+    original = database._MAX_COMPONENT_ROWS
+    try:
+        database._MAX_COMPONENT_ROWS = 1
+        partial = decode_database_inventory(
+            build_msi_database_bytes(
+                feature_rows=(("FeatA", None),),
+                feature_components_rows=FC_ROWS_BASE,
+            )
+        ).feature_components
+    finally:
+        database._MAX_COMPONENT_ROWS = original
+    assert partial.component_references_unavailable == 3
+    assert partial.inventory_complete is False
+
+
+def test_feature_components_feature_inventory_partial(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from malguard.analyzers.msi import database
+
+    original = database._MAX_FEATURE_ROWS
+    try:
+        database._MAX_FEATURE_ROWS = 1  # one of two Feature rows survives
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                component_rows=("CMP.A", "CMP.B"),
+                feature_rows=(("FeatA", None), ("FeatB", None)),
+                feature_components_rows=FC_ROWS_BASE,
+            )
+        )
+    finally:
+        database._MAX_FEATURE_ROWS = original
+    fc = result.feature_components
+    assert database._decode_feature_components is not None  # wiring sanity
+    # a truncated Feature decode yields no usable basis: none of the
+    # rows may claim resolved or unresolved, all stay unavailable
+    assert fc.feature_references_resolved == 0
+    assert fc.feature_references_unavailable == 3
+    assert fc.feature_references_unresolved == 0
+    assert fc.component_references_resolved == 3
+    assert fc.rows_unavailable_basis == 3
+    assert (fc.pairs_resolved, fc.pairs_partial, fc.pairs_unresolved) == (0, 0, 0)
+    assert fc.inventory_complete is False
+
+
+def test_feature_components_feature_duplicates_ambiguous() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=("CMP.A",),
+            feature_rows=(
+                ("DupFeat", None),
+                ("DUPFEAT", None),  # casefold duplicate
+            ),
+            feature_components_rows=(("DupFeat", "CMP.A"),),
+        )
+    )
+    fc = result.feature_components
+    assert fc.feature_references_ambiguous == 1
+    assert fc.pairs_ambiguous == 1
+    assert fc.pairs_resolved == 0
+
+
+def test_feature_components_component_duplicates_ambiguous() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=("CMP.A", "CMP.A"),  # duplicate primary key
+            feature_rows=(("FeatA", None),),
+            feature_components_rows=(("FeatA", "CMP.A"),),
+        )
+    )
+    fc = result.feature_components
+    assert fc.component_references_ambiguous == 1
+    assert fc.pairs_ambiguous == 1
+
+
+def test_feature_components_duplicate_pairs_counted_separately() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=("CMP.A", "CMP.B"),
+            feature_rows=(("FeatA", None),),
+            feature_components_rows=(
+                ("FeatA", "CMP.A"),
+                ("FeatA", "CMP.A"),  # exact duplicate pair
+                ("FeatA", "CMP.B"),
+            ),
+        )
+    )
+    fc = result.feature_components
+    assert fc.rows_decoded == 3
+    assert (fc.unique_pairs, fc.duplicate_pairs) == (2, 1)
+    # duplicate evidence is not discarded, but never inflated into
+    # a third unique relationship
+    assert fc.pairs_resolved == 3
+    assert fc.feature_references_resolved == 3
+    assert fc.component_references_resolved == 3
+
+
+def test_feature_components_truncated_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from malguard.analyzers.msi import database
+
+    original = database._MAX_FEATURE_COMPONENTS_ROWS
+    try:
+        database._MAX_FEATURE_COMPONENTS_ROWS = 2
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                component_rows=("CMP.A", "CMP.B"),
+                feature_rows=(("FeatA", None), ("FeatB", None)),
+                feature_components_rows=FC_ROWS_BASE,
+            )
+        )
+    finally:
+        database._MAX_FEATURE_COMPONENTS_ROWS = original
+    fc = result.feature_components
+    assert fc.rows_read == 3 and fc.rows_truncated is True
+    assert fc.rows_decoded == 2
+    assert fc.inventory_complete is False
+    assert fc.unique_pairs == 2
+
+
+def test_feature_components_identifiers_never_serialized(tmp_path) -> None:
+    import json
+
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=("CMP.A", "SyntheticGuid{44D2E1AB}"),
+            feature_rows=(("CoreFeature", None),),
+            feature_components_rows=(
+                ("CoreFeature", "CMP.A"),
+                ("CoreFeature", "SyntheticGuid{44D2E1AB}"),
+            ),
+        )
+    )
+    fc = result.feature_components
+    assert fc.pairs_resolved == 2
+    payload = fc.as_payload()
+    assert set(payload) == {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_pairs", "duplicate_pairs",
+        "feature_references_resolved", "feature_references_unresolved",
+        "feature_references_ambiguous", "feature_references_unavailable",
+        "feature_references_invalid", "component_references_resolved",
+        "component_references_unresolved", "component_references_ambiguous",
+        "component_references_unavailable", "component_references_invalid",
+        "pairs_resolved", "pairs_partial", "pairs_unresolved",
+        "pairs_ambiguous", "rows_unavailable_basis", "inventory_complete",
+    }
+    serialized = json.dumps(payload, ensure_ascii=False)
+    for secret in ("CoreFeature", "CMP.A", "SyntheticGuid", "Feat"):
+        assert secret not in serialized, secret
+
+
+def test_feature_components_vocabulary() -> None:
+    from malguard.analyzers.msi.database import FEATURE_COMPONENTS_STATUSES
+
+    assert set(FEATURE_COMPONENTS_STATUSES) == {
+        "not_attempted", "decoded", "empty", "feature_components_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+
+
+def test_feature_components_survives_cfb_layouts() -> None:
+    for kwargs in ({"sector_shift": 12}, {"mangled": False}):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                component_rows=("CMP.A", "CMP.B"),
+                feature_rows=(("FeatA", None), ("FeatB", None)),
+                feature_components_rows=FC_ROWS_BASE,
+                **kwargs,
+            )
+        )
+        fc = result.feature_components
+        assert fc.status in ("decoded", "schema_unsupported"), kwargs
+        assert fc.status == "decoded", kwargs
+        assert fc.pairs_resolved == 3, kwargs
+
+
+def test_feature_components_shared_failure_mirror() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(pool_override=b"\x00\x00\x00")
+    )
+    fc = result.feature_components
+    assert fc.attempted is True
+    assert fc.decoded is False
+    assert fc.status == result.files.status
+
+
+def test_features_summary_wires_feature_components(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            component_rows=("CMP.A", "CMP.B"),
+            feature_rows=(("FeatA", None), ("FeatB", None)),
+            feature_components_rows=FC_ROWS_BASE,
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["feature_components_status"] == "decoded"
+    assert features["feature_components_decoded"] is True
+    fci = features["feature_components_inventory"]
+    assert fci["pairs_resolved"] == 3
+    assert fci["unique_pairs"] == 3
+    # no risk-shaped key and no identifier leakage path in the payload
+    assert not any(
+        "risk" in key or "verdict" in key for key in features
+    )
+    assert features["table_contents_decoded"] is False
