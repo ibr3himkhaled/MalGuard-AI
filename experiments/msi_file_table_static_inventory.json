@@ -1,0 +1,117 @@
+{
+  "sprint": "msi_file_table_static_inventory",
+  "decision": "MSI_FILE_TABLE_STATIC_INVENTORY_IMPLEMENTED",
+  "date": "2026-10-19",
+  "base_commit": "d48fbce",
+  "commit_message": "feat(msi): decode a bounded File-table inventory with a Component cross-check from real database structures (MSI_FILE_TABLE_STATIC_INVENTORY_IMPLEMENTED)",
+  "scope": "bounded static decoding of MSI File-table rows (display filename, extension, declared size) from the validated _Columns schema and the File stream, plus an optional bounded Component-name cross-check; not a general database engine and never a verdict",
+  "realized_capabilities": [
+    "installers' declared file inventory surfaces in analyzer features for the first time (data-level, like the Property decode; no UI consumes it yet)",
+    "table schemas are validated per column from real _Columns metadata (name, number order, string bit, numeric width); File table identified without any byte-string scan",
+    "mixed-type column-major cells decode with per-column widths (string 2-byte refs, i2/i4 XOR-debiased integers, raw 0 = null) proven on 2288 real File rows across three publishers",
+    "Component relationship: File.Component_ references resolve against retained Component name set, with resolved/missing/unchecked statuses and names never exposed"
+  ],
+  "real_package_inventory": {
+    "wix-cli-x64.msi": {
+      "rows_read_decoded_invalid": [56, 56, 0],
+      "complete": true,
+      "entries_truncated": false,
+      "declared_size_total": 20484228,
+      "extension_counts": {"exe": 5, "dll": 48, "cub": 2, "config": 1},
+      "components_known_resolved_missing": [55, 56, 0],
+      "first_entry": {"name": "wix.exe", "extension": "exe", "declared_size_bytes": 27568, "component_status": "resolved"}
+    },
+    "node-v22.23.3-x64.msi": {
+      "rows_read_decoded_invalid": [2030, 2030, 0],
+      "complete": true,
+      "entries_truncated": true,
+      "entries_capped": 128,
+      "declared_size_total": 98812487,
+      "extension_counts_top": {"js": 1061, "json": 257, "md": 163, "html": 85, "exe": 1},
+      "components_known_resolved_missing": [2036, 2030, 0],
+      "first_entry": {"name": "node.exe", "extension": "exe", "declared_size_bytes": 86973768, "component_status": "resolved"}
+    },
+    "mercurial-1.6.2.msi": {
+      "rows_read_decoded_invalid": [202, 202, 0],
+      "complete": true,
+      "entries_truncated": true,
+      "entries_capped": 128,
+      "declared_size_total": 22784173,
+      "extension_counts_top": {"tmpl": 99, "txt": 15, "dll": 10, "exe": 1},
+      "components_known_resolved_missing": [40, 202, 0],
+      "first_entry": {"name": "hg.exe", "extension": "exe", "declared_size_bytes": 24992, "component_status": "resolved"}
+    },
+    "note": "sizes are package-declared values from the File table, never measured payloads; only values decoded from the MSIs were recorded; no publisher-site data was substituted"
+  },
+  "production_code_changed": true,
+  "production_changes": {
+    "new": [],
+    "modified": [
+      "malguard/analyzers/msi/database.py - adds _table_schema validation from real _Columns rows, _decode_table_cells column-major cell extraction with alignment validation, _int_cell/_string_cell null-aware decoders, _decode_component_table (name set retained for relationship only), _decode_file_inventory (bounded entries/aggregates, truncation flags, saturating size aggregate), FileTableInventory.as_payload(), and decode_database_inventory returning PackageProperties + FileTableInventory with decode_package_properties kept as a compatibility wrapper; new caps: File 8 MiB / Component 4 MiB streams, 20000 file rows, 128 entries, 60000 component rows, 256-char filenames, 64 extensions, saturating 2^48 size aggregate",
+      "malguard/analyzers/msi/package.py - MsiSummary gains file_table_attempted/status/detail/inventory; the shared decode runs once per confirmed fully-in-window package; failures never crash or reclassify",
+      "malguard/analyzers/msi/features.py - features expose file_table_attempted/status/decoded and file_table_inventory; table_contents_decoded stays False (defined as the general table-content engine, which remains absent)"
+    ]
+  },
+  "output_allowlist_per_row": ["name", "short_name", "extension", "declared_size_bytes", "component_status"],
+  "aggregated_keys": ["rows_read", "rows_decoded", "rows_invalid", "rows_truncated", "complete", "entries_truncated", "extension_counts", "extension_count_overflow", "declared_size_total", "declared_size_capped", "references_resolved", "references_missing", "components_known", "component_status", "component_rows_*"],
+  "never_exposed": ["File identifiers", "Version", "Language", "Attributes", "Sequence", "ComponentId", "Directory_", "Condition", "KeyPath", "component names", "unrelated table rows", "string-pool contents"],
+  "file_table_status_vocabulary": ["not_attempted", "decoded", "streams_absent", "file_table_absent", "unreadable", "refs_too_wide", "codepage_unsupported", "limit_exceeded", "schema_unsupported"],
+  "component_status_vocabulary": ["unchecked", "decoded", "absent", "unreadable", "schema_unsupported", "limit_exceeded"],
+  "partial_result_semantics": "complete = full row coverage of the validated table; sample caps (128 entries), row caps (20000/60000) and aggregate saturation each carry their own explicit flag; partial inventories are never presented as complete",
+  "tests": {
+    "unit_file_ext": "tests/unit/test_analyzers/test_msi_database.py (58 tests = 27 pre-existing + 31 new; extended the existing synthetic CFB fixture builder with file_rows/component_rows sharing one string pool, File/Component _Columns metadata, per-width streams, mini and FAT allocation)",
+    "unit_coverage_new": [
+      "happy mixed-type decode with exact per-entry values and aggregates (real schema constants)",
+      "short/long filename splitting, unicode fidelity, control-char sanitization with inert HTML-like text, 256-char cap",
+      "duplicate rows deterministic; XOR-debiased i4 sizes incl. 2**31-1 and nulls as None",
+      "absent file stream -> file_table_absent (distinguished from schema_unsupported for present-but-invalid); misaligned stream refusal; unsupported column width refusal; integer-typed FileName refusal",
+      "out-of-range and null filename refs counted as invalid rows, not failures",
+      "row-cap and entry-cap truncation with separate flags; complete aggregates over all processed rows; distinct-extension overflow bucket; saturating declared-size aggregate",
+      "component: resolved/missing references; absent table -> unchecked; malformed -> unreadable; schema without a string Component column -> unsupported; retention cap truncation honored",
+      "serialization allowlist: exact entry and payload keys; component names/GUIDs/identifiers never serialized; no risk-shaped key",
+      "CFB v3/v4, plain layout, FAT-chained 300-row table, cyclic file allocation chain refusal with Property unaffected"
+    ],
+    "gated_real_file_suite": {
+      "tests/integration/test_msi_real_file_acceptance.py": {
+        "run": 18,
+        "skipped": 0,
+        "added": "4 new inventory tests: WiX/Node/Mercurial exact decoded inventories (rows, totals, components, sample caps, first entries) plus a no-risk-semantics sweep across all three packages"
+      }
+    },
+    "regressions": {
+      "msi analyzer unit + msi integration validation": 44,
+      "file-type validation bounds": 14,
+      "file-type detector + analyzer router": 24,
+      "analyzer unit package total (17 files)": 317
+    },
+    "lint": "ruff check on all touched files: All checks passed!"
+  },
+  "risk_and_verdict": {
+    "verdict_unchanged": "inconclusive; risk_score 0.0; 'was not trained on msi' refusal path unchanged (spy-verified in the real-file suite)",
+    "no_new_risk_inputs": "executable/script extensions (.exe/.dll/.ps1/.cmd present in real packages), declared sizes, row counts, component names and missing references all carry no risk rule, weight or threshold; File-table presence itself never increases risk",
+    "verdict_is_not_a_decode": "a File row is not proof a payload is embedded, installation succeeds, or any file is malicious"
+  },
+  "artifact_hashes_after_sprint": {
+    "models/xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+    "models/lightgbm_v1.0.joblib": "71cea658cb6f875882965f107915a1be33e2d88c6aaeccdb636f75a091ded5fe",
+    "models/random_forest_v1.0.joblib": "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd"
+  },
+  "model_state": "no model trained, activated, promoted, replaced or modified; no schema, threshold, compatibility entry or sidecar changed; no upload limit or inspection window changed; MSI stays static_heuristic",
+  "limitations": [
+    "File table replaced rows are the only output; CustomAction/Directory/embedded-cabinet counts remain undecoded (num_embedded_files stays deliberately absent)",
+    "long-string-refs databases (0x80000000 pool flag) are refused at the pool, so their File tables also report refs_too_wide; no genuine package exercising that mode exists in the corpus",
+    "very large File tables beyond the 8 MiB stream cap are reported limit_exceeded rather than partially parsed; no genuine package reached that budget (Node: 40 KiB)",
+    "component identity is matched by retained name text; duplicated name texts could over-resolve (real packages had unique names); names are relationship-only and never reported",
+    "no UI consumes the inventory yet; it is data-level in analysis features/history, consistent with the Property decode"
+  ],
+  "safety": {
+    "msi_installed_or_executed": false,
+    "msiexec_or_installer_service_called": false,
+    "custom_actions_or_payloads_run": false,
+    "only_streams_ever_read": ["_StringPool", "_StringData", "_Columns", "Property", "File", "Component"],
+    "embedded_cabinets_or_payload_bodies_read_or_extracted": false,
+    "network_requests": false,
+    "repository_contents": "no installer binary, raw package data, scratch path or credential committed; synthetic fixtures emitted by the test builder are harmless labelled bytes, never executed",
+    "push_to_remote": false
+  }
+}

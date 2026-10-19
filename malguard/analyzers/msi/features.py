@@ -4,17 +4,25 @@ Same ``static_heuristic`` convention as the OOXML, legacy-Office, RTF, ODF and
 ELF paths. Every key is a structural observation or explicitly allowlisted
 package metadata; the honesty keys state the boundaries outright:
 
-* ``package_properties`` carries the *only* decoded values — the five
-  allowlisted product metadata rows (``ProductName``, ``Manufacturer``,
-  ``ProductVersion``, ``ProductCode``, ``UpgradeCode``) from a real read of
-  the database structures, never from a byte-string scan. ``decoded`` is
-  ``True`` only when the decode completed; ``status``/``detail``/``attempted``
-  report every other outcome honestly. These are package *text*: they are
-  never evidence of publisher identity (Authenticode is) and they never
-  contribute to a risk score.
-* ``table_contents_decoded`` is still always ``False`` — outside that
-  Property allowlist no database table row (``CustomAction`` targets,
-  ``File`` entries, ...) is ever decoded.
+* ``package_properties`` carries the *only* decoded property values — the
+  five allowlisted product metadata rows (``ProductName``,
+  ``Manufacturer``, ``ProductVersion``, ``ProductCode``, ``UpgradeCode``)
+  from a real read of the database structures, never from a byte-string
+  scan. ``decoded`` is ``True`` only when the decode completed;
+  ``status``/``detail``/``attempted`` report every other outcome honestly.
+  These are package *text*: they are never evidence of publisher identity
+  (Authenticode is) and they never contribute to a risk score.
+* ``file_table_inventory`` carries the bounded File-table inventory the
+  same way: display filename, extension, declared size and a
+  component-reference status for a capped sample of ``File`` rows, plus
+  aggregates over every processed row. A ``File`` row is *not* proof a
+  payload is physically embedded, that installation succeeds, or that an
+  executable extension is malicious; extensions and sizes have no risk
+  rule and no verdict semantics.
+* ``table_contents_decoded`` is still always ``False`` — defined as the
+  *general* ability to decode arbitrary table rows (``CustomAction``
+  targets, ``Directory`` paths, embedded-cabinet references), which no
+  decoder implements.
 * There is deliberately NO ``num_embedded_files`` key and NO
   ``network_indicators`` key: embedded cabinets, ``File`` table payloads and
   URL-like references live in stream bodies the inventory never reads and
@@ -75,6 +83,11 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "package_properties_status": summary.package_properties_status,
         "package_properties_decoded": summary.package_properties_status == "decoded",
         "package_properties": dict(summary.package_properties),
+        # ---- bounded File-table inventory (never a risk input) ----
+        "file_table_attempted": summary.file_table_attempted,
+        "file_table_status": summary.file_table_status,
+        "file_table_decoded": summary.file_table_status == "decoded",
+        "file_table_inventory": dict(summary.file_table_inventory),
         # ---- structural validation and window honesty ----
         "structural_warnings": summary.structural_warnings,
         "file_size": summary.file_size,

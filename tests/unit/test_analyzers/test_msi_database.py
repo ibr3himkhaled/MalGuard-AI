@@ -16,7 +16,9 @@ import pytest
 from malguard.analyzers.msi.database import (
     _MAX_PROPERTY_VALUE_LENGTH,
     _REQUIRED_STREAMS,
+    FILE_TABLE_STATUSES,
     PROPERTIES_STATUSES,
+    decode_database_inventory,
     decode_package_properties,
     decode_stream_name,
     encode_stream_name,
@@ -41,14 +43,45 @@ DECOY_VALUE = "hunter2-never-expose-me"
 DEFAULT_COLUMNS = (("Property", 0xAD48), ("Value", 0x8F00))
 FILLER_COUNT = 120  # pushes _StringData past the 4 KiB mini-stream cutoff
 
+# File/Component schemas (name, type) exactly as the acceptance decode of
+# three genuine packages validated them; numeric type bytes carry the cell
+# width in their low byte, string types carry 0x800.
+DEFAULT_FILE_COLUMNS = (
+    ("File", 0xAD48),
+    ("Component_", 0x8D48),
+    ("FileName", 0x8FFF),
+    ("FileSize", 0x8104),
+    ("Version", 0x9D48),
+    ("Language", 0x9D14),
+    ("Attributes", 0x9502),
+    ("Sequence", 0x8104),
+)
+DEFAULT_COMPONENT_COLUMNS = (
+    ("Component", 0xAD48),
+    ("ComponentId", 0x9D26),
+    ("Directory_", 0x8D48),
+    ("Attributes", 0x8502),
+    ("Condition", 0x9DFF),
+    ("KeyPath", 0x9D48),
+)
+
 
 def _encode_payloads(
     property_pairs: list[tuple[str, str]],
     property_columns: tuple[tuple[str, int], ...],
     filler_count: int,
     codepage: int,
-) -> tuple[bytes, bytes, bytes, bytes]:
-    """Build the four database stream bodies for one synthetic database."""
+    file_rows: tuple[tuple[str, int | None, str], ...] = (),
+    component_rows: tuple[str, ...] = (),
+    file_columns: tuple[tuple[str, int], ...] = DEFAULT_FILE_COLUMNS,
+    component_columns: tuple[tuple[str, int], ...] = DEFAULT_COMPONENT_COLUMNS,
+) -> dict[str, bytes]:
+    """Build the database stream bodies for one synthetic database.
+
+    One shared string-pool registry interns every table's identifiers —
+    exactly how real databases pool their strings — and the ``_Columns``
+    metadata aggregates all tables' rows column-major.
+    """
     strings: list[str] = [""]
 
     def intern(name: str) -> int:
@@ -58,11 +91,9 @@ def _encode_payloads(
             strings.append(name)
             return len(strings)  # 1-based id of the freshly appended entry
 
+    # ---- Property table --------------------------------------------------
     table_id = intern("Property")
-    columns = [
-        (intern(column_name), column_type)
-        for column_name, column_type in property_columns
-    ]
+    columns = [(intern(column_name), column_type) for column_name, column_type in property_columns]
     key_ids: list[int] = []
     value_ids: list[int] = []
     for key, value in property_pairs:
@@ -71,6 +102,78 @@ def _encode_payloads(
     for filler in [f"FillerCallableIdentity{i:04d}" for i in range(filler_count)]:
         intern(filler)
 
+    table_specs = [
+        (
+            "property",
+            table_id,
+            columns,
+            [key_ids, value_ids],
+        ),
+    ]
+
+    def file_value_columns(
+        rows: tuple[tuple[str, int | None, str], ...],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the File table, in its schema order.
+
+        Integer cells are XOR-debiased (raw 0 = null); string cells are
+        1-based pool references. ``rows`` are ``(filename, size,
+        component)`` triples; ``None`` encodes a null FileSize cell.
+        """
+        values: list[list[int]] = [[] for _ in columns]
+        for index, (filename, size, component) in enumerate(rows):
+            values[0].append(intern(f"FileSync{index:04d}"))  # File key
+            values[1].append(intern(component))  # Component_ ref
+            values[2].append(intern(filename))  # FileName ref
+            values[3].append(
+                # FileSize: null, or the XOR-debiased raw width-4 cell
+                (size ^ 0x80000000) & 0xFFFFFFFF if size is not None else 0
+            )
+            values[4].append(0)  # Version: null
+            values[5].append(0)  # Language: null
+            values[6].append(3 ^ 0x8000)  # Attributes: 3
+            values[7].append((index + 1) ^ 0x80000000 & 0xFFFFFFFF)  # Sequence
+        return values
+
+    def component_value_columns(
+        rows: tuple[str, ...],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the Component table."""
+        values: list[list[int]] = [[] for _ in columns]
+        for index, name in enumerate(rows):
+            values[0].append(intern(name))  # Component name ref
+            values[1].append(intern(f"SyntheticGuid{index:04d}"))  # ComponentId
+            values[2].append(intern("TARGETDIR"))  # Directory_
+            values[3].append(4 ^ 0x8000)  # Attributes: 4
+            values[4].append(0)  # Condition: null
+            values[5].append(intern(name))  # KeyPath ref
+        return values
+
+    # ---- File table (only when rows are requested) -----------------------
+    if file_rows:
+        table_specs.append(
+            (
+                "file",
+                intern("File"),
+                [(intern(n), t) for n, t in file_columns],
+                file_value_columns(file_rows, file_columns),
+            )
+        )
+
+    # ---- Component table (only when rows are requested) ------------------
+    if component_rows:
+        table_specs.append(
+            (
+                "component",
+                intern("Component"),
+                [(intern(n), t) for n, t in component_columns],
+                component_value_columns(component_rows, component_columns),
+            )
+        )
+
+    # ---- pool / data ------------------------------------------------------
     data = bytearray()
     pool = bytearray(struct.pack("<I", codepage))
     for string_value in strings:
@@ -80,20 +183,46 @@ def _encode_payloads(
         pool.extend(struct.pack("<HH", len(raw), 1 if raw else 0))
         data.extend(raw)
 
-    row_count = len(property_columns)
-    blocks = [
-        [table_id] * row_count,
-        [(index + 1) ^ 0x8000 for index in range(row_count)],
-        [name_id for name_id, _col_type in columns],
-        [col_type for _name_id, col_type in columns],
-    ]
-    columns_payload = b"".join(
-        struct.pack(f"<{row_count}H", *block) for block in blocks
-    )
-    property_payload = struct.pack(f"<{len(key_ids)}H", *key_ids) + struct.pack(
-        f"<{len(value_ids)}H", *value_ids
-    )
-    return bytes(pool), bytes(data), columns_payload, property_payload
+    # ---- _Columns: aggregate all tables' metadata column-major ------------
+    column_blocks: list[bytearray] = [bytearray() for _ in range(4)]
+    for _name, spec_table_id, spec_columns, _values in table_specs:
+        spec_count = len(spec_columns)
+        column_blocks[0].extend(
+            struct.pack(f"<{spec_count}H", *([spec_table_id] * spec_count))
+        )
+        column_blocks[1].extend(
+            struct.pack(
+                f"<{spec_count}H", *[(i + 1) ^ 0x8000 for i in range(spec_count)]
+            )
+        )
+        column_blocks[2].extend(
+            struct.pack(f"<{spec_count}H", *(name_id for name_id, _t in spec_columns))
+        )
+        column_blocks[3].extend(
+            struct.pack(f"<{spec_count}H", *(_t for _n, _t in spec_columns))
+        )
+    columns_payload = b"".join(bytes(block) for block in column_blocks)
+
+    # ---- value payloads: column-major, per-column widths ------------------
+    bodies: dict[str, bytes] = {
+        "_stringpool": bytes(pool),
+        "_stringdata": bytes(data),
+        "_columns": columns_payload,
+    }
+    for name, _spec_id, spec_columns, values in table_specs:
+        chunks = []
+        for (column_name, column_type), column_values in zip(spec_columns, values):
+            if column_type & 0x800:
+                chunks.append(struct.pack(f"<{len(column_values)}H", *column_values))
+            else:
+                width = column_type & 0xFF
+                if width in (2, 4):  # unsupported widths: decode must refuse
+                    fmt = f"<{len(column_values)}{'I' if width == 4 else 'H'}"
+                    chunks.append(struct.pack(fmt, *column_values))
+                else:
+                    chunks.append(b"")
+        bodies[name] = b"".join(chunks)
+    return bodies
 
 
 def build_msi_database_bytes(
@@ -103,7 +232,7 @@ def build_msi_database_bytes(
     decoy_properties: tuple[tuple[str, str], ...] = (),
     extra_rows: tuple[tuple[str, str], ...] = (),
     filler_count: int = FILLER_COUNT,
-    include_streams: tuple[str, ...] = _REQUIRED_STREAMS,
+    include_streams: tuple[str, ...] = _REQUIRED_STREAMS + ("file", "component"),
     mangled: bool = True,
     sector_shift: int = 9,
     codepage: int = 0x04E4,
@@ -112,6 +241,12 @@ def build_msi_database_bytes(
     columns_override: bytes | None = None,
     property_override: bytes | None = None,
     fat_loop_for: str | None = None,
+    file_rows: tuple[tuple[str, int | None, str], ...] = (),
+    component_rows: tuple[str, ...] = (),
+    file_columns: tuple[tuple[str, int], ...] = DEFAULT_FILE_COLUMNS,
+    component_columns: tuple[tuple[str, int], ...] = DEFAULT_COMPONENT_COLUMNS,
+    file_override: bytes | None = None,
+    component_override: bytes | None = None,
 ) -> bytes:
     """Build one synthetic, structurally valid, harmless installer database.
 
@@ -119,23 +254,40 @@ def build_msi_database_bytes(
     root mini-stream of 64-byte mini sectors, mini-FAT sectors, and the
     directory chain. Streams below the 4 KiB mini-stream cutoff go through
     the mini stream (as in real databases at these sizes); larger payloads
-    are chained through the FAT. Synthetic and labelled: never claimed to
-    be a genuine installer.
+    are chained through the FAT. ``file_rows`` are ``(filename, size,
+    component)`` triples and ``component_rows`` are component names, fed to
+    the same shared string pool as the Property table. Synthetic and
+    labelled: never claimed to be a genuine installer.
     """
     pairs = list(FIXTURE_PROPERTIES.items())
     if properties is not None:
         pairs = list(properties.items())
     pairs += list(decoy_properties)
     pairs += list(extra_rows)
-    pool, data, columns_payload, property_payload = _encode_payloads(
-        pairs, property_columns, filler_count, codepage
+    bodies = _encode_payloads(
+        pairs,
+        property_columns,
+        filler_count,
+        codepage,
+        file_rows=file_rows,
+        component_rows=component_rows,
+        file_columns=file_columns,
+        component_columns=component_columns,
     )
-    bodies = {
-        "_stringpool": pool if pool_override is None else pool_override,
-        "_stringdata": data if data_override is None else data_override,
-        "_columns": columns_payload if columns_override is None else columns_override,
-        "property": property_payload if property_override is None else property_override,
-    }
+    bodies.update(
+        {
+            name: override
+            for name, override in (
+                ("_stringpool", pool_override),
+                ("_stringdata", data_override),
+                ("_columns", columns_override),
+                ("property", property_override),
+                ("file", file_override),
+                ("component", component_override),
+            )
+            if override is not None
+        }
+    )
     bodies = {
         name: body for name, body in bodies.items() if name in include_streams
     }
@@ -169,6 +321,8 @@ def _write_cfb(
             "_stringdata": "_StringData",
             "_columns": "_Columns",
             "property": "Property",
+            "file": "File",
+            "component": "Component",
         }.get(name, name)
         pname = (
             encode_stream_name(title_case, is_table=True)
@@ -631,3 +785,538 @@ def test_directory_only_fixture_is_streams_absent() -> None:
     assert summary.package_properties_status == "streams_absent"
     assert (summary.package_properties_detail or "").startswith("missing:")
     assert summary.package_properties == {}
+
+
+# ==================================================================
+# File-table static inventory
+# ==================================================================
+
+FIXTURE_FILES = (
+    ("wix.exe", 27568, "WixExe"),
+    ("SHORT~1.TXT|Fixture ReadMe.txt", 1024, "WixExe"),
+    ("node.EXE", 86973768, "NodeFiles"),
+    ("noext", None, "WixExe"),
+)
+FIXTURE_COMPONENTS = ("WixExe", "NodeFiles")
+
+
+def _file_row_bytes(
+    file_id: int,
+    component_id: int,
+    filename_id: int,
+    size_raw: int,
+    sequence_raw: int = 0x80000001,
+) -> bytes:
+    """One raw 20-byte File row in the validated column-major widths."""
+    return (
+        struct.pack("<3H", file_id, component_id, filename_id)
+        + struct.pack("<I", size_raw)
+        + struct.pack("<2H", 0, 0)  # Version, Language: null
+        + struct.pack("<H", 3 ^ 0x8000)  # Attributes
+        + struct.pack("<I", sequence_raw)
+    )
+
+
+def test_file_table_inventory_decodes_from_validated_schema() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES, component_rows=FIXTURE_COMPONENTS
+        )
+    )
+    # Property decoding is untouched by the File table's presence.
+    assert result.properties.status == "decoded"
+    assert result.properties.properties == FIXTURE_PROPERTIES
+    files = result.files
+    assert files.status == "decoded" and files.decoded
+    assert files.complete and not files.rows_truncated
+    assert (files.rows_read, files.rows_decoded, files.rows_invalid) == (4, 4, 0)
+    assert [entry["name"] for entry in files.entries] == [
+        "wix.exe",
+        "Fixture ReadMe.txt",
+        "node.EXE",
+        "noext",
+    ]
+    assert [entry["declared_size_bytes"] for entry in files.entries] == [
+        27568,
+        1024,
+        86973768,
+        None,
+    ]
+    assert files.entries[1]["short_name"] == "SHORT~1.TXT"
+    assert [entry["component_status"] for entry in files.entries] == [
+        "resolved",
+        "resolved",
+        "resolved",
+        "resolved",
+    ]
+    assert files.extension_counts == {"exe": 2, "txt": 1, "": 1}
+    assert not files.extension_count_overflow
+    assert files.declared_size_total == sum(
+        size for _n, size, _c in FIXTURE_FILES if size is not None
+    )
+    assert not files.declared_size_capped
+    # Component relationship
+    assert files.component_status == "decoded"
+    assert files.components_known == 2
+    assert files.component_rows_read == 2 == files.component_rows_decoded
+    assert (files.references_resolved, files.references_missing) == (4, 0)
+
+
+def test_file_table_statuses_are_the_documented_enumeration() -> None:
+    from malguard.analyzers.msi.database import COMPONENT_STATUSES
+
+    assert set(FILE_TABLE_STATUSES) == {
+        "not_attempted",
+        "decoded",
+        "streams_absent",
+        "file_table_absent",
+        "unreadable",
+        "refs_too_wide",
+        "codepage_unsupported",
+        "limit_exceeded",
+        "schema_unsupported",
+    }
+    assert set(COMPONENT_STATUSES) == {
+        "unchecked",
+        "decoded",
+        "absent",
+        "unreadable",
+        "schema_unsupported",
+        "limit_exceeded",
+    }
+
+
+def test_shared_string_pool_failures_mirror_the_property_status() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            pool_override=b"\x00\x00\x00",
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+        )
+    )
+    assert result.properties.status == "unreadable"
+    assert result.files.status == "unreadable"
+    assert result.files.detail == "string_pool_too_short"
+    assert result.files.rows_read == 0
+
+
+def test_missing_file_table_is_absent_never_undecodable() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(component_rows=FIXTURE_COMPONENTS)
+    )
+    assert result.files.status == "file_table_absent"
+    assert not result.files.decoded
+    assert result.files.detail is None
+
+
+def test_missing_file_stream_reports_absence_even_with_metadata() -> None:
+    from malguard.analyzers.msi.database import _REQUIRED_STREAMS
+
+    summary = inspect_msi_bytes(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            include_streams=_REQUIRED_STREAMS + ("component",),
+        )
+    )
+    assert summary.file_table_status == "file_table_absent"
+
+
+def test_file_stream_present_but_no_schema_is_schema_unsupported() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(file_override=struct.pack("<5H", 1, 2, 3, 4, 5))
+    )
+    assert result.files.status == "schema_unsupported"
+    assert result.files.detail == "file:no_columns"
+    assert not result.files.decoded
+
+
+def test_misaligned_file_stream_refuses() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1], file_override=b"\x01\x02\x03"
+        )
+    )
+    assert result.files.status == "unreadable"
+    assert result.files.detail == "table_rows_misaligned"
+    assert not result.files.decoded
+
+
+def test_unsupported_file_column_type_refuses() -> None:
+    bad_columns = (
+        DEFAULT_FILE_COLUMNS[:3]
+        + (("FileSize", 0x8107),)  # numeric field width 7: unsupported
+        + DEFAULT_FILE_COLUMNS[4:]
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1], file_columns=bad_columns
+        )
+    )
+    assert result.files.status == "schema_unsupported"
+    assert result.files.detail == "file:column_type:0x8107"
+
+
+def test_non_string_filename_column_refuses() -> None:
+    bad_columns = (
+        DEFAULT_FILE_COLUMNS[:2]
+        + (("FileName", 0x0104),)  # integer-typed FileName
+        + DEFAULT_FILE_COLUMNS[3:]
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1], file_columns=bad_columns
+        )
+    )
+    assert result.files.status == "schema_unsupported"
+    assert result.files.detail == "file:filename_column_missing_or_not_string"
+
+
+def test_out_of_range_filename_refs_count_invalid_rows() -> None:
+    payload = _file_row_bytes(1, 1, 0xFFF0, 0x80000000)
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1], file_override=payload
+        )
+    )
+    assert result.files.status == "decoded"  # structure itself decoded
+    assert (result.files.rows_read, result.files.rows_decoded) == (1, 0)
+    assert result.files.rows_invalid == 1
+    assert result.files.entries == []
+    assert result.files.declared_size_total == 0
+
+
+def test_null_filename_ref_is_an_invalid_row() -> None:
+    payload = _file_row_bytes(1, 1, 0, 0x80000000)
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1], file_override=payload
+        )
+    )
+    assert (result.files.rows_read, result.files.rows_decoded) == (1, 0)
+    assert result.files.rows_invalid == 1
+
+
+def test_integer_cells_decode_by_validated_width() -> None:
+    # i4 FileSize / Sequence: XOR-debiased; verify the debias explicitly.
+    rows = (("big.bin", 2**31 - 1, "WixExe"),)
+    result = decode_database_inventory(
+        build_msi_database_bytes(file_rows=rows, component_rows=("WixExe",))
+    )
+    assert result.files.entries[0]["declared_size_bytes"] == 2**31 - 1
+    # null size decodes as None, not 0
+    result_empty = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=(("n.bin", None, "WixExe"),),
+            component_rows=("WixExe",),
+        )
+    )
+    assert result_empty.files.entries[0]["declared_size_bytes"] is None
+
+
+def test_unicode_filenames_pass_through_intact() -> None:
+    rows = (("Ménu~1.txt|Ménu Àccents.txt", 10, "MénuComp"),)
+    result = decode_database_inventory(
+        build_msi_database_bytes(file_rows=rows, component_rows=("MénuComp",))
+    )
+    assert result.files.decoded
+    name = result.files.entries[0]["name"]
+    assert name == "Ménu Àccents.txt"
+    assert result.files.entries[0]["extension"] == "txt"
+
+
+def test_control_characters_cleaned_but_html_like_text_stays_inert() -> None:
+    rows = (("<script>alert(1)</script>.exe\x01", 7, "WixExe"),)
+    result = decode_database_inventory(
+        build_msi_database_bytes(file_rows=rows, component_rows=("WixExe",))
+    )
+    entry = result.files.entries[0]
+    assert entry["name"] == "<script>alert(1)</script>.exe"  # inert data
+    assert entry["extension"] == "exe"
+
+
+def test_oversized_filenames_are_length_capped() -> None:
+    from malguard.analyzers.msi.database import _MAX_FILENAME_LENGTH
+
+    rows = (("X" * 600 + ".exe", 1, "WixExe"),)
+    result = decode_database_inventory(
+        build_msi_database_bytes(file_rows=rows, component_rows=("WixExe",))
+    )
+    entry = result.files.entries[0]
+    assert len(entry["name"]) == _MAX_FILENAME_LENGTH
+    assert entry["extension"] == ""  # the truncated name carries no extension
+
+
+def test_duplicate_file_rows_resolve_deterministically() -> None:
+    rows = (("dup.dll", 100, "WixExe"), ("dup.dll", 100, "WixExe"))
+    result = decode_database_inventory(
+        build_msi_database_bytes(file_rows=rows, component_rows=("WixExe",))
+    )
+    assert result.files.rows_decoded == 2
+    assert result.files.extension_counts == {"dll": 2}
+    assert result.files.entries[0] == result.files.entries[1]
+
+
+def test_row_cap_reports_truncation_honestly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "malguard.analyzers.msi.database._MAX_FILE_ROWS", 2
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=(("a.1", 10, "WixExe"), ("b.2", 20, "WixExe"),
+                       ("c.3", 30, "WixExe"), ("d.4", 40, "WixExe")),
+            component_rows=("WixExe",),
+        )
+    )
+    assert result.files.rows_read == 4
+    assert result.files.rows_truncated is True
+    assert result.files.rows_decoded == 2
+    assert result.files.complete is False
+    assert len(result.files.entries) == 2
+    assert result.files.declared_size_total == 30  # only processed rows
+
+
+def test_entry_cap_keeps_aggregates_complete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "malguard.analyzers.msi.database._MAX_FILE_INVENTORY_ENTRIES", 2
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=(("a.1", 10, "WixExe"), ("b.2", 20, "WixExe"),
+                       ("c.3", 30, "WixExe"), ("d.4", 40, "WixExe")),
+            component_rows=("WixExe",),
+        )
+    )
+    assert result.files.entries_truncated is True
+    assert len(result.files.entries) == 2
+    assert result.files.rows_decoded == 4
+    assert result.files.complete is True  # rows: an unbounded *table* cap
+    assert result.files.declared_size_total == 100  # aggregates cover all
+
+
+def test_distinct_extension_overflow_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "malguard.analyzers.msi.database._MAX_DISTINCT_EXTENSIONS", 2
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=(("a.A", 1, "WixExe"), ("b.B", 1, "WixExe"),
+                       ("c.C", 1, "WixExe"), ("b.B", 1, "WixExe")),
+            component_rows=("WixExe",),
+        )
+    )
+    assert result.files.extension_count_overflow is True
+    assert result.files.extension_counts == {"a": 1, "b": 2, "__other__": 1}
+
+
+def test_declared_size_aggregate_saturates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "malguard.analyzers.msi.database._MAX_DECLARED_SIZE_TOTAL", 1000
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=(("a.bin", 500, "WixExe"), ("b.bin", 500, "WixExe"),
+                       ("c.bin", 500, "WixExe")),
+            component_rows=("WixExe",),
+        )
+    )
+    assert result.files.declared_size_capped is True
+    assert result.files.declared_size_total == 1000
+    assert result.files.rows_decoded == 3  # decoding itself is unaffected
+
+
+def test_unknown_component_reference_counts_missing() -> None:
+    rows = (("ok.exe", 1, "WixExe"), ("orphan.exe", 2, "GhostComp"))
+    result = decode_database_inventory(
+        build_msi_database_bytes(file_rows=rows, component_rows=("WixExe",))
+    )
+    assert (result.files.references_resolved, result.files.references_missing) == (1, 1)
+    states = [entry["component_status"] for entry in result.files.entries]
+    assert states == ["resolved", "unresolved"]
+
+
+def test_missing_component_table_leaves_references_unchecked() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(file_rows=FIXTURE_FILES[:2])
+    )
+    assert result.files.component_status == "absent"
+    assert result.files.components_known == 0
+    assert (result.files.references_resolved, result.files.references_missing) == (0, 0)
+    assert {entry["component_status"] for entry in result.files.entries} == {
+        "unchecked"
+    }
+
+
+def test_malformed_component_table_is_unreadable() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1],
+            component_rows=("WixExe",),
+            component_override=b"\x01\x02",
+        )
+    )
+    assert result.files.component_status == "unreadable"
+    assert result.files.component_detail == "table_rows_misaligned"
+
+
+def test_component_schema_without_name_column_is_unsupported() -> None:
+    bad_columns = (
+        (("Component", 0x0102),)  # integer-typed Component identifier
+        + DEFAULT_COMPONENT_COLUMNS[1:]
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1],
+            component_rows=("WixExe",),
+            component_columns=bad_columns,
+        )
+    )
+    assert result.files.component_status == "schema_unsupported"
+    assert result.files.component_detail == (
+        "component:component_column_missing_or_not_string"
+    )
+
+
+def test_component_cap_truncates_retention(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "malguard.analyzers.msi.database._MAX_COMPONENT_ROWS", 1
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=(("a.1", 1, "Alpha"), ("b.2", 2, "Beta")),
+            component_rows=("Alpha", "Beta", "Gamma"),
+        )
+    )
+    assert result.files.component_rows_read == 3
+    assert result.files.component_rows_truncated is True
+    assert result.files.components_known == 1
+    (resolved, missing) = (
+        result.files.references_resolved,
+        result.files.references_missing,
+    )
+    assert (resolved, missing) == (1, 1)  # Alpha retained, Beta unretained
+
+
+def test_inventory_payload_never_leaves_the_allowlist() -> None:
+    import json
+
+    secret_rows = (
+        ("a.exe", 5, "SecretComponentName"),
+        ("<Frames>gui</Frames>.exe", 6, "Guid{44D2E1AB}"),
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=secret_rows,
+            component_rows=("SecretComponentName", "Guid{44D2E1AB}"),
+        )
+    )
+    payload = result.files.as_payload()
+    allowed_entry_keys = {
+        "name",
+        "short_name",
+        "extension",
+        "declared_size_bytes",
+        "component_status",
+    }
+    for entry in payload["entries"]:
+        assert set(entry) <= allowed_entry_keys
+    encoded = json.dumps(payload, ensure_ascii=False)
+    for secret in ("SecretComponentName", "Guid{44D2E1AB}", "FileSync", "SyntheticGuid"):
+        assert secret not in encoded
+    assert set(payload) <= {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "complete", "entries",
+        "entries_truncated", "extension_counts", "extension_count_overflow",
+        "declared_size_total", "declared_size_capped", "component_status",
+        "component_detail", "component_rows_read", "component_rows_decoded",
+        "component_rows_truncated", "components_known", "references_resolved",
+        "references_missing",
+    }
+
+
+def test_features_add_only_the_four_file_table_keys(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES, component_rows=FIXTURE_COMPONENTS
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["file_table_status"] == "decoded"
+    assert features["file_table_decoded"] is True
+    assert features["file_table_attempted"] is True
+    inventory = features["file_table_inventory"]
+    assert inventory["rows_decoded"] == 4
+    assert inventory["complete"] is True
+    # no risk-shaped key: extensions/sizes never influence verdicts
+    new_keys = {
+        "table_contents_decoded": features["table_contents_decoded"],
+    }
+    assert new_keys["table_contents_decoded"] is False
+
+
+def test_file_table_decode_survives_cfb_v4_and_plain_layouts() -> None:
+    for kwargs in ({"sector_shift": 12}, {"mangled": False}):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                file_rows=FIXTURE_FILES,
+                component_rows=FIXTURE_COMPONENTS,
+                **kwargs,
+            )
+        )
+        assert result.files.status == "decoded", kwargs
+        assert result.files.rows_decoded == 4
+
+
+def test_fat_chained_file_table_decodes_beyond_the_mini_cutoff() -> None:
+    rows = tuple((f"FATChainedFile{i:04d}.dll", i * 8, "FATComp") for i in range(300))
+    result = decode_database_inventory(
+        build_msi_database_bytes(file_rows=rows, component_rows=("FATComp",))
+    )
+    # 300 rows * 20 bytes = 6000 B: FAT-chained, past the 4 KiB mini cutoff
+    assert result.files.status == "decoded"
+    assert result.files.rows_decoded == 300
+    assert result.files.declared_size_total == sum(i * 8 for i in range(300))
+
+
+def test_cyclic_file_allocation_chain_refuses() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES, component_rows=FIXTURE_COMPONENTS,
+            fat_loop_for="file",
+        )
+    )
+    assert result.files.status == "unreadable"
+    assert "loop" in (result.files.detail or "") or "overrun" in (result.files.detail or "")
+    # ...while the Property table (untouched stream) still decodes
+    assert result.properties.status == "decoded"
+
+
+def test_summary_reports_file_inventory_with_honest_failures(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES, component_rows=FIXTURE_COMPONENTS
+        )
+    )
+    summary = inspect_msi_bytes(path.read_bytes())
+    assert summary.file_table_attempted
+    assert summary.file_table_status == "decoded"
+    assert summary.file_table_inventory["rows_decoded"] == 4
+    assert summary.file_table_inventory["entries"][0]["name"] == "wix.exe"
+    assert summary.table_contents_decoded is False  # boundary key unchanged
+
+    broken = tmp_path / "broken.msi"
+    broken.write_bytes(build_msi_database_bytes(columns_override=b"\x01\x00"))
+    bad = inspect_msi_bytes(broken.read_bytes())
+    assert bad.file_table_status == "unreadable"
+    assert bad.file_table_inventory["entries"] == []

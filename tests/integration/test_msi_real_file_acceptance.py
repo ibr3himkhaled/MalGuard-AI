@@ -392,3 +392,122 @@ class TestCrossLayoutRealFile:
         row = next(r for r in rows if r["analysis_id"] == done["analysis_id"])
         assert row["file_type"] == "msi"
         assert client.get("/api/v1/health").json()["status"] == "healthy"
+
+
+class TestRealFileTableInventory:
+    """The File-table inventory, decoded from real database structures.
+
+    Only allowlisted metadata is asserted here: display filename,
+    extension, declared size and the Component cross-check. Declared sizes
+    are package-declared values, never measured payloads; nothing is
+    extracted, decompressed, installed or executed.
+    """
+
+    @staticmethod
+    def _inventory(features: dict) -> dict:
+        inventory = features["file_table_inventory"]
+        allowed_entry_keys = {
+            "name",
+            "short_name",
+            "extension",
+            "declared_size_bytes",
+            "component_status",
+        }
+        for entry in inventory["entries"]:
+            assert set(entry) <= allowed_entry_keys
+        return inventory
+
+    def test_wix_file_table_inventory_is_decoded(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_wix_msi())
+        inventory = self._inventory(features)
+        assert features["file_table_status"] == "decoded"
+        assert features["file_table_decoded"] is True and features["file_table_attempted"] is True
+        assert inventory["decoded"] is True and inventory["complete"] is True
+        assert (inventory["rows_read"], inventory["rows_decoded"]) == (56, 56)
+        assert inventory["rows_invalid"] == 0 and inventory["rows_truncated"] is False
+        assert inventory["entries_truncated"] is False
+        wix = inventory["entries"][0]
+        assert wix == {
+            "name": "wix.exe",
+            "extension": "exe",
+            "declared_size_bytes": 27568,
+            "component_status": "resolved",
+        }
+        assert inventory["entries"][2]["short_name"] == "dyvmie9j.dll"
+        assert inventory["extension_counts"] == {
+            "exe": 5,
+            "dll": 48,
+            "cub": 2,
+            "config": 1,
+        }
+        assert inventory["declared_size_total"] == 20_484_228
+        assert inventory["declared_size_capped"] is False
+        assert inventory["component_status"] == "decoded"
+        assert inventory["components_known"] == 55
+        assert (
+            inventory["references_resolved"],
+            inventory["references_missing"],
+        ) == (56, 0)
+        # properties persist alongside the inventory
+        assert features["package_properties_status"] == "decoded"
+
+    def test_node_file_table_inventory_is_decoded(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_node_msi())
+        inventory = self._inventory(features)
+        assert features["file_table_status"] == "decoded"
+        assert (inventory["rows_read"], inventory["rows_decoded"]) == (2030, 2030)
+        assert inventory["complete"] is True and inventory["rows_invalid"] == 0
+        # 128-entry sample cap: the full table is bigger than the returned list
+        assert inventory["entries_truncated"] is True
+        assert len(inventory["entries"]) == 128
+        first = inventory["entries"][0]
+        assert first["name"] == "node.exe"
+        assert first["declared_size_bytes"] == 86_973_768
+        assert first["component_status"] == "resolved"
+        assert inventory["extension_counts"]["js"] == 1061
+        assert inventory["extension_counts"]["exe"] == 1
+        assert inventory["declared_size_total"] == 98_812_487
+        assert inventory["component_status"] == "decoded"
+        assert inventory["components_known"] == 2036
+        assert (
+            inventory["references_resolved"],
+            inventory["references_missing"],
+        ) == (2030, 0)
+
+    def test_mercurial_file_table_inventory_is_decoded(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_mercurial_msi())
+        inventory = self._inventory(features)
+        assert features["file_table_status"] == "decoded"
+        assert (inventory["rows_read"], inventory["rows_decoded"]) == (202, 202)
+        assert inventory["complete"] is True and inventory["rows_invalid"] == 0
+        assert inventory["entries_truncated"] is True
+        first = inventory["entries"][0]
+        assert first["name"] == "hg.exe"
+        assert first["declared_size_bytes"] == 24_992
+        assert inventory["entries"][1]["short_name"] == "blvg8dge.htm"
+        assert inventory["declared_size_total"] == 22_784_173
+        assert inventory["component_status"] == "decoded"
+        assert inventory["components_known"] == 40
+        assert (
+            inventory["references_resolved"],
+            inventory["references_missing"],
+        ) == (202, 0)
+
+    def test_no_risk_semantics_change_across_real_packages(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        for msi_path in (_real_wix_msi(), _real_node_msi(), _real_mercurial_msi()):
+            features = extract_msi_features(msi_path)
+            # 2029 .js files and 87 MB of declared bytes are still not a verdict
+            verdict_shaped = [key for key in features if "risk" in key or "verdict" in key]
+            assert verdict_shaped == []
+            assert features["table_contents_decoded"] is False
+            assert "num_embedded_files" not in features
+            assert "network_indicators" not in features
+            assert features["analysis_mode"] == "static_heuristic"

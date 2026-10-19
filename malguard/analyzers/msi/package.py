@@ -10,20 +10,26 @@ directory, with the project's single bounded CFB parser
 
 Deliberate boundaries, stated up front:
 
-* **Only the Property metadata allowlist is row-decoded.** The bounded
-  Property decoder (``malguard.analyzers.msi.database``) reads the four
-  database streams the allowlisted metadata needs and never any other
-  table: ``table_contents_decoded`` stays ``False`` — no ``CustomAction``
-  target, ``File`` entry or other table content is ever reported.
-* **No embedded cabinet is counted.** Cabinets live in stream *bodies*
-  (and are referenced from the ``File`` table, which is inventory-only), so
-  no honest count exists without stream reads. No ``num_embedded_files`` key
-  is emitted and nothing is extracted, decompressed or followed.
+* **Only the Property allowlist and the File-table inventory are
+  row-decoded.** The bounded decoder (``malguard.analyzers.msi.database``)
+  reads the six database streams those allowlists need and never any other
+  table, so ``table_contents_decoded`` — defined as the *general* ability
+  to decode arbitrary table rows (``CustomAction`` targets,
+  ``Directory`` paths, embedded-cabinet references) — stays ``False``.
+  The ``File`` table is reported as a bounded inventory of declared
+  package metadata: display filename, extension and declared size, with a
+  ``Component`` name cross-check. A ``File`` row is *not* proof a payload
+  is physically embedded, that installation succeeds, or that anything
+  is malicious; only allowlisted fields are exposed.
+* **No embedded cabinet is counted.** Cabinets live in stream *bodies*,
+  so no honest count exists without stream reads. No
+  ``num_embedded_files`` key is emitted and nothing is extracted,
+  decompressed or followed.
 * **No payload body is ever read**, so no content can execute, install or
-  leave the machine. From here on, ``package_properties`` may hold
-  allowlisted product metadata *text* — still never executable content —
-  and only when the decode completes; any unsupported, malformed, over-
-  budget or wider-than-supported database reports its status honestly.
+  leave the machine. Decoded metadata values are package *text* / inert
+  data — never executable content — and only when the decode completes;
+  any unsupported, malformed, over-budget or wider-than-supported
+  database reports its status honestly.
 """
 
 from __future__ import annotations
@@ -31,7 +37,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from malguard.analyzers.msi.database import decode_package_properties
+from malguard.analyzers.msi.database import decode_database_inventory
 from malguard.ml.document_features import _ole_directory_inventory
 from malguard.ml.msi_streams import msi_identity_from_names
 
@@ -65,6 +71,11 @@ class MsiSummary:
     package_properties_status: str = "not_attempted"
     package_properties_detail: str | None = None
     package_properties: dict[str, str] = field(default_factory=dict)
+    # ---- File-table inventory (bounded, allowlisted-only) ----
+    file_table_attempted: bool = False
+    file_table_status: str = "not_attempted"
+    file_table_detail: str | None = None
+    file_table_inventory: dict[str, object] = field(default_factory=dict)
 
 
 def inspect_msi_file(file_path: Path) -> MsiSummary:
@@ -122,7 +133,7 @@ def inspect_msi_bytes(window: bytes, file_size: int | None = None) -> MsiSummary
 
 
 def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
-    """Attempt the bounded Property decode on an already-confirmed package.
+    """Attempt the bounded database decode on an already-confirmed package.
 
     Only structurally confirmed, fully-in-window databases are decoded;
     every attempt either reports ``decoded`` with allowlisted values or an
@@ -130,8 +141,14 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     """
     if not summary.confirmed or summary.window_truncated:
         return
-    attempted = decode_package_properties(window)
+    attempt = decode_database_inventory(window)
+    attempted = attempt.properties
     summary.package_properties_attempted = attempted.attempted
     summary.package_properties_status = attempted.status
     summary.package_properties_detail = attempted.detail
     summary.package_properties = dict(attempted.properties)
+    files = attempt.files
+    summary.file_table_attempted = files.attempted
+    summary.file_table_status = files.status
+    summary.file_table_detail = files.detail
+    summary.file_table_inventory = files.as_payload()
