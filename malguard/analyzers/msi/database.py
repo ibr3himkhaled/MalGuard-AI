@@ -8,7 +8,11 @@ allowlisted metadata and the file inventory need — ``_StringPool``,
 and decoding only the five allowlisted properties (``ProductName``,
 ``Manufacturer``, ``ProductVersion``, ``ProductCode``, ``UpgradeCode``)
 plus a bounded inventory of the ``File`` table rows (display filename,
-extension, declared size) cross-checked against ``Component`` names. This
+extension, declared size) cross-checked against ``Component`` names, and a
+bounded ``Media`` table decoder mapping ``File.Sequence`` values to
+validated ``LastSequence`` boundaries with cabinet-reference
+classification (``#``-prefix embedded declarations compared against the
+CFB directory as a structural observation). This
 is deliberately *not* a general Windows Installer database engine: no other
 table's rows are ever decoded (``CustomAction`` targets, ``Directory``,
 embedded cabinets), file payloads are not read, nothing is written,
@@ -53,6 +57,7 @@ none of these values ever contributes to a risk score.
 
 from __future__ import annotations
 
+import bisect
 import codecs
 import struct
 from dataclasses import dataclass, field
@@ -64,6 +69,9 @@ __all__ = [
     "PROPERTIES_STATUSES",
     "DatabaseInventory",
     "FileTableInventory",
+    "MediaInventory",
+    "MEDIA_STATUSES",
+    "MAPPING_STATUSES",
     "PackageProperties",
     "decode_database_inventory",
     "decode_package_properties",
@@ -117,6 +125,29 @@ COMPONENT_STATUSES: tuple[str, ...] = (
     "limit_exceeded",
 )
 
+#: Honest, mutually exclusive outcomes of one Media-table decode attempt.
+MEDIA_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "streams_absent",
+    "media_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
+#: Sequence-mapping states: the Media boundaries and File.Sequence values
+#: either validated into an assignment ("mapped"), covered only a
+#: truncated File table ("partial"), or could not validate at all
+#: ("unavailable" — never guessed).
+MAPPING_STATUSES: tuple[str, ...] = ("unavailable", "mapped", "partial")
+
+#: Honest states of the optional directory comparison for embedded cabinet
+#: declarations — a structural observation, never a payload validation.
+CABINET_ENTRY_STATES: tuple[str, ...] = ("present", "absent", "unknown", None)
+
 _FREESECT = 0xFFFFFFFF
 _ENDOFCHAIN = 0xFFFFFFFE
 #: MS-CFB: streams smaller than this live in the root entry's mini stream.
@@ -138,17 +169,22 @@ _MAX_STRING_REFS = 0x10000
 _MAX_PROPERTY_ROWS = 4096
 _MAX_PROPERTY_VALUE_LENGTH = 512
 
-#: File/Component table caps: real packages decoded during acceptance stay
-#: far below each (Node: 2030 file rows / 40 KiB of File stream), so these
-#: are generous, never load-bearing for detection or risk. A table beyond a
-#: cap is either refused or decoded as a reported *partial* inventory.
+#: File/Component/Media table caps: real packages decoded during acceptance
+#: stay far below each (Node: 2030 file rows / 40 KiB of File stream), so
+#: these are generous, never load-bearing for detection or risk. A table
+#: beyond a cap is either refused or decoded as a reported *partial*
+#: inventory.
 _MAX_FILE_TABLE_BYTES = 8 * 1024 * 1024
 _MAX_COMPONENT_TABLE_BYTES = 4 * 1024 * 1024
+_MAX_MEDIA_TABLE_BYTES = 1024 * 1024
 _MAX_FILE_ROWS = 20000
 _MAX_FILE_INVENTORY_ENTRIES = 128
 _MAX_COMPONENT_ROWS = 60000
+_MAX_MEDIA_ROWS = 4096
+_MAX_MEDIA_ENTRIES = 128
 _MAX_FILENAME_LENGTH = 256
 _MAX_EXTENSION_LENGTH = 16
+_MAX_CABINET_NAME_LENGTH = 128
 _MAX_DISTINCT_EXTENSIONS = 64
 #: Overflow-safe aggregate bound: declared sizes saturate here and say so
 #: instead of growing without bound.
@@ -184,6 +220,7 @@ _READER_CAPS: dict[str, int] = {
     "property": _MAX_PROPERTY_BYTES,
     "file": _MAX_FILE_TABLE_BYTES,
     "component": _MAX_COMPONENT_TABLE_BYTES,
+    "media": _MAX_MEDIA_TABLE_BYTES,
 }
 
 _TABLE_MARKER = "\u4840"
@@ -341,11 +378,79 @@ class FileTableInventory:
 
 
 @dataclass
+class MediaInventory:
+    """One bounded, honest attempt at the Media table and cabinet mapping.
+
+    ``decoded`` is ``True`` only when Media *rows* were read from a
+    validated ``Media`` stream. Cabinet references are package-declared
+    names classified by the database's own convention (``#`` prefix =
+    embedded declaration) — never proof that a cabinet payload exists or
+    is valid, and embedded names are only compared, encoded, against the
+    CFB directory as a structural observation. Sequence mapping works
+    only from validated boundaries (unique non-null DiskIds, strictly
+    increasing non-null LastSequence by DiskId) and validated integer
+    ``File.Sequence`` cells; anything else reports ``unavailable``
+    instead of a guess.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    entries: list[dict[str, object]] = field(default_factory=list)
+    entries_truncated: bool = False
+    #: embedded / external / absent / unknown counts over the decoded rows.
+    cabinet_types: dict[str, int] = field(default_factory=dict)
+    embedded_stream_present: int = 0
+    embedded_stream_absent: int = 0
+    embedded_stream_unknown: int = 0
+    # ---- File.Sequence -> Media.LastSequence mapping ----
+    mapping_status: str = "unavailable"
+    mapping_detail: str | None = None
+    mapping_complete: bool = False
+    mapped_file_count: int = 0
+    unmapped_file_count: int = 0
+    # ---- mapping internals: never serialized ----
+    boundaries: list[tuple[int, int, int]] = field(
+        default_factory=list, repr=False
+    )
+    boundaries_valid: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "entries": list(self.entries),
+            "entries_truncated": self.entries_truncated,
+            "cabinet_types": dict(self.cabinet_types),
+            "embedded_stream_present": self.embedded_stream_present,
+            "embedded_stream_absent": self.embedded_stream_absent,
+            "embedded_stream_unknown": self.embedded_stream_unknown,
+            "mapping_status": self.mapping_status,
+            "mapping_detail": self.mapping_detail,
+            "mapping_complete": self.mapping_complete,
+            "mapped_file_count": self.mapped_file_count,
+            "unmapped_file_count": self.unmapped_file_count,
+        }
+
+
+@dataclass
 class DatabaseInventory:
     """Everything one bounded database decode reports."""
 
     properties: PackageProperties
     files: FileTableInventory
+    media: MediaInventory
 
 
 def _sanitize_text(value: str, limit: int) -> str:
@@ -993,14 +1098,231 @@ def _decode_component_table(
     return retained, ("decoded", None, rows, decoded_rows, truncated)
 
 
+def _directory_stream_names(reader: _BoundedCfbReader) -> set[str]:
+    """Casefolded names of every stream entry in the CFB directory.
+
+    One pass over the already-cached directory entries; used only for the
+    bounded structural comparison of declared embedded-cabinet names —
+    an observation, never proof of payload validity or existence of content.
+    """
+    return {
+        decode_stream_name(name)[1].casefold()
+        for name, object_type, _start, _size in reader._read_cached()
+        if object_type == 2
+    }
+
+
+def _decode_media_table(
+    reader: _BoundedCfbReader, strings: list[str], blocks: list[list[int]]
+) -> MediaInventory:
+    """Decode the bounded Media table and its cabinet references.
+
+    Only ``DiskId``, ``LastSequence`` and ``Cabinet`` are decoded —
+    ``DiskPrompt``, ``VolumeLabel`` and ``Source`` are deliberately never
+    exposed. Sequence boundaries are validated (unique non-null DiskIds,
+    strictly increasing non-null LastSequence by DiskId) before any
+    mapping: contradictions are reported, never sorted away.
+    """
+    media = MediaInventory(attempted=True, decoded=False, status="decoded")
+    try:
+        payload = reader.read("media")
+    except ValueError as exc:
+        detail = str(exc) or exc.__class__.__name__
+        media.status = "limit_exceeded" if "over_budget" in detail else "unreadable"
+        media.detail = detail
+        return media
+    if payload is None:
+        media.status = "media_table_absent"
+        return media
+    try:
+        columns = _table_schema(strings, blocks, "media")
+    except ValueError as exc:
+        media.status = "schema_unsupported"
+        media.detail = str(exc)
+        return media
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    for required, is_string in (
+        ("diskid", False),
+        ("lastsequence", False),
+        ("cabinet", True),
+    ):
+        if required not in widths or widths[required][1] is not is_string:
+            media.status = "schema_unsupported"
+            media.detail = f"media:{required}_column_missing_or_not_type"
+            return media
+
+    try:
+        rows, cells = _decode_table_cells(payload, columns)
+    except ValueError as exc:
+        media.status = "unreadable"
+        media.detail = str(exc)
+        return media
+    media.rows_read = rows
+    if rows > _MAX_MEDIA_ROWS:
+        media.rows_truncated = True
+    processed = min(rows, _MAX_MEDIA_ROWS)
+
+    disk_cells = cells["diskid"]
+    sequence_cells = cells["lastsequence"]
+    cabinet_cells = cells["cabinet"]
+    directory_names = _directory_stream_names(reader)
+    boundaries: list[tuple[int, int, int]] = []
+    counts: dict[str, int] = {}
+    entries: list[dict[str, object]] = []
+    for row_index in range(processed):
+        disk_id = _int_cell(disk_cells[row_index], widths["diskid"][0])
+        if disk_id is None:
+            # DiskId is the Media table's primary key: unusable row.
+            media.rows_invalid += 1
+            continue
+        last_sequence = _int_cell(sequence_cells[row_index], widths["lastsequence"][0])
+        cabinet_ok = True
+        try:
+            cabinet_raw: str | None = _string_cell(
+                cabinet_cells[row_index], strings
+            )
+        except ValueError:
+            cabinet_ok = False
+            cabinet_raw = None
+        cabinet_state = "absent"
+        reference: object = None
+        stream_state: str | None = None
+        if cabinet_ok and cabinet_raw is not None:
+            if cabinet_raw.startswith("#"):
+                # The database's own embedded-cabinet declaration marker.
+                cabinet_state = "embedded"
+                reference = _sanitize_text(
+                    cabinet_raw[1:], _MAX_CABINET_NAME_LENGTH
+                )
+                if not reference:
+                    stream_state = "unknown"
+                    media.embedded_stream_unknown += 1
+                elif reference.casefold() in directory_names:
+                    stream_state = "present"
+                    media.embedded_stream_present += 1
+                else:
+                    stream_state = "absent"
+                    media.embedded_stream_absent += 1
+            else:
+                cabinet_state = "external"
+                reference = _sanitize_text(cabinet_raw, _MAX_CABINET_NAME_LENGTH)
+        elif not cabinet_ok:
+            cabinet_state = "unknown"
+        counts[cabinet_state] = counts.get(cabinet_state, 0) + 1
+        entry: dict[str, object] = {
+            "disk_id": disk_id,
+            "last_sequence": last_sequence,
+            "sequence_start": None,  # patched when the mapping validates
+            "cabinet_reference_type": cabinet_state,
+            "cabinet_reference": reference,
+            "cabinet_stream_entry": stream_state,
+        }
+        media.rows_decoded += 1
+        if len(entries) < _MAX_MEDIA_ENTRIES:
+            entries.append(entry)
+        else:
+            media.entries_truncated = True
+        boundaries.append((row_index, disk_id, last_sequence))
+
+    media.entries = entries
+    media.cabinet_types = counts
+    media.decoded = True
+
+    # ---- boundary validation: contradictions reported, not sorted away ----
+    detail = None
+    disk_ids = [disk_id for _i, disk_id, _last in boundaries]
+    if len(set(disk_ids)) != len(disk_ids):
+        detail = "media_diskid_duplicate"
+    elif any(last is None for _i, _d, last in boundaries):
+        detail = "media_lastsequence_null"
+    ordered_by_disk = sorted(boundaries, key=lambda boundary: boundary[1])
+    sequence_list = [last for _i, _d, last in ordered_by_disk]
+    if any(last is not None and last <= 0 for _i, _d, last in boundaries):
+        detail = detail or "media_lastsequence_not_positive"
+    for previous, current in zip(sequence_list, sequence_list[1:]):
+        if current is None or previous is None:
+            continue
+        if current < previous:
+            detail = detail or "media_sequence_not_increasing"
+            break
+        if current == previous:
+            detail = detail or "media_sequence_duplicate"
+            break
+    if detail:
+        media.boundaries = []
+        media.boundaries_valid = False
+        media.mapping_detail = detail
+        return media
+    media.boundaries = [
+        boundary for boundary in boundaries if boundary[2] is not None
+    ]
+    media.boundaries_valid = bool(media.boundaries)
+    return media
+
+
+def _apply_media_mapping(
+    media: MediaInventory,
+    decoded_sequences: list[int | None],
+    rows_truncated: bool,
+    sequences_available: bool = True,
+) -> None:
+    """Assign validated ``File.Sequence`` values to media boundaries.
+
+    MSI media semantics: a file belongs to the first DiskId (in validated
+    ascending-boundary order) whose ``LastSequence`` >= the file's
+    ``Sequence``; ranges are ``(previous boundary, this boundary]``. Any
+    unusable data leaves the mapping honestly ``unavailable`` — files are
+    then all reported unassigned, not guessed onto a cabinet.
+    """
+    if not media.boundaries_valid or not sequences_available:
+        media.mapping_status = "unavailable"
+        media.unmapped_file_count = len(decoded_sequences)
+        return
+    ordered = sorted(media.boundaries, key=lambda boundary: boundary[1])
+    last_sequences = [last for _i, _d, last in ordered]
+    per_boundary = [0] * len(ordered)
+    # first usable boundary starts at sequence 1 (files with sequence
+    # <= the first boundary belong to the first media record)
+    starts = [1] + [last + 1 for last in last_sequences[:-1]]
+    mapped = 0
+    unassigned = 0
+    for sequence in decoded_sequences:
+        if sequence is None or sequence <= 0:
+            unassigned += 1
+            continue
+        index = bisect.bisect_left(last_sequences, sequence)
+        if index == len(ordered):
+            unassigned += 1
+            continue
+        per_boundary[index] += 1
+        mapped += 1
+    media.mapped_file_count = mapped
+    media.unmapped_file_count = unassigned
+    truncated = rows_truncated or media.rows_truncated
+    media.mapping_status = "partial" if truncated else "mapped"
+    media.mapping_complete = not truncated
+    for position, (row_index, _disk_id, _last) in enumerate(ordered):
+        entry = media.entries[row_index] if row_index < len(media.entries) else None
+        if entry is not None:
+            entry["sequence_start"] = starts[position]
+            entry["mapped_file_count"] = per_boundary[position]
+
+
 def _decode_file_inventory(
     reader: _BoundedCfbReader, payloads: dict[str, bytes], strings: list[str]
-) -> FileTableInventory:
-    """Decode the bounded File-table inventory from validated structures."""
+) -> tuple[FileTableInventory, MediaInventory]:
+    """Decode the bounded File-table inventory and the Media mapping."""
 
-    def refuse(status: str, detail: str | None = None) -> FileTableInventory:
-        return FileTableInventory(
-            attempted=True, decoded=False, status=status, detail=detail
+    def refuse(
+        status: str, detail: str | None = None
+    ) -> tuple[FileTableInventory, MediaInventory]:
+        return (
+            FileTableInventory(
+                attempted=True, decoded=False, status=status, detail=detail
+            ),
+            MediaInventory(
+                attempted=True, decoded=False, status=status, detail=detail
+            ),
         )
 
     columns_payload = payloads["_columns"]
@@ -1011,15 +1333,22 @@ def _decode_file_inventory(
         list(struct.unpack_from(f"<{rows}H", columns_payload, index * 2 * rows))
         for index in range(4)
     ]
+    # Media decoding is independent of the File table's fate: attempt it
+    # first so every outcome below still reports the media status honestly.
+    media = _decode_media_table(reader, strings, blocks)
     payload = None
     try:
         payload = reader.read("file")
     except ValueError as exc:
         detail = str(exc) or exc.__class__.__name__
         status = "limit_exceeded" if "over_budget" in detail else "unreadable"
-        return refuse(status, detail)
+        files, _ = refuse(status, detail)
+        media.mapping_detail = "file_rows_unavailable"
+        return files, media
     if payload is None:
-        return refuse("file_table_absent")
+        files, _ = refuse("file_table_absent")
+        media.mapping_detail = "file_table_absent"
+        return files, media
     try:
         columns = _table_schema(strings, blocks, "file")
     except ValueError as exc:
@@ -1057,7 +1386,8 @@ def _decode_file_inventory(
     except ValueError as exc:
         inventory.status = "unreadable"
         inventory.detail = str(exc)
-        return inventory
+        media.mapping_detail = "file_rows_unavailable"
+        return inventory, media
     inventory.rows_read = rows
     if rows > _MAX_FILE_ROWS:
         inventory.rows_truncated = True
@@ -1067,9 +1397,16 @@ def _decode_file_inventory(
     component_refs = cells.get("component_")
     size_cells = cells.get("filesize")
     size_width = widths["filesize"][0] if size_cells is not None else None
+    # Sequence cells feed the Media mapping but are never exposed.
+    sequence_ok = "sequence" in widths and not widths["sequence"][1]
+    sequence_cells = cells["sequence"] if sequence_ok else None
+    sequence_width = widths["sequence"][0] if sequence_ok else None
+    if not sequence_ok:
+        media.mapping_detail = "file:sequence_column_missing_or_not_integer"
 
     entries: list[dict[str, object]] = []
     counts: dict[str, int] = {}
+    decoded_sequences: list[int | None] = []
     size_total = 0
     for row_index in range(processed):
         try:
@@ -1121,6 +1458,11 @@ def _decode_file_inventory(
         entry["component_status"] = component_state
 
         inventory.rows_decoded += 1
+        decoded_sequences.append(
+            _int_cell(sequence_cells[row_index], sequence_width)
+            if sequence_cells is not None
+            else None
+        )
         if declared is not None and not inventory.declared_size_capped:
             size_total += declared
             if size_total > _MAX_DECLARED_SIZE_TOTAL:
@@ -1149,7 +1491,10 @@ def _decode_file_inventory(
         inventory.detail = "file:filesize_column_missing"
     inventory.complete = not inventory.rows_truncated
     inventory.decoded = True
-    return inventory
+    _apply_media_mapping(
+        media, decoded_sequences, inventory.rows_truncated, sequence_ok
+    )
+    return inventory, media
 
 
 def decode_database_inventory(window: bytes) -> DatabaseInventory:
@@ -1164,11 +1509,19 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            MediaInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
         )
     assert reader is not None and payloads is not None and strings is not None
+    files, media = _decode_file_inventory(reader, payloads, strings)
     return DatabaseInventory(
         _decode_properties(payloads, strings),
-        _decode_file_inventory(reader, payloads, strings),
+        files,
+        media,
     )
 
 

@@ -1,0 +1,129 @@
+{
+  "sprint": "msi_media_cabinet_mapping",
+  "decision": "MSI_MEDIA_CABINET_MAPPING_IMPLEMENTED",
+  "date": "2026-10-19",
+  "base_commit": "72f7f4f",
+  "commit_message": "feat(msi): decode a bounded Media table and map validated File.Sequence values to LastSequence boundaries with cabinet-reference classification (MSI_MEDIA_CABINET_MAPPING_IMPLEMENTED)",
+  "scope": "bounded static decoding of the MSI Media table (DiskId, LastSequence, Cabinet only) from the validated _Columns schema, classification of cabinet declarations (embedded/external/absent/unknown), a bounded structural name comparison against CFB directory entries, and a File.Sequence -> Media.LastSequence sequence mapping; not a database engine and never a verdict",
+  "realized_capabilities": [
+    "installers' declared media/cabinet layout surfaces in analyzer features for the first time (data-level, like the Property/File decodes; no UI consumes it)",
+    "Media schema validated per column from real _Columns metadata with the required-type check (DiskId/LastSequence integer, Cabinet string); identified without any byte-string scan",
+    "sequence mapping runs only on validated boundaries: unique non-null DiskIds, strictly increasing non-null LastSequence by DiskId; contradictions are reported, never silently sorted away",
+    "cabinet references classified by the database's own '#' embedded-cabinet convention and stored as inert capped metadata; an embedded declaration matched against CFB directory stream names is labelled a structural observation, never payload validation"
+  ],
+  "media_schema_supported": {
+    "validated_columns": "DiskId (i2 / integer), LastSequence (i4 / integer), Cabinet (string) required with these types; DiskPrompt/VolumeLabel/Source 2-byte string columns tolerated but never decoded",
+    "row_width_observed": 14,
+    "real_packages_uniform": true
+  },
+  "fields_decoded": ["DiskId", "LastSequence", "Cabinet"],
+  "fields_intentionally_excluded": ["DiskPrompt", "VolumeLabel", "Source", "any other Media column", "any unrelated table row", "string-pool contents"],
+  "cabinet_classification": {
+    "embedded": "'#' leading marker per the database's own convention; name stored inert, sanitized, 128-char cap",
+    "external": "plain name stored as inert metadata; never resolved against filesystems, URLs or networks",
+    "absent": "null Cabinet cell is a valid Media row",
+    "unknown": "out-of-range or unparseable pool reference; row stays decoded",
+    "stream_entry_states": ["present", "absent", "unknown"],
+    "semantics": "a matched CFB directory stream name is a structural observation; a matched or missing name is never proof that a cabinet payload exists, is valid, or was inspected; no embedded-file count is derived"
+  },
+  "mapping_rules": {
+    "boundary_validation": "duplicate DiskIds -> media_diskid_duplicate; null LastSequence -> media_lastsequence_null; non-positive -> media_lastsequence_not_positive; non-increasing or equal boundaries by DiskId order -> media_sequence_not_increasing / media_sequence_duplicate; any failure leaves mapping honestly unavailable with all decoded file rows unassigned",
+    "assignment": "file sequence s belongs to the first boundary with LastSequence >= s (range (previous boundary, this boundary]; first usable boundary starts at 1); at-boundary inclusive; beyond-final, null and non-positive sequences unassigned; bisect lookup, no nested loops",
+    "statuses": {
+      "mapped": "validated over the whole decoded File table and Media table",
+      "partial": "File table or Media table truncated - coverage can never be complete",
+      "unavailable": "Media absent, streams/schema refused, boundaries contradictory, or File Sequence column missing/not integer (file:sequence_column_missing_or_not_integer / file_rows_unavailable / file_table_absent)"
+    },
+    "identity": "mapped_file_count + unmapped_file_count == FileTableInventory.rows_decoded whenever a mapping state exists; per-record mapped counts and sequence_start patched into allowlisted entries"
+  },
+  "resource_limits": {
+    "media_stream_cap": "1 MiB (over budget -> limit_exceeded)",
+    "media_rows_cap": 4096,
+    "media_entries_cap": 128,
+    "cabinet_name_cap": 128,
+    "reused": "shared _open_database/inspection window/string pool/_Columns blocks; media decoded once per package, no repeated stream reads; directory name set built in one pass over the cached directory"
+  },
+  "media_status_vocabulary": ["not_attempted", "decoded", "streams_absent", "media_table_absent", "unreadable", "refs_too_wide", "codepage_unsupported", "limit_exceeded", "schema_unsupported"],
+  "mapping_status_vocabulary": ["unavailable", "mapped", "partial"],
+  "partial_result_semantics": "truncation flags separate for Media rows and entries; mapping_status reflects File-table and Media-table truncation; every File-table failure path (absent/unreadable/over budget) still reports the Media status honestly",
+  "real_package_inventory": {
+    "wix-cli-x64.msi": {"rows": [1, 1, 0], "cabinet": {"type": "embedded", "reference": "cab1.cab", "stream_entry": "present"}, "last_sequence": 56, "sequence_start": 1, "mapped_unassigned": [56, 0], "mapping_status": "mapped", "mapping_complete": true},
+    "node-v22.23.3-x64.msi": {"rows": [1, 1, 0], "cabinet": {"type": "embedded", "reference": "media1.cab", "stream_entry": "present"}, "last_sequence": 2030, "sequence_start": 1, "mapped_unassigned": [2030, 0], "mapping_status": "mapped", "mapping_complete": true},
+    "mercurial-1.6.2.msi": {"rows": [1, 1, 0], "cabinet": {"type": "embedded", "reference": "mercurial.cab", "stream_entry": "present"}, "last_sequence": 202, "sequence_start": 1, "mapped_unassigned": [202, 0], "mapping_status": "mapped", "mapping_complete": true, "observed_but_never_serialized": "DiskPrompt 'CD-ROM #1'"},
+    "note": "only values decoded from the MSIs were recorded; no publisher-site data substituted; the matched directory entries were name observations only"
+  },
+  "cfb_directory_name_comparison": "yes - embedded declarations only: declared name casefold-compared against decoded names of stream-type directory entries, one bounded pass; external references are never compared or resolved",
+  "production_code_changed": true,
+  "production_changes": {
+    "new": [],
+    "modified": [
+      "malguard/analyzers/msi/database.py - adds MediaInventory (with mapping internals never serialized), MEDIA_STATUSES/MAPPING_STATUSES/CABINET_ENTRY_STATES vocabularies, Media 1 MiB stream cap, 4096-row/128-entry/128-char caps, _directory_stream_names one-pass name set, _decode_media_table (schema/type validation, null-DiskId invalid rows, speaker-safe cabinet classification, boundary validation refusing contradictions), _apply_media_mapping (validated bisect assignment, partial-on-truncation, per-record counts and starts), _decode_file_inventory now returns (files, media) with every failure path carrying the media status and decoding Sequence cells internally without exposing them; DatabaseInventory gains media; decode_database_inventory returns three inventories",
+      "malguard/analyzers/msi/package.py - MsiSummary gains media_table_attempted/status/detail and media_inventory payload",
+      "malguard/analyzers/msi/features.py - features expose media_table_attempted/status/decoded and media_inventory, explicitly documented as never a risk input"
+    ]
+  },
+  "output_allowlist_per_media_entry": ["disk_id", "last_sequence", "sequence_start", "cabinet_reference_type", "cabinet_reference", "cabinet_stream_entry", "mapped_file_count"],
+  "aggregated_media_keys": ["status", "detail", "decoded", "rows_read", "rows_decoded", "rows_invalid", "rows_truncated", "entries", "entries_truncated", "cabinet_types", "embedded_stream_present", "embedded_stream_absent", "embedded_stream_unknown", "mapping_status", "mapping_detail", "mapping_complete", "mapped_file_count", "unmapped_file_count"],
+  "tests": {
+    "unit_file_ext": "tests/unit/test_analyzers/test_msi_database.py (85 tests = 58 pre-existing + 27 new; fixture builder extended in place with media_rows/media_columns/media_override, a cabinet_streams option emitting plain-named CFB entries with harmless labelled placeholder bodies, and name-keyed File/Component value columns so schema-modifying tests keep their cells aligned)",
+    "unit_coverage_new": [
+      "happy multi-row decode with exact entries, starts and per-record mapped counts over three boundary ranges",
+      "File table without an integer Sequence column: File inventory decodes, mapping alone reports unavailable with all rows unassigned",
+      "media table absent -> media_table_absent with every decoded file row honestly unassigned",
+      "embedded declaration with no matching directory entry -> 'absent'; empty '#' marker -> 'unknown'",
+      "boundary semantics: files at a boundary map to it; sequences beyond the final boundary unassigned",
+      "contradictory boundaries (not increasing), duplicate DiskIds, duplicate boundaries, null LastSequence -> mapping unavailable, rows still decoded",
+      "missing DiskId column / integer-typed Cabinet column -> schema_unsupported with the File inventory unaffected",
+      "misaligned Media stream -> unreadable; out-of-range Cabinet ref -> unknown row state; null DiskId -> invalid row",
+      "Media row cap -> rows_truncated with partial mapping and honest unassignment; cabinet-name 128-char cap; Media over-budget -> limit_exceeded via its own cap",
+      "File-table truncation -> mapping_status 'partial' with mapping_complete false",
+      "CFB v4 and plain-name layouts; FAT-chained 2000-row Media table; cyclic Media allocation chain refusal with File decoding unaffected",
+      "serialization allowlist: exact entry and payload keys; DiskPrompt/VolumeLabel/Source/component names/GUIDs never serialized; no risk-shaped key",
+      "feature keys and summary wiring; File->Component relationship unchanged alongside the mapping"
+    ],
+    "gated_real_file_suite": {
+      "tests/integration/test_msi_real_file_acceptance.py": {
+        "run": 22,
+        "skipped": 0,
+        "added": "4 new Media tests: WiX/Node/Mercurial exact decoded media entries (disk, boundary, start, cabinet declaration, stream-entry observation, mapped counts) plus a no-risk-semantics sweep across all three packages"
+      }
+    },
+    "regressions": {
+      "msi analyzer unit + msi integration validation": 44,
+      "file-type validation bounds": 14,
+      "file-type detector + analyzer router": 24,
+      "analyzer unit package total (18 files)": 344
+    },
+    "lint": "ruff check on all touched files: All checks passed!"
+  },
+  "risk_and_verdict": {
+    "verdict_unchanged": "inconclusive; risk_score 0.0; 'was not trained on msi' refusal path unchanged (spy-verified in the real-file suite)",
+    "no_new_risk_inputs": "no weight or rule for Media-table presence, embedded or external cabinet references, cabinet counts, per-record file counts, missing mappings, or CAB names/extensions; verdicts and thresholds untouched",
+    "declaration_is_not_a_verdict": "an embedded cabinet declaration is not proof a payload exists or is valid; external references are inert metadata; missing cabinet data never raises risk"
+  },
+  "artifact_hashes_after_sprint": {
+    "models/xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+    "models/lightgbm_v1.0.joblib": "71cea658cb6f875882965f107915a1be33e2d88c6aaeccdb636f75a091ded5fe",
+    "models/random_forest_v1.0.joblib": "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd"
+  },
+  "model_state": "no model trained, activated, promoted, replaced or modified; no schema, threshold, compatibility entry or sidecar changed; no upload limit or inspection window changed; MSI stays static_heuristic",
+  "limitations": [
+    "mapping requires every decoded Media row to carry a non-null, strictly increasing LastSequence by DiskId; a legitimate package mixing null-boundary Source-based records with cabinet records would report unavailable rather than a partial map (no such package in the corpus)",
+    "Media tables beyond 4096 rows are truncated (rows_truncated); only the first 128 entries serialize; declared boundary aggregates still cover processed rows",
+    "a declared embedded cabinet matching a directory name is a name observation only; payload size/validity is never checked and num_embedded_files stays deliberately absent",
+    "Media tables beyond the 1 MiB stream cap report limit_exceeded rather than a partial parse (all real packages: 14 bytes)",
+    "no UI consumes the media inventory yet; it is data-level in analysis features/history, consistent with the Property and File decodes"
+  ],
+  "safety": {
+    "msi_installed_or_executed": false,
+    "msiexec_or_installer_service_called": false,
+    "custom_actions_or_payloads_run": false,
+    "only_streams_ever_read": ["_StringPool", "_StringData", "_Columns", "Property", "File", "Component", "Media"],
+    "cabinet_payloads_read_extracted_or_decompressed": false,
+    "embedded_cabinets_parsed_or_recursively_analyzed": false,
+    "external_cabinet_references_resolved": false,
+    "network_requests": false,
+    "repository_contents": "no installer binary, CAB body, raw package data, scratch path or credential committed; synthetic cabinet-name streams carry harmless labelled placeholder bytes that are never valid CABs and never read back",
+    "push_to_remote": false
+  }
+}

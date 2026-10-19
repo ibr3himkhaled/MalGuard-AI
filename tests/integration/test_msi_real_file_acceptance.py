@@ -511,3 +511,111 @@ class TestRealFileTableInventory:
             assert "num_embedded_files" not in features
             assert "network_indicators" not in features
             assert features["analysis_mode"] == "static_heuristic"
+
+
+class TestRealMediaInventory:
+    """The Media table and cabinet mapping decoded from the real databases.
+
+    Everything here is a package *declaration*: the ``#`` prefix marks an
+    embedded-cabinet declaration by the databases' own convention, and a
+    matched CFB directory entry is a structural observation only. No
+    cabinet was read, extracted or decompressed; no external reference
+    was resolved anywhere.
+    """
+
+    @staticmethod
+    def _media(features: dict) -> dict:
+        inventory = features["media_inventory"]
+        for entry in inventory["entries"]:
+            assert set(entry) <= {
+                "disk_id",
+                "last_sequence",
+                "sequence_start",
+                "cabinet_reference_type",
+                "cabinet_reference",
+                "cabinet_stream_entry",
+                "mapped_file_count",
+            }
+        return inventory
+
+    def test_wix_media_maps_all_files_to_the_embedded_cabinet(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_wix_msi())
+        media = self._media(features)
+        assert features["media_table_status"] == "decoded"
+        assert media["status"] == "decoded" and media["decoded"] is True
+        assert (media["rows_read"], media["rows_decoded"]) == (1, 1)
+        assert media["entries"] == [
+            {
+                "disk_id": 1,
+                "last_sequence": 56,
+                "sequence_start": 1,
+                "cabinet_reference_type": "embedded",
+                "cabinet_reference": "cab1.cab",
+                "cabinet_stream_entry": "present",
+                "mapped_file_count": 56,
+            }
+        ]
+        assert media["cabinet_types"] == {"embedded": 1}
+        assert media["embedded_stream_present"] == 1
+        assert media["mapping_status"] == "mapped"
+        assert media["mapping_complete"] is True
+        assert (media["mapped_file_count"], media["unmapped_file_count"]) == (56, 0)
+        # the File inventory the mapping was built on stays intact
+        assert features["file_table_status"] == "decoded"
+
+    def test_node_media_maps_all_files_to_the_embedded_cabinet(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_node_msi())
+        media = self._media(features)
+        assert media["status"] == "decoded"
+        assert media["entries"] == [
+            {
+                "disk_id": 1,
+                "last_sequence": 2030,
+                "sequence_start": 1,
+                "cabinet_reference_type": "embedded",
+                "cabinet_reference": "media1.cab",
+                "cabinet_stream_entry": "present",
+                "mapped_file_count": 2030,
+            }
+        ]
+        assert media["mapping_status"] == "mapped"
+        assert (media["mapped_file_count"], media["unmapped_file_count"]) == (2030, 0)
+
+    def test_mercurial_media_maps_all_files_to_the_embedded_cabinet(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_mercurial_msi())
+        media = self._media(features)
+        assert media["status"] == "decoded"
+        assert media["entries"] == [
+            {
+                "disk_id": 1,
+                "last_sequence": 202,
+                "sequence_start": 1,
+                "cabinet_reference_type": "embedded",
+                "cabinet_reference": "mercurial.cab",
+                "cabinet_stream_entry": "present",
+                "mapped_file_count": 202,
+            }
+        ]
+        assert (media["mapped_file_count"], media["unmapped_file_count"]) == (202, 0)
+
+    def test_media_decoding_never_adds_risk_semantics(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        for msi_path in (_real_wix_msi(), _real_node_msi(), _real_mercurial_msi()):
+            features = extract_msi_features(msi_path)
+            media = features["media_inventory"]
+            assert not any("risk" in key or "verdict" in key for key in features)
+            assert "num_embedded_files" not in features
+            # an embedded declaration is never a payload claim
+            assert media["entries"][0]["cabinet_reference_type"] == "embedded"
+            assert media["entries"][0]["cabinet_stream_entry"] in {
+                "present",
+                "absent",
+                "unknown",
+            }

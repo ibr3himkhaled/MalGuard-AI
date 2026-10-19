@@ -19,6 +19,15 @@ package metadata; the honesty keys state the boundaries outright:
   payload is physically embedded, that installation succeeds, or that an
   executable extension is malicious; extensions and sizes have no risk
   rule and no verdict semantics.
+* ``media_inventory`` carries the bounded Media mapping: validated
+  ``DiskId``/``LastSequence`` boundaries, sequence starts and per-record
+  mapped-file counts, plus cabinet references classified by the
+  database's own declaration (``#`` prefix = embedded). An embedded
+  declaration is a *declaration*: cabinet payloads are never read,
+  extracted or decompressed, and a name-matched CFB directory entry is a
+  structural observation only. External references are inert metadata
+  never resolved against filesystems or networks. Nothing here is a risk
+  input.
 * ``table_contents_decoded`` is still always ``False`` — defined as the
   *general* ability to decode arbitrary table rows (``CustomAction``
   targets, ``Directory`` paths, embedded-cabinet references), which no
@@ -88,6 +97,12 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "file_table_status": summary.file_table_status,
         "file_table_decoded": summary.file_table_status == "decoded",
         "file_table_inventory": dict(summary.file_table_inventory),
+        # ---- bounded Media mapping with cabinet classification (never a
+        # risk input; a declared embedded cabinet is not a payload check) ----
+        "media_table_attempted": summary.media_table_attempted,
+        "media_table_status": summary.media_table_status,
+        "media_table_decoded": summary.media_table_status == "decoded",
+        "media_inventory": dict(summary.media_inventory),
         # ---- structural validation and window honesty ----
         "structural_warnings": summary.structural_warnings,
         "file_size": summary.file_size,

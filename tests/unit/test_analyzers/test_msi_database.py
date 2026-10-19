@@ -17,6 +17,8 @@ from malguard.analyzers.msi.database import (
     _MAX_PROPERTY_VALUE_LENGTH,
     _REQUIRED_STREAMS,
     FILE_TABLE_STATUSES,
+    MAPPING_STATUSES,
+    MEDIA_STATUSES,
     PROPERTIES_STATUSES,
     decode_database_inventory,
     decode_package_properties,
@@ -64,6 +66,14 @@ DEFAULT_COMPONENT_COLUMNS = (
     ("Condition", 0x9DFF),
     ("KeyPath", 0x9D48),
 )
+DEFAULT_MEDIA_COLUMNS = (
+    ("DiskId", 0x9502),
+    ("LastSequence", 0x8104),
+    ("DiskPrompt", 0x9D14),
+    ("Cabinet", 0x8D48),
+    ("VolumeLabel", 0x9D14),
+    ("Source", 0x9D48),
+)
 
 
 def _encode_payloads(
@@ -75,6 +85,8 @@ def _encode_payloads(
     component_rows: tuple[str, ...] = (),
     file_columns: tuple[tuple[str, int], ...] = DEFAULT_FILE_COLUMNS,
     component_columns: tuple[tuple[str, int], ...] = DEFAULT_COMPONENT_COLUMNS,
+    media_rows: tuple[tuple[int, int | None, str | None], ...] = (),
+    media_columns: tuple[tuple[str, int], ...] = DEFAULT_MEDIA_COLUMNS,
 ) -> dict[str, bytes]:
     """Build the database stream bodies for one synthetic database.
 
@@ -122,18 +134,27 @@ def _encode_payloads(
         component)`` triples; ``None`` encodes a null FileSize cell.
         """
         values: list[list[int]] = [[] for _ in columns]
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+
+        def put(name: str, value: int) -> None:
+            if name in positions:
+                values[positions[name]].append(value)
+
         for index, (filename, size, component) in enumerate(rows):
-            values[0].append(intern(f"FileSync{index:04d}"))  # File key
-            values[1].append(intern(component))  # Component_ ref
-            values[2].append(intern(filename))  # FileName ref
-            values[3].append(
+            put("file", intern(f"FileSync{index:04d}"))  # File key
+            put("component_", intern(component))  # Component_ ref
+            put("filename", intern(filename))  # FileName ref
+            put(
+                "filesize",
                 # FileSize: null, or the XOR-debiased raw width-4 cell
-                (size ^ 0x80000000) & 0xFFFFFFFF if size is not None else 0
+                (size ^ 0x80000000) & 0xFFFFFFFF if size is not None else 0,
             )
-            values[4].append(0)  # Version: null
-            values[5].append(0)  # Language: null
-            values[6].append(3 ^ 0x8000)  # Attributes: 3
-            values[7].append((index + 1) ^ 0x80000000 & 0xFFFFFFFF)  # Sequence
+            put("version", 0)  # Version: null
+            put("language", 0)  # Language: null
+            put("attributes", 3 ^ 0x8000)  # Attributes: 3
+            put("sequence", (index + 1) ^ 0x80000000 & 0xFFFFFFFF)  # Sequence
         return values
 
     def component_value_columns(
@@ -141,14 +162,55 @@ def _encode_payloads(
         columns: tuple[tuple[str, int], ...],
     ) -> list[list[int]]:
         """Per-column stream cells for the Component table."""
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
         values: list[list[int]] = [[] for _ in columns]
         for index, name in enumerate(rows):
-            values[0].append(intern(name))  # Component name ref
-            values[1].append(intern(f"SyntheticGuid{index:04d}"))  # ComponentId
-            values[2].append(intern("TARGETDIR"))  # Directory_
-            values[3].append(4 ^ 0x8000)  # Attributes: 4
-            values[4].append(0)  # Condition: null
-            values[5].append(intern(name))  # KeyPath ref
+            def put(column_name: str, value: int) -> None:
+                if column_name in positions:
+                    values[positions[column_name]].append(value)
+
+            put("component", intern(name))  # Component name ref
+            put("componentid", intern(f"SyntheticGuid{index:04d}"))
+            put("directory_", intern("TARGETDIR"))
+            put("attributes", 4 ^ 0x8000)
+            put("condition", 0)
+            put("keypath", intern(name))  # KeyPath ref
+        return values
+
+    def media_value_columns(
+        rows: tuple[tuple[int, int | None, str], ...],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the Media table, keyed by name.
+
+        ``rows`` are ``(disk_id, last_sequence, cabinet)`` triples; a
+        ``None`` last_sequence or cabinet encodes the null cell. Columns
+        absent from a modified schema simply stay empty, so the columns
+        check (not the payload) reports the refusal.
+        """
+        positions = {name.lower(): index for index, (name, _t) in enumerate(columns)}
+        values: list[list[int]] = [[] for _ in columns]
+        for disk_id, last_sequence, cabinet in rows:
+            if "diskid" in positions:
+                values[positions["diskid"]].append((disk_id ^ 0x8000) & 0xFFFF)
+            if "lastsequence" in positions:
+                values[positions["lastsequence"]].append(
+                    (last_sequence ^ 0x80000000) & 0xFFFFFFFF
+                    if last_sequence is not None
+                    else 0
+                )
+            if "diskprompt" in positions:
+                values[positions["diskprompt"]].append(0)
+            if "cabinet" in positions:
+                values[positions["cabinet"]].append(
+                    intern(cabinet) if cabinet is not None else 0
+                )
+            if "volumelabel" in positions:
+                values[positions["volumelabel"]].append(0)
+            if "source" in positions:
+                values[positions["source"]].append(0)
         return values
 
     # ---- File table (only when rows are requested) -----------------------
@@ -170,6 +232,17 @@ def _encode_payloads(
                 intern("Component"),
                 [(intern(n), t) for n, t in component_columns],
                 component_value_columns(component_rows, component_columns),
+            )
+        )
+
+    # ---- Media table (only when rows are requested) ----------------------
+    if media_rows:
+        table_specs.append(
+            (
+                "media",
+                intern("Media"),
+                [(intern(n), t) for n, t in media_columns],
+                media_value_columns(media_rows, media_columns),
             )
         )
 
@@ -232,7 +305,7 @@ def build_msi_database_bytes(
     decoy_properties: tuple[tuple[str, str], ...] = (),
     extra_rows: tuple[tuple[str, str], ...] = (),
     filler_count: int = FILLER_COUNT,
-    include_streams: tuple[str, ...] = _REQUIRED_STREAMS + ("file", "component"),
+    include_streams: tuple[str, ...] = _REQUIRED_STREAMS + ("file", "component", "media"),
     mangled: bool = True,
     sector_shift: int = 9,
     codepage: int = 0x04E4,
@@ -245,8 +318,12 @@ def build_msi_database_bytes(
     component_rows: tuple[str, ...] = (),
     file_columns: tuple[tuple[str, int], ...] = DEFAULT_FILE_COLUMNS,
     component_columns: tuple[tuple[str, int], ...] = DEFAULT_COMPONENT_COLUMNS,
+    media_rows: tuple[tuple[int, int | None, str | None], ...] = (),
+    media_columns: tuple[tuple[str, int], ...] = DEFAULT_MEDIA_COLUMNS,
+    cabinet_streams: tuple[str, ...] = (),
     file_override: bytes | None = None,
     component_override: bytes | None = None,
+    media_override: bytes | None = None,
 ) -> bytes:
     """Build one synthetic, structurally valid, harmless installer database.
 
@@ -255,8 +332,9 @@ def build_msi_database_bytes(
     directory chain. Streams below the 4 KiB mini-stream cutoff go through
     the mini stream (as in real databases at these sizes); larger payloads
     are chained through the FAT. ``file_rows`` are ``(filename, size,
-    component)`` triples and ``component_rows`` are component names, fed to
-    the same shared string pool as the Property table. Synthetic and
+    component)`` triples, ``component_rows`` component names and
+    ``media_rows`` ``(disk_id, last_sequence, cabinet)`` triples, all fed
+    to the same shared string pool as the Property table. Synthetic and
     labelled: never claimed to be a genuine installer.
     """
     pairs = list(FIXTURE_PROPERTIES.items())
@@ -273,6 +351,8 @@ def build_msi_database_bytes(
         component_rows=component_rows,
         file_columns=file_columns,
         component_columns=component_columns,
+        media_rows=media_rows,
+        media_columns=media_columns,
     )
     bodies.update(
         {
@@ -284,6 +364,7 @@ def build_msi_database_bytes(
                 ("property", property_override),
                 ("file", file_override),
                 ("component", component_override),
+                ("media", media_override),
             )
             if override is not None
         }
@@ -291,6 +372,13 @@ def build_msi_database_bytes(
     bodies = {
         name: body for name, body in bodies.items() if name in include_streams
     }
+    # Synthetic cabinet-name streams for the structural directory
+    # comparison: plain (non-table) encoded CFB names carrying a harmless,
+    # labelled placeholder body — never a valid CAB, never read back.
+    for cabinet_name in cabinet_streams:
+        bodies[f"cabinet:{cabinet_name}"] = (
+            b"Synthetic-cabinet-placeholder-by-MalGuard-fixtures"
+        )
     return _write_cfb(
         list(bodies.items()),
         sector_shift=sector_shift,
@@ -316,19 +404,23 @@ def _write_cfb(
         # Real databases store these streams under their title-case
         # authoring names; encoding the logical (lower-case) key directly
         # would produce a layout no real package uses.
-        title_case = {
-            "_stringpool": "_StringPool",
-            "_stringdata": "_StringData",
-            "_columns": "_Columns",
-            "property": "Property",
-            "file": "File",
-            "component": "Component",
-        }.get(name, name)
-        pname = (
-            encode_stream_name(title_case, is_table=True)
-            if mangled
-            else title_case
-        )
+        if name.startswith("cabinet:"):
+            pname = encode_stream_name(name[len("cabinet:"):], is_table=False)
+        else:
+            title_case = {
+                "_stringpool": "_StringPool",
+                "_stringdata": "_StringData",
+                "_columns": "_Columns",
+                "property": "Property",
+                "file": "File",
+                "component": "Component",
+                "media": "Media",
+            }.get(name, name)
+            pname = (
+                encode_stream_name(title_case, is_table=True)
+                if mangled
+                else title_case
+            )
         physical.append((name, pname, body))
 
     # ---- mini streams (< 4 KiB live in the root entry's mini stream) ----
@@ -1320,3 +1412,466 @@ def test_summary_reports_file_inventory_with_honest_failures(tmp_path) -> None:
     bad = inspect_msi_bytes(broken.read_bytes())
     assert bad.file_table_status == "unreadable"
     assert bad.file_table_inventory["entries"] == []
+
+
+# ==================================================================
+# Media table and cabinet mapping
+# ==================================================================
+
+FIXTURE_MEDIA = (
+    (1, 2, "#cab1.cab"),
+    (2, 5, None),        # a media record with no cabinet at all
+    (3, 9, "cdrom.cab"),  # an external-sourced cabinet declaration
+)
+# Files interning in row order; the builder assigns Sequence = row index + 1.
+MEDIA_FILE_ROWS = (
+    ("first.a", 10, "Alpha"),
+    ("second.b", 10, "Alpha"),
+    ("third.c", 10, "Alpha"),
+    ("fourth.d", 10, "Alpha"),
+)
+MEDIA_COMPONENTS = ("Alpha",)
+
+
+def test_media_inventory_and_mapping_from_validated_schema() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS,
+            component_rows=MEDIA_COMPONENTS,
+            media_rows=FIXTURE_MEDIA,
+            cabinet_streams=("cab1.cab",),
+        )
+    )
+    assert result.properties.status == "decoded"  # Property unaffected
+    assert result.files.status == "decoded"
+    media = result.media
+    assert media.status == "decoded" and media.decoded
+    assert (media.rows_read, media.rows_decoded, media.rows_invalid) == (3, 3, 0)
+    assert not media.rows_truncated and not media.entries_truncated
+    disc1, disc2, disc3 = media.entries
+    # sequence ranges: (0,2] for disk 1 -> files 1,2; (2,5] -> files 3,4;
+    # (5,9] -> no file (the fourth file's sequence stayed below the boundary)
+    assert disc1 == {
+        "disk_id": 1,
+        "last_sequence": 2,
+        "sequence_start": 1,
+        "cabinet_reference_type": "embedded",
+        "cabinet_reference": "cab1.cab",
+        "cabinet_stream_entry": "present",
+        "mapped_file_count": 2,
+    }
+    assert disc2["cabinet_reference_type"] == "absent"
+    assert disc2["cabinet_reference"] is None
+    assert disc2["cabinet_stream_entry"] is None
+    assert (disc2["sequence_start"], disc2["mapped_file_count"]) == (3, 2)
+    assert disc3["cabinet_reference_type"] == "external"
+    assert disc3["cabinet_reference"] == "cdrom.cab"
+    assert disc3["cabinet_stream_entry"] is None
+    assert disc3["sequence_start"] == 6
+    assert disc3["mapped_file_count"] == 0
+    assert media.cabinet_types == {"embedded": 1, "absent": 1, "external": 1}
+    assert (media.embedded_stream_present, media.embedded_stream_absent) == (1, 0)
+    # all four files mapped; Media slot at/above boundary semantics check
+    assert media.mapping_status == "mapped"
+    assert media.mapping_complete is True
+    assert (media.mapped_file_count, media.unmapped_file_count) == (4, 0)
+
+
+def test_media_status_vocabularies_are_the_documented_enumerations() -> None:
+    from malguard.analyzers.msi.database import CABINET_ENTRY_STATES
+
+    assert set(MEDIA_STATUSES) == set(FILE_TABLE_STATUSES) - {
+        "file_table_absent"
+    } | {"media_table_absent"}
+    assert set(MEDIA_STATUSES) == {
+        "not_attempted", "decoded", "streams_absent", "media_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+    assert set(MAPPING_STATUSES) == {"unavailable", "mapped", "partial"}
+    assert set(CABINET_ENTRY_STATES) == {"present", "absent", "unknown", None}
+
+
+def test_media_absent_leaves_mapping_unavailable() -> None:
+    from malguard.analyzers.msi.database import _REQUIRED_STREAMS
+
+    assert decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            include_streams=_REQUIRED_STREAMS + ("file", "component"),
+        )
+    ).media.status == "media_table_absent"
+    result = decode_database_inventory(
+        build_msi_database_bytes(file_rows=FIXTURE_FILES)
+    )
+    media = result.media
+    assert media.status == "media_table_absent" and not media.decoded
+    assert media.mapping_status == "unavailable"
+    # honest unassignment: every decoded file row is reported unassigned
+    assert (media.mapped_file_count, media.unmapped_file_count) == (0, 4)
+
+
+def test_embedded_cabinet_missing_directory_entry_is_reported() -> None:
+    media_rows = ((1, 3, "#ghost.cab"),)
+    media = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS[:2], media_rows=media_rows
+        )
+    ).media
+    assert media.decoded
+    assert media.entries[0]["cabinet_stream_entry"] == "absent"
+    assert media.embedded_stream_absent == 1
+
+
+def test_empty_embedded_marker_is_unknown_not_a_guess() -> None:
+    media = decode_database_inventory(
+        build_msi_database_bytes(media_rows=((1, 1, "#"),))
+    ).media
+    assert media.entries[0]["cabinet_reference_type"] == "embedded"
+    assert media.entries[0]["cabinet_reference"] == ""
+    assert media.entries[0]["cabinet_stream_entry"] == "unknown"
+
+
+def test_boundary_semantics_for_files_at_and_beyond_limits() -> None:
+    rows = tuple((f"m{i}.a", i + 1, "Alpha") for i in range(6))
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=rows, component_rows=MEDIA_COMPONENTS,
+            media_rows=((1, 2, "#c1.cab"), (2, 5, None)),
+        )
+    )
+    media = result.media
+    assert media.mapping_status == "mapped"
+    # seq 1,2 -> disk1 (boundary file at the boundary included),
+    # seq 3,4,5 -> disk2, seq 6 beyond the final boundary -> unassigned
+    assert (media.mapped_file_count, media.unmapped_file_count) == (5, 1)
+    assert media.entries[0]["mapped_file_count"] == 2
+    assert media.entries[1]["mapped_file_count"] == 3
+
+
+def test_sequence_not_increasing_reports_unavailable_mapping() -> None:
+    media_rows = ((1, 5, "#a.cab"), (2, 3, None))  # contradictory boundaries
+    media = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS, media_rows=media_rows
+        )
+    ).media
+    assert media.status == "decoded"  # rows themselves still decoded
+    assert media.mapping_status == "unavailable"
+    assert media.mapping_detail == "media_sequence_not_increasing"
+    assert (media.mapped_file_count, media.unmapped_file_count) == (0, 4)
+
+
+def test_duplicate_diskids_refuse_sequence_mapping() -> None:
+    media = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS, media_rows=((1, 2, None), (1, 4, None))
+        )
+    ).media
+    assert media.mapping_detail == "media_diskid_duplicate"
+    assert media.mapping_status == "unavailable"
+
+
+def test_duplicate_boundaries_refuse_sequence_mapping() -> None:
+    media = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS, media_rows=((1, 3, None), (2, 3, None))
+        )
+    ).media
+    assert media.mapping_detail == "media_sequence_duplicate"
+    assert media.mapping_status == "unavailable"
+
+
+def test_file_schema_without_sequence_column_has_no_mapping() -> None:
+    no_sequence_columns = tuple(
+        column
+        for column in DEFAULT_FILE_COLUMNS
+        if column[0].lower() != "sequence"
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS,
+            component_rows=MEDIA_COMPONENTS,
+            file_columns=no_sequence_columns,
+            media_rows=FIXTURE_MEDIA,
+        )
+    )
+    # the File inventory itself still decodes (Sequence is not part of
+    # its output contract); the media mapping alone reports the gap
+    assert result.files.status == "decoded"
+    assert result.files.rows_decoded == 4
+    media = result.media
+    assert media.status == "decoded"
+    assert media.mapping_status == "unavailable"
+    assert media.mapping_detail == "file:sequence_column_missing_or_not_integer"
+    assert (media.mapped_file_count, media.unmapped_file_count) == (0, 4)
+
+
+def test_null_lastsequence_never_maps() -> None:
+    media = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS, media_rows=((1, None, "#a.cab"),)
+        )
+    ).media
+    assert media.mapping_detail == "media_lastsequence_null"
+    assert media.mapping_status == "unavailable"
+
+
+def test_media_schema_without_diskid_is_unsupported() -> None:
+    bad_columns = DEFAULT_MEDIA_COLUMNS[1:]
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1], media_rows=((1, 1, None),),
+            media_columns=bad_columns,
+        )
+    )
+    media = result.media
+    assert media.status == "schema_unsupported"
+    assert media.detail == "media:diskid_column_missing_or_not_type"
+    # File-table decoding is unaffected by the Media refusal
+    assert result.files.status == "decoded"
+
+
+def test_integer_typed_cabinet_column_is_schema_unsupported() -> None:
+    bad_columns = (
+        DEFAULT_MEDIA_COLUMNS[:3] + (("Cabinet", 0x0102),) + DEFAULT_MEDIA_COLUMNS[4:]
+    )
+    media = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1], media_rows=((1, 1, None),),
+            media_columns=bad_columns,
+        )
+    ).media
+    assert media.status == "schema_unsupported"
+    assert media.detail == "media:cabinet_column_missing_or_not_type"
+
+
+def test_misaligned_media_stream_refuses() -> None:
+    media = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS[:1], media_rows=((1, 8, None),),
+            media_override=b"\x01\x02",
+        )
+    ).media
+    assert media.status == "unreadable"
+    assert media.detail == "table_rows_misaligned"
+    assert media.rows_read == 0
+
+
+def test_out_of_range_cabinet_ref_counts_as_unknown() -> None:
+    # One valid decoded row whose Cabinet cell points outside the pool:
+    # the row stays decoded, the reference is reported honestly unknown.
+    payload = (
+        struct.pack("<H", 1 ^ 0x8000)
+        + struct.pack("<I", 3 ^ 0x80000000)
+        + struct.pack("<4H", 0, 0x9FFF, 0, 0)
+    )
+    media = decode_database_inventory(
+        build_msi_database_bytes(
+            media_rows=((1, 3, "#x.cab"),), media_override=payload
+        )
+    ).media
+    assert media.rows_decoded == 1
+    assert media.entries[0]["cabinet_reference_type"] == "unknown"
+    assert media.entries[0]["cabinet_reference"] is None
+    assert media.cabinet_types == {"unknown": 1}
+
+
+def test_null_diskid_is_an_invalid_media_row() -> None:
+    def media_row_bytes(disk_raw: int, last_raw: int, cabinet_ref: int) -> bytes:
+        return (
+            struct.pack("<H", disk_raw)
+            + struct.pack("<I", last_raw)
+            + struct.pack("<4H", 0, cabinet_ref, 0, 0)
+        )
+
+    disk_null_row = media_row_bytes(0, 5 ^ 0x80000000, 0)
+    valid_row = media_row_bytes(2 ^ 0x8000, 6 ^ 0x80000000, 0)
+    media = decode_database_inventory(
+        build_msi_database_bytes(
+            media_rows=((1, 5, None), (2, 6, None)),
+            media_override=disk_null_row + valid_row,
+        )
+    ).media
+    assert (media.rows_read, media.rows_decoded, media.rows_invalid) == (2, 1, 1)
+
+
+def test_media_row_cap_reports_truncation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("malguard.analyzers.msi.database._MAX_MEDIA_ROWS", 1)
+    media = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS, media_rows=((1, 2, None), (2, 4, None))
+        )
+    ).media
+    assert media.rows_truncated is True
+    assert media.rows_read == 2
+    assert media.rows_decoded == 1
+    # one boundary validated: files seq<=2 map to it; the rest are honest
+    # unassigned — the truncated Media record's coverage can never be known
+    assert media.mapping_status == "partial"
+    assert media.mapping_complete is False
+    assert (media.mapped_file_count, media.unmapped_file_count) == (2, 2)
+
+
+def test_cabinet_name_length_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    from malguard.analyzers.msi.database import _MAX_CABINET_NAME_LENGTH
+
+    media = decode_database_inventory(
+        build_msi_database_bytes(media_rows=((1, 1, "#X" * 400),))
+    ).media
+    reference = media.entries[0]["cabinet_reference"]
+    assert len(reference) == _MAX_CABINET_NAME_LENGTH
+
+
+def test_media_over_budget_is_limit_exceeded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from malguard.analyzers.msi.database import _READER_CAPS
+
+    monkeypatch.setattr(
+        "malguard.analyzers.msi.database._READER_CAPS",
+        {**{name: cap for name, cap in _READER_CAPS.items()}, "media": 8},
+    )
+    media = decode_database_inventory(
+        build_msi_database_bytes(media_rows=FIXTURE_MEDIA)
+    ).media
+    assert media.status == "limit_exceeded"
+    assert "media_over_budget" in (media.detail or "")
+    # Property/Component/File decoding all carry their own caps untouched
+    assert media.mapping_status == "unavailable"
+
+
+def test_media_mapping_partial_after_file_truncation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("malguard.analyzers.msi.database._MAX_FILE_ROWS", 2)
+    rows = tuple((f"t{i}.a", 1, "Alpha") for i in range(5))
+    media = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=rows, component_rows=MEDIA_COMPONENTS,
+            media_rows=((1, 6, "#c.cab"),),
+        )
+    )
+    media_result = media.media
+    assert media_result.rows_truncated is False  # the media table is whole
+    assert media_result.mapping_status == "partial"
+    assert media_result.mapping_complete is False
+    assert (media_result.mapped_file_count, media_result.unmapped_file_count) == (2, 0)
+    assert media.files.rows_truncated is True
+
+
+def test_media_survives_v4_and_plain_layouts() -> None:
+    for kwargs in ({"sector_shift": 12}, {"mangled": False}):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                file_rows=MEDIA_FILE_ROWS,
+                component_rows=MEDIA_COMPONENTS,
+                media_rows=FIXTURE_MEDIA,
+                **kwargs,
+            )
+        )
+        assert result.media.status == "decoded", kwargs
+        assert result.media.mapping_status == "mapped", kwargs
+
+
+def test_fat_chained_media_table_decodes_beyond_the_mini_cutoff() -> None:
+    rows = tuple((disk_id, disk_id + 10, None) for disk_id in range(1, 2001))
+    media = decode_database_inventory(
+        build_msi_database_bytes(media_rows=rows)
+    ).media
+    # 2000 rows * 14 bytes = 28000 B: FAT-chained, past the 4 KiB cutoff
+    assert media.status == "decoded"
+    assert media.rows_read == 2000
+    assert media.mapping_status == "unavailable"  # zero file rows to map
+
+
+def test_cyclic_media_chain_refuses_with_safe_results() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS, media_rows=FIXTURE_MEDIA,
+            fat_loop_for="media",
+        )
+    )
+    assert result.media.status == "unreadable"
+    assert result.files.status == "decoded"  # unrelated stream still fine
+
+
+def test_serialized_media_payload_stays_in_the_allowlist() -> None:
+    import json
+
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS,
+            component_rows=MEDIA_COMPONENTS,
+            media_rows=FIXTURE_MEDIA,
+        )
+    )
+    payload = result.media.as_payload()
+    allowed_entry_keys = {
+        "disk_id", "last_sequence", "sequence_start",
+        "cabinet_reference_type", "cabinet_reference",
+        "cabinet_stream_entry", "mapped_file_count",
+    }
+    for entry in payload["entries"]:
+        assert set(entry) <= allowed_entry_keys
+    encoded = json.dumps(payload, ensure_ascii=False)
+    for secret in ("SyntheticGuid", "FileSync", "TARGETDIR", "CD-ROM", "Filler"):
+        assert secret not in encoded
+    assert set(payload) <= {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "entries", "entries_truncated",
+        "cabinet_types", "embedded_stream_present", "embedded_stream_absent",
+        "embedded_stream_unknown", "mapping_status", "mapping_detail",
+        "mapping_complete", "mapped_file_count", "unmapped_file_count",
+    }
+
+
+def test_features_add_only_four_media_keys(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            media_rows=FIXTURE_MEDIA,
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["media_table_status"] == "decoded"
+    assert features["media_table_decoded"] is True
+    assert features["media_table_attempted"] is True
+    inventory = features["media_inventory"]
+    assert inventory["mapping_status"] == "mapped"
+    # embedded CAB declarations create no risk-shaped key
+    assert not any("risk" in key or "verdict" in key for key in features)
+    assert features["table_contents_decoded"] is False
+
+
+def test_summary_wires_media_inventory(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS,
+            component_rows=MEDIA_COMPONENTS,
+            media_rows=FIXTURE_MEDIA,
+        )
+    )
+    summary = inspect_msi_bytes(path.read_bytes())
+    assert summary.media_table_attempted
+    assert summary.media_table_status == "decoded"
+    assert summary.media_inventory["mapping_status"] == "mapped"
+    assert summary.media_inventory["mapped_file_count"] == 4
+
+
+def test_component_relationship_unchanged_with_media_mapping() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS,
+            component_rows=MEDIA_COMPONENTS,
+            media_rows=FIXTURE_MEDIA,
+        )
+    )
+    assert result.files.references_resolved == 4
+    assert result.files.component_status == "decoded"
+    assert result.media.mapped_file_count == 4
