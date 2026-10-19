@@ -49,6 +49,14 @@ package metadata; the honesty keys state the boundaries outright:
   identifiers. No registry is consulted, no installed product is
   inspected and no upgrade is detected or performed; nothing here is a
   risk input.
+* ``registry_inventory`` carries the bounded Registry-table metadata:
+  documented Root labels, sanitized inert key paths, value-name
+  presence (NULL means the documented default-value declaration),
+  value payload presence with bounded length and documented prefix
+  categories (contents never exposed), conservative declared-operation
+  labels and Component_ relationship statuses against the existing
+  Component inventory. The local Windows Registry is never read,
+  written, enumerated or resolved; nothing here is a risk input.
 * ``table_contents_decoded`` is still always ``False`` — defined as the
   *general* ability to decode arbitrary table rows (``CustomAction``
   targets, ``Directory`` paths, embedded-cabinet references), which no
@@ -141,6 +149,13 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "upgrade_status": summary.upgrade_status,
         "upgrade_decoded": summary.upgrade_status == "decoded",
         "upgrade_inventory": dict(summary.upgrade_inventory),
+        # ---- bounded Registry-table declarations (never a risk input;
+        # no registry is read or written, and a declared row is not a
+        # performed write) ----
+        "registry_attempted": summary.registry_attempted,
+        "registry_status": summary.registry_status,
+        "registry_decoded": summary.registry_status == "decoded",
+        "registry_inventory": dict(summary.registry_inventory),
         # ---- structural validation and window honesty ----
         "structural_warnings": summary.structural_warnings,
         "file_size": summary.file_size,

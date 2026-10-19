@@ -95,6 +95,11 @@ class MsiSummary:
     upgrade_status: str = "not_attempted"
     upgrade_detail: str | None = None
     upgrade_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- Registry table (bounded, allowlisted-only; never a registry access) ----
+    registry_attempted: bool = False
+    registry_status: str = "not_attempted"
+    registry_detail: str | None = None
+    registry_inventory: dict[str, object] = field(default_factory=dict)
 
 
 def inspect_msi_file(file_path: Path) -> MsiSummary:
@@ -191,3 +196,8 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.upgrade_status = upgrade.status
     summary.upgrade_detail = upgrade.detail
     summary.upgrade_inventory = upgrade.as_payload()
+    registry = attempt.registry
+    summary.registry_attempted = registry.attempted
+    summary.registry_status = registry.status
+    summary.registry_detail = registry.detail
+    summary.registry_inventory = registry.as_payload()

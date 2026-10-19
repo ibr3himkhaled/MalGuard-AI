@@ -109,6 +109,14 @@ DEFAULT_UPGRADE_COLUMNS = (
     ("Remove", 0x9D14),
     ("ActionProperty", 0x9D14),
 )
+DEFAULT_REGISTRY_COLUMNS = (
+    ("Registry", 0x9D14),
+    ("Root", 0x8502),
+    ("Key", 0x9D14),
+    ("Name", 0x9D14),
+    ("Value", 0x9D14),
+    ("Component_", 0x9D14),
+)
 
 
 def _encode_payloads(
@@ -150,6 +158,11 @@ def _encode_payloads(
         ...,
     ] = (),
     upgrade_columns: tuple[tuple[str, int], ...] = DEFAULT_UPGRADE_COLUMNS,
+    registry_rows: tuple[
+        tuple[str, int, str | None, str | None, str | None, str | None],
+        ...,
+    ] = (),
+    registry_columns: tuple[tuple[str, int], ...] = DEFAULT_REGISTRY_COLUMNS,
 ) -> dict[str, bytes]:
     """Build the database stream bodies for one synthetic database.
 
@@ -435,6 +448,51 @@ def _encode_payloads(
             put("actionproperty", intern(action) if action is not None else 0)
         return values
 
+    def registry_value_columns(
+        rows: tuple[
+            tuple[str, int, str | None, str | None, str | None, str | None],
+            ...,
+        ],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the Registry table.
+
+        ``rows`` are ``(registry, root, key, name, value, component)``
+        tuples; ``None`` encodes a null string cell. Root is XOR-debiased
+        by the declared integer width (a declared ``-1`` re-signs to
+        ``0xFFFF`` raw, exactly like a real i2 column).
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in columns
+            if not (type_id & 0x800)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        def debias_int(column: str, value: int) -> int:
+            """XOR the width's own sign bit; raw ``0`` stays the null cell."""
+            if not value:
+                return 0
+            width = raw_widths.get(column, 2)
+            span = 1 << (width * 8)
+            return ((value & (span - 1)) ^ (span >> 1)) & (span - 1)
+
+        for reg, root, key, name, value, component in rows:
+            put("registry", intern(reg))
+            put("root", debias_int("root", root))
+            put("key", intern(key) if key is not None else 0)
+            put("name", intern(name) if name is not None else 0)
+            put("value", intern(value) if value is not None else 0)
+            put("component_", intern(component) if component is not None else 0)
+        return values
+
     # ---- File table (only when rows are requested) -----------------------
     if file_rows:
         table_specs.append(
@@ -526,6 +584,15 @@ def _encode_payloads(
                 upgrade_value_columns(upgrade_rows, upgrade_columns),
             )
         )
+    if registry_rows:
+        table_specs.append(
+            (
+                "registry",
+                intern("Registry"),
+                [(intern(n), t) for n, t in registry_columns],
+                registry_value_columns(registry_rows, registry_columns),
+            )
+        )
 
     # ---- pool / data ------------------------------------------------------
     data = bytearray()
@@ -596,6 +663,7 @@ def build_msi_database_bytes(
         "installuisequence",
         "launchcondition",
         "upgrade",
+        "registry",
     ),
     mangled: bool = True,
     sector_shift: int = 9,
@@ -640,11 +708,17 @@ def build_msi_database_bytes(
         ...,
     ] = (),
     upgrade_columns: tuple[tuple[str, int], ...] = DEFAULT_UPGRADE_COLUMNS,
+    registry_rows: tuple[
+        tuple[str, int, str | None, str | None, str | None, str | None],
+        ...,
+    ] = (),
+    registry_columns: tuple[tuple[str, int], ...] = DEFAULT_REGISTRY_COLUMNS,
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
     ui_override: bytes | None = None,
     launch_condition_override: bytes | None = None,
     upgrade_override: bytes | None = None,
+    registry_override: bytes | None = None,
     file_override: bytes | None = None,
     component_override: bytes | None = None,
     media_override: bytes | None = None,
@@ -686,6 +760,8 @@ def build_msi_database_bytes(
         launch_condition_columns=launch_condition_columns,
         upgrade_rows=upgrade_rows,
         upgrade_columns=upgrade_columns,
+        registry_rows=registry_rows,
+        registry_columns=registry_columns,
     )
     bodies.update(
         {
@@ -703,6 +779,7 @@ def build_msi_database_bytes(
                 ("installuisequence", ui_override),
                 ("launchcondition", launch_condition_override),
                 ("upgrade", upgrade_override),
+                ("registry", registry_override),
             )
             if override is not None
         }
@@ -758,6 +835,7 @@ def _write_cfb(
                 "installuisequence": "InstallUISequence",
                 "launchcondition": "LaunchCondition",
                 "upgrade": "Upgrade",
+                "registry": "Registry",
             }.get(name, name)
             pname = (
                 encode_stream_name(title_case, is_table=True)
@@ -3497,3 +3575,460 @@ def test_summary_wires_launch_and_upgrade_inventories(tmp_path) -> None:
     assert summary.upgrade_attempted
     assert summary.upgrade_status == "decoded"
     assert summary.upgrade_inventory["upgrade_codes_valid"] == 3
+
+# ==================================================================
+# Registry table
+# ==================================================================
+
+REGISTRY_ROWS = (
+    # integer REG_DWORD declaration, HKLM, resolved component
+    ("RegInstall", 2, "SOFTWARE\\Example\\InstallDir", "Path", "#1234", "WixExe"),
+    # default-value declaration (null Name), HKCU, string data present
+    ("RegDefault", 1, "Software\\Example\\Path", None, "[TARGETDIR]fixture.bin", "NodeFiles"),
+    # key-create marker with null Value; installation-context root (-1)
+    ("RegCreate", -1, "Software\\Example\\AddKey", "+", None, "NodeFiles"),
+    # delete marker with non-null Value is NOT a key operation (documented
+    # markers only apply when Value is null); unresolved component
+    ("RegDelete", 2, "Software\\Example\\RemoveKey", "-", "#0", "GhostComponent"),
+    # expandable-string prefix declaration, HKLM root
+    ("RegExpand", 2, "Software\\Classes\\X", "Exp", "#%[SERVER]fixture", "WixExe"),
+    # duplicate primary key (casefolded), HKUS root, hex-binary prefix
+    ("reginstall", 3, "Software\\Duplicate", "Hex", "#x0011ff", "WixExe"),
+    # undocumented root stays unknown; both null Name+Value is unknown
+    ("RegWeird", 7, "Software\\Weird", None, None, "WixExe"),
+    # multi-string marker; escaped leading hash stays a string
+    ("RegMulti", 2, "Software\\Multi", "List", "a[~]b[~]c", "WixExe"),
+)
+
+
+def test_registry_inventory_full_classification() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            registry_rows=REGISTRY_ROWS,
+            upgrade_rows=(),
+        )
+    )
+    assert result.properties.status == "decoded"
+    assert result.files.status == "decoded"
+    reg = result.registry
+    assert reg.status == "decoded" and reg.decoded
+    assert (reg.rows_read, reg.rows_decoded, reg.rows_invalid) == (8, 8, 0)
+    assert reg.rows_truncated is False
+    assert reg.distinct_roots == 5
+    assert reg.root_counts == {
+        "hkey_local_machine": 4,
+        "hkey_current_user": 1,
+        "installation_context_dependent": 1,
+        "hkey_users": 1,
+        "unknown": 1,
+    }
+    assert reg.duplicate_registry_rows == 1
+    assert (reg.default_value_rows, reg.key_operation_rows) == (1, 1)
+    assert reg.value_declared_rows == 5
+    assert reg.component_names_known == 2
+    assert (reg.references_resolved, reg.references_missing) == (7, 1)
+    integer_row = reg.entries[0]
+    assert integer_row == {
+        "root_value": 2,
+        "root_label": "hkey_local_machine",
+        "root_status": "decoded",
+        "key": "SOFTWARE\\Example\\InstallDir",
+        "name_status": "present",
+        "value_data_status": "present_not_exposed",
+        "value_data_length": 5,
+        "value_category": "integer",
+        "declared_operation": "value_declared",
+        "component_status": "resolved",
+    }
+    default_row = reg.entries[1]
+    assert default_row["name_status"] == "default_value"
+    assert default_row["declared_operation"] == "default_value_declared"
+    assert default_row["root_label"] == "hkey_current_user"
+    assert default_row["value_category"] == "string"
+    create_row = reg.entries[2]
+    assert create_row["root_value"] == -1  # 0xFFFF re-signed
+    assert create_row["root_label"] == "installation_context_dependent"
+    assert create_row["declared_operation"] == "key_create_on_install"
+    assert create_row["value_data_status"] == "absent"
+    assert create_row["value_data_length"] is None
+    delete_row = reg.entries[3]
+    assert delete_row["declared_operation"] == "value_declared"
+    assert delete_row["component_status"] == "unresolved"
+    expand_row = reg.entries[4]
+    assert expand_row["root_status"] == "decoded"
+    assert expand_row["value_category"] == "expandable_string"
+    dup_row = reg.entries[5]
+    assert dup_row["root_label"] == "hkey_users"
+    assert dup_row["value_category"] == "hex_binary"
+    weird_row = reg.entries[6]
+    assert weird_row["root_status"] == "unknown"
+    assert weird_row["root_label"] == "unknown"
+    assert weird_row["declared_operation"] == "unknown"
+    multi_row = reg.entries[7]
+    assert multi_row["value_category"] == "multi_string"
+
+
+def test_registry_table_absent_and_component_unknown() -> None:
+    result = decode_database_inventory(build_msi_database_bytes())
+    assert result.registry.status == "registry_table_absent"
+    assert result.registry.decoded is False
+    assert result.registry.component_names_known == 0
+    # registry rows with a component stream that cannot be decoded report
+    # "unknown" relationships, never fabricated resolution
+    unknown = decode_database_inventory(
+        build_msi_database_bytes(registry_rows=REGISTRY_ROWS[:2])
+    ).registry
+    assert unknown.status == "decoded"
+    assert unknown.component_names_known == 0
+    assert unknown.references_unknown == 2
+    assert unknown.entries[0]["component_status"] == "unknown"
+
+
+def test_registry_status_vocabularies() -> None:
+    from malguard.analyzers.msi.database import (
+        REGISTRY_DECLARED_OPERATIONS,
+        REGISTRY_NAME_STATUSES,
+        REGISTRY_ROOT_LABELS,
+        REGISTRY_STATUSES,
+        REGISTRY_VALUE_CATEGORIES,
+        REGISTRY_VALUE_STATUSES,
+    )
+
+    assert set(REGISTRY_STATUSES) == {
+        "not_attempted",
+        "decoded",
+        "registry_table_absent",
+        "unreadable",
+        "refs_too_wide",
+        "codepage_unsupported",
+        "limit_exceeded",
+        "schema_unsupported",
+    }
+    assert REGISTRY_ROOT_LABELS == {
+        -1: "installation_context_dependent",
+        0: "hkey_classes_root",
+        1: "hkey_current_user",
+        2: "hkey_local_machine",
+        3: "hkey_users",
+    }
+    assert set(REGISTRY_NAME_STATUSES) == {
+        "present", "default_value", "unavailable", None
+    }
+    assert set(REGISTRY_VALUE_STATUSES) == {
+        "present_not_exposed", "absent", "unavailable"
+    }
+    assert set(REGISTRY_VALUE_CATEGORIES) == {
+        "string",
+        "integer",
+        "hex_binary",
+        "expandable_string",
+        "multi_string",
+        "malformed",
+    }
+    assert set(REGISTRY_DECLARED_OPERATIONS) == {
+        "value_declared",
+        "default_value_declared",
+        "key_create_on_install",
+        "key_delete_on_uninstall",
+        "key_create_and_delete_on_uninstall",
+        "unknown",
+    }
+
+
+def test_registry_value_categories_prefix_validation() -> None:
+    rows = (
+        ("R1", 2, "Software\\A", "One", "##escaped#hash", "WixExe"),
+        ("R2", 2, "Software\\B", "Two", "#xzz", "WixExe"),
+        ("R3", 2, "Software\\C", "Three", "#", "WixExe"),
+        ("R4", 2, "Software\\D", "Four", "-", "WixExe"),
+        ("R5", 2, "Software\\E", "Five", "#%ab", "WixExe"),
+    )
+    reg = decode_database_inventory(
+        build_msi_database_bytes(
+            registry_rows=rows, component_rows=FIXTURE_COMPONENTS
+        )
+    ).registry
+    assert reg.entries[0]["value_category"] == "string"  # documented escape
+    assert reg.entries[1]["value_category"] == "malformed"  # non-hex #x
+    assert reg.entries[2]["value_category"] == "malformed"  # bare "#"
+    # a value of "-" with non-null Value is a string declaration, not a
+    # key operation (markers apply only when Value is null)
+    assert reg.entries[3]["declared_operation"] == "value_declared"
+    assert reg.entries[3]["value_category"] == "string"
+    assert reg.entries[4]["value_category"] == "expandable_string"
+
+
+def test_registry_schema_refusals() -> None:
+    for columns, expected in (
+        (
+            DEFAULT_REGISTRY_COLUMNS[1:],
+            "registry:registry_column_missing_or_not_string",
+        ),
+        (
+            (("Registry", 0x9D14), ("Root", 0x9D14)) + DEFAULT_REGISTRY_COLUMNS[2:],
+            "registry:root_column_missing_or_not_integer",
+        ),
+        (
+            DEFAULT_REGISTRY_COLUMNS[:2] + DEFAULT_REGISTRY_COLUMNS[3:],
+            "registry:key_column_missing_or_not_string",
+        ),
+        (
+            DEFAULT_REGISTRY_COLUMNS[:3]
+            + (("Name", 0x8104),)
+            + DEFAULT_REGISTRY_COLUMNS[4:],
+            "registry:name_column_not_string",
+        ),
+        (
+            DEFAULT_REGISTRY_COLUMNS[:5],
+            "registry:component_column_missing_or_not_string",
+        ),
+    ):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                file_rows=FIXTURE_FILES[:1],
+                registry_rows=REGISTRY_ROWS[:2],
+                registry_columns=columns,
+            )
+        )
+        assert result.registry.status == "schema_unsupported", expected
+        assert result.registry.detail == expected
+        assert result.launch_conditions.status == "launch_condition_table_absent"
+
+
+def test_registry_required_cells_missing_or_bad_refs() -> None:
+    def one_row(
+        registry_raw: int, root_raw: int, key_raw: int,
+        name_raw: int, value_raw: int, component_raw: int,
+    ) -> bytes:
+        return struct.pack(
+            "<6H",
+            registry_raw,
+            root_raw,
+            key_raw,
+            name_raw,
+            value_raw,
+            component_raw,
+        )
+
+    # bad primary-key reference
+    bad_pk = decode_database_inventory(
+        build_msi_database_bytes(
+            registry_rows=REGISTRY_ROWS[:1],
+            registry_override=one_row(0x9FFF, 0x8002, 1, 0, 0, 1),
+        )
+    ).registry
+    assert (bad_pk.rows_read, bad_pk.rows_decoded, bad_pk.rows_invalid) == (1, 0, 1)
+    # null Root (raw 0): Root is required
+    null_root = decode_database_inventory(
+        build_msi_database_bytes(
+            registry_rows=REGISTRY_ROWS[:1],
+            registry_override=one_row(1, 0, 1, 0, 0, 1),
+        )
+    ).registry
+    assert (null_root.rows_decoded, null_root.rows_invalid) == (0, 1)
+    # null Key: required
+    null_key = decode_database_inventory(
+        build_msi_database_bytes(
+            registry_rows=REGISTRY_ROWS[:1],
+            registry_override=one_row(1, 0x8002, 0, 0, 0, 1),
+        )
+    ).registry
+    assert (null_key.rows_decoded, null_key.rows_invalid) == (0, 1)
+    # bad Name reference stays decodable: Name is nullable
+    bad_name = decode_database_inventory(
+        build_msi_database_bytes(
+            registry_rows=REGISTRY_ROWS[:1],
+            registry_override=one_row(1, 0x8002, 1, 0x9FFF, 0, 1),
+        )
+    ).registry
+    assert (bad_name.rows_decoded, bad_name.rows_invalid) == (1, 0)
+    assert bad_name.entries[0]["name_status"] == "unavailable"
+    assert bad_name.duplicate_registry_rows == 0
+
+
+def test_registry_root_zero_and_integer_width() -> None:
+    # Root 0 (documented HKEY_CLASSES_ROOT) is encodable: raw 0x8000
+    # decodes to the integer 0, not to the null cell. Pool refs 1..5
+    # resolve to whateverStrings the fixture already holds; only the
+    # Root classification is asserted.
+    hkcr = decode_database_inventory(
+        build_msi_database_bytes(
+            registry_rows=REGISTRY_ROWS[:1],
+            registry_override=struct.pack("<6H", 1, 0x8000, 1, 1, 1, 1),
+        )
+    ).registry
+    assert hkcr.rows_decoded == 1 and hkcr.rows_invalid == 0
+    entry = hkcr.entries[0]
+    assert entry["root_value"] == 0
+    assert entry["root_label"] == "hkey_classes_root"
+    assert entry["root_status"] == "decoded"
+    # an i4-declared Root column decodes exactly per its declared width,
+    # including the installation-context -1
+    columns = DEFAULT_REGISTRY_COLUMNS[:1] + (
+        ("Root", 0x8104),
+    ) + DEFAULT_REGISTRY_COLUMNS[2:]
+    wide = decode_database_inventory(
+        build_msi_database_bytes(
+            registry_rows=REGISTRY_ROWS,
+            registry_columns=columns,
+            component_rows=FIXTURE_COMPONENTS,
+        )
+    ).registry
+    assert wide.status == "decoded"
+    assert (wide.rows_read, wide.rows_decoded, wide.rows_invalid) == (8, 8, 0)
+    assert wide.entries[0]["root_value"] == 2
+    assert wide.entries[2]["root_value"] == -1
+    assert wide.entries[6]["root_value"] == 7
+
+
+def test_registry_misaligned_and_fat_and_shared_mirror() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1],
+            component_rows=FIXTURE_COMPONENTS,
+            registry_rows=REGISTRY_ROWS,
+            registry_override=b"\x01",
+        )
+    )
+    assert result.registry.status == "unreadable"
+    assert result.registry.detail == "table_rows_misaligned"
+    assert result.files.status == "decoded"
+    looped = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1],
+            registry_rows=REGISTRY_ROWS,
+            fat_loop_for="registry",
+        )
+    ).registry
+    assert looped.status == "unreadable"
+    mirrored = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            columns_override=b"\x01\x00",
+        )
+    )
+    assert (mirrored.registry.status, mirrored.registry.detail) == (
+        "unreadable",
+        "column_rows_misaligned",
+    )
+
+
+def test_registry_row_and_entry_caps(monkeypatch: pytest.MonkeyPatch) -> None:
+    import malguard.analyzers.msi.database as db
+
+    monkeypatch.setattr(db, "_MAX_REGISTRY_ROWS", 3)
+    capped = decode_database_inventory(
+        build_msi_database_bytes(
+            registry_rows=REGISTRY_ROWS, component_rows=FIXTURE_COMPONENTS
+        )
+    ).registry
+    assert capped.rows_truncated is True
+    assert capped.rows_decoded == 3
+    assert len(capped.entries) == 3
+    monkeypatch.setattr(db, "_MAX_REGISTRY_ROWS", 4096)
+    monkeypatch.setattr(db, "_MAX_REGISTRY_ENTRIES", 2)
+    entry_capped = decode_database_inventory(
+        build_msi_database_bytes(
+            registry_rows=REGISTRY_ROWS, component_rows=FIXTURE_COMPONENTS
+        )
+    ).registry
+    assert entry_capped.rows_truncated is False
+    assert entry_capped.rows_decoded == 8
+    assert entry_capped.entries_truncated is True
+    assert len(entry_capped.entries) == 2
+
+
+def test_registry_caps_and_sanitization_and_leak() -> None:
+    import json
+
+    reg = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=FIXTURE_COMPONENTS,
+            registry_rows=(
+                (
+                    "R1",
+                    2,
+                    "Software\\M\xf6d\xfcl caf\xe9",
+                    "Name",
+                    "SuperSecretLicense42",
+                    "WixExe",
+                ),
+                ("R2", 2, "Software\\Bell\x07Path", "Other", "<script>alert(1)</script>", "WixExe"),
+            ),
+        )
+    ).registry
+    payload = json.dumps(reg.as_payload(), ensure_ascii=False)
+    assert "SecretLicense" not in payload  # value text never surfaces
+    assert "script" not in payload.lower()
+    first, second = reg.entries
+    assert first["key"] == "Software\\M\xf6d\xfcl caf\xe9"  # Unicode kept
+    assert first["value_data_length"] == 20
+    assert "Bell" in second["key"] and "\x07" not in second["key"]
+
+
+def test_features_expose_registry_allowlist(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            registry_rows=REGISTRY_ROWS,
+            component_rows=FIXTURE_COMPONENTS,
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["registry_status"] == "decoded"
+    assert features["registry_decoded"] is True
+    inventory = features["registry_inventory"]
+    assert set(inventory) == {
+        "status",
+        "detail",
+        "decoded",
+        "rows_read",
+        "rows_decoded",
+        "rows_invalid",
+        "rows_truncated",
+        "entries",
+        "entries_truncated",
+        "distinct_roots",
+        "root_counts",
+        "default_value_rows",
+        "key_operation_rows",
+        "value_declared_rows",
+        "component_names_known",
+        "references_resolved",
+        "references_missing",
+        "references_unknown",
+        "duplicate_registry_rows",
+    }
+    for entry in inventory["entries"]:
+        assert set(entry) <= {
+            "root_value",
+            "root_label",
+            "root_status",
+            "key",
+            "name_status",
+            "value_data_status",
+            "value_data_length",
+            "value_category",
+            "declared_operation",
+            "component_status",
+        }
+        assert "value_data" not in entry and "name" not in entry
+    assert not any("risk" in key or "verdict" in key for key in features)
+    assert features["table_contents_decoded"] is False
+
+
+def test_summary_wires_registry_inventory(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            registry_rows=REGISTRY_ROWS,
+            component_rows=FIXTURE_COMPONENTS,
+        )
+    )
+    summary = inspect_msi_bytes(path.read_bytes())
+    assert summary.registry_attempted
+    assert summary.registry_status == "decoded"
+    assert summary.registry_inventory["rows_decoded"] == 8
+    assert summary.registry_inventory["root_counts"]["hkey_local_machine"] == 4

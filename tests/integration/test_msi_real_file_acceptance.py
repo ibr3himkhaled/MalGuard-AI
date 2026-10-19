@@ -988,3 +988,157 @@ class TestRealLaunchUpgradeInventory:
             # everything decoded in earlier sprints stays intact beside this
             assert features["custom_action_status"] == "decoded"
             assert features["media_table_status"] == "decoded"
+
+class TestRealRegistryInventory:
+    """Registry table decoded from the real databases.
+
+    Nothing here touches the Windows Registry: every check reads
+    *declared* installer metadata, and raw Value payloads are never
+    serialized or logged. WiX's MSI genuinely has no Registry table, so
+    its result is honestly 'registry_table_absent'.
+    """
+
+    @staticmethod
+    def _registry(features: dict) -> dict:
+        inventory = features["registry_inventory"]
+        assert set(inventory) <= {
+            "status",
+            "detail",
+            "decoded",
+            "rows_read",
+            "rows_decoded",
+            "rows_invalid",
+            "rows_truncated",
+            "entries",
+            "entries_truncated",
+            "distinct_roots",
+            "root_counts",
+            "default_value_rows",
+            "key_operation_rows",
+            "value_declared_rows",
+            "component_names_known",
+            "references_resolved",
+            "references_missing",
+            "references_unknown",
+            "duplicate_registry_rows",
+        }
+        for entry in inventory["entries"]:
+            assert set(entry) <= {
+                "root_value",
+                "root_label",
+                "root_status",
+                "key",
+                "name_status",
+                "value_data_status",
+                "value_data_length",
+                "value_category",
+                "declared_operation",
+                "component_status",
+            }
+            # the raw Value payload text is never part of the inventory
+            assert "value_data" not in entry
+        return inventory
+
+    def test_wix_registry_table_absent(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_wix_msi())
+        assert features["registry_status"] == "registry_table_absent"
+        assert features["registry_decoded"] is False
+        reg = self._registry(features)
+        assert reg["rows_read"] == 0 and reg["entries"] == []
+        # the other inventories remain intact beside the absent table
+        assert features["launch_condition_status"] == "decoded"
+        assert features["upgrade_status"] == "decoded"
+
+    def test_node_registry_declarations(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_node_msi())
+        assert features["registry_status"] == "decoded"
+        reg = self._registry(features)
+        assert (reg["rows_read"], reg["rows_decoded"], reg["rows_invalid"]) == (
+            6,
+            6,
+            0,
+        )
+        assert reg["rows_truncated"] is False
+        assert reg["distinct_roots"] == 2
+        assert reg["root_counts"] == {
+            "hkey_local_machine": 3,
+            "hkey_current_user": 3,
+        }
+        assert reg["duplicate_registry_rows"] == 0
+        assert (reg["default_value_rows"], reg["key_operation_rows"]) == (0, 0)
+        assert reg["value_declared_rows"] == 6
+        assert (reg["references_resolved"], reg["references_missing"]) == (6, 0)
+        first, second = reg["entries"][:2]
+        assert first["root_value"] == 2
+        assert first["root_label"] == "hkey_local_machine"
+        assert first["key"] == "SOFTWARE\\Node.js"
+        assert first["name_status"] == "present"
+        assert first["value_data_status"] == "present_not_exposed"
+        assert first["value_data_length"] == 12
+        assert first["value_category"] == "string"
+        assert first["declared_operation"] == "value_declared"
+        assert first["component_status"] == "resolved"
+        assert second["root_label"] == "hkey_current_user"
+        assert second["value_category"] == "integer"
+        assert second["value_data_length"] == 2
+
+    def test_mercurial_registry_declarations(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_mercurial_msi())
+        assert features["registry_status"] == "decoded"
+        reg = self._registry(features)
+        assert (reg["rows_read"], reg["rows_decoded"], reg["rows_invalid"]) == (
+            5,
+            5,
+            0,
+        )
+        assert reg["distinct_roots"] == 2
+        assert reg["root_counts"] == {
+            "hkey_current_user": 1,
+            "hkey_local_machine": 4,
+        }
+        # documented: a null Name means the data target the default value
+        assert reg["default_value_rows"] == 1
+        assert reg["key_operation_rows"] == 0
+        assert reg["value_declared_rows"] == 0
+        # the four SideBySide rows declare neither Name text nor Value data:
+        # honestly 'unknown', never fabricated
+        unknown_rows = [
+            e
+            for e in reg["entries"]
+            if e["declared_operation"] == "unknown"
+        ]
+        assert len(unknown_rows) == 4
+        assert all(e["name_status"] == "default_value" for e in unknown_rows)
+        assert all(e["value_data_status"] == "absent" for e in unknown_rows)
+        first = reg["entries"][0]
+        assert first["root_value"] == 1
+        assert first["root_label"] == "hkey_current_user"
+        assert first["name_status"] == "default_value"
+        assert first["declared_operation"] == "default_value_declared"
+        assert first["value_category"] == "string"
+        assert first["value_data_length"] == 12
+        assert first["component_status"] == "resolved"
+        assert reg["references_resolved"] == 5
+        assert reg["references_missing"] == 0
+
+    def test_registry_decoding_never_adds_risk_or_payload(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        for msi_path in (_real_wix_msi(), _real_node_msi(), _real_mercurial_msi()):
+            features = extract_msi_features(msi_path)
+            serialized = json.dumps(
+                features["registry_inventory"], ensure_ascii=False
+            )
+            # no registry value data may appear under any name
+            assert "value_data:" not in serialized
+            assert not any(
+                "risk" in key or "verdict" in key for key in features
+            )

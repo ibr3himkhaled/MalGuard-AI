@@ -88,6 +88,14 @@ __all__ = [
     "REMOVE_STATUSES",
     "ACTION_PROPERTY_STATUSES",
     "VERSION_BOUND_STATUSES",
+    "RegistryInventory",
+    "REGISTRY_STATUSES",
+    "REGISTRY_ROOT_LABELS",
+    "REGISTRY_NAME_STATUSES",
+    "REGISTRY_VALUE_STATUSES",
+    "REGISTRY_VALUE_CATEGORIES",
+    "REGISTRY_DECLARED_OPERATIONS",
+    "REGISTRY_COMPONENT_STATUSES",
     "PackageProperties",
     "decode_database_inventory",
     "decode_package_properties",
@@ -338,6 +346,86 @@ _GUID_PATTERN = re.compile(
 #: continues with letters, digits, underscores or periods.
 _IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]{0,254}$")
 
+#: Honest, mutually exclusive outcomes of one Registry-table decode.
+REGISTRY_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "registry_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
+#: Documented Registry.Root meanings (Microsoft Learn "Registry Table").
+#: -1 keeps the root installation-context dependent (per-user → HKCU,
+#: per-machine → HKLM); 0 declares HKEY_CLASSES_ROOT with the same
+#: context-dependent hive write; 1/2/3 declare HKCU/HKLM/HKUS. Any other
+#: decoded value is reported as unknown — never guessed.
+REGISTRY_ROOT_LABELS: dict[int, str] = {
+    -1: "installation_context_dependent",
+    0: "hkey_classes_root",
+    1: "hkey_current_user",
+    2: "hkey_local_machine",
+    3: "hkey_users",
+}
+
+#: Honest per-row Name-cell states. A null Name is documented as "the
+#: Value data are written to the default registry key" — never silently
+#: replaced with an arbitrary name.
+REGISTRY_NAME_STATUSES: tuple[str, ...] = (
+    "present",
+    "default_value",
+    "unavailable",
+    None,
+)
+
+#: Honest per-row Value-cell states. Raw payload text is never exposed;
+#: only presence, a bounded length and the documented prefix category.
+REGISTRY_VALUE_STATUSES: tuple[str, ...] = (
+    "present_not_exposed",
+    "absent",
+    "unavailable",
+)
+
+#: Documented Registry.Value prefix categories (Microsoft Learn
+#: "Registry Table"): ``#x`` hex → REG_BINARY, ``#%`` → REG_EXPAND_SZ,
+#: ``#`` → REG_DWORD, a contained ``[~]`` → REG_MULTI_SZ, ``##``-leading
+#: values have the first ``#`` documented as ignored and stay strings,
+#: everything else is REG_SZ. Category labels are declared metadata
+#: only — data is never interpreted beyond the prefix.
+REGISTRY_VALUE_CATEGORIES: tuple[str, ...] = (
+    "string",
+    "integer",
+    "hex_binary",
+    "expandable_string",
+    "multi_string",
+    "malformed",
+)
+
+#: Conservative declared-operation classification backed by the
+#: documented Name/Value interplay: a Name of ``+``/``-``/``*`` with a
+#: null Value declares key create/delete/manage behavior; a null Name
+#: with data declares a default-value write; otherwise a value
+#: declaration. Nothing here proves a write succeeded or will happen.
+REGISTRY_DECLARED_OPERATIONS: tuple[str, ...] = (
+    "value_declared",
+    "default_value_declared",
+    "key_create_on_install",
+    "key_delete_on_uninstall",
+    "key_create_and_delete_on_uninstall",
+    "unknown",
+)
+
+#: Honest per-row Component_ relationship states (existing bounded
+#: Component-table inventory).
+REGISTRY_COMPONENT_STATUSES: tuple[str, ...] = (
+    "resolved",
+    "unresolved",
+    "unknown",
+)
+
 _FREESECT = 0xFFFFFFFF
 _ENDOFCHAIN = 0xFFFFFFFE
 #: MS-CFB: streams smaller than this live in the root entry's mini stream.
@@ -371,6 +459,7 @@ _MAX_CUSTOM_ACTION_BYTES = 2 * 1024 * 1024
 _MAX_SEQUENCE_TABLE_BYTES = 2 * 1024 * 1024
 _MAX_LAUNCH_CONDITION_BYTES = 512 * 1024
 _MAX_UPGRADE_BYTES = 1024 * 1024
+_MAX_REGISTRY_BYTES = 2 * 1024 * 1024
 _MAX_FILE_ROWS = 20000
 _MAX_FILE_INVENTORY_ENTRIES = 128
 _MAX_COMPONENT_ROWS = 60000
@@ -384,6 +473,8 @@ _MAX_LAUNCH_CONDITION_ROWS = 4096
 _MAX_LAUNCH_CONDITION_ENTRIES = 128
 _MAX_UPGRADE_ROWS = 4096
 _MAX_UPGRADE_ENTRIES = 128
+_MAX_REGISTRY_ROWS = 4096
+_MAX_REGISTRY_ENTRIES = 128
 _MAX_FILENAME_LENGTH = 256
 _MAX_EXTENSION_LENGTH = 16
 _MAX_CABINET_NAME_LENGTH = 128
@@ -398,6 +489,8 @@ _MAX_UPGRADE_CODE_LENGTH = 64
 _MAX_LANGUAGE_TOKENS = 65
 _MAX_LANGUAGE_ENTRIES = 32
 _MAX_REMOVE_ENTRIES = 128
+_MAX_REGISTRY_KEY_LENGTH = 256
+_MAX_REGISTRY_VALUE_REPORT = 65535
 #: Overflow-safe aggregate bound: declared sizes saturate here and say so
 #: instead of growing without bound.
 _MAX_DECLARED_SIZE_TOTAL = 1 << 48
@@ -438,6 +531,7 @@ _READER_CAPS: dict[str, int] = {
     "installuisequence": _MAX_SEQUENCE_TABLE_BYTES,
     "launchcondition": _MAX_LAUNCH_CONDITION_BYTES,
     "upgrade": _MAX_UPGRADE_BYTES,
+    "registry": _MAX_REGISTRY_BYTES,
 }
 
 _TABLE_MARKER = "\u4840"
@@ -855,6 +949,65 @@ class UpgradeInventory:
 
 
 @dataclass
+class RegistryInventory:
+    """One bounded, honest attempt at the Registry table.
+
+    Nothing here contacts the Windows Registry: rows are *declarations*
+    in the installer database. Key paths are sanitized inert text,
+    value payload contents are never exposed (presence, bounded length
+    and documented prefix categories only), and component references are
+    relationship statuses against the already-Decoded Component
+    inventory. No row proves a key exists on the machine or that any
+    value will be written.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    entries: list[dict[str, object]] = field(default_factory=list)
+    entries_truncated: bool = False
+    distinct_roots: int = 0
+    root_counts: dict[str, int] = field(default_factory=dict)
+    default_value_rows: int = 0
+    key_operation_rows: int = 0
+    value_declared_rows: int = 0
+    component_names_known: int = 0
+    references_resolved: int = 0
+    references_missing: int = 0
+    references_unknown: int = 0
+    duplicate_registry_rows: int = 0
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "entries": list(self.entries),
+            "entries_truncated": self.entries_truncated,
+            "distinct_roots": self.distinct_roots,
+            "root_counts": dict(self.root_counts),
+            "default_value_rows": self.default_value_rows,
+            "key_operation_rows": self.key_operation_rows,
+            "value_declared_rows": self.value_declared_rows,
+            "component_names_known": self.component_names_known,
+            "references_resolved": self.references_resolved,
+            "references_missing": self.references_missing,
+            "references_unknown": self.references_unknown,
+            "duplicate_registry_rows": self.duplicate_registry_rows,
+        }
+
+
+@dataclass
 class DatabaseInventory:
     """Everything one bounded database decode reports."""
 
@@ -864,6 +1017,7 @@ class DatabaseInventory:
     custom_actions: CustomActionInventory
     launch_conditions: LaunchConditionInventory
     upgrade: UpgradeInventory
+    registry: RegistryInventory
 
 
 def _sanitize_text(value: str, limit: int) -> str:
@@ -2313,6 +2467,270 @@ def _decode_upgrade(
     return inventory
 
 
+def _signed_int_value(value: int, width: int) -> int:
+    """Re-sign an XOR-debiased integer cell by its declared width."""
+    bits = width * 8
+    if bits and value >= 1 << (bits - 1):
+        return value - (1 << bits)
+    return value
+
+
+def _registry_root_label(value: int) -> tuple[int, str | None]:
+    """Documented Root meanings only; anything else stays unknown."""
+    return value, REGISTRY_ROOT_LABELS.get(value)
+
+
+def _registry_value_category(text: str) -> str:
+    """Documented Registry.Value prefix interpretation only.
+
+    The payload text stays local: this returns a category label, never
+    the content. Prefixes verified against Microsoft Learn's Registry
+    Table page; any representation that fails the documented shape is
+    reported as ``malformed`` rather than guessed.
+    """
+    if text.startswith("##"):
+        # documented: two or more leading '#' — the first is ignored,
+        # the value is interpreted and stored as a string
+        return "string"
+    if text.startswith("#x"):
+        rest = text[2:]
+        if rest and all(ch in "0123456789abcdefABCDEF" for ch in rest):
+            return "hex_binary"
+        return "malformed"
+    if text.startswith("#%"):
+        return "expandable_string" if len(text) > 2 else "malformed"
+    if text.startswith("#"):
+        rest = text[1:]
+        if rest and rest.isdigit():
+            return "integer"
+        return "malformed"
+    if "[~]" in text:
+        return "multi_string"
+    return "string"
+
+
+def _decode_registry(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+) -> RegistryInventory:
+    """Decode the bounded Registry table (declared registry metadata).
+
+    Key paths are sanitized inert text; value payloads are never
+    exposed; roots are labeled only where Microsoft Learn's Registry
+    Table page establishes the meaning; component references resolve
+    against the existing bounded Component inventory only. Nothing is
+    ever read from, written to or resolved on the local machine.
+    """
+    inventory = RegistryInventory(attempted=True, decoded=False, status="decoded")
+
+    def fail(status: str, detail: str | None = None) -> RegistryInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    blocks = _column_blocks(payloads)
+    if blocks is None:
+        return fail("unreadable", "column_rows_misaligned")
+    stream_status, stream_detail, payload = _table_stream_status(
+        reader, "registry"
+    )
+    if stream_status == "absent":
+        return fail("registry_table_absent")
+    if stream_status != "present":
+        return fail(stream_status, stream_detail)
+    try:
+        columns = _table_schema(strings, blocks, "registry")
+    except ValueError as exc:
+        return fail("schema_unsupported", str(exc))
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    if "registry" not in widths or not widths["registry"][1]:
+        return fail(
+            "schema_unsupported", "registry:registry_column_missing_or_not_string"
+        )
+    if "root" not in widths or widths["root"][1]:
+        return fail(
+            "schema_unsupported", "registry:root_column_missing_or_not_integer"
+        )
+    if "key" not in widths or not widths["key"][1]:
+        return fail("schema_unsupported", "registry:key_column_missing_or_not_string")
+    for optional in ("name", "value"):
+        if optional in widths and not widths[optional][1]:
+            return fail("schema_unsupported", f"registry:{optional}_column_not_string")
+    if "component_" not in widths or not widths["component_"][1]:
+        return fail(
+            "schema_unsupported", "registry:component_column_missing_or_not_string"
+        )
+    try:
+        rows, cells = _decode_table_cells(payload, columns)
+    except ValueError as exc:
+        return fail("unreadable", str(exc))
+    inventory.rows_read = rows
+    if rows > _MAX_REGISTRY_ROWS:
+        inventory.rows_truncated = True
+    processed = min(rows, _MAX_REGISTRY_ROWS)
+
+    registry_cells = cells["registry"]
+    root_cells = cells["root"]
+    key_cells = cells["key"]
+    root_width = widths["root"][0]
+
+    # Component names for relationship status only — the existing helper
+    # is reused verbatim and its output never enters any payload.
+    component_names, (component_status, _detail, _rr, _rd, _rt) = (
+        _decode_component_table(reader, strings, blocks)
+    )
+    if component_status == "decoded":
+        inventory.component_names_known = len(component_names)
+
+    seen_registry: set[str] = set()
+    root_labels: dict[str, int] = {}
+    component_folded = {
+        name.casefold() for name in component_names
+    } if component_status == "decoded" else set()
+    for row_index in range(processed):
+        try:
+            registry_id = _string_cell(registry_cells[row_index], strings)
+        except ValueError:
+            inventory.rows_invalid += 1  # Registry is the primary key
+            continue
+        root_raw = _int_cell(root_cells[row_index], root_width)
+        try:
+            key_text = _string_cell(key_cells[row_index], strings)
+        except ValueError:
+            key_text = None
+        try:
+            component_text = _string_cell(
+                cells["component_"][row_index], strings
+            )
+        except ValueError:
+            component_text = None
+        if (
+            registry_id is None
+            or root_raw is None
+            or key_text is None
+            or component_text is None
+        ):
+            # Registry, Root, Key and Component_ are all required (null
+            # is not documented for any of them)
+            inventory.rows_invalid += 1
+            continue
+        folded = registry_id.casefold()
+        if folded in seen_registry:
+            inventory.duplicate_registry_rows += 1
+        else:
+            seen_registry.add(folded)
+        root_value, root_label = _registry_root_label(
+            _signed_int_value(root_raw, root_width)
+        )
+        root_status: str
+        if root_label is None:
+            root_status = "unknown"
+            root_label = "unknown"
+        else:
+            root_status = "decoded"
+        root_labels[root_label] = root_labels.get(root_label, 0) + 1
+
+        name_status: str | None
+        name_text: str | None
+        if "name" in widths:
+            try:
+                name_text = _string_cell(cells["name"][row_index], strings)
+            except ValueError:
+                name_status = "unavailable"
+                name_text = None
+            else:
+                name_status = "default_value" if name_text is None else "present"
+        else:  # Name column entirely absent from the schema
+            name_status = None
+            name_text = None
+
+        value_status: str | None
+        value_length: int | None = None
+        value_category: str | None = None
+        if "value" in widths:
+            try:
+                value_text = _string_cell(cells["value"][row_index], strings)
+            except ValueError:
+                value_status = "unavailable"
+            else:
+                if value_text is None:
+                    value_status = "absent"
+                else:
+                    value_status = "present_not_exposed"
+                    value_length = min(
+                        len(value_text), _MAX_REGISTRY_VALUE_REPORT
+                    )
+                    value_category = _registry_value_category(value_text)
+        else:  # Value column entirely absent from the schema
+            value_status = None
+
+        if name_status == "present" and value_status in ("absent", None):
+            if name_text == "+":
+                operation = "key_create_on_install"
+            elif name_text == "-":
+                operation = "key_delete_on_uninstall"
+            elif name_text == "*":
+                operation = "key_create_and_delete_on_uninstall"
+            else:
+                operation = "unknown"
+        elif name_status in ("present", "unavailable", None):
+            # a present Name with data declares a value; any other shape
+            # is not established by the documented table
+            operation = (
+                "value_declared"
+                if name_status == "present" and value_status not in ("absent", None)
+                else "unknown"
+            )
+        else:  # name_status == "default_value"
+            operation = (
+                "default_value_declared"
+                if value_status not in ("absent", None)
+                else "unknown"
+            )
+
+        if component_status == "decoded":
+            if component_text.casefold() in component_folded:
+                component_ref_status = "resolved"
+                inventory.references_resolved += 1
+            else:
+                component_ref_status = "unresolved"
+                inventory.references_missing += 1
+        else:
+            component_ref_status = "unknown"
+            inventory.references_unknown += 1
+
+        if operation == "default_value_declared":
+            inventory.default_value_rows += 1
+        elif operation.startswith("key_"):
+            inventory.key_operation_rows += 1
+        elif operation == "value_declared":
+            inventory.value_declared_rows += 1
+
+        inventory.rows_decoded += 1
+        if len(inventory.entries) < _MAX_REGISTRY_ENTRIES:
+            inventory.entries.append(
+                {
+                    "root_value": root_value,
+                    "root_label": root_label,
+                    "root_status": root_status,
+                    "key": _sanitize_text(key_text, _MAX_REGISTRY_KEY_LENGTH),
+                    "name_status": name_status,
+                    "value_data_status": value_status,
+                    "value_data_length": value_length,
+                    "value_category": value_category,
+                    "declared_operation": operation,
+                    "component_status": component_ref_status,
+                }
+            )
+        else:
+            inventory.entries_truncated = True
+    inventory.distinct_roots = len(root_labels)
+    inventory.root_counts = root_labels
+    inventory.decoded = True
+    return inventory
+
+
 def _decode_custom_actions_table(
     reader: _BoundedCfbReader, strings: list[str], blocks: list[list[int]]
 ) -> CustomActionInventory:
@@ -2767,6 +3185,12 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            RegistryInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
         )
     assert reader is not None and payloads is not None and strings is not None
     files, media = _decode_file_inventory(reader, payloads, strings)
@@ -2777,6 +3201,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         _decode_custom_actions(reader, strings, payloads),
         _decode_launch_conditions(reader, strings, payloads),
         _decode_upgrade(reader, strings, payloads),
+        _decode_registry(reader, strings, payloads),
     )
 
 
