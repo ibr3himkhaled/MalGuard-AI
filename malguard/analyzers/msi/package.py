@@ -119,6 +119,11 @@ class MsiSummary:
     feature_status: str = "not_attempted"
     feature_detail: str | None = None
     feature_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- Directory table (bounded; hierarchy validation, keys withheld) ----
+    directory_attempted: bool = False
+    directory_status: str = "not_attempted"
+    directory_detail: str | None = None
+    directory_inventory: dict[str, object] = field(default_factory=dict)
 
 
 def inspect_msi_file(file_path: Path) -> MsiSummary:
@@ -240,3 +245,8 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.feature_status = features.status
     summary.feature_detail = features.detail
     summary.feature_inventory = features.as_payload()
+    directories = attempt.directories
+    summary.directory_attempted = directories.attempted
+    summary.directory_status = directories.status
+    summary.directory_detail = directories.detail
+    summary.directory_inventory = directories.as_payload()

@@ -90,6 +90,15 @@ package metadata; the honesty keys state the boundaries outright:
   Feature_Parent relationships are folded into aggregate counts only.
   Resolution never implies that a Feature is installed, selected or
   advertised; nothing here is a risk input.
+* ``directory_inventory`` carries the bounded Directory-table summary
+  that validates the package's declared directory hierarchy against the
+  documented conventions: keys and parent identifiers are withheld,
+  roots follow the documented null-or-self-parent rule without being
+  rewritten, DefaultDir values are parsed as syntax classes only
+  (short|long pairs, ``target:source`` splits, the ``.`` marker,
+  property-shaped tokens) and never resolved or joined into paths, and
+  parent cycles are counted by a bounded iterative walk. Nothing here
+  is a risk input and nothing implies a host directory exists.
 * ``table_contents_decoded`` is still always ``False`` — defined as the
   *general* ability to decode arbitrary table rows (``CustomAction``
   targets, ``Directory`` paths, embedded-cabinet references), which no
@@ -216,6 +225,13 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "feature_status": summary.feature_status,
         "feature_decoded": summary.feature_status == "decoded",
         "feature_inventory": dict(summary.feature_inventory),
+        # ---- bounded Directory inventory (documented hierarchy validation;
+        # keys withheld, parent/root/cycle aggregates only, no path
+        # construction, never a risk input) ----
+        "directory_attempted": summary.directory_attempted,
+        "directory_status": summary.directory_status,
+        "directory_decoded": summary.directory_status == "decoded",
+        "directory_inventory": dict(summary.directory_inventory),
         # ---- structural validation and window honesty ----
         "structural_warnings": summary.structural_warnings,
         "file_size": summary.file_size,

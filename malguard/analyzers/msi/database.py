@@ -122,6 +122,8 @@ __all__ = [
     "FeatureTableInventory",
     "FEATURE_STATUSES",
     "SHORTCUT_TARGET_RESOLUTION_STATUSES",
+    "DirectoryInventory",
+    "DIRECTORY_STATUSES",
     "PackageProperties",
     "decode_database_inventory",
     "decode_package_properties",
@@ -637,7 +639,20 @@ SHORTCUT_PRESENCE_STATUSES: tuple[str, ...] = (
 SHORTCUT_REFERENCE_STATUSES: tuple[str, ...] = (
     "resolved",
     "unresolved",
+    "ambiguous",
     "unavailable",
+)
+
+#: Honest, mutually exclusive outcomes of one Directory-table decode.
+DIRECTORY_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "directory_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
 )
 
 #: Honest Directory-basis outcomes used for Directory_/WkDir mapping.
@@ -710,6 +725,7 @@ _MAX_SERVICE_CONTROL_BYTES = 512 * 1024
 _MAX_SHORTCUT_BYTES = 512 * 1024
 _MAX_DIRECTORY_BYTES = 256 * 1024
 _MAX_FEATURE_BYTES = 512 * 1024
+_MAX_DEFAULTDIR_LENGTH = 256
 _MAX_FILE_ROWS = 20000
 _MAX_FILE_INVENTORY_ENTRIES = 128
 _MAX_COMPONENT_ROWS = 60000
@@ -733,6 +749,8 @@ _MAX_SHORTCUT_ROWS = 4096
 _MAX_SHORTCUT_ENTRIES = 128
 _MAX_DIRECTORY_ROWS = 4096
 _MAX_FEATURE_ROWS = 4096
+_MAX_DIRECTORY_KEY_LENGTH = 128  # bounded analyzer limit; merge-module
+# style dotted identifiers legitimately exceed short name lengths
 _MAX_FILENAME_LENGTH = 256
 _MAX_EXTENSION_LENGTH = 16
 _MAX_CABINET_NAME_LENGTH = 128
@@ -1444,6 +1462,7 @@ class ShortcutInventory:
     directory_references_resolved: int = 0
     directory_references_unresolved: int = 0
     directory_references_unavailable: int = 0
+    directory_references_ambiguous: int = 0
     component_references_resolved: int = 0
     component_references_missing: int = 0
     component_references_unknown: int = 0
@@ -1484,6 +1503,7 @@ class ShortcutInventory:
             "directory_references_resolved": self.directory_references_resolved,
             "directory_references_unresolved": self.directory_references_unresolved,
             "directory_references_unavailable": self.directory_references_unavailable,
+            "directory_references_ambiguous": self.directory_references_ambiguous,
             "component_references_resolved": self.component_references_resolved,
             "component_references_missing": self.component_references_missing,
             "component_references_unknown": self.component_references_unknown,
@@ -1554,6 +1574,86 @@ class FeatureTableInventory:
 
 
 @dataclass
+class DirectoryInventory:
+    """One bounded, honest attempt at the Directory table.
+
+    Decodes the documented ``Directory`` (Identifier primary key),
+    ``Directory_Parent`` (nullable Identifier) and ``DefaultDir``
+    (`targetname[:sourcename]`, optional ``short|long`` pairs, documented
+    ``.`` no-subdirectory marker) semantics — strictly hierarchically:
+    parent references are resolved casefolded against the complete key
+    set, roots per the documented null-or-self-parent convention, and
+    parent cycles are detected by a bounded iterative walk (no
+    recursion, no path construction, no filesystem or property
+    evaluation). Primary keys are kept strictly internal in
+    ``_key_counts`` — used to back Shortcut ``Directory_``/``WkDir``
+    resolution — and are never serialized; every public field is an
+    aggregate count or status. None of this is a risk input, and nothing
+    here implies a directory exists on the host system.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    keys_known: int = 0
+    duplicate_directory_keys: int = 0
+    invalid_directory_keys: int = 0
+    roots_null_parent: int = 0
+    roots_self_parent: int = 0
+    roots_targetdir_shaped: int = 0
+    parent_references_resolved: int = 0
+    parent_references_unresolved: int = 0
+    parent_references_ambiguous: int = 0
+    parent_references_invalid: int = 0
+    defaultdir_valid: int = 0
+    defaultdir_missing: int = 0
+    defaultdir_unsupported: int = 0
+    defaultdir_period_markers: int = 0
+    defaultdir_source_target_distinct: int = 0
+    defaultdir_short_long_pairs: int = 0
+    defaultdir_property_tokens: int = 0
+    cycles_detected: int = 0
+    relationships_complete: bool = False
+    _key_counts: dict[str, int] = field(default_factory=dict, repr=False)
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "keys_known": self.keys_known,
+            "duplicate_directory_keys": self.duplicate_directory_keys,
+            "invalid_directory_keys": self.invalid_directory_keys,
+            "roots_null_parent": self.roots_null_parent,
+            "roots_self_parent": self.roots_self_parent,
+            "roots_targetdir_shaped": self.roots_targetdir_shaped,
+            "parent_references_resolved": self.parent_references_resolved,
+            "parent_references_unresolved": self.parent_references_unresolved,
+            "parent_references_ambiguous": self.parent_references_ambiguous,
+            "parent_references_invalid": self.parent_references_invalid,
+            "defaultdir_valid": self.defaultdir_valid,
+            "defaultdir_missing": self.defaultdir_missing,
+            "defaultdir_unsupported": self.defaultdir_unsupported,
+            "defaultdir_period_markers": self.defaultdir_period_markers,
+            "defaultdir_source_target_distinct": self.defaultdir_source_target_distinct,
+            "defaultdir_short_long_pairs": self.defaultdir_short_long_pairs,
+            "defaultdir_property_tokens": self.defaultdir_property_tokens,
+            "cycles_detected": self.cycles_detected,
+            "relationships_complete": self.relationships_complete,
+        }
+
+
+@dataclass
 class DatabaseInventory:
     """Everything one bounded database decode reports."""
 
@@ -1568,6 +1668,7 @@ class DatabaseInventory:
     service_controls: ServiceControlInventory
     shortcuts: ShortcutInventory
     features: FeatureTableInventory
+    directories: DirectoryInventory
 
 
 def _sanitize_text(value: str, limit: int) -> str:
@@ -3883,51 +3984,286 @@ def _decode_file_keys(
     return keys, "decoded", None, len(keys)
 
 
-def _decode_directory_names(
+def _parse_defaultdir(
+    text: str,
+) -> tuple[str, str] | None:
+    """Classify one documented DefaultDir value.
+
+    Per the documented Directory-table grammar: a single specification
+    is used for both the target and the source, or a documented single
+    colon separates ``targetname:sourcename``; each side may carry a
+    ``short|long`` pair. Anything the grammar does not clearly support —
+    extra colons, empty sides, malformed pairs or control characters —
+    returns ``None`` so callers can report it as unsupported instead of
+    guessing. The returned specifications are never resolved to paths.
+    """
+    if any(ord(char) < 0x20 for char in text):
+        return None
+    if ":" in text:
+        if text.count(":") != 1:
+            return None
+        target, source = text.split(":")
+        if not target or not source:
+            return None
+    else:
+        target = source = text
+    for spec in (target, source):
+        if spec.count("|") > 1:
+            return None
+        if "|" in spec and (spec[0] == "|" or spec.endswith("|")):
+            return None
+    return target, source
+
+
+def _count_directory_cycles(parent_of: dict[str, str]) -> int:
+    """Count distinct directory records that sit on a parent cycle.
+
+    Iterative gray/black walk over the bounded parent graph: every node
+    is colored at most once, so the work is linear in the number of
+    processed rows and can neither recurse nor loop unboundedly.
+    Self-parent and null-parent roots are not graph edges (they are
+    documented root declarations) and are therefore never reported as
+    cycles.
+    """
+    WHITE, GRAY, BLACK, CYCLE = 0, 1, 2, 3
+    color: dict[str, int] = {}
+    cycle_members = 0
+    step_guard = _MAX_DIRECTORY_ROWS * 4
+    for start in parent_of:
+        state = color.get(start, WHITE)
+        if state in (BLACK, CYCLE):
+            continue
+        path: list[str] = []
+        node = start
+        while True:
+            if step_guard <= 0:
+                path = []
+                break
+            step_guard -= 1
+            state = color.get(node, WHITE)
+            if state == GRAY:
+                index = path.index(node)
+                cycle_members += len(path) - index
+                for member in path[index:]:
+                    color[member] = CYCLE
+                path = path[:index]
+                for member in path:
+                    color[member] = BLACK
+                path = []
+                break
+            if state in (BLACK, CYCLE):
+                for member in path:
+                    color[member] = BLACK
+                path = []
+                break
+            color[node] = GRAY
+            path.append(node)
+            child = parent_of[node]
+            if child not in parent_of:
+                # reaching a root terminates the chain honestly
+                for member in path:
+                    color[member] = BLACK
+                path = []
+                break
+            node = child
+        else:
+            for member in path:
+                color[member] = BLACK
+            path = []
+    return cycle_members
+
+
+def _decode_directories(
     reader: _BoundedCfbReader,
     strings: list[str],
-    blocks: list[list[int]],
-) -> tuple[set[str] | None, str, str | None, int]:
-    """Decode the minimal bounded Directory-name basis.
+    payloads: dict[str, bytes],
+) -> DirectoryInventory:
+    """Decode one bounded, honest Directory-table inventory.
 
-    Returns ``(folded directory identifiers | None, status, detail,
-    count)``. The Directory table is not otherwise decoded by this
-    module: this helper validates the schema, reads the primary-key
-    column only, and exposes the names strictly internally for
-    ``Directory_``/``WkDir`` mapping. A truncated decode yields ``None``
-    so callers cannot claim a reference is undefined from partial data.
+    Validates the actual ``_Columns`` schema (``directory``/``defaultdir``
+    string; ``directory_parent`` string when present), then decodes
+    primary keys, parent references, DefaultDir syntax classes and a
+    bounded parent graph. Returns the public ``DirectoryInventory``
+    aggregate plus the strictly internal casefolded
+    ``_key_counts`` resolution basis handed to the Shortcut decoder.
+    A truncated decode nulls that basis so callers cannot claim a
+    reference is undefined from partial data.
     """
+    blocks = _column_blocks(payloads)
+    if blocks is None:
+        return DirectoryInventory(
+            attempted=True,
+            decoded=False,
+            status="unreadable",
+            detail="column_rows_misaligned",
+        )
     stream_status, stream_detail, payload = _table_stream_status(
         reader, "directory"
     )
     if stream_status == "absent":
-        return None, "directory_table_absent", None, 0
+        return DirectoryInventory(
+            attempted=True, decoded=False, status="directory_table_absent"
+        )
     if stream_status != "present":
-        return None, "unavailable", stream_detail, 0
+        return DirectoryInventory(
+            attempted=True, decoded=False, status=stream_status, detail=stream_detail
+        )
     try:
         columns = _table_schema(strings, blocks, "directory")
     except ValueError as exc:
-        return None, "unavailable", str(exc), 0
+        return DirectoryInventory(
+            attempted=True, decoded=False, status="schema_unsupported", detail=str(exc)
+        )
     widths = {name: (width, is_str) for name, width, is_str in columns}
     if "directory" not in widths or not widths["directory"][1]:
-        return (
-            None,
-            "unavailable",
-            "directory:directory_column_missing_or_not_string",
-            0,
+        return DirectoryInventory(
+            attempted=True,
+            decoded=False,
+            status="schema_unsupported",
+            detail="directory:directory_column_missing_or_not_string",
+        )
+    if "defaultdir" not in widths or not widths["defaultdir"][1]:
+        return DirectoryInventory(
+            attempted=True,
+            decoded=False,
+            status="schema_unsupported",
+            detail="directory:defaultdir_column_missing_or_not_string",
+        )
+    # tolerant of the underscore-less "DirectoryParent" spelling some
+    # databases author; the canonical documented name wins when present
+    parent_column = next(
+        (
+            name
+            for name in widths
+            if name == "directory_parent" or name.replace("_", "") == "directoryparent"
+        ),
+        None,
+    )
+    if parent_column is not None and not widths[parent_column][1]:
+        return DirectoryInventory(
+            attempted=True,
+            decoded=False,
+            status="schema_unsupported",
+            detail="directory:directoryparent_column_not_string",
         )
     try:
         rows, cells = _decode_table_cells(payload, columns)
     except ValueError as exc:
-        return None, "unavailable", str(exc), 0
+        return DirectoryInventory(
+            attempted=True, decoded=False, status="unreadable", detail=str(exc)
+        )
+    inventory = DirectoryInventory(
+        attempted=True, decoded=False, status="decoded", rows_read=rows
+    )
     if rows > _MAX_DIRECTORY_ROWS:
-        return None, "unavailable", "directory_names_truncated", 0
-    names: set[str] = set()
-    for row_index in range(rows):
-        text = _string_cell(cells["directory"][row_index], strings)
-        if text:
-            names.add(text.casefold())
-    return names, "decoded", None, len(names)
+        inventory.rows_truncated = True
+    processed = min(rows, _MAX_DIRECTORY_ROWS)
+
+    key_counts: dict[str, int] = {}
+    for row_index in range(processed):
+        try:
+            key_text = _string_cell(cells["directory"][row_index], strings)
+        except ValueError:
+            inventory.rows_invalid += 1  # Directory is the required primary key
+            continue
+        if key_text is None:
+            inventory.rows_invalid += 1
+            continue
+        inventory.rows_decoded += 1
+        if len(key_text) > _MAX_DIRECTORY_KEY_LENGTH:
+            inventory.invalid_directory_keys += 1
+            continue
+        folded = key_text.casefold()
+        if folded in key_counts:
+            inventory.duplicate_directory_keys += 1
+        key_counts[folded] = key_counts.get(folded, 0) + 1
+
+    # parent resolution runs against the complete decoded key set, so a
+    # forward reference to a later row resolves like any other; the
+    # documented null-or-self-parent convention marks root declarations
+    parent_of: dict[str, str] = {}
+    parent_refs = cells.get(parent_column) if parent_column is not None else None
+    if parent_refs is not None:
+        for row_index in range(processed):
+            try:
+                key_text = _string_cell(cells["directory"][row_index], strings)
+            except ValueError:
+                key_text = None
+            try:
+                parent_text = _string_cell(parent_refs[row_index], strings)
+            except ValueError:
+                inventory.parent_references_invalid += 1
+                continue
+            if key_text is None:
+                # identity unreadable (already counted in rows_invalid)
+                continue
+            if parent_text is None:
+                inventory.roots_null_parent += 1
+                if key_text.casefold() == "targetdir":
+                    inventory.roots_targetdir_shaped += 1
+                continue
+            if parent_text.casefold() == key_text.casefold():
+                # documented explicit self-parent root; never a cycle edge
+                inventory.roots_self_parent += 1
+                if key_text.casefold() == "targetdir":
+                    inventory.roots_targetdir_shaped += 1
+                continue
+            folded = parent_text.casefold()
+            occurrences = key_counts.get(folded, 0)
+            if occurrences == 1:
+                inventory.parent_references_resolved += 1
+            elif occurrences > 1:
+                inventory.parent_references_ambiguous += 1
+            else:
+                inventory.parent_references_unresolved += 1
+            if key_text.casefold() in key_counts:
+                parent_of[key_text.casefold()] = folded
+
+    # DefaultDir is parsed class-only: nothing is joined into a path and
+    # no property (SourceDir, TARGETDIR, folder identifiers) is evaluated
+    defaultdir_refs = cells.get("defaultdir")
+    if defaultdir_refs is not None:
+        for row_index in range(processed):
+            try:
+                text = _string_cell(defaultdir_refs[row_index], strings)
+            except ValueError:
+                inventory.defaultdir_unsupported += 1
+                continue
+            if text is None:
+                inventory.defaultdir_missing += 1
+                continue
+            if len(text) > _MAX_DEFAULTDIR_LENGTH:
+                inventory.defaultdir_unsupported += 1
+                continue
+            parsed = _parse_defaultdir(text)
+            if parsed is None:
+                inventory.defaultdir_unsupported += 1
+                continue
+            target_spec, source_spec = parsed
+            inventory.defaultdir_valid += 1
+            if target_spec != source_spec:
+                inventory.defaultdir_source_target_distinct += 1
+            for spec in (target_spec, source_spec):
+                if spec == ".":
+                    # documented no-subdirectory marker; never a path
+                    inventory.defaultdir_period_markers += 1
+                if "|" in spec:
+                    inventory.defaultdir_short_long_pairs += 1
+                if spec.casefold() in ("sourcedir", "targetdir"):
+                    inventory.defaultdir_property_tokens += 1
+
+    inventory.cycles_detected = (
+        _count_directory_cycles(parent_of) if parent_of else 0
+    )
+    inventory.keys_known = len(key_counts)
+    inventory.relationships_complete = not inventory.rows_truncated
+    inventory.decoded = True
+    if inventory.rows_truncated:
+        # partial inventory: the basis cannot support definite claims
+        inventory._key_counts = {}
+        return inventory
+    inventory._key_counts = key_counts
+    return inventory
 
 
 def _decode_features(
@@ -4036,6 +4372,7 @@ def _decode_shortcuts(
     reader: _BoundedCfbReader,
     strings: list[str],
     payloads: dict[str, bytes],
+    directories: DirectoryInventory,
     feature_basis: dict[str, int] | None,
 ) -> ShortcutInventory:
     """Decode the bounded Shortcut table.
@@ -4141,14 +4478,20 @@ def _decode_shortcuts(
     inventory.file_basis_status = (
         file_status if file_status != "file_table_absent" else "unavailable"
     )
-    directory_names, directory_status, _ddetail, directory_count = (
-        _decode_directory_names(reader, strings, blocks)
-    )
-    inventory.directory_basis_status = directory_status
+    directory_keys = directories._key_counts or None
+    if directory_keys is not None and directories.status != "decoded":
+        directory_keys = None
+    if directories.status == "decoded":
+        inventory.directory_basis_status = (
+            "decoded" if directory_keys else "unavailable"
+        )
+    elif directories.status == "directory_table_absent":
+        inventory.directory_basis_status = "directory_table_absent"
+    else:
+        inventory.directory_basis_status = "unavailable"
+    inventory.directory_names_known = len(directory_keys) if directory_keys else 0
     if file_keys is not None:
         inventory.file_keys_known = file_count
-    if directory_names is not None:
-        inventory.directory_names_known = directory_count
 
     inventory.feature_basis_status = (
         "decoded" if feature_basis is not None else "unavailable"
@@ -4327,15 +4670,22 @@ def _decode_shortcuts(
         else:
             description_status = None
 
-        if directory_names is None:
+        if directory_keys is None:
             directory_ref_status = "unavailable"
             inventory.directory_references_unavailable += 1
-        elif directory_text.casefold() in directory_names:
-            directory_ref_status = "resolved"
-            inventory.directory_references_resolved += 1
         else:
-            directory_ref_status = "unresolved"
-            inventory.directory_references_unresolved += 1
+            directory_occurrences = directory_keys.get(
+                directory_text.casefold(), 0
+            )
+            if directory_occurrences == 1:
+                directory_ref_status = "resolved"
+                inventory.directory_references_resolved += 1
+            elif directory_occurrences > 1:
+                directory_ref_status = "ambiguous"
+                inventory.directory_references_ambiguous += 1
+            else:
+                directory_ref_status = "unresolved"
+                inventory.directory_references_unresolved += 1
 
         working_directory_status: str | None
         if "wkdir" in widths:
@@ -4346,12 +4696,18 @@ def _decode_shortcuts(
             else:
                 if wkdir_text is None:
                     working_directory_status = "absent"
-                elif directory_names is None:
+                elif directory_keys is None:
                     working_directory_status = "unavailable"
-                elif wkdir_text.casefold() in directory_names:
-                    working_directory_status = "resolved"
                 else:
-                    working_directory_status = "unresolved"
+                    wkdir_occurrences = directory_keys.get(
+                        wkdir_text.casefold(), 0
+                    )
+                    if wkdir_occurrences == 1:
+                        working_directory_status = "resolved"
+                    elif wkdir_occurrences > 1:
+                        working_directory_status = "ambiguous"
+                    else:
+                        working_directory_status = "unresolved"
         else:
             working_directory_status = None
 
@@ -4889,10 +5245,17 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            DirectoryInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
         )
     assert reader is not None and payloads is not None and strings is not None
     files, media = _decode_file_inventory(reader, payloads, strings)
     features, feature_basis = _decode_features(reader, strings, payloads)
+    directories = _decode_directories(reader, strings, payloads)
     return DatabaseInventory(
         _decode_properties(payloads, strings),
         files,
@@ -4902,8 +5265,9 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         _decode_upgrade(reader, strings, payloads),
         _decode_registry(reader, strings, payloads),
         *_service_decoders(reader, strings, payloads),
-        _decode_shortcuts(reader, strings, payloads, feature_basis),
+        _decode_shortcuts(reader, strings, payloads, directories, feature_basis),
         features,
+        directories,
     )
 
 

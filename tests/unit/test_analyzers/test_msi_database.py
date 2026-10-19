@@ -834,7 +834,8 @@ def _encode_payloads(
 
         for directory, parent, default_dir in rows:
             put("directory", intern(directory))
-            put("directoryparent", intern(parent))
+            # null Directory_Parent is the documented root declaration
+            put("directoryparent", 0 if parent is None else intern(parent))
             put("defaultdir", intern(default_dir))
         return values
 
@@ -5734,7 +5735,7 @@ def test_shortcut_status_vocabularies() -> None:
         "absent", "present", "unavailable", None
     }
     assert set(SHORTCUT_REFERENCE_STATUSES) == {
-        "resolved", "unresolved", "unavailable"
+        "resolved", "unresolved", "ambiguous", "unavailable"
     }
     assert set(DIRECTORY_BASIS_STATUSES) == {
         "decoded", "directory_table_absent", "unavailable"
@@ -5789,6 +5790,7 @@ def test_features_expose_shortcut_allowlists(tmp_path) -> None:
         "directory_references_resolved",
         "directory_references_unresolved",
         "directory_references_unavailable",
+        "directory_references_ambiguous",
         "component_references_resolved",
         "component_references_missing",
         "component_references_unknown",
@@ -5995,3 +5997,328 @@ def test_summary_wires_feature_inventory(tmp_path) -> None:
     assert summary.feature_inventory["duplicate_feature_keys"] == 1
     assert summary.feature_inventory["invalid_feature_keys"] == 1
     assert summary.shortcut_inventory["targets_feature_resolved"] == 2
+
+
+RICH_DIRECTORY_ROWS = (
+    ("TARGETDIR", None, "SourceDir"),  # documented null-parent root
+    ("MainDir", "TARGETDIR", "ProgramFiles|Program Files"),
+    ("SubDir", "MainDir", ".:x86"),  # period target + distinct source
+    ("PropDir", "TARGETDIR", ".:SourceDir"),  # both sides special
+    ("DupDir", "TARGETDIR", "D"),
+    ("DUPDIR", "TARGETDIR", "D"),  # casefold duplicate of DupDir
+    ("OrphanDir", "GhostDir", "O"),  # dangling documented FK
+    ("O" * 129, "TARGETDIR", "O"),  # exceeds the analyzer key bound
+    ("SelfRoot", "SelfRoot", "S"),  # explicit self-parent root
+)
+
+CYCLE_DIRECTORY_ROWS = (
+    ("TARGETDIR", None, "S"),
+    ("CycleA", "CycleB", "A"),
+    ("CycleB", "CycleC", "B"),
+    ("CycleC", "CycleA", "C"),
+    ("Inbound", "CycleA", "X"),
+    ("SelfRoot", "SelfRoot", "S"),
+)
+
+
+def test_directory_full_inventory_and_defaultdir_classes() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            directory_rows=RICH_DIRECTORY_ROWS,
+        )
+    )
+    din = result.directories
+    assert din.status == "decoded" and din.decoded
+    assert (din.rows_read, din.rows_decoded, din.rows_invalid) == (9, 9, 0)
+    assert din.keys_known == 7
+    assert din.duplicate_directory_keys == 1
+    assert din.invalid_directory_keys == 1
+    assert din.rows_truncated is False and din.relationships_complete is True
+    # documented root conventions: null parent root plus explicit
+    # self-parent root; TARGETDIR-shaped root observed without evaluation
+    assert din.roots_null_parent == 1
+    assert din.roots_self_parent == 1
+    assert din.roots_targetdir_shaped == 1
+    assert (
+        din.parent_references_resolved,
+        din.parent_references_unresolved,
+        din.parent_references_ambiguous,
+        din.parent_references_invalid,
+    ) == (6, 1, 0, 0)
+    # documented DefaultDir grammar: single spec shared by both sides,
+    # target:source splits, short|long side pairs and the documented
+    # period marker / property-shaped sides — classified, never resolved
+    assert din.defaultdir_valid == 9
+    assert (din.defaultdir_missing, din.defaultdir_unsupported) == (0, 0)
+    assert din.defaultdir_period_markers == 2
+    assert din.defaultdir_source_target_distinct == 2
+    assert din.defaultdir_short_long_pairs == 2
+    assert din.defaultdir_property_tokens == 3
+    assert din.cycles_detected == 0
+
+
+def test_directory_cycles_detected_and_roots_not_falsely_cyclic() -> None:
+    din = decode_database_inventory(
+        build_msi_database_bytes(directory_rows=CYCLE_DIRECTORY_ROWS)
+    ).directories
+    assert din.status == "decoded"
+    assert din.cycles_detected == 3  # the three mutual cycle members
+    assert din.roots_null_parent == 1
+    assert din.roots_self_parent == 1  # explicit self-parent is a root
+    assert din.parent_references_resolved == 4  # three cycle edges + Inbound
+    assert din.relationships_complete is True
+
+
+def test_directory_duplicate_keys_make_shortcut_resolution_ambiguous() -> None:
+    directory_rows = (
+        ("PROGDIR", None, "P"),
+        ("progdir", None, "P"),
+        ("UNIQDIR", None, "U"),
+        ("GHOSTPARENT", None, "G"),
+    )
+    shortcut_rows = (
+        (
+            "ShortcutA", "ProgDir", "Read Me", "WixExe",
+            "[#FileSync0001]", None, None, None, None, None, None, "ProgDir",
+        ),
+        (
+            "ShortcutB", "UNIQDIR", "Tool", "WixExe",
+            "[#FileSync0001]", None, None, None, None, None, None, None,
+        ),
+        (
+            "ShortcutC", "Ghost", "Missing", "WixExe",
+            "[#FileSync0001]", None, None, None, None, None, None, None,
+        ),
+    )
+    sc = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            directory_rows=directory_rows,
+            shortcut_rows=shortcut_rows,
+        )
+    ).shortcuts
+    assert sc.directory_basis_status == "decoded"
+    assert (
+        sc.directory_references_resolved,
+        sc.directory_references_unresolved,
+        sc.directory_references_ambiguous,
+        sc.directory_references_unavailable,
+    ) == (1, 1, 1, 0)
+    first, second, third = sc.entries
+    # duplicated Directory key: explicit ambiguity, never a silent hit
+    assert first["directory_status"] == "ambiguous"
+    assert first["working_directory_status"] == "ambiguous"
+    assert second["directory_status"] == "resolved"
+    assert second["working_directory_status"] == "absent"
+    # complete decoded basis and a genuinely absent key -> unresolved
+    assert third["directory_status"] == "unresolved"
+
+
+def test_directory_schema_and_stream_failures() -> None:
+    # schema refusals: the PK and DefaultDir must be strings
+    for columns, expected in (
+        (
+            (("Directory", 0x8502),) + DEFAULT_DIRECTORY_COLUMNS[1:],
+            "directory:directory_column_missing_or_not_string",
+        ),
+        (
+            DEFAULT_DIRECTORY_COLUMNS[:2] + (("DefaultDir", 0x8502),),
+            "directory:defaultdir_column_missing_or_not_string",
+        ),
+        (
+            (("Directory", 0x9D14), ("DirectoryParent", 0x8502), ("DefaultDir", 0x9D14)),
+            "directory:directoryparent_column_not_string",
+        ),
+    ):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                directory_rows=RICH_DIRECTORY_ROWS[:1], directory_columns=columns
+            )
+        )
+        assert result.directories.status == "schema_unsupported", expected
+        assert result.directories.detail == expected
+
+    # malformed _Columns metadata mirrors into the directory inventory
+    mirrored = decode_database_inventory(
+        build_msi_database_bytes(columns_override=b"\x01\x00")
+    )
+    assert (mirrored.directories.status, mirrored.directories.detail) == (
+        "unreadable",
+        "column_rows_misaligned",
+    )
+
+    # misaligned directory rows fail without breaking the Shortcut decode
+    misaligned = decode_database_inventory(
+        build_msi_database_bytes(
+            directory_rows=RICH_DIRECTORY_ROWS,
+            directory_override=b"\x01",
+            shortcut_rows=SHORTCUT_ROWS,
+        )
+    )
+    assert (misaligned.directories.status, misaligned.directories.detail) == (
+        "unreadable",
+        "table_rows_misaligned",
+    )
+    assert misaligned.shortcuts.status == "decoded"
+    assert misaligned.shortcuts.directory_basis_status == "unavailable"
+
+    # absent table: honest absence status, basis marked plainly absent
+    absent = decode_database_inventory(
+        build_msi_database_bytes(shortcut_rows=SHORTCUT_ROWS)
+    )
+    assert absent.directories.status == "directory_table_absent"
+    assert absent.directories.decoded is False
+    assert absent.shortcuts.directory_basis_status == "directory_table_absent"
+    assert absent.shortcuts.directory_references_unavailable == 8
+
+
+def test_directory_truncated_basis_degrades_shortcuts(monkeypatch) -> None:
+    import malguard.analyzers.msi.database as db_mod
+
+    monkeypatch.setattr(db_mod, "_MAX_DIRECTORY_ROWS", 1)
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            directory_rows=RICH_DIRECTORY_ROWS, shortcut_rows=SHORTCUT_ROWS
+        )
+    )
+    din = result.directories
+    assert din.rows_read == 9 and din.rows_decoded == 1
+    assert din.rows_truncated is True
+    assert din.relationships_complete is False
+    assert din.keys_known == 1
+    # partial coverage only classifies the processed row
+    assert din.defaultdir_valid == 1
+    sc = result.shortcuts
+    assert sc.directory_basis_status == "unavailable"
+    assert sc.directory_names_known == 0
+    assert sc.directory_references_unavailable == 8
+
+
+def test_directory_v4_mirror_and_no_leak() -> None:
+    import json
+
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            directory_rows=RICH_DIRECTORY_ROWS,
+            shortcut_rows=SHORTCUT_ROWS,
+            sector_shift=12,  # CFB v4: 4096-byte sectors
+        )
+    )
+    din = result.directories
+    assert din.status == "decoded"
+    assert (din.rows_decoded, din.keys_known, din.duplicate_directory_keys) == (9, 7, 1)
+    assert din.cycles_detected == 0
+    # keys, parent identifiers and DefaultDir text never leak; no path
+    # characters or constructed locations can appear in the payload
+    serialized = json.dumps(din.as_payload(), ensure_ascii=False)
+    for secret in (
+        "MainDir", "SubDir", "PropDir", "DupDir",
+        "SelfRoot", "OrphanDir", "Program Files",
+    ):
+        assert secret not in serialized, secret
+    # uppercase TARGETDIR appears only as such; the field name
+    # roots_targetdir_shaped is a documented constant, not a key value
+    assert "\\" not in serialized and "/" not in serialized
+
+
+def test_parse_defaultdir_grammar() -> None:
+    from malguard.analyzers.msi.database import _parse_defaultdir
+
+    # single specification shared by both sides
+    assert _parse_defaultdir("AppMenuDir") == ("AppMenuDir", "AppMenuDir")
+    # documented target:source split
+    assert _parse_defaultdir(".:x86") == (".", "x86")
+    # short|long pair on each documented side
+    assert _parse_defaultdir("Prog|Program Files") == (
+        "Prog|Program Files",
+        "Prog|Program Files",
+    )
+    # documented period marker used as a whole specification
+    assert _parse_defaultdir(".") == (".", ".")
+    # unsupported: multiple colons (the documented grammar allows one
+    # target:source colon), empty sides, malformed pairs, control chars
+    assert _parse_defaultdir("Bin.:x86:Alpha") is None
+    assert _parse_defaultdir("a:b:c") is None
+    assert _parse_defaultdir("a:") is None
+    assert _parse_defaultdir(":a") is None
+    assert _parse_defaultdir("a|b|c") is None
+    assert _parse_defaultdir("|abc") is None
+    assert _parse_defaultdir("abc|") is None
+    assert _parse_defaultdir("a\x01b") is None
+
+
+def test_features_expose_directory_allowlists(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            directory_rows=RICH_DIRECTORY_ROWS,
+            feature_rows=FIXTURE_FEATURES,
+            shortcut_rows=SHORTCUT_ROWS,
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["directory_status"] == "decoded"
+    assert features["directory_decoded"] is True
+    inventory = features["directory_inventory"]
+    assert set(inventory) == {
+        "status",
+        "detail",
+        "decoded",
+        "rows_read",
+        "rows_decoded",
+        "rows_invalid",
+        "rows_truncated",
+        "keys_known",
+        "duplicate_directory_keys",
+        "invalid_directory_keys",
+        "roots_null_parent",
+        "roots_self_parent",
+        "roots_targetdir_shaped",
+        "parent_references_resolved",
+        "parent_references_unresolved",
+        "parent_references_ambiguous",
+        "parent_references_invalid",
+        "defaultdir_valid",
+        "defaultdir_missing",
+        "defaultdir_unsupported",
+        "defaultdir_period_markers",
+        "defaultdir_source_target_distinct",
+        "defaultdir_short_long_pairs",
+        "defaultdir_property_tokens",
+        "cycles_detected",
+        "relationships_complete",
+    }
+    assert set(features) >= {
+        "directory_attempted",
+        "directory_status",
+        "directory_decoded",
+        "directory_inventory",
+    }
+    assert inventory["keys_known"] == 7
+    assert not any("risk" in key or "verdict" in key for key in features)
+    assert features["table_contents_decoded"] is False
+
+
+def test_summary_wires_directory_inventory(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            directory_rows=RICH_DIRECTORY_ROWS,
+            feature_rows=FIXTURE_FEATURES,
+            shortcut_rows=SHORTCUT_ROWS,
+        )
+    )
+    summary = inspect_msi_bytes(path.read_bytes())
+    assert summary.directory_attempted
+    assert summary.directory_status == "decoded"
+    assert summary.directory_inventory["rows_decoded"] == 9
+    assert summary.directory_inventory["keys_known"] == 7
+    assert summary.directory_inventory["cycles_detected"] == 0
+    assert summary.shortcut_inventory["directory_basis_status"] == "decoded"

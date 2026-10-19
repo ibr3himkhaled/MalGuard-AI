@@ -1473,3 +1473,109 @@ class TestRealFeatureInventory:
         ).shortcuts
         assert absent.feature_basis_status == "unavailable"
         assert absent.targets_feature_unavailable_basis == 4
+
+
+class TestRealDirectoryInventory:
+    """Bounded Directory-table hierarchy decoded from the real packages.
+
+    Every public field is an aggregate count or status: no directory
+    key, no parent identifier, no DefaultDir text, no constructed path,
+    no evaluated property targets. Resolution never implies a host
+    directory exists.
+    """
+
+    def test_wix_and_mercurial_and_node_hierarchies(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        expected = {
+            _real_wix_msi(): {
+                "rows": (53, 53), "keys": 53, "parents": (52, 0), "pairs": 62,
+                "distinct": 0,
+            },
+            _real_node_msi(): {
+                "rows": (512, 512), "keys": 512, "parents": (511, 0), "pairs": 336,
+                "distinct": 0,
+            },
+            _real_mercurial_msi(): {
+                "rows": (56, 56), "keys": 56, "parents": (55, 0), "pairs": 38,
+                "distinct": 4,
+            },
+        }
+        for msi_path, want in expected.items():
+            features = extract_msi_features(msi_path)
+            assert features["directory_status"] == "decoded"
+            assert features["directory_decoded"] is True
+            di = features["directory_inventory"]
+            assert di["status"] == "decoded" and di["detail"] is None
+            assert (di["rows_read"], di["rows_decoded"]) == want["rows"]
+            assert (di["rows_invalid"], di["rows_truncated"]) == (0, False)
+            assert di["duplicate_directory_keys"] == 0
+            assert di["invalid_directory_keys"] == 0
+            assert di["keys_known"] == want["keys"]
+            # every package: one documented null-parent TARGETDIR root
+            assert (di["roots_null_parent"], di["roots_self_parent"]) == (1, 0)
+            assert di["roots_targetdir_shaped"] == 1
+            assert (
+                di["parent_references_resolved"],
+                di["parent_references_unresolved"],
+            ) == want["parents"]
+            assert (di["parent_references_ambiguous"], di["parent_references_invalid"]) == (0, 0)
+            assert di["cycles_detected"] == 0
+            assert di["relationships_complete"] is True
+            assert di["defaultdir_valid"] == di["rows_decoded"]
+            assert (di["defaultdir_missing"], di["defaultdir_unsupported"]) == (0, 0)
+            assert di["defaultdir_short_long_pairs"] == want["pairs"]
+            assert di["defaultdir_source_target_distinct"] == want["distinct"]
+            # documented SourceDir property token appears without any path
+            # evaluation; no literal path characters can leak from the
+            # aggregate payload
+            assert di["defaultdir_property_tokens"] == 2
+            serialized = json.dumps(di, ensure_ascii=False)
+            assert "TARGETDIR" not in serialized
+            assert "\\" not in serialized and "/" not in serialized
+            assert features["table_contents_decoded"] is False
+
+    def test_directory_failure_never_breaks_shortcut_decodes(self) -> None:
+        import sys
+
+        import malguard.analyzers.msi.database as db_mod
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        sys.path.insert(0, r"D:\MalGuard")
+        from tests.unit.test_analyzers.test_msi_database import (
+            CYCLE_DIRECTORY_ROWS,
+            RICH_DIRECTORY_ROWS,
+            SHORTCUT_ROWS,
+            build_msi_database_bytes,
+        )
+
+        # a cyclic parent graph is counted, never fatal, never risked
+        cycled = decode_database_inventory(
+            build_msi_database_bytes(directory_rows=CYCLE_DIRECTORY_ROWS)
+        )
+        assert cycled.directories.cycles_detected == 3
+        assert cycled.directories.status == "decoded"
+        # a truncated directory basis degrades shortcut ref statuses
+        # honestly while target classifications stay intact
+        original = db_mod._MAX_DIRECTORY_ROWS
+        try:
+            db_mod._MAX_DIRECTORY_ROWS = 1
+            partial = decode_database_inventory(
+                build_msi_database_bytes(
+                    directory_rows=RICH_DIRECTORY_ROWS, shortcut_rows=SHORTCUT_ROWS
+                )
+            )
+        finally:
+            db_mod._MAX_DIRECTORY_ROWS = original
+        assert partial.directories.rows_truncated is True
+        sc = partial.shortcuts
+        assert sc.directory_basis_status == "unavailable"
+        assert sc.directory_references_unavailable == 8
+        # intact shortcut target classifications alongside the degradation:
+        # file refs report the unknown-file-basis status, feature refs
+        # report the unknown-feature-basis status — never a fabricated hit
+        assert sc.targets_file_unknown_basis == 3
+        assert sc.targets_feature_unavailable_basis == 4  # no feature table here
+        assert all(e["target_status"] != "ambiguous" for e in sc.entries)

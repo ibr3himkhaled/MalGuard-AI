@@ -1,0 +1,147 @@
+{
+  "sprint": "msi_directory_static_analysis",
+  "decision": "MSI_DIRECTORY_STATIC_ANALYSIS_IMPLEMENTED",
+  "date": "2026-10-19",
+  "base_commit": "d3a2811",
+  "commit_message": "feat(msi): decode the full bounded Directory inventory with documented root/parent/cycle analysis and DefaultDir syntax classes, replacing the minimal shortcut name basis (MSI_DIRECTORY_STATIC_ANALYSIS_IMPLEMENTED)",
+  "scope": {
+    "purpose": "validated Directory-table inventory backing hierarchy validation and Shortcut Directory_/WkDir resolution",
+    "files": [
+      {
+        "path": "malguard/analyzers/msi/database.py",
+        "purpose": "DirectoryInventory, _decode_directories (replaces _decode_directory_names), _parse_defaultdir, _count_directory_cycles, ambiguous shortcut directory_/wkdir statuses, wiring"
+      },
+      {
+        "path": "malguard/analyzers/msi/package.py",
+        "purpose": "MsiSummary directory_attempted/status/detail/inventory wiring"
+      },
+      {
+        "path": "malguard/analyzers/msi/features.py",
+        "purpose": "four directory_* keys in the analysis features dict"
+      },
+      {
+        "path": "tests/unit/test_analyzers/test_msi_database.py",
+        "purpose": "RICH_DIRECTORY_ROWS / CYCLE_DIRECTORY_ROWS fixtures, null-parent support in directory_value_columns, 9 new directory tests"
+      },
+      {
+        "path": "tests/integration/test_msi_real_file_acceptance.py",
+        "purpose": "TestRealDirectoryInventory for all three genuine packages plus degradation test"
+      },
+      {
+        "path": "docs/product/MSI_DIRECTORY_STATIC_ANALYSIS_REPORT.md",
+        "purpose": "validated sprint report"
+      }
+    ],
+    "explicitly_excluded": [
+      "path construction or resolution",
+      "property evaluation (TARGETDIR, SourceDir, folder identifiers)",
+      "filesystem or registry access",
+      "FeatureComponents / CreateFolder tables",
+      "Component.Directory_ and Feature.Directory_ aggregate statuses (deferred)"
+    ]
+  },
+  "realized_capabilities": [
+    "Directory table schema validated from actual _Columns metadata",
+    "bounded primary-key decode with duplicate detection and analyzer length bound",
+    "documented null-or-self-parent root convention honored without rewriting",
+    "TARGETDIR-shaped root observed as an aggregate, never evaluated",
+    "parent references resolved against the complete casefolded key set",
+    "distinct resolved/unresolved/ambiguous/invalid parent outcomes",
+    "documented DefaultDir grammar parsed as syntax classes only",
+    "documented short|long pairs, target:source split and period marker classified",
+    "iterative bounded cycle detection; self-parents never falsely cyclic",
+    "Shortcut Directory_/WkDir resolution upgraded with explicit ambiguous status"
+  ],
+  "schemas_observed": {
+    "directory": "Directory str PK, Directory_Parent nullable str, DefaultDir str",
+    "source": "actual _Columns rows in all three genuine packages; matches the Microsoft Learn directory-table documentation",
+    "notes": "fixture databases author the underscore-less DirectoryParent spelling; the decoder accepts both"
+  },
+  "defaultdir_semantics_implemented": {
+    "source": "Microsoft Learn: directory-table, using-the-directory-table, defaultdir data type",
+    "grammar": "single specification shared by target and source, or one documented colon '[targetname]:[sourcename]'; each side may be a short|long filename pair, the documented period marker, or a property-shaped token",
+    "unsupported_rejections": ["multiple colons", "empty sides", "multiple or edge-placed pipe separators", "control characters", "over-length values"],
+    "policy": "classification only; nothing is split into paths, joined, resolved or evaluated"
+  },
+  "exposure_policy": {
+    "directory_payload_fields": [
+      "status", "detail", "decoded", "rows_read", "rows_decoded", "rows_invalid",
+      "rows_truncated", "keys_known", "duplicate_directory_keys", "invalid_directory_keys",
+      "roots_null_parent", "roots_self_parent", "roots_targetdir_shaped",
+      "parent_references_resolved", "parent_references_unresolved",
+      "parent_references_ambiguous", "parent_references_invalid",
+      "defaultdir_valid", "defaultdir_missing", "defaultdir_unsupported",
+      "defaultdir_period_markers", "defaultdir_source_target_distinct",
+      "defaultdir_short_long_pairs", "defaultdir_property_tokens",
+      "cycles_detected", "relationships_complete"
+    ],
+    "withheld": [
+      "Directory primary keys",
+      "Directory_Parent identifiers",
+      "DefaultDir values and name segments",
+      "any constructed path"
+    ],
+    "shortcut_payload_additions": ["directory_references_ambiguous"]
+  },
+  "resource_limits": {
+    "directory_stream": "256 KiB (unchanged _READER_CAPS['directory'])",
+    "directory_rows": 4096,
+    "directory_key_max_length": "128 (analyzer bound; chosen above legitimate merge-module dotted identifiers, not a documented MSI limit)",
+    "defaultdir_max_length": 256,
+    "cycle_detection": "iterative gray/black walk, linear work, step-guarded, no recursion",
+    "truncation_policy": "rows_truncated set; resolution basis dropped; shortcut refs degrade to unavailable; relationships_complete False"
+  },
+  "status_vocabularies": {
+    "DIRECTORY_STATUSES": ["not_attempted", "decoded", "directory_table_absent", "unreadable", "refs_too_wide", "codepage_unsupported", "limit_exceeded", "schema_unsupported"],
+    "SHORTCUT_REFERENCE_STATUSES": ["resolved", "unresolved", "ambiguous", "unavailable"],
+    "DIRECTORY_BASIS_STATUSES": ["decoded", "directory_table_absent", "unavailable"]
+  },
+  "real_package_inventory": {
+    "wix-cli-x64.msi": {
+      "rows": [53, 53], "invalid_rows": 0, "keys_known": 53, "duplicates": 0, "invalid_keys": 0,
+      "roots": [1, 0, 1], "parents_resolved": 52, "parents_unresolved": 0,
+      "cycles": 0, "defaultdir": { "valid": 53, "missing": 0, "unsupported": 0, "period": 0, "distinct": 0, "pairs": 62, "property": 2 }
+    },
+    "node-v22.23.3-x64.msi": {
+      "rows": [512, 512], "invalid_rows": 0, "keys_known": 512, "duplicates": 0, "invalid_keys": 0,
+      "roots": [1, 0, 1], "parents_resolved": 511, "parents_unresolved": 0,
+      "cycles": 0, "defaultdir": { "valid": 512, "missing": 0, "unsupported": 0, "period": 0, "distinct": 0, "pairs": 336, "property": 2 },
+      "shortcut_directory_status": "4 resolved via the validated inventory"
+    },
+    "mercurial-1.6.2.msi": {
+      "rows": [56, 56], "invalid_rows": 0, "keys_known": 56, "duplicates": 0, "invalid_keys": 0,
+      "roots": [1, 0, 1], "parents_resolved": 55, "parents_unresolved": 0,
+      "cycles": 0, "defaultdir": { "valid": 56, "missing": 0, "unsupported": 0, "period": 0, "distinct": 4, "pairs": 38, "property": 2 },
+      "merge_module_identifiers": "14 legitimate CRT/SxS dotted Directory identifiers up to 98 chars; the 128-char analyzer bound deliberately accepts them"
+    }
+  },
+  "tests": {
+    "unit_decoder": {"file": "tests/unit/test_analyzers/test_msi_database.py", "count": 179, "result": "179 passed"},
+    "real_file_acceptance": {"file": "tests/integration/test_msi_real_file_acceptance.py", "count": 45, "result": "45 passed"},
+    "regression_msi_analyzer_and_ml_gate": {"files": ["tests/unit/test_analyzers/test_msi_analyzer.py", "tests/integration/test_msi_validation.py", "tests/unit/test_ml/test_compatibility_matrix.py", "tests/unit/test_ml/test_capability_routing.py"], "result": "144 passed"},
+    "regression_fastapi_workflow": {"files": ["tests/integration/test_upload_progress.py", "tests/integration/test_analysis_workflow.py"], "result": "23 passed"},
+    "lint": {"tool": "ruff", "result": "clean on all five touched files (2 I001 auto-fixes)"}
+  },
+  "privacy_proofs": [
+    "no Directory key, parent identifier or DefaultDir text appears in any serialized payload (asserted for synthetic and real packages)",
+    "no path characters can appear in any directory payload (asserted)",
+    "shortcut Directory_/WkDir statuses expose relationships only; raw identifiers are never serialized"
+  ],
+  "safety_confirmations": [
+    "static/structural inspection only; no msiexec, no installation, no directory creation/enumeration/verification, no filesystem or registry access, no CAB extraction, no network",
+    "no Windows Installer property evaluated or resolved (TARGETDIR/SourceDir handled as document-signed observations only)",
+    "no directory existence claim about the host machine anywhere in results or reports",
+    "no risk weights added for any Directory or resolution outcome; features dict has no risk/verdict keys",
+    "MSI remains static_heuristic; the ML compatibility gate still refuses actual inference (regression-verified)",
+    "no model training/activation/dataset changes; model artifacts byte-identical: xgboost a763c06f...cf706e7fc58c7ab8, lightgbm 71cea658...a091ded5fe, random_forest 9925e613...e28e0d19eb",
+    "no sample binaries, credentials, scratch paths or MalGuard executables committed; genuine samples remain out-of-repository",
+    "nothing pushed to origin or any remote for this sprint"
+  ],
+  "known_limitations": [
+    "valid-but-empty Directory tables are indistinguishable from absence under the established zero-size-stream convention",
+    "defaultdir_short_long_pairs and defaultdir_property_tokens count specification sides, not rows (documented)",
+    "Component.Directory_ / Feature.Directory_ aggregate cross-statuses deferred to keep the sprint in budget",
+    "truncated inventories cannot support definite parent or shortcut-reference claims beyond processed rows",
+    "128-char key bound is an analyzer limit, not a documented maximum"
+  ]
+}
