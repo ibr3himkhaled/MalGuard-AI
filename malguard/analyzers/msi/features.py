@@ -37,6 +37,18 @@ package metadata; the honesty keys state the boundaries outright:
   sequence ``Condition`` expressions are never exposed or evaluated; a
   declared reference does not prove anything runs in a real install;
   an unresolved or unknown-type reference is never a risk input either.
+* ``launch_condition_inventory`` carries the bounded LaunchCondition
+  metadata: condition presence, a sanitized bounded length and the
+  sanitized user-facing description as inert text. Condition expressions
+  are never decoded, exposed, expanded or evaluated — presence is not
+  satisfaction or failure, and nothing here is a risk input.
+* ``upgrade_inventory`` carries the bounded Upgrade metadata: validated
+  GUID upgrade codes, sanitized version-bound strings distinguished from
+  undecodable text, the documented-only Attributes decomposition, numeric
+  LANGID lists, bounded Remove entry counts and validated ActionProperty
+  identifiers. No registry is consulted, no installed product is
+  inspected and no upgrade is detected or performed; nothing here is a
+  risk input.
 * ``table_contents_decoded`` is still always ``False`` — defined as the
   *general* ability to decode arbitrary table rows (``CustomAction``
   targets, ``Directory`` paths, embedded-cabinet references), which no
@@ -118,6 +130,17 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "custom_action_status": summary.custom_action_status,
         "custom_action_decoded": summary.custom_action_status == "decoded",
         "custom_action_inventory": dict(summary.custom_action_inventory),
+        # ---- bounded LaunchCondition/Upgrade declarations (never a risk
+        # input; presence is not satisfaction, and a declared upgrade rule
+        # is not a detected or performed upgrade) ----
+        "launch_condition_attempted": summary.launch_condition_attempted,
+        "launch_condition_status": summary.launch_condition_status,
+        "launch_condition_decoded": summary.launch_condition_status == "decoded",
+        "launch_condition_inventory": dict(summary.launch_condition_inventory),
+        "upgrade_attempted": summary.upgrade_attempted,
+        "upgrade_status": summary.upgrade_status,
+        "upgrade_decoded": summary.upgrade_status == "decoded",
+        "upgrade_inventory": dict(summary.upgrade_inventory),
         # ---- structural validation and window honesty ----
         "structural_warnings": summary.structural_warnings,
         "file_size": summary.file_size,

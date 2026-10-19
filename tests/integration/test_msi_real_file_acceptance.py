@@ -791,3 +791,200 @@ class TestRealCustomActionAnalysis:
             assert features["package_properties_status"] == "decoded"
             assert features["file_table_status"] == "decoded"
             assert features["media_table_status"] == "decoded"
+
+
+class TestRealLaunchUpgradeInventory:
+    """LaunchCondition and Upgrade tables decoded from the real databases.
+
+    Everything here is *declared* package metadata: conditions are never
+    evaluated or exposed, upgrade codes are never matched against
+    installed products, and no upgrade is performed or predicted.
+    """
+
+    @staticmethod
+    def _lc(features: dict) -> dict:
+        inventory = features["launch_condition_inventory"]
+        assert set(inventory) <= {
+            "status",
+            "detail",
+            "decoded",
+            "rows_read",
+            "rows_decoded",
+            "rows_invalid",
+            "rows_truncated",
+            "entries",
+            "entries_truncated",
+            "duplicate_condition_rows",
+            "descriptions_valid",
+            "descriptions_absent",
+            "descriptions_unavailable",
+        }
+        for entry in inventory["entries"]:
+            assert set(entry) <= {
+                "condition_status",
+                "condition_length",
+                "description_status",
+                "description",
+            }
+            # a raw condition expression never reaches the inventory
+            assert "condition" not in entry
+        return inventory
+
+    @staticmethod
+    def _upgrade(features: dict) -> dict:
+        inventory = features["upgrade_inventory"]
+        assert set(inventory) <= {
+            "status",
+            "detail",
+            "decoded",
+            "rows_read",
+            "rows_decoded",
+            "rows_invalid",
+            "rows_truncated",
+            "entries",
+            "entries_truncated",
+            "duplicate_action_property_rows",
+            "rows_missing_both_version_bounds",
+            "upgrade_codes_valid",
+            "upgrade_codes_invalid",
+            "rows_with_version_min",
+            "rows_with_version_max",
+            "rows_with_unknown_attribute_bits",
+        }
+        for entry in inventory["entries"]:
+            assert set(entry) <= {
+                "upgrade_code",
+                "upgrade_code_status",
+                "version_min",
+                "version_min_status",
+                "version_max",
+                "version_max_status",
+                "attributes_value",
+                "attributes_decomposed",
+                "unknown_attribute_bits",
+                "language_status",
+                "languages",
+                "language_count",
+                "languages_truncated",
+                "remove_status",
+                "remove_entry_count",
+                "remove_entries_truncated",
+                "action_property",
+                "action_property_status",
+            }
+            assert "remove" not in entry and "language" not in entry
+        return inventory
+
+    def test_wix_launch_conditions_and_upgrade_rules(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_wix_msi())
+        assert features["launch_condition_status"] == "decoded"
+        lc = self._lc(features)
+        assert (lc["rows_read"], lc["rows_decoded"], lc["rows_invalid"]) == (1, 1, 0)
+        assert lc["duplicate_condition_rows"] == 0
+        assert (lc["descriptions_valid"], lc["descriptions_absent"]) == (1, 0)
+        entry = lc["entries"][0]
+        assert entry["condition_status"] == "present"
+        assert entry["condition_length"] == 26
+        assert entry["description_status"] == "decoded"
+        assert (
+            entry["description"]
+            == "A newer version of [ProductName] is already installed."
+        )
+        upg = self._upgrade(features)
+        assert features["upgrade_status"] == "decoded"
+        assert (upg["rows_read"], upg["rows_decoded"], upg["rows_invalid"]) == (2, 2, 0)
+        assert upg["upgrade_codes_valid"] == 2
+        assert upg["upgrade_codes_invalid"] == 0
+        assert (upg["rows_with_version_min"], upg["rows_with_version_max"]) == (1, 1)
+        assert upg["rows_with_unknown_attribute_bits"] == 0
+        first, second = upg["entries"]
+        assert first["upgrade_code"] == "{3BA538C0-CCFA-55CC-8001-896D7D1B2FAB}"
+        assert first["upgrade_code_status"] == "decoded"
+        assert first["version_min_status"] == "absent"
+        assert first["version_max"] == "7.0.0.0"
+        assert first["attributes_value"] == 1  # migrate_features only
+        assert first["attributes_decomposed"] == {
+            "migrate_features": True,
+            "only_detect": False,
+            "ignore_remove_failure": False,
+            "version_min_inclusive": False,
+            "version_max_inclusive": False,
+            "languages_exclusive": False,
+        }
+        assert first["language_status"] == "absent"
+        assert first["remove_status"] == "all_products"  # documented REMOVE=ALL
+        assert first["action_property"] == "WIX_UPGRADE_DETECTED"
+        assert second["action_property"] == "WIX_DOWNGRADE_DETECTED"
+        assert second["attributes_value"] == 2  # only_detect
+        assert second["version_min"] == "7.0.0.0"
+        assert second["version_max_status"] == "absent"
+
+    def test_node_launch_conditions_and_upgrade_rules(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_node_msi())
+        lc = self._lc(features)
+        assert (lc["rows_read"], lc["rows_decoded"], lc["rows_invalid"]) == (2, 2, 0)
+        assert [e["condition_length"] for e in lc["entries"]] == [79, 26]
+        assert all(e["condition_status"] == "present" for e in lc["entries"])
+        assert all(e["description_status"] == "decoded" for e in lc["entries"])
+        upg = self._upgrade(features)
+        assert (upg["rows_read"], upg["rows_decoded"], upg["rows_invalid"]) == (4, 4, 0)
+        assert upg["upgrade_codes_valid"] == 4 and upg["upgrade_codes_invalid"] == 0
+        assert (upg["rows_with_version_min"], upg["rows_with_version_max"]) == (2, 2)
+        first, second, third, fourth = upg["entries"]
+        # 513 = migrate_features + version_max_inclusive (documented combo)
+        assert first["attributes_value"] == 513
+        assert first["attributes_decomposed"]["migrate_features"] is True
+        assert first["attributes_decomposed"]["version_max_inclusive"] is True
+        assert first["languages"] == [1033]
+        assert first["language_count"] == 1
+        assert first["version_max"] == "22.23.3"
+        assert second["attributes_value"] == 2
+        assert second["version_min"] == "22.23.3"
+        assert third["attributes_value"] == 256  # version_min_inclusive bit
+        assert third["attributes_decomposed"]["version_min_inclusive"] is True
+        assert third["version_max"] == "1.0.0"
+        assert third["action_property"] == "NODE_0X_DETECTED"
+        assert fourth["attributes_decomposed"]["version_min_inclusive"] is True
+        assert fourth["version_min"] == "1.0.0"
+        for entry in upg["entries"]:
+            assert entry["unknown_attribute_bits"] is False
+
+    def test_mercurial_launch_conditions_and_upgrade_rules(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_mercurial_msi())
+        lc = self._lc(features)
+        assert (lc["rows_read"], lc["rows_decoded"], lc["rows_invalid"]) == (1, 1, 0)
+        assert lc["entries"][0]["condition_length"] == 16
+        assert (
+            lc["entries"][0]["description"]
+            == "Mercurial requires Windows XP or higher"
+        )
+        upg = self._upgrade(features)
+        assert (upg["rows_read"], upg["rows_decoded"], upg["rows_invalid"]) == (1, 1, 0)
+        entry = upg["entries"][0]
+        assert entry["upgrade_code"] == "{A1CC6134-E945-4399-BE36-EB0017FDF7CF}"
+        assert entry["upgrade_code_status"] == "decoded"
+        assert entry["version_min"] == "0.0.0"
+        assert entry["version_max_status"] == "absent"
+        assert entry["attributes_value"] == 256
+        assert entry["attributes_decomposed"]["version_min_inclusive"] is True
+        assert entry["language_status"] == "absent"
+        assert entry["remove_status"] == "all_products"
+        assert entry["action_property"] == "INSTALLEDMERCURIALPRODUCTS"
+
+    def test_launch_upgrade_decoding_never_adds_risk_semantics(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        for msi_path in (_real_wix_msi(), _real_node_msi(), _real_mercurial_msi()):
+            features = extract_msi_features(msi_path)
+            assert features["launch_condition_status"] == "decoded"
+            assert features["upgrade_status"] == "decoded"
+            assert not any("risk" in key or "verdict" in key for key in features)
+            # everything decoded in earlier sprints stays intact beside this
+            assert features["custom_action_status"] == "decoded"
+            assert features["media_table_status"] == "decoded"

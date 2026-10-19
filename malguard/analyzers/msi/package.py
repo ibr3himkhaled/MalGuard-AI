@@ -86,6 +86,15 @@ class MsiSummary:
     custom_action_status: str = "not_attempted"
     custom_action_detail: str | None = None
     custom_action_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- LaunchCondition + Upgrade tables (bounded, allowlisted-only) ----
+    launch_condition_attempted: bool = False
+    launch_condition_status: str = "not_attempted"
+    launch_condition_detail: str | None = None
+    launch_condition_inventory: dict[str, object] = field(default_factory=dict)
+    upgrade_attempted: bool = False
+    upgrade_status: str = "not_attempted"
+    upgrade_detail: str | None = None
+    upgrade_inventory: dict[str, object] = field(default_factory=dict)
 
 
 def inspect_msi_file(file_path: Path) -> MsiSummary:
@@ -172,3 +181,13 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.custom_action_status = custom_actions.status
     summary.custom_action_detail = custom_actions.detail
     summary.custom_action_inventory = custom_actions.as_payload()
+    launch_conditions = attempt.launch_conditions
+    summary.launch_condition_attempted = launch_conditions.attempted
+    summary.launch_condition_status = launch_conditions.status
+    summary.launch_condition_detail = launch_conditions.detail
+    summary.launch_condition_inventory = launch_conditions.as_payload()
+    upgrade = attempt.upgrade
+    summary.upgrade_attempted = upgrade.attempted
+    summary.upgrade_status = upgrade.status
+    summary.upgrade_detail = upgrade.detail
+    summary.upgrade_inventory = upgrade.as_payload()

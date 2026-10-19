@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import bisect
 import codecs
+import re
 import struct
 from dataclasses import dataclass, field
 
@@ -77,6 +78,16 @@ __all__ = [
     "SEQUENCE_STATUSES",
     "RESOLUTION_STATUSES",
     "CUSTOM_ACTION_BASE_TYPES",
+    "LaunchConditionInventory",
+    "LAUNCH_CONDITION_STATUSES",
+    "CONDITION_CELL_STATUSES",
+    "UpgradeInventory",
+    "UPGRADE_STATUSES",
+    "UPGRADE_ATTRIBUTE_FLAGS",
+    "LANGUAGE_STATUSES",
+    "REMOVE_STATUSES",
+    "ACTION_PROPERTY_STATUSES",
+    "VERSION_BOUND_STATUSES",
     "PackageProperties",
     "decode_database_inventory",
     "decode_package_properties",
@@ -227,6 +238,106 @@ CUSTOM_ACTION_BASE_TYPES: dict[int, tuple[str, str]] = {
 #: apply (Microsoft Learn, "64-Bit Custom Actions").
 _SCRIPT_BASE_TYPES = (5, 6, 21, 22, 37, 38, 53, 54)
 
+#: Honest, mutually exclusive outcomes of one LaunchCondition-table decode
+#: and one Upgrade-table decode.
+LAUNCH_CONDITION_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "launch_condition_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+UPGRADE_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "upgrade_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
+#: Honest per-row condition-cell states. Expressions are never decoded,
+#: exposed, expanded or evaluated.
+CONDITION_CELL_STATUSES: tuple[str, ...] = (
+    "present",
+    "empty",
+    "unavailable",
+    None,
+)
+
+#: Honest per-row version-bound states: an absent bound (null) is distinct
+#: from text that failed to decode.
+VERSION_BOUND_STATUSES: tuple[str, ...] = (
+    "absent",
+    "decoded",
+    "unavailable",
+)
+
+#: Honest Upgrade attributes decomposition — the six bit flags documented
+#: on the Microsoft Learn "Upgrade Table" page. Anything outside this set
+#: decodes but is reported as an unknown bit — never interpreted.
+_UPGRADE_DOCUMENTED_ATTRIBUTE_MASK = (
+    0x0001  # msidbUpgradeAttributesMigrateFeatures
+    | 0x0002  # msidbUpgradeAttributesOnlyDetect
+    | 0x0004  # msidbUpgradeAttributesIgnoreRemoveFailure
+    | 0x0100  # msidbUpgradeAttributesVersionMinInclusive
+    | 0x0200  # msidbUpgradeAttributesVersionMaxInclusive
+    | 0x0400  # msidbUpgradeAttributesLanguagesExclusive
+)
+UPGRADE_ATTRIBUTE_FLAGS: tuple[tuple[int, str], ...] = (
+    (0x0001, "migrate_features"),
+    (0x0002, "only_detect"),
+    (0x0004, "ignore_remove_failure"),
+    (0x0100, "version_min_inclusive"),
+    (0x0200, "version_max_inclusive"),
+    (0x0400, "languages_exclusive"),
+)
+
+#: Honest per-row language-field states (Upgrade.Language is a
+#: comma-separated numeric LANGID list per the documented table).
+LANGUAGE_STATUSES: tuple[str, ...] = (
+    "absent",
+    "present",
+    "malformed",
+    "unavailable",
+    None,
+)
+
+#: Honest per-row Remove-field states (Upgrade.Remove is a Formatted,
+#: comma-delimited feature list per the documented table; a null field
+#: means the installer sets REMOVE=ALL).
+REMOVE_STATUSES: tuple[str, ...] = (
+    "all_products",
+    "empty",
+    "present",
+    "unavailable",
+    None,
+)
+
+#: Honest per-row ActionProperty states (a documented MSI Identifier;
+#: invalid patterned values are reported, never exposed).
+ACTION_PROPERTY_STATUSES: tuple[str, ...] = (
+    "decoded",
+    "invalid",
+    "absent",
+    "unavailable",
+)
+
+#: An UpgradeCode is a GUID in braces: 8-4-4-4-12 hex digits.
+_GUID_PATTERN = re.compile(
+    r"^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-"
+    r"[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$"
+)
+
+#: A documented MSI Identifier begins with a letter or underscore and
+#: continues with letters, digits, underscores or periods.
+_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]{0,254}$")
+
 _FREESECT = 0xFFFFFFFF
 _ENDOFCHAIN = 0xFFFFFFFE
 #: MS-CFB: streams smaller than this live in the root entry's mini stream.
@@ -258,6 +369,8 @@ _MAX_COMPONENT_TABLE_BYTES = 4 * 1024 * 1024
 _MAX_MEDIA_TABLE_BYTES = 1024 * 1024
 _MAX_CUSTOM_ACTION_BYTES = 2 * 1024 * 1024
 _MAX_SEQUENCE_TABLE_BYTES = 2 * 1024 * 1024
+_MAX_LAUNCH_CONDITION_BYTES = 512 * 1024
+_MAX_UPGRADE_BYTES = 1024 * 1024
 _MAX_FILE_ROWS = 20000
 _MAX_FILE_INVENTORY_ENTRIES = 128
 _MAX_COMPONENT_ROWS = 60000
@@ -267,12 +380,24 @@ _MAX_CUSTOM_ACTION_ROWS = 4096
 _MAX_CUSTOM_ACTION_ENTRIES = 128
 _MAX_SEQUENCE_ROWS = 4096
 _MAX_SEQUENCE_ENTRIES = 128
+_MAX_LAUNCH_CONDITION_ROWS = 4096
+_MAX_LAUNCH_CONDITION_ENTRIES = 128
+_MAX_UPGRADE_ROWS = 4096
+_MAX_UPGRADE_ENTRIES = 128
 _MAX_FILENAME_LENGTH = 256
 _MAX_EXTENSION_LENGTH = 16
 _MAX_CABINET_NAME_LENGTH = 128
 _MAX_ACTION_ID_LENGTH = 128
 _MAX_SEQUENCE_REFS_PER_ACTION = 8
 _MAX_DISTINCT_EXTENSIONS = 64
+_MAX_DESCRIPTION_LENGTH = 256
+_MAX_CONDITION_LENGTH_REPORT = 65535
+_MAX_UPGRADE_VALUE_LENGTH = 64
+_MAX_ACTION_PROPERTY_LENGTH = 128
+_MAX_UPGRADE_CODE_LENGTH = 64
+_MAX_LANGUAGE_TOKENS = 65
+_MAX_LANGUAGE_ENTRIES = 32
+_MAX_REMOVE_ENTRIES = 128
 #: Overflow-safe aggregate bound: declared sizes saturate here and say so
 #: instead of growing without bound.
 _MAX_DECLARED_SIZE_TOTAL = 1 << 48
@@ -311,6 +436,8 @@ _READER_CAPS: dict[str, int] = {
     "customaction": _MAX_CUSTOM_ACTION_BYTES,
     "installexecutesequence": _MAX_SEQUENCE_TABLE_BYTES,
     "installuisequence": _MAX_SEQUENCE_TABLE_BYTES,
+    "launchcondition": _MAX_LAUNCH_CONDITION_BYTES,
+    "upgrade": _MAX_UPGRADE_BYTES,
 }
 
 _TABLE_MARKER = "\u4840"
@@ -631,6 +758,103 @@ class CustomActionInventory:
 
 
 @dataclass
+class LaunchConditionInventory:
+    """One bounded, honest attempt at the LaunchCondition table.
+
+    Condition expressions are *declared installer logic*: they are never
+    decoded, exposed, expanded, evaluated or simulated — only their
+    presence, a sanitized bounded length and the sanitized user-facing
+    description (make-only, inert text). Nothing here proves a condition
+    is satisfied or that the package would fail to launch.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    entries: list[dict[str, object]] = field(default_factory=list)
+    entries_truncated: bool = False
+    duplicate_condition_rows: int = 0
+    descriptions_valid: int = 0
+    descriptions_absent: int = 0
+    descriptions_unavailable: int = 0
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "entries": list(self.entries),
+            "entries_truncated": self.entries_truncated,
+            "duplicate_condition_rows": self.duplicate_condition_rows,
+            "descriptions_valid": self.descriptions_valid,
+            "descriptions_absent": self.descriptions_absent,
+            "descriptions_unavailable": self.descriptions_unavailable,
+        }
+
+
+@dataclass
+class UpgradeInventory:
+    """One bounded, honest attempt at the Upgrade table.
+
+    Everything is package-declared upgrade-detection metadata: a validated
+    GUID upgrade code, sanitized version bound strings, the documented
+    Attributes decomposition, validated numeric LANGID lists and bounded
+    entry counts. No condition is evaluated, no registry is consulted,
+    no installed product is inspected and no upgrade is performed or
+    predicted.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    entries: list[dict[str, object]] = field(default_factory=list)
+    entries_truncated: bool = False
+    duplicate_action_property_rows: int = 0
+    rows_missing_both_version_bounds: int = 0
+    upgrade_codes_valid: int = 0
+    upgrade_codes_invalid: int = 0
+    rows_with_version_min: int = 0
+    rows_with_version_max: int = 0
+    rows_with_unknown_attribute_bits: int = 0
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "entries": list(self.entries),
+            "entries_truncated": self.entries_truncated,
+            "duplicate_action_property_rows": self.duplicate_action_property_rows,
+            "rows_missing_both_version_bounds": self.rows_missing_both_version_bounds,
+            "upgrade_codes_valid": self.upgrade_codes_valid,
+            "upgrade_codes_invalid": self.upgrade_codes_invalid,
+            "rows_with_version_min": self.rows_with_version_min,
+            "rows_with_version_max": self.rows_with_version_max,
+            "rows_with_unknown_attribute_bits": self.rows_with_unknown_attribute_bits,
+        }
+
+
+@dataclass
 class DatabaseInventory:
     """Everything one bounded database decode reports."""
 
@@ -638,6 +862,8 @@ class DatabaseInventory:
     files: FileTableInventory
     media: MediaInventory
     custom_actions: CustomActionInventory
+    launch_conditions: LaunchConditionInventory
+    upgrade: UpgradeInventory
 
 
 def _sanitize_text(value: str, limit: int) -> str:
@@ -1686,6 +1912,407 @@ def _decode_one_sequence_table(
     return report
 
 
+def _column_blocks(
+    payloads: dict[str, bytes],
+) -> list[list[int]] | None:
+    """The four `_Columns` block arrays, or None when misaligned/empty."""
+    columns_payload = payloads["_columns"]
+    rows = len(columns_payload) // 8
+    if len(columns_payload) % 8 or rows == 0:
+        return None
+    return [
+        list(struct.unpack_from(f"<{rows}H", columns_payload, index * 2 * rows))
+        for index in range(4)
+    ]
+
+
+def _table_stream_status(
+    reader: _BoundedCfbReader,
+    logical: str,
+) -> tuple[str, str | None, bytes | None]:
+    """One capped stream read with the honest absent/refusal statuses."""
+    try:
+        payload = reader.read(logical)
+    except ValueError as exc:
+        detail = str(exc) or exc.__class__.__name__
+        status = "limit_exceeded" if "over_budget" in detail else "unreadable"
+        return status, detail, None
+    if payload is None:
+        return "absent", None, None
+    return "present", None, payload
+
+
+def _decode_launch_conditions(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+) -> LaunchConditionInventory:
+    """Decode the bounded LaunchCondition table.
+
+    Condition expressions are never exposed or evaluated — only presence,
+    a sanitized bounded length and the sanitized user-facing description
+    (inert text). Internal representations of expressions stay local.
+    """
+    inventory = LaunchConditionInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(status: str, detail: str | None = None) -> LaunchConditionInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    blocks = _column_blocks(payloads)
+    if blocks is None:
+        return fail("unreadable", "column_rows_misaligned")
+    stream_status, stream_detail, payload = _table_stream_status(
+        reader, "launchcondition"
+    )
+    if stream_status == "absent":
+        return fail("launch_condition_table_absent")
+    if stream_status != "present":
+        return fail(stream_status, stream_detail)
+    try:
+        columns = _table_schema(strings, blocks, "launchcondition")
+    except ValueError as exc:
+        return fail("schema_unsupported", str(exc))
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    if "condition" not in widths or not widths["condition"][1]:
+        return fail(
+            "schema_unsupported",
+            "launchcondition:condition_column_missing_or_not_string",
+        )
+    if "description" in widths and not widths["description"][1]:
+        return fail(
+            "schema_unsupported", "launchcondition:description_column_not_string"
+        )
+    try:
+        rows, cells = _decode_table_cells(payload, columns)
+    except ValueError as exc:
+        return fail("unreadable", str(exc))
+    inventory.rows_read = rows
+    if rows > _MAX_LAUNCH_CONDITION_ROWS:
+        inventory.rows_truncated = True
+    processed = min(rows, _MAX_LAUNCH_CONDITION_ROWS)
+    condition_cells = cells["condition"]
+    description_cells = cells.get("description")
+    has_description = "description" in widths
+    seen_conditions: set[str] = set()
+    for row_index in range(processed):
+        try:
+            condition_text = _string_cell(condition_cells[row_index], strings)
+        except ValueError:
+            inventory.rows_invalid += 1  # Condition is the primary key
+            continue
+        if condition_text is None:
+            inventory.rows_invalid += 1  # Condition is required (non-null)
+            continue
+        if condition_text == "":
+            condition_status: str | None = "empty"
+            condition_length: int | None = 0
+            folded: str | None = None
+        else:
+            condition_status = "present"
+            condition_length = min(
+                len(condition_text), _MAX_CONDITION_LENGTH_REPORT
+            )
+            folded = condition_text.casefold()
+        if folded is not None and folded in seen_conditions:
+            inventory.duplicate_condition_rows += 1
+        elif folded is not None:
+            seen_conditions.add(folded)
+        description: str | None = None
+        description_status: str | None
+        if not has_description:
+            description_status = None
+        else:
+            try:
+                raw_description = _string_cell(
+                    description_cells[row_index], strings
+                )
+            except ValueError:
+                inventory.descriptions_unavailable += 1
+                description_status = "unavailable"
+            else:
+                if raw_description is None:
+                    inventory.descriptions_absent += 1
+                    description_status = "absent"
+                else:
+                    description = _sanitize_text(
+                        raw_description, _MAX_DESCRIPTION_LENGTH
+                    )
+                    description_status = "decoded"
+                    inventory.descriptions_valid += 1
+        inventory.rows_decoded += 1
+        if len(inventory.entries) < _MAX_LAUNCH_CONDITION_ENTRIES:
+            inventory.entries.append(
+                {
+                    "condition_status": condition_status,
+                    "condition_length": condition_length,
+                    "description_status": description_status,
+                    "description": description,
+                }
+            )
+        else:
+            inventory.entries_truncated = True
+    inventory.decoded = True
+    return inventory
+
+
+def _parse_upgrade_languages(
+    raw: str,
+) -> tuple[str, list[int] | None, int | None, bool]:
+    """Documented Upgrade.Language semantics: numeric LANGIDs, comma list."""
+    if raw == "":
+        return "absent", None, None, False
+    tokens = raw.split(",")
+    if len(tokens) > _MAX_LANGUAGE_TOKENS:
+        return "malformed", None, None, False
+    parsed: list[int] = []
+    for token in tokens:
+        token = token.strip()
+        if not token.isdigit() or not 0 <= int(token) <= 0xFFFF:
+            return "malformed", None, None, False
+        parsed.append(int(token))
+    count = len(parsed)
+    truncated = count > _MAX_LANGUAGE_ENTRIES
+    return "present", parsed[:_MAX_LANGUAGE_ENTRIES], count, truncated
+
+
+def _decode_upgrade(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+) -> UpgradeInventory:
+    """Decode the bounded Upgrade table (upgrade-detection declarations).
+
+    UpgradeCode GUIDs are validated against the documented shape, version
+    bounds are returned as sanitized declared text, Attributes bits are
+    decomposed only where the Microsoft Learn Upgrade-table page
+    establishes the meaning, Language is parsed as the documented numeric
+    LANGID list, Remove is described by presence and a bounded entry
+    count, and ActionProperty is validated against the documented
+    Identifier shape before exposure. No upgrade is ever performed,
+    predicted, verified against installed products, or claimed to occur.
+    """
+    inventory = UpgradeInventory(attempted=True, decoded=False, status="decoded")
+
+    def fail(status: str, detail: str | None = None) -> UpgradeInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    blocks = _column_blocks(payloads)
+    if blocks is None:
+        return fail("unreadable", "column_rows_misaligned")
+    stream_status, stream_detail, payload = _table_stream_status(reader, "upgrade")
+    if stream_status == "absent":
+        return fail("upgrade_table_absent")
+    if stream_status != "present":
+        return fail(stream_status, stream_detail)
+    try:
+        columns = _table_schema(strings, blocks, "upgrade")
+    except ValueError as exc:
+        return fail("schema_unsupported", str(exc))
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    if "upgradecode" not in widths or not widths["upgradecode"][1]:
+        return fail(
+            "schema_unsupported",
+            "upgrade:upgradecode_column_missing_or_not_string",
+        )
+    if "attributes" not in widths or widths["attributes"][1]:
+        return fail(
+            "schema_unsupported", "upgrade:attributes_column_missing_or_not_integer"
+        )
+    for optional in (
+        "versionmin",
+        "versionmax",
+        "language",
+        "remove",
+        "actionproperty",
+    ):
+        if optional in widths and not widths[optional][1]:
+            return fail(
+                "schema_unsupported", f"upgrade:{optional}_column_not_string"
+            )
+    try:
+        rows, cells = _decode_table_cells(payload, columns)
+    except ValueError as exc:
+        return fail("unreadable", str(exc))
+    inventory.rows_read = rows
+    if rows > _MAX_UPGRADE_ROWS:
+        inventory.rows_truncated = True
+    processed = min(rows, _MAX_UPGRADE_ROWS)
+
+    code_cells = cells["upgradecode"]
+    attribute_cells = cells["attributes"]
+    attribute_width = widths["attributes"][0]
+    seen_action_properties: set[str] = set()
+    for row_index in range(processed):
+        try:
+            code_text = _string_cell(code_cells[row_index], strings)
+        except ValueError:
+            inventory.rows_invalid += 1  # UpgradeCode is the primary key
+            continue
+        attribute_value = _int_cell(attribute_cells[row_index], attribute_width)
+        if code_text is None or attribute_value is None:
+            inventory.rows_invalid += 1  # both required (non-null)
+            continue
+        upgrade_code: str | None
+        code_status: str
+        if _GUID_PATTERN.match(code_text):
+            upgrade_code = _sanitize_text(code_text, _MAX_UPGRADE_CODE_LENGTH)
+            code_status = "decoded"
+            inventory.upgrade_codes_valid += 1
+        else:
+            upgrade_code = None  # declared value fails the documented shape
+            code_status = "invalid"
+            inventory.upgrade_codes_invalid += 1
+
+        def bound_text(column: str) -> tuple[str | None, str | None]:
+            if column not in widths:
+                return None, None
+            try:
+                raw = _string_cell(cells[column][row_index], strings)
+            except ValueError:
+                return None, "unavailable"
+            if raw is None:
+                return None, "absent"
+            return _sanitize_text(raw, _MAX_UPGRADE_VALUE_LENGTH), "decoded"
+
+        version_min, version_min_status = bound_text("versionmin")
+        version_max, version_max_status = bound_text("versionmax")
+
+        language_status: str | None
+        languages: list[int] | None
+        language_count: int | None
+        languages_truncated = False
+        if "language" not in widths:
+            language_status = None
+            languages = None
+            language_count = None
+        else:
+            try:
+                raw_language = _string_cell(cells["language"][row_index], strings)
+            except ValueError:
+                language_status = "unavailable"
+                languages = None
+                language_count = None
+            else:
+                if raw_language is None:
+                    language_status = "absent"
+                    languages = None
+                    language_count = None
+                else:
+                    (
+                        language_status,
+                        languages,
+                        language_count,
+                        languages_truncated,
+                    ) = _parse_upgrade_languages(raw_language)
+
+        remove_status: str | None
+        remove_count: int | None
+        remove_truncated = False
+        if "remove" not in widths:
+            remove_status = None
+            remove_count = None
+        else:
+            try:
+                raw_remove = _string_cell(cells["remove"][row_index], strings)
+            except ValueError:
+                remove_status = "unavailable"
+                remove_count = None
+            else:
+                if raw_remove is None:
+                    remove_status = "all_products"  # documented REMOVE=ALL
+                    remove_count = None
+                elif raw_remove == "":
+                    remove_status = "empty"
+                    remove_count = 0
+                else:
+                    tokens = [t for t in raw_remove.split(",") if t.strip()]
+                    if len(tokens) > _MAX_REMOVE_ENTRIES:
+                        remove_truncated = True
+                    remove_count = len(tokens)
+                    remove_status = "present"
+
+        action_property: str | None
+        action_property_status: str | None
+        if "actionproperty" not in widths:
+            action_property = None
+            action_property_status = None
+        else:
+            try:
+                raw_property = _string_cell(
+                    cells["actionproperty"][row_index], strings
+                )
+            except ValueError:
+                action_property = None
+                action_property_status = "unavailable"
+            else:
+                if raw_property is None:
+                    action_property = None
+                    action_property_status = "absent"
+                elif _IDENTIFIER_PATTERN.match(raw_property):
+                    action_property = _sanitize_text(
+                        raw_property, _MAX_ACTION_PROPERTY_LENGTH
+                    )
+                    action_property_status = "decoded"
+                    folded_property = raw_property.casefold()
+                    if folded_property in seen_action_properties:
+                        inventory.duplicate_action_property_rows += 1
+                    else:
+                        seen_action_properties.add(folded_property)
+                else:
+                    action_property = None  # fails the documented shape
+                    action_property_status = "invalid"
+
+        if version_min is None and version_max is None:
+            # documented rule: VersionMin and VersionMax must not both be null
+            inventory.rows_missing_both_version_bounds += 1
+        if version_min is not None:
+            inventory.rows_with_version_min += 1
+        if version_max is not None:
+            inventory.rows_with_version_max += 1
+        unknown_attribute_bits = bool(
+            attribute_value & ~_UPGRADE_DOCUMENTED_ATTRIBUTE_MASK
+        )
+        if unknown_attribute_bits:
+            inventory.rows_with_unknown_attribute_bits += 1
+        inventory.rows_decoded += 1
+        if len(inventory.entries) < _MAX_UPGRADE_ENTRIES:
+            inventory.entries.append(
+                {
+                    "upgrade_code": upgrade_code,
+                    "upgrade_code_status": code_status,
+                    "version_min": version_min,
+                    "version_min_status": version_min_status,
+                    "version_max": version_max,
+                    "version_max_status": version_max_status,
+                    "attributes_value": attribute_value,
+                    "attributes_decomposed": {
+                        flag: bool(attribute_value & mask)
+                        for mask, flag in UPGRADE_ATTRIBUTE_FLAGS
+                    },
+                    "unknown_attribute_bits": unknown_attribute_bits,
+                    "language_status": language_status,
+                    "languages": languages,
+                    "language_count": language_count,
+                    "languages_truncated": languages_truncated,
+                    "remove_status": remove_status,
+                    "remove_entry_count": remove_count,
+                    "remove_entries_truncated": remove_truncated,
+                    "action_property": action_property,
+                    "action_property_status": action_property_status,
+                }
+            )
+        else:
+            inventory.entries_truncated = True
+    inventory.decoded = True
+    return inventory
+
+
 def _decode_custom_actions_table(
     reader: _BoundedCfbReader, strings: list[str], blocks: list[list[int]]
 ) -> CustomActionInventory:
@@ -2093,19 +2720,14 @@ def _decode_custom_actions(
     payloads: dict[str, bytes],
 ) -> CustomActionInventory:
     """Decode the bounded CustomAction and installation-sequence tables."""
-    columns_payload = payloads["_columns"]
-    rows = len(columns_payload) // 8
-    if len(columns_payload) % 8 or rows == 0:
+    blocks = _column_blocks(payloads)
+    if blocks is None:
         return CustomActionInventory(
             attempted=True,
             decoded=False,
             status="unreadable",
             detail="column_rows_misaligned",
         )
-    blocks = [
-        list(struct.unpack_from(f"<{rows}H", columns_payload, index * 2 * rows))
-        for index in range(4)
-    ]
     return _decode_custom_actions_table(reader, strings, blocks)
 
 
@@ -2133,6 +2755,18 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            LaunchConditionInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
+            UpgradeInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
         )
     assert reader is not None and payloads is not None and strings is not None
     files, media = _decode_file_inventory(reader, payloads, strings)
@@ -2141,6 +2775,8 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         files,
         media,
         _decode_custom_actions(reader, strings, payloads),
+        _decode_launch_conditions(reader, strings, payloads),
+        _decode_upgrade(reader, strings, payloads),
     )
 
 

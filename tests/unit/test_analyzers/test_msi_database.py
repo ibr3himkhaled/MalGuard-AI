@@ -16,13 +16,20 @@ import pytest
 from malguard.analyzers.msi.database import (
     _MAX_PROPERTY_VALUE_LENGTH,
     _REQUIRED_STREAMS,
+    ACTION_PROPERTY_STATUSES,
+    CONDITION_CELL_STATUSES,
     CUSTOM_ACTION_STATUSES,
     FILE_TABLE_STATUSES,
+    LANGUAGE_STATUSES,
+    LAUNCH_CONDITION_STATUSES,
     MAPPING_STATUSES,
     MEDIA_STATUSES,
     PROPERTIES_STATUSES,
+    REMOVE_STATUSES,
     RESOLUTION_STATUSES,
     SEQUENCE_STATUSES,
+    UPGRADE_STATUSES,
+    VERSION_BOUND_STATUSES,
     decode_database_inventory,
     decode_package_properties,
     decode_stream_name,
@@ -89,6 +96,19 @@ DEFAULT_SEQUENCE_COLUMNS = (
     ("Condition", 0x9D14),
     ("Sequence", 0x8502),
 )
+DEFAULT_LAUNCH_CONDITION_COLUMNS = (
+    ("Condition", 0x9D14),
+    ("Description", 0x9D14),
+)
+DEFAULT_UPGRADE_COLUMNS = (
+    ("UpgradeCode", 0x9D14),
+    ("VersionMin", 0x9D14),
+    ("VersionMax", 0x9D14),
+    ("Language", 0x9D14),
+    ("Attributes", 0x8104),
+    ("Remove", 0x9D14),
+    ("ActionProperty", 0x9D14),
+)
 
 
 def _encode_payloads(
@@ -113,6 +133,23 @@ def _encode_payloads(
     ] = (),
     ui_sequence_rows: tuple[tuple[str, str | None, int | None], ...] = (),
     sequence_columns: tuple[tuple[str, int], ...] = DEFAULT_SEQUENCE_COLUMNS,
+    launch_condition_rows: tuple[tuple[str, str | None], ...] = (),
+    launch_condition_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_LAUNCH_CONDITION_COLUMNS
+    ),
+    upgrade_rows: tuple[
+        tuple[
+            str,
+            str | None,
+            str | None,
+            str | None,
+            int,
+            str | None,
+            str | None,
+        ],
+        ...,
+    ] = (),
+    upgrade_columns: tuple[tuple[str, int], ...] = DEFAULT_UPGRADE_COLUMNS,
 ) -> dict[str, bytes]:
     """Build the database stream bodies for one synthetic database.
 
@@ -318,6 +355,86 @@ def _encode_payloads(
             put("sequence", debias_int("sequence", sequence or 0))
         return values
 
+    def launch_condition_value_columns(
+        rows: tuple[tuple[str, str | None], ...],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the LaunchCondition table.
+
+        ``rows`` are ``(condition, description)`` tuples; ``None`` encodes
+        a null cell. Interning puts real expression text in the shared
+        pool so the decoder can be shown to keep it out of output.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        for condition, description in rows:
+            put("condition", intern(condition) if condition is not None else 0)
+            put(
+                "description",
+                intern(description) if description is not None else 0,
+            )
+        return values
+
+    def upgrade_value_columns(
+        rows: tuple[
+            tuple[
+                str,
+                str | None,
+                str | None,
+                str | None,
+                int,
+                str | None,
+                str | None,
+            ],
+            ...,
+        ],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the Upgrade table.
+
+        ``rows`` are ``(upgrade_code, version_min, version_max, language,
+        attributes, remove, action_property)`` tuples; ``None`` encodes a
+        null string cell and ``0`` attributes stays an integer null.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in columns
+            if not (type_id & 0x800)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        def debias_int(column: str, value: int) -> int:
+            """XOR the width's own sign bit; raw ``0`` stays the null cell."""
+            if not value:
+                return 0
+            width = raw_widths.get(column, 2)
+            span = 1 << (width * 8)
+            return (value ^ (span >> 1)) & (span - 1)
+
+        for code, vmin, vmax, language, attributes, remove, action in rows:
+            put("upgradecode", intern(code))
+            put("versionmin", intern(vmin) if vmin is not None else 0)
+            put("versionmax", intern(vmax) if vmax is not None else 0)
+            put("language", intern(language) if language is not None else 0)
+            put("attributes", debias_int("attributes", attributes or 0))
+            put("remove", intern(remove) if remove is not None else 0)
+            put("actionproperty", intern(action) if action is not None else 0)
+        return values
+
     # ---- File table (only when rows are requested) -----------------------
     if file_rows:
         table_specs.append(
@@ -383,6 +500,30 @@ def _encode_payloads(
                 intern("InstallUISequence"),
                 [(intern(n), t) for n, t in sequence_columns],
                 sequence_value_columns(ui_sequence_rows, sequence_columns),
+            )
+        )
+
+    # ---- LaunchCondition / Upgrade tables (only when rows requested) -----
+    if launch_condition_rows:
+        table_specs.append(
+            (
+                "launchcondition",
+                intern("LaunchCondition"),
+                [
+                    (intern(n), t) for n, t in launch_condition_columns
+                ],
+                launch_condition_value_columns(
+                    launch_condition_rows, launch_condition_columns
+                ),
+            )
+        )
+    if upgrade_rows:
+        table_specs.append(
+            (
+                "upgrade",
+                intern("Upgrade"),
+                [(intern(n), t) for n, t in upgrade_columns],
+                upgrade_value_columns(upgrade_rows, upgrade_columns),
             )
         )
 
@@ -453,6 +594,8 @@ def build_msi_database_bytes(
         "customaction",
         "installexecutesequence",
         "installuisequence",
+        "launchcondition",
+        "upgrade",
     ),
     mangled: bool = True,
     sector_shift: int = 9,
@@ -480,9 +623,28 @@ def build_msi_database_bytes(
     ] = (),
     ui_sequence_rows: tuple[tuple[str, str | None, int | None], ...] = (),
     sequence_columns: tuple[tuple[str, int], ...] = DEFAULT_SEQUENCE_COLUMNS,
+    launch_condition_rows: tuple[tuple[str, str | None], ...] = (),
+    launch_condition_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_LAUNCH_CONDITION_COLUMNS
+    ),
+    upgrade_rows: tuple[
+        tuple[
+            str,
+            str | None,
+            str | None,
+            str | None,
+            int,
+            str | None,
+            str | None,
+        ],
+        ...,
+    ] = (),
+    upgrade_columns: tuple[tuple[str, int], ...] = DEFAULT_UPGRADE_COLUMNS,
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
     ui_override: bytes | None = None,
+    launch_condition_override: bytes | None = None,
+    upgrade_override: bytes | None = None,
     file_override: bytes | None = None,
     component_override: bytes | None = None,
     media_override: bytes | None = None,
@@ -520,6 +682,10 @@ def build_msi_database_bytes(
         execute_sequence_rows=execute_sequence_rows,
         ui_sequence_rows=ui_sequence_rows,
         sequence_columns=sequence_columns,
+        launch_condition_rows=launch_condition_rows,
+        launch_condition_columns=launch_condition_columns,
+        upgrade_rows=upgrade_rows,
+        upgrade_columns=upgrade_columns,
     )
     bodies.update(
         {
@@ -535,6 +701,8 @@ def build_msi_database_bytes(
                 ("customaction", ca_override),
                 ("installexecutesequence", execute_override),
                 ("installuisequence", ui_override),
+                ("launchcondition", launch_condition_override),
+                ("upgrade", upgrade_override),
             )
             if override is not None
         }
@@ -588,6 +756,8 @@ def _write_cfb(
                 "customaction": "CustomAction",
                 "installexecutesequence": "InstallExecuteSequence",
                 "installuisequence": "InstallUISequence",
+                "launchcondition": "LaunchCondition",
+                "upgrade": "Upgrade",
             }.get(name, name)
             pname = (
                 encode_stream_name(title_case, is_table=True)
@@ -2570,3 +2740,760 @@ def test_summary_wires_custom_action_inventory(tmp_path) -> None:
         summary.custom_action_inventory["execute_sequence"]["resolved_rows"]
         == 2
     )
+
+# ==================================================================
+# LaunchCondition and Upgrade tables
+# ==================================================================
+
+LAUNCH_ROWS = (
+    ("NOT Installed", "A newer version is installed."),
+    ("VersionNT >= 500", None),
+    ("NOT Installed", "Another declared message."),
+)
+UPGRADE_ROWS = (
+    (
+        "{3BA538C0-CCFA-55CC-8001-896D7D1B2FAB}",
+        None,
+        "7.0.0.0",
+        None,
+        1,
+        None,
+        "WIX_UPGRADE_DETECTED",
+    ),
+    (
+        "{3BA538C0-CCFA-55CC-8001-896D7D1B2FAB}",
+        "7.0.0.0",
+        None,
+        "1033,1041",
+        513,
+        "MainExe,Docs",
+        "WIX_DOWNGRADE_DETECTED",
+    ),
+    (
+        "{A1CC6134-E945-4399-BE36-EB0017FDF7CF}",
+        "0.0.0",
+        None,
+        None,
+        256,
+        "",
+        "INSTALLEDMERCURIALPRODUCTS",
+    ),
+)
+
+
+def test_launch_condition_inventory_and_descriptions() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            launch_condition_rows=LAUNCH_ROWS,
+            upgrade_rows=UPGRADE_ROWS,
+        )
+    )
+    assert result.properties.status == "decoded"
+    assert result.files.status == "decoded"
+    lc = result.launch_conditions
+    assert lc.status == "decoded" and lc.decoded
+    assert (lc.rows_read, lc.rows_decoded, lc.rows_invalid) == (3, 3, 0)
+    assert lc.duplicate_condition_rows == 1
+    assert (lc.descriptions_valid, lc.descriptions_absent) == (2, 1)
+    entry_present, entry_absent, entry_dup = lc.entries
+    assert entry_present["condition_status"] == "present"
+    assert entry_present["condition_length"] == len("NOT Installed")
+    assert entry_present["description"] == "A newer version is installed."
+    assert entry_present["description_status"] == "decoded"
+    assert entry_absent["description"] is None
+    assert entry_absent["description_status"] == "absent"
+    assert entry_dup["description"] == "Another declared message."
+    upg = result.upgrade
+    assert upg.status == "decoded" and upg.decoded
+    assert (upg.rows_read, upg.rows_decoded, upg.rows_invalid) == (3, 3, 0)
+    assert (upg.upgrade_codes_valid, upg.upgrade_codes_invalid) == (3, 0)
+    assert (upg.rows_with_version_min, upg.rows_with_version_max) == (2, 1)
+    assert upg.rows_with_unknown_attribute_bits == 0
+    first = upg.entries[0]
+    assert first["upgrade_code"] == "{3BA538C0-CCFA-55CC-8001-896D7D1B2FAB}"
+    assert first["upgrade_code_status"] == "decoded"
+    assert first["version_min_status"] == "absent"
+    assert first["version_max"] == "7.0.0.0"
+    assert first["version_max_status"] == "decoded"
+    assert first["attributes_value"] == 1
+    assert first["attributes_decomposed"] == {
+        "migrate_features": True,
+        "only_detect": False,
+        "ignore_remove_failure": False,
+        "version_min_inclusive": False,
+        "version_max_inclusive": False,
+        "languages_exclusive": False,
+    }
+    assert first["unknown_attribute_bits"] is False
+    assert first["language_status"] == "absent"
+    assert first["languages"] is None
+    assert first["remove_status"] == "all_products"  # documented REMOVE=ALL
+    assert first["remove_entry_count"] is None
+    assert first["action_property"] == "WIX_UPGRADE_DETECTED"
+    second = upg.entries[1]
+    assert second["languages"] == [1033, 1041]
+    assert second["language_status"] == "present"
+    assert second["language_count"] == 2
+    assert second["attributes_value"] == 513
+    assert second["attributes_decomposed"]["migrate_features"] is True
+    assert second["attributes_decomposed"]["version_max_inclusive"] is True
+    assert second["remove_status"] == "present"
+    assert second["remove_entry_count"] == 2
+    third = upg.entries[2]
+    assert third["remove_status"] == "empty"  # declared empty string
+    assert third["remove_entry_count"] == 0
+
+
+def test_launch_and_upgrade_tables_absent() -> None:
+    result = decode_database_inventory(build_msi_database_bytes())
+    assert result.launch_conditions.status == "launch_condition_table_absent"
+    assert result.launch_conditions.decoded is False
+    assert result.upgrade.status == "upgrade_table_absent"
+    assert result.upgrade.decoded is False
+    assert result.properties.status == "decoded"
+    assert result.custom_actions.status == "custom_action_table_absent"
+    assert result.media.status == "media_table_absent"
+
+
+def test_launch_condition_status_vocabularies() -> None:
+    from malguard.analyzers.msi.database import UPGRADE_ATTRIBUTE_FLAGS
+
+    assert set(LAUNCH_CONDITION_STATUSES) == {
+        "not_attempted",
+        "decoded",
+        "launch_condition_table_absent",
+        "unreadable",
+        "refs_too_wide",
+        "codepage_unsupported",
+        "limit_exceeded",
+        "schema_unsupported",
+    }
+    assert set(UPGRADE_STATUSES) == {
+        "not_attempted",
+        "decoded",
+        "upgrade_table_absent",
+        "unreadable",
+        "refs_too_wide",
+        "codepage_unsupported",
+        "limit_exceeded",
+        "schema_unsupported",
+    }
+    assert dict(UPGRADE_ATTRIBUTE_FLAGS) == {
+        0x0001: "migrate_features",
+        0x0002: "only_detect",
+        0x0004: "ignore_remove_failure",
+        0x0100: "version_min_inclusive",
+        0x0200: "version_max_inclusive",
+        0x0400: "languages_exclusive",
+    }
+    assert set(CONDITION_CELL_STATUSES) == {
+        "present", "empty", "unavailable", None
+    }
+    assert set(VERSION_BOUND_STATUSES) == {
+        "absent", "decoded", "unavailable"
+    }
+    assert set(LANGUAGE_STATUSES) == {
+        "absent", "present", "malformed", "unavailable", None
+    }
+    assert set(REMOVE_STATUSES) == {
+        "all_products", "empty", "present", "unavailable", None
+    }
+    assert set(ACTION_PROPERTY_STATUSES) == {
+        "decoded", "invalid", "absent", "unavailable"
+    }
+
+
+def test_launch_condition_schema_refusals() -> None:
+    for columns, expected in (
+        (
+            DEFAULT_LAUNCH_CONDITION_COLUMNS[1:],
+            "launchcondition:condition_column_missing_or_not_string",
+        ),
+        (
+            (("Condition", 0x8502), ("Description", 0x9D14)),
+            "launchcondition:condition_column_missing_or_not_string",
+        ),
+        (
+            (("Condition", 0x9D14), ("Description", 0x8502)),
+            "launchcondition:description_column_not_string",
+        ),
+    ):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                file_rows=FIXTURE_FILES[:1],
+                launch_condition_rows=LAUNCH_ROWS[:1],
+                launch_condition_columns=columns,
+            )
+        )
+        assert result.launch_conditions.status == "schema_unsupported", expected
+        assert result.launch_conditions.detail == expected
+        assert result.files.status == "decoded"  # unrelated tables unaffected
+
+
+def test_launch_condition_misaligned_and_refusals_mirror() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1],
+            launch_condition_rows=LAUNCH_ROWS,
+            launch_condition_override=b"\x01\x02",
+        )
+    )
+    assert result.launch_conditions.status == "unreadable"
+    assert result.launch_conditions.detail == "table_rows_misaligned"
+    assert result.files.status == "decoded"
+    assert result.upgrade.status == "upgrade_table_absent"
+
+
+def test_launch_condition_invalid_and_null_condition_rows() -> None:
+    bad_ref = struct.pack("<2H", 0x9FFF, 0)
+    rsa = decode_database_inventory(
+        build_msi_database_bytes(
+            launch_condition_rows=LAUNCH_ROWS[:1],
+            launch_condition_override=bad_ref,
+        )
+    ).launch_conditions
+    assert (rsa.rows_read, rsa.rows_decoded, rsa.rows_invalid) == (1, 0, 1)
+    null_cond = struct.pack("<2H", 0, 0)
+    ncb = decode_database_inventory(
+        build_msi_database_bytes(
+            launch_condition_rows=LAUNCH_ROWS[:1],
+            launch_condition_override=null_cond,
+        )
+    ).launch_conditions
+    assert (ncb.rows_read, ncb.rows_decoded, ncb.rows_invalid) == (1, 0, 1)
+
+
+def test_launch_condition_empty_string_condition_row() -> None:
+    lc = decode_database_inventory(
+        build_msi_database_bytes(
+            launch_condition_rows=(("", "Backstop description"),),
+        )
+    ).launch_conditions
+    assert lc.rows_decoded == 1 and lc.rows_invalid == 0
+    assert lc.entries[0]["condition_status"] == "empty"
+    assert lc.entries[0]["condition_length"] == 0
+    assert lc.duplicate_condition_rows == 0
+
+
+def test_launch_condition_row_and_entry_caps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "malguard.analyzers.msi.database._MAX_LAUNCH_CONDITION_ROWS", 1
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            launch_condition_rows=LAUNCH_ROWS,
+            upgrade_rows=UPGRADE_ROWS,
+        )
+    ).launch_conditions
+    assert result.rows_truncated is True
+    assert result.rows_decoded == 1
+    assert result.duplicate_condition_rows == 0  # cap holds dup detection
+    monkeypatch.setattr(
+        "malguard.analyzers.msi.database._MAX_LAUNCH_CONDITION_ROWS", 4096
+    )
+    monkeypatch.setattr(
+        "malguard.analyzers.msi.database._MAX_LAUNCH_CONDITION_ENTRIES", 1
+    )
+    capped = decode_database_inventory(
+        build_msi_database_bytes(launch_condition_rows=LAUNCH_ROWS)
+    ).launch_conditions
+    assert capped.rows_truncated is False
+    assert capped.entries_truncated is True
+    assert len(capped.entries) == 1
+    assert capped.rows_decoded == 3
+
+
+def test_launch_condition_sanitization_and_no_expression_leak() -> None:
+    import json
+
+    lc = decode_database_inventory(
+        build_msi_database_bytes(
+            launch_condition_rows=(
+                ("NOT [SECRET_LICENSE_KEY]", "M\xd6dul caf\xe9 check!"),
+                ("InstalledProduct", "<script>alert(1)</script>"),
+            ),
+        )
+    ).launch_conditions
+    payload = json.dumps(lc.as_payload(), ensure_ascii=False)
+    # conditions never leave the decoder; HTML/script-like text stays inert
+    assert "NOT [SECRET_LICENSE_KEY]" not in payload
+    assert "SCRIPT" not in payload
+    assert '[Secret' not in payload
+    entry0, entry1 = lc.entries
+    assert entry0["description"] == "M\xd6dul caf\xe9 check!"
+    assert entry1["description"] == "<script>alert(1)</script>"
+    # control characters are stripped (no U+0007/BEL above)
+    belling = decode_database_inventory(
+        build_msi_database_bytes(
+            launch_condition_rows=(("Installed", "bell\x07 message"),),
+        )
+    ).launch_conditions
+    text = belling.entries[0]["description"]
+    assert all(ord(ch) >= 0x20 and ord(ch) != 0x7F for ch in text)
+
+
+def test_upgrade_code_validation_counts() -> None:
+    upg = decode_database_inventory(
+        build_msi_database_bytes(
+            upgrade_rows=(
+                ("not-a-guid", "1.0", None, None, 256, None, "VALID_PROP"),
+                (
+                    "{A1CC6134E9454399BE36EB0017FDF7CF}",
+                    None,
+                    None,
+                    None,
+                    2,
+                    None,
+                    "SECOND_PROP",
+                ),
+                ("{A1CC6134-E945-4399-BE36-EB0017FDF7CF}", None, None, None, 1, None, "PROP"),
+            ),
+        )
+    ).upgrade
+    assert (upg.rows_read, upg.rows_decoded, upg.rows_invalid) == (3, 3, 0)
+    assert (upg.upgrade_codes_valid, upg.upgrade_codes_invalid) == (1, 2)
+    assert upg.entries[0]["upgrade_code"] is None
+    assert upg.entries[0]["upgrade_code_status"] == "invalid"
+    # unbraced and brace-less GUIDs fail the documented shape
+    assert upg.entries[1]["upgrade_code_status"] == "invalid"
+
+
+def test_upgrade_version_bound_statuses_and_inconsistency() -> None:
+    # a bad versionmin string ref is "unavailable", distinct from "absent";
+    # the null Remove cell means the documented REMOVE=ALL declaration
+    payload = (
+        struct.pack("<4H", 1, 500, 0, 0)  # code ref 1, vmin ref out of range
+        + struct.pack("<I", 256 ^ 0x80000000)
+        + struct.pack("<2H", 0, 0)
+    )
+    upg = decode_database_inventory(
+        build_msi_database_bytes(
+            upgrade_rows=UPGRADE_ROWS,
+            upgrade_override=payload,
+        )
+    ).upgrade
+    assert upg.rows_read == 1 and upg.rows_decoded == 1
+    entry = upg.entries[0]
+    assert entry["upgrade_code_status"] == "invalid"  # ref 1 is not a GUID
+    assert entry["version_min_status"] == "unavailable"
+    assert entry["version_min"] is None
+    assert entry["version_max_status"] == "absent"
+    assert entry["remove_status"] == "all_products"
+    # one fully absent-bounds row is counted (documented inconsistency)
+    no_bounds = decode_database_inventory(
+        build_msi_database_bytes(
+            upgrade_rows=(
+                (
+                    "{A1CC6134-E945-4399-BE36-EB0017FDF7CF}",
+                    None,
+                    None,
+                    None,
+                    256,
+                    None,
+                    "PROP",
+                ),
+            ),
+        )
+    ).upgrade
+    assert no_bounds.rows_missing_both_version_bounds == 1
+
+
+def test_upgrade_integer_width_from_schema() -> None:
+    columns = DEFAULT_UPGRADE_COLUMNS[:4] + (
+        ("Attributes", 0x8502),
+    ) + DEFAULT_UPGRADE_COLUMNS[5:]
+    upg = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1],
+            upgrade_rows=UPGRADE_ROWS,
+            upgrade_columns=columns,
+        )
+    ).upgrade
+    assert upg.status == "decoded"
+    # i2-declared Attributes still decode exactly per the declared width
+    assert upg.entries[0]["attributes_value"] == 1
+    assert upg.entries[1]["attributes_value"] == 513
+
+
+def test_upgrade_unknown_attribute_bits_never_interpreted() -> None:
+    upg = decode_database_inventory(
+        build_msi_database_bytes(
+            upgrade_rows=(
+                (
+                    "{A1CC6134-E945-4399-BE36-EB0017FDF7CF}",
+                    None,
+                    None,
+                    None,
+                    2048,  # 0x800: not one of the documented flags
+                    None,
+                    "PROP",
+                ),
+            ),
+        )
+    ).upgrade
+    entry = upg.entries[0]
+    assert entry["attributes_value"] == 2048
+    assert entry["attributes_decomposed"] == {
+        "migrate_features": False,
+        "only_detect": False,
+        "ignore_remove_failure": False,
+        "version_min_inclusive": False,
+        "version_max_inclusive": False,
+        "languages_exclusive": False,
+    }
+    assert entry["unknown_attribute_bits"] is True
+    assert upg.rows_with_unknown_attribute_bits == 1
+
+
+def test_upgrade_language_parsing() -> None:
+    upg = decode_database_inventory(
+        build_msi_database_bytes(
+            upgrade_rows=(
+                (
+                    "{A1CC6134-E945-4399-BE36-EB0017FDF7CF}",
+                    None,
+                    None,
+                    " 1033 , 1034 ",
+                    1,
+                    None,
+                    "PROP",
+                ),
+                (
+                    "{A2CC6134-E945-4399-BE36-EB0017FDF7CF}",
+                    None,
+                    None,
+                    "twenty,0x1F",
+                    2,
+                    None,
+                    "PROP2",
+                ),
+                (
+                    "{A3CC6134-E945-4399-BE36-EB0017FDF7CF}",
+                    None,
+                    None,
+                    "1033,99999",
+                    4,
+                    None,
+                    "PROP3",
+                ),
+                (
+                    "{A4CC6134-E945-4399-BE36-EB0017FDF7CF}",
+                    None,
+                    None,
+                    "",
+                    256,
+                    None,
+                    "PROP4",
+                ),
+            ),
+        )
+    ).upgrade
+    entries = upg.entries
+    assert entries[0]["languages"] == [1033, 1034]
+    assert entries[0]["language_status"] == "present"
+    assert entries[1]["language_status"] == "malformed"  # non-numeric token
+    assert entries[1]["languages"] is None
+    assert entries[2]["language_status"] == "malformed"  # LANGID out of range
+    assert entries[3]["language_status"] == "absent"  # "" is documented all
+
+
+def test_upgrade_language_cap_flag() -> None:
+    many = ",".join(str(1000 + i) for i in range(40))
+    upg = decode_database_inventory(
+        build_msi_database_bytes(
+            upgrade_rows=(
+                (
+                    "{A1CC6134-E945-4399-BE36-EB0017FDF7CF}",
+                    None,
+                    None,
+                    many,
+                    1,
+                    None,
+                    "PROP",
+                ),
+            ),
+        )
+    ).upgrade
+    entry = upg.entries[0]
+    assert entry["language_count"] == 40
+    assert entry["languages_truncated"] is True
+    assert len(entry["languages"]) == 32
+    # malformed beyond the token cap
+    upg2 = decode_database_inventory(
+        build_msi_database_bytes(
+            upgrade_rows=(
+                (
+                    "{A1CC6134-E945-4399-BE36-EB0017FDF7CF}",
+                    None,
+                    None,
+                    ",".join(str(i) for i in range(70)),
+                    1,
+                    None,
+                    "PROP",
+                ),
+            ),
+        )
+    ).upgrade
+    assert upg2.entries[0]["language_status"] == "malformed"
+
+
+def test_upgrade_remove_counts_and_flags() -> None:
+    upg = decode_database_inventory(
+        build_msi_database_bytes(
+            upgrade_rows=(
+                (
+                    "{A1CC6134-E945-4399-BE36-EB0017FDF7CF}",
+                    None,
+                    None,
+                    None,
+                    1,
+                    ",".join(f"Feature{i}" for i in range(150)),
+                    "PROP",
+                ),
+            ),
+        )
+    ).upgrade
+    entry = upg.entries[0]
+    assert entry["remove_status"] == "present"
+    assert entry["remove_entry_count"] == 150
+    assert entry["remove_entries_truncated"] is True
+
+
+def test_upgrade_action_property_validation_and_duplicates() -> None:
+    upg = decode_database_inventory(
+        build_msi_database_bytes(
+            upgrade_rows=(
+                (
+                    "{A1CC6134-E945-4399-BE36-EB0017FDF7CF}",
+                    None,
+                    None,
+                    None,
+                    1,
+                    None,
+                    "VALID_PROPERTY",
+                ),
+                (
+                    "{A2CC6134-E945-4399-BE36-EB0017FDF7CF}",
+                    None,
+                    None,
+                    None,
+                    2,
+                    None,
+                    "0STARTSWITHDIGIT",
+                ),
+                (
+                    "{A3CC6134-E945-4399-BE36-EB0017FDF7CF}",
+                    None,
+                    None,
+                    None,
+                    256,
+                    None,
+                    "valid_property",  # documented: identifiers are case-insensitive
+                ),
+            ),
+        )
+    ).upgrade
+    entries = upg.entries
+    assert entries[0]["action_property"] == "VALID_PROPERTY"
+    assert entries[0]["action_property_status"] == "decoded"
+    assert entries[1]["action_property"] is None
+    assert entries[1]["action_property_status"] == "invalid"
+    assert entries[2]["action_property"] == "valid_property"
+    assert upg.duplicate_action_property_rows == 1
+
+
+def test_upgrade_schema_refusals() -> None:
+    for columns, expected in (
+        (
+            DEFAULT_UPGRADE_COLUMNS[1:],
+            "upgrade:upgradecode_column_missing_or_not_string",
+        ),
+        (
+            DEFAULT_UPGRADE_COLUMNS[:4] +
+            (("Attributes", 0x9D14),) +
+            DEFAULT_UPGRADE_COLUMNS[5:],
+            "upgrade:attributes_column_missing_or_not_integer",
+        ),
+        (
+            DEFAULT_UPGRADE_COLUMNS[:3] +
+            (("Language", 0x8104),) +
+            DEFAULT_UPGRADE_COLUMNS[4:],
+            "upgrade:language_column_not_string",
+        ),
+    ):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                file_rows=FIXTURE_FILES[:1],
+                upgrade_rows=UPGRADE_ROWS,
+                upgrade_columns=columns,
+            )
+        )
+        assert result.upgrade.status == "schema_unsupported", expected
+        assert result.upgrade.detail == expected
+
+
+def test_upgrade_caps_and_misaligned_and_fat() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1],
+            upgrade_rows=UPGRADE_ROWS,
+            upgrade_override=b"\x01",
+        )
+    )
+    assert result.upgrade.status == "unreadable"
+    assert result.upgrade.detail == "table_rows_misaligned"
+    assert result.launch_conditions.status == "launch_condition_table_absent"
+    assert result.files.status == "decoded"
+
+    looped = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1],
+            upgrade_rows=UPGRADE_ROWS,
+            fat_loop_for="upgrade",
+        )
+    )
+    assert looped.upgrade.status == "unreadable"
+    assert looped.files.status == "decoded"  # unrelated inventories intact
+
+    monkey_rows = UPGRADE_ROWS
+    import malguard.analyzers.msi.database as db2
+
+    original_rows = db2._MAX_UPGRADE_ROWS
+    original_entries = db2._MAX_UPGRADE_ENTRIES
+    try:
+        db2._MAX_UPGRADE_ROWS = 1
+        capped = decode_database_inventory(
+            build_msi_database_bytes(
+                file_rows=FIXTURE_FILES[:1], upgrade_rows=monkey_rows
+            )
+        ).upgrade
+        assert capped.rows_truncated is True
+        assert capped.rows_decoded == 1
+        assert capped.entries_truncated is False  # only one row reached
+    finally:
+        db2._MAX_UPGRADE_ROWS = original_rows
+    try:
+        db2._MAX_UPGRADE_ENTRIES = 1
+        entry_capped = decode_database_inventory(
+            build_msi_database_bytes(
+                file_rows=FIXTURE_FILES[:1], upgrade_rows=monkey_rows
+            )
+        ).upgrade
+        assert entry_capped.rows_truncated is False
+        assert entry_capped.rows_decoded == 3
+        assert entry_capped.entries_truncated is True
+        assert len(entry_capped.entries) == 1
+    finally:
+        db2._MAX_UPGRADE_ENTRIES = original_entries
+
+
+def test_shared_columns_failure_mirrors_to_new_inventories() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            columns_override=b"\x01\x00",
+        )
+    )
+    shared = ("unreadable", "column_rows_misaligned")
+    assert (result.launch_conditions.status, result.launch_conditions.detail) == shared
+    assert (result.upgrade.status, result.upgrade.detail) == shared
+
+
+def test_features_expose_launch_and_upgrade_allowlists(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            launch_condition_rows=LAUNCH_ROWS,
+            upgrade_rows=UPGRADE_ROWS,
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["launch_condition_status"] == "decoded"
+    assert features["launch_condition_decoded"] is True
+    assert features["upgrade_status"] == "decoded"
+    assert features["upgrade_decoded"] is True
+    launch_inventory = features["launch_condition_inventory"]
+    upgrade_inventory = features["upgrade_inventory"]
+    assert set(launch_inventory) == {
+        "status",
+        "detail",
+        "decoded",
+        "rows_read",
+        "rows_decoded",
+        "rows_invalid",
+        "rows_truncated",
+        "entries",
+        "entries_truncated",
+        "duplicate_condition_rows",
+        "descriptions_valid",
+        "descriptions_absent",
+        "descriptions_unavailable",
+    }
+    assert set(upgrade_inventory) == {
+        "status",
+        "detail",
+        "decoded",
+        "rows_read",
+        "rows_decoded",
+        "rows_invalid",
+        "rows_truncated",
+        "entries",
+        "entries_truncated",
+        "duplicate_action_property_rows",
+        "rows_missing_both_version_bounds",
+        "upgrade_codes_valid",
+        "upgrade_codes_invalid",
+        "rows_with_version_min",
+        "rows_with_version_max",
+        "rows_with_unknown_attribute_bits",
+    }
+    for entry in launch_inventory["entries"]:
+        assert set(entry) == {
+            "condition_status",
+            "condition_length",
+            "description_status",
+            "description",
+        }
+    for entry in upgrade_inventory["entries"]:
+        assert set(entry) <= {
+            "upgrade_code",
+            "upgrade_code_status",
+            "version_min",
+            "version_min_status",
+            "version_max",
+            "version_max_status",
+            "attributes_value",
+            "attributes_decomposed",
+            "unknown_attribute_bits",
+            "language_status",
+            "languages",
+            "language_count",
+            "languages_truncated",
+            "remove_status",
+            "remove_entry_count",
+            "remove_entries_truncated",
+            "action_property",
+            "action_property_status",
+        }
+    assert not any("risk" in key or "verdict" in key for key in features)
+    assert features["table_contents_decoded"] is False
+
+
+def test_summary_wires_launch_and_upgrade_inventories(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            launch_condition_rows=LAUNCH_ROWS,
+            upgrade_rows=UPGRADE_ROWS,
+        )
+    )
+    summary = inspect_msi_bytes(path.read_bytes())
+    assert summary.launch_condition_attempted
+    assert summary.launch_condition_status == "decoded"
+    assert summary.launch_condition_inventory["descriptions_valid"] == 2
+    assert summary.upgrade_attempted
+    assert summary.upgrade_status == "decoded"
+    assert summary.upgrade_inventory["upgrade_codes_valid"] == 3

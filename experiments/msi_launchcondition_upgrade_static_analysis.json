@@ -1,0 +1,172 @@
+{
+  "sprint": "msi_launchcondition_upgrade_static_analysis",
+  "decision": "MSI_LAUNCHCONDITION_UPGRADE_STATIC_ANALYSIS_IMPLEMENTED",
+  "date": "2026-10-19",
+  "base_commit": "5b2d17c",
+  "commit_message": "feat(msi): decode the bounded LaunchCondition table and Upgrade upgrade-detection metadata with documented-only Attributes semantics (MSI_LAUNCHCONDITION_UPGRADE_STATIC_ANALYSIS_IMPLEMENTED)",
+  "scope": "bounded static decoding of the MSI LaunchCondition table (condition presence/length only, sanitized bounded description) and the Upgrade table (validated GUID upgrade codes, sanitized declared version bounds with absent/undecodable distinction, documented-only Attributes decomposition, numeric LANGID language lists, bounded Remove entry counts, MSI-Identifier-validated ActionProperty); metadata description only - no condition is evaluated, no registry or installed product is consulted, no upgrade is performed or predicted",
+  "realized_capabilities": [
+    "LaunchCondition table decoded through the validated _Columns schema (no hard-coded layout)",
+    "Condition expressions never exposed, parsed, expanded, evaluated or simulated - presence and sanitized length only",
+    "Sanitized bounded descriptions (control chars stripped, Unicode kept, 256-char cap, inert serialization)",
+    "Upgrade table decoded through the validated _Columns schema",
+    "UpgradeCode validated against the documented GUID shape before exposure; invalid shapes withheld and counted",
+    "VersionMin/VersionMax returned as sanitized declared text with absent/decoded/unavailable distinction; no invented or normalized values",
+    "Attributes decomposed into exactly the six Microsoft-Learn-documented flags; unknown bits flagged, never interpreted",
+    "Language parsed as the documented numeric LANGID comma list with present/malformed/absent statuses and bounded retention",
+    "Remove described by documented all_products/empty/present statuses plus bounded entry counts; feature names never exposed",
+    "ActionProperty validated against the documented MSI Identifier shape before exposure; duplicates flagged",
+    "Shared _Columns corruption mirrors across all six inventories like every other table"
+  ],
+  "schemas_observed": {
+    "launchcondition": "(condition str, description str)",
+    "upgrade": "(upgradecode str, versionmin str, versionmax str, language str, attributes i4, remove str, actionproperty str)",
+    "uniform_across_all_three_real_packages": true,
+    "schema_policy": "column names/types validated per package; required condition/upgradecode string + attributes-integer columns; all other columns validated string-typed when present; failures reported as schema_unsupported with exact column detail"
+  },
+  "field_decoded": {
+    "launchcondition_per_row": [
+      "condition_status (present | empty | schema-absent None)",
+      "condition_length (sanitized bounded int, cap 65535)",
+      "description_status (decoded | absent | unavailable)",
+      "description (sanitized inert text, 256-char cap)"
+    ],
+    "launchcondition_counts": [
+      "rows_read/decoded/invalid", "duplicate_condition_rows",
+      "descriptions_valid/absent/unavailable", "rows_truncated", "entries_truncated"
+    ],
+    "upgrade_per_row": [
+      "upgrade_code (only when GUID-shaped; else withheld) + upgrade_code_status",
+      "version_min/version_max sanitized declared text + per-cell status (absent | decoded | unavailable)",
+      "attributes_value (raw, declared width) + attributes_decomposed (6 documented flags) + unknown_attribute_bits",
+      "language_status (absent | present | malformed | unavailable) + validated LANGID list + count + truncation flag",
+      "remove_status (all_products | empty | present | unavailable) + bounded entry count + truncation flag",
+      "action_property (only when Identifier-shaped) + action_property_status (decoded | invalid | absent | unavailable)"
+    ],
+    "upgrade_counts": [
+      "rows_read/decoded/invalid", "upgrade_codes_valid/invalid",
+      "rows_with_version_min/rows_with_version_max", "rows_with_unknown_attribute_bits",
+      "duplicate_action_property_rows", "rows_missing_both_version_bounds",
+      "rows_truncated", "entries_truncated"
+    ]
+  },
+  "attributes_semantics_implemented": {
+    "reference": "Microsoft Learn 'Upgrade Table' page, Attributes flag table",
+    "flags": {
+      "0x0001": "migrate_features",
+      "0x0002": "only_detect",
+      "0x0004": "ignore_remove_failure",
+      "0x0100": "version_min_inclusive",
+      "0x0200": "version_max_inclusive",
+      "0x0400": "languages_exclusive"
+    },
+    "unknown_policy": "bits outside this mask (e.g. 0x0800) set unknown_attribute_bits and are never interpreted; documented combos like 513 (migrate_features + version_max_inclusive) decompose exactly"
+  },
+  "exposure_policy": {
+    "condition_expressions": "never exposed, expanded or evaluated; internal representations stay local to the decoder",
+    "descriptions": "sanitized inert text (control chars stripped, Unicode preserved, 256 cap)",
+    "version_bounds": "declared strings only; absent distinct from unavailable; never compared with installed products",
+    "upgrade_codes": "GUID-shape-validated declared metadata; never matched against installed products or publishers",
+    "language": "validated numeric LANGIDs only; malformed lists refused whole",
+    "remove": "presence/count only; feature names never exposed; nothing removed",
+    "action_property": "Identifier-shape-validated declared metadata; never read, set or expanded",
+    "risk_inputs": "none - no risk key exists anywhere in either inventory"
+  },
+  "resource_limits": {
+    "launchcondition_stream_budget_bytes": 524288,
+    "upgrade_stream_budget_bytes": 1048576,
+    "rows_processed_per_table": 4096,
+    "serialized_entries_per_table": 128,
+    "description_length_cap": 256,
+    "upgrade_value_length_cap": 64,
+    "action_property_length_cap": 128,
+    "language_entries_retained": 32,
+    "language_token_validation_cap": 65,
+    "remove_entries_counted": 128,
+    "msi_inspection_window": "unchanged, 50 MiB"
+  },
+  "status_vocabularies": {
+    "launch_condition": ["not_attempted", "decoded", "launch_condition_table_absent", "unreadable", "refs_too_wide", "codepage_unsupported", "limit_exceeded", "schema_unsupported"],
+    "upgrade": ["not_attempted", "decoded", "upgrade_table_absent", "unreadable", "refs_too_wide", "codepage_unsupported", "limit_exceeded", "schema_unsupported"],
+    "condition_cell": ["present", "empty", "unavailable", "schema-absent None"],
+    "version_bound": ["absent", "decoded", "unavailable"],
+    "language": ["absent", "present", "malformed", "unavailable", "schema-absent None"],
+    "remove": ["all_products", "empty", "present", "unavailable", "schema-absent None"],
+    "action_property": ["decoded", "invalid", "absent", "unavailable"],
+    "partial_result_semantics": "row truncation and sample truncation flagged separately; invalid primary-key rows counted without discarding decoded siblings; every failure path preserves all previously decoded inventories"
+  },
+  "real_package_inventory": {
+    "wix-cli-x64.msi (WiX Toolset 7.0.0)": {
+      "launchcondition": "decoded 1/1 rows, 0 invalid; condition length 26; description decoded ('A newer version of [ProductName] is already installed.')",
+      "upgrade": "decoded 2/2 rows; 2 valid GUID codes; 1 min / 1 max bound; attrs 1 (migrate_features) and 2 (only_detect); language absent; Remove null -> all_products; ActionProperty WIX_UPGRADE_DETECTED / WIX_DOWNGRADE_DETECTED; no duplicates; complete"
+    },
+    "node-v22.23.3-x64.msi (Node.js 22.23.3)": {
+      "launchcondition": "decoded 2/2 rows (condition lengths 79, 26); descriptions decoded; 0 dup",
+      "upgrade": "decoded 4/4 rows; 4 valid GUIDs; 2 min / 2 max; attrs 513 (migrate_features + version_max_inclusive), 2, 256, 256; Language '1033' -> [1033] on 2 rows; all Remove all_products; ActionProperty WIX_UPGRADE_DETECTED / WIX_DOWNGRADE_DETECTED / NODE_0X_DETECTED / EARLY_IO_DETECTED; no unknown bits; complete"
+    },
+    "mercurial-1.6.2.msi (Mercurial 1.6.2)": {
+      "launchcondition": "decoded 1/1 rows (condition length 16; description decoded)",
+      "upgrade": "decoded 1/1 rows; valid GUID {A1CC6134-E945-4399-BE36-EB0017FDF7CF}; min '0.0.0', max absent; attrs 256 (version_min_inclusive); language absent; Remove all_products; ActionProperty INSTALLEDMERCURIALPRODUCTS; complete"
+    }
+  },
+  "synthetic_fixture_coverage": [
+    "hand-built CFB fixtures exercising the real table decoding code",
+    "happy path with exact per-entry checks for both tables",
+    "absent tables + absent-vs-present independence (CustomAction/Media unaffected)",
+    "three LaunchCondition and three Upgrade schema refusals with exact detail strings",
+    "misaligned LaunchCondition/Upgrade streams (unreadable) without losing File inventory",
+    "out-of-range and null Condition rows counted invalid; empty-string condition preserved as declared",
+    "row and entry caps for both tables with independent truncation flags",
+    "Unicode, control-character and HTML/script-like description sanitization; raw conditions provably absent from serialized output",
+    "GUID shape validation (valid, unbraced, malformed) with valid/invalid counts",
+    "absent vs unavailable version bounds (bad string ref) and both-null-bound inconsistency count",
+    "i2- and i4-declared Attributes both decoded per declared width",
+    "unknown attribute bit 0x800 flagged and never interpreted",
+    "language parsing: whitespace tolerance, malformed tokens, out-of-range LANGIDs, empty-string semantics, 32-entry retention + 65-token cap",
+    "Remove counts: all_products (null), empty (declared \"\"), 150-token count with truncation",
+    "ActionProperty validation (valid, digit-led invalid, casefold duplicate flagged)",
+    "FAT cyclic-chain refusal; shared _Columns corruption mirror",
+    "features/summary allowlist wiring with exact key sets"
+  ],
+  "tests": {
+    "test_msi_database_py": "130 passed (108 prior + 22 new)",
+    "test_msi_real_file_acceptance_py": "30 passed (26 prior + 4 new TestRealLaunchUpgradeInventory), including the real FastAPI upload->analyze workflow with the inference spy",
+    "regressions": "test_msi_analyzer.py + test_validation_bounds.py + test_file_type_detector.py + test_analyzer_router.py: 69 passed",
+    "ml_gate": "test_compatibility_matrix.py + test_capability_routing.py: 100 passed (msi stays static_heuristic; inference refused, not executed)",
+    "ruff": "clean on all five touched files"
+  },
+  "fastapi_workflow_exercised": true,
+  "risk_and_verdict": {
+    "risk_weights_added": 0,
+    "msi_stays": "static_heuristic with zero MSI risk rules",
+    "feature_vector": "eight new keys (launch_condition/upgrade attempted/status/decoded/inventory); no other key changed",
+    "model_compatibility_gate": "unchanged; compatibility/capability tests pass"
+  },
+  "artifact_hashes_after_sprint": {
+    "xgboost_v1.0.joblib": "a763c06f3bc03798…6e7fc58c7ab8",
+    "lightgbm_v1.0.joblib": "71cea658cb6f8758…75a091ded5fe",
+    "random_forest_v1.0.joblib": "9925e613ed71f1e0…ee28e0d19ebd"
+  },
+  "model_state": "no model trained, activated, promoted, replaced or modified; no schema, threshold, compatibility entry or sidecar changed; no upload limit or inspection window changed; MSI stays static_heuristic",
+  "limitations": [
+    "condition expressions intentionally opaque: property references inside conditions are neither detected nor resolved (by design)",
+    "version bounds are declared strings; no version-comparison engine and no normalization",
+    "Remove counting is a plain comma-token count of declared text; Formatted runtime evaluation out of scope",
+    "language 'malformed' is whole-row honest refusal (no partial token salvage)",
+    "tables beyond resource caps truncated and flagged",
+    "tables beyond Property/File/Component/Media/CustomAction/sequences/LaunchCondition/Upgrade remain undecoded by design",
+    "no long-refs-capable package in the corpus yet (unchanged from prior sprints)"
+  ],
+  "safety": {
+    "conditions_evaluated": false,
+    "upgrades_performed_or_predicted": false,
+    "registry_or_installed_product_access": false,
+    "features_removed": false,
+    "msi_installed_or_executed": false,
+    "raw_condition_expressions_exposed": false,
+    "arbitrary_table_values_exposed": false,
+    "risk_weights_or_verdict_shortcuts_added": false,
+    "samples_binaries_or_credentials_committed": false,
+    "pushed_to_remote": false
+  }
+}
