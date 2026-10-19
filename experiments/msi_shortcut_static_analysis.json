@@ -1,0 +1,127 @@
+{
+  "sprint": "msi_shortcut_static_analysis",
+  "decision": "MSI_SHORTCUT_STATIC_ANALYSIS_IMPLEMENTED",
+  "date": "2026-10-19",
+  "base_commit": "49c6b25",
+  "commit_message": "feat(msi): decode the bounded Shortcut table with documented-only target classification, withheld target/argument text, presence-only icon and hotkey status and a minimal internal Directory-name basis (MSI_SHORTCUT_STATIC_ANALYSIS_IMPLEMENTED)",
+  "scope": "bounded static decoding of the MSI Shortcut table: schema validated per package, documented-only Target classification (documented [#filekey] Formatted convention resolved against a bounded File-key basis; bracketed Formatted/property references withheld; bare identifiers honestly unknown per the documented advertised-feature-key-or-literal ambiguity), sanitized short|long name and description handling, presence-only Arguments/Icon_/Hotkey, documented ShowCmd (1/3/7) and bounded IconIndex, Component resolution via the reused Component inventory, and Directory_/WkDir mapping against a minimal internal bounded Directory-name basis; declarations only - no shortcut is created, opened, executed or resolved, no path is built, no icon payload is read and nothing is executed",
+  "realized_capabilities": [
+    "Shortcut table decoded through the validated _Columns schema (no hard-coded layout; declared integer widths honored generically; documented MUI resource columns schema-tolerated and not exposed)",
+    "Documented Filename name encoding: short|long decoded to the sanitized long part with the representation reported; never inventing a missing long name",
+    "Documented Target columns: file_table_reference only for whole-value [#filekey] (inner key withheld, resolution status against the bounded File-PK basis), formatted_property_reference for bracketed Formatted identifiers, unknown for bare identifiers and unclassifiable shapes; raw Target text never exposed in any category",
+    "Presence-only Arguments and Icon_ via raw string-pool references; icon payloads never read, extracted or rendered; Icon_ resolution never claimed because the Icon table is not decoded",
+    "Presence-only Hotkey (absent/present) with the documented virtual-key+modifier encoding deliberately left uninterpreted",
+    "Documented ShowCmd values only: 1 normal_window, 3 maximized_window, 7 minimized_window; null absent; anything else unknown with the value preserved",
+    "Sanitized inert Description (256 cap, control chars stripped, script-like text inert)",
+    "Minimal bounded internal Directory-name basis for Directory_/WkDir resolution: schema-validated primary-key read only, identifier never serialized, never a filesystem path, truncated basis honestly unavailable",
+    "Component_ resolution (resolved/unresolved/unknown) against the reused _decode_component_table name set; identifiers never exposed",
+    "Duplicate Shortcut primary keys counted casefolded; required null/bad cells counted rows_invalid without discarding decoded siblings",
+    "Rows/entries caps with separate truncation flags; truncated File/Directory bases refuse resolution instead of asserting false 'missing' tertials",
+    "Aggregate counts: target categories, file-reference resolutions, directory/component relationships, icon/hotkey presence, ShowCmd category counts, unknown ShowCmd rows"
+  ],
+  "schemas_observed": {
+    "shortcut_real_schema": "(shortcut str, directory_ str, name str, component_ str, target str, arguments str, description str, hotkey i2, icon_ str, iconindex i2, showcmd i2, wkdir str)",
+    "uniform_across_real_packages_with_the_table": true,
+    "mui_columns": "DisplayResourceDLL (Formatted str), DisplayResourceId (Integer i2), DescriptionResourceDLL (Formatted str), DescriptionResourceId (Integer i2) appear as null references in the real packages; tolerated by the schema policy, never exposed",
+    "wix": "Shortcut table absent; reported shortcut_table_absent",
+    "schema_policy": "required shortcut/directory_/name/component_/target string columns; optional strings (arguments, description, icon_, wkdir, displayresourcedll, descriptionresourcedll) and optional integers (hotkey, iconindex, showcmd, displayresourceid, descriptionresourceid) correctly typed when present; failures reported as schema_unsupported with the exact column detail before any row decode"
+  },
+  "target_semantics_implemented": {
+    "reference": "Microsoft Learn 'Shortcut Table' page (Target column type *Shortcut*)",
+    "file_table_reference": "the documented [#filekey] Formatted convention; the inner key resolves casefolded against a bounded File-PK basis (resolved/unresolved/unavailable; the identifier itself is withheld)",
+    "formatted_property_reference": "any bracketed Formatted/property reference (real evidence: [%ComSpec], [INSTALLDIR]node.exe, [SystemFolder]msiexec.exe, [ARPHELPLINK]); presence only; nothing expanded, resolved or followed",
+    "unknown": "bare identifiers (documented advertised-Feature-key-vs-literal ambiguity; the Feature table is not decoded) and unclassifiable shapes; never a fabricated category",
+    "exposure": "raw Target text withheld under every category; substitution and execution never attempted"
+  },
+  "show_cmd_semantics_implemented": {
+    "reference": "Microsoft Learn 'Shortcut Table' page (Windows ShowWindow constants)",
+    "1": "normal_window (SW_SHOWNORMAL)",
+    "3": "maximized_window (SW_SHOWMAXIMIZED)",
+    "7": "minimized_window (SW_SHOWMINNOACTIVE)",
+    "unknown_policy": "null is 'absent'; any other decoded value stays 'unknown' with the value preserved; no launch or behavior reproduction, ever"
+  },
+  "exposure_policy": {
+    "shortcut_names": "sanitized bounded inert text (256 cap; documented short|long honor: long part exposed, short part withheld)",
+    "descriptions": "sanitized bounded inert text (256 cap)",
+    "target_text": "never exposed under any category (asserted against real package data)",
+    "arguments": "presence-only via the raw pool reference; never decoded, expanded or length-displayed",
+    "icon_references": "presence-only; the referenced icon payload is never read",
+    "hotkey": "presence-only; value never exposed or interpreted",
+    "iconindex": "bounded decoded numeric value only",
+    "directory_and_component_identifiers": "relationship status only; WkDir text withheld",
+    "risk_inputs": "none - no risk key exists anywhere in the inventory"
+  },
+  "resource_limits": {
+    "shortcut_stream_budget_bytes": 524288,
+    "directory_basis_budget_bytes": 262144,
+    "rows_processed": 4096,
+    "serialized_entries": 128,
+    "name_and_description_cap": 256,
+    "directory_basis_rows_cap": 4096,
+    "file_basis_rows_cap": 4096,
+    "msi_inspection_window": "unchanged, 50 MiB"
+  },
+  "status_vocabularies": {
+    "shortcut": ["not_attempted", "decoded", "shortcut_table_absent", "unreadable", "refs_too_wide", "codepage_unsupported", "limit_exceeded", "schema_unsupported"],
+    "target_category": ["file_table_reference", "formatted_property_reference", "unknown"],
+    "name_representation": ["short_and_long", "short_only"],
+    "sensitive_and_optional_field": ["absent", "present_not_exposed", "unavailable", "schema-absent None"],
+    "hotkey_presence": ["absent", "present", "unavailable", "schema-absent None"],
+    "reference_relationship": ["resolved", "unresolved", "unavailable"],
+    "component_relationship": ["resolved", "unresolved", "unknown"],
+    "directory_basis": ["decoded", "directory_table_absent", "unavailable"],
+    "partial_result_semantics": "row truncation and entry truncation flagged separately; truncated File/Directory bases yield 'unavailable' relationships (never a false 'missing'); every failure path preserves all previously decoded inventories"
+  },
+  "real_package_inventory": {
+    "samples_kept_outside_repository": true,
+    "packages_tested": [
+      {"file": "wix-cli-x64.msi", "shortcut": "shortcut_table_absent", "rows": 0, "note": "none"},
+      {"file": "node-v22.23.3-x64.msi", "shortcut": "decoded", "rows_decoded": 4, "targets": {"formatted_property_reference": 4}, "show_cmd": {"normal_window": 2}, "directory_references_resolved": 4, "component_references_resolved": 4, "directory_names_known": 512, "name_representations": {"short_and_long": 3, "short_only": 1}},
+      {"file": "mercurial-1.6.2.msi", "shortcut": "decoded", "rows_decoded": 4, "targets": {"unknown": 3, "formatted_property_reference": 1}, "directory_references_resolved": 4, "component_references_resolved": 4, "icon_present_rows": 4, "icon_index_decoded": 0, "directory_names_known": 56, "name_representations": {"short_and_long": 4}}
+    ],
+    "honest_absence_rule": "a valid but absent table is never reported as malformed; no shortcut rows were fabricated and no relationship was claimed beyond what validated metadata established"
+  },
+  "coverage_consequence": {
+    "statement": "the file-reference target path and several optional-field shapes are exercised through synthetic CFB fixtures (real decoding code, CFB v3 and v4); the real packages carry no [#filekey] target",
+    "synthetic_classification_counts": {
+      "rows": 5,
+      "file_reference_targets": 3,
+      "file_targets_resolved": 1,
+      "formatted_targets": 1,
+      "unknown_targets": 1,
+      "duplicate_shortcut_rows": 1,
+      "icon_present_rows": 1,
+      "hotkey_present_rows": 1
+    }
+  },
+  "tests": {
+    "decoder_unit": {"file": "tests/unit/test_analyzers/test_msi_database.py", "passed": 167, "new": 11},
+    "real_file_acceptance": {"file": "tests/integration/test_msi_real_file_acceptance.py", "passed": 41, "new": 4},
+    "msi_regression_sweep": {"scope": "test_msi_analyzer.py + tests/integration/test_msi_validation.py", "passed": 44},
+    "ml_compatibility_gate": {"scope": "test_compatibility_matrix.py + test_capability_routing.py", "passed": 100, "note": "MSI remains static-only; refused inference is not a prediction; no candidate is activated or selected"},
+    "fastapi_workflow_subset": {"passed": 3},
+    "ruff": "All checks passed! on all five touched files (2 auto-fixes: line splits)"
+  },
+  "privacy_proofs": {
+    "target_and_argument_text_absent_from_serialization": "asserted for real Node/Mercurial data ([%ComSpec], [INSTALLDIR]node.exe, msiexec, [ProductCode]) and fixture secrets (-q --flag, [#GhostFile], directory identifiers, icon references)",
+    "no_raw_target_key": "no entry exposes a 'target' or 'target_text' field; file-table keys also withheld"
+  },
+  "safety_confirmations": {
+    "no_shortcut_created_or_executed": "no IShellLink/shell/subprocess/network API exists in the diff; the decoder contacts nothing",
+    "no_filesystem_access": "no path is constructed or resolved from Directory_, WkDir or Target values; mapping is identifier-to-identifier within the package",
+    "no_icon_payload_read": "Icon_ is presence-only via the raw string reference",
+    "no_risk_weights": "no risk key, weight or verdict shortcut exists for shortcut presence, counts, names, relationships, categories, ShowCmd, hotkeys or unresolved references",
+    "ml_unchanged": "no training, activation, promotion or routing change; model artifacts byte-identical after the sprint (xgboost a763c06f...cf706e7fc58c7ab8, lightgbm 71cea658...a091ded5fe, random_forest 9925e613...e28e0d19eb)",
+    "artifacts_hygiene": "no binaries, installers, CABs, icons, samples, credentials or scratch paths committed",
+    "push": false
+  },
+  "known_limitations": [
+    "the Feature table is not decoded: bare-identifier targets stay honestly 'unknown' (documented advertised-Feature-key-or-literal ambiguity)",
+    "the Directory table is only a minimal internal name basis (primary-key column) for resolution; no Directory inventory is exposed and DefaultDir values are not serialized",
+    "the Icon table is not decoded; icon relationships beyond presence remain unavailable",
+    "the four documented MUI resource columns are schema-tolerated but not exposed",
+    "a zero-row Shortcut stream is not representable in fixtures (zero-size-stream absence convention carried from the Registry sprint); unobserved in the corpus",
+    "real packages carry no [#filekey] target, so the file-reference path is exercise-deeper only in synthetic fixtures",
+    "all previously documented limitations (Property allowlist, service/registry withholding, CA ExtendedType, no general arbitrary-row decoding, long-refs refusal) remain unchanged"
+  ]
+}

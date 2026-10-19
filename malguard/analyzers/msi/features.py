@@ -73,6 +73,16 @@ package metadata; the honesty keys state the boundaries outright:
   References map against the decoded ServiceInstall names only, and an
   unmatched control row is never a malicious verdict — services may be
   managed elsewhere; nothing here is a risk input.
+* ``shortcut_inventory`` carries the bounded Shortcut declarations:
+  sanitized names honoring the documented ``short|long`` filename
+  encoding, inert bounded descriptions, documented-only Target
+  classification (``[#filekey]`` resolved against the File-key basis,
+  bracketed Formatted references withheld, bare identifiers honestly
+  unknown) and ShowCmd categories. Arguments and icon references are
+  presence-only via raw string references, icon payloads are never read,
+  Hotkey is presence-only, and Directory/WkDir relationships map against
+  a minimal internal Directory-name basis without ever constructing a
+  path; nothing here is a risk input.
 * ``table_contents_decoded`` is still always ``False`` — defined as the
   *general* ability to decode arbitrary table rows (``CustomAction``
   targets, ``Directory`` paths, embedded-cabinet references), which no
@@ -184,6 +194,13 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "service_control_status": summary.service_control_status,
         "service_control_decoded": summary.service_control_status == "decoded",
         "service_control_inventory": dict(summary.service_control_inventory),
+        # ---- bounded Shortcut declarations (never a risk input; a declared
+        # shortcut is not a created one, Target text and Arguments are never
+        # exposed, icon payloads are never read, and no path is ever built) ----
+        "shortcut_attempted": summary.shortcut_attempted,
+        "shortcut_status": summary.shortcut_status,
+        "shortcut_decoded": summary.shortcut_status == "decoded",
+        "shortcut_inventory": dict(summary.shortcut_inventory),
         # ---- structural validation and window honesty ----
         "structural_warnings": summary.structural_warnings,
         "file_size": summary.file_size,

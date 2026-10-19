@@ -109,6 +109,11 @@ class MsiSummary:
     service_control_status: str = "not_attempted"
     service_control_detail: str | None = None
     service_control_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- Shortcut table (bounded; never created, opened or executed) ----
+    shortcut_attempted: bool = False
+    shortcut_status: str = "not_attempted"
+    shortcut_detail: str | None = None
+    shortcut_inventory: dict[str, object] = field(default_factory=dict)
 
 
 def inspect_msi_file(file_path: Path) -> MsiSummary:
@@ -220,3 +225,8 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.service_control_status = service_controls.status
     summary.service_control_detail = service_controls.detail
     summary.service_control_inventory = service_controls.as_payload()
+    shortcuts = attempt.shortcuts
+    summary.shortcut_attempted = shortcuts.attempted
+    summary.shortcut_status = shortcuts.status
+    summary.shortcut_detail = shortcuts.detail
+    summary.shortcut_inventory = shortcuts.as_payload()

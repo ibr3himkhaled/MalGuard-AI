@@ -110,6 +110,15 @@ __all__ = [
     "SERVICE_CONTROL_UNINSTALL_EVENTS",
     "SERVICE_WAIT_STATUSES",
     "SERVICE_DEFINITION_STATUSES",
+    "ShortcutInventory",
+    "SHORTCUT_STATUSES",
+    "SHORTCUT_TARGET_CATEGORIES",
+    "SHORTCUT_NAME_REPRESENTATIONS",
+    "SHORTCUT_SHOW_CMD_VALUES",
+    "SHORTCUT_FIELD_STATUSES",
+    "SHORTCUT_PRESENCE_STATUSES",
+    "SHORTCUT_REFERENCE_STATUSES",
+    "DIRECTORY_BASIS_STATUSES",
     "PackageProperties",
     "decode_database_inventory",
     "decode_package_properties",
@@ -558,6 +567,82 @@ SERVICE_DEFINITION_STATUSES: tuple[str, ...] = (
     "unavailable",
 )
 
+#: Honest, mutually exclusive outcomes of one Shortcut-table decode.
+SHORTCUT_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "shortcut_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
+#: Documented Shortcut target categories (Microsoft Learn "Shortcut
+#: Table"): the Target column is of type *Shortcut* — an advertised
+#: shortcut's Target is a foreign key into the Feature table (not
+#: decoded here), while a non-advertised shortcut's Target evaluates as
+#: a Formatted string "that should contain a property identifier
+#: enclosed by square brackets". ``[#filekey]`` is the documented
+#: Formatted convention that resolves to a File-table record. Anything
+#: else — including a bare identifier that could be a Feature key or a
+#: plain literal — stays unknown; raw Target text is never exposed.
+SHORTCUT_TARGET_CATEGORIES: tuple[str, ...] = (
+    "file_table_reference",
+    "formatted_property_reference",
+    "unknown",
+)
+
+#: Documented Shortcut Name representations (Name is of type *Filename*:
+#: "short name|long name", e.g. ``INVOICE~1|Invoice Values``).
+SHORTCUT_NAME_REPRESENTATIONS: tuple[str, ...] = (
+    "short_and_long",
+    "short_only",
+)
+
+#: Documented ShowCmd values (Windows ShowWindow constants), per the
+#: Shortcut-table page. Everything else stays unknown.
+SHORTCUT_SHOW_CMD_VALUES: dict[int, str] = {
+    0x0001: "normal_window",  # SW_SHOWNORMAL
+    0x0003: "maximized_window",  # SW_SHOWMAXIMIZED
+    0x0007: "minimized_window",  # SW_SHOWMINNOACTIVE
+}
+
+#: Honest per-row field states for cells whose content is never
+#: serialized (Arguments, Icon_ presence — icon payloads are never read).
+SHORTCUT_FIELD_STATUSES: tuple[str, ...] = (
+    "absent",
+    "present_not_exposed",
+    "unavailable",
+    None,
+)
+
+#: Honest per-row Hotkey states: presence only per the task policy; no
+#: virtual-key or modifier interpretation is attempted.
+SHORTCUT_PRESENCE_STATUSES: tuple[str, ...] = (
+    "absent",
+    "present",
+    "unavailable",
+    None,
+)
+
+#: Honest per-row relationships to a bounded reference basis (Directory
+#: names / File primary keys when that decode is complete and
+#: untruncated; otherwise honestly unavailable).
+SHORTCUT_REFERENCE_STATUSES: tuple[str, ...] = (
+    "resolved",
+    "unresolved",
+    "unavailable",
+)
+
+#: Honest Directory-basis outcomes used for Directory_/WkDir mapping.
+DIRECTORY_BASIS_STATUSES: tuple[str, ...] = (
+    "decoded",
+    "directory_table_absent",
+    "unavailable",
+)
+
 _FREESECT = 0xFFFFFFFF
 _ENDOFCHAIN = 0xFFFFFFFE
 #: MS-CFB: streams smaller than this live in the root entry's mini stream.
@@ -594,6 +679,8 @@ _MAX_UPGRADE_BYTES = 1024 * 1024
 _MAX_REGISTRY_BYTES = 2 * 1024 * 1024
 _MAX_SERVICE_INSTALL_BYTES = 512 * 1024
 _MAX_SERVICE_CONTROL_BYTES = 512 * 1024
+_MAX_SHORTCUT_BYTES = 512 * 1024
+_MAX_DIRECTORY_BYTES = 256 * 1024
 _MAX_FILE_ROWS = 20000
 _MAX_FILE_INVENTORY_ENTRIES = 128
 _MAX_COMPONENT_ROWS = 60000
@@ -613,6 +700,9 @@ _MAX_SERVICE_INSTALL_ROWS = 4096
 _MAX_SERVICE_INSTALL_ENTRIES = 128
 _MAX_SERVICE_CONTROL_ROWS = 4096
 _MAX_SERVICE_CONTROL_ENTRIES = 128
+_MAX_SHORTCUT_ROWS = 4096
+_MAX_SHORTCUT_ENTRIES = 128
+_MAX_DIRECTORY_ROWS = 4096
 _MAX_FILENAME_LENGTH = 256
 _MAX_EXTENSION_LENGTH = 16
 _MAX_CABINET_NAME_LENGTH = 128
@@ -632,6 +722,8 @@ _MAX_REGISTRY_VALUE_REPORT = 65535
 _MAX_SERVICE_NAME_LENGTH = 256
 _MAX_LOAD_ORDER_GROUP_LENGTH = 128
 _MAX_DEPENDENCY_TOKENS = 64
+_MAX_SHORTCUT_NAME_LENGTH = 256
+_MAX_DESCRIPTION_LENGTH = 256
 #: Overflow-safe aggregate bound: declared sizes saturate here and say so
 #: instead of growing without bound.
 _MAX_DECLARED_SIZE_TOTAL = 1 << 48
@@ -675,6 +767,8 @@ _READER_CAPS: dict[str, int] = {
     "registry": _MAX_REGISTRY_BYTES,
     "serviceinstall": _MAX_SERVICE_INSTALL_BYTES,
     "servicecontrol": _MAX_SERVICE_CONTROL_BYTES,
+    "shortcut": _MAX_SHORTCUT_BYTES,
+    "directory": _MAX_DIRECTORY_BYTES,
 }
 
 _TABLE_MARKER = "\u4840"
@@ -1278,6 +1372,94 @@ class ServiceControlInventory:
 
 
 @dataclass
+class ShortcutInventory:
+    """One bounded, honest attempt at the Shortcut table.
+
+    Rows are *declarations* the installer database makes about shortcuts
+    it would create. Names and descriptions are sanitized inert text
+    (Name honoring the documented ``short|long`` filename encoding);
+    Target is classified only into the documented Formatted/``[#key]``
+    categories with its text and internal identifiers never exposed;
+    Arguments and Icon_ are presence-only via their raw string-pool
+    references; icon payloads are never read; Hotkey is presence-only
+    and ShowCmd/IconIndex follow the documented values with unknown
+    values preserved. Directory/WkDir references map against a minimal
+    bounded Directory-name basis, targets resolve against the File-key
+    basis, and Components resolve against the existing bounded
+    inventory. Nothing here creates, opens, executes or resolves any
+    shortcut, path or filesystem object, and none of this is a risk
+    input.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    entries: list[dict[str, object]] = field(default_factory=list)
+    entries_truncated: bool = False
+    duplicate_shortcut_rows: int = 0
+    directory_basis_status: str = "unavailable"
+    directory_names_known: int = 0
+    file_basis_status: str = "unavailable"
+    file_keys_known: int = 0
+    component_names_known: int = 0
+    directory_references_resolved: int = 0
+    directory_references_unresolved: int = 0
+    directory_references_unavailable: int = 0
+    component_references_resolved: int = 0
+    component_references_missing: int = 0
+    component_references_unknown: int = 0
+    targets_file_resolved: int = 0
+    targets_file_missing: int = 0
+    targets_file_unknown_basis: int = 0
+    targets_formatted: int = 0
+    targets_unknown: int = 0
+    icon_present_rows: int = 0
+    hotkey_present_rows: int = 0
+    show_cmd_counts: dict[str, int] = field(default_factory=dict)
+    unknown_show_cmd_rows: int = 0
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "entries": list(self.entries),
+            "entries_truncated": self.entries_truncated,
+            "duplicate_shortcut_rows": self.duplicate_shortcut_rows,
+            "directory_basis_status": self.directory_basis_status,
+            "directory_names_known": self.directory_names_known,
+            "file_basis_status": self.file_basis_status,
+            "file_keys_known": self.file_keys_known,
+            "component_names_known": self.component_names_known,
+            "directory_references_resolved": self.directory_references_resolved,
+            "directory_references_unresolved": self.directory_references_unresolved,
+            "directory_references_unavailable": self.directory_references_unavailable,
+            "component_references_resolved": self.component_references_resolved,
+            "component_references_missing": self.component_references_missing,
+            "component_references_unknown": self.component_references_unknown,
+            "targets_file_resolved": self.targets_file_resolved,
+            "targets_file_missing": self.targets_file_missing,
+            "targets_file_unknown_basis": self.targets_file_unknown_basis,
+            "targets_formatted": self.targets_formatted,
+            "targets_unknown": self.targets_unknown,
+            "icon_present_rows": self.icon_present_rows,
+            "hotkey_present_rows": self.hotkey_present_rows,
+            "show_cmd_counts": dict(self.show_cmd_counts),
+            "unknown_show_cmd_rows": self.unknown_show_cmd_rows,
+        }
+
+
+@dataclass
 class DatabaseInventory:
     """Everything one bounded database decode reports."""
 
@@ -1290,6 +1472,7 @@ class DatabaseInventory:
     registry: RegistryInventory
     service_installs: ServiceInstallInventory
     service_controls: ServiceControlInventory
+    shortcuts: ShortcutInventory
 
 
 def _sanitize_text(value: str, limit: int) -> str:
@@ -3566,6 +3749,428 @@ def _decode_service_controls(
     return inventory
 
 
+def _decode_file_keys(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    blocks: list[list[int]],
+) -> tuple[set[str] | None, str, str | None, int]:
+    """Decode the bounded File-table primary-key basis.
+
+    Returns ``(folded keys | None, status, detail, count)``. The keys
+    are internal only — used to resolve ``[#filekey]`` shortcut targets
+    — and are never serialized. A truncated decode yields ``None`` so
+    callers can never claim a target is *invalid* merely from partial
+    data.
+    """
+    stream_status, stream_detail, payload = _table_stream_status(reader, "file")
+    if stream_status == "absent":
+        return None, "file_table_absent", None, 0
+    if stream_status != "present":
+        return None, "unavailable", stream_detail, 0
+    try:
+        columns = _table_schema(strings, blocks, "file")
+    except ValueError as exc:
+        return None, "unavailable", str(exc), 0
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    if "file" not in widths or not widths["file"][1]:
+        return None, "unavailable", "file:file_column_missing_or_not_string", 0
+    try:
+        rows, cells = _decode_table_cells(payload, columns)
+    except ValueError as exc:
+        return None, "unavailable", str(exc), 0
+    if rows > _MAX_SHORTCUT_ROWS:
+        return None, "unavailable", "file_keys_truncated", 0
+    keys: set[str] = set()
+    for row_index in range(rows):
+        text = _string_cell(cells["file"][row_index], strings)
+        if text:
+            keys.add(text.casefold())
+    return keys, "decoded", None, len(keys)
+
+
+def _decode_directory_names(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    blocks: list[list[int]],
+) -> tuple[set[str] | None, str, str | None, int]:
+    """Decode the minimal bounded Directory-name basis.
+
+    Returns ``(folded directory identifiers | None, status, detail,
+    count)``. The Directory table is not otherwise decoded by this
+    module: this helper validates the schema, reads the primary-key
+    column only, and exposes the names strictly internally for
+    ``Directory_``/``WkDir`` mapping. A truncated decode yields ``None``
+    so callers cannot claim a reference is undefined from partial data.
+    """
+    stream_status, stream_detail, payload = _table_stream_status(
+        reader, "directory"
+    )
+    if stream_status == "absent":
+        return None, "directory_table_absent", None, 0
+    if stream_status != "present":
+        return None, "unavailable", stream_detail, 0
+    try:
+        columns = _table_schema(strings, blocks, "directory")
+    except ValueError as exc:
+        return None, "unavailable", str(exc), 0
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    if "directory" not in widths or not widths["directory"][1]:
+        return (
+            None,
+            "unavailable",
+            "directory:directory_column_missing_or_not_string",
+            0,
+        )
+    try:
+        rows, cells = _decode_table_cells(payload, columns)
+    except ValueError as exc:
+        return None, "unavailable", str(exc), 0
+    if rows > _MAX_DIRECTORY_ROWS:
+        return None, "unavailable", "directory_names_truncated", 0
+    names: set[str] = set()
+    for row_index in range(rows):
+        text = _string_cell(cells["directory"][row_index], strings)
+        if text:
+            names.add(text.casefold())
+    return names, "decoded", None, len(names)
+
+
+def _decode_shortcuts(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+) -> ShortcutInventory:
+    """Decode the bounded Shortcut table.
+
+    Declared shortcut metadata only: names honor the documented
+    ``short|long`` filename encoding, Target is classified into the
+    documented Formatted/``[#key]`` categories with raw text withheld,
+    Arguments and Icon_ are presence-only, Hotkey is presence-only,
+    ShowCmd follows the three documented ShowWindow values, and every
+    relationship resolves against a bounded reference basis. Nothing
+    creates, opens or executes a shortcut; no filesystem path is built
+    and no shortcut payload is ever read.
+    """
+    inventory = ShortcutInventory(attempted=True, decoded=False, status="decoded")
+
+    def fail(status: str, detail: str | None = None) -> ShortcutInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    blocks = _column_blocks(payloads)
+    if blocks is None:
+        return fail("unreadable", "column_rows_misaligned")
+    stream_status, stream_detail, payload = _table_stream_status(reader, "shortcut")
+    if stream_status == "absent":
+        return fail("shortcut_table_absent")
+    if stream_status != "present":
+        return fail(stream_status, stream_detail)
+    try:
+        columns = _table_schema(strings, blocks, "shortcut")
+    except ValueError as exc:
+        return fail("schema_unsupported", str(exc))
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    if "shortcut" not in widths or not widths["shortcut"][1]:
+        return fail(
+            "schema_unsupported",
+            "shortcut:shortcut_column_missing_or_not_string",
+        )
+    if "directory_" not in widths or not widths["directory_"][1]:
+        return fail(
+            "schema_unsupported", "shortcut:directory_column_missing_or_not_string"
+        )
+    if "name" not in widths or not widths["name"][1]:
+        return fail("schema_unsupported", "shortcut:name_column_missing_or_not_string")
+    if "component_" not in widths or not widths["component_"][1]:
+        return fail(
+            "schema_unsupported",
+            "shortcut:component_column_missing_or_not_string",
+        )
+    if "target" not in widths or not widths["target"][1]:
+        return fail(
+            "schema_unsupported", "shortcut:target_column_missing_or_not_string"
+        )
+    for optional_string in (
+        "arguments",
+        "description",
+        "icon_",
+        "wkdir",
+        "displayresourcedll",
+        "descriptionresourcedll",
+    ):
+        if optional_string in widths and not widths[optional_string][1]:
+            return fail(
+                "schema_unsupported", f"shortcut:{optional_string}_column_not_string"
+            )
+    for optional_int in (
+        "hotkey",
+        "iconindex",
+        "showcmd",
+        "displayresourceid",
+        "descriptionresourceid",
+    ):
+        if optional_int in widths and widths[optional_int][1]:
+            return fail(
+                "schema_unsupported", f"shortcut:{optional_int}_column_not_integer"
+            )
+    try:
+        rows, cells = _decode_table_cells(payload, columns)
+    except ValueError as exc:
+        return fail("unreadable", str(exc))
+    inventory.rows_read = rows
+    if rows > _MAX_SHORTCUT_ROWS:
+        inventory.rows_truncated = True
+    processed = min(rows, _MAX_SHORTCUT_ROWS)
+
+    # Reference bases: two reused bounded decodes — the Component
+    # inventory via _decode_component_table, plus minimal key/name bases
+    # for File and Directory that never leave this module.
+    component_names, (component_status, _detail, _rr, _rd, _rt) = (
+        _decode_component_table(reader, strings, blocks)
+    )
+    component_folded = (
+        {name.casefold() for name in component_names}
+        if component_status == "decoded"
+        else set()
+    )
+    component_known = component_status == "decoded"
+    inventory.component_names_known = len(component_names) if component_known else 0
+
+    file_keys, file_status, _fdetail, file_count = _decode_file_keys(
+        reader, strings, blocks
+    )
+    inventory.file_basis_status = (
+        file_status if file_status != "file_table_absent" else "unavailable"
+    )
+    directory_names, directory_status, _ddetail, directory_count = (
+        _decode_directory_names(reader, strings, blocks)
+    )
+    inventory.directory_basis_status = directory_status
+    if file_keys is not None:
+        inventory.file_keys_known = file_count
+    if directory_names is not None:
+        inventory.directory_names_known = directory_count
+
+    show_cmd_counts: dict[str, int] = {}
+    seen_shortcuts: set[str] = set()
+    for row_index in range(processed):
+        try:
+            shortcut_key = _string_cell(cells["shortcut"][row_index], strings)
+        except ValueError:
+            inventory.rows_invalid += 1  # Shortcut is the primary key
+            continue
+        try:
+            directory_text = _string_cell(cells["directory_"][row_index], strings)
+        except ValueError:
+            directory_text = None
+        try:
+            name_text = _string_cell(cells["name"][row_index], strings)
+        except ValueError:
+            name_text = None
+        try:
+            component_text = _string_cell(cells["component_"][row_index], strings)
+        except ValueError:
+            component_text = None
+        try:
+            target_text = _string_cell(cells["target"][row_index], strings)
+        except ValueError:
+            target_text = None
+        if (
+            shortcut_key is None
+            or directory_text is None
+            or name_text is None
+            or component_text is None
+            or target_text is None
+        ):
+            # Shortcut, Directory_, Name, Component_ and Target are all
+            # required (non-null per the table)
+            inventory.rows_invalid += 1
+            continue
+        folded_key = shortcut_key.casefold()
+        if folded_key in seen_shortcuts:
+            inventory.duplicate_shortcut_rows += 1
+        else:
+            seen_shortcuts.add(folded_key)
+
+        # Name: documented Filename encoding "short|long".
+        if "|" in name_text:
+            short_part, long_part = name_text.split("|", 1)
+            display_name = long_part or short_part
+            name_representation = "short_and_long"
+        else:
+            display_name = name_text
+            name_representation = "short_only"
+
+        # Target: documented Shortcut column — bracketed Formatted
+        # identifiers only resolve per the table docs ([#filekey] →
+        # File-table record); a bare identifier can be an advertised
+        # Feature key or a plain literal, which this decoder does not
+        # resolve to without the Feature table.
+        target_category = "unknown"
+        target_status: str | None = None
+        stripped = target_text.strip()
+        if len(stripped) > 2 and stripped.startswith("[#") and stripped.endswith("]"):
+            target_category = "file_table_reference"
+            if file_keys is None:
+                target_status = "unavailable"
+                inventory.targets_file_unknown_basis += 1
+            else:
+                file_key = (
+                    stripped[2:-1].casefold()
+                )
+                if file_key in file_keys:
+                    target_status = "resolved"
+                    inventory.targets_file_resolved += 1
+                else:
+                    target_status = "unresolved"
+                    inventory.targets_file_missing += 1
+        elif "[" in stripped:
+            target_category = "formatted_property_reference"
+            inventory.targets_formatted += 1
+        else:
+            inventory.targets_unknown += 1
+
+        arguments_status: str | None = (
+            _service_ref_status(cells["arguments"][row_index], strings)
+            if "arguments" in widths
+            else None
+        )
+        icon_status: str | None = (
+            _service_ref_status(cells["icon_"][row_index], strings)
+            if "icon_" in widths
+            else None
+        )
+        if icon_status == "present_not_exposed":
+            inventory.icon_present_rows += 1
+
+        hotkey_value: int | None = (
+            _int_cell(cells["hotkey"][row_index], widths["hotkey"][0])
+            if "hotkey" in widths
+            else None
+        )
+        hotkey_status: str | None
+        if "hotkey" not in widths:
+            hotkey_status = None
+        else:
+            # presence only: the virtual-key/modifier encoding is never
+            # interpreted per the task policy
+            hotkey_status = "absent" if hotkey_value is None else "present"
+        if hotkey_status == "present":
+            inventory.hotkey_present_rows += 1
+
+        icon_index: int | None = (
+            _int_cell(cells["iconindex"][row_index], widths["iconindex"][0])
+            if "iconindex" in widths
+            else None
+        )
+
+        show_cmd: int | None = (
+            _int_cell(cells["showcmd"][row_index], widths["showcmd"][0])
+            if "showcmd" in widths
+            else None
+        )
+        show_cmd_label: str | None = None
+        if show_cmd is None:
+            show_cmd_status = "absent"
+        else:
+            show_cmd_label = SHORTCUT_SHOW_CMD_VALUES.get(show_cmd)
+            show_cmd_status = "decoded" if show_cmd_label is not None else "unknown"
+            if show_cmd_label is None:
+                inventory.unknown_show_cmd_rows += 1
+            else:
+                show_cmd_counts[show_cmd_label] = (
+                    show_cmd_counts.get(show_cmd_label, 0) + 1
+                )
+
+        description: str | None = None
+        description_status: str | None
+        if "description" in widths:
+            try:
+                raw_description = _string_cell(
+                    cells["description"][row_index], strings
+                )
+            except ValueError:
+                description_status = "unavailable"
+            else:
+                if raw_description is None:
+                    description_status = "absent"
+                else:
+                    description = _sanitize_text(
+                        raw_description, _MAX_DESCRIPTION_LENGTH
+                    )
+                    description_status = "decoded"
+        else:
+            description_status = None
+
+        if directory_names is None:
+            directory_ref_status = "unavailable"
+            inventory.directory_references_unavailable += 1
+        elif directory_text.casefold() in directory_names:
+            directory_ref_status = "resolved"
+            inventory.directory_references_resolved += 1
+        else:
+            directory_ref_status = "unresolved"
+            inventory.directory_references_unresolved += 1
+
+        working_directory_status: str | None
+        if "wkdir" in widths:
+            try:
+                wkdir_text = _string_cell(cells["wkdir"][row_index], strings)
+            except ValueError:
+                working_directory_status = "unavailable"
+            else:
+                if wkdir_text is None:
+                    working_directory_status = "absent"
+                elif directory_names is None:
+                    working_directory_status = "unavailable"
+                elif wkdir_text.casefold() in directory_names:
+                    working_directory_status = "resolved"
+                else:
+                    working_directory_status = "unresolved"
+        else:
+            working_directory_status = None
+
+        if not component_known:
+            component_ref_status = "unknown"
+            inventory.component_references_unknown += 1
+        elif component_text.casefold() in component_folded:
+            component_ref_status = "resolved"
+            inventory.component_references_resolved += 1
+        else:
+            component_ref_status = "unresolved"
+            inventory.component_references_missing += 1
+
+        inventory.rows_decoded += 1
+        if len(inventory.entries) < _MAX_SHORTCUT_ENTRIES:
+            inventory.entries.append(
+                {
+                    "name": _sanitize_text(
+                        display_name, _MAX_SHORTCUT_NAME_LENGTH
+                    ),
+                    "name_representation": name_representation,
+                    "description": description,
+                    "description_status": description_status,
+                    "directory_status": directory_ref_status,
+                    "component_status": component_ref_status,
+                    "target_category": target_category,
+                    "target_status": target_status,
+                    "arguments_status": arguments_status,
+                    "icon_status": icon_status,
+                    "icon_index_value": icon_index,
+                    "show_cmd_status": show_cmd_status,
+                    "show_cmd_label": show_cmd_label,
+                    "hotkey_status": hotkey_status,
+                    "working_directory_status": working_directory_status,
+                }
+            )
+        else:
+            inventory.entries_truncated = True
+    inventory.show_cmd_counts = show_cmd_counts
+    inventory.decoded = True
+    return inventory
+
+
 def _service_decoders(
     reader: _BoundedCfbReader,
     strings: list[str],
@@ -4048,6 +4653,12 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            ShortcutInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
         )
     assert reader is not None and payloads is not None and strings is not None
     files, media = _decode_file_inventory(reader, payloads, strings)
@@ -4060,6 +4671,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         _decode_upgrade(reader, strings, payloads),
         _decode_registry(reader, strings, payloads),
         *_service_decoders(reader, strings, payloads),
+        _decode_shortcuts(reader, strings, payloads),
     )
 
 

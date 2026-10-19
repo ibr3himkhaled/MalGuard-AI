@@ -139,6 +139,25 @@ DEFAULT_SERVICE_CONTROL_COLUMNS = (
     ("Wait", 0x8502),
     ("Component_", 0x9D14),
 )
+DEFAULT_SHORTCUT_COLUMNS = (
+    ("Shortcut", 0x9D14),
+    ("Directory_", 0x9D14),
+    ("Name", 0x9D14),
+    ("Component_", 0x9D14),
+    ("Target", 0x9D14),
+    ("Arguments", 0x9D14),
+    ("Description", 0x9D14),
+    ("Hotkey", 0x8502),
+    ("Icon_", 0x9D14),
+    ("IconIndex", 0x8502),
+    ("ShowCmd", 0x8502),
+    ("WkDir", 0x9D14),
+)
+DEFAULT_DIRECTORY_COLUMNS = (
+    ("Directory", 0x9D14),
+    ("DirectoryParent", 0x9D14),
+    ("DefaultDir", 0x9D14),
+)
 
 
 def _encode_payloads(
@@ -212,6 +231,26 @@ def _encode_payloads(
     service_control_columns: tuple[tuple[str, int], ...] = (
         DEFAULT_SERVICE_CONTROL_COLUMNS
     ),
+    shortcut_rows: tuple[
+        tuple[
+            str,
+            str,
+            str,
+            str,
+            str,
+            str | None,
+            str | None,
+            int | None,
+            str | None,
+            int | None,
+            int | None,
+            str | None,
+        ],
+        ...,
+    ] = (),
+    shortcut_columns: tuple[tuple[str, int], ...] = DEFAULT_SHORTCUT_COLUMNS,
+    directory_rows: tuple[tuple[str, str, str], ...] = (),
+    directory_columns: tuple[tuple[str, int], ...] = DEFAULT_DIRECTORY_COLUMNS,
 ) -> dict[str, bytes]:
     """Build the database stream bodies for one synthetic database.
 
@@ -682,6 +721,111 @@ def _encode_payloads(
             put("component_", intern(component) if component is not None else 0)
         return values
 
+    def shortcut_value_columns(
+        rows: tuple[
+            tuple[
+                str,
+                str,
+                str,
+                str,
+                str,
+                str | None,
+                str | None,
+                int | None,
+                str | None,
+                int | None,
+                int | None,
+                str | None,
+            ],
+            ...,
+        ],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the Shortcut table.
+
+        ``rows`` are ``(shortcut, directory_, name, component_, target,
+        arguments, description, hotkey, icon_, icon_index, show_cmd,
+        wkdir)`` tuples; ``None`` encodes a null cell.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in columns
+            if not (type_id & 0x800)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: object) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        def debias_int(column: str, value: int) -> int:
+            """XOR the width's own sign bit; raw ``0`` stays the null cell."""
+            if not value:
+                return 0
+            width = raw_widths.get(column, 2)
+            span = 1 << (width * 8)
+            return ((value & (span - 1)) ^ (span >> 1)) & (span - 1)
+
+        for (
+            shortcut_key,
+            directory_,
+            name,
+            component,
+            target,
+            arguments,
+            description,
+            hotkey,
+            icon_,
+            icon_index,
+            show_cmd,
+            wkdir,
+        ) in rows:
+            put("shortcut", intern(shortcut_key))
+            put("directory_", intern(directory_))
+            put("name", intern(name))
+            put("component_", intern(component))
+            put("target", intern(target))
+            put("arguments", intern(arguments) if arguments is not None else 0)
+            put(
+                "description",
+                intern(description) if description is not None else 0,
+            )
+            put("hotkey", debias_int("hotkey", hotkey) if hotkey is not None else 0)
+            put("icon_", intern(icon_) if icon_ is not None else 0)
+            put(
+                "iconindex",
+                debias_int("iconindex", icon_index) if icon_index is not None else 0,
+            )
+            put(
+                "showcmd",
+                debias_int("showcmd", show_cmd) if show_cmd is not None else 0,
+            )
+            put("wkdir", intern(wkdir) if wkdir is not None else 0)
+        return values
+
+    def directory_value_columns(
+        rows: tuple[tuple[str, str, str], ...],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the Directory table."""
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: object) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        for directory, parent, default_dir in rows:
+            put("directory", intern(directory))
+            put("directoryparent", intern(parent))
+            put("defaultdir", intern(default_dir))
+        return values
+
     # ---- File table (only when rows are requested) -----------------------
     if file_rows:
         table_specs.append(
@@ -804,6 +948,24 @@ def _encode_payloads(
                 ),
             )
         )
+    if shortcut_rows:
+        table_specs.append(
+            (
+                "shortcut",
+                intern("Shortcut"),
+                [(intern(n), t) for n, t in shortcut_columns],
+                shortcut_value_columns(shortcut_rows, shortcut_columns),
+            )
+        )
+    if directory_rows:
+        table_specs.append(
+            (
+                "directory",
+                intern("Directory"),
+                [(intern(n), t) for n, t in directory_columns],
+                directory_value_columns(directory_rows, directory_columns),
+            )
+        )
 
     # ---- pool / data ------------------------------------------------------
     data = bytearray()
@@ -877,6 +1039,8 @@ def build_msi_database_bytes(
         "registry",
         "serviceinstall",
         "servicecontrol",
+        "shortcut",
+        "directory",
     ),
     mangled: bool = True,
     sector_shift: int = 9,
@@ -953,6 +1117,26 @@ def build_msi_database_bytes(
     service_control_columns: tuple[tuple[str, int], ...] = (
         DEFAULT_SERVICE_CONTROL_COLUMNS
     ),
+    shortcut_rows: tuple[
+        tuple[
+            str,
+            str,
+            str,
+            str,
+            str,
+            str | None,
+            str | None,
+            int | None,
+            str | None,
+            int | None,
+            int | None,
+            str | None,
+        ],
+        ...,
+    ] = (),
+    shortcut_columns: tuple[tuple[str, int], ...] = DEFAULT_SHORTCUT_COLUMNS,
+    directory_rows: tuple[tuple[str, str, str], ...] = (),
+    directory_columns: tuple[tuple[str, int], ...] = DEFAULT_DIRECTORY_COLUMNS,
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
     ui_override: bytes | None = None,
@@ -961,6 +1145,8 @@ def build_msi_database_bytes(
     registry_override: bytes | None = None,
     service_install_override: bytes | None = None,
     service_control_override: bytes | None = None,
+    shortcut_override: bytes | None = None,
+    directory_override: bytes | None = None,
     file_override: bytes | None = None,
     component_override: bytes | None = None,
     media_override: bytes | None = None,
@@ -1008,6 +1194,10 @@ def build_msi_database_bytes(
         service_install_columns=service_install_columns,
         service_control_rows=service_control_rows,
         service_control_columns=service_control_columns,
+        shortcut_rows=shortcut_rows,
+        shortcut_columns=shortcut_columns,
+        directory_rows=directory_rows,
+        directory_columns=directory_columns,
     )
     bodies.update(
         {
@@ -1028,6 +1218,8 @@ def build_msi_database_bytes(
                 ("registry", registry_override),
                 ("serviceinstall", service_install_override),
                 ("servicecontrol", service_control_override),
+                ("shortcut", shortcut_override),
+                ("directory", directory_override),
             )
             if override is not None
         }
@@ -1086,6 +1278,8 @@ def _write_cfb(
                 "registry": "Registry",
                 "serviceinstall": "ServiceInstall",
                 "servicecontrol": "ServiceControl",
+                "shortcut": "Shortcut",
+                "directory": "Directory",
             }.get(name, name)
             pname = (
                 encode_stream_name(title_case, is_table=True)
@@ -4967,3 +5161,526 @@ def test_summary_wires_service_inventories(tmp_path) -> None:
     assert summary.service_control_attempted
     assert summary.service_control_status == "decoded"
     assert summary.service_control_inventory["definitions_ambiguous"] == 1
+
+# ==================================================================
+# Shortcut table
+# ==================================================================
+
+SHORTCUT_ROWS = (
+    # file-table reference (documented [#filekey]); long-name encoding
+    (
+        "ShortcutA",
+        "ProgramMenuDir",
+        "Readme|Read Me First",
+        "WixExe",
+        "[#FileSync0001]",
+        None,
+        "Launches the readme",
+        None,
+        None,
+        None,
+        1,
+        None,
+    ),
+    # unresolved directory, unresolved file target, sensitive cells
+    (
+        "ShortcutB",
+        "GhostDir",
+        "Second|Second Shortcut",
+        "NodeFiles",
+        "[#GhostFile]",
+        "-q --flag",
+        "Script <b>x</b>",
+        None,
+        "IconSource",
+        2,
+        3,
+        "ProgramMenuDir",
+    ),
+    # property-qualified formatted target; hotkey declared (withheld)
+    (
+        "ShortcutC",
+        "ProgramMenuDir",
+        "PropertyTarget",
+        "GhostComponent",
+        "[TARGETDIR]readme.txt",
+        None,
+        None,
+        0x0041,
+        None,
+        None,
+        None,
+        None,
+    ),
+    # bare identifier target: documented advertised-feature-key-or-literal
+    # ambiguity stays unknown
+    (
+        "ShortcutD",
+        "ProgramMenuDir",
+        "AdvertisedTarget",
+        "WixExe",
+        "DocumentationFeature",
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ),
+    # duplicate primary key; minimized ShowCmd; missing file target
+    (
+        "ShortcutD",
+        "ProgramMenuDir",
+        "DuplicatePK",
+        "WixExe",
+        "[#GhostFile2]",
+        None,
+        "Dup",
+        None,
+        None,
+        None,
+        7,
+        None,
+    ),
+)
+FIXTURE_DIRECTORIES = (
+    ("ProgramMenuDir", "TARGETDIR", "AppMenuDir"),
+    ("ExeDir", "TARGETDIR", "AppExeDir"),
+)
+
+
+def test_shortcut_full_classification() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            directory_rows=FIXTURE_DIRECTORIES,
+            shortcut_rows=SHORTCUT_ROWS,
+        )
+    )
+    sc = result.shortcuts
+    assert sc.status == "decoded" and sc.decoded
+    assert (sc.rows_read, sc.rows_decoded, sc.rows_invalid) == (5, 5, 0)
+    assert sc.duplicate_shortcut_rows == 1
+    assert sc.directory_basis_status == "decoded"
+    assert sc.directory_names_known == 2
+    assert sc.file_basis_status == "decoded"
+    assert sc.file_keys_known == 4
+    assert sc.component_names_known == 2
+    assert (sc.directory_references_resolved, sc.directory_references_unresolved) == (4, 1)
+    assert sc.component_references_resolved == 4
+    assert sc.component_references_missing == 1
+    assert (sc.targets_file_resolved, sc.targets_file_missing) == (1, 2)
+    assert sc.targets_formatted == 1
+    assert sc.targets_unknown == 1
+    assert sc.icon_present_rows == 1
+    assert sc.hotkey_present_rows == 1
+    assert sc.show_cmd_counts == {
+        "normal_window": 1,
+        "maximized_window": 1,
+        "minimized_window": 1,
+    }
+    assert sc.unknown_show_cmd_rows == 0
+
+    first, second, third, fourth, fifth = sc.entries
+    assert first["name"] == "Read Me First"
+    assert first["name_representation"] == "short_and_long"
+    assert first["description"] == "Launches the readme"
+    assert first["description_status"] == "decoded"
+    assert first["directory_status"] == "resolved"
+    assert first["component_status"] == "resolved"
+    assert first["target_category"] == "file_table_reference"
+    assert first["target_status"] == "resolved"
+    assert first["arguments_status"] == "absent"
+    assert first["icon_status"] == "absent"
+    assert first["icon_index_value"] is None
+    assert first["show_cmd_status"] == "decoded"
+    assert first["show_cmd_label"] == "normal_window"
+    assert first["hotkey_status"] == "absent"
+    assert first["working_directory_status"] == "absent"
+    # the internal File key and short/long name parts never leak
+    assert "FileSync0001" not in str(first)
+    assert "Readme" not in str(first["name"])
+
+    assert second["directory_status"] == "unresolved"
+    assert second["component_status"] == "resolved"
+    assert second["target_category"] == "file_table_reference"
+    assert second["target_status"] == "unresolved"
+    assert second["arguments_status"] == "present_not_exposed"
+    assert second["icon_status"] == "present_not_exposed"
+    assert second["icon_index_value"] == 2
+    assert second["show_cmd_label"] == "maximized_window"
+    assert second["working_directory_status"] == "resolved"
+    assert second["description"] == "Script <b>x</b>"  # inert text
+
+    assert third["target_category"] == "formatted_property_reference"
+    assert third["target_status"] is None
+    assert third["component_status"] == "unresolved"
+    assert third["show_cmd_status"] == "absent"
+    assert third["hotkey_status"] == "present"
+    assert fourth["target_category"] == "unknown"
+    assert fourth["hotkey_status"] == "absent"
+    assert fifth["show_cmd_label"] == "minimized_window"
+    assert fifth["target_status"] == "unresolved"
+    assert fifth["description_status"] == "decoded"
+
+
+def test_shortcut_absent_and_empty_table() -> None:
+    result = decode_database_inventory(build_msi_database_bytes())
+    assert result.shortcuts.status == "shortcut_table_absent"
+    assert result.shortcuts.decoded is False
+    assert result.shortcuts.rows_read == 0
+    assert result.shortcuts.entries == []
+    # valid-empty table: zero rows but complete
+    empty = decode_database_inventory(
+        build_msi_database_bytes(directory_rows=FIXTURE_DIRECTORIES)
+    )
+    assert empty.shortcuts.status == "shortcut_table_absent"
+    # a stream reserved with an empty payload cannot be expressed by the
+    # fixture (zero-size = absence convention), as in the Registry sprint
+
+
+def test_shortcut_mapping_without_bases() -> None:
+    # no Directory and no File table: references honestly unavailable
+    sc = decode_database_inventory(
+        build_msi_database_bytes(shortcut_rows=SHORTCUT_ROWS[:2])
+    ).shortcuts
+    assert sc.status == "decoded"
+    assert sc.directory_basis_status == "directory_table_absent"
+    assert sc.directory_references_unavailable == 2
+    assert all(e["directory_status"] == "unavailable" for e in sc.entries)
+    assert all(e["working_directory_status"] in ("unavailable", "absent") for e in sc.entries)
+    assert all(e["target_status"] == "unavailable" for e in sc.entries)
+    assert sc.targets_file_unknown_basis == 2
+    # component basis absent from this build: relationship honestly unknown
+    assert sc.component_references_missing == 0
+    assert all(e["component_status"] == "unknown" for e in sc.entries)
+
+
+def test_shortcut_schema_refusals() -> None:
+    for columns, expected in (
+        (
+            DEFAULT_SHORTCUT_COLUMNS[:1] + DEFAULT_SHORTCUT_COLUMNS[2:],
+            "shortcut:directory_column_missing_or_not_string",
+        ),
+        (
+            DEFAULT_SHORTCUT_COLUMNS[:2] + (("Name", 0x8502),) + DEFAULT_SHORTCUT_COLUMNS[3:],
+            "shortcut:name_column_missing_or_not_string",
+        ),
+        (
+            DEFAULT_SHORTCUT_COLUMNS[:4] + (("Target", 0x8502),) + DEFAULT_SHORTCUT_COLUMNS[5:],
+            "shortcut:target_column_missing_or_not_string",
+        ),
+        (
+            DEFAULT_SHORTCUT_COLUMNS[:7] + (("Hotkey", 0x9D14),) + DEFAULT_SHORTCUT_COLUMNS[8:],
+            "shortcut:hotkey_column_not_integer",
+        ),
+        (
+            DEFAULT_SHORTCUT_COLUMNS[:9] + (("IconIndex", 0x9D14),) + DEFAULT_SHORTCUT_COLUMNS[10:],
+            "shortcut:iconindex_column_not_integer",
+        ),
+        (
+            DEFAULT_SHORTCUT_COLUMNS[:10] + (("ShowCmd", 0x9D14),) + DEFAULT_SHORTCUT_COLUMNS[11:],
+            "shortcut:showcmd_column_not_integer",
+        ),
+        (
+            DEFAULT_SHORTCUT_COLUMNS[:5] + (("Arguments", 0x8502),) + DEFAULT_SHORTCUT_COLUMNS[6:],
+            "shortcut:arguments_column_not_string",
+        ),
+    ):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                shortcut_rows=SHORTCUT_ROWS[:1],
+                shortcut_columns=columns,
+            )
+        )
+        assert result.shortcuts.status == "schema_unsupported", expected
+        assert result.shortcuts.detail == expected
+
+
+def test_shortcut_required_null_and_bad_cells() -> None:
+    def shortcut_row(
+        pk, dir_, name, comp, target, args, desc, hotkey, icon, idx, show, wkdir
+    ) -> bytes:
+        # column order: Shortcut, Directory_, Name, Component_, Target,
+        # Arguments, Description, Hotkey, Icon_, IconIndex, ShowCmd, WkDir
+        return struct.pack(
+            "<9H3H",
+            pk, dir_, name, comp, target, args, desc, hotkey, icon, idx, show, wkdir,
+        )
+
+    bad_pk = decode_database_inventory(
+        build_msi_database_bytes(
+            shortcut_rows=SHORTCUT_ROWS[:1],
+            shortcut_override=shortcut_row(0x9FFF, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0),
+        )
+    ).shortcuts
+    assert (bad_pk.rows_decoded, bad_pk.rows_invalid) == (0, 1)
+
+    # null Target invalidates the row (required, non-null)
+    null_target = decode_database_inventory(
+        build_msi_database_bytes(
+            shortcut_rows=SHORTCUT_ROWS[:1],
+            shortcut_override=shortcut_row(1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0),
+        )
+    ).shortcuts
+    assert (null_target.rows_decoded, null_target.rows_invalid) == (0, 1)
+
+    # invalid Arguments / Description string references degrade to
+    # "unavailable" without invalidating the row
+    bad_optional = decode_database_inventory(
+        build_msi_database_bytes(
+            shortcut_rows=SHORTCUT_ROWS[:1],
+            shortcut_override=shortcut_row(1, 1, 1, 1, 1, 0x9FFF, 0x9FFF, 0, 0, 0, 0, 0),
+        )
+    ).shortcuts
+    assert (bad_optional.rows_decoded, bad_optional.rows_invalid) == (1, 0)
+    assert bad_optional.entries[0]["arguments_status"] == "unavailable"
+    assert bad_optional.entries[0]["description_status"] == "unavailable"
+
+
+def test_shortcut_misaligned_columns_mirror_and_v4() -> None:
+    misaligned = decode_database_inventory(
+        build_msi_database_bytes(
+            shortcut_rows=SHORTCUT_ROWS[:1],
+            shortcut_override=b"\x01",
+        )
+    ).shortcuts
+    assert (misaligned.status, misaligned.detail) == ("unreadable", "table_rows_misaligned")
+
+    mirrored = decode_database_inventory(
+        build_msi_database_bytes(columns_override=b"\x01\x00")
+    )
+    assert (mirrored.shortcuts.status, mirrored.shortcuts.detail) == (
+        "unreadable",
+        "column_rows_misaligned",
+    )
+
+    v4 = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            directory_rows=FIXTURE_DIRECTORIES,
+            shortcut_rows=SHORTCUT_ROWS,
+            sector_shift=12,  # CFB v4: 4096-byte sectors
+        )
+    ).shortcuts
+    assert v4.status == "decoded"
+    assert v4.rows_decoded == 5
+    assert v4.targets_file_resolved == 1
+
+
+def test_shortcut_caps_and_truncation(monkeypatch: pytest.MonkeyPatch) -> None:
+    import malguard.analyzers.msi.database as db
+
+    rows = SHORTCUT_ROWS + tuple(
+        (f"ShortcutExtra{index:04d}", "ProgramMenuDir", "ExtraName", "WixExe", "[#FileSync0001]")
+        + (None,) * 3
+        + (None, None, None, None)
+        for index in range(6)
+    )
+    monkeypatch.setattr(db, "_MAX_SHORTCUT_ROWS", 3)
+    capped = decode_database_inventory(
+        build_msi_database_bytes(
+            directory_rows=FIXTURE_DIRECTORIES, shortcut_rows=rows
+        )
+    ).shortcuts
+    assert capped.rows_truncated is True
+    assert capped.rows_decoded == 3
+    assert capped.decoded is True
+
+    original_entries = db._MAX_SHORTCUT_ENTRIES
+    try:
+        db._MAX_SHORTCUT_ENTRIES = 2
+        monkeypatch.setattr(db, "_MAX_SHORTCUT_ROWS", 4096)  # restore
+        entry_capped = decode_database_inventory(
+            build_msi_database_bytes(shortcut_rows=rows)
+        ).shortcuts
+        assert entry_capped.rows_truncated is False
+        assert entry_capped.entries_truncated is True
+        assert len(entry_capped.entries) == 2
+        assert entry_capped.rows_decoded == len(rows)
+    finally:
+        db._MAX_SHORTCUT_ENTRIES = original_entries
+
+
+def test_shortcut_privacy_and_sanitization() -> None:
+    import json
+
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            directory_rows=FIXTURE_DIRECTORIES,
+            shortcut_rows=SHORTCUT_ROWS,
+        )
+    )
+    serialized = json.dumps(result.shortcuts.as_payload(), ensure_ascii=False)
+    for secret in (
+        "-q --flag",
+        "[#GhostFile",
+        "[TARGETDIR]readme.txt",
+        "DocumentationFeature",
+        "ProgramMenuDir",
+        "AppMenuDir",
+        "AppExeDir",
+        "IconSource",
+        "GhostDir",
+    ):
+        assert secret not in serialized, secret
+    sanitized = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            shortcut_rows=(
+                (
+                    "ShortcutSanitize",
+                    "ProgramMenuDir",
+                    "Cl\xfdche\x07Name",
+                    "WixExe",
+                    "[#FileSync0000]",
+                    None,
+                    "Logs errors; <script>alert(1)</script> never runs",
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ),
+            ),
+            directory_rows=FIXTURE_DIRECTORIES,
+        )
+    ).shortcuts
+    entry = sanitized.entries[0]
+    assert entry["name"] == "Cl\xfdcheName"
+    assert "\x07" not in entry["name"]
+    assert entry["description"] == "Logs errors; <script>alert(1)</script> never runs"
+    assert entry["target_status"] == "resolved"
+
+
+def test_shortcut_status_vocabularies() -> None:
+    from malguard.analyzers.msi.database import (
+        DIRECTORY_BASIS_STATUSES,
+        SHORTCUT_FIELD_STATUSES,
+        SHORTCUT_NAME_REPRESENTATIONS,
+        SHORTCUT_PRESENCE_STATUSES,
+        SHORTCUT_REFERENCE_STATUSES,
+        SHORTCUT_SHOW_CMD_VALUES,
+        SHORTCUT_STATUSES,
+        SHORTCUT_TARGET_CATEGORIES,
+    )
+
+    assert dict(SHORTCUT_SHOW_CMD_VALUES) == {
+        0x0001: "normal_window",
+        0x0003: "maximized_window",
+        0x0007: "minimized_window",
+    }
+    assert set(SHORTCUT_TARGET_CATEGORIES) == {
+        "file_table_reference",
+        "formatted_property_reference",
+        "unknown",
+    }
+    assert set(SHORTCUT_NAME_REPRESENTATIONS) == {"short_and_long", "short_only"}
+    assert set(SHORTCUT_FIELD_STATUSES) == {
+        "absent", "present_not_exposed", "unavailable", None
+    }
+    assert set(SHORTCUT_PRESENCE_STATUSES) == {
+        "absent", "present", "unavailable", None
+    }
+    assert set(SHORTCUT_REFERENCE_STATUSES) == {
+        "resolved", "unresolved", "unavailable"
+    }
+    assert set(DIRECTORY_BASIS_STATUSES) == {
+        "decoded", "directory_table_absent", "unavailable"
+    }
+    assert set(SHORTCUT_STATUSES) == {
+        "not_attempted", "decoded", "shortcut_table_absent", "unreadable",
+        "refs_too_wide", "codepage_unsupported", "limit_exceeded",
+        "schema_unsupported",
+    }
+
+
+def test_features_expose_shortcut_allowlists(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            directory_rows=FIXTURE_DIRECTORIES,
+            shortcut_rows=SHORTCUT_ROWS,
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["shortcut_status"] == "decoded"
+    assert features["shortcut_decoded"] is True
+    inventory = features["shortcut_inventory"]
+    assert set(inventory) == {
+        "status",
+        "detail",
+        "decoded",
+        "rows_read",
+        "rows_decoded",
+        "rows_invalid",
+        "rows_truncated",
+        "entries",
+        "entries_truncated",
+        "duplicate_shortcut_rows",
+        "directory_basis_status",
+        "directory_names_known",
+        "file_basis_status",
+        "file_keys_known",
+        "component_names_known",
+        "directory_references_resolved",
+        "directory_references_unresolved",
+        "directory_references_unavailable",
+        "component_references_resolved",
+        "component_references_missing",
+        "component_references_unknown",
+        "targets_file_resolved",
+        "targets_file_missing",
+        "targets_file_unknown_basis",
+        "targets_formatted",
+        "targets_unknown",
+        "icon_present_rows",
+        "hotkey_present_rows",
+        "show_cmd_counts",
+        "unknown_show_cmd_rows",
+    }
+    assert set(inventory["entries"][0]) == {
+        "name",
+        "name_representation",
+        "description",
+        "description_status",
+        "directory_status",
+        "component_status",
+        "target_category",
+        "target_status",
+        "arguments_status",
+        "icon_status",
+        "icon_index_value",
+        "show_cmd_status",
+        "show_cmd_label",
+        "hotkey_status",
+        "working_directory_status",
+    }
+    assert not any("risk" in key or "verdict" in key for key in features)
+    assert features["table_contents_decoded"] is False
+
+
+def test_summary_wires_shortcut_inventory(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            directory_rows=FIXTURE_DIRECTORIES,
+            shortcut_rows=SHORTCUT_ROWS,
+        )
+    )
+    summary = inspect_msi_bytes(path.read_bytes())
+    assert summary.shortcut_attempted
+    assert summary.shortcut_status == "decoded"
+    assert summary.shortcut_inventory["rows_decoded"] == 5
+    assert summary.shortcut_inventory["targets_file_resolved"] == 1
+    assert summary.shortcut_inventory["duplicate_shortcut_rows"] == 1

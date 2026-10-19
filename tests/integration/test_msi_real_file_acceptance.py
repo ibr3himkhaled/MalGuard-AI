@@ -1222,3 +1222,130 @@ class TestRealServiceInventories:
             # no sensitive-field placeholder can even exist without rows
             assert "password_status" not in serialized_si
             assert "password_status" not in serialized_sc
+
+
+class TestRealShortcutInventory:
+    """Shortcut table decoded from the real databases.
+
+    Static declarations only: no shortcut is created, opened or
+    resolved; Target text, Arguments and icon payloads are never
+    exposed; no filesystem path is built. WiX's genuinely-shortcutless
+    MSI reports the honest absence.
+    """
+
+    @staticmethod
+    def _sc(features: dict) -> dict:
+        return features["shortcut_inventory"]
+
+    def test_wix_reports_absent_shortcut_table(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_wix_msi())
+        sc = self._sc(features)
+        assert sc["status"] == "shortcut_table_absent"
+        assert sc["decoded"] is False and sc["rows_read"] == 0
+        assert sc["detail"] is None
+        assert features["shortcut_attempted"] is True
+        assert features["shortcut_decoded"] is False
+        json.dumps(sc, ensure_ascii=False)
+        # earlier sprints stay intact beside the absence
+        assert features["service_install_status"] == "service_install_table_absent"
+        assert features["custom_action_status"] == "decoded"
+
+    def test_node_shortcuts(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        sc = self._sc(extract_msi_features(_real_node_msi()))
+        assert sc["status"] == "decoded"
+        assert (sc["rows_read"], sc["rows_decoded"], sc["rows_invalid"]) == (4, 4, 0)
+        assert sc["duplicate_shortcut_rows"] == 0
+        # Directory table decoded (minimal internal basis): every ref resolves
+        assert sc["directory_basis_status"] == "decoded"
+        assert sc["directory_names_known"] == 512
+        assert sc["directory_references_resolved"] == 4
+        assert sc["directory_references_unresolved"] == 0
+        assert sc["component_references_resolved"] == 4
+        assert sc["component_references_missing"] == 0
+        # documented Formatted targets: all bracketed property references,
+        # none a File-table reference, text withheld
+        assert sc["targets_formatted"] == 4
+        assert (sc["targets_file_resolved"], sc["targets_file_missing"]) == (0, 0)
+        assert sc["targets_unknown"] == 0
+        # documented ShowCmd + working-directory relationships
+        assert sc["show_cmd_counts"] == {"normal_window": 2}
+        assert sc["hotkey_present_rows"] == 0
+        assert sc["icon_present_rows"] == 0
+        import json as _json
+
+        serialized = _json.dumps(sc["entries"], ensure_ascii=False)
+        for secret in (
+            "[%ComSpec]",
+            "[INSTALLDIR]node.exe",
+            "[SystemFolder]msiexec.exe",
+            "/x [ProductCode]",
+            "/k",
+        ):
+            assert secret not in serialized, secret
+        first, second, third, fourth = sc["entries"]
+        assert first["name"] == "Node.js command prompt"
+        assert first["name_representation"] == "short_and_long"
+        assert first["target_category"] == "formatted_property_reference"
+        assert first["show_cmd_label"] == "normal_window"
+        assert first["working_directory_status"] == "resolved"
+        assert third["name"] == "Node.js"
+        assert third["name_representation"] == "short_only"
+        assert third["show_cmd_status"] == "absent"
+        assert fourth["working_directory_status"] == "absent"
+        assert fourth["arguments_status"] == "present_not_exposed"
+
+    def test_mercurial_shortcuts(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        sc = self._sc(extract_msi_features(_real_mercurial_msi()))
+        assert sc["status"] == "decoded"
+        assert (sc["rows_read"], sc["rows_decoded"], sc["rows_invalid"]) == (4, 4, 0)
+        assert sc["directory_names_known"] == 56
+        assert sc["directory_references_resolved"] == 4
+        assert sc["component_references_resolved"] == 4
+        # three bare-identifier targets (advertised-feature-key-or-literal
+        # ambiguity) stay honestly unknown; one bracketed property target
+        assert sc["targets_unknown"] == 3
+        assert sc["targets_formatted"] == 1
+        assert (sc["targets_file_resolved"], sc["targets_file_missing"]) == (0, 0)
+        # icons are reference-presence only; payloads never read
+        assert sc["icon_present_rows"] == 4
+        assert all(e["icon_status"] == "present_not_exposed" for e in sc["entries"])
+        assert all(e["icon_index_value"] == 0 for e in sc["entries"])
+        assert sc["show_cmd_counts"] == {}
+        names = [e["name"] for e in sc["entries"]]
+        assert names == [
+            "Mercurial Web Site",
+            "Mercurial Command Reference",
+            "Mercurial Ignore Files",
+            "Mercurial Configuration Files",
+        ]
+
+    def test_shortcut_decoding_never_adds_risk_semantics(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        for msi_path in (_real_wix_msi(), _real_node_msi(), _real_mercurial_msi()):
+            features = extract_msi_features(msi_path)
+            sc = self._sc(features)
+            assert not any("risk" in key or "verdict" in key for key in features)
+            assert features["table_contents_decoded"] is False
+            serialized = json.dumps(sc, ensure_ascii=False)
+            # no Target or Arguments text is serialized under any field,
+            # and no raw 'target' key exists in any entry
+            for entry in sc["entries"]:
+                assert "target" not in entry and "target_text" not in entry
+                assert entry["target_status"] is None or (
+                    entry["target_status"] in ("resolved", "unresolved", "unavailable")
+                )
+            assert "msiexec" not in serialized
+            assert "[INSTALLDIR]" not in serialized
+            assert "[ProductCode]" not in serialized
+            assert features["file_table_status"] == "decoded"
