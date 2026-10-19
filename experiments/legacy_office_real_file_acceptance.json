@@ -1,0 +1,143 @@
+{
+  "sprint": "legacy_office_real_file_acceptance",
+  "decision": "LEGACY_OFFICE_ACCEPTANCE_PASSED",
+  "date": "2026-10-19",
+  "git_baseline": "3e847b5",
+  "branch_state": "clean tree; ahead 2 of origin/main; not pushed (sprint rule)",
+  "test_environment": {
+    "machine": "Windows 11 local workstation",
+    "browser": {"engine": "Google Chrome, system install", "protocol": "chromedevtools", "headless": true},
+    "server": "uvicorn malguard.api.server:app with disposable scratch data store (MALGUARD_REQUIRE_DISPOSABLE_DB=1, MALGUARD_REQUIRE_DISPOSABLE_STORES=1)",
+    "generator": "installed Microsoft Office 16 (Word/Excel/PowerPoint) SaveAs filters: wdFormatDocument97, xlExcel8, default .ppt filter"
+  },
+  "document_generation_status": "ALL THREE GENERATED",
+  "generated_samples": [
+    {
+      "sample_id": "mg-legacy.doc",
+      "format": "doc",
+      "sample_origin": "generated_valid_legacy_document (MS Word 16 SaveAs 97-2003 from harmless self-authored paragraph)",
+      "file_size": 25088,
+      "sha256": "03ed3e23ffd390be045f3ab9dd574f9e927df99d5e35ac71ad9e8a03f57a90b0",
+      "expected_format": "legacy_doc",
+      "cfb_signature_valid": true,
+      "subtype_validation_method": "detector.confirm: CFB magic + WordDocument directory entry (WordDocument), analyser features subtype=doc, analysis_mode=static_heuristic",
+      "analysis_status": "completed"
+    },
+    {
+      "sample_id": "mg-legacy.xls",
+      "format": "xls",
+      "sample_origin": "generated_valid_legacy_document (MS Excel 16 SaveAs 97-2003 from harmless self-authored cells)",
+      "file_size": 26112,
+      "sha256": "995e58f80e059ef13a8b9c287634d93194644f7de7ef0af7d7208d95d194d0f9",
+      "expected_format": "legacy_xls",
+      "cfb_signature_valid": true,
+      "subtype_validation_method": "detector.confirm: CFB magic + Workbook directory entry, analyser features subtype=xls, analysis_mode=static_heuristic",
+      "analysis_status": "completed"
+    },
+    {
+      "sample_id": "mg-legacy.ppt",
+      "format": "ppt",
+      "sample_origin": "generated_valid_legacy_document (MS PowerPoint 16 SaveAs 97-2003 from harmless self-authored slide)",
+      "file_size": 276480,
+      "sha256": "2953428e06bbc5c2ccbf0014598428ea3c11206fe50235299146be5cbf8a4de3",
+      "expected_format": "legacy_ppt",
+      "cfb_signature_valid": true,
+      "subtype_validation_method": "detector.confirm: CFB magic + PowerPoint Document / Current User directory entries, analyser features subtype=ppt, analysis_mode=static_heuristic",
+      "analysis_status": "completed"
+    }
+  ],
+  "genuine_local_realworld_samples_available": 0,
+  "real_sample_note": "No pre-existing .doc/.xls/.ppt files were found on this machine (Documents/Desktop/Downloads/D:/E: scanned). All three valid legacy documents had to be locally generated. They establish format and workflow behavior, NOT real-world malware detection performance.",
+  "synthetic_fixtures": [
+    {"id": "unknown-cfb.doc", "bytes": 1536, "provenance": "SYNTHETIC_FIXTURE_NOT_REAL_OFFICE"},
+    {"id": "conflicting-cfb.doc", "bytes": 1536, "provenance": "SYNTHETIC_FIXTURE_NOT_REAL_OFFICE"},
+    {"id": "notes.doc/.xls/.ppt (28 B plaintext)", "bytes": 28, "provenance": "LOCALLY_BUILT_MASQUERADE_CONTROL"},
+    {"id": "empty.xls (0 B)", "bytes": 0, "provenance": "EMPTY_FILE_CONTROL"},
+    {"id": "truncated.doc (28 B CFB prefix)", "bytes": 28, "provenance": "TRUNCATED_CFB_CONTROL"}
+  ],
+  "cfb_signature_validation": "D0 CF 11 E0 A1 B1 1A E1 verified at offset 0 on all three generated samples; subtype decided only from the file's own CFB directory entries via the project's single bounded walker",
+  "subtype_results": {
+    "doc": "doc",
+    "xls": "xls",
+    "ppt": "ppt",
+    "unknown_cfb": "refused (no Office marker; unknown)",
+    "conflicting_cfb": "legacy_office accepted, subtype undetermined + subtype_conflict recorded internally; complete, inconclusive, score 0.0"
+  },
+  "browser_workflow": {
+    "script": "scripts/legacy_office_browser_acceptance.py (reuses CDP harness primitives from scripts/live_gui_acceptance.py and the OOXML terminal-truth re-poll)",
+    "record": "experiments/legacy_office_browser_acceptance.json",
+    "run": "2026-10-19T04:34:25+0300 -> 2026-10-19T04:35:11+0300",
+    "login": "passed (real login form, disposable fixture account)",
+    "cases_passed": "10/10",
+    "positive_cases": {
+      "L1 generated DOC": {"detected": "legacy_office", "risk": 0.0, "model": null, "ml_error_refusal": true, "legacy_format_shown": true, "is_scored": true},
+      "L2 generated XLS": {"detected": "legacy_office", "risk": 0.0, "model": null, "ml_error_refusal": true, "legacy_format_shown": true, "is_scored": true},
+      "L3 generated PPT": {"detected": "legacy_office", "risk": 0.0, "model": null, "ml_error_refusal": true, "legacy_format_shown": true, "is_scored": true}
+    },
+    "negative_controls": {
+      "N1 plaintext .doc": {"http_state": "rejected before inference", "analysis_record": false, "model_invocation": 0},
+      "N2 empty .xls": {"http_state": "rejected before inference", "analysis_record": false, "model_invocation": 0},
+      "N3 truncated CFB .doc": {"http_state": "rejected before inference", "analysis_record": false, "model_invocation": 0},
+      "N4 unknown CFB .doc": {"http_state": "rejected before inference", "analysis_record": false, "model_invocation": 0},
+      "N7 unsupported extension": {"http_state": "rejected before inference", "analysis_record": false, "model_invocation": 0}
+    },
+    "regression_cases_in_browser": {
+      "N5 conflicting CFB .doc": {"detected": "legacy_office", "risk": 0.0, "model": null, "presentation_issue": false},
+      "N6 real PDF renamed .doc": {"detected": "pdf", "model": "xgboost", "scored": true, "risk": 19.5, "presentation_issue": false}
+    },
+    "history": {
+      "rows_total": 50,
+      "generated_names_present": {"mg-legacy.doc": true, "mg-legacy.xls": true, "mg-legacy.ppt": true},
+      "rejected_names_absent": {"notes.doc": true, "empty.xls": true, "truncated.doc": true, "unknown-cfb.doc": true, "mystery.xyz": true},
+      "detail_reopened_from_history": {"row": "mg-legacy.ppt", "format": "Format: LEGACY_OFFICE", "verdict": "Verdict: Inconclusive", "model": "Model: none"}
+    },
+    "presentation_issues": 0,
+    "sensitive_leak_scan_hits": 0,
+    "screenshots": 21,
+    "http_500s": 0,
+    "health_after": "alive"
+  },
+  "findings_and_risk": {
+    "generated_documents": "no VBA project and no embedded-object entries in the harmless samples: exactly zero static factors, risk_score 0.0, level low, verdict inconclusive, basis 'static analysis indicators only; no model prediction was available'",
+    "honesty_markers_html": "'rule-based risk engine only.', 'static analysis indicators', 'No model verdict for this file.', 'Format: LEGACY_OFFICE'; no 'Confirmed malicious' anywhere",
+    "not_a_verdict_marker": "not observed on these pages (true: none of them carries a VBA project; the marker is verified on macro fixtures in the standing test suite)"
+  },
+  "ml_withholding_proof": {
+    "instrumentation": "InferenceService.predict (the documented single inference path) wrapped by an in-test spy recording every call's file_type, target and outcome",
+    "legacy_office_call": "exactly one call per analysis, file_type=legacy_office, target_analyzer=universal, scored=False (refusal), model_name=None; refusal text recorded: \"model 'universal' (schema 1.0.0) was not trained on 'legacy_office' files; supported file types: pe, apk, pdf\"",
+    "rejected_inputs": "predict call count exactly 0 for every rejected control",
+    "candidates": "document_type_candidate v0.1.0 and document_malware_candidate v0.1.0 remain inactive and uninvoked (unit suites re-run with is_active=False assertions passing)",
+    "production_path_check": "the same client run with a real PDF renamed .doc observed spy-scored inference through the active xgboost production model, proving the spy observes real scoring when it happens"
+  },
+  "pdf_apk_pe_ooxml_regression": {
+    "batch": "tests/unit/test_analyzers/test_legacy_office_analyzer.py, test_legacy_office_validation.py, test_supported_types_contract.py, test_ooxml_validation.py, test_file_type_validation.py, test_result_detail_honesty.py, test_compatibility_matrix.py, test_inference_service.py",
+    "result": "114 passed, 0 failed",
+    "browser_regression": "real PDF renamed .doc scored by the active production model through the live UI (risk 19.5); OOXML remains static-only in its own re-run suite"
+  },
+  "focused_tests": {
+    "new_file": "tests/integration/test_legacy_office_acceptance.py",
+    "count": 12,
+    "results": "12 passed, 0 failed",
+    "note": "prior sprint's 27 legacy tests (16 unit + 11 workflow integration) re-passed in the regression batch"
+  },
+  "ruff": "clean on scripts/legacy_office_browser_acceptance.py and tests/integration/test_legacy_office_acceptance.py",
+  "model_artifacts_unchanged": {
+    "xgboost_v1.0.joblib_sha256": "a763c06f3bc03798...cf706e7fc58c7ab8",
+    "xgboost_v1.0.json_sha256": "77ada6cbeb4d92f0...538a3a61f4780769",
+    "size_joblib": 4331553,
+    "size_json": 13898
+  },
+  "static_only_safety": {
+    "office_automation_during_analysis": false,
+    "documents_opened_in_office_after_generation": false,
+    "macro_or_embedded_object_executed": false,
+    "analysis_window_and_limits_changed": false,
+    "analyzer_reads_stream_bodies": false
+  },
+  "remaining_limitations": [
+    "REAL_corpus_NOT_AVAILABLE: no real-world DOC/XLS/PPT samples (benign or malicious) were available locally; all three valid legacy documents are locally generated, so this sprint demonstrates format/workflow correctness only, not malware-classification performance or generalization",
+    "X97-2003 macro variants (.doc/.xls with VBA) not covered by generated samples: the Office SaveAs path produced macro-free files; VBA discovery on legacy files remains covered only by synthetic fixtures and structure-level tests (NOT TESTED on real generated macro documents)",
+    "OPENED_VIA_WORD_NOTE: MS Word's scripted SaveAs initially stalled on a hidden modal; resolved by retrying with a document-no-content/retry flow - recorded for transparency; content was self-authored and harmless either way"
+  ],
+  "recommended_next": "acquire a trusted real-world legacy Office corpus (benign first) for a REAL acceptance run; then bounded vbaProject.bin stream analysis for legacy macros (module inventory, auto-open entrypoints)"
+}
