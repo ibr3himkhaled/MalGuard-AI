@@ -72,6 +72,11 @@ __all__ = [
     "MediaInventory",
     "MEDIA_STATUSES",
     "MAPPING_STATUSES",
+    "CustomActionInventory",
+    "CUSTOM_ACTION_STATUSES",
+    "SEQUENCE_STATUSES",
+    "RESOLUTION_STATUSES",
+    "CUSTOM_ACTION_BASE_TYPES",
     "PackageProperties",
     "decode_database_inventory",
     "decode_package_properties",
@@ -148,6 +153,80 @@ MAPPING_STATUSES: tuple[str, ...] = ("unavailable", "mapped", "partial")
 #: declarations — a structural observation, never a payload validation.
 CABINET_ENTRY_STATES: tuple[str, ...] = ("present", "absent", "unknown", None)
 
+#: Honest, mutually exclusive outcomes of one CustomAction-table decode.
+CUSTOM_ACTION_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "custom_action_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
+#: Honest outcomes of one sequence-table decode (InstallExecuteSequence /
+#: InstallUISequence); the field carrying it disambiguates the table.
+SEQUENCE_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "sequence_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
+#: Cross-table resolution states: references were validated against the
+#: decoded CustomAction identifiers ("mapped"), cover only truncated
+#: input ("partial"), or the CustomAction table could not decode at all
+#: ("unavailable").
+RESOLUTION_STATUSES: tuple[str, ...] = ("unavailable", "mapped", "partial")
+
+#: Honest per-row conditions state — a condition expression is never
+#: decoded, exposed or evaluated.
+CONDITION_STATUSES: tuple[str, ...] = (
+    "present_not_evaluated",
+    "absent",
+    "unavailable",
+    None,
+)
+
+#: Honest per-row resolution of a sequence Action reference.
+REFERENCE_RESOLUTIONS: tuple[str, ...] = (
+    "custom_action",
+    "not_found_in_decoded_custom_actions",
+)
+
+#: Basic CustomAction types with semantics from the Microsoft Learn
+#: CustomAction table documentation ("Summary list of all custom action
+#: types"). Anything outside this map stays unknown — never guessed.
+#: Mapping: base type -> (source category, target category).
+CUSTOM_ACTION_BASE_TYPES: dict[int, tuple[str, str]] = {
+    1: ("embedded_binary", "entry_point"),
+    2: ("embedded_binary", "command_arguments"),
+    5: ("embedded_binary", "script_function_or_text"),
+    6: ("embedded_binary", "script_function_or_text"),
+    17: ("installed_file", "entry_point"),
+    18: ("installed_file", "command_arguments"),
+    19: ("declared_absent", "formatted_error_text"),
+    21: ("installed_file", "script_function_or_text"),
+    22: ("installed_file", "script_function_or_text"),
+    34: ("directory", "command_arguments"),
+    35: ("directory", "formatted_directory_value"),
+    37: ("declared_absent", "script_text"),
+    38: ("declared_absent", "script_text"),
+    50: ("property", "command_arguments"),
+    51: ("property", "formatted_property_value"),
+    53: ("property", "script_function_or_text"),
+    54: ("property", "script_function_or_text"),
+}
+
+#: Script base types where the 0x1000 64-bit-script bit is documented to
+#: apply (Microsoft Learn, "64-Bit Custom Actions").
+_SCRIPT_BASE_TYPES = (5, 6, 21, 22, 37, 38, 53, 54)
+
 _FREESECT = 0xFFFFFFFF
 _ENDOFCHAIN = 0xFFFFFFFE
 #: MS-CFB: streams smaller than this live in the root entry's mini stream.
@@ -177,14 +256,22 @@ _MAX_PROPERTY_VALUE_LENGTH = 512
 _MAX_FILE_TABLE_BYTES = 8 * 1024 * 1024
 _MAX_COMPONENT_TABLE_BYTES = 4 * 1024 * 1024
 _MAX_MEDIA_TABLE_BYTES = 1024 * 1024
+_MAX_CUSTOM_ACTION_BYTES = 2 * 1024 * 1024
+_MAX_SEQUENCE_TABLE_BYTES = 2 * 1024 * 1024
 _MAX_FILE_ROWS = 20000
 _MAX_FILE_INVENTORY_ENTRIES = 128
 _MAX_COMPONENT_ROWS = 60000
 _MAX_MEDIA_ROWS = 4096
 _MAX_MEDIA_ENTRIES = 128
+_MAX_CUSTOM_ACTION_ROWS = 4096
+_MAX_CUSTOM_ACTION_ENTRIES = 128
+_MAX_SEQUENCE_ROWS = 4096
+_MAX_SEQUENCE_ENTRIES = 128
 _MAX_FILENAME_LENGTH = 256
 _MAX_EXTENSION_LENGTH = 16
 _MAX_CABINET_NAME_LENGTH = 128
+_MAX_ACTION_ID_LENGTH = 128
+_MAX_SEQUENCE_REFS_PER_ACTION = 8
 _MAX_DISTINCT_EXTENSIONS = 64
 #: Overflow-safe aggregate bound: declared sizes saturate here and say so
 #: instead of growing without bound.
@@ -221,6 +308,9 @@ _READER_CAPS: dict[str, int] = {
     "file": _MAX_FILE_TABLE_BYTES,
     "component": _MAX_COMPONENT_TABLE_BYTES,
     "media": _MAX_MEDIA_TABLE_BYTES,
+    "customaction": _MAX_CUSTOM_ACTION_BYTES,
+    "installexecutesequence": _MAX_SEQUENCE_TABLE_BYTES,
+    "installuisequence": _MAX_SEQUENCE_TABLE_BYTES,
 }
 
 _TABLE_MARKER = "\u4840"
@@ -445,12 +535,109 @@ class MediaInventory:
 
 
 @dataclass
+class CustomActionInventory:
+    """One bounded, honest attempt at the CustomAction/sequence tables.
+
+    Custom actions are only ever *described*: raw ``Source``/``Target``
+    values and sequence ``Condition`` expressions are never exposed,
+    executed, expanded, resolved against any filesystem, or evaluated —
+    only presence, a documented ``Type``-derived category where Microsoft's
+    CustomAction-table reference establishes one (raw numeric ``Type`` always
+    preserved), and the fact that the database *declares* an execution- or
+    UI-sequence reference. A declared reference is not proof any action
+    runs in a real installation session.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    entries: list[dict[str, object]] = field(default_factory=list)
+    entries_truncated: bool = False
+    # ---- InstallExecuteSequence ----
+    execute_status: str = "not_attempted"
+    execute_detail: str | None = None
+    execute_rows_read: int = 0
+    execute_rows_decoded: int = 0
+    execute_rows_invalid: int = 0
+    execute_rows_truncated: bool = False
+    execute_rows: list[dict[str, object]] = field(default_factory=list)
+    execute_rows_truncated: bool = False
+    execute_rows_truncated_sample: bool = False
+    execute_resolved_rows: int = 0
+    execute_unresolved_rows: int = 0
+    execute_duplicate_action_rows: int = 0
+    # ---- InstallUISequence ----
+    ui_status: str = "not_attempted"
+    ui_detail: str | None = None
+    ui_rows_read: int = 0
+    ui_rows_decoded: int = 0
+    ui_rows_invalid: int = 0
+    ui_rows_truncated: bool = False
+    ui_rows: list[dict[str, object]] = field(default_factory=list)
+    ui_rows_truncated_sample: bool = False
+    ui_resolved_rows: int = 0
+    ui_unresolved_rows: int = 0
+    ui_duplicate_action_rows: int = 0
+    # ---- cross-table resolution completeness ----
+    resolution_status: str = "unavailable"
+    resolution_detail: str | None = None
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "entries": list(self.entries),
+            "entries_truncated": self.entries_truncated,
+            "resolution_status": self.resolution_status,
+            "resolution_detail": self.resolution_detail,
+            "execute_sequence": {
+                "status": self.execute_status,
+                "detail": self.execute_detail,
+                "rows_read": self.execute_rows_read,
+                "rows_decoded": self.execute_rows_decoded,
+                "rows_invalid": self.execute_rows_invalid,
+                "rows_truncated": self.execute_rows_truncated,
+                "rows": list(self.execute_rows),
+                "rows_truncated_sample": self.execute_rows_truncated_sample,
+                "resolved_rows": self.execute_resolved_rows,
+                "unresolved_rows": self.execute_unresolved_rows,
+                "duplicate_action_rows": self.execute_duplicate_action_rows,
+            },
+            "ui_sequence": {
+                "status": self.ui_status,
+                "detail": self.ui_detail,
+                "rows_read": self.ui_rows_read,
+                "rows_decoded": self.ui_rows_decoded,
+                "rows_invalid": self.ui_rows_invalid,
+                "rows_truncated": self.ui_rows_truncated,
+                "rows": list(self.ui_rows),
+                "rows_truncated_sample": self.ui_rows_truncated_sample,
+                "resolved_rows": self.ui_resolved_rows,
+                "unresolved_rows": self.ui_unresolved_rows,
+                "duplicate_action_rows": self.ui_duplicate_action_rows,
+            },
+        }
+
+
+@dataclass
 class DatabaseInventory:
     """Everything one bounded database decode reports."""
 
     properties: PackageProperties
     files: FileTableInventory
     media: MediaInventory
+    custom_actions: CustomActionInventory
 
 
 def _sanitize_text(value: str, limit: int) -> str:
@@ -1308,6 +1495,409 @@ def _apply_media_mapping(
             entry["mapped_file_count"] = per_boundary[position]
 
 
+#: Union of every documented Type option bit beyond the 6-bit basic type
+#: (Microsoft Learn custom-action option pages + the msidefs.h
+#: enumeration). Anything outside this set decodes but is reported as an
+#: unknown option bit — never interpreted.
+_CA_DOCUMENTED_OPTION_MASK = (
+    0x0040  # msidbCustomActionTypeContinue
+    | 0x0080  # msidbCustomActionTypeAsync
+    | 0x0100  # msidbCustomActionTypeRollback / FirstSequence
+    | 0x0200  # msidbCustomActionTypeCommit / OncePerProcess
+    | 0x0400  # msidbCustomActionTypeInScript
+    | 0x0800  # msidbCustomActionTypeNoImpersonate
+    | 0x1000  # msidbCustomActionType64BitScript
+    | 0x2000  # msidbCustomActionTypeHideTarget
+    | 0x4000  # msidbCustomActionTypeTSAware
+    | 0x8000  # msidbCustomActionTypePatchUninstall
+)
+
+
+def _custom_action_semantics(
+    type_value: int,
+) -> tuple[str, str, dict[str, object]]:
+    """Classify a decoded Type value from documented MSI semantics only.
+
+    The 6-bit basic type maps to a source/target category only when
+    Microsoft's CustomAction-table summary lists it; everything else stays
+    ``unknown``. The ``0x100``/``0x200`` bits mean Rollback/Commit only
+    within an in-script (deferred) action and FirstSequence/
+    OncePerProcess otherwise — both readings are documented, so the
+    context decides them.
+    """
+    base = type_value & 0x3F
+    if base in CUSTOM_ACTION_BASE_TYPES:
+        source_category, target_category = CUSTOM_ACTION_BASE_TYPES[base]
+    else:
+        source_category = target_category = "unknown"
+    in_script = bool(type_value & 0x0400)
+    first_sequence = bool(type_value & 0x0100)
+    once_per_process = bool(type_value & 0x0200)
+    if not in_script:
+        scheduling = (
+            "unknown"
+            if first_sequence and once_per_process  # ClientRepeat is a
+            # combined value, but its semantics overlap those of two
+            # independent flags — reported, not guessed.
+            else "once_per_process"
+            if once_per_process
+            else "first_sequence"
+            if first_sequence
+            else "immediate"
+        )
+    elif first_sequence and once_per_process:
+        scheduling = "unknown"
+    elif first_sequence:
+        scheduling = "rollback"
+    elif once_per_process:
+        scheduling = "commit"
+    else:
+        scheduling = "deferred"
+    is_script = base in _SCRIPT_BASE_TYPES
+    semantics: dict[str, object] = {
+        "scheduling": scheduling,
+        "system_context": bool(type_value & 0x0800)
+        if in_script
+        else None,  # ICE68: only meaningful with deferred execution
+        "asynchronous_return": bool(type_value & 0x0080)
+        if not in_script
+        else None,  # documented as unusable with script actions
+        "continue_on_error": bool(type_value & 0x0040),
+        "hide_target": bool(type_value & 0x2000),
+        "terminal_server_aware": bool(type_value & 0x4000)
+        if in_script
+        else None,  # documented as an in-script-only attribute
+        "64_bit_script": bool(type_value & 0x1000) if is_script else None,
+        "patch_uninstall": bool(type_value & 0x8000),
+        "unknown_option_bits": bool(
+            type_value & ~(0x00003F | _CA_DOCUMENTED_OPTION_MASK)
+        ),
+    }
+    return source_category, target_category, semantics
+
+
+def _decode_one_sequence_table(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    blocks: list[list[int]],
+    logical: str,
+) -> dict[str, object]:
+    """Decode one bounded installation-sequence table.
+
+    Condition expressions are never decoded or exposed — only whether a
+    condition cell exists, is empty, or could not be decoded. Row and
+    sample caps mirror the File/Media inventories.
+    """
+    report: dict[str, object] = {
+        "status": "decoded",
+        "detail": None,
+        "rows_read": 0,
+        "rows_decoded": 0,
+        "rows_invalid": 0,
+        "rows_truncated": False,
+        "rows": [],
+        "rows_truncated_sample": False,
+        "duplicate_action_rows": 0,
+        "actions": [],  # internals: (folded name, sequence) — never serialized
+    }
+    try:
+        payload = reader.read(logical)
+    except ValueError as exc:
+        detail = str(exc) or exc.__class__.__name__
+        report["status"] = (
+            "limit_exceeded" if "over_budget" in detail else "unreadable"
+        )
+        report["detail"] = detail
+        return report
+    if payload is None:
+        report["status"] = "sequence_table_absent"
+        return report
+    try:
+        columns = _table_schema(strings, blocks, logical)
+    except ValueError as exc:
+        report["status"] = "schema_unsupported"
+        report["detail"] = str(exc)
+        return report
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    if "action" not in widths or not widths["action"][1]:
+        report["status"] = "schema_unsupported"
+        report["detail"] = f"{logical}:action_column_missing_or_not_string"
+        return report
+    if "sequence" not in widths or widths["sequence"][1]:
+        report["status"] = "schema_unsupported"
+        report["detail"] = f"{logical}:sequence_column_missing_or_not_integer"
+        return report
+    if "condition" in widths and not widths["condition"][1]:
+        report["status"] = "schema_unsupported"
+        report["detail"] = f"{logical}:condition_column_not_string"
+        return report
+    try:
+        rows, cells = _decode_table_cells(payload, columns)
+    except ValueError as exc:
+        report["status"] = "unreadable"
+        report["detail"] = str(exc)
+        return report
+    report["rows_read"] = rows
+    if rows > _MAX_SEQUENCE_ROWS:
+        report["rows_truncated"] = True
+    processed = min(rows, _MAX_SEQUENCE_ROWS)
+    action_cells = cells["action"]
+    sequence_cells = cells["sequence"]
+    sequence_width = widths["sequence"][0]
+    condition_cells = cells.get("condition")
+    seen: set[str] = set()
+    for row_index in range(processed):
+        try:
+            action_text = _string_cell(action_cells[row_index], strings)
+        except ValueError:
+            report["rows_invalid"] += 1  # Action is the primary key
+            continue
+        sequence_number = _int_cell(sequence_cells[row_index], sequence_width)
+        if condition_cells is None:
+            condition_status: str | None = None
+        else:
+            condition_status = "absent"
+            try:
+                condition_text = _string_cell(
+                    condition_cells[row_index], strings
+                )
+            except ValueError:
+                condition_status = "unavailable"
+            else:
+                if condition_text is not None:
+                    condition_status = "present_not_evaluated"
+        folded = action_text.casefold()
+        if folded in seen:
+            report["duplicate_action_rows"] += 1
+        else:
+            seen.add(folded)
+        report["rows_decoded"] += 1
+        if len(report["rows"]) < _MAX_SEQUENCE_ENTRIES:
+            report["rows"].append(
+                {
+                    "action": _sanitize_text(action_text, _MAX_ACTION_ID_LENGTH),
+                    "sequence": sequence_number,
+                    "condition_status": condition_status,
+                }
+            )
+        else:
+            report["rows_truncated_sample"] = True
+        report["actions"].append((folded, sequence_number))
+    return report
+
+
+def _decode_custom_actions_table(
+    reader: _BoundedCfbReader, strings: list[str], blocks: list[list[int]]
+) -> CustomActionInventory:
+    """Decode the bounded CustomAction table and both sequence mappings."""
+    inventory = CustomActionInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    # ---- InstallExecuteSequence / InstallUISequence decode first so the
+    # CustomAction table's own fate never hides declared sequence data ----
+    sequence_decoded: dict[
+        str, tuple[dict[str, object], list[tuple[str, int | None]]]
+    ] = {}
+    for prefix, logical in (
+        ("execute", "installexecutesequence"),
+        ("ui", "installuisequence"),
+    ):
+        report = _decode_one_sequence_table(reader, strings, blocks, logical)
+        actions = report.pop("actions")
+        setattr(inventory, f"{prefix}_status", report.pop("status"))
+        setattr(inventory, f"{prefix}_detail", report.pop("detail"))
+        setattr(inventory, f"{prefix}_rows", report.pop("rows"))
+        setattr(
+            inventory,
+            f"{prefix}_rows_truncated_sample",
+            report.pop("rows_truncated_sample"),
+        )
+        for field_name, value in report.items():
+            setattr(inventory, f"{prefix}_{field_name}", value)
+        sequence_decoded[prefix] = (report, actions)
+        # every decoded sequence row starts unclassified: the CustomAction
+        # table decides per-row resolution next
+        setattr(
+            inventory,
+            f"{prefix}_unresolved_rows",
+            report["rows_decoded"],
+        )
+
+    try:
+        payload = reader.read("customaction")
+    except ValueError as exc:
+        detail = str(exc) or exc.__class__.__name__
+        inventory.status = (
+            "limit_exceeded" if "over_budget" in detail else "unreadable"
+        )
+        inventory.detail = detail
+        inventory.resolution_status = "unavailable"
+        return inventory
+    if payload is None:
+        inventory.status = "custom_action_table_absent"
+        inventory.resolution_status = "unavailable"
+        return inventory
+    try:
+        columns = _table_schema(strings, blocks, "customaction")
+    except ValueError as exc:
+        inventory.status = "schema_unsupported"
+        inventory.detail = str(exc)
+        inventory.resolution_status = "unavailable"
+        return inventory
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    if "action" not in widths or not widths["action"][1]:
+        inventory.status = "schema_unsupported"
+        inventory.detail = "customaction:action_column_missing_or_not_string"
+        inventory.resolution_status = "unavailable"
+        return inventory
+    if "type" not in widths or widths["type"][1]:
+        inventory.status = "schema_unsupported"
+        inventory.detail = "customaction:type_column_missing_or_not_integer"
+        inventory.resolution_status = "unavailable"
+        return inventory
+    for optional in ("source", "target"):
+        if optional in widths and not widths[optional][1]:
+            inventory.status = "schema_unsupported"
+            inventory.detail = (
+                f"customaction:{optional}_column_not_string"
+            )
+            inventory.resolution_status = "unavailable"
+            return inventory
+
+    try:
+        rows, cells = _decode_table_cells(payload, columns)
+    except ValueError as exc:
+        inventory.status = "unreadable"
+        inventory.detail = str(exc)
+        inventory.resolution_status = "unavailable"
+        return inventory
+    inventory.rows_read = rows
+    if rows > _MAX_CUSTOM_ACTION_ROWS:
+        inventory.rows_truncated = True
+    processed = min(rows, _MAX_CUSTOM_ACTION_ROWS)
+
+    action_cells = cells["action"]
+    type_cells = cells["type"]
+    type_width = widths["type"][0]
+    has_source = "source" in widths
+    has_target = "target" in widths
+    source_cells = cells["source"] if has_source else None
+    target_cells = cells["target"] if has_target else None
+
+    entries: list[dict[str, object]] = []
+    decoded_rows: list[tuple[str, int]] = []  # (folded action, type)
+    for row_index in range(processed):
+        try:
+            action_text = _string_cell(action_cells[row_index], strings)
+        except ValueError:
+            inventory.rows_invalid += 1  # Action is the primary key
+            continue
+        type_value = _int_cell(type_cells[row_index], type_width)
+        if type_value is None:
+            inventory.rows_invalid += 1  # Type is required
+            continue
+        source_status: str | None = None
+        source_length: int | None = None
+        if not has_source:
+            source_status = None
+        else:
+            try:
+                source_text = _string_cell(source_cells[row_index], strings)
+            except ValueError:
+                source_status = "unavailable"
+            else:
+                if source_text is None:
+                    source_status = "absent"
+                else:
+                    source_status = "present_not_exposed"
+                    source_length = len(source_text)
+        target_status: str | None = None
+        target_length: int | None = None
+        if not has_target:
+            target_status = None
+        else:
+            try:
+                target_text = _string_cell(target_cells[row_index], strings)
+            except ValueError:
+                target_status = "unavailable"
+            else:
+                if target_text is None:
+                    target_status = "absent"
+                else:
+                    target_status = "present_not_exposed"
+                    target_length = len(target_text)
+        source_category, target_category, semantics = _custom_action_semantics(
+            type_value
+        )
+        inventory.rows_decoded += 1
+        if len(entries) < _MAX_CUSTOM_ACTION_ENTRIES:
+            entries.append(
+                {
+                    "action_id": _sanitize_text(
+                        action_text, _MAX_ACTION_ID_LENGTH
+                    ),
+                    "type_value": type_value,
+                    "source_category": source_category,
+                    "target_category": target_category,
+                    "source_status": source_status,
+                    "target_status": target_status,
+                    "source_length": source_length,
+                    "target_length": target_length,
+                    "decoded_semantics": semantics,
+                }
+            )
+        else:
+            inventory.entries_truncated = True
+        decoded_rows.append((action_text.casefold(), type_value))
+
+    inventory.entries = entries
+
+    # ---- cross-table resolution ----
+    inventory.decoded = True
+    name_indexes: dict[str, list[int]] = {}
+    for row_index, (folded, _type_value) in enumerate(decoded_rows):
+        name_indexes.setdefault(folded, []).append(row_index)
+    for prefix in ("execute", "ui"):
+        report, actions = sequence_decoded[prefix]
+        ref_slots: list[list[int | None]] = [[] for _ in decoded_rows]
+        ref_counts = [0] * len(decoded_rows)
+        resolved = 0
+        for folded, sequence_number in actions:
+            indexes = name_indexes.get(folded)
+            if not indexes:
+                continue
+            resolved += 1
+            for row_index in indexes:
+                ref_counts[row_index] += 1
+                if ref_counts[row_index] <= _MAX_SEQUENCE_REFS_PER_ACTION:
+                    ref_slots[row_index].append(sequence_number)
+        setattr(inventory, f"{prefix}_resolved_rows", resolved)
+        setattr(
+            inventory,
+            f"{prefix}_unresolved_rows",
+            report["rows_decoded"] - resolved,
+        )
+        for position, refs in enumerate(ref_slots):
+            if not refs or position >= len(entries):
+                continue
+            entries[position][f"{prefix}_sequence"] = {
+                "referenced": True,
+                "sequence_numbers": refs,
+                "references_truncated": ref_counts[position]
+                > _MAX_SEQUENCE_REFS_PER_ACTION,
+            }
+    truncation_flags = (
+        inventory.rows_truncated
+        or inventory.execute_rows_truncated
+        or inventory.ui_rows_truncated
+    )
+    inventory.resolution_status = (
+        "partial" if truncation_flags else "mapped"
+    )
+    return inventory
+
+
 def _decode_file_inventory(
     reader: _BoundedCfbReader, payloads: dict[str, bytes], strings: list[str]
 ) -> tuple[FileTableInventory, MediaInventory]:
@@ -1497,6 +2087,28 @@ def _decode_file_inventory(
     return inventory, media
 
 
+def _decode_custom_actions(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+) -> CustomActionInventory:
+    """Decode the bounded CustomAction and installation-sequence tables."""
+    columns_payload = payloads["_columns"]
+    rows = len(columns_payload) // 8
+    if len(columns_payload) % 8 or rows == 0:
+        return CustomActionInventory(
+            attempted=True,
+            decoded=False,
+            status="unreadable",
+            detail="column_rows_misaligned",
+        )
+    blocks = [
+        list(struct.unpack_from(f"<{rows}H", columns_payload, index * 2 * rows))
+        for index in range(4)
+    ]
+    return _decode_custom_actions_table(reader, strings, blocks)
+
+
 def decode_database_inventory(window: bytes) -> DatabaseInventory:
     """Decode everything this module reports from one analysis window."""
     reader, payloads, strings, shared = _open_database(window)
@@ -1515,6 +2127,12 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            CustomActionInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
         )
     assert reader is not None and payloads is not None and strings is not None
     files, media = _decode_file_inventory(reader, payloads, strings)
@@ -1522,6 +2140,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         _decode_properties(payloads, strings),
         files,
         media,
+        _decode_custom_actions(reader, strings, payloads),
     )
 
 

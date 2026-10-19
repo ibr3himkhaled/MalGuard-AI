@@ -81,6 +81,11 @@ class MsiSummary:
     media_table_status: str = "not_attempted"
     media_table_detail: str | None = None
     media_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- CustomAction + sequence tables (bounded, allowlisted-only) ----
+    custom_action_attempted: bool = False
+    custom_action_status: str = "not_attempted"
+    custom_action_detail: str | None = None
+    custom_action_inventory: dict[str, object] = field(default_factory=dict)
 
 
 def inspect_msi_file(file_path: Path) -> MsiSummary:
@@ -162,3 +167,8 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.media_table_status = media.status
     summary.media_table_detail = media.detail
     summary.media_inventory = media.as_payload()
+    custom_actions = attempt.custom_actions
+    summary.custom_action_attempted = custom_actions.attempted
+    summary.custom_action_status = custom_actions.status
+    summary.custom_action_detail = custom_actions.detail
+    summary.custom_action_inventory = custom_actions.as_payload()

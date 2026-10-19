@@ -16,10 +16,13 @@ import pytest
 from malguard.analyzers.msi.database import (
     _MAX_PROPERTY_VALUE_LENGTH,
     _REQUIRED_STREAMS,
+    CUSTOM_ACTION_STATUSES,
     FILE_TABLE_STATUSES,
     MAPPING_STATUSES,
     MEDIA_STATUSES,
     PROPERTIES_STATUSES,
+    RESOLUTION_STATUSES,
+    SEQUENCE_STATUSES,
     decode_database_inventory,
     decode_package_properties,
     decode_stream_name,
@@ -74,6 +77,18 @@ DEFAULT_MEDIA_COLUMNS = (
     ("VolumeLabel", 0x9D14),
     ("Source", 0x9D48),
 )
+DEFAULT_CUSTOM_ACTION_COLUMNS = (
+    ("Action", 0x9DFF),
+    ("Type", 0x8502),
+    ("Source", 0x9D14),
+    ("Target", 0x9D14),
+    ("ExtendedType", 0x8104),
+)
+DEFAULT_SEQUENCE_COLUMNS = (
+    ("Action", 0x9DFF),
+    ("Condition", 0x9D14),
+    ("Sequence", 0x8502),
+)
 
 
 def _encode_payloads(
@@ -87,6 +102,17 @@ def _encode_payloads(
     component_columns: tuple[tuple[str, int], ...] = DEFAULT_COMPONENT_COLUMNS,
     media_rows: tuple[tuple[int, int | None, str | None], ...] = (),
     media_columns: tuple[tuple[str, int], ...] = DEFAULT_MEDIA_COLUMNS,
+    custom_action_rows: tuple[
+        tuple[str, int, str | None, str | None], ...
+    ] = (),
+    custom_action_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_CUSTOM_ACTION_COLUMNS
+    ),
+    execute_sequence_rows: tuple[
+        tuple[str, str | None, int | None], ...
+    ] = (),
+    ui_sequence_rows: tuple[tuple[str, str | None, int | None], ...] = (),
+    sequence_columns: tuple[tuple[str, int], ...] = DEFAULT_SEQUENCE_COLUMNS,
 ) -> dict[str, bytes]:
     """Build the database stream bodies for one synthetic database.
 
@@ -213,6 +239,85 @@ def _encode_payloads(
                 values[positions["source"]].append(0)
         return values
 
+    def custom_action_value_columns(
+        rows: tuple[tuple[str, int, str | None, str | None], ...],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the CustomAction table.
+
+        ``rows`` are ``(action, type, source, target)`` tuples; ``None``
+        encodes the null cell. Columns absent from a modified schema stay
+        empty so the columns check reports the refusal.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        raw_widths = {
+            name: type_id & 0xFF
+            for name, type_id in (
+                (name.lower(), type_id) for name, type_id in columns
+            )
+            if not (type_id & 0x800)  # integer-typed columns only
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        def debias_int(column: str, value: int) -> int:
+            """XOR the width's own sign bit; raw ``0`` stays the null cell."""
+            if not value:
+                return 0
+            width = raw_widths.get(column, 2)
+            span = 1 << (width * 8)
+            return (value ^ (span >> 1)) & (span - 1)
+
+        for action, type_value, source, target in rows:
+            put("action", intern(action))
+            put("type", debias_int("type", type_value or 0))
+            put("source", intern(source) if source is not None else 0)
+            put("target", intern(target) if target is not None else 0)
+            put("extendedtype", 0)
+        return values
+
+    def sequence_value_columns(
+        rows: tuple[tuple[str, str | None, int | None], ...],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for one sequence table.
+
+        ``rows`` are ``(action, condition, sequence)`` tuples; ``None``
+        encodes the null cell.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in columns
+            if not (type_id & 0x800)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        def debias_int(column: str, value: int) -> int:
+            """XOR the width's own sign bit; raw ``0`` stays the null cell."""
+            if not value:
+                return 0
+            width = raw_widths.get(column, 2)
+            span = 1 << (width * 8)
+            return (value ^ (span >> 1)) & (span - 1)
+
+        for action, condition, sequence in rows:
+            put("action", intern(action))
+            put("condition", intern(condition) if condition is not None else 0)
+            put("sequence", debias_int("sequence", sequence or 0))
+        return values
+
     # ---- File table (only when rows are requested) -----------------------
     if file_rows:
         table_specs.append(
@@ -243,6 +348,41 @@ def _encode_payloads(
                 intern("Media"),
                 [(intern(n), t) for n, t in media_columns],
                 media_value_columns(media_rows, media_columns),
+            )
+        )
+
+    # ---- CustomAction table (only when rows are requested) ---------------
+    if custom_action_rows:
+        table_specs.append(
+            (
+                "customaction",
+                intern("CustomAction"),
+                [(intern(n), t) for n, t in custom_action_columns],
+                custom_action_value_columns(
+                    custom_action_rows, custom_action_columns
+                ),
+            )
+        )
+
+    # ---- installation sequence tables (only when rows are requested) -----
+    if execute_sequence_rows:
+        table_specs.append(
+            (
+                "installexecutesequence",
+                intern("InstallExecuteSequence"),
+                [(intern(n), t) for n, t in sequence_columns],
+                sequence_value_columns(
+                    execute_sequence_rows, sequence_columns
+                ),
+            )
+        )
+    if ui_sequence_rows:
+        table_specs.append(
+            (
+                "installuisequence",
+                intern("InstallUISequence"),
+                [(intern(n), t) for n, t in sequence_columns],
+                sequence_value_columns(ui_sequence_rows, sequence_columns),
             )
         )
 
@@ -305,7 +445,15 @@ def build_msi_database_bytes(
     decoy_properties: tuple[tuple[str, str], ...] = (),
     extra_rows: tuple[tuple[str, str], ...] = (),
     filler_count: int = FILLER_COUNT,
-    include_streams: tuple[str, ...] = _REQUIRED_STREAMS + ("file", "component", "media"),
+    include_streams: tuple[str, ...] = _REQUIRED_STREAMS
+    + (
+        "file",
+        "component",
+        "media",
+        "customaction",
+        "installexecutesequence",
+        "installuisequence",
+    ),
     mangled: bool = True,
     sector_shift: int = 9,
     codepage: int = 0x04E4,
@@ -321,6 +469,20 @@ def build_msi_database_bytes(
     media_rows: tuple[tuple[int, int | None, str | None], ...] = (),
     media_columns: tuple[tuple[str, int], ...] = DEFAULT_MEDIA_COLUMNS,
     cabinet_streams: tuple[str, ...] = (),
+    custom_action_rows: tuple[
+        tuple[str, int, str | None, str | None], ...
+    ] = (),
+    custom_action_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_CUSTOM_ACTION_COLUMNS
+    ),
+    execute_sequence_rows: tuple[
+        tuple[str, str | None, int | None], ...
+    ] = (),
+    ui_sequence_rows: tuple[tuple[str, str | None, int | None], ...] = (),
+    sequence_columns: tuple[tuple[str, int], ...] = DEFAULT_SEQUENCE_COLUMNS,
+    ca_override: bytes | None = None,
+    execute_override: bytes | None = None,
+    ui_override: bytes | None = None,
     file_override: bytes | None = None,
     component_override: bytes | None = None,
     media_override: bytes | None = None,
@@ -353,6 +515,11 @@ def build_msi_database_bytes(
         component_columns=component_columns,
         media_rows=media_rows,
         media_columns=media_columns,
+        custom_action_rows=custom_action_rows,
+        custom_action_columns=custom_action_columns,
+        execute_sequence_rows=execute_sequence_rows,
+        ui_sequence_rows=ui_sequence_rows,
+        sequence_columns=sequence_columns,
     )
     bodies.update(
         {
@@ -365,6 +532,9 @@ def build_msi_database_bytes(
                 ("file", file_override),
                 ("component", component_override),
                 ("media", media_override),
+                ("customaction", ca_override),
+                ("installexecutesequence", execute_override),
+                ("installuisequence", ui_override),
             )
             if override is not None
         }
@@ -415,6 +585,9 @@ def _write_cfb(
                 "file": "File",
                 "component": "Component",
                 "media": "Media",
+                "customaction": "CustomAction",
+                "installexecutesequence": "InstallExecuteSequence",
+                "installuisequence": "InstallUISequence",
             }.get(name, name)
             pname = (
                 encode_stream_name(title_case, is_table=True)
@@ -1875,3 +2048,525 @@ def test_component_relationship_unchanged_with_media_mapping() -> None:
     assert result.files.references_resolved == 4
     assert result.files.component_status == "decoded"
     assert result.media.mapped_file_count == 4
+
+
+# ==================================================================
+# CustomAction table and installation-sequence references
+# ==================================================================
+
+CA_ROWS = (
+    ("SetupDemoCA", 1, "BinDemo", "DemoEntryPoint"),  # DLL in Binary table
+    ("SetExampleProperty", 51, "EXAMPLEPROPERTY", "[example]"),  # property set
+    ("DemoRollbackCA", 3329 + 0, "BinDemo", "RollbackEntryPoint"),
+    # 3329 = msidbCustomActionTypeDll + InScript + NoImpersonate + Rollback
+    # (documented combination, Microsoft Learn "In-Script Execution Options")
+)
+EXEC_ROWS = (
+    ("SetupDemoCA", None, 1200),
+    ("InstallValidate", None, 1400),  # standard action, no CustomAction row
+    ("SetExampleProperty", "NOT [StrongSecret]", 40),
+    ("MissingCA2", None, 1500),
+    ("DuplicateAction", None, 1600),
+    ("DuplicateAction", None, 1610),  # inconsistent duplicate reference
+)
+UI_ROWS = (
+    ("SetExampleProperty", None, 100),
+    ("WelcomeDialog", None, 1296),
+)
+
+
+def test_custom_action_inventory_and_sequence_resolution() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            media_rows=FIXTURE_MEDIA,
+            custom_action_rows=CA_ROWS,
+            execute_sequence_rows=EXEC_ROWS,
+            ui_sequence_rows=UI_ROWS,
+        )
+    )
+    # Property / File / Media results all stay intact side by side
+    assert result.properties.status == "decoded"
+    assert result.files.status == "decoded" and result.media.status == "decoded"
+    ca = result.custom_actions
+    assert ca.status == "decoded" and ca.decoded
+    assert (ca.rows_read, ca.rows_decoded, ca.rows_invalid) == (3, 3, 0)
+    entry_a, entry_b, entry_roll = ca.entries
+    assert entry_a["action_id"] == "SetupDemoCA"
+    assert entry_a["type_value"] == 1
+    assert entry_a["source_category"] == "embedded_binary"
+    assert entry_a["target_category"] == "entry_point"
+    assert entry_a["source_status"] == "present_not_exposed"
+    assert entry_a["source_length"] == len("BinDemo")
+    assert entry_a["target_length"] == len("DemoEntryPoint")
+    semantics_a = entry_a["decoded_semantics"]
+    assert semantics_a["scheduling"] == "immediate"
+    assert semantics_a["continue_on_error"] is False
+    assert semantics_a["system_context"] is None  # ICE68: immediate only
+    assert entry_a["execute_sequence"] == {
+        "referenced": True,
+        "sequence_numbers": [1200],
+        "references_truncated": False,
+    }
+    assert "ui_sequence" not in entry_a  # never referenced by the UI table
+    assert entry_b["type_value"] == 51
+    assert entry_b["source_category"] == "property"
+    assert entry_b["target_category"] == "formatted_property_value"
+    assert entry_b["ui_sequence"]["sequence_numbers"] == [100]
+    assert entry_roll["type_value"] == 3329
+    roll_semantics = entry_roll["decoded_semantics"]
+    assert roll_semantics["scheduling"] == "rollback"  # documented 3328 combo
+    assert roll_semantics["system_context"] is True
+    assert roll_semantics["asynchronous_return"] is None
+    # execute sequence: 6 rows decoded, 2 resolved (SetupDemoCA +
+    # SetExampleProperty), 2 unresolved standard/unknown actions, one
+    # duplicated reference pair
+    assert ca.execute_rows_decoded == 6
+    assert ca.execute_resolved_rows == 2
+    assert ca.execute_unresolved_rows == 4
+    assert ca.execute_duplicate_action_rows == 1
+    assert ca.ui_rows_decoded == 2
+    assert ca.ui_resolved_rows == 1
+    assert ca.ui_unresolved_rows == 1
+    assert ca.resolution_status == "mapped"
+    # sequence rows carry only presence metadata, never the condition text
+    exec_row = ca.execute_rows[2]
+    assert exec_row["action"] == "SetExampleProperty"
+    assert exec_row["sequence"] == 40
+    assert exec_row["condition_status"] == "present_not_evaluated"
+
+
+def test_custom_action_status_vocabularies() -> None:
+    from malguard.analyzers.msi.database import (
+        CONDITION_STATUSES,
+        REFERENCE_RESOLUTIONS,
+    )
+
+    assert set(CUSTOM_ACTION_STATUSES) == {
+        "not_attempted", "decoded", "custom_action_table_absent", "unreadable",
+        "refs_too_wide", "codepage_unsupported", "limit_exceeded",
+        "schema_unsupported",
+    }
+    assert set(SEQUENCE_STATUSES) == {
+        "not_attempted", "decoded", "sequence_table_absent", "unreadable",
+        "refs_too_wide", "codepage_unsupported", "limit_exceeded",
+        "schema_unsupported",
+    }
+    assert set(RESOLUTION_STATUSES) == {"unavailable", "mapped", "partial"}
+    assert set(CONDITION_STATUSES) == {
+        "present_not_evaluated", "absent", "unavailable", None
+    }
+    assert set(REFERENCE_RESOLUTIONS) == {
+        "custom_action", "not_found_in_decoded_custom_actions"
+    }
+
+
+def test_tables_absent_report_honest_statuses() -> None:
+    result = decode_database_inventory(build_msi_database_bytes())
+    ca = result.custom_actions
+    assert ca.status == "custom_action_table_absent"
+    assert ca.execute_status == "sequence_table_absent"
+    assert ca.ui_status == "sequence_table_absent"
+    assert ca.decoded is False
+    assert ca.resolution_status == "unavailable"
+    # Property/File/Media unaffected
+    assert result.properties.status == "decoded"
+    assert result.files.status == "file_table_absent"
+    assert result.media.status == "media_table_absent"
+
+
+def test_custom_action_table_absent_but_sequences_present() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(execute_sequence_rows=EXEC_ROWS)
+    )
+    ca = result.custom_actions
+    assert ca.status == "custom_action_table_absent"
+    assert ca.decoded is False
+    assert ca.execute_status == "decoded"
+    assert ca.execute_rows_decoded == 6
+    assert (ca.execute_resolved_rows, ca.execute_unresolved_rows) == (0, 6)
+    assert ca.execute_duplicate_action_rows == 1
+    assert ca.resolution_status == "unavailable"
+
+
+def test_custom_action_schema_requisitions() -> None:
+    for columns, expected_detail in (
+        (DEFAULT_CUSTOM_ACTION_COLUMNS[1:], "customaction:action_column_missing_or_not_string"),
+        (
+            (("Action", 0x9DFF),) + (("Type", 0x9D14),) + DEFAULT_CUSTOM_ACTION_COLUMNS[2:],
+            "customaction:type_column_missing_or_not_integer",
+        ),
+        (
+            DEFAULT_CUSTOM_ACTION_COLUMNS[:2]
+            + (("Source", 0x8502),)
+            + DEFAULT_CUSTOM_ACTION_COLUMNS[3:],
+            "customaction:source_column_not_string",
+        ),
+        (
+            DEFAULT_CUSTOM_ACTION_COLUMNS[:3]
+            + (("Target", 0x8502),)
+            + DEFAULT_CUSTOM_ACTION_COLUMNS[4:],
+            "customaction:target_column_not_string",
+        ),
+    ):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                file_rows=FIXTURE_FILES[:1],
+                custom_action_rows=CA_ROWS[:1],
+                custom_action_columns=columns,
+            )
+        )
+        assert result.custom_actions.status == "schema_unsupported", expected_detail
+        assert result.custom_actions.detail == expected_detail
+        assert result.files.status == "decoded"  # unrelated tables unaffected
+
+
+def test_sequence_schema_requisitions() -> None:
+    string_typed_sequence = (
+        (DEFAULT_SEQUENCE_COLUMNS[:2]) + (("Sequence", 0x9D14),)
+    )
+    int_typed_condition = (
+        (DEFAULT_SEQUENCE_COLUMNS[:1]) + (("Condition", 0x8502),) + (DEFAULT_SEQUENCE_COLUMNS[2],)
+    )
+    for columns, expected in (
+        (
+            DEFAULT_SEQUENCE_COLUMNS[:2],
+            "installexecutesequence:sequence_column_missing_or_not_integer",
+        ),
+        (string_typed_sequence, "installexecutesequence:sequence_column_missing_or_not_integer"),
+        (int_typed_condition, "installexecutesequence:condition_column_not_string"),
+    ):
+        ca = decode_database_inventory(
+            build_msi_database_bytes(
+                file_rows=FIXTURE_FILES[:1],
+                execute_sequence_rows=EXEC_ROWS[:1],
+                sequence_columns=columns,
+            )
+        ).custom_actions
+        assert ca.execute_status == "schema_unsupported", expected
+        assert ca.execute_detail == expected
+
+
+def test_misaligned_custom_action_and_sequence_streams() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS[:1],
+            custom_action_rows=CA_ROWS,
+            execute_sequence_rows=EXEC_ROWS,
+            ca_override=b"\x01\x02",
+            execute_override=b"\x01",
+        )
+    )
+    ca = result.custom_actions
+    assert ca.status == "unreadable"
+    assert ca.detail == "table_rows_misaligned"
+    assert ca.execute_status == "unreadable"
+    # File decoding is entirely unaffected by the malformed tables
+    assert result.files.status == "decoded"
+
+
+def test_out_of_range_action_reference_is_invalid_row() -> None:
+    payload = (
+        struct.pack("<4H", 0x9FFF, 1 ^ 0x8000, 0, 0)  # Action ref invalid
+        + struct.pack("<I", 0)
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            custom_action_rows=CA_ROWS[:1], ca_override=payload
+        )
+    ).custom_actions
+    assert (result.rows_read, result.rows_decoded, result.rows_invalid) == (1, 0, 1)
+
+
+def test_null_type_cell_is_invalid_row() -> None:
+    payload = (
+        struct.pack("<4H", 1, 0, 0, 0)  # Type = null (raw 0)
+        + struct.pack("<I", 0)
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            custom_action_rows=CA_ROWS[:1], ca_override=payload
+        )
+    ).custom_actions
+    assert (result.rows_read, result.rows_decoded, result.rows_invalid) == (1, 0, 1)
+
+
+def test_unknown_base_type_is_never_guessed() -> None:
+    # base 0x18 (24): not in the documented basic-type summary list
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            custom_action_rows=(("UndefinedCA", 24, "BinX", None),)
+        )
+    ).custom_actions
+    entry = result.entries[0]
+    assert entry["type_value"] == 24
+    assert entry["source_category"] == "unknown"
+    assert entry["target_category"] == "unknown"
+    assert entry["decoded_semantics"]["scheduling"] == "immediate"
+    assert entry["decoded_semantics"]["unknown_option_bits"] is False
+
+
+def test_wider_integer_type_decodes_without_a_32bit_verdict() -> None:
+    columns = (
+        DEFAULT_CUSTOM_ACTION_COLUMNS[:1] + (("Type", 0x8504),) + DEFAULT_CUSTOM_ACTION_COLUMNS[2:]
+    )
+    # base type 1 with one undocumented bit above 0xFFFF
+    ca = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES[:1],
+            custom_action_rows=(("WideCA", 0x00010001, "BinX", "Entry"),),
+            custom_action_columns=columns,
+        )
+    ).custom_actions
+    entry = ca.entries[0]
+    assert entry["type_value"] == 0x00010001
+    assert entry["source_category"] == "embedded_binary"  # base type, not a guess
+    assert entry["decoded_semantics"]["unknown_option_bits"] is True
+    assert ca.rows_decoded == 1
+
+
+def test_long_action_identifier_is_capped_but_resolved() -> None:
+    long_name = "R" * 500
+    ca = decode_database_inventory(
+        build_msi_database_bytes(
+            custom_action_rows=((long_name, 51, "P", "[x]"),),
+            execute_sequence_rows=((long_name, None, 77),),
+        )
+    ).custom_actions
+    from malguard.analyzers.msi.database import _MAX_ACTION_ID_LENGTH
+
+    assert len(ca.entries[0]["action_id"]) == _MAX_ACTION_ID_LENGTH
+    assert ca.execute_resolved_rows == 1  # resolution works on real values
+    assert ca.entries[0]["execute_sequence"]["sequence_numbers"] == [77]
+
+
+def test_processed_source_and_target_never_leak_into_results() -> None:
+    import json
+
+    ca = decode_database_inventory(
+        build_msi_database_bytes(
+            custom_action_rows=(
+                ("ScriptCA", 38, None, "<script>alert(1)</script>"),
+            ),  # type 38: VBScript text in Target
+            execute_sequence_rows=(
+                ("ScriptCA", "NOT [StrongSecretProperty]", 500),
+            ),
+        )
+    ).custom_actions
+    payload = json.dumps(ca.as_payload(), ensure_ascii=False)
+    for secret in ("<script", "alert(1)", "StrongSecretProperty"):
+        assert secret not in payload
+    entry = ca.entries[0]
+    assert entry["target_status"] == "present_not_exposed"
+    assert entry["target_length"] == len("<script>alert(1)</script>")
+    assert entry["source_status"] == "absent"
+    assert entry["target_category"] == "script_text"
+    assert ca.execute_rows[0]["condition_status"] == "present_not_evaluated"
+
+
+def test_custom_action_row_cap_reports_partial_resolution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("malguard.analyzers.msi.database._MAX_CUSTOM_ACTION_ROWS", 1)
+    ca = decode_database_inventory(
+        build_msi_database_bytes(
+            custom_action_rows=CA_ROWS,
+            execute_sequence_rows=EXEC_ROWS,
+        )
+    ).custom_actions
+    assert ca.rows_truncated is True
+    assert ca.rows_decoded == 1
+    assert ca.resolution_status == "partial"
+
+
+def test_custom_action_entries_cap_keeps_resolution_complete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "malguard.analyzers.msi.database._MAX_CUSTOM_ACTION_ENTRIES", 1
+    )
+    ca = decode_database_inventory(
+        build_msi_database_bytes(
+            custom_action_rows=CA_ROWS,
+            execute_sequence_rows=EXEC_ROWS,
+        )
+    ).custom_actions
+    assert ca.entries_truncated is True
+    assert len(ca.entries) == 1
+    # resolution used the full decoded row set, not just returned entries
+    assert ca.execute_resolved_rows == 2
+    assert ca.resolution_status == "mapped"
+
+
+def test_sequence_sample_cap_and_row_cap_flags(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "malguard.analyzers.msi.database._MAX_SEQUENCE_ROWS", 2
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            custom_action_rows=CA_ROWS,
+            execute_sequence_rows=EXEC_ROWS,
+            ui_sequence_rows=UI_ROWS,
+        )
+    ).custom_actions
+    assert result.execute_rows_truncated is True
+    assert result.execute_rows_read == 6
+    assert result.execute_rows_decoded == 2
+    assert result.resolution_status == "partial"  # unprocessed rows may hold refs
+
+    monkeypatch.setattr(
+        "malguard.analyzers.msi.database._MAX_SEQUENCE_ROWS", 5000
+    )
+    monkeypatch.setattr(
+        "malguard.analyzers.msi.database._MAX_SEQUENCE_ENTRIES", 1
+    )
+    capped = decode_database_inventory(
+        build_msi_database_bytes(
+            custom_action_rows=CA_ROWS,
+            execute_sequence_rows=EXEC_ROWS,
+        )
+    ).custom_actions
+    assert capped.execute_rows_truncated_sample is True
+    assert len(capped.execute_rows) == 1
+    assert capped.execute_resolved_rows == 2  # full rows still processed
+    assert capped.resolution_status == "mapped"
+
+
+_MAX_SEQUENCE_ROWS_SENTINEL = 4096  # kept for reference in cap assertions
+
+
+def test_sequence_integrity_flags_without_unsafe_sorting() -> None:
+    ca = decode_database_inventory(
+        build_msi_database_bytes(
+            custom_action_rows=CA_ROWS,
+            execute_sequence_rows=(
+                ("SetupDemoCA", None, 100),
+                ("SetupDemoCA", None, None),  # duplicate with a null sequence
+                ("GhostCA", None, None),
+            ),
+        )
+    ).custom_actions
+    assert ca.execute_duplicate_action_rows == 1
+    assert ca.execute_rows[1]["sequence"] is None
+    assert ca.execute_resolved_rows == 2
+    assert ca.execute_unresolved_rows == 1
+    refs = ca.entries[0]["execute_sequence"]["sequence_numbers"]
+    assert refs == [100, None]  # null sequence recorded, not guessed
+
+
+def test_type_presence_never_creates_risk_semantics() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            custom_action_rows=CA_ROWS,
+            execute_sequence_rows=EXEC_ROWS,
+        )
+    )
+    assert not any(
+        "risk" in key or "verdict" in key for key in result.custom_actions.as_payload()
+    )
+    assert result.custom_actions.entries[0]["type_value"] == 1
+
+
+def test_custom_action_v4_plain_and_fat_layouts() -> None:
+    for kwargs in ({"sector_shift": 12}, {"mangled": False}):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                file_rows=MEDIA_FILE_ROWS[:2],
+                custom_action_rows=CA_ROWS,
+                execute_sequence_rows=EXEC_ROWS,
+                **kwargs,
+            )
+        )
+        assert result.custom_actions.status == "decoded", kwargs
+        assert result.custom_actions.execute_status == "decoded", kwargs
+        assert result.custom_actions.execute_resolved_rows == 2, kwargs
+
+    fat_rows = tuple(
+        (f"SeqAction{i}", None, i) for i in range(1, 701)
+    )
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS[:1],
+            execute_sequence_rows=fat_rows,  # 700 * 6 B = 4200 > 4 KiB cutoff
+        )
+    ).custom_actions
+    assert result.execute_status == "decoded"
+    assert result.execute_rows_read == 700
+
+
+def test_cyclic_custom_action_chain_refuses_safely() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=MEDIA_FILE_ROWS,
+            custom_action_rows=CA_ROWS,
+            fat_loop_for="customaction",
+        )
+    )
+    assert result.custom_actions.status == "unreadable"
+    assert result.custom_actions.resolution_status == "unavailable"
+    assert result.files.status == "decoded"  # unrelated inventories intact
+
+
+def test_shared_pool_failure_mirrors_across_all_inventories() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES, columns_override=b"\x01\x00"
+        )
+    )
+    shared = ("unreadable", "column_rows_misaligned")
+    assert (result.properties.status, result.properties.detail) == shared
+    assert (result.files.status, result.files.detail) == shared
+    assert (result.media.status, result.media.detail) == shared
+    assert (result.custom_actions.status, result.custom_actions.detail) == shared
+
+
+def test_features_expose_only_four_custom_action_keys(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            media_rows=FIXTURE_MEDIA,
+            custom_action_rows=CA_ROWS,
+            execute_sequence_rows=EXEC_ROWS,
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["custom_action_status"] == "decoded"
+    assert features["custom_action_decoded"] is True
+    assert features["custom_action_attempted"] is True
+    inventory = features["custom_action_inventory"]
+    assert inventory["resolution_status"] == "mapped"
+    allowed_top = {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "entries", "entries_truncated",
+        "resolution_status", "resolution_detail", "execute_sequence",
+        "ui_sequence",
+    }
+    assert set(inventory) <= allowed_top
+    assert not any(
+        "risk" in key or "verdict" in key for key in features
+    )
+    assert features["table_contents_decoded"] is False
+
+
+def test_summary_wires_custom_action_inventory(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            custom_action_rows=CA_ROWS,
+            execute_sequence_rows=EXEC_ROWS,
+            ui_sequence_rows=UI_ROWS,
+        )
+    )
+    summary = inspect_msi_bytes(path.read_bytes())
+    assert summary.custom_action_attempted
+    assert summary.custom_action_status == "decoded"
+    assert (
+        summary.custom_action_inventory["execute_sequence"]["resolved_rows"]
+        == 2
+    )

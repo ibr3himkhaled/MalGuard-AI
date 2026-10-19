@@ -619,3 +619,175 @@ class TestRealMediaInventory:
                 "absent",
                 "unknown",
             }
+
+
+class TestRealCustomActionAnalysis:
+    """CustomAction + sequence tables decoded from the real databases.
+
+    Everything here is declared package metadata: raw ``Source``/``Target``
+    values and sequence ``Condition`` expressions are never exposed,
+    resolved or evaluated; a sequence reference is declared, not proven to
+    run. No custom action, sequence or condition was executed anywhere.
+    """
+
+    @staticmethod
+    def _ca(features: dict) -> dict:
+        inventory = features["custom_action_inventory"]
+        assert set(inventory) <= {
+            "status",
+            "detail",
+            "decoded",
+            "rows_read",
+            "rows_decoded",
+            "rows_invalid",
+            "rows_truncated",
+            "entries",
+            "entries_truncated",
+            "resolution_status",
+            "resolution_detail",
+            "execute_sequence",
+            "ui_sequence",
+        }
+        for entry in inventory["entries"]:
+            assert set(entry) <= {
+                "action_id",
+                "type_value",
+                "source_category",
+                "target_category",
+                "source_status",
+                "target_status",
+                "source_length",
+                "target_length",
+                "decoded_semantics",
+                "execute_sequence",
+                "ui_sequence",
+            }
+            # no raw payload column may ever be serialized
+            assert "source" not in entry and "target" not in entry
+            assert entry["target_status"] == "present_not_exposed"
+            assert entry["decoded_semantics"]["scheduling"] in {
+                "immediate",
+                "deferred",
+                "rollback",
+                "commit",
+                "first_sequence",
+                "once_per_process",
+                "unknown",
+            }
+        return inventory
+
+    def test_wix_custom_action_metadata_and_sequence_references(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_wix_msi())
+        ca = self._ca(features)
+        assert features["custom_action_status"] == "decoded"
+        assert ca["status"] == "decoded" and ca["decoded"] is True
+        assert (ca["rows_read"], ca["rows_decoded"], ca["rows_invalid"]) == (1, 1, 0)
+        assert ca["resolution_status"] == "mapped"
+        entry = ca["entries"][0]
+        assert entry["action_id"] == "SetARPINSTALLLOCATION"
+        assert entry["type_value"] == 51  # property set with formatted target
+        assert entry["source_category"] == "property"
+        assert entry["target_category"] == "formatted_property_value"
+        assert entry["decoded_semantics"]["scheduling"] == "immediate"
+        assert entry["execute_sequence"] == {
+            "referenced": True,
+            "sequence_numbers": [1001],
+            "references_truncated": False,
+        }
+        assert entry["ui_sequence"]["sequence_numbers"] == [1001]
+        exec_seq = ca["execute_sequence"]
+        assert exec_seq["status"] == "decoded"
+        assert (
+            exec_seq["rows_read"],
+            exec_seq["rows_decoded"],
+            exec_seq["rows_invalid"],
+        ) == (24, 24, 0)
+        assert (exec_seq["resolved_rows"], exec_seq["unresolved_rows"]) == (1, 23)
+        assert ca["ui_sequence"]["resolved_rows"] == 1
+
+    def test_node_custom_action_types_match_documented_semantics(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_node_msi())
+        ca = self._ca(features)
+        entries = ca["entries"]
+        assert [(e["action_id"], e["type_value"]) for e in entries] == [
+            ("SetInstallScope", 1),
+            ("WixBroadcastEnvironmentChange", 1),
+            ("GetLocalizedUserNames", 1),
+            ("LaunchApplication", 1),
+            ("PrintEula", 1),
+            ("Wix4QueryOsWellKnownSID_X64", 257),
+            ("Wix4SchedInternetShortcuts_X64", 1),
+            ("Wix4RollbackInternetShortcuts_X64", 3329),
+            ("Wix4CreateInternetShortcuts_X64", 3073),
+        ]
+        for entry in entries:
+            assert entry["source_category"] == "embedded_binary"
+            assert entry["target_category"] == "entry_point"
+            assert entry["source_status"] == "present_not_exposed"
+        semantics = {e["action_id"]: e["decoded_semantics"] for e in entries}
+        # 3329 = DLL + InScript + NoImpersonate + Rollback (documented combo)
+        assert semantics["Wix4RollbackInternetShortcuts_X64"] == {
+            "scheduling": "rollback",
+            "system_context": True,
+            "asynchronous_return": None,
+            "continue_on_error": False,
+            "hide_target": False,
+            "terminal_server_aware": False,
+            "64_bit_script": None,
+            "patch_uninstall": False,
+            "unknown_option_bits": False,
+        }
+        assert semantics["Wix4CreateInternetShortcuts_X64"]["scheduling"] == "deferred"
+        assert semantics["Wix4CreateInternetShortcuts_X64"]["system_context"] is True
+        assert semantics["Wix4QueryOsWellKnownSID_X64"]["scheduling"] == "first_sequence"
+        assert semantics["Wix4SchedInternetShortcuts_X64"]["scheduling"] == "immediate"
+        assert ca["resolution_status"] == "mapped"
+        exec_seq = ca["execute_sequence"]
+        assert (exec_seq["rows_read"], exec_seq["rows_decoded"]) == (35, 35)
+        assert (exec_seq["resolved_rows"], exec_seq["unresolved_rows"]) == (7, 28)
+        assert (ca["ui_sequence"]["rows_read"], ca["ui_sequence"]["rows_decoded"]) == (19, 19)
+        assert (ca["ui_sequence"]["resolved_rows"], ca["ui_sequence"]["unresolved_rows"]) == (2, 17)
+        assert ca["execute_sequence"]["duplicate_action_rows"] == 0
+
+    def test_mercurial_custom_action_types_match_documented_semantics(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_mercurial_msi())
+        ca = self._ca(features)
+        entries = ca["entries"]
+        assert [e["type_value"] for e in entries] == [65, 51, 51, 1, 1, 51]
+        print_eula = entries[0]
+        assert print_eula["type_value"] == 65  # DLL + continue (documented)
+        assert print_eula["decoded_semantics"]["continue_on_error"] is True
+        assert print_eula["source_category"] == "embedded_binary"
+        assert print_eula["target_category"] == "entry_point"
+        for entry in entries[1:]:
+            if entry["type_value"] == 51:
+                assert entry["source_category"] == "property"
+                assert entry["target_category"] == "formatted_property_value"
+            else:
+                assert entry["source_category"] == "embedded_binary"
+        assert ca["resolution_status"] == "mapped"
+        exec_seq = ca["execute_sequence"]
+        assert (exec_seq["rows_read"], exec_seq["rows_decoded"]) == (33, 33)
+        assert (exec_seq["resolved_rows"], exec_seq["unresolved_rows"]) == (5, 28)
+        assert (ca["ui_sequence"]["resolved_rows"], ca["ui_sequence"]["unresolved_rows"]) == (3, 16)
+
+    def test_custom_action_decoding_never_adds_risk_semantics(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        for msi_path in (_real_wix_msi(), _real_node_msi(), _real_mercurial_msi()):
+            features = extract_msi_features(msi_path)
+            assert features["custom_action_status"] == "decoded"
+            assert features["custom_action_decoded"] is True
+            assert features["custom_action_attempted"] is True
+            # structural observations only: no risk or verdict inputs anywhere
+            assert not any("risk" in key or "verdict" in key for key in features)
+            # Property / File / Media results stay intact beside the new decode
+            assert features["package_properties_status"] == "decoded"
+            assert features["file_table_status"] == "decoded"
+            assert features["media_table_status"] == "decoded"

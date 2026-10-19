@@ -1,0 +1,188 @@
+{
+  "sprint": "msi_custom_action_static_analysis",
+  "decision": "MSI_CUSTOM_ACTION_STATIC_ANALYSIS_IMPLEMENTED",
+  "date": "2026-10-19",
+  "base_commit": "41e2402",
+  "commit_message": "feat(msi): decode bounded CustomAction metadata and InstallExecute/InstallUISequence references with documented-only Type semantics (MSI_CUSTOM_ACTION_STATIC_ANALYSIS_IMPLEMENTED)",
+  "scope": "bounded static decoding of the MSI CustomAction table (per-row action identifier, declared-width Type value, documented-only source/target categories and option-bit semantics) plus InstallExecuteSequence and InstallUISequence reference decoding (Action reference, Sequence number, condition presence only), cross-table resolution by casefolded identifier, and honest classification of unresolved/malformed/unsupported structures; metadata description only - never execution, emulation or a verdict",
+  "realized_capabilities": [
+    "CustomAction table decoded through the validated _Columns schema (no hard-coded layout)",
+    "Type values decoded per their declared column width (i2 observed; i4 honored), never a blanket 32-bit bitfield",
+    "Documented-only basic-type source/target categories (17 of 17 summary-listed types); everything else unknown",
+    "Documented-only option semantics: continue, async, rollback/commit vs firstSequence/oncePerProcess by in-script context, in-script/deferred, noImpersonate, 64-bit script, hideTarget, tsAware, patchUninstall; unknown_option_bits flag for any undocumented bit",
+    "InstallExecuteSequence and InstallUISequence decoded as declared references only (sequence numbers, condition presence, resolution)",
+    "Bounded casefold cross-table resolution with resolved/unresolved/duplicate counts and truncation-aware partial states",
+    "Raw Source/Target values and condition expressions never exposed, resolved or evaluated"
+  ],
+  "schemas_observed": {
+    "customaction": "(action str, type i2, source str, target str, extendedtype i4)",
+    "install_executesequence": "(action str, condition str, sequence i2)",
+    "install_uisequence": "(action str, condition str, sequence i2)",
+    "uniform_across_all_three_real_packages": true,
+    "schema_policy": "column names/types validated per package; required action-string + type/sequence-integer columns; source/target/condition validated string-typed when present; failures reported as schema_unsupported with exact column detail"
+  },
+  "field_decoded": {
+    "customaction_per_row": [
+      "action_id (sanitized, 128-char cap, inert)",
+      "type_value (raw numeric, declared width)",
+      "source_category/target_category (documented-only; else unknown)",
+      "source_status/target_status (absent | present_not_exposed | unavailable)",
+      "source_length/target_length (bounded ints, no content)",
+      "decoded_semantics (documented-only scheduling/bits)",
+      "execute_sequence/ui_sequence per-action references (capped)"
+    ],
+    "sequence_per_row": [
+      "action (sanitized reference, capped)",
+      "sequence (int or null)",
+      "condition_status (present_not_evaluated | absent | unavailable)"
+    ],
+    "counts": [
+      "rows_read/decoded/invalid/truncated per table",
+      "resolved/unresolved rows per sequence table",
+      "duplicate_action_rows per sequence table"
+    ]
+  },
+  "type_semantics_implemented": {
+    "reference": "Microsoft Learn CustomAction-table summary, in-script execution options, return-processing options, hidden-target option; cross-checked with msidefs.h",
+    "basic_types_source_target": {
+      "1": "embedded_binary/entry_point",
+      "2": "embedded_binary/command_arguments",
+      "5": "embedded_binary/script_function_or_text",
+      "6": "embedded_binary/script_function_or_text",
+      "17": "installed_file/entry_point",
+      "18": "installed_file/command_arguments",
+      "19": "declared_absent/formatted_error_text",
+      "21": "installed_file/script_function_or_text",
+      "22": "installed_file/script_function_or_text",
+      "34": "directory/command_arguments",
+      "35": "directory/formatted_directory_value",
+      "37": "declared_absent/script_text",
+      "38": "declared_absent/script_text",
+      "50": "property/command_arguments",
+      "51": "property/formatted_property_value",
+      "53": "property/script_function_or_text",
+      "54": "property/script_function_or_text"
+    },
+    "option_bits": {
+      "0x0040": "continue_on_error",
+      "0x0080": "asynchronous_return (non-script actions only)",
+      "0x0100": "rollback (in-script) / first_sequence (otherwise)",
+      "0x0200": "commit (in-script) / once_per_process (otherwise)",
+      "0x0400": "in_script (deferred)",
+      "0x0800": "system_context (in-script actions only)",
+      "0x1000": "64_bit_script (script basic types only)",
+      "0x2000": "hide_target",
+      "0x4000": "terminal_server_aware (in-script only)",
+      "0x8000": "patch_uninstall"
+    },
+    "unknown_policy": "concurrent-install basic types 7/23/39 and undocumented bits stay unknown with the raw value preserved; contradictory scheduling combinations report unknown"
+  },
+  "exposure_policy": {
+    "source": "never serialized; presence + bounded length only",
+    "target": "never serialized, hashed or resolved; presence + bounded length only",
+    "condition": "never decoded, exposed or evaluated; presence status only",
+    "action_identifiers": "sanitized inert text, 128-char cap",
+    "extendedtype_column": "excluded from the allowlist entirely",
+    "risk_inputs": "none - no risk key exists anywhere in the inventory"
+  },
+  "resolution_rules": {
+    "match": "casefolded equality of the decoded Action identifier against decoded CustomAction primary keys",
+    "labels": {
+      "custom_action": "reference decoded to a known CustomAction row",
+      "not_found_in_decoded_custom_actions": "standard action, undeclared reference or unprocessed row - deliberately one neutral label, never a malicious signal"
+    },
+    "resolution_status": "mapped | partial (any relevant truncation) | unavailable (CustomAction table not decoded)"
+  },
+  "resource_limits": {
+    "customaction_stream_budget_bytes": 2097152,
+    "sequence_stream_budget_bytes_each": 2097152,
+    "rows_processed_per_table": 4096,
+    "serialized_custom_action_entries": 128,
+    "serialized_sequence_rows_per_table": 128,
+    "action_id_length_cap": 128,
+    "sequence_refs_per_action_cap": 8,
+    "msi_inspection_window": "unchanged, 50 MiB"
+  },
+  "status_vocabularies": {
+    "custom_action": ["not_attempted", "decoded", "custom_action_table_absent", "unreadable", "refs_too_wide", "codepage_unsupported", "limit_exceeded", "schema_unsupported"],
+    "sequence": ["not_attempted", "decoded", "sequence_table_absent", "unreadable", "refs_too_wide", "codepage_unsupported", "limit_exceeded", "schema_unsupported"],
+    "resolution": ["unavailable", "mapped", "partial"],
+    "condition": ["present_not_evaluated", "absent", "unavailable"],
+    "partial_result_semantics": "rows decoded beyond a truncation point are still resolved internally where the row cap allows; sample caps are flagged separately; shared _Columns failures mirror across all four inventories like Property/File/Media"
+  },
+  "real_package_inventory": {
+    "wix-cli-x64.msi (WiX Toolset 7.0.0)": {
+      "custom_action": "decoded 1/1 rows, 0 invalid, not truncated",
+      "install_executesequence": "decoded 24/24 rows; 1 resolved, 23 not_found_in_decoded_custom_actions",
+      "install_uisequence": "decoded 19/19 rows; 1 resolved, 18 unresolved",
+      "resolution_status": "mapped"
+    },
+    "node-v22.23.3-x64.msi (Node.js 22.23.3)": {
+      "custom_action": "decoded 9/9 rows (types 1x5, 257, 3073, 3329); 0 invalid",
+      "install_executesequence": "decoded 35/35 rows; 7 resolved, 28 unresolved",
+      "install_uisequence": "decoded 19/19 rows; 2 resolved, 17 unresolved",
+      "resolution_status": "mapped",
+      "note": "LaunchApplication/PrintEula declared but not referenced by either decoded sequence table (likely ControlEvent-driven) - reported honestly, not guessed"
+    },
+    "mercurial-1.6.2.msi (Mercurial 1.6.2)": {
+      "custom_action": "decoded 6/6 rows (types 65, 51x3, 1x2); 0 invalid",
+      "install_executesequence": "decoded 33/33 rows; 5 resolved, 28 unresolved",
+      "install_uisequence": "decoded 19/19 rows; 3 resolved, 16 unresolved",
+      "resolution_status": "mapped"
+    }
+  },
+  "synthetic_fixture_coverage": [
+    "hand-built CFB v3/v4/plain/FAT layouts exercising the real table decoding code",
+    "happy path with exact per-entry semantics and per-row reference checks",
+    "absent CustomAction table with present sequence tables (sequences still decode; resolution unavailable)",
+    "four CustomAction schema refusals + three sequence schema refusals with exact detail strings",
+    "misaligned table streams (unreadable) without dropping File inventory",
+    "out-of-range Action refs and null Type cells counted as invalid rows",
+    "unknown base type stays unknown; i4 Type width honored; unknown_option_bits for undocumented highs",
+    "long identifiers serialized capped yet resolved on full values",
+    "HTML/script-like Target and property-like condition text provably absent from serialized output",
+    "row/entry/sample caps in every combination still resolving from full decoded row sets (partial only when rows unprocessed)",
+    "duplicate sequence references and null sequence numbers preserved without unsafe sorting",
+    "cyclic FAT chain refusal with unrelated inventories intact",
+    "shared _Columns corruption mirroring across all four inventories"
+  ],
+  "tests": {
+    "test_msi_database_py": "108 passed (85 prior + 23 new)",
+    "test_msi_real_file_acceptance_py": "26 passed (22 prior + 4 new TestRealCustomActionAnalysis), 0 skips",
+    "regressions": "test_msi_analyzer.py + test_validation_bounds.py + test_file_type_detector.py + test_analyzer_router.py: 69 passed",
+    "ml_gate": "test_compatibility_matrix.py + test_capability_routing.py: 100 passed (msi stays static_heuristic, inference refused not executed)",
+    "ruff": "clean on all five touched files"
+  },
+  "fastapi_workflow_exercised": true,
+  "risk_and_verdict": {
+    "risk_weights_added": 0,
+    "msi_stays": "static_heuristic with zero MSI risk rules",
+    "feature_vector": "four new keys (custom_action_attempted/status/decoded/inventory); no other key changed",
+    "model_compatibility_gate": "unchanged; compatibility/capability tests pass"
+  },
+  "artifact_hashes_after_sprint": {
+    "xgboost_v1.0.joblib": "a763c06f3bc03798…6e7fc58c7ab8",
+    "lightgbm_v1.0.joblib": "71cea658cb6f8758…75a091ded5fe",
+    "random_forest_v1.0.joblib": "9925e613ed71f1e0…ee28e0d19ebd"
+  },
+  "model_state": "no model trained, activated, promoted, replaced or modified; no schema, threshold, compatibility entry or sidecar changed; no upload limit or inspection window changed; MSI stays static_heuristic",
+  "limitations": [
+    "ExtendedType column excluded from the allowlist (undocumented-in-scope semantics)",
+    "concurrent-install basic types 7/23/39 and undocumented Type bits reported unknown, never guessed",
+    "tables beyond resource caps truncated and flagged; resolution then partial",
+    "standard-action classification intentionally not attempted (single neutral unresolved label)",
+    "ControlEvent/AdvtExecuteSequence and Binary/Directory support tables remain undecoded by design",
+    "CustomAction rows beyond the 128-entry sample cap are resolved internally but not serialized (flagged)",
+    "no long-refs-capable package in the corpus yet (unchanged from media sprint)"
+  ],
+  "safety": {
+    "custom_actions_executed": false,
+    "sequences_or_conditions_evaluated": false,
+    "source_or_target_resolved_or_run": false,
+    "cab_or_embedded_files_extracted": false,
+    "network_requests_from_metadata": false,
+    "shell_or_msiexec_calls": false,
+    "samples_binaries_or_credentials_committed": false,
+    "pushed_to_remote": false
+  }
+}

@@ -28,6 +28,15 @@ package metadata; the honesty keys state the boundaries outright:
   structural observation only. External references are inert metadata
   never resolved against filesystems or networks. Nothing here is a risk
   input.
+* ``custom_action_inventory`` carries the bounded CustomAction metadata:
+  sanitized action identifiers, raw numeric ``Type`` values with
+  documented Microsoft-semantics categories (source/target mechanism,
+  immediate/deferred/rollback/commit scheduling, documented option bits)
+  and the fact that the database *declares* an InstallExecuteSequence or
+  InstallUISequence reference. Raw ``Source``/``Target`` payloads and
+  sequence ``Condition`` expressions are never exposed or evaluated; a
+  declared reference does not prove anything runs in a real install;
+  an unresolved or unknown-type reference is never a risk input either.
 * ``table_contents_decoded`` is still always ``False`` — defined as the
   *general* ability to decode arbitrary table rows (``CustomAction``
   targets, ``Directory`` paths, embedded-cabinet references), which no
@@ -103,6 +112,12 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "media_table_status": summary.media_table_status,
         "media_table_decoded": summary.media_table_status == "decoded",
         "media_inventory": dict(summary.media_inventory),
+        # ---- bounded CustomAction/sequence metadata (never a risk input;
+        # a declared sequence reference is not proof anything executes) ----
+        "custom_action_attempted": summary.custom_action_attempted,
+        "custom_action_status": summary.custom_action_status,
+        "custom_action_decoded": summary.custom_action_status == "decoded",
+        "custom_action_inventory": dict(summary.custom_action_inventory),
         # ---- structural validation and window honesty ----
         "structural_warnings": summary.structural_warnings,
         "file_size": summary.file_size,
