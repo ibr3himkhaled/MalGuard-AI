@@ -1,0 +1,109 @@
+{
+  "sprint": "msi_property_static_decoding",
+  "decision": "MSI_PROPERTY_STATIC_DECODING_IMPLEMENTED",
+  "date": "2026-10-19",
+  "base_commit": "aa09cf8",
+  "commit_message": "feat(msi): decode the allowlisted Property table from real database structures, bounded and honest (MSI_PROPERTY_STATIC_DECODING_IMPLEMENTED)",
+  "scope": "bounded static decoding of the five allowlisted product-property rows (ProductName, Manufacturer, ProductVersion, ProductCode, UpgradeCode) from actual MSI database structures (_StringPool/_StringData/_Columns/Property), never from a byte scan; not a general database engine",
+  "realized_capabilities": [
+    "installers' genuine publisher-declared product metadata (name, manufacturer, version, package GUIDs) surfaces in analyzer features for the first time",
+    "table streams are matched by decoding the in-database name encoding (0x4840 marker + 6-bit alphabet pairs) against both the mangled and plain layouts, with no publisher-specific code",
+    "streams are read through bounds-checked FAT and mini-FAT chains (CFB v3 512-byte and v4 4096-byte sectors) inside the existing 50 MiB family window; nothing outside the four needed streams is read"
+  ],
+  "decoded_values_validation": {
+    "wix-cli-x64.msi": {
+      "ProductName": "WiX Toolset Command-Line Tools",
+      "Manufacturer": "WiX Toolset",
+      "ProductVersion": "7.0.0.0",
+      "ProductCode": "{FEEA287E-456E-4CD8-B168-6F85652232B8}",
+      "UpgradeCode": "{3BA538C0-CCFA-55CC-8001-896D7D1B2FAB}"
+    },
+    "node-v22.23.3-x64.msi": {
+      "ProductName": "Node.js",
+      "Manufacturer": "Node.js Foundation",
+      "ProductVersion": "22.23.3",
+      "ProductCode": "{8077DB9D-18D9-4DAF-8CA6-B8CAE42EB734}",
+      "UpgradeCode": "{47C07A3A-42EF-4213-A85D-8F5A59077C28}"
+    },
+    "mercurial-1.6.2.msi": {
+      "ProductName": "Mercurial 1.6.2",
+      "Manufacturer": "Matt Mackall and others",
+      "ProductVersion": "1.6.2",
+      "ProductCode": "{66AB41B3-150E-4232-870F-883B1D03052D}",
+      "UpgradeCode": "{A1CC6134-E945-4399-BE36-EB0017FDF7CF}"
+    },
+    "note": "all three genuine packages decoded through the shipped product code independently of any hardcoded name; values are package text and were never treated as publisher identity evidence"
+  },
+  "production_code_changed": true,
+  "production_changes": {
+    "new": [
+      "malguard/analyzers/msi/database.py - bounded CFB stream reader (FAT + mini-FAT, root mini-stream, loop/offset/size guards) plus Propert-table decoding: name codec, string pool parser with the long-refs flag refused honestly, _Columns schema validation from real database metadata (column order, numbers, string-typed bits), allowlisted rows only; per-stream budgets 8/4/1/0.25 MiB, 4096 row cap, 512-char value cap, control-character sanitization"
+    ],
+    "modified": [
+      "malguard/analyzers/msi/package.py - MsiSummary gains package_properties_attempted/status/detail/properties; decode attempted once, only for structurally confirmed and fully-in-window packages; failures never crash or reclassify",
+      "malguard/analyzers/msi/features.py - features expose package_properties / _attempted / _status / package_properties_decoded (True only on a completed decode) with no new risk-shaped key and unchanged table_contents_decoded: False (nothing outside the Property allowlist is row-decoded)"
+    ]
+  },
+  "decoding_status_vocabulary": [
+    "not_attempted",
+    "decoded",
+    "streams_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "schema_unsupported",
+    "limit_exceeded"
+  ],
+  "tests": {
+    "new_unit_file": "tests/unit/test_analyzers/test_msi_database.py (27 tests, synthetic structurally-valid CFB database fixtures with real FAT/mini-FAT chains)",
+    "unit_coverage": [
+      "name codec round-trip incl. the real mangled constants",
+      "happy decode on 512-byte (v3) and 4096-byte (v4) sectors and on the plain stream-name layout",
+      "honest streams-absent detail; malformed pool; pool entries beyond the data; invalid property refs; truncated and misaligned payload streams",
+      "integer-typed and single-column _Columns schema refusal; cyclic FAT and cyclic mini chain refusal without hanging",
+      "long-refs flag refused (refs_too_wide); unsupported codepage declared (codepage_unsupported)",
+      "non-allowlisted decoy property (secret-like) never exposed; missing allowlisted names absent, not invented; duplicate rows deterministic first-wins",
+      "control characters sanitized while HTML/script-like text stays inert data; 512-char value cap; monkeypatched stream budgets reported as limit_exceeded",
+      "features and summary wiring: attempted/status/decoded/properties, table_contents_decoded stays False; directory-only fixture is streams-absent with identity unaffected"
+    ],
+    "gated_real_file_suite": {
+      "tests/integration/test_msi_real_file_acceptance.py": {
+        "run": 14,
+        "skipped": 0,
+        "updated": "WiX, Node and Mercurial now assert the five decoded allowlisted values and decoded=True from the genuine packages"
+      }
+    },
+    "regressions": {
+      "msi unit + msi real-file + msi integration validation": 58,
+      "file-type validation + detector": 32,
+      "analyze unit package total": 286
+    },
+    "lint": "ruff check on touched files: All checks passed!"
+  },
+  "risk_and_verdict": {
+    "verdict_unchanged": "inconclusive; risk_score 0.0; status 'was not trained on msi' refusal path unchanged (spy-verified by the real-file suite)",
+    "property_values_never_scored": "no risk rule, weight or threshold consumes the new keys; they are package text only and never equated to Authenticode signer identity"
+  },
+  "artifact_hashes_after_sprint": {
+    "models/xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+    "models/lightgbm_v1.0.joblib": "71cea658cb6f875882965f107915a1be33e2d88c6aaeccdb636f75a091ded5fe",
+    "models/random_forest_v1.0.joblib": "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd"
+  },
+  "model_state": "no model trained, activated, promoted, replaced or modified; no schema, threshold, compatibility entry or sidecar changed; no upload limit or inspection window changed",
+  "limitations": [
+    "databases using the long-string-refs mode (0x80000000 pool flag) are refused honestly rather than mis-parsed; no genuine package with that layout was obtained",
+          "Property-table decoding covers the five allowlisted rows only; CustomAction/File/other table contents remain undecoded",
+    "no real plain-named MSI exists in the corpus; the plain layout is covered by synthetic fixtures only",
+    "null-codepage variants other than cp-declared ones degrade to codepage_unsupported rather than guessed decoding"
+  ],
+  "safety": {
+    "msi_installed_or_executed": false,
+    "msiexec_or_installer_service_called": false,
+    "custom_actions_or_payloads_run": false,
+    "only_streams_ever_read": ["_StringPool", "_StringData", "_Columns", "Property"],
+    "embedded_cabinets_or_payload_bodies_read_or_extracted": false,
+    "network_requests": false,
+    "repository_contents": "no installer binary, raw package data, scratch path or credential committed; synthetic fixtures emitted by the test builder are harmless labelled bytes, never executed",
+    "push_to_remote": false
+  }
+}

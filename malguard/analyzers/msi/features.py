@@ -1,15 +1,24 @@
-"""Feature vector for one MSI package: bounded, honest directory observations.
+"""Feature vector for one MSI package: bounded, honest database observations.
 
 Same ``static_heuristic`` convention as the OOXML, legacy-Office, RTF, ODF and
-ELF paths. Every key is a directory-level observation; two honesty keys state
-the boundaries outright:
+ELF paths. Every key is a structural observation or explicitly allowlisted
+package metadata; the honesty keys state the boundaries outright:
 
-* ``table_contents_decoded`` is always ``False`` -- the database tables are
-  inventoried by stream name only, never row-parsed, so no ``ProductName`` /
-  ``CustomAction`` field content is ever reported this sprint.
+* ``package_properties`` carries the *only* decoded values — the five
+  allowlisted product metadata rows (``ProductName``, ``Manufacturer``,
+  ``ProductVersion``, ``ProductCode``, ``UpgradeCode``) from a real read of
+  the database structures, never from a byte-string scan. ``decoded`` is
+  ``True`` only when the decode completed; ``status``/``detail``/``attempted``
+  report every other outcome honestly. These are package *text*: they are
+  never evidence of publisher identity (Authenticode is) and they never
+  contribute to a risk score.
+* ``table_contents_decoded`` is still always ``False`` — outside that
+  Property allowlist no database table row (``CustomAction`` targets,
+  ``File`` entries, ...) is ever decoded.
 * There is deliberately NO ``num_embedded_files`` key and NO
   ``network_indicators`` key: embedded cabinets, ``File`` table payloads and
-  URL-like references live in stream bodies that the inventory never reads.
+  URL-like references live in stream bodies the inventory never reads and
+  no risk rule consumes.
 
 Nothing here turns an observation into a malware verdict: a ``CustomAction``
 or ``InstallExecuteSequence`` table is as ordinary in legitimate installers
@@ -59,9 +68,13 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "directory_storage_count": summary.storage_count,
         "duplicate_stream_names": summary.duplicate_stream_names,
         "directory_stream_names": summary.stream_names,
-        # ---- honesty keys: contents never read, properties never decoded ----
+        # ---- honesty keys: beyond the Property allowlist nothing is read ----
         "table_contents_decoded": summary.table_contents_decoded,
-        "package_properties_decoded": False,
+        # ---- allowlisted static package metadata (never a risk input) ----
+        "package_properties_attempted": summary.package_properties_attempted,
+        "package_properties_status": summary.package_properties_status,
+        "package_properties_decoded": summary.package_properties_status == "decoded",
+        "package_properties": dict(summary.package_properties),
         # ---- structural validation and window honesty ----
         "structural_warnings": summary.structural_warnings,
         "file_size": summary.file_size,

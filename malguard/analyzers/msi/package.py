@@ -10,19 +10,20 @@ directory, with the project's single bounded CFB parser
 
 Deliberate boundaries, stated up front:
 
-* **No table row is ever decoded.** Reading a table's *contents* requires the
-  string pool, sector-chain stream reads and the row schema in
-  ``_Columns`` -- a Windows Installer database engine in miniature. This
-  sprint inventories the directory only, so every summary and feature key
-  below is a directory-level observation; ``table_contents_decoded`` is
-  permanently ``False`` and property values (``ProductName``,
-  ``ProductVersion``, ...) are never reported.
+* **Only the Property metadata allowlist is row-decoded.** The bounded
+  Property decoder (``malguard.analyzers.msi.database``) reads the four
+  database streams the allowlisted metadata needs and never any other
+  table: ``table_contents_decoded`` stays ``False`` — no ``CustomAction``
+  target, ``File`` entry or other table content is ever reported.
 * **No embedded cabinet is counted.** Cabinets live in stream *bodies*
   (and are referenced from the ``File`` table, which is inventory-only), so
   no honest count exists without stream reads. No ``num_embedded_files`` key
   is emitted and nothing is extracted, decompressed or followed.
-* **No stream body is ever read**, so no content can execute, install or
-  leave the machine.
+* **No payload body is ever read**, so no content can execute, install or
+  leave the machine. From here on, ``package_properties`` may hold
+  allowlisted product metadata *text* — still never executable content —
+  and only when the decode completes; any unsupported, malformed, over-
+  budget or wider-than-supported database reports its status honestly.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from malguard.analyzers.msi.database import decode_package_properties
 from malguard.ml.document_features import _ole_directory_inventory
 from malguard.ml.msi_streams import msi_identity_from_names
 
@@ -58,6 +60,11 @@ class MsiSummary:
     file_size: int = 0
     in_window_bytes: int = 0
     window_truncated: bool = False
+    # ---- Property-table metadata decoding (bounded, allowlisted-only) ----
+    package_properties_attempted: bool = False
+    package_properties_status: str = "not_attempted"
+    package_properties_detail: str | None = None
+    package_properties: dict[str, str] = field(default_factory=dict)
 
 
 def inspect_msi_file(file_path: Path) -> MsiSummary:
@@ -94,7 +101,7 @@ def inspect_msi_bytes(window: bytes, file_size: int | None = None) -> MsiSummary
         )
     streams, storages, _ = inventory
     identity = msi_identity_from_names(streams, storages)
-    return MsiSummary(
+    summary = MsiSummary(
         inventory_readable=True,
         confirmed=identity.confirmed,
         summary_information_stream=identity.summary_information_stream,
@@ -110,3 +117,21 @@ def inspect_msi_bytes(window: bytes, file_size: int | None = None) -> MsiSummary
         in_window_bytes=len(window),
         window_truncated=window_truncated,
     )
+    _apply_package_properties(summary, window)
+    return summary
+
+
+def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
+    """Attempt the bounded Property decode on an already-confirmed package.
+
+    Only structurally confirmed, fully-in-window databases are decoded;
+    every attempt either reports ``decoded`` with allowlisted values or an
+    honest status covering *why* no values are reported.
+    """
+    if not summary.confirmed or summary.window_truncated:
+        return
+    attempted = decode_package_properties(window)
+    summary.package_properties_attempted = attempted.attempted
+    summary.package_properties_status = attempted.status
+    summary.package_properties_detail = attempted.detail
+    summary.package_properties = dict(attempted.properties)

@@ -131,7 +131,17 @@ class TestRealFileAnalyzer:
         assert summary.table_contents_decoded is False
         features = extract_msi_features(_real_wix_msi())
         assert features["table_contents_decoded"] is False
-        assert features["package_properties_decoded"] is False
+        # the Property allowlist decodes from the real database structures
+        assert features["package_properties_decoded"] is True
+        assert features["package_properties_attempted"] is True
+        assert features["package_properties_status"] == "decoded"
+        assert features["package_properties"] == {
+            "ProductName": "WiX Toolset Command-Line Tools",
+            "Manufacturer": "WiX Toolset",
+            "ProductVersion": "7.0.0.0",
+            "ProductCode": "{FEEA287E-456E-4CD8-B168-6F85652232B8}",
+            "UpgradeCode": "{3BA538C0-CCFA-55CC-8001-896D7D1B2FAB}",
+        }
         assert "num_embedded_files" not in features
         assert "network_indicators" not in features
         assert features["window_truncated"] is False
@@ -231,7 +241,14 @@ class TestCrossAuthorRealFile:
         assert not summary.window_truncated
         features = extract_msi_features(_real_node_msi())
         assert features["table_contents_decoded"] is False
-        assert features["package_properties_decoded"] is False
+        assert features["package_properties_decoded"] is True
+        assert features["package_properties"] == {
+            "ProductName": "Node.js",
+            "Manufacturer": "Node.js Foundation",
+            "ProductVersion": "22.23.3",
+            "ProductCode": "{8077DB9D-18D9-4DAF-8CA6-B8CAE42EB734}",
+            "UpgradeCode": "{47C07A3A-42EF-4213-A85D-8F5A59077C28}",
+        }
         assert features["window_truncated"] is False
         assert features["in_window_bytes"] == 31637504
         assert "num_embedded_files" not in features
@@ -321,7 +338,14 @@ class TestCrossLayoutRealFile:
         assert not summary.window_truncated
         features = extract_msi_features(_real_mercurial_msi())
         assert features["table_contents_decoded"] is False
-        assert features["package_properties_decoded"] is False
+        assert features["package_properties_decoded"] is True
+        assert features["package_properties"] == {
+            "ProductName": "Mercurial 1.6.2",
+            "Manufacturer": "Matt Mackall and others",
+            "ProductVersion": "1.6.2",
+            "ProductCode": "{66AB41B3-150E-4232-870F-883B1D03052D}",
+            "UpgradeCode": "{A1CC6134-E945-4399-BE36-EB0017FDF7CF}",
+        }
         assert features["window_truncated"] is False
         assert features["in_window_bytes"] == 5726208
         assert "num_embedded_files" not in features
