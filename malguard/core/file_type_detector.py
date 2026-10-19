@@ -313,13 +313,19 @@ class FileTypeDetector:
         table stream, or the name-mangled layout, or two known tables backed
         by the SummaryInformation property set. Only *names* are read, never
         stream contents, and a Word/XLS/PPT document answers to none of the
-        branches.
+        branches. The read window is the family's bounded inspection window
+        (``MSI_INSPECTION_WINDOW``): real installer databases embed their
+        cabinets first and place the directory beyond the shared 16 MiB
+        analysis window, while remaining under the family's 50 MiB upload
+        cap.
         """
+        from malguard.ml.msi_streams import MSI_INSPECTION_WINDOW
+
         if hasattr(source, "read"):
-            window = source.read(ANALYSIS_WINDOW)
+            window = source.read(MSI_INSPECTION_WINDOW)
         else:
             with open(source, "rb") as handle:
-                window = handle.read(ANALYSIS_WINDOW)
+                window = handle.read(MSI_INSPECTION_WINDOW)
         inventory = _ole_directory_inventory(window)
         if inventory is None:
             # Malformed, truncated or non-CFB content: never guessed into MSI.

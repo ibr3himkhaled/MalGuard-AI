@@ -183,24 +183,30 @@ def build_legacy_office_cfb(
     entries: tuple[tuple[str, int], ...],
     *,
     sector_shift: int = 9,
+    directory_pad_sectors: int = 0,
 ) -> bytes:
     """Build a minimal, structurally valid OLE/CFB container for tests.
 
     Sectors of ``1 << sector_shift`` bytes (512 by default; 4096 reproduces
     the layout real installer packages shipped by modern authoring tools use):
-    a 512-byte header, one FAT sector, and as many chained directory sectors
-    as the ``Root Entry`` plus the given ``(name, type)`` entries (1 =
-    storage, 2 = stream) need. Sectors are laid out at ``(id + 1) *
-    sector_size`` from the file start per MS-CFB section 2.1. Deterministic,
-    synthetic and deliberately *labelled* as a fixture: it is not claimed to
-    be a real Office document or installer. Only its directory is ever
-    parsed -- the fixture carries no stream bodies at all.
+    a 512-byte header, as many FAT sectors as the layout needs, and as many
+    chained directory sectors as the ``Root Entry`` plus the given
+    ``(name, type)`` entries (1 = storage, 2 = stream) need. Sectors are
+    laid out at ``(id + 1) * sector_size`` from the file start per MS-CFB
+    section 2.1. ``directory_pad_sectors`` pushes the directory chain
+    ``sector id`` deeper into the file, reproducing real installers that
+    embed their payload before the database directory (only free padding
+    is written -- the fixture still carries no stream bodies at all).
+    Deterministic, synthetic and deliberately *labelled* as a fixture: it is
+    not claimed to be a real Office document or installer. Only its
+    directory is ever parsed.
     """
     import struct
 
     _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
     sector_size = 1 << sector_shift
     entries_per_sector = sector_size // 128
+    free_entry = 0xFFFFFFFF
     header = bytearray(512)
     header[0:8] = _OLE_MAGIC
     struct.pack_into("<H", header, 30, sector_shift)  # sector shift
@@ -208,27 +214,45 @@ def build_legacy_office_cfb(
     struct.pack_into("<H", header, 26, 0x003E)  # minor version
     header[24] = 4 if sector_shift > 9 else 3   # CFB version: 4 for large sectors
     header[27] = 9                              # mini sector shift
-    struct.pack_into("<I", header, 44, 1)       # one FAT sector
-    struct.pack_into("<I", header, 48, 1)       # directory starts at sector 1
-    struct.pack_into("<I", header, 56, 3)       # lowest directory sector? unused
-    struct.pack_into("<I", header, 76, 0)       # DIFAT[0] -> FAT in sector 0
-
-    fat = bytearray(sector_size)
-    for index in range(sector_size // 4):
-        struct.pack_into("<I", fat, 4 * index, 0xFFFFFFFF)
-    struct.pack_into("<I", fat, 0, 0xFFFFFFFD)   # the FAT sector itself
 
     # Directory: as many chained sectors as the entries need.
     slots_needed = 1 + len(entries)
     dir_sectors = (slots_needed + entries_per_sector - 1) // entries_per_sector
+    fat_entries_per_sector = sector_size // 4
+    if directory_pad_sectors:
+        # Deeper directory: enough FAT sectors to cover every directory id.
+        dir_start = 2 + directory_pad_sectors
+        fat_count = (dir_start + dir_sectors + fat_entries_per_sector - 1) // (
+            fat_entries_per_sector
+        )
+    else:
+        dir_start = 1
+        fat_count = 1
+
+    struct.pack_into("<I", header, 44, fat_count)
+    struct.pack_into("<I", header, 48, dir_start)  # directory starts here
+    struct.pack_into("<I", header, 56, 3)       # lowest directory sector? unused
+    for index in range(min(fat_count, 109)):
+        struct.pack_into("<I", header, 76 + 4 * index, index)  # DIFAT
+
+    fats = [
+        bytearray(sector_size)
+        for _ in range(fat_count)
+    ]
+    for fat_index, fat in enumerate(fats):
+        for index in range(fat_entries_per_sector):
+            struct.pack_into("<I", fat, 4 * index, free_entry)
+        struct.pack_into("<I", fat, 4 * fat_index, 0xFFFFFFFD)  # itself
+
     directory = bytearray(dir_sectors * sector_size)
     for dir_sector in range(dir_sectors):
-        chain_id = 1 + dir_sector
-        fat[4 * chain_id : 4 * chain_id + 4] = struct.pack(
+        chain_id = dir_start + dir_sector
+        fat = fats[chain_id // fat_entries_per_sector]
+        offset = 4 * (chain_id % fat_entries_per_sector)
+        fat[offset : offset + 4] = struct.pack(
             "<I",
             0xFFFFFFFE if dir_sector == dir_sectors - 1 else chain_id + 1,
         )
-        struct.pack_into("<I", header, 76, 0)    # DIFAT[0] -> FAT in sector 0
 
     def _entry(slot: int, name: str, object_type: int) -> None:
         encoded = name.encode("utf-16-le") + b"\x00\x00"
@@ -244,12 +268,18 @@ def build_legacy_office_cfb(
         _entry(slot, name, object_type)
         slot += 1
 
-    # Sectors live at (id + 1) * sector_size: the header occupies the first
-    # 512 bytes, the FAT is sector 0, the directory chain starts at sector 1.
-    out = bytearray((dir_sectors + 2) * sector_size)
+    # Sectors live at (id + 1) * sector_size, each spanning [(id+1)*size,
+    # (id+2)*size): the header occupies the first 512 bytes, the FAT sectors
+    # follow from sector 0 and the directory chain starts at ``dir_start``
+    # (padding sectors stay zero-filled). The file ends where the last
+    # directory sector ends.
+    out = bytearray((dir_start + dir_sectors + 1) * sector_size)
     out[0:512] = header
-    out[sector_size : 2 * sector_size] = fat
-    out[2 * sector_size : 2 * sector_size + len(directory)] = directory
+    for fat_index, fat in enumerate(fats):
+        out[(fat_index + 1) * sector_size : (fat_index + 2) * sector_size] = fat
+    out[(dir_start + 1) * sector_size : (dir_start + 1) * sector_size + len(directory)] = (
+        directory
+    )
     return bytes(out)
 
 

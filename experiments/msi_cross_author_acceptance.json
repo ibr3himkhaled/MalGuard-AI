@@ -1,0 +1,85 @@
+{
+  "sprint": "msi_cross_author_acceptance",
+  "decision": "MSI_CROSS_AUTHOR_ACCEPTANCE_PASSED_WITH_FIX",
+  "date": "2026-10-19",
+  "base_commit": "27ec328",
+  "commit_message": "fix(msi): inspect with the family's upload-capped window; accept genuine installers whose directory lives beyond the shared 16 MiB window (MSI_CROSS_AUTHOR_ACCEPTANCE_PASSED_WITH_FIX)",
+  "genuine_packages_tested": 1,
+  "sample": {
+    "name": "node-v22.23.3-x64.msi",
+    "product": "Node.js v22.23.3 (LTS) Windows Installer database, 64-bit",
+    "source": "official Node.js dist server (nodejs.org/dist/latest-v22.x/)",
+    "bytes": 31637504,
+    "sha256": "1c0efc8449987e7da5d184786a0a96da83ffa11d334421201e5c09b93017cb8d",
+    "sha256_published_by_official_record": true,
+    "sha256_matched": true,
+    "checksum_record": "dist SHASUMS256.txt (GPG-signable record; .asc available; GPG key chain NOT verified locally - recorded limitation)",
+    "authenticode": "Valid (CN=OpenJS Foundation, O=OpenJS Foundation; Microsoft RSA timestamp authority)",
+    "signer_differs_from_first_package": true,
+    "cfb_magic_offset0": true,
+    "staging": "out-of-repo real-sample corpus, index entry msi_cross_author; never committed",
+    "validated_at": "2026-10-19"
+  },
+  "real_structure_observed": {
+    "cfb_layout": "CFB v4, 4096-byte sectors",
+    "streams": 58,
+    "duplicate_stream_names": 0,
+    "directory_position": "beyond the shared 16 MiB analysis window (~20+ MiB into the file)",
+    "name_layout": "mangled authoring-tool encoding (same \\u4840 family as the first package; encoded _StringPool/_StringData) plus plain \\x05SummaryInformation",
+    "plain_table_names_recognized": 0,
+    "table_contents_decoded": false
+  },
+  "defect_found_and_fixed": {
+    "location": "malguard/core/file_type_detector.py _confirm_msi, malguard/analyzers/msi/package.py inspect_msi_file",
+    "bug": "the MSI confirm and analyzer read the shared 16 MiB analysis window; the genuine Node installer (31.6 MB, ordinary official-installer size) embeds its payload before the database directory, so the directory lay beyond the window: honest cfb_directory_unreadable + window_truncated=true, and a verified installer was refused as 'no MSI database evidence'",
+    "fix": "msi_streams.MSI_INSPECTION_WINDOW = 50 MiB, aligned with the family's existing upload cap (malguard.security.limits 'msi': 50 MiB); used by _confirm_msi and inspect_msi_file only; directory-entry names only, never stream bodies; legacy Office and other families keep the shared 16 MiB window",
+    "regression_tests": [
+      "tests/unit/test_analyzers/test_msi_analyzer.py::TestDirectoryBeyondTheSharedWindow (deep-directory MSI confirmed via bytes and path detection and fully inventoried; deep-directory generic CFB still refused; truncation flag honesty kept)",
+      "build_legacy_office_cfb gained directory_pad_sectors (default 0, byte-identical output; free padding reproduces real payload-before-directory layouts)"
+    ],
+    "scope": "two window constants + docstrings; no detector rule loosened, no publisher-specific branch, no table decoding added"
+  },
+  "real_file_results": {
+    "detection": "msi from content, mime application/x-msi, no error, no legacy/generic misrouting",
+    "analyzer": "inventory readable and confirmed; stream_count 58 complete; names recorded under the 48-name bounded-recording cap; 0 duplicates; in_window_bytes == file_size == 31637504; not truncated",
+    "api_workflow": "real authenticated upload -> completed; verdict inconclusive; risk_score 0.0 (never scored); risk_score_basis 'static analysis indicators only; no model prediction was available'; breakdown empty",
+    "ml_isolation": "exactly one InferenceService.predict call ({file_type: 'msi', target_analyzer: 'universal', scored: false}); refusal verbatim \"was not trained on 'msi' files; supported file types: pe, apk, pdf\"; no candidate selected, no prediction executed",
+    "history_and_health": "history row file_type msi; /health healthy after analysis"
+  },
+  "cross_package_comparison": {
+    "wix_v7": {"bytes": 12365824, "cfb": "v4/4096B", "streams": 42, "directory": "inside 16 MiB window", "mangled": true},
+    "node_v22": {"bytes": 31637504, "cfb": "v4/4096B", "streams": 58, "directory": "beyond 16 MiB window", "mangled": true},
+    "note": "both confirmed by the same publisher-agnostic identity rule; the window fix is generic, not a sample exception"
+  },
+  "tests": {
+    "gated_real_file_suite": {"tests/integration/test_msi_real_file_acceptance.py": {"run": 10, "skipped": 0}},
+    "focused_fix_regressions": {"TestDirectoryBeyondTheSharedWindow": 2},
+    "regressions": {
+      "tests/unit/test_analyzers + document-feature candidate suites": 281,
+      "msi/legacy/ooxml/elf/workflow/contract/dashboard/file-type-validation integration": 148,
+      "capability-routing + inference-service + compatibility-matrix": 110
+    },
+    "lint": "ruff check on all touched files: All checks passed!"
+  },
+  "artifact_hashes_after_sprint": {
+    "models/xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+    "models/lightgbm_v1.0.joblib": "71cea658cb6f875882965f107915a1be33e2d88c6aaeccdb636f75a091ded5fe",
+    "models/random_forest_v1.0.joblib": "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd"
+  },
+  "model_state": "no model trained, activated, promoted, replaced or modified; no schema, threshold, compatibility entry or sidecar changed",
+  "limitations": [
+    "both real packages happen to use CFB v4 / 4 KiB sectors and mangled names; a plain-name 512-byte-sector real installer remains covered only by synthetic fixtures",
+    "the dist SHASUMS256.txt GPG signature/key chain was not verified locally (record limitation)",
+    "two packages do not establish universal MSI reliability"
+  ],
+  "safety": {
+    "msi_installed_or_executed": false,
+    "msiexec_or_installer_service_called": false,
+    "custom_actions_or_payloads_run": false,
+    "stream_bodies_or_cabinets_read_or_extracted": false,
+    "network_requests_or_scanning_services": false,
+    "signature_verification_method": "Windows Authenticode metadata check only (Get-AuthenticodeSignature) plus the officially published SHASUMS256.txt record",
+    "repository_contents": "no installer binary, raw package data, scratch path or credential committed",
+    "push_to_remote": false
+  }
+}

@@ -30,7 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from malguard.ml.document_features import ANALYSIS_WINDOW, _ole_directory_inventory
+from malguard.ml.document_features import _ole_directory_inventory
 from malguard.ml.msi_streams import msi_identity_from_names
 
 #: Directory names recorded per summary; the inventory of a real installer is
@@ -61,10 +61,17 @@ class MsiSummary:
 
 
 def inspect_msi_file(file_path: Path) -> MsiSummary:
-    """Structurally inspect, never execute or install, one MSI package."""
+    """Structurally inspect, never execute or install, one MSI package.
+
+    Reads the family's bounded inspection window (``MSI_INSPECTION_WINDOW``,
+    aligned with the 50 MiB upload cap): real installer databases place the
+    directory beyond the shared 16 MiB analysis window.
+    """
+    from malguard.ml.msi_streams import MSI_INSPECTION_WINDOW
+
     file_size = file_path.stat().st_size
     with open(file_path, "rb") as handle:
-        window = handle.read(ANALYSIS_WINDOW)
+        window = handle.read(MSI_INSPECTION_WINDOW)
     return inspect_msi_bytes(window, file_size)
 
 

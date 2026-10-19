@@ -70,6 +70,17 @@ MSI_TABLE_STREAMS: frozenset[str] = frozenset(
 #: (the common authoring-tool name mangling).
 MSI_MANGLE_PREFIX = "\u4840"
 
+#: Bounded read window for *MSI inspection* (detector confirm and analyzer
+#: inventory). Real installer databases routinely exceed the shared 16 MiB
+#: analysis window with the directory beyond it -- large official packages
+#: embed their cabinets first and the directory lands 20-40 MiB into the
+#: file (observed in real-file acceptance). The family's upload cap is
+#: 50 MiB (``malguard.security.limits``), so this one-shot read never
+#: exceeds an already-accepted body and keeps inspection bounded; only
+#: directory-entry *names* inside it are read, never stream bodies.
+MSI_INSPECTION_WINDOW = 50 * 1024 * 1024
+
+
 #: The exact mangled forms of the ``_StringPool`` and ``_StringData`` system
 #: streams; their presence identifies the mangled string-pool pair itself.
 _MANGLED_STRING_POOL = "\u4840\u3f3f\u4577\u446c\u3e6a\u44b2\u482f"

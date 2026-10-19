@@ -16,6 +16,7 @@ from malguard.analyzers.msi.features import extract_msi_features
 from malguard.analyzers.msi.package import inspect_msi_bytes, inspect_msi_file
 from malguard.common.constants import FileType
 from malguard.core.file_type_detector import file_type_detector
+from malguard.ml.document_features import ANALYSIS_WINDOW
 from tests.conftest import (
     MSI_MANGLED_STRING_DATA,
     MSI_MANGLED_STRING_POOL,
@@ -240,16 +241,32 @@ class TestRiskAndVerdictSemantics:
         assert from_file.mangled_string_pool_present is True
         assert from_file.mangled_table_streams_present is True
 
-    def test_out_of_window_msi_is_flagged_honestly(self, tmp_path) -> None:
+    def test_overshared_window_fixtures_are_fully_inspected_now(self, tmp_path) -> None:
+        """A 17 MiB package used to hit the shared 16 MiB analysis window
+        (``window_truncated``); real installers of this size class were
+        honestly refused for having no readable directory. Since the cross-
+        author real-file acceptance, MSI inspection uses the family's
+        bounded window (``MSI_INSPECTION_WINDOW``, aligned with the 50 MiB
+        upload cap), so every acceptable package is fully covered and the
+        flag is reserved for bodies larger than the cap (refused at upload,
+        never reachable through this path -- still honest in the API)."""
         path = tmp_path / "installer.msi"
         padded = HARMLESS_MSI + b"\x00" * (17 * 1024 * 1024)
         path.write_bytes(padded)
         summary = inspect_msi_file(path)
-        assert summary.window_truncated is True
-        assert summary.confirmed is True  # directory still inside the window
+        assert summary.window_truncated is False
+        assert summary.confirmed is True
+        assert summary.in_window_bytes == summary.file_size
         features = extract_msi_features(path)
-        assert features["window_truncated"] is True
-        assert features["in_window_bytes"] == 16 * 1024 * 1024
+        assert features["window_truncated"] is False
+        assert features["in_window_bytes"] == features["file_size"]
+
+    def test_window_truncation_flag_stays_honest_for_api_users(self,) -> None:
+        """The honest flag itself remains: an analysis window smaller than
+        the declared file is reported, never silently ignored."""
+        summary = inspect_msi_bytes(HARMLESS_MSI[:512], file_size=len(HARMLESS_MSI))
+        assert summary.window_truncated is True
+        assert summary.in_window_bytes == 512
 
 
 # ---- guard: streaming fixtures never degrade into false MSI claims ----
@@ -330,3 +347,56 @@ class TestNon512SectorCfbLayout:
         assert file_type_detector.detect_from_bytes(msi, "probe.msi").file_type == (
             FileType.MSI.value
         )
+
+
+class TestDirectoryBeyondTheSharedWindow:
+    """Real installers embed their payload before the database directory.
+
+    The genuine second-publisher sample (Node.js, ~31.6 MB) places its CFB
+    directory beyond the shared 16 MiB analysis window the legacy-Office
+    confirm still uses, so only the MSI family's bounded inspection window
+    (``MSI_INSPECTION_WINDOW``, aligned with the family's 50 MiB upload cap)
+    can reach it. ``build_legacy_office_cfb(directory_pad_sectors=...)``
+    reproduces that layout with free padding -- never a stream body.
+    """
+
+    def test_deep_directory_msi_is_confirmed_and_fully_inventoried(
+        self, tmp_path
+    ) -> None:
+        data = build_legacy_office_cfb(
+            (
+                (MSI_MANGLED_STRING_POOL, 2),
+                ("\x05SummaryInformation", 2),
+                (MSI_MANGLED_STRING_DATA, 2),
+            ),
+            sector_shift=12,
+            directory_pad_sectors=4600,
+        )
+        assert len(data) > ANALYSIS_WINDOW  # deeper than the shared window
+        validation = file_type_detector.detect_from_bytes(data, "installer.msi")
+        assert validation.valid
+        assert validation.file_type == FileType.MSI.value
+
+        directory_probe = tmp_path / "installer.msi"
+        directory_probe.write_bytes(data)
+        set_path_validation = file_type_detector.detect(directory_probe)
+        assert set_path_validation.valid
+        assert set_path_validation.file_type == FileType.MSI.value
+
+        summary = inspect_msi_bytes(data, len(data))
+        assert summary.inventory_readable
+        assert summary.confirmed
+        assert len(summary.stream_names) == 3
+        assert summary.summary_information_stream
+        assert summary.in_window_bytes == len(data)
+        assert not summary.window_truncated
+
+    def test_deep_directory_generic_cfb_is_still_refused(self, tmp_path) -> None:
+        data = build_legacy_office_cfb(
+            (("OpaqueData", 2),),
+            sector_shift=12,
+            directory_pad_sectors=4600,
+        )
+        validation = file_type_detector.detect_from_bytes(data, "opaque.msi")
+        assert not validation.valid
+        assert validation.file_type == FileType.UNKNOWN.value
