@@ -158,6 +158,16 @@ DEFAULT_DIRECTORY_COLUMNS = (
     ("DirectoryParent", 0x9D14),
     ("DefaultDir", 0x9D14),
 )
+DEFAULT_FEATURE_COLUMNS = (
+    ("Feature", 0x9D14),
+    ("Feature_Parent", 0x9D14),
+    ("Title", 0x9D14),
+    ("Description", 0x9D14),
+    ("Display", 0x8502),
+    ("Level", 0x8502),
+    ("Directory_", 0x9D14),
+    ("Attributes", 0x8502),
+)
 
 
 def _encode_payloads(
@@ -251,6 +261,8 @@ def _encode_payloads(
     shortcut_columns: tuple[tuple[str, int], ...] = DEFAULT_SHORTCUT_COLUMNS,
     directory_rows: tuple[tuple[str, str, str], ...] = (),
     directory_columns: tuple[tuple[str, int], ...] = DEFAULT_DIRECTORY_COLUMNS,
+    feature_rows: tuple[tuple[str, str | None], ...] = (),
+    feature_columns: tuple[tuple[str, int], ...] = DEFAULT_FEATURE_COLUMNS,
 ) -> dict[str, bytes]:
     """Build the database stream bodies for one synthetic database.
 
@@ -826,6 +838,36 @@ def _encode_payloads(
             put("defaultdir", intern(default_dir))
         return values
 
+    def feature_value_columns(
+        rows: tuple[tuple[str, str | None], ...],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the Feature table.
+
+        ``rows`` are ``(feature, feature_parent)`` tuples; other
+        documented columns are emitted as nulls. ``feature_parent`` of
+        ``None`` is the documented root feature.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: object) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        for feature, parent in rows:
+            put("feature", intern(feature))
+            put("feature_parent", intern(parent) if parent is not None else 0)
+            put("title", 0)
+            put("description", 0)
+            put("display", 0)
+            put("level", 0)
+            put("directory_", 0)
+            put("attributes", 0)
+        return values
+
     # ---- File table (only when rows are requested) -----------------------
     if file_rows:
         table_specs.append(
@@ -966,6 +1008,15 @@ def _encode_payloads(
                 directory_value_columns(directory_rows, directory_columns),
             )
         )
+    if feature_rows:
+        table_specs.append(
+            (
+                "feature",
+                intern("Feature"),
+                [(intern(n), t) for n, t in feature_columns],
+                feature_value_columns(feature_rows, feature_columns),
+            )
+        )
 
     # ---- pool / data ------------------------------------------------------
     data = bytearray()
@@ -1041,6 +1092,7 @@ def build_msi_database_bytes(
         "servicecontrol",
         "shortcut",
         "directory",
+        "feature",
     ),
     mangled: bool = True,
     sector_shift: int = 9,
@@ -1137,6 +1189,8 @@ def build_msi_database_bytes(
     shortcut_columns: tuple[tuple[str, int], ...] = DEFAULT_SHORTCUT_COLUMNS,
     directory_rows: tuple[tuple[str, str, str], ...] = (),
     directory_columns: tuple[tuple[str, int], ...] = DEFAULT_DIRECTORY_COLUMNS,
+    feature_rows: tuple[tuple[str, str | None], ...] = (),
+    feature_columns: tuple[tuple[str, int], ...] = DEFAULT_FEATURE_COLUMNS,
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
     ui_override: bytes | None = None,
@@ -1147,6 +1201,7 @@ def build_msi_database_bytes(
     service_control_override: bytes | None = None,
     shortcut_override: bytes | None = None,
     directory_override: bytes | None = None,
+    feature_override: bytes | None = None,
     file_override: bytes | None = None,
     component_override: bytes | None = None,
     media_override: bytes | None = None,
@@ -1198,6 +1253,8 @@ def build_msi_database_bytes(
         shortcut_columns=shortcut_columns,
         directory_rows=directory_rows,
         directory_columns=directory_columns,
+        feature_rows=feature_rows,
+        feature_columns=feature_columns,
     )
     bodies.update(
         {
@@ -1220,6 +1277,7 @@ def build_msi_database_bytes(
                 ("servicecontrol", service_control_override),
                 ("shortcut", shortcut_override),
                 ("directory", directory_override),
+                ("feature", feature_override),
             )
             if override is not None
         }
@@ -1280,6 +1338,7 @@ def _write_cfb(
                 "servicecontrol": "ServiceControl",
                 "shortcut": "Shortcut",
                 "directory": "Directory",
+                "feature": "Feature",
             }.get(name, name)
             pname = (
                 encode_stream_name(title_case, is_table=True)
@@ -5243,6 +5302,59 @@ SHORTCUT_ROWS = (
         7,
         None,
     ),
+    # case-variant Feature identifier: resolves casefolded
+    (
+        "ShortcutF",
+        "ProgramMenuDir",
+        "CaseVariant",
+        "WixExe",
+        "DOCUMENTATIONFEATURE",
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ),
+    # complete Feature basis and a genuinely absent identifier
+    (
+        "ShortcutG",
+        "ProgramMenuDir",
+        "GhostFeat",
+        "WixExe",
+        "GhostFeature",
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ),
+    # duplicated Feature primary keys -> explicit ambiguity
+    (
+        "ShortcutH",
+        "ProgramMenuDir",
+        "AmbigTarget",
+        "WixExe",
+        "dupfeature",
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ),
+)
+FIXTURE_FEATURES = (
+    ("CoreFeature", None),
+    ("DocumentationFeature", "CoreFeature"),
+    ("DupFeature", None),
+    ("DUPFEATURE", None),  # casefold duplicate of DupFeature
+    ("OrphanFeature", "GhostParent"),
+    ("F" * 42, None),  # over-length key: exceeds the documented 38 maximum
 )
 FIXTURE_DIRECTORIES = (
     ("ProgramMenuDir", "TARGETDIR", "AppMenuDir"),
@@ -5256,24 +5368,31 @@ def test_shortcut_full_classification() -> None:
             file_rows=FIXTURE_FILES,
             component_rows=FIXTURE_COMPONENTS,
             directory_rows=FIXTURE_DIRECTORIES,
+            feature_rows=FIXTURE_FEATURES,
             shortcut_rows=SHORTCUT_ROWS,
         )
     )
     sc = result.shortcuts
     assert sc.status == "decoded" and sc.decoded
-    assert (sc.rows_read, sc.rows_decoded, sc.rows_invalid) == (5, 5, 0)
+    assert (sc.rows_read, sc.rows_decoded, sc.rows_invalid) == (8, 8, 0)
     assert sc.duplicate_shortcut_rows == 1
     assert sc.directory_basis_status == "decoded"
     assert sc.directory_names_known == 2
     assert sc.file_basis_status == "decoded"
     assert sc.file_keys_known == 4
+    assert sc.feature_basis_status == "decoded"
+    assert sc.feature_keys_known == 4
     assert sc.component_names_known == 2
-    assert (sc.directory_references_resolved, sc.directory_references_unresolved) == (4, 1)
-    assert sc.component_references_resolved == 4
+    assert (sc.directory_references_resolved, sc.directory_references_unresolved) == (7, 1)
+    assert sc.component_references_resolved == 7
     assert sc.component_references_missing == 1
     assert (sc.targets_file_resolved, sc.targets_file_missing) == (1, 2)
     assert sc.targets_formatted == 1
-    assert sc.targets_unknown == 1
+    assert sc.targets_unknown == 0
+    assert sc.targets_feature_resolved == 2
+    assert sc.targets_feature_missing == 1
+    assert sc.targets_feature_ambiguous == 1
+    assert sc.targets_feature_unavailable_basis == 0
     assert sc.icon_present_rows == 1
     assert sc.hotkey_present_rows == 1
     assert sc.show_cmd_counts == {
@@ -5283,7 +5402,7 @@ def test_shortcut_full_classification() -> None:
     }
     assert sc.unknown_show_cmd_rows == 0
 
-    first, second, third, fourth, fifth = sc.entries
+    first, second, third, fourth, fifth, sixth, seventh, eighth = sc.entries
     assert first["name"] == "Read Me First"
     assert first["name_representation"] == "short_and_long"
     assert first["description"] == "Launches the readme"
@@ -5319,11 +5438,33 @@ def test_shortcut_full_classification() -> None:
     assert third["component_status"] == "unresolved"
     assert third["show_cmd_status"] == "absent"
     assert third["hotkey_status"] == "present"
-    assert fourth["target_category"] == "unknown"
+    # documented Shortcut-table semantics: unbracketed Target is an
+    # advertised Feature identifier reference, resolved casefolded
+    assert fourth["target_category"] == "advertised_feature_reference"
+    assert fourth["target_status"] == "resolved"
     assert fourth["hotkey_status"] == "absent"
     assert fifth["show_cmd_label"] == "minimized_window"
     assert fifth["target_status"] == "unresolved"
     assert fifth["description_status"] == "decoded"
+    # case-variant Feature identifier matches per MSI identifier rules
+    assert sixth["target_category"] == "advertised_feature_reference"
+    assert sixth["target_status"] == "resolved"
+    # complete Feature basis and a genuinely absent identifier -> unresolved
+    assert seventh["target_category"] == "advertised_feature_reference"
+    assert seventh["target_status"] == "unresolved"
+    # duplicated Feature primary keys -> explicit ambiguity
+    assert eighth["target_category"] == "advertised_feature_reference"
+    assert eighth["target_status"] == "ambiguous"
+
+    features = result.features
+    assert features.status == "decoded" and features.decoded
+    assert (features.rows_read, features.rows_decoded, features.rows_invalid) == (6, 6, 0)
+    assert features.rows_truncated is False
+    assert features.keys_known == 4
+    assert features.duplicate_feature_keys == 1
+    assert features.invalid_feature_keys == 1  # documented 38-char maximum
+    assert (features.parent_references_absent, features.parent_references_resolved) == (4, 1)
+    assert features.parent_references_unresolved == 1
 
 
 def test_shortcut_absent_and_empty_table() -> None:
@@ -5462,12 +5603,13 @@ def test_shortcut_misaligned_columns_mirror_and_v4() -> None:
             file_rows=FIXTURE_FILES,
             component_rows=FIXTURE_COMPONENTS,
             directory_rows=FIXTURE_DIRECTORIES,
+            feature_rows=FIXTURE_FEATURES,
             shortcut_rows=SHORTCUT_ROWS,
             sector_shift=12,  # CFB v4: 4096-byte sectors
         )
     ).shortcuts
     assert v4.status == "decoded"
-    assert v4.rows_decoded == 5
+    assert v4.rows_decoded == 8
     assert v4.targets_file_resolved == 1
 
 
@@ -5562,6 +5704,7 @@ def test_shortcut_privacy_and_sanitization() -> None:
 def test_shortcut_status_vocabularies() -> None:
     from malguard.analyzers.msi.database import (
         DIRECTORY_BASIS_STATUSES,
+        FEATURE_STATUSES,
         SHORTCUT_FIELD_STATUSES,
         SHORTCUT_NAME_REPRESENTATIONS,
         SHORTCUT_PRESENCE_STATUSES,
@@ -5569,6 +5712,7 @@ def test_shortcut_status_vocabularies() -> None:
         SHORTCUT_SHOW_CMD_VALUES,
         SHORTCUT_STATUSES,
         SHORTCUT_TARGET_CATEGORIES,
+        SHORTCUT_TARGET_RESOLUTION_STATUSES,
     )
 
     assert dict(SHORTCUT_SHOW_CMD_VALUES) == {
@@ -5579,6 +5723,7 @@ def test_shortcut_status_vocabularies() -> None:
     assert set(SHORTCUT_TARGET_CATEGORIES) == {
         "file_table_reference",
         "formatted_property_reference",
+        "advertised_feature_reference",
         "unknown",
     }
     assert set(SHORTCUT_NAME_REPRESENTATIONS) == {"short_and_long", "short_only"}
@@ -5598,6 +5743,14 @@ def test_shortcut_status_vocabularies() -> None:
         "not_attempted", "decoded", "shortcut_table_absent", "unreadable",
         "refs_too_wide", "codepage_unsupported", "limit_exceeded",
         "schema_unsupported",
+    }
+    assert set(FEATURE_STATUSES) == {
+        "not_attempted", "decoded", "feature_table_absent", "unreadable",
+        "refs_too_wide", "codepage_unsupported", "limit_exceeded",
+        "schema_unsupported",
+    }
+    assert set(SHORTCUT_TARGET_RESOLUTION_STATUSES) == {
+        "resolved", "unresolved", "ambiguous", "unavailable", None
     }
 
 
@@ -5630,6 +5783,8 @@ def test_features_expose_shortcut_allowlists(tmp_path) -> None:
         "directory_names_known",
         "file_basis_status",
         "file_keys_known",
+        "feature_basis_status",
+        "feature_keys_known",
         "component_names_known",
         "directory_references_resolved",
         "directory_references_unresolved",
@@ -5642,6 +5797,10 @@ def test_features_expose_shortcut_allowlists(tmp_path) -> None:
         "targets_file_unknown_basis",
         "targets_formatted",
         "targets_unknown",
+        "targets_feature_resolved",
+        "targets_feature_missing",
+        "targets_feature_ambiguous",
+        "targets_feature_unavailable_basis",
         "icon_present_rows",
         "hotkey_present_rows",
         "show_cmd_counts",
@@ -5681,6 +5840,158 @@ def test_summary_wires_shortcut_inventory(tmp_path) -> None:
     summary = inspect_msi_bytes(path.read_bytes())
     assert summary.shortcut_attempted
     assert summary.shortcut_status == "decoded"
-    assert summary.shortcut_inventory["rows_decoded"] == 5
+    assert summary.shortcut_inventory["rows_decoded"] == 8
     assert summary.shortcut_inventory["targets_file_resolved"] == 1
     assert summary.shortcut_inventory["duplicate_shortcut_rows"] == 1
+
+
+def test_feature_schema_refusals_and_failures() -> None:
+    # schema refusals: the Feature PK and Feature_Parent must be strings
+    for columns, expected in (
+        (
+            (("Feature", 0x8502),) + DEFAULT_FEATURE_COLUMNS[1:],
+            "feature:feature_column_missing_or_not_string",
+        ),
+        (
+            DEFAULT_FEATURE_COLUMNS[:1]
+            + (("Feature_Parent", 0x8502),)
+            + DEFAULT_FEATURE_COLUMNS[2:],
+            "feature:featureparent_column_not_string",
+        ),
+    ):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                feature_rows=FIXTURE_FEATURES[:1],
+                feature_columns=columns,
+            )
+        )
+        assert result.features.status == "schema_unsupported", expected
+        assert result.features.detail == expected
+
+    # malformed _Columns metadata mirrors into all inventories incl. Feature
+    mirrored = decode_database_inventory(
+        build_msi_database_bytes(columns_override=b"\x01\x00")
+    )
+    assert (
+        mirrored.features.status,
+        mirrored.features.detail,
+    ) == ("unreadable", "column_rows_misaligned")
+
+    # misaligned Feature rows fail without affecting the Shortcut decode
+    misaligned = decode_database_inventory(
+        build_msi_database_bytes(
+            feature_rows=FIXTURE_FEATURES,
+            feature_override=b"\x01",
+            shortcut_rows=SHORTCUT_ROWS,
+        )
+    )
+    assert (misaligned.features.status, misaligned.features.detail) == (
+        "unreadable",
+        "table_rows_misaligned",
+    )
+    assert misaligned.shortcuts.status == "decoded"
+    assert misaligned.shortcuts.feature_keys_known == 0
+
+    # cyclic FAT chains terminate safely
+    looped = decode_database_inventory(
+        build_msi_database_bytes(feature_rows=FIXTURE_FEATURES, fat_loop_for="feature")
+    ).features
+    assert looped.status == "unreadable"
+
+    # null / bad Feature PK cells: rows_invalid, no key retained.
+    # DEFAULT_FEATURE_COLUMNS packs as 2 string PK cols, 2 string metadata
+    # cols, 3 int cols and 1 int Attributes col -> a 16-bit-cell row.
+    def feature_row2(pk, parent) -> bytes:
+        return (
+            struct.pack("<2H", pk, parent)  # Feature, Feature_Parent
+            + struct.pack("<2H", 0, 0)      # Title, Description
+            + struct.pack("<3H", 0, 0, 0)   # Display, Level, Directory_
+            + struct.pack("<1H", 0)         # Attributes
+        )
+
+    null_pk = decode_database_inventory(
+        build_msi_database_bytes(
+            feature_rows=FIXTURE_FEATURES[:1],
+            feature_override=feature_row2(0, 0),
+        )
+    ).features
+    assert (null_pk.rows_read, null_pk.rows_decoded, null_pk.rows_invalid) == (1, 0, 1)
+    assert null_pk.keys_known == 0
+
+    # Feature keys never appear in any serialized output
+    import json
+
+    serialized = json.dumps(
+        decode_database_inventory(
+            build_msi_database_bytes(
+                file_rows=FIXTURE_FILES,
+                component_rows=FIXTURE_COMPONENTS,
+                directory_rows=FIXTURE_DIRECTORIES,
+                feature_rows=FIXTURE_FEATURES,
+                shortcut_rows=SHORTCUT_ROWS,
+            )
+        ).features.as_payload()
+    )
+    for secret in ("CoreFeature", "DocumentationFeature", "DupFeature", "OrphanFeature"):
+        assert secret not in serialized, secret
+
+
+def test_features_expose_allowlists(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            directory_rows=FIXTURE_DIRECTORIES,
+            feature_rows=FIXTURE_FEATURES,
+            shortcut_rows=SHORTCUT_ROWS,
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["feature_status"] == "decoded"
+    assert features["feature_decoded"] is True
+    fi = features["feature_inventory"]
+    assert set(fi) == {
+        "status",
+        "detail",
+        "decoded",
+        "rows_read",
+        "rows_decoded",
+        "rows_invalid",
+        "rows_truncated",
+        "duplicate_feature_keys",
+        "invalid_feature_keys",
+        "keys_known",
+        "parent_references_absent",
+        "parent_references_resolved",
+        "parent_references_unresolved",
+    }
+    assert set(features) == set(features) | {
+        "feature_attempted",
+        "feature_status",
+        "feature_decoded",
+        "feature_inventory",
+    }
+    assert features["feature_inventory"]["keys_known"] == 4
+    assert not any("risk" in key or "verdict" in key for key in features)
+    assert features["table_contents_decoded"] is False
+
+
+def test_summary_wires_feature_inventory(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            file_rows=FIXTURE_FILES,
+            component_rows=FIXTURE_COMPONENTS,
+            directory_rows=FIXTURE_DIRECTORIES,
+            feature_rows=FIXTURE_FEATURES,
+            shortcut_rows=SHORTCUT_ROWS,
+        )
+    )
+    summary = inspect_msi_bytes(path.read_bytes())
+    assert summary.feature_attempted
+    assert summary.feature_status == "decoded"
+    assert summary.feature_inventory["rows_decoded"] == 6
+    assert summary.feature_inventory["duplicate_feature_keys"] == 1
+    assert summary.feature_inventory["invalid_feature_keys"] == 1
+    assert summary.shortcut_inventory["targets_feature_resolved"] == 2

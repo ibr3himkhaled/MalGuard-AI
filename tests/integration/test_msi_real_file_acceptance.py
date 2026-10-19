@@ -1253,12 +1253,28 @@ class TestRealShortcutInventory:
         # earlier sprints stay intact beside the absence
         assert features["service_install_status"] == "service_install_table_absent"
         assert features["custom_action_status"] == "decoded"
+        # the Feature table decodes even with no Shortcut table present
+        assert features["feature_status"] == "decoded"
+        assert features["feature_decoded"] is True
+        assert features["feature_inventory"]["keys_known"] == 1
+        assert features["feature_inventory"]["rows_read"] == 1
+        assert features["feature_inventory"]["duplicate_feature_keys"] == 0
 
     def test_node_shortcuts(self) -> None:
         from malguard.analyzers.msi.features import extract_msi_features
 
-        sc = self._sc(extract_msi_features(_real_node_msi()))
+        features = extract_msi_features(_real_node_msi())
+        sc = self._sc(features)
         assert sc["status"] == "decoded"
+        # Feature inventory: 7 documented keys, 5 roots + 2 resolved parents
+        fi = features["feature_inventory"]
+        assert features["feature_status"] == "decoded"
+        assert fi["rows_read"] == 7 and fi["keys_known"] == 7
+        assert fi["duplicate_feature_keys"] == 0 and fi["invalid_feature_keys"] == 0
+        assert (fi["parent_references_absent"], fi["parent_references_resolved"]) == (5, 2)
+        # shortcut basis: decoded but no bare targets to resolve
+        assert sc["feature_basis_status"] == "decoded"
+        assert sc["targets_feature_resolved"] == 0
         assert (sc["rows_read"], sc["rows_decoded"], sc["rows_invalid"]) == (4, 4, 0)
         assert sc["duplicate_shortcut_rows"] == 0
         # Directory table decoded (minimal internal basis): every ref resolves
@@ -1301,18 +1317,26 @@ class TestRealShortcutInventory:
         assert fourth["arguments_status"] == "present_not_exposed"
 
     def test_mercurial_shortcuts(self) -> None:
+        import json as _json
+
         from malguard.analyzers.msi.features import extract_msi_features
 
-        sc = self._sc(extract_msi_features(_real_mercurial_msi()))
+        features = extract_msi_features(_real_mercurial_msi())
+        sc = self._sc(features)
         assert sc["status"] == "decoded"
         assert (sc["rows_read"], sc["rows_decoded"], sc["rows_invalid"]) == (4, 4, 0)
         assert sc["directory_names_known"] == 56
         assert sc["directory_references_resolved"] == 4
         assert sc["component_references_resolved"] == 4
-        # three bare-identifier targets (advertised-feature-key-or-literal
-        # ambiguity) stay honestly unknown; one bracketed property target
-        assert sc["targets_unknown"] == 3
+        # documented Shortcut-table semantics: the three bare identifiers
+        # are advertised Feature references and resolve casefolded against
+        # the decoded Feature inventory (keys withheld)
+        assert sc["feature_basis_status"] == "decoded"
+        assert sc["feature_keys_known"] == 5
+        assert sc["targets_feature_resolved"] == 3
+        assert (sc["targets_feature_missing"], sc["targets_feature_ambiguous"]) == (0, 0)
         assert sc["targets_formatted"] == 1
+        assert sc["targets_unknown"] == 0
         assert (sc["targets_file_resolved"], sc["targets_file_missing"]) == (0, 0)
         # icons are reference-presence only; payloads never read
         assert sc["icon_present_rows"] == 4
@@ -1326,6 +1350,18 @@ class TestRealShortcutInventory:
             "Mercurial Ignore Files",
             "Mercurial Configuration Files",
         ]
+        advertised = [
+            e for e in sc["entries"]
+            if e["target_category"] == "advertised_feature_reference"
+        ]
+        assert len(advertised) == 3
+        assert all(e["target_status"] == "resolved" for e in advertised)
+        # the documented Feature inventory stays aggregte-only: no key text
+        serialized = _json.dumps(sc, ensure_ascii=False) + _json.dumps(
+            features["feature_inventory"], ensure_ascii=False
+        )
+        assert "documentation" not in serialized.lower()
+        assert "mainprogram" not in serialized.lower()
 
     def test_shortcut_decoding_never_adds_risk_semantics(self) -> None:
         import json
@@ -1349,3 +1385,91 @@ class TestRealShortcutInventory:
             assert "[INSTALLDIR]" not in serialized
             assert "[ProductCode]" not in serialized
             assert features["file_table_status"] == "decoded"
+
+
+class TestRealFeatureInventory:
+    """Feature-table summary decoded from the real databases.
+
+    Keys, titles and every other Feature column stay internal: the
+    public payload is aggregate counts only, and resolution never
+    implies installation, selection or advertisement.
+    """
+
+    def test_feature_payload_allowlist_is_aggregate_only(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        allowed = {
+            "status",
+            "detail",
+            "decoded",
+            "rows_read",
+            "rows_decoded",
+            "rows_invalid",
+            "rows_truncated",
+            "duplicate_feature_keys",
+            "invalid_feature_keys",
+            "keys_known",
+            "parent_references_absent",
+            "parent_references_resolved",
+            "parent_references_unresolved",
+        }
+        for msi_path in (_real_wix_msi(), _real_node_msi(), _real_mercurial_msi()):
+            features = extract_msi_features(msi_path)
+            fi = features["feature_inventory"]
+            assert set(fi) == allowed
+            assert set(features) >= {
+                "feature_attempted", "feature_status", "feature_decoded",
+                "feature_inventory",
+            }
+            assert not any(
+                "risk" in key or "verdict" in key for key in features
+            )
+            serialized = json.dumps(fi, ensure_ascii=False)
+            # no Feature primary key can leak under any field
+            for secret in ("WixDefaultFeature", "corepack", "noderuntime", "misc"):
+                assert secret.lower() not in serialized.lower(), secret
+            assert features["table_contents_decoded"] is False
+
+    def test_feature_absence_and_truncated_shortcut_degradation(self) -> None:
+        import sys
+
+        import malguard.analyzers.msi.database as msi_db
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        sys.path.insert(0, r"D:\MalGuard")
+        from tests.unit.test_analyzers.test_msi_database import (
+            FIXTURE_FEATURES,
+            SHORTCUT_ROWS,
+            build_msi_database_bytes,
+        )
+
+        # a truncated Feature basis degrades resolution honestly
+        original = msi_db._MAX_FEATURE_ROWS
+        try:
+            msi_db._MAX_FEATURE_ROWS = 1
+            truncated = decode_database_inventory(
+                build_msi_database_bytes(
+                    feature_rows=FIXTURE_FEATURES, shortcut_rows=SHORTCUT_ROWS
+                )
+            )
+            assert truncated.features.rows_truncated is True
+            assert truncated.features.rows_decoded == 1
+            sc = truncated.shortcuts
+            assert sc.feature_keys_known == 0
+            # no bare target can be claimed resolved/unresolved/ambiguous
+            # from a truncated basis
+            assert sc.targets_feature_resolved == 0
+            assert sc.targets_feature_missing == 0
+            assert sc.targets_feature_ambiguous == 0
+            assert sc.targets_feature_unavailable_basis == 4
+        finally:
+            msi_db._MAX_FEATURE_ROWS = original
+        # absent Feature table with shortcut rows: unavailable, not
+        # fabricated as unresolved
+        absent = decode_database_inventory(
+            build_msi_database_bytes(shortcut_rows=SHORTCUT_ROWS)
+        ).shortcuts
+        assert absent.feature_basis_status == "unavailable"
+        assert absent.targets_feature_unavailable_basis == 4

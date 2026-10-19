@@ -83,6 +83,13 @@ package metadata; the honesty keys state the boundaries outright:
   Hotkey is presence-only, and Directory/WkDir relationships map against
   a minimal internal Directory-name basis without ever constructing a
   path; nothing here is a risk input.
+* ``feature_inventory`` carries the bounded Feature-table summary that
+  backs the documented unbracketed Shortcut.Target semantics: primary
+  keys are validated against the documented 38-character maximum and
+  kept strictly internal, duplicates and invalid keys are counted, and
+  Feature_Parent relationships are folded into aggregate counts only.
+  Resolution never implies that a Feature is installed, selected or
+  advertised; nothing here is a risk input.
 * ``table_contents_decoded`` is still always ``False`` — defined as the
   *general* ability to decode arbitrary table rows (``CustomAction``
   targets, ``Directory`` paths, embedded-cabinet references), which no
@@ -201,6 +208,14 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "shortcut_status": summary.shortcut_status,
         "shortcut_decoded": summary.shortcut_status == "decoded",
         "shortcut_inventory": dict(summary.shortcut_inventory),
+        # ---- bounded Feature inventory (resolution basis for the documented
+        # unbracketed Shortcut.Target semantics; keys withheld, parent counts
+        # aggregate-only, never a risk input and never evaluated for
+        # selection or installation state) ----
+        "feature_attempted": summary.feature_attempted,
+        "feature_status": summary.feature_status,
+        "feature_decoded": summary.feature_status == "decoded",
+        "feature_inventory": dict(summary.feature_inventory),
         # ---- structural validation and window honesty ----
         "structural_warnings": summary.structural_warnings,
         "file_size": summary.file_size,

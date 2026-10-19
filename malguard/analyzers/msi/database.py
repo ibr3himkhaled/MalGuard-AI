@@ -119,6 +119,9 @@ __all__ = [
     "SHORTCUT_PRESENCE_STATUSES",
     "SHORTCUT_REFERENCE_STATUSES",
     "DIRECTORY_BASIS_STATUSES",
+    "FeatureTableInventory",
+    "FEATURE_STATUSES",
+    "SHORTCUT_TARGET_RESOLUTION_STATUSES",
     "PackageProperties",
     "decode_database_inventory",
     "decode_package_properties",
@@ -591,6 +594,7 @@ SHORTCUT_STATUSES: tuple[str, ...] = (
 SHORTCUT_TARGET_CATEGORIES: tuple[str, ...] = (
     "file_table_reference",
     "formatted_property_reference",
+    "advertised_feature_reference",
     "unknown",
 )
 
@@ -643,6 +647,30 @@ DIRECTORY_BASIS_STATUSES: tuple[str, ...] = (
     "unavailable",
 )
 
+#: Honest, mutually exclusive outcomes of one Feature-table decode.
+FEATURE_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "feature_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
+#: Honest Shortcut bare-target Feature resolution outcomes, per the
+#: documented MSI Shortcut-table semantics: an unbracketed Target is
+#: interpreted as an Identifier and must be a valid foreign key into
+#: the Feature table.
+SHORTCUT_TARGET_RESOLUTION_STATUSES: tuple[str, ...] = (
+    "resolved",
+    "unresolved",
+    "ambiguous",
+    "unavailable",
+    None,
+)
+
 _FREESECT = 0xFFFFFFFF
 _ENDOFCHAIN = 0xFFFFFFFE
 #: MS-CFB: streams smaller than this live in the root entry's mini stream.
@@ -681,6 +709,7 @@ _MAX_SERVICE_INSTALL_BYTES = 512 * 1024
 _MAX_SERVICE_CONTROL_BYTES = 512 * 1024
 _MAX_SHORTCUT_BYTES = 512 * 1024
 _MAX_DIRECTORY_BYTES = 256 * 1024
+_MAX_FEATURE_BYTES = 512 * 1024
 _MAX_FILE_ROWS = 20000
 _MAX_FILE_INVENTORY_ENTRIES = 128
 _MAX_COMPONENT_ROWS = 60000
@@ -703,6 +732,7 @@ _MAX_SERVICE_CONTROL_ENTRIES = 128
 _MAX_SHORTCUT_ROWS = 4096
 _MAX_SHORTCUT_ENTRIES = 128
 _MAX_DIRECTORY_ROWS = 4096
+_MAX_FEATURE_ROWS = 4096
 _MAX_FILENAME_LENGTH = 256
 _MAX_EXTENSION_LENGTH = 16
 _MAX_CABINET_NAME_LENGTH = 128
@@ -724,6 +754,7 @@ _MAX_LOAD_ORDER_GROUP_LENGTH = 128
 _MAX_DEPENDENCY_TOKENS = 64
 _MAX_SHORTCUT_NAME_LENGTH = 256
 _MAX_DESCRIPTION_LENGTH = 256
+_MAX_FEATURE_KEY_LENGTH = 38  # documented maximum Feature identifier length
 #: Overflow-safe aggregate bound: declared sizes saturate here and say so
 #: instead of growing without bound.
 _MAX_DECLARED_SIZE_TOTAL = 1 << 48
@@ -769,6 +800,7 @@ _READER_CAPS: dict[str, int] = {
     "servicecontrol": _MAX_SERVICE_CONTROL_BYTES,
     "shortcut": _MAX_SHORTCUT_BYTES,
     "directory": _MAX_DIRECTORY_BYTES,
+    "feature": _MAX_FEATURE_BYTES,
 }
 
 _TABLE_MARKER = "\u4840"
@@ -1406,6 +1438,8 @@ class ShortcutInventory:
     directory_names_known: int = 0
     file_basis_status: str = "unavailable"
     file_keys_known: int = 0
+    feature_basis_status: str = "unavailable"
+    feature_keys_known: int = 0
     component_names_known: int = 0
     directory_references_resolved: int = 0
     directory_references_unresolved: int = 0
@@ -1418,6 +1452,10 @@ class ShortcutInventory:
     targets_file_unknown_basis: int = 0
     targets_formatted: int = 0
     targets_unknown: int = 0
+    targets_feature_resolved: int = 0
+    targets_feature_missing: int = 0
+    targets_feature_ambiguous: int = 0
+    targets_feature_unavailable_basis: int = 0
     icon_present_rows: int = 0
     hotkey_present_rows: int = 0
     show_cmd_counts: dict[str, int] = field(default_factory=dict)
@@ -1440,6 +1478,8 @@ class ShortcutInventory:
             "directory_names_known": self.directory_names_known,
             "file_basis_status": self.file_basis_status,
             "file_keys_known": self.file_keys_known,
+            "feature_basis_status": self.feature_basis_status,
+            "feature_keys_known": self.feature_keys_known,
             "component_names_known": self.component_names_known,
             "directory_references_resolved": self.directory_references_resolved,
             "directory_references_unresolved": self.directory_references_unresolved,
@@ -1452,10 +1492,64 @@ class ShortcutInventory:
             "targets_file_unknown_basis": self.targets_file_unknown_basis,
             "targets_formatted": self.targets_formatted,
             "targets_unknown": self.targets_unknown,
+            "targets_feature_resolved": self.targets_feature_resolved,
+            "targets_feature_missing": self.targets_feature_missing,
+            "targets_feature_ambiguous": self.targets_feature_ambiguous,
+            "targets_feature_unavailable_basis": self.targets_feature_unavailable_basis,
             "icon_present_rows": self.icon_present_rows,
             "hotkey_present_rows": self.hotkey_present_rows,
             "show_cmd_counts": dict(self.show_cmd_counts),
             "unknown_show_cmd_rows": self.unknown_show_cmd_rows,
+        }
+
+
+@dataclass
+class FeatureTableInventory:
+    """One bounded, honest attempt at the Feature table.
+
+    The table exists in this module primarily to back the documented
+    advertised-shortcut resolution (Shortcut.Target of type *Shortcut*:
+    an unbracketed Target is an Identifier foreign key into the Feature
+    table). Primary-key identifiers are validated against the
+    documented 38-character maximum, deduplicated casefolded, and kept
+    strictly internal — they and every other Feature column are never
+    serialized. Feature_Parent is optionally folded into aggregate
+    counts only. No feature state, selection, installation level or
+    advertisement behavior is ever evaluated, and none of this is a
+    risk input.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    duplicate_feature_keys: int = 0
+    invalid_feature_keys: int = 0
+    keys_known: int = 0
+    parent_references_absent: int = 0
+    parent_references_resolved: int = 0
+    parent_references_unresolved: int = 0
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "duplicate_feature_keys": self.duplicate_feature_keys,
+            "invalid_feature_keys": self.invalid_feature_keys,
+            "keys_known": self.keys_known,
+            "parent_references_absent": self.parent_references_absent,
+            "parent_references_resolved": self.parent_references_resolved,
+            "parent_references_unresolved": self.parent_references_unresolved,
         }
 
 
@@ -1473,6 +1567,7 @@ class DatabaseInventory:
     service_installs: ServiceInstallInventory
     service_controls: ServiceControlInventory
     shortcuts: ShortcutInventory
+    features: FeatureTableInventory
 
 
 def _sanitize_text(value: str, limit: int) -> str:
@@ -3835,10 +3930,113 @@ def _decode_directory_names(
     return names, "decoded", None, len(names)
 
 
+def _decode_features(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+) -> tuple[FeatureTableInventory, dict[str, int] | None]:
+    """Decode the minimal bounded Feature-key inventory.
+
+    Primary keys only (validated against the documented 38-character
+    maximum and casefolded for matching), with the optional
+    Feature_Parent references folded into aggregate counts against the
+    same key set. Returns ``(inventory, basis)`` where ``basis`` is the
+    internal fold→occurrence-count map or ``None`` when the inventory
+    is absent, undecodable or truncated — a truncated decode can never
+    support a "definitively missing" resolution. Feature keys, titles,
+    descriptions and every other column remain internal; no feature
+    state, selection or installation level is evaluated.
+    """
+    inventory = FeatureTableInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(status: str, detail: str | None = None) -> FeatureTableInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    blocks = _column_blocks(payloads)
+    if blocks is None:
+        return fail("unreadable", "column_rows_misaligned"), None
+    stream_status, stream_detail, payload = _table_stream_status(reader, "feature")
+    if stream_status == "absent":
+        return fail("feature_table_absent", None), None
+    if stream_status != "present":
+        return fail(stream_status, stream_detail), None
+    try:
+        columns = _table_schema(strings, blocks, "feature")
+    except ValueError as exc:
+        return fail("schema_unsupported", str(exc)), None
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    if "feature" not in widths or not widths["feature"][1]:
+        return (
+            fail(
+                "schema_unsupported",
+                "feature:feature_column_missing_or_not_string",
+            ),
+            None,
+        )
+    if "feature_parent" in widths and not widths["feature_parent"][1]:
+        return fail("schema_unsupported", "feature:featureparent_column_not_string"), None
+    try:
+        rows, cells = _decode_table_cells(payload, columns)
+    except ValueError as exc:
+        return fail("unreadable", str(exc)), None
+    inventory.rows_read = rows
+    if rows > _MAX_FEATURE_ROWS:
+        inventory.rows_truncated = True
+    processed = min(rows, _MAX_FEATURE_ROWS)
+
+    key_counts: dict[str, int] = {}
+    for row_index in range(processed):
+        try:
+            key_text = _string_cell(cells["feature"][row_index], strings)
+        except ValueError:
+            inventory.rows_invalid += 1  # Feature is the required primary key
+            continue
+        if key_text is None:
+            inventory.rows_invalid += 1
+            continue
+        inventory.rows_decoded += 1
+        if len(key_text) > _MAX_FEATURE_KEY_LENGTH:
+            # documented maximum Feature identifier length exceeded:
+            # the row is a safely decoded declaration with an invalid key
+            inventory.invalid_feature_keys += 1
+            continue
+        folded = key_text.casefold()
+        if folded in key_counts:
+            inventory.duplicate_feature_keys += 1
+        key_counts[folded] = key_counts.get(folded, 0) + 1
+
+    # parent resolution runs against the complete decoded key set, so a
+    # forward reference to a later row resolves like any other
+    parent_refs = cells.get("feature_parent")
+    if parent_refs is not None:
+        for row_index in range(processed):
+            try:
+                parent_text = _string_cell(parent_refs[row_index], strings)
+            except ValueError:
+                parent_text = None
+            if parent_text is None:
+                # documented: null Feature_Parent marks a root feature
+                inventory.parent_references_absent += 1
+            elif parent_text.casefold() in key_counts:
+                inventory.parent_references_resolved += 1
+            else:
+                inventory.parent_references_unresolved += 1
+    inventory.keys_known = len(key_counts)
+    inventory.decoded = True
+    if inventory.rows_truncated:
+        return inventory, None
+    return inventory, key_counts
+
+
 def _decode_shortcuts(
     reader: _BoundedCfbReader,
     strings: list[str],
     payloads: dict[str, bytes],
+    feature_basis: dict[str, int] | None,
 ) -> ShortcutInventory:
     """Decode the bounded Shortcut table.
 
@@ -3952,6 +4150,12 @@ def _decode_shortcuts(
     if directory_names is not None:
         inventory.directory_names_known = directory_count
 
+    inventory.feature_basis_status = (
+        "decoded" if feature_basis is not None else "unavailable"
+    )
+    if feature_basis is not None:
+        inventory.feature_keys_known = len(feature_basis)
+
     show_cmd_counts: dict[str, int] = {}
     seen_shortcuts: set[str] = set()
     for row_index in range(processed):
@@ -4010,7 +4214,10 @@ def _decode_shortcuts(
         target_category = "unknown"
         target_status: str | None = None
         stripped = target_text.strip()
-        if len(stripped) > 2 and stripped.startswith("[#") and stripped.endswith("]"):
+        if stripped == "":
+            target_category = "unknown"
+            inventory.targets_unknown += 1
+        elif len(stripped) > 2 and stripped.startswith("[#") and stripped.endswith("]"):
             target_category = "file_table_reference"
             if file_keys is None:
                 target_status = "unavailable"
@@ -4029,7 +4236,24 @@ def _decode_shortcuts(
             target_category = "formatted_property_reference"
             inventory.targets_formatted += 1
         else:
-            inventory.targets_unknown += 1
+            # documented Shortcut-table semantics: an unbracketed Target
+            # is interpreted as an Identifier and must be a valid foreign
+            # key into the Feature table
+            target_category = "advertised_feature_reference"
+            if feature_basis is None:
+                target_status = "unavailable"
+                inventory.targets_feature_unavailable_basis += 1
+            else:
+                feature_count = feature_basis.get(stripped.casefold(), 0)
+                if feature_count == 1:
+                    target_status = "resolved"
+                    inventory.targets_feature_resolved += 1
+                elif feature_count > 1:
+                    target_status = "ambiguous"
+                    inventory.targets_feature_ambiguous += 1
+                else:
+                    target_status = "unresolved"
+                    inventory.targets_feature_missing += 1
 
         arguments_status: str | None = (
             _service_ref_status(cells["arguments"][row_index], strings)
@@ -4659,9 +4883,16 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            FeatureTableInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
         )
     assert reader is not None and payloads is not None and strings is not None
     files, media = _decode_file_inventory(reader, payloads, strings)
+    features, feature_basis = _decode_features(reader, strings, payloads)
     return DatabaseInventory(
         _decode_properties(payloads, strings),
         files,
@@ -4671,7 +4902,8 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         _decode_upgrade(reader, strings, payloads),
         _decode_registry(reader, strings, payloads),
         *_service_decoders(reader, strings, payloads),
-        _decode_shortcuts(reader, strings, payloads),
+        _decode_shortcuts(reader, strings, payloads, feature_basis),
+        features,
     )
 
 

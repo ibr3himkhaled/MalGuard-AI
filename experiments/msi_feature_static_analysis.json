@@ -1,0 +1,155 @@
+{
+  "sprint": "msi_feature_static_analysis",
+  "decision": "MSI_FEATURE_STATIC_ANALYSIS_IMPLEMENTED",
+  "date": "2026-10-19",
+  "base_commit": "837b037",
+  "commit_message": "feat(msi): decode a bounded Feature-key inventory and resolve unbracketed Shortcut targets per the documented advertised-shortcut semantics (MSI_FEATURE_STATIC_ANALYSIS_IMPLEMENTED)",
+  "scope": {
+    "purpose": "minimal bounded Feature primary-key inventory backing documented Shortcut.Target resolution",
+    "files": [
+      {
+        "path": "malguard/analyzers/msi/database.py",
+        "purpose": "FeatureTableInventory, _decode_features, feature basis threaded into _decode_shortcuts with advertised_feature_reference category and resolved/unresolved/ambiguous/unavailable statuses"
+      },
+      {
+        "path": "malguard/analyzers/msi/package.py",
+        "purpose": "MsiSummary feature_attempted/status/detail/inventory wiring"
+      },
+      {
+        "path": "malguard/analyzers/msi/features.py",
+        "purpose": "four feature_* keys in the analysis features dict"
+      },
+      {
+        "path": "tests/unit/test_analyzers/test_msi_database.py",
+        "purpose": "FIXTURE_FEATURES, feature fixture extension, re-scoped shortcut semantics, 3 new feature tests"
+      },
+      {
+        "path": "tests/integration/test_msi_real_file_acceptance.py",
+        "purpose": "Mercurial resolution update, WiX/Node feature assertions, TestRealFeatureInventory"
+      },
+      {
+        "path": "docs/product/MSI_FEATURE_STATIC_ANALYSIS_REPORT.md",
+        "purpose": "validated sprint report"
+      }
+    ],
+    "explicitly_excluded": [
+      "FeatureComponents table",
+      "feature tree or selection modeling",
+      "public Feature-value inventory",
+      "Feature/Condition or Level evaluation",
+      "any runtime or dynamic analysis"
+    ]
+  },
+  "realized_capabilities": [
+    "Feature table identified via validated database metadata and _Columns schema validation",
+    "bounded Feature primary-key decode with documented 38-character maximum enforcement",
+    "casefolded duplicate detection supporting explicit ambiguity",
+    "Feature_Parent folded into aggregate counts only",
+    "unbracketed Shortcut.Target resolved using the validated Feature inventory",
+    "honest distinction of resolved / unresolved / ambiguous / unavailable resolution",
+    "truncated basis degrades to unavailable without fabricated statuses"
+  ],
+  "schemas_observed": {
+    "feature": "Feature str PK, Feature_Parent str, Title str, Description str, Display i2, Level i2, Directory_ str, Attributes i2",
+    "source": "actual _Columns rows in all three genuine packages; matches the documented Feature-table columns on Microsoft Learn"
+  },
+  "target_semantics_implemented": {
+    "source": "Microsoft Learn: shortcut-table, shortcut data type, feature-table",
+    "rule": "unbracketed Target is interpreted as an Identifier foreign key into the Feature table; bracketed Target evaluates as Formatted",
+    "categories": {
+      "file_table_reference": "unchanged: whole-value [#filekey] resolved against the bounded File-PK basis",
+      "formatted_property_reference": "unchanged: presence only, nothing expanded",
+      "advertised_feature_reference": "new: bare identifier resolved casefolded against the Feature basis",
+      "unknown": "now only empty/unclassifiable targets"
+    },
+    "resolution_statuses": ["resolved", "unresolved", "ambiguous", "unavailable", null],
+    "privacy": "raw Target text, inner [#filekey] values and all Feature keys/columns remain undisclosed in every branch"
+  },
+  "exposure_policy": {
+    "feature_payload_fields": [
+      "status", "detail", "decoded", "rows_read", "rows_decoded", "rows_invalid",
+      "rows_truncated", "duplicate_feature_keys", "invalid_feature_keys",
+      "keys_known", "parent_references_absent", "parent_references_resolved",
+      "parent_references_unresolved"
+    ],
+    "withheld": [
+      "Feature primary keys",
+      "Feature_Parent identifiers",
+      "Title/Description/Display/Level/Directory_/Attributes values"
+    ],
+    "summary_fields": ["feature_attempted", "feature_status", "feature_detail", "feature_inventory"],
+    "features_dict_keys": ["feature_attempted", "feature_status", "feature_decoded", "feature_inventory"],
+    "shortcut_payload_additions": [
+      "feature_basis_status", "feature_keys_known",
+      "targets_feature_resolved", "targets_feature_missing",
+      "targets_feature_ambiguous", "targets_feature_unavailable_basis"
+    ]
+  },
+  "resource_limits": {
+    "feature_stream": "512 KiB (_READER_CAPS['feature'])",
+    "feature_rows": 4096,
+    "feature_key_max_length": 38,
+    "truncation_policy": "rows_truncated set; internal basis discarded; all bare targets degrade to unavailable"
+  },
+  "status_vocabularies": {
+    "FEATURE_STATUSES": ["not_attempted", "decoded", "feature_table_absent", "unreadable", "refs_too_wide", "codepage_unsupported", "limit_exceeded", "schema_unsupported"],
+    "SHORTCUT_TARGET_RESOLUTION_STATUSES": ["resolved", "unresolved", "ambiguous", "unavailable", null],
+    "SHORTCUT_TARGET_CATEGORIES": ["file_table_reference", "formatted_property_reference", "advertised_feature_reference", "unknown"]
+  },
+  "real_package_inventory": {
+    "wix-cli-x64.msi": {
+      "feature_status": "decoded", "rows": [1, 1], "invalid_rows": 0, "keys_known": 1,
+      "duplicate_keys": 0, "invalid_keys": 0,
+      "parents_absent": 1, "parents_resolved": 0, "parents_unresolved": 0,
+      "shortcut_table": "absent", "bare_targets_resolved": 0
+    },
+    "node-v22.23.3-x64.msi": {
+      "feature_status": "decoded", "rows": [7, 7], "invalid_rows": 0, "keys_known": 7,
+      "duplicate_keys": 0, "invalid_keys": 0,
+      "parents_absent": 5, "parents_resolved": 2, "parents_unresolved": 0,
+      "shortcut_formatted_targets": 4, "bare_targets_resolved": 0,
+      "note": "no bare targets; nothing fabricated"
+    },
+    "mercurial-1.6.2.msi": {
+      "feature_status": "decoded", "rows": [5, 5], "invalid_rows": 0, "keys_known": 5,
+      "duplicate_keys": 0, "invalid_keys": 0,
+      "parents_absent": 1, "parents_resolved": 4, "parents_unresolved": 0,
+      "shortcut_formatted_targets": 1, "bare_targets_resolved": 3,
+      "note": "previous sprint's targets_unknown 3 became targets_feature_resolved 3 with zero fabrication"
+    }
+  },
+  "coverage_consequence": {
+    "truncated_feature_table": "resolution basis unavailable: bare targets reported unavailable, never fabricated as unresolved",
+    "absent_feature_table": "same unavailable degradation; existing file/formatted classifications untouched",
+    "valid_empty_table": "indistinguishable from absence under the established zero-size-stream convention (documented, untestable in fixtures)"
+  },
+  "tests": {
+    "unit_decoder": {"file": "tests/unit/test_analyzers/test_msi_database.py", "count": 170, "result": "170 passed"},
+    "real_file_acceptance": {"file": "tests/integration/test_msi_real_file_acceptance.py", "count": 43, "result": "43 passed"},
+    "regression_msi_analyzer_and_ml_gate": {"files": ["tests/unit/test_analyzers/test_msi_analyzer.py", "tests/integration/test_msi_validation.py", "tests/unit/test_ml/test_compatibility_matrix.py", "tests/unit/test_ml/test_capability_routing.py"], "result": "144 passed"},
+    "regression_fastapi_workflow": {"files": ["tests/integration/test_upload_progress.py", "tests/integration/test_analysis_workflow.py"], "result": "23 passed"},
+    "lint": {"tool": "ruff", "result": "clean on all five touched files (2 auto-fixes: one E501, one I001)"}
+  },
+  "privacy_proofs": [
+    "no Feature primary key (fixture CoreFeature/DocumentationFeature/DupFeature/OrphanFeature; real WixDefaultFeature/corepack/noderuntime/misc) appears in any serialized feature or shortcut payload",
+    "no raw Shortcut.Target text in any entry; no 'target'/'target_text' key exists",
+    "Feature_Parent identifiers appear only as abs/res/unres aggregate counts",
+    "existing directory/component/file/icon/hotkey/showcmd protections unchanged"
+  ],
+  "safety_confirmations": [
+    "static/structural inspection only; no msiexec, no installation, no CustomAction/condition evaluation, no payload extraction, no network, no registry, no SCM, no shortcut creation",
+    "no Feature state, selection, level or advertisement behavior evaluated",
+    "no risk weights added for any Feature or resolution outcome; features dict has no risk/verdict keys",
+    "MSI remains static_heuristic; the ML compatibility gate still refuses actual inference (regression-verified)",
+    "no model training/activation/dataset changes; model artifacts byte-identical: xgboost a763c06f...cf706e7fc58c7ab8, lightgbm 71cea658...a091ded5fe, random_forest 9925e613...e28e0d19eb",
+    "no sample binaries, credentials, scratch paths or MalGuard executables committed; genuine samples remain out-of-repository",
+    "nothing pushed to origin or any remote"
+  ],
+  "known_limitations": [
+    "table_contents_decoded stays False; Feature columns beyond the PK/parent pair are decoded and discarded, never exposed",
+    "valid-but-empty Feature tables are indistinguishable from absence under the zero-size-stream convention",
+    "self-referential Feature_Parent (ICE14-style) not validated; parents counted, never tree-built",
+    "genuine >4096-feature packages unavailable, so the row-cap truncation path is exercised via a monkeypatched cap only",
+    "missing valid-empty-table synthetic coverage as documented for Registry and service tables"
+  ]
+}
