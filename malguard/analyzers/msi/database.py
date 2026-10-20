@@ -140,6 +140,8 @@ __all__ = [
     "VERB_STATUSES",
     "MsiFileHashInventory",
     "MSIFILEHASH_STATUSES",
+    "IconInventory",
+    "ICON_STATUSES",
     "ConsistencyReport",
     "CONSISTENCY_STATUSES",
     "CONSISTENCY_RELATIONSHIPS",
@@ -826,6 +828,19 @@ MSIFILEHASH_STATUSES: tuple[str, ...] = (
     "schema_unsupported",
 )
 
+#: Honest, mutually exclusive outcomes of one Icon-table decode.
+ICON_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "icon_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
 #: Honest, mutually exclusive outcomes of one cross-table consistency
 #: computation: it consumes the final bounded inventories and either
 #: reports or inherits a shared decode failure.
@@ -1076,6 +1091,7 @@ _MAX_PROGID_BYTES = 256 * 1024
 _MAX_EXTENSION_BYTES = 128 * 1024
 _MAX_VERB_BYTES = 256 * 1024
 _MAX_MSIFILEHASH_BYTES = 256 * 1024
+_MAX_ICON_BYTES = 1024 * 1024
 _MAX_DEFAULTDIR_LENGTH = 256
 _MAX_TABLES_CATALOG_BYTES = 256 * 1024
 _MAX_FILE_ROWS = 20000
@@ -1112,6 +1128,7 @@ _MAX_PROGID_ROWS = 8192
 _MAX_EXTENSION_ROWS = 4096
 _MAX_VERB_ROWS = 8192
 _MAX_MSIFILEHASH_ROWS = 8192
+_MAX_ICON_ROWS = 4096
 _MAX_DIRECTORY_KEY_LENGTH = 128  # bounded analyzer limit; merge-module
 # style dotted identifiers legitimately exceed short name lengths
 _MAX_TABLES_CATALOG_ROWS = 4096
@@ -1194,6 +1211,7 @@ _READER_CAPS: dict[str, int] = {
     "extension": _MAX_EXTENSION_BYTES,
     "verb": _MAX_VERB_BYTES,
     "msifilehash": _MAX_MSIFILEHASH_BYTES,
+    "icon": _MAX_ICON_BYTES,
     "_tables": 64 * 1024,
 }
 
@@ -2972,6 +2990,85 @@ class MsiFileHashInventory:
 
 
 @dataclass
+class IconInventory:
+    """One bounded, honest attempt at the Icon table.
+
+    Decodes documented icon declarations: ``Name`` is the required
+    primary key (a valid null or empty identifier is counted as an
+    invalid row, never repaired) and ``Data`` is the documented
+    *object/binary* column whose decoded row cell carries no
+    interpretable content here — real binaries live in separate CFB
+    streams the reader never opens, so a cell is classified by raw
+    presence only (``0`` = no object value declared). The association
+    of a row with its icon payload stream is verified only at the
+    naming-convention level: the real installer convention stores icon
+    data in a stream named after the row's ``Name`` value. No icon
+    payload is ever read, decoded, rendered or validated, no stream
+    body is opened, and one matched named entry is never claimed to be
+    valid or usable icon data. No icon name or stream name is ever
+    serialized; nothing here is a risk input.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_keys: int = 0
+    duplicate_keys: int = 0
+    name_cells_null: int = 0
+    name_cells_empty: int = 0
+    name_cells_unreadable: int = 0
+    data_cells_null: int = 0
+    data_cells_declared: int = 0
+    #: Naming-convention stream association aggregates (structure only;
+    #: the CFB directory's named entries are compared casefolded against
+    #: each row's internal name representation. The comparison never
+    #: opens stream bodies and never claims payload validity.)
+    object_streams_matched: int = 0
+    object_streams_unmatched: int = 0
+    #: Declared object values whose name cell was null, empty or
+    #: unreadable: no naming association is representable for them at
+    #: all (the null/empty/unreadable split itself stays in the
+    #: ``name_cells_*`` counters).
+    object_streams_name_unreadable: int = 0
+    #: Count of casefolded ``icon.``-prefixed data-stream entries visible
+    #: in the CFB directory. A structural observation only: an orphaned
+    #: entry neither proves a live table row nor a valid payload.
+    icon_data_stream_entries: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_keys": self.unique_keys,
+            "duplicate_keys": self.duplicate_keys,
+            "name_cells_null": self.name_cells_null,
+            "name_cells_empty": self.name_cells_empty,
+            "name_cells_unreadable": self.name_cells_unreadable,
+            "data_cells_null": self.data_cells_null,
+            "data_cells_declared": self.data_cells_declared,
+            "object_streams_matched": self.object_streams_matched,
+            "object_streams_unmatched": self.object_streams_unmatched,
+            "object_streams_name_unreadable": (
+                self.object_streams_name_unreadable
+            ),
+            "icon_data_stream_entries": self.icon_data_stream_entries,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
+@dataclass
 class ConsistencyReport:
     """One bounded, deterministic cross-table consistency computation.
 
@@ -3069,6 +3166,7 @@ class DatabaseInventory:
     extensions: ExtensionInventory
     verbs: VerbInventory
     msi_file_hash: MsiFileHashInventory
+    icons: IconInventory
     features: FeatureTableInventory
     directories: DirectoryInventory
     # Appended last: built by _consistency_report after every bounded
@@ -8313,6 +8411,123 @@ def _decode_msi_file_hash(
     return inventory
 
 
+def _decode_icons(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+) -> tuple[IconInventory, dict[str, int] | None]:
+    """Decode the bounded Icon table.
+
+    Returns ``(inventory, basis)`` where ``basis`` is the internal
+    Icon-Name fold-count map (or ``None`` when the inventory is absent,
+    undecodable or truncated). Documented semantics: ``Name`` is the
+    required primary key and ``Data`` the documented object/binary
+    column. Real icon payloads live in separately named CFB streams
+    this module never opens: a ``Data`` cell is classifiable only as
+    "an object value is declared" versus raw null, so
+    ``association`` counters compare each row's internal name against
+    the casefolded ``icon.``-prefixed entries of the *directory* — a
+    naming-convention match is a structural observation, never proof
+    of a valid or readable binary payload. Names and stream names
+    never serialized, no payload read back.
+    """
+    inventory = IconInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(
+        status: str, detail: str | None = None
+    ) -> tuple[IconInventory, dict[str, int] | None]:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory, None
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "icon",
+            "icon_table_absent",
+            (
+                ("name", True, "name_column_missing_or_not_string"),
+                ("data", False, "data_column_missing"),
+            ),
+            "icon",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+
+    truncated = False
+    seen_keys: dict[str, int] = {}
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_ICON_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_ICON_ROWS)
+        name_refs = cells["name"]
+        data_cells = cells["data"]
+        # structural stream naming-convention observation: real
+        # installers store each icon row's payload in a CFB stream whose
+        # decoded name is the table name, a dot and the row's Name value
+        icon_stream_entries = {
+            name
+            for name in _directory_stream_names(reader)
+            if name.startswith("icon.")
+        }
+        inventory.icon_data_stream_entries = len(icon_stream_entries)
+        for row_index in range(processed):
+            try:
+                name_text = _string_cell(name_refs[row_index], strings)
+            except ValueError:
+                name_text = None
+                inventory.name_cells_unreadable += 1
+            key_declared_valid = name_text is not None and name_text != ""
+            if name_text is None and name_refs[row_index] == 0:
+                inventory.name_cells_null += 1
+            elif name_text == "":
+                inventory.name_cells_empty += 1
+            if name_text is not None:
+                folded_key = name_text.casefold()
+                prior = seen_keys.get(folded_key)
+                if prior is None:
+                    seen_keys[folded_key] = 1
+                else:
+                    seen_keys[folded_key] = prior + 1
+                    inventory.duplicate_keys += 1
+            if data_cells[row_index] == 0:
+                inventory.data_cells_null += 1
+            else:
+                inventory.data_cells_declared += 1
+                if not name_text:
+                    # a null, empty or unreadable declared name leaves
+                    # no usable association key at all
+                    inventory.object_streams_name_unreadable += 1
+                elif f"icon.{name_text}".casefold() in icon_stream_entries:
+                    inventory.object_streams_matched += 1
+                else:
+                    inventory.object_streams_unmatched += 1
+            if key_declared_valid:
+                inventory.rows_decoded += 1
+            else:
+                # a null or empty primary key is malformed evidence
+                inventory.rows_invalid += 1
+        inventory.unique_keys = len(seen_keys)
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+    inventory.inventory_complete = not truncated
+    return inventory, (None if truncated else dict(seen_keys))
+
+
 def _decode_shortcuts(
     reader: _BoundedCfbReader,
     strings: list[str],
@@ -9290,6 +9505,12 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            IconInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
             FeatureTableInventory(
                 attempted=True,
                 decoded=False,
@@ -9364,6 +9585,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
     msi_file_hash = _decode_msi_file_hash(
         reader, strings, payloads, declared
     )
+    icons, icon_keys = _decode_icons(reader, strings, payloads, declared)
     result = DatabaseInventory(
         _decode_properties(payloads, strings),
         files,
@@ -9387,6 +9609,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         extensions,
         verbs,
         msi_file_hash,
+        icons,
         features,
         directories,
     )

@@ -310,6 +310,14 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "msi_file_hash_decoded": summary.msi_file_hash_status
         in ("decoded", "empty"),
         "msi_file_hash_inventory": dict(summary.msi_file_hash_inventory),
+        # ---- bounded Icon declaration inventory (naming-convention
+        # stream association counted as structure only: no icon payload
+        # or stream body is ever opened, no icon name is ever serialized,
+        # and one matched entry never proves a valid or renderable icon) --
+        "icon_attempted": summary.icon_attempted,
+        "icon_status": summary.icon_status,
+        "icon_decoded": summary.icon_status in ("decoded", "empty"),
+        "icon_inventory": dict(summary.icon_inventory),
         # ---- bounded cross-table consistency report (fixed
         # relationship/category labels and aggregate counts only; the
         # DirProperty relationships are excluded because they can

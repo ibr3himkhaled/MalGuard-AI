@@ -2324,6 +2324,85 @@ class TestRealMsiFileHashInventory:
         assert features["table_contents_decoded"] is False
 
 
+class TestRealIconInventory:
+    """Bounded Icon inventory over the genuine packages.
+
+    Two of the three corpus samples carry exactly one Icon row
+    (node: ``NodeIcon``, mercurial: the ``hg`` icon); wix-cli declares
+    no Icon table at all. Every payload consists of the documented
+    binary data streamed under the real installer's ``Icon.<name>``
+    naming convention, which the reader only compares case-insensitively
+    at the directory-name level: no icon payload or other stream body
+    is ever opened, no icon asset is decoded or rendered and no icon
+    name is ever serialized. The match is a structural naming
+    observation, never proof of a valid, renderable or registered icon
+    and never a risk input.
+    """
+
+    _KEYS = {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_keys",
+        "duplicate_keys", "name_cells_null", "name_cells_empty",
+        "name_cells_unreadable", "data_cells_null",
+        "data_cells_declared", "object_streams_matched",
+        "object_streams_unmatched", "object_streams_name_unreadable",
+        "icon_data_stream_entries", "inventory_complete",
+    }
+
+    def test_node_icon_inventory(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        icon = decode_database_inventory(
+            _real_node_msi().read_bytes()
+        ).icons
+        assert icon.status == "decoded" and icon.decoded
+        assert (icon.rows_read, icon.rows_decoded, icon.rows_invalid) == (1, 1, 0)
+        assert (icon.unique_keys, icon.duplicate_keys) == (1, 0)
+        assert icon.rows_truncated is False
+        assert icon.name_cells_null == icon.name_cells_empty == 0
+        assert icon.name_cells_unreadable == 0
+        # the single declared object value associates with its real
+        # installer-named stream entry at the directory-name level
+        assert icon.data_cells_declared == 1 and icon.data_cells_null == 0
+        assert icon.object_streams_matched == 1
+        assert icon.object_streams_unmatched == 0
+        assert icon.object_streams_name_unreadable == 0
+        assert icon.icon_data_stream_entries == 1
+        assert icon.inventory_complete is True
+        payload = icon.as_payload()
+        assert set(payload) == self._KEYS
+        serialized = json.dumps(payload, ensure_ascii=False)
+        for secret in ("node", "nodeicon"):
+            assert secret.lower() not in serialized.lower(), secret
+
+    def test_mercurial_icon_inventory(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        icon = decode_database_inventory(
+            _real_mercurial_msi().read_bytes()
+        ).icons
+        assert icon.status == "decoded" and icon.decoded
+        assert (icon.rows_read, icon.rows_decoded, icon.rows_invalid) == (1, 1, 0)
+        assert (icon.unique_keys, icon.duplicate_keys) == (1, 0)
+        assert icon.data_cells_declared == 1 and icon.data_cells_null == 0
+        assert icon.object_streams_matched == 1
+        assert icon.object_streams_unmatched == 0
+        assert icon.icon_data_stream_entries == 1
+        assert icon.inventory_complete is True
+
+    def test_wix_icon_table_is_absent(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        icon = decode_database_inventory(_real_wix_msi().read_bytes()).icons
+        assert icon.attempted is True
+        assert icon.decoded is False
+        assert icon.status == "icon_table_absent"
+        assert icon.rows_read == 0 and icon.rows_decoded == 0
+        assert icon.inventory_complete is False
+
+
 class TestRealConsistencyReport:
     """Cross-table consistency computed over the real packages.
 

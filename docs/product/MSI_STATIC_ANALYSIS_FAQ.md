@@ -113,6 +113,31 @@ The number of specifically present `HashPart1-4` cells across
 processed rows; `hash_parts_null` counts the rest. The 32-bit values
 themselves never leave the module.
 
+## Questions about the Icon table
+
+**Does an Icon row prove the analyzer saw a valid icon?**
+No — and it never will. The Icon table declares icon assets: `Name`
+is the required primary key and `Data` is a documented *object/binary*
+column. The `Data` cell carries no decoder-readable content, so it is
+classified by raw presence only: `data_cells_declared` (an object
+value is declared) versus `data_cells_null` (the raw null cell). The
+actual icon payload lives in a separately named CFB stream that the
+analyzer's reader never opens, so an icon row is never proof that
+usable, valid or renderable icon data exists.
+
+**What do the `object_streams_*` counters mean?**
+Real installers store each icon row's payload in a stream named after
+the row's `Name` value. The reader compares each declared row's
+internal name against the case-folded `icon.`-prefixed entries visible
+in the CFB *directory* — a naming-level structural observation only.
+`object_streams_matched` counts rows whose declared name has such an
+entry; `object_streams_unmatched` counts declared rows without one (a
+naming deviation, never a validity claim); `object_streams_name_unreadable`
+counts declared rows whose name cell was null, empty or unreadable, so
+no association is representable. Stream bodies are never opened, and
+`icon_data_stream_entries` counts visible `icon.`-prefixed directory
+entries without asserting any row correspondence.
+
 ## Questions about the cross-table consistency layer
 
 **What is the consistency report?**

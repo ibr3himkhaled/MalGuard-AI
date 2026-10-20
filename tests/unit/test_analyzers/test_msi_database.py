@@ -246,6 +246,10 @@ DEFAULT_ENVIRONMENT_COLUMNS = (
     ("Value", 0x9D14),
     ("Component_", 0x9D14),
 )
+DEFAULT_ICON_COLUMNS = (
+    ("Name", 0x9D14),
+    ("Data", 0x9D14),
+)
 
 
 def _fixture_debias_int(value: int, width: int) -> int:
@@ -354,6 +358,8 @@ def _encode_payloads(
     msifilehash_columns: tuple[tuple[str, int], ...] = (
         DEFAULT_MSIFILEHASH_COLUMNS
     ),
+    icon_rows: tuple[tuple[str | None, int | None], ...] = (),
+    icon_columns: tuple[tuple[str, int], ...] = DEFAULT_ICON_COLUMNS,
     file_rows: tuple[tuple[str, int | None, str], ...] = (),
     component_rows: tuple[str, ...] = (),
     file_columns: tuple[tuple[str, int], ...] = DEFAULT_FILE_COLUMNS,
@@ -1795,6 +1801,36 @@ def _encode_payloads(
             )
         )
 
+    # ---- Icon table ----------------------------------------------------
+    if icon_rows:
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(icon_columns)
+        }
+        icon_values: list[list[int]] = [
+            [] for _ in icon_columns
+        ]
+        for icon_name, data_value in icon_rows:
+            if "name" in positions:
+                if icon_name is None:
+                    icon_values[positions["name"]].append(0)
+                else:
+                    icon_values[positions["name"]].append(intern(icon_name))
+            if "data" in positions:
+                # the Data cell is the documented object column: a raw
+                # nonzero value declares an object value, raw 0 stays the
+                # null cell. No payload is ever attached to the fixture.
+                icon_values[positions["data"]].append(
+                    0 if data_value is None else data_value
+                )
+        table_specs.append(
+            (
+                "icon",
+                intern("Icon"),
+                [(intern(n), t) for n, t in icon_columns],
+                icon_values,
+            )
+        )
+
     # ---- declared-empty tables --------------------------------------------
     # Each named logical table is declared in _Columns and listed in the
     # _Tables catalog while carrying no physical row stream — the exact
@@ -1818,6 +1854,7 @@ def _encode_payloads(
         "extension": ("Extension", extension_columns),
         "verb": ("Verb", verb_columns),
         "msifilehash": ("MsiFileHash", msifilehash_columns),
+        "icon": ("Icon", icon_columns),
     }
     for logical in declared_empty_tables:
         if any(spec[0] == logical for spec in table_specs):
@@ -2119,6 +2156,8 @@ def build_msi_database_bytes(
     msifilehash_columns: tuple[tuple[str, int], ...] = (
         DEFAULT_MSIFILEHASH_COLUMNS
     ),
+    icon_rows: tuple[tuple[str | None, int | None], ...] = (),
+    icon_columns: tuple[tuple[str, int], ...] = DEFAULT_ICON_COLUMNS,
     declared_empty_tables: tuple[str, ...] = (),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
@@ -2209,6 +2248,8 @@ def build_msi_database_bytes(
         verb_columns=verb_columns,
         msifilehash_rows=msifilehash_rows,
         msifilehash_columns=msifilehash_columns,
+        icon_rows=icon_rows,
+        icon_columns=icon_columns,
         declared_empty_tables=declared_empty_tables,
     )
     bodies.update(
@@ -10332,6 +10373,224 @@ def test_features_summary_wires_msifilehash(tmp_path) -> None:
     assert payload["rows_read"] == 1
     assert payload["hash_parts_present"] == 4
     assert payload["file_references_resolved"] == 1
+    assert not any(
+        "risk" in key or "verdict" in key for key in features
+    )
+    assert features["table_contents_decoded"] is False
+
+
+# ==========================================================================
+# MSI_ICON_STATIC_ANALYSIS_IMPLEMENTED: the bounded, honest Icon-table
+# inventory. The Data column is the documented object/binary column: its
+# raw row cell carries no decoder-readable content, so it is classified
+# as declared-vs-null only. Icon payloads live in separately named CFB
+# streams this module never opens; the naming-convention association
+# (a casefolded ``icon.<name>`` directory entry) is a structural
+# observation, never proof of a valid or renderable icon. No icon name,
+# no stream name and no payload is ever serialized.
+# ==========================================================================
+
+
+def _icon_result(**overrides):
+    kwargs: dict[str, object] = {
+        "component_rows": ()
+    }
+    kwargs.update(overrides)
+    return decode_database_inventory(
+        build_msi_database_bytes(**kwargs)  # type: ignore[arg-type]
+    )
+
+
+def test_icon_status_enumeration() -> None:
+    from malguard.analyzers.msi.database import ICON_STATUSES
+
+    assert set(ICON_STATUSES) == {
+        "not_attempted", "decoded", "empty", "icon_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+
+
+def test_icon_valid_rows_decode_aggregates_only() -> None:
+    result = _icon_result(icon_rows=(("hgIcon.ico", 1),))
+    icon = result.icons
+    assert icon.attempted and icon.decoded
+    assert icon.status == "decoded"
+    assert icon.rows_read == icon.rows_decoded == 1
+    assert icon.rows_invalid == 0
+    assert icon.unique_keys == 1 and icon.duplicate_keys == 0
+    assert icon.data_cells_declared == 1 and icon.data_cells_null == 0
+    assert icon.inventory_complete
+
+
+def test_icon_naming_convention_match_is_structure_only() -> None:
+    import json
+
+    result = _icon_result(
+        icon_rows=(("hgIcon.ico", 1), ("NoSuchIcon.ico", 1)),
+        cabinet_streams=("Icon.hgIcon.ico",),
+    )
+    icon = result.icons
+    assert icon.object_streams_matched == 1
+    assert icon.object_streams_unmatched == 1
+    assert icon.icon_data_stream_entries == 1
+    # the match is a naming observation only; nothing attests a payload
+    assert icon.rows_decoded == 2 and icon.rows_invalid == 0
+    payload = icon.as_payload()
+    # no package-provided icon name may ever reach the payload
+    assert "nosuchicon" not in json.dumps(payload).lower()
+
+
+def test_icon_null_and_empty_names_stay_distinct() -> None:
+    result = _icon_result(icon_rows=((None, 1), ("", 1), ("ok.ico", 1)))
+    icon = result.icons
+    assert icon.name_cells_null == 1
+    assert icon.name_cells_empty == 1
+    assert icon.rows_invalid == 2
+    assert icon.rows_decoded == 1
+    # every row declared an object value
+    assert icon.data_cells_declared == 3
+    # a null or empty declared name leaves no usable association key;
+    # only the readable name row gets a (non-)match counted
+    assert icon.object_streams_name_unreadable == 2
+    assert icon.object_streams_unmatched == 1
+    assert icon.object_streams_matched == 0
+
+
+def test_icon_duplicate_keys_are_counted_casefolded() -> None:
+    result = _icon_result(icon_rows=(("hgIcon.ico", 1), ("HGICON.ICO", 1)))
+    icon = result.icons
+    assert icon.unique_keys == 1
+    assert icon.duplicate_keys == 1
+    assert icon.rows_decoded == 2
+
+
+def test_icon_null_data_cell_stays_declared_vs_null() -> None:
+    result = _icon_result(icon_rows=(("a.ico", None),))
+    icon = result.icons
+    assert icon.data_cells_null == 1
+    assert icon.data_cells_declared == 0
+    assert icon.object_streams_matched == 0
+    # the row itself is a valid declared row
+    assert icon.rows_decoded == 1
+
+
+def test_icon_declared_empty_table_reports_empty_status() -> None:
+    result = _icon_result(declared_empty_tables=("icon",))
+    icon = result.icons
+    assert icon.attempted and icon.decoded
+    assert icon.status == "empty"
+    assert icon.rows_read == 0 and icon.rows_decoded == 0
+    assert icon.inventory_complete
+
+
+def test_icon_absent_table_reports_honest_absence() -> None:
+    base = build_msi_database_bytes()
+    result = decode_database_inventory(base)
+    # the default fixture includes a declared Icon catalog only when rows
+    # or declared-empty are requested: with neither, the table is absent.
+    icon = result.icons
+    assert icon.status == "icon_table_absent"
+    assert icon.decoded is False and icon.rows_read == 0
+
+
+def test_icon_schema_without_data_column_refuses() -> None:
+    result = _icon_result(
+        icon_rows=(("a.ico", 1),),
+        icon_columns=(("Name", 0x9D14),),
+    )
+    icon = result.icons
+    assert icon.status == "schema_unsupported"
+    assert icon.detail == "icon:data_column_missing"
+    assert icon.decoded is False
+
+
+def test_icon_integer_typed_name_refuses() -> None:
+    result = _icon_result(
+        icon_rows=(("a.ico", 1),),
+        icon_columns=(("Name", 0x8502), ("Data", 0x9D14)),
+    )
+    icon = result.icons
+    assert icon.status == "schema_unsupported"
+    assert icon.detail == "icon:name_column_missing_or_not_string"
+
+
+def test_icon_truncation_reports_partial_basis() -> None:
+    import malguard.analyzers.msi.database as msi_db
+
+    rows = tuple((f"icon{i:04d}.ico", 1) for i in range(45))
+    original = msi_db._MAX_ICON_ROWS
+    try:
+        msi_db._MAX_ICON_ROWS = 32
+        result = _icon_result(icon_rows=rows)
+    finally:
+        msi_db._MAX_ICON_ROWS = original
+    icon = result.icons
+    assert icon.rows_truncated is True
+    assert icon.rows_decoded == 32
+    assert icon.inventory_complete is False
+    # the returned basis is deliberately unusable when truncated
+
+
+def test_icon_over_budget_stream_refuses() -> None:
+    import malguard.analyzers.msi.database as msi_db
+    from malguard.analyzers.msi.database import _REQUIRED_STREAMS
+
+    monkeypatch_cap = {name: 16384 for name in _REQUIRED_STREAMS}
+    monkeypatch_cap["icon"] = 2
+    original = msi_db._READER_CAPS
+    try:
+        msi_db._READER_CAPS = monkeypatch_cap
+        result = _icon_result(icon_rows=(("a.ico", 1),))
+    finally:
+        msi_db._READER_CAPS = original
+    icon = result.icons
+    assert icon.status == "limit_exceeded"
+    assert (icon.detail or "").endswith("icon_over_budget")
+
+
+def test_icon_payload_exact_keys_and_privacy() -> None:
+    import json
+
+    result = _icon_result(
+        icon_rows=(("Sup3rSecretIconName.ico", 1),),
+        cabinet_streams=("Icon.Sup3rSecretIconName.ico",),
+    )
+    payload = result.icons.as_payload()
+    assert set(payload) == {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_keys",
+        "duplicate_keys", "name_cells_null", "name_cells_empty",
+        "name_cells_unreadable", "data_cells_null",
+        "data_cells_declared", "object_streams_matched",
+        "object_streams_unmatched", "object_streams_name_unreadable",
+        "icon_data_stream_entries", "inventory_complete",
+    }
+    serialized = json.dumps(payload, ensure_ascii=False)
+    assert "sup3rsecreticonname" not in serialized.lower()
+
+
+def test_icon_decode_is_deterministic() -> None:
+    kwargs = dict(
+        icon_rows=(("hgIcon.ico", 1), ("none.ico", None)),
+        cabinet_streams=("Icon.hgIcon.ico",),
+    )
+    first = _icon_result(**kwargs).icons.as_payload()
+    second = _icon_result(**kwargs).icons.as_payload()
+    assert first == second
+
+
+def test_features_summary_wires_icon(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(icon_rows=(("hgIcon.ico", 1),))
+    )
+    features = extract_msi_features(path)
+    assert features["icon_status"] == "decoded"
+    assert features["icon_decoded"] is True
+    payload = features["icon_inventory"]
+    assert payload["rows_read"] == 1
+    assert payload["data_cells_declared"] == 1
     assert not any(
         "risk" in key or "verdict" in key for key in features
     )

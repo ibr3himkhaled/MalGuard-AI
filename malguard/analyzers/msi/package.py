@@ -175,6 +175,14 @@ class MsiSummary:
     msi_file_hash_status: str = "not_attempted"
     msi_file_hash_detail: str | None = None
     msi_file_hash_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- Icon table (bounded declaration inventory; icon payloads and
+    # stream bodies are never opened, and an icon name is never surfaced;
+    # a matched named stream entry is a structural naming observation,
+    # never proof of a valid or renderable icon) ----
+    icon_attempted: bool = False
+    icon_status: str = "not_attempted"
+    icon_detail: str | None = None
+    icon_inventory: dict[str, object] = field(default_factory=dict)
     # ---- Cross-table consistency report (bounded deterministic
     # findings over the final inventories; fixed relationship and
     # category labels with counts only, never identifiers and never a
@@ -364,6 +372,11 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.msi_file_hash_status = msi_file_hash.status
     summary.msi_file_hash_detail = msi_file_hash.detail
     summary.msi_file_hash_inventory = msi_file_hash.as_payload()
+    icons = attempt.icons
+    summary.icon_attempted = icons.attempted
+    summary.icon_status = icons.status
+    summary.icon_detail = icons.detail
+    summary.icon_inventory = icons.as_payload()
     consistency = attempt.consistency
     summary.consistency_attempted = consistency.attempted
     summary.consistency_status = consistency.status
