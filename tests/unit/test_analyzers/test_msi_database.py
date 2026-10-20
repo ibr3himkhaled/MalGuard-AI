@@ -280,6 +280,15 @@ DEFAULT_TYPELIB_COLUMNS = (
     ("Feature_", 0x9D14),
     ("Cost", 0x8104),
 )
+DEFAULT_APPID_COLUMNS = (
+    ("AppId", 0x9D14),
+    ("RemoteServerName", 0x9D14),
+    ("LocalService", 0x9D14),
+    ("ServiceParameters", 0x9D14),
+    ("DllSurrogate", 0x9D14),
+    ("ActivateAtStorage", 0x8502),
+    ("RunAsInteractiveUser", 0x8502),
+)
 
 
 def _fixture_debias_int(value: int, width: int) -> int:
@@ -425,6 +434,19 @@ def _encode_payloads(
         ...
     ] = (),
     typelib_columns: tuple[tuple[str, int], ...] = DEFAULT_TYPELIB_COLUMNS,
+    appid_rows: tuple[
+        tuple[
+            str,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            int | None,
+            int | None,
+        ],
+        ...
+    ] = (),
+    appid_columns: tuple[tuple[str, int], ...] = DEFAULT_APPID_COLUMNS,
     file_rows: tuple[tuple[str, int | None, str], ...] = (),
     component_rows: tuple[str, ...] = (),
     file_columns: tuple[tuple[str, int], ...] = DEFAULT_FILE_COLUMNS,
@@ -2049,6 +2071,63 @@ def _encode_payloads(
             )
         )
 
+    # ---- AppId table -----------------------------------------------------
+    if appid_rows:
+        appid_positions = {
+            name.lower(): index
+            for index, (name, _t) in enumerate(appid_columns)
+        }
+        appid_raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in appid_columns
+            if not (type_id & 0x800)
+        }
+        appid_values: list[list[int]] = [[] for _ in appid_columns]
+
+        def appid_put(column: str, value: int | None) -> None:
+            if column not in appid_positions:
+                return
+            if value is None:
+                appid_values[appid_positions[column]].append(0)
+            else:
+                appid_values[appid_positions[column]].append(
+                    _fixture_debias_int(
+                        value, appid_raw_widths.get(column, 2)
+                    )
+                )
+
+        for row in appid_rows:
+            (
+                appid,
+                remote,
+                local,
+                params,
+                surrogate,
+                activate,
+                runas,
+            ) = row
+            for column, text in (
+                ("appid", appid),
+                ("remoteservername", remote),
+                ("localservice", local),
+                ("serviceparameters", params),
+                ("dllsurrogate", surrogate),
+            ):
+                if column in appid_positions:
+                    appid_values[appid_positions[column]].append(
+                        0 if text is None else intern(text)
+                    )
+            appid_put("activateatstorage", activate)
+            appid_put("runasinteractiveuser", runas)
+        table_specs.append(
+            (
+                "appid",
+                intern("AppId"),
+                [(intern(n), t) for n, t in appid_columns],
+                appid_values,
+            )
+        )
+
     # ---- declared-empty tables --------------------------------------------
     # Each named logical table is declared in _Columns and listed in the
     # _Tables catalog while carrying no physical row stream — the exact
@@ -2076,6 +2155,7 @@ def _encode_payloads(
         "class": ("Class", class_columns),
         "mime": ("MIME", mime_columns),
         "typelib": ("TypeLib", typelib_columns),
+        "appid": ("AppId", appid_columns),
     }
     for logical in declared_empty_tables:
         if any(spec[0] == logical for spec in table_specs):
@@ -2187,6 +2267,7 @@ def build_msi_database_bytes(
         "icon",
         "class",
         "typelib",
+        "appid",
         "_tables",
     ),
     mangled: bool = True,
@@ -2386,6 +2467,8 @@ def build_msi_database_bytes(
     mime_columns: tuple[tuple[str, int], ...] = DEFAULT_MIME_COLUMNS,
     typelib_rows: tuple[tuple[object, ...], ...] = (),
     typelib_columns: tuple[tuple[str, int], ...] = DEFAULT_TYPELIB_COLUMNS,
+    appid_rows: tuple[tuple[object, ...], ...] = (),
+    appid_columns: tuple[tuple[str, int], ...] = DEFAULT_APPID_COLUMNS,
     declared_empty_tables: tuple[str, ...] = (),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
@@ -2484,6 +2567,8 @@ def build_msi_database_bytes(
         mime_columns=mime_columns,
         typelib_rows=typelib_rows,
         typelib_columns=typelib_columns,
+        appid_rows=appid_rows,
+        appid_columns=appid_columns,
         declared_empty_tables=declared_empty_tables,
     )
     bodies.update(
@@ -2584,6 +2669,7 @@ def _write_cfb(
                 "msifilehash": "MsiFileHash",
                 "mime": "MIME",
                 "typelib": "TypeLib",
+                "appid": "AppId",
                 "icon": "Icon",
                 "class": "Class",
             }.get(name, name)
@@ -11971,6 +12057,342 @@ def test_features_summary_wires_typelib(tmp_path) -> None:
     payload = features["typelib_inventory"]
     assert payload["rows_decoded"] == 1
     assert payload["component_references_resolved"] == 1
+    assert not any(
+        "risk" in key or "verdict" in key for key in features
+    )
+    assert features["table_contents_decoded"] is False
+
+
+# ==========================================================================
+# MSI_APPID_STATIC_ANALYSIS_IMPLEMENTED: the bounded, honest AppId
+# table inventory. Declared DCOM configuration only: the AppId GUID is
+# the required primary key folded case-insensitively into the internal
+# basis the Class decoder resolves against in the same bounded pass;
+# the four text columns are null/empty/present/unreadable, and the two
+# flags follow the documented "empty or 0 writes nothing" semantics.
+# Nothing is registered, activated or started, no AppId GUID, server
+# name, service name or parameter text is ever serialized, and a
+# declared row is never evidence of executed configuration or malware.
+# ==========================================================================
+
+_APPID_GUID_1 = "{C0DE0000-0000-0000-0000-000000000001}"
+
+
+def _appid_result(**overrides):
+    kwargs: dict[str, object] = {
+        "appid_rows": (
+            (
+                _APPID_GUID_1,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ),
+        ),
+    }
+    kwargs.update(overrides)
+    return decode_database_inventory(
+        build_msi_database_bytes(**kwargs)  # type: ignore[arg-type]
+    )
+
+
+def test_appid_status_enumeration() -> None:
+    from malguard.analyzers.msi.database import APPID_STATUSES
+
+    assert set(APPID_STATUSES) == {
+        "not_attempted", "decoded", "empty", "appid_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+
+
+def test_appid_valid_row_counts_flag_semantics() -> None:
+    app_ids = _appid_result(
+        appid_rows=(
+            (_APPID_GUID_1, "srv.example", "Svc", "-p x", "", 1, 0),
+            (
+                "{C0DE0000-0000-0000-0000-000000000002}",
+                None,
+                None,
+                None,
+                None,
+                None,
+                1,
+            ),
+        )
+    ).app_ids
+    assert app_ids.attempted and app_ids.decoded
+    assert app_ids.status == "decoded"
+    assert (app_ids.rows_read, app_ids.rows_decoded, app_ids.rows_invalid) == (
+        2,
+        2,
+        0,
+    )
+    assert app_ids.unique_keys == 2 and app_ids.duplicate_keys == 0
+    assert app_ids.appid_shape_valid == 2
+    assert app_ids.remote_server_name_present == 1
+    assert app_ids.remote_server_name_null == 1
+    assert app_ids.local_service_present == 1
+    assert app_ids.service_parameters_present == 1
+    # an empty DllSurrogate cell is empty, not null: counted honestly
+    # against the documented null/empty distinction, never "repaired"
+    assert app_ids.dll_surrogate_empty == 1
+    assert app_ids.dll_surrogate_null == 1
+    assert app_ids.activate_at_storage_value_written == 1
+    assert app_ids.activate_at_storage_no_value_written == 1
+    assert app_ids.run_as_interactive_user_value_written == 1
+    assert app_ids.run_as_interactive_user_no_value_written == 1
+    assert app_ids.inventory_complete is True
+
+
+def test_appid_flag_logical_zero_writes_nothing() -> None:
+    # the fixture encodes a *written* logical 0 through the format's
+    # sign bias, so a raw-encoded zero cell stays distinguishable from
+    # a null cell while both, per the documented semantics, write
+    # nothing
+    app_ids = _appid_result(
+        appid_rows=(
+            (
+                _APPID_GUID_1,
+                None, None, None, None,
+                0, 0,
+            ),
+        )
+    ).app_ids
+    assert app_ids.activate_at_storage_no_value_written == 1
+    assert app_ids.activate_at_storage_value_written == 0
+    assert app_ids.run_as_interactive_user_no_value_written == 1
+    assert app_ids.rows_decoded == 1
+
+
+def test_appid_duplicate_keys_casefolded() -> None:
+    app_ids = _appid_result(
+        appid_rows=(
+            (_APPID_GUID_1, None, None, None, None, None, None),
+            (
+                "{c0de0000-0000-0000-0000-000000000001}",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ),
+        )
+    ).app_ids
+    assert app_ids.unique_keys == 1
+    assert app_ids.duplicate_keys == 1
+    assert app_ids.rows_decoded == 2
+
+
+def test_appid_shape_counts() -> None:
+    app_ids = _appid_result(
+        appid_rows=(
+            ("not-a-guid", None, None, None, None, None, None),
+        )
+    ).app_ids
+    assert app_ids.appid_shape_invalid == 1
+    assert app_ids.appid_shape_valid == 0
+    assert app_ids.rows_decoded == 1
+    assert app_ids.unique_keys == 1
+
+
+def test_appid_null_primary_key_refuses_row() -> None:
+    app_ids = _appid_result(
+        appid_rows=(
+            (None, "srv.example", None, None, None, None, None),
+        )
+    ).app_ids
+    assert app_ids.rows_invalid == 1
+    assert app_ids.rows_decoded == 0
+    assert app_ids.remote_server_name_present == 1
+    assert app_ids.unique_keys == 0
+
+
+def test_appid_schema_refusal_on_missing_columns() -> None:
+    result = _appid_result(
+        appid_columns=tuple(
+            c for c in DEFAULT_APPID_COLUMNS if c[0] != "DllSurrogate"
+        )
+    )
+    app_ids = result.app_ids
+    assert app_ids.status == "schema_unsupported"
+    assert app_ids.detail == "appid:dllsurrogate_column_missing"
+
+
+def test_appid_declared_empty_reports_empty_status() -> None:
+    app_ids = _appid_result(
+        appid_rows=(), declared_empty_tables=("appid",)
+    ).app_ids
+    assert app_ids.attempted and app_ids.decoded
+    assert app_ids.status == "empty"
+    assert app_ids.rows_read == 0
+    assert app_ids.inventory_complete is True
+
+
+def test_appid_absent_reports_honest_absence() -> None:
+    app_ids = _appid_result(appid_rows=()).app_ids
+    assert app_ids.status == "appid_table_absent"
+    assert app_ids.decoded is False
+
+
+def test_appid_truncation_reports_partial_basis() -> None:
+    import malguard.analyzers.msi.database as msi_db
+
+    original = msi_db._MAX_APPID_ROWS
+    try:
+        msi_db._MAX_APPID_ROWS = 2
+        app_ids = _appid_result(
+            appid_rows=tuple(
+                (
+                    "{C0DE0000-0000-0000-0000-%012d}" % index,
+                    None, None, None, None, None, None,
+                )
+                for index in range(4)
+            )
+        ).app_ids
+    finally:
+        msi_db._MAX_APPID_ROWS = original
+    assert app_ids.rows_truncated is True
+    assert app_ids.rows_decoded == 2
+    assert app_ids.inventory_complete is False
+
+
+def test_appid_shared_failure_mirror() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(pool_override=b"\x00\x00\x00")
+    )
+    app_ids = result.app_ids
+    assert app_ids.attempted is True
+    assert app_ids.decoded is False
+    assert app_ids.status == result.files.status
+
+
+def test_appid_payload_exact_keys_and_privacy() -> None:
+    import json
+
+    app_ids = _appid_result(
+        appid_rows=(
+            (
+                _APPID_GUID_1,
+                "RemoteSecretServer",
+                "SecretLocalService",
+                "SecretParameters",
+                "",  # empty is "present"
+                1,
+                1,
+            ),
+        )
+    ).app_ids
+    keys = set(app_ids.as_payload())
+    assert keys == {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_keys",
+        "duplicate_keys", "appid_shape_valid", "appid_shape_invalid",
+        "remote_server_name_null", "remote_server_name_empty",
+        "remote_server_name_present", "remote_server_name_unreadable",
+        "local_service_null", "local_service_empty",
+        "local_service_present", "local_service_unreadable",
+        "service_parameters_null", "service_parameters_empty",
+        "service_parameters_present", "service_parameters_unreadable",
+        "dll_surrogate_null", "dll_surrogate_empty",
+        "dll_surrogate_present", "dll_surrogate_unreadable",
+        "activate_at_storage_no_value_written",
+        "activate_at_storage_value_written",
+        "run_as_interactive_user_no_value_written",
+        "run_as_interactive_user_value_written",
+        "inventory_complete",
+    }
+    serialized = json.dumps(app_ids.as_payload(), ensure_ascii=False)
+    low = serialized.lower()
+    for secret in (
+        "remotesecretserver",
+        "secretlocalservice",
+        "secretparameters",
+        _APPID_GUID_1.lower(),
+    ):
+        assert secret not in low, secret
+    # label-collision probes: the forbidden substring must not appear
+    # anywhere, yet its own aggregate labels stay present
+    assert "value_written" in low
+
+
+def test_appid_decode_is_deterministic() -> None:
+    kwargs = dict(
+        appid_rows=(
+            (
+                _APPID_GUID_1,
+                "srv.example", "Svc", "-p x", "", 1, 0,
+            ),
+        ),
+    )
+    first = _appid_result(**kwargs).app_ids.as_payload()
+    second = _appid_result(**kwargs).app_ids.as_payload()
+    assert first == second
+
+
+def test_class_appid_reference_resolves_against_real_appid_basis() -> None:
+    result = _class_result(
+        appid_rows=(
+            (
+                "{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ),
+        ),
+        class_rows=(
+            (
+                _CLASS_GUID_1,
+                "LocalServer32",
+                "CMP.A",
+                None,
+                None,
+                "{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}",
+                None,
+                None,
+                None,
+                None,
+                None,
+                "FeatA",
+                None,
+            ),
+        ),
+    )
+    cls = result.classes
+    # with the real AppId basis wired in the same bounded pass, the
+    # Class AppId_ reference resolves and the inventory finally becomes
+    # complete with all five bases usable
+    assert cls.appid_references_resolved == 1
+    assert cls.appid_references_unavailable == 0
+    assert cls.rows_unavailable_basis == 0
+    assert cls.inventory_complete is True
+    app_ids = result.app_ids
+    assert app_ids.status == "decoded" or app_ids.status == "empty"
+
+
+def test_features_summary_wires_app_ids(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            appid_rows=(
+                (
+                    _APPID_GUID_1,
+                    None, None, None, None, None, None,
+                ),
+            ),
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["app_ids_status"] == "decoded"
+    assert features["app_ids_decoded"] is True
+    payload = features["app_ids_inventory"]
+    assert payload["rows_decoded"] == 1
     assert not any(
         "risk" in key or "verdict" in key for key in features
     )

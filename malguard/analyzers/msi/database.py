@@ -150,6 +150,8 @@ __all__ = [
     "MIME_STATUSES",
     "TypeLibInventory",
     "TYPELIB_STATUSES",
+    "AppIdInventory",
+    "APPID_STATUSES",
     "ConsistencyReport",
     "CONSISTENCY_STATUSES",
     "CONSISTENCY_RELATIONSHIPS",
@@ -916,6 +918,19 @@ TYPELIB_STATUSES: tuple[str, ...] = (
     "schema_unsupported",
 )
 
+#: Honest, mutually exclusive outcomes of one AppId-table decode.
+APPID_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "appid_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
 #: Honest, mutually exclusive outcomes of one cross-table consistency
 #: computation: it consumes the final bounded inventories and either
 #: reports or inherits a shared decode failure.
@@ -1170,6 +1185,7 @@ _MAX_ICON_BYTES = 1024 * 1024
 _MAX_CLASS_BYTES = 512 * 1024
 _MAX_MIME_BYTES = 128 * 1024
 _MAX_TYPELIB_BYTES = 512 * 1024
+_MAX_APPID_BYTES = 256 * 1024
 _MAX_DEFAULTDIR_LENGTH = 256
 _MAX_TABLES_CATALOG_BYTES = 256 * 1024
 _MAX_FILE_ROWS = 20000
@@ -1210,6 +1226,7 @@ _MAX_ICON_ROWS = 4096
 _MAX_CLASS_ROWS = 8192
 _MAX_MIME_ROWS = 4096
 _MAX_TYPELIB_ROWS = 8192
+_MAX_APPID_ROWS = 8192
 _MAX_DIRECTORY_KEY_LENGTH = 128  # bounded analyzer limit; merge-module
 # style dotted identifiers legitimately exceed short name lengths
 _MAX_TABLES_CATALOG_ROWS = 4096
@@ -1296,6 +1313,7 @@ _READER_CAPS: dict[str, int] = {
     "class": _MAX_CLASS_BYTES,
     "mime": _MAX_MIME_BYTES,
     "typelib": _MAX_TYPELIB_BYTES,
+    "appid": _MAX_APPID_BYTES,
     "_tables": 64 * 1024,
 }
 
@@ -3567,6 +3585,110 @@ class TypeLibInventory:
 
 
 @dataclass
+class AppIdInventory:
+    """One bounded, honest attempt at the AppId table.
+
+    Decodes documented DCOM configuration *declarations*: ``AppId`` is
+    the required GUID primary key (folded case-insensitively into the
+    internal key basis the Class table resolves against in the same
+    bounded pass). ``RemoteServerName``, ``LocalService``,
+    ``ServiceParameters`` and ``DllSurrogate`` are text cells counted
+    as null/empty/present/unreadable only. ``ActivateAtStorage`` and
+    ``RunAsInteractiveUser`` are documented flags where an empty or
+    zero value writes nothing and a nonzero value writes the documented
+    flag — counted as no_value_written versus value_written, never a
+    risk weight and never an evaluated configuration. No AppId GUID,
+    service name, server name or parameter text is ever serialized.
+    Nothing is registered, activated, started or configured here, and
+    a declared row is never evidence of executed configuration or of
+    anything malicious.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_keys: int = 0
+    duplicate_keys: int = 0
+    appid_shape_valid: int = 0
+    appid_shape_invalid: int = 0
+    remote_server_name_null: int = 0
+    remote_server_name_empty: int = 0
+    remote_server_name_present: int = 0
+    remote_server_name_unreadable: int = 0
+    local_service_null: int = 0
+    local_service_empty: int = 0
+    local_service_present: int = 0
+    local_service_unreadable: int = 0
+    service_parameters_null: int = 0
+    service_parameters_empty: int = 0
+    service_parameters_present: int = 0
+    service_parameters_unreadable: int = 0
+    dll_surrogate_null: int = 0
+    dll_surrogate_empty: int = 0
+    dll_surrogate_present: int = 0
+    dll_surrogate_unreadable: int = 0
+    activate_at_storage_no_value_written: int = 0
+    activate_at_storage_value_written: int = 0
+    run_as_interactive_user_no_value_written: int = 0
+    run_as_interactive_user_value_written: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_keys": self.unique_keys,
+            "duplicate_keys": self.duplicate_keys,
+            "appid_shape_valid": self.appid_shape_valid,
+            "appid_shape_invalid": self.appid_shape_invalid,
+            "remote_server_name_null": self.remote_server_name_null,
+            "remote_server_name_empty": self.remote_server_name_empty,
+            "remote_server_name_present": self.remote_server_name_present,
+            "remote_server_name_unreadable": (
+                self.remote_server_name_unreadable
+            ),
+            "local_service_null": self.local_service_null,
+            "local_service_empty": self.local_service_empty,
+            "local_service_present": self.local_service_present,
+            "local_service_unreadable": self.local_service_unreadable,
+            "service_parameters_null": self.service_parameters_null,
+            "service_parameters_empty": self.service_parameters_empty,
+            "service_parameters_present": self.service_parameters_present,
+            "service_parameters_unreadable": (
+                self.service_parameters_unreadable
+            ),
+            "dll_surrogate_null": self.dll_surrogate_null,
+            "dll_surrogate_empty": self.dll_surrogate_empty,
+            "dll_surrogate_present": self.dll_surrogate_present,
+            "dll_surrogate_unreadable": self.dll_surrogate_unreadable,
+            "activate_at_storage_no_value_written": (
+                self.activate_at_storage_no_value_written
+            ),
+            "activate_at_storage_value_written": (
+                self.activate_at_storage_value_written
+            ),
+            "run_as_interactive_user_no_value_written": (
+                self.run_as_interactive_user_no_value_written
+            ),
+            "run_as_interactive_user_value_written": (
+                self.run_as_interactive_user_value_written
+            ),
+            "inventory_complete": self.inventory_complete,
+        }
+
+
+@dataclass
 class ConsistencyReport:
     """One bounded, deterministic cross-table consistency computation.
 
@@ -3668,6 +3790,7 @@ class DatabaseInventory:
     classes: ClassInventory
     mime: MimeInventory
     typelib: TypeLibInventory
+    app_ids: AppIdInventory
     features: FeatureTableInventory
     directories: DirectoryInventory
     # Appended last: built by _consistency_report after every bounded
@@ -9996,6 +10119,193 @@ def _decode_typelibs(
     return inventory
 
 
+def _decode_app_ids(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+) -> tuple[AppIdInventory, dict[str, int] | None]:
+    """Decode the bounded AppId table.
+
+    Returns ``(inventory, basis)`` where ``basis`` is the internal
+    AppId-GUID fold-count map (or ``None`` when the inventory is
+    absent, undecodable or truncated) for the Class decoder, which runs
+    in the same bounded pass. Documented semantics: ``AppId`` is the
+    required GUID primary key; the four text columns are counted as
+    null/empty/present/unreadable only; the two flags are documented as
+    "empty or 0 writes nothing, nonzero writes the documented value",
+    so they are counted no-value-written versus value-written. Nothing
+    is registered, activated or started; no AppId GUID, server name,
+    service name or parameter text is ever serialized; and a declared
+    row is never evidence of executed DCOM configuration or a risk
+    input.
+    """
+    inventory = AppIdInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(
+        status: str, detail: str | None = None
+    ) -> tuple[AppIdInventory, dict[str, int] | None]:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory, None
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "appid",
+            "appid_table_absent",
+            (
+                ("appid", True, "appid_column_missing_or_not_string"),
+                (
+                    "remoteservername",
+                    True,
+                    "remoteservername_column_missing",
+                ),
+                ("localservice", True, "localservice_column_missing"),
+                (
+                    "serviceparameters",
+                    True,
+                    "serviceparameters_column_missing",
+                ),
+                ("dllsurrogate", True, "dllsurrogate_column_missing"),
+                (
+                    "activateatstorage",
+                    False,
+                    "activateatstorage_column_missing",
+                ),
+                (
+                    "runasinteractiveuser",
+                    False,
+                    "runasinteractiveuser_column_missing",
+                ),
+            ),
+            "appid",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    activate_width = widths.get("activateatstorage", (2, False))[0]
+    runas_width = widths.get("runasinteractiveuser", (2, False))[0]
+    truncated = False
+    seen_keys: dict[str, int] = {}
+
+    def classify_text(
+        raw: int,
+        present: str,
+        null: str,
+        empty: str,
+        unreadable: str,
+    ) -> None:
+        if raw == 0:
+            setattr(inventory, null, getattr(inventory, null) + 1)
+            return
+        try:
+            text = _string_cell(raw, strings)
+        except ValueError:
+            setattr(
+                inventory, unreadable, getattr(inventory, unreadable) + 1
+            )
+            return
+        if text == "":
+            setattr(inventory, empty, getattr(inventory, empty) + 1)
+        else:
+            setattr(inventory, present, getattr(inventory, present) + 1)
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_APPID_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_APPID_ROWS)
+        appid_refs = cells["appid"]
+        remote_refs = cells["remoteservername"]
+        local_refs = cells["localservice"]
+        params_refs = cells["serviceparameters"]
+        surrogate_refs = cells["dllsurrogate"]
+        activate_cells = cells["activateatstorage"]
+        runas_cells = cells["runasinteractiveuser"]
+        for row_index in range(processed):
+            try:
+                appid_text = _string_cell(appid_refs[row_index], strings)
+            except ValueError:
+                appid_text = None
+            if appid_text is not None:
+                if _GUID_PATTERN.match(appid_text):
+                    inventory.appid_shape_valid += 1
+                else:
+                    inventory.appid_shape_invalid += 1
+                folded = appid_text.casefold()
+                prior = seen_keys.get(folded)
+                if prior is None:
+                    seen_keys[folded] = 1
+                else:
+                    seen_keys[folded] = prior + 1
+                    inventory.duplicate_keys += 1
+            classify_text(
+                remote_refs[row_index],
+                "remote_server_name_present",
+                "remote_server_name_null",
+                "remote_server_name_empty",
+                "remote_server_name_unreadable",
+            )
+            classify_text(
+                local_refs[row_index],
+                "local_service_present",
+                "local_service_null",
+                "local_service_empty",
+                "local_service_unreadable",
+            )
+            classify_text(
+                params_refs[row_index],
+                "service_parameters_present",
+                "service_parameters_null",
+                "service_parameters_empty",
+                "service_parameters_unreadable",
+            )
+            classify_text(
+                surrogate_refs[row_index],
+                "dll_surrogate_present",
+                "dll_surrogate_null",
+                "dll_surrogate_empty",
+                "dll_surrogate_unreadable",
+            )
+            activate_value = _int_cell(
+                activate_cells[row_index], activate_width
+            )
+            if activate_value in (None, 0):
+                # documented: an empty or 0 value writes nothing
+                inventory.activate_at_storage_no_value_written += 1
+            else:
+                inventory.activate_at_storage_value_written += 1
+            runas_value = _int_cell(runas_cells[row_index], runas_width)
+            if runas_value in (None, 0):
+                inventory.run_as_interactive_user_no_value_written += 1
+            else:
+                inventory.run_as_interactive_user_value_written += 1
+            if appid_text is None:
+                # a null or unreadable primary key is malformed evidence
+                inventory.rows_invalid += 1
+            else:
+                inventory.rows_decoded += 1
+        inventory.unique_keys = len(seen_keys)
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+    inventory.inventory_complete = not truncated
+    return inventory, (None if truncated else dict(seen_keys))
+
+
 def _decode_shortcuts(
     reader: _BoundedCfbReader,
     strings: list[str],
@@ -10997,6 +11307,12 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            AppIdInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
             FeatureTableInventory(
                 attempted=True,
                 decoded=False,
@@ -11072,6 +11388,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         reader, strings, payloads, declared
     )
     icons, icon_keys = _decode_icons(reader, strings, payloads, declared)
+    app_ids, appid_keys = _decode_app_ids(reader, strings, payloads, declared)
     classes, class_keys = _decode_classes(
         reader,
         strings,
@@ -11079,7 +11396,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         declared,
         progid_keys=progid_keys,
         feature_keys=feature_basis,
-        appid_keys=None,
+        appid_keys=appid_keys,
         icon_keys=icon_keys,
     )
     mime = _decode_mime(
@@ -11125,6 +11442,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         classes,
         mime,
         typelib,
+        app_ids,
         features,
         directories,
     )

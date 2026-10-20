@@ -343,6 +343,15 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "typelib_status": summary.typelib_status,
         "typelib_decoded": summary.typelib_status in ("decoded", "empty"),
         "typelib_inventory": dict(summary.typelib_inventory),
+        # ---- bounded AppId declaration inventory: documented DCOM
+        # configuration declarations only. Nothing is registered,
+        # activated or started; no AppId GUID, server name or service
+        # name is ever serialized; a declared row is never evidence of
+        # executed configuration and never a risk input. ----
+        "app_ids_attempted": summary.app_ids_attempted,
+        "app_ids_status": summary.app_ids_status,
+        "app_ids_decoded": summary.app_ids_status in ("decoded", "empty"),
+        "app_ids_inventory": dict(summary.app_ids_inventory),
         # ---- bounded cross-table consistency report (fixed
         # relationship/category labels and aggregate counts only; the
         # DirProperty relationships are excluded because they can

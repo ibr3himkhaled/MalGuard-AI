@@ -210,6 +210,14 @@ class MsiSummary:
     typelib_status: str = "not_attempted"
     typelib_detail: str | None = None
     typelib_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- AppId table: bounded DCOM-configuration declaration inventory.
+    # Declared rows describe what the installer may configure; nothing
+    # is registered, activated, started or inspected, no service or
+    # server name is ever surfaced, and none of this is a risk input. ----
+    app_ids_attempted: bool = False
+    app_ids_status: str = "not_attempted"
+    app_ids_detail: str | None = None
+    app_ids_inventory: dict[str, object] = field(default_factory=dict)
     # ---- Cross-table consistency report (bounded deterministic
     # findings over the final inventories; fixed relationship and
     # category labels with counts only, never identifiers and never a
@@ -419,6 +427,11 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.typelib_status = typelib.status
     summary.typelib_detail = typelib.detail
     summary.typelib_inventory = typelib.as_payload()
+    app_ids = attempt.app_ids
+    summary.app_ids_attempted = app_ids.attempted
+    summary.app_ids_status = app_ids.status
+    summary.app_ids_detail = app_ids.detail
+    summary.app_ids_inventory = app_ids.as_payload()
     consistency = attempt.consistency
     summary.consistency_attempted = consistency.attempted
     summary.consistency_status = consistency.status

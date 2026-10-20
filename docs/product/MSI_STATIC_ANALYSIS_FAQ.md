@@ -136,6 +136,28 @@ partial view can never fabricate a dangling claim. Once the AppId
 inventory decodes, the same counters carry resolved/unresolved outcomes
 against its complete basis.
 
+## Questions about the AppId table
+
+**Does an AppId row mean DCOM was configured or a server was started?**
+No — and the analyzer never inspects any configuration. The AppId
+table declares what the installer *may* configure during advertising.
+The bounded decode counts each documented cell honestly: the AppId
+GUID is the required primary key (shape-counted, never serialized),
+`RemoteServerName`, `LocalService`, `ServiceParameters` and
+`DllSurrogate` are counted as null/empty/present/unreadable, and the
+`ActivateAtStorage` / `RunAsInteractiveUser` flags follow the
+documented "empty or 0 writes nothing" rule — counted as
+no_value_written versus value_written, always aggregate, never an
+evaluated configuration and never a risk weight. Nothing is
+registered, activated, started or inspected here.
+
+**Why does the Class inventory become complete only now?**
+The Class `AppId_` foreign key resolves against the AppId key basis
+decoded in the same bounded pass. Before the AppId decoder existed the
+reference was honestly `unavailable` (never a dangling claim); with
+the basis in place, resolved/unresolved outcomes are counted against
+its complete basis like every other documented foreign key.
+
 ## Questions about the TypeLib table
 
 **Does a TypeLib row mean a type library is registered or loaded?**
