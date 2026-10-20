@@ -59,10 +59,14 @@ DATASET_SUFFIXES = (
 #: ever disagree. The values are copied, not invented: they are the same
 #: constants, and the drift test is what keeps the copy honest.
 #:
-#: data/malguard.db was replaced on 2026-09-29 under the authorised recovery;
-#: the value here is the recovered database, not the pre-incident file.
+#: data/malguard.db replaced on 2026-09-29 under the authorised recovery; since
+#: 2026-10-07 it also contains the documented ``migrate_verified`` upgrade to
+#: head (``b2d84c1af307``) and the operator's own app usage. The models/*.json
+#: values are the 2026-10-07 universal-rebaseline re-stamps. Provenance is in
+#: tests/integration/test_database_isolation.py -- the authority this copy
+#: must mirror.
 PROTECTED: dict[str, str] = {
-    "data/malguard.db": ("06f2f6cc3b32708549ff9aea9edefcb67fc85db8df6b94633738d0c16d964949"),
+    "data/malguard.db": ("e1ddb7635b47a2ae5e94aadf5223e80d915345f3ecf9ae0c3056b039cdeb721c"),
     "data/analyses.json": ("74dbd433eb08f341f8e1d951d978715f400143fcfcf633ded1db34d38d4401ea"),
     "models/xgboost_v1.0.joblib": (
         "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8"
@@ -74,13 +78,13 @@ PROTECTED: dict[str, str] = {
         "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd"
     ),
     "models/xgboost_v1.0.json": (
-        "28639dddf77f7c0f8c1d779782d6eff5d6f41df46489f508930dcf95e8bf309f"
+        "77ada6cbeb4d92f0dd4c21d572f990c38d819a95c3b53f68538a3a61f4780769"
     ),
     "models/lightgbm_v1.0.json": (
-        "d5ca9b9efd45db55ce7ad4dfcaf776c11ce63be399392a8c746aa49d239e98c6"
+        "590d3e8c1f4450d95845e4775551e02a1c888b38104cb65ebb2f76d9ecbf91f7"
     ),
     "models/random_forest_v1.0.json": (
-        "4ee670e883ebdfccb3171a514a25674aa1de8e5e8738bac0e45b550cbb15baf3"
+        "280580e519a7ca2b4ad268acec6807e9de56e4c94a7e749f8359c818ca127917"
     ),
 }
 

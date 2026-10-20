@@ -116,7 +116,7 @@
         }
       },
       "sidecar_path": "models/lightgbm_v1.0.json",
-      "sidecar_sha256": "a3b757e956a3df48f4781c4701844c4ee8d42f4f626c2040ec9edb7fae453ca0"
+      "sidecar_sha256": "1601a37f6528302c902e8d9115b73356c809a612a469df6787823d59e7f9e25c"
     },
     "random_forest": {
       "artifact_sha256": "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd",
@@ -228,7 +228,7 @@
         }
       },
       "sidecar_path": "models/random_forest_v1.0.json",
-      "sidecar_sha256": "2446be610d3aad1ef53105c9662f93e7e319140b83f7c70f252feee34cffc4be"
+      "sidecar_sha256": "a08042a88bd0fff28758cd14180235b1dfa9a06aac09c84852435ebfc1069184"
     },
     "xgboost": {
       "artifact_sha256": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
@@ -340,7 +340,7 @@
         }
       },
       "sidecar_path": "models/xgboost_v1.0.json",
-      "sidecar_sha256": "3a7c00ee2230b12ca8cda799a680123f4dd7e047536066262058f7920734fe54"
+      "sidecar_sha256": "6691fd76ff490790bb472185f74b16870468d7c81e5df50d84de20dfe26f782c"
     }
   },
   "note": "Historical record only. These values are preserved verbatim from the protected sidecars so the original results are not lost, and are kept out of every display because they cannot be verified on this machine. The sidecars themselves are unchanged; this file is additive.",

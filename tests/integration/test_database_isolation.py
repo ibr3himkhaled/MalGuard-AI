@@ -51,17 +51,40 @@ from tests.conftest import (  # noqa: E402
 #: recovery: the previous file was the contaminated incident artifact
 #: ``4bcf2bb152e6ec7eeba81794b3921dd5d7a4d0c8810601b4dcbe41a4468ba783`` and is
 #: preserved read-only at .incident/20260929/malguard.db.pre-recovery.sqlite3.
-#: The value below is the recovered database, verified after the same-volume
-#: rename. The remaining entries are unchanged and are what this test actually
-#: exists to protect.
-_DB = "06f2f6cc3b32708549ff9aea9edefcb67fc85db8df6b94633738d0c16d964949"
+#: The 2026-09-29 recovered value was ``06f2f6cc…d964949``, re-verified byte
+#: for byte at the M11 gate. Since then the file changed under two documented
+#: events, and re-baselining them here records that provenance explicitly:
+#:
+#: 1. 2026-10-07 (11:38 local): production was migrated ``8c1d4f2a9b30`` →
+#:    ``b2d84c1af307`` (repo head, committed with Sprint 5 ``c662f1f``) through
+#:    ``migrate_verified --upgrade`` -- the documented, backup-first path in
+#:    ``docs/deployment/DATABASE_OPERATIONS.md``. The pre-migration snapshot
+#:    (``b7827af6…f26ada9ba``, revision ``8c1d4f2a9b30``) is on disk beside the
+#:    database as ``data/malguard.db.pre-migrate.20261007T083855Z.db``.
+#:    Schema semantics were independently re-derived by migrating a copy of
+#:    that backup to head and comparing dumps against production: identical
+#:    apart from constraint ordering and the operator's own later data.
+#: 2. Real application usage followed: the first-run admin creation
+#:    (2026-10-07 08:43Z) and analyses dated 2026-10-07 through 2026-10-19 are
+#:    legitimate production rows, not test writes. No row is dated on any test
+#:    day, and the digest is unchanged across isolated suite reruns.
+#:
+#: The ``models/*_v1.0.json`` values were re-stamped 2026-10-07 11:42 by the
+#: universal-model rebaseline (``d6d3d06``); the re-saved digests are recorded
+#: in ``experiments/universal_model_rebaseline.json``. The ``.joblib`` model
+#: weights are byte-identical to the pre-rebaseline values and the M9.1
+#: historical metrics were verified preserved verbatim (regenerated-overlay
+#: diff: the three ``sidecar_sha256`` entries only). Everything else below --
+#: ``data/analyses.json`` and all three joblibs -- is unchanged from the
+#: original baseline.
+_DB = "e1ddb7635b47a2ae5e94aadf5223e80d915345f3ecf9ae0c3056b039cdeb721c"
 _JSON = "74dbd433eb08f341f8e1d951d978715f400143fcfcf633ded1db34d38d4401ea"
 _XGB_JOB = "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8"
 _LGB_JOB = "71cea658cb6f875882965f107915a1be33e2d88c6aaeccdb636f75a091ded5fe"
 _RF_JOB = "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd"
-_XGB_JSON = "28639dddf77f7c0f8c1d779782d6eff5d6f41df46489f508930dcf95e8bf309f"
-_LGB_JSON = "d5ca9b9efd45db55ce7ad4dfcaf776c11ce63be399392a8c746aa49d239e98c6"
-_RF_JSON = "4ee670e883ebdfccb3171a514a25674aa1de8e5e8738bac0e45b550cbb15baf3"
+_XGB_JSON = "77ada6cbeb4d92f0dd4c21d572f990c38d819a95c3b53f68538a3a61f4780769"
+_LGB_JSON = "590d3e8c1f4450d95845e4775551e02a1c888b38104cb65ebb2f76d9ecbf91f7"
+_RF_JSON = "280580e519a7ca2b4ad268acec6807e9de56e4c94a7e749f8359c818ca127917"
 
 PROTECTED_BASELINE = {
     "data/malguard.db": _DB,

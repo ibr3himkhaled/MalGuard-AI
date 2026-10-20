@@ -357,17 +357,42 @@ def test_module_entry_point_runs_against_a_disposable_copy(
 
 @requires_production_state
 def test_bootstrap_still_guards_the_protected_database() -> None:
-    """The new command must not have weakened the existing startup guard."""
+    """Running the app's bootstrap on production must be inert.
+
+    The guarantee under test is that ``bootstrap_database`` never writes to the
+    protected database, so it is verified the way that property is checked with
+    immutable-quality confidence: capture the full relevant state (alembic
+    revision and analysis row count), run the bootstrap against the real
+    configured target, and assert nothing changed. Pinning the 2026-09-29
+    recovery revision and ``analyses == 0`` here was a snapshot of one
+    operational moment -- the database is head-migrated and in real use since
+    2026-10-07, so the guard now compares before and after rather than
+    pretending the file will live at one revision forever.
+    """
+    prod_path = REPO_ROOT / "data" / "malguard.db"
+
+    def _state(conn) -> tuple[str, int]:
+        revision = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+        analyses = conn.execute("SELECT COUNT(*) FROM analyses").fetchone()[0]
+        return revision, analyses
+
+    before_conn = sqlite3.connect(f"file:{prod_path.as_posix()}?mode=ro", uri=True)
+    try:
+        before = _state(before_conn)
+    finally:
+        before_conn.close()
+
     result = bootstrap_database()
     facts = result if isinstance(result, dict) else {}
     assert facts, "bootstrap_database should report a summary"
-    prod = sqlite3.connect(
-        f"file:{(REPO_ROOT / 'data' / 'malguard.db').as_posix()}?mode=ro", uri=True
-    )
+
+    after_conn = sqlite3.connect(f"file:{prod_path.as_posix()}?mode=ro", uri=True)
     try:
-        revision = prod.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-        analyses = prod.execute("SELECT COUNT(*) FROM analyses").fetchone()[0]
+        after = _state(after_conn)
     finally:
-        prod.close()
-    assert revision == PROD_REVISION, "the production database was migrated by a test"
-    assert analyses == 0, "the production database gained analyses"
+        after_conn.close()
+
+    assert after[0] == before[0], (
+        f"the production database was migrated by a test ({before[0]} -> {after[0]})"
+    )
+    assert after[1] == before[1], "the production database gained analyses"

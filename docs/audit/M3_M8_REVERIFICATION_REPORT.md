@@ -1,0 +1,97 @@
+# M3–M8 Re-verification Report — Recovery Sprint Closure
+
+**Date:** 2026-10-20
+**Sprint:** M3–M8 verification closure (post MSI-hardening `26b014e`)
+**Verdict:** **G3–G8 re-verified.** No M3–M8 workstream required a production
+change; two pre-existing defects outside those streams were fixed and one
+pre-existing guard failure was re-baselined with full provenance.
+
+## 1. What was verified live
+
+Each milestone's protections were exercised through the real paths — not just
+their implementations inspected:
+
+| Milestone | Live verification | Targeted result |
+| --- | --- | --- |
+| M3 feature-schema contract | `_vectorize` raises `FeatureSchemaMismatch` on missing required features (optional-only zero-fill); `compatibility.py` refuses MSI/Script/Archive with an explicit reason; MSI stays inconclusive | 78 passed |
+| M4 execution isolation | Bounded pool + queue (`reserve()` → `QueueAtCapacity` → 429), enforced deadline with process-tree kill, incremental capped upload read, upload cleanup, health responsiveness | 39 passed |
+| M5 security baseline | `SecurityHeaders → CORS → Security` middleware; fail-closed production secret; wildcard+credentials rejected; centralized rate limiting with fail-closed unlisted paths; every analyze route behind `authenticated` rules; sanitizer refuses traversal (`../`, `Path().name` parity) before anything persists | 276 passed |
+| M6 explainability & honest verdicts | Four-state `verdict` contract, nullable `is_malicious`, real SHAP positive-class selection, honest `feature_importance_kind` labels, store/API/report agreement | 93 passed |
+| M7 SQL persistence | Single SQL path via `db.session.session_scope` (commit/rollback verified), migrations intact, legacy JSON path only in the one-shot importer | 118 passed |
+| M8 dataset honesty | `datasets/MANIFEST.json` verified on disk (142 files, complete=true, 2 available sources with real row counts 512,000/128,000, 8 honestly missing); tiered probe/validate refuses unvalidated datasets | 119 passed |
+
+MSI regression gate (all preserved): MSI database **454**, real-file acceptance
+**84**, workflow/upload-progress/MSI-validation **38**, analyzer-API pair **18**.
+
+Full suite: pre-fix baseline **3,363 passed + 11 failed + 1 error**; post-fix
+**3,375 passed, 1 xfailed, 0 failures, 0 errors** (exit code 0).
+
+## 2. Production changes and why
+
+1. `malguard/ml/engine.py` — added the missing `from typing import Any`.
+   Ruff F821 / mypy `name-defined`: `_registered_schemas` used `Any` in two
+   annotations without importing it; harmless at import time under
+   `from __future__ import annotations`, fatal for `typing.get_type_hints`.
+   Demonstrated fail-before (`NameError: name 'Any' is not defined`) and
+   pass-after via the new regression test.
+2. `tests/unit/test_ml/test_engine_annotations.py` (new) — the regression test
+   above: every annotation in `engine` must resolve without `NameError`.
+
+## 3. Baseline re-baselining after the documented 2026-10-07 lifecycle
+
+The pre-fix suite failed 11 artifact-guid tests. Forensics (all documented
+either in-repo or on disk):
+
+* Sidecars `models/*_v1.0.json` were re-saved 2026-10-07 11:42 by the
+  universal-model rebaseline (`d6d3d06`); the new digests are recorded in
+  `experiments/universal_model_rebaseline.json`. The `.joblib` weights are
+  byte-identical to the pre-rebaseline values, the active-model state is
+  unchanged (`xgboost` alone, 231 features), and the M9.1 historical metrics
+  are preserved verbatim (regenerated-overlay diff: the three
+  `sidecar_sha256` entries only).
+* `data/malguard.db` was migrated `8c1d4f2a9b30` → `b2d84c1af307` (repo head,
+  committed with Sprint 5 `c662f1f`) on 2026-10-07 through the documented
+  backup-first `migrate_verified --upgrade` path; the pre-migration snapshot
+  (`b7827af6…`, revision `8c1d4f2a9b30`) sits beside the database and its
+  digest matches the operations log. Real app usage followed (first-run admin
+  2026-10-07 08:43Z + analyses dated 2026-10-07…2026-10-19). Schema semantics
+  were independently verified by migrating a copy of the backup to head and
+  comparing dumps against production: identical apart from constraint
+  ordering and the operator's own later rows.
+
+Changes on that basis:
+
+* `tests/integration/test_database_isolation.py` + mirrored
+  `scripts/m11_checkpoint.py` — baselines refreshed to the verified current
+  digests, with the provenance recorded in comments. `data/analyses.json` and
+  all three joblibs are unchanged from the original baseline.
+* `tests/integration/test_migrate_verified.py::test_bootstrap_still_guards_the_protected_database`
+  — now verifies state equality (alembic revision + analysis row count) before
+  and after `bootstrap_database()` runs against production, instead of pinning
+  the dead 2026-09-29 snapshot (`8c1d4f2a9b30`, `analyses == 0`). The guard is
+  strictly state-agnostic; stealing nothing from its intent.
+* `docs/audit/evidence/m9_1/historical_metrics.json` — regenerated by its own
+  builder (`scripts/audit/build_historical_metrics_overlay.py`); the only
+  content change is the three `sidecar_sha256` values.
+
+## 4. Integrity evidence
+
+* The suite's analysis-path database is a dedicated disposable
+  `malguard-test.db` under pytest's tmp tree; production is only ever read.
+* Production DB digest `e1ddb763…` is byte-identical before and after the full
+  post-fix suite (17 m 45 s), WAL empty; no row is dated on any test day.
+* Ruff: clean on every changed file. mypy: clean on `engine.py` and
+  `m11_checkpoint.py` (a pre-existing `pe_features.py:808` finding remains,
+  intentionally not touched). No feature-vector persistence; no secret values
+  logged in the security middleware or token store.
+
+## 5. Remaining, deliberately not fixed here
+
+* `malguard/ml/pe_features.py:808` — pre-existing mypy assignment finding in
+  an untouched file; repairing it requires a behavioural decision about the
+  `str | None` value and is outside this sprint's evidence trigger.
+* Test-side F811 (18 pre-existing Ruff findings across `tests/`), e.g.
+  `test_experiment_protocol.py:206` re-defines an unused fixture name.
+* The production DB digest is point-in-time: further app usage will drift it
+  again, by design of the guard; re-baselining is an operator action, now with
+  the procedure above as precedent.
