@@ -121,6 +121,13 @@ __all__ = [
     "RemoveFolderInventory",
     "REMOVE_FOLDER_STATUSES",
     "REMOVE_FOLDER_INSTALL_MODES",
+    "IniFileInventory",
+    "INI_FILE_STATUSES",
+    "INI_FILE_ACTIONS",
+    "INI_FIELD_CLASSES",
+    "RemoveIniFileInventory",
+    "REMOVE_INI_FILE_STATUSES",
+    "REMOVE_INI_FILE_ACTIONS",
     "SHORTCUT_TARGET_CATEGORIES",
     "SHORTCUT_NAME_REPRESENTATIONS",
     "SHORTCUT_SHOW_CMD_VALUES",
@@ -649,6 +656,62 @@ REMOVE_FOLDER_STATUSES: tuple[str, ...] = (
     "schema_unsupported",
 )
 
+#: Honest, mutually exclusive outcomes of one IniFile-table decode.
+INI_FILE_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "ini_file_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
+#: Honest, mutually exclusive outcomes of one RemoveIniFile-table decode.
+REMOVE_INI_FILE_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "remove_ini_file_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
+#: Documented IniFile Action values (the documented enum is its own:
+#: 0 = add line, 1 = create line, 3 = add tag; value 2 belongs to the
+#: RemoveIniFile enum below and must never be accepted here).
+INI_FILE_ACTIONS: tuple[str, ...] = (
+    "add_line",
+    "create_line",
+    "add_tag",
+    "unknown",
+)
+
+#: Documented RemoveIniFile Action values (2 = remove line, 4 = remove
+#: tag). A fully separate enum: never collapsed with IniFile actions.
+REMOVE_INI_FILE_ACTIONS: tuple[str, ...] = (
+    "remove_line",
+    "remove_tag",
+    "unknown",
+)
+
+#: Shared fixed classifications per text field (FileName, Section, Key,
+#: Value): ``formatted_marker`` counts documented Formatted syntax
+#: (``[prop]`` property references, ``[~]`` null markers, ``%env%``
+#: references) as opaque presence indicators only, never expanded.
+INI_FIELD_CLASSES: tuple[str, ...] = (
+    "null",
+    "empty",
+    "formatted_marker",
+    "plain",
+    "invalid",
+)
+
 #: Documented Shortcut target categories (Microsoft Learn "Shortcut
 #: Table"): the Target column is of type *Shortcut* — an advertised
 #: shortcut's Target is a foreign key into the Feature table (not
@@ -796,6 +859,8 @@ _MAX_FEATURE_COMPONENTS_BYTES = 256 * 1024
 _MAX_CREATEFOLDER_BYTES = 256 * 1024
 _MAX_REMOVEFILE_BYTES = 256 * 1024
 _MAX_REMOVEFOLDER_BYTES = 128 * 1024
+_MAX_INIFILE_BYTES = 256 * 1024
+_MAX_REMOVEINIFILE_BYTES = 128 * 1024
 _MAX_DEFAULTDIR_LENGTH = 256
 _MAX_TABLES_CATALOG_BYTES = 256 * 1024
 _MAX_FILE_ROWS = 20000
@@ -825,6 +890,8 @@ _MAX_FEATURE_COMPONENTS_ROWS = 8192
 _MAX_CREATEFOLDER_ROWS = 4096
 _MAX_REMOVEFILE_ROWS = 8192
 _MAX_REMOVEFOLDER_ROWS = 4096
+_MAX_INIFILE_ROWS = 8192
+_MAX_REMOVEINIFILE_ROWS = 4096
 _MAX_DIRECTORY_KEY_LENGTH = 128  # bounded analyzer limit; merge-module
 # style dotted identifiers legitimately exceed short name lengths
 _MAX_TABLES_CATALOG_ROWS = 4096
@@ -900,6 +967,8 @@ _READER_CAPS: dict[str, int] = {
     "createfolder": _MAX_CREATEFOLDER_BYTES,
     "removefile": _MAX_REMOVEFILE_BYTES,
     "removefolder": _MAX_REMOVEFOLDER_BYTES,
+    "inifile": _MAX_INIFILE_BYTES,
+    "removeinifile": _MAX_REMOVEINIFILE_BYTES,
     "_tables": 64 * 1024,
 }
 
@@ -2114,6 +2183,192 @@ class RemoveFolderInventory:
         }
 
 
+#: Per-field classification helper label set for the INI decoders.
+_INI_FIELDS: tuple[str, ...] = ("filename", "section", "key", "value")
+
+
+def _ini_field_class(text: str | None, unreadable: bool) -> str:
+    """One text cell classified without expansion or evaluation."""
+    if unreadable:
+        return "invalid"
+    if text is None:
+        return "null"
+    if text == "":
+        return "empty"
+    if "[" in text or "%" in text:
+        # documented Formatted markers ([prop] references, [~] null
+        # markers, %ENV% references) as opaque presence indicators only
+        return "formatted_marker"
+    return "plain"
+
+
+@dataclass
+class IniFileInventory:
+    """One bounded, honest attempt at the IniFile table.
+
+    Decodes documented INI-write declarations into fixed classifications
+    and aggregate counts only: the documented Action enum (0 = add line,
+    1 = create line, 3 = add tag) is kept separate from RemoveIniFile's,
+    a null ``DirProperty`` is the documented "Windows folder" default and
+    never an invalid row, Formatted syntax is counted as opaque
+    `%``/``[`` presence and never expanded, and reference statuses reuse
+    the established folder-property semantics (a miss against the
+    complete Directory basis is ``dirproperty_not_in_directory``, never a
+    proven dangling reference). No INI file is opened, created, read,
+    edited or deleted, no path is resolved against any filesystem, no
+    property is expanded and no installer action is simulated. No raw
+    filename, section, key, value or identifier is ever serialized, and
+    none of this is a risk input.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_keys: int = 0
+    duplicate_keys: int = 0
+    duplicate_section_key_pairs: int = 0
+    action_counts: dict[str, int] = field(
+        default_factory=lambda: dict.fromkeys(INI_FILE_ACTIONS, 0)
+    )
+    field_classes: dict[str, dict[str, int]] = field(
+        default_factory=lambda: {
+            name: dict.fromkeys(INI_FIELD_CLASSES, 0) for name in _INI_FIELDS
+        }
+    )
+    component_references_resolved: int = 0
+    component_references_unresolved: int = 0
+    component_references_ambiguous: int = 0
+    component_references_unavailable: int = 0
+    component_references_invalid: int = 0
+    dirproperty_in_directory: int = 0
+    dirproperty_not_in_directory: int = 0
+    dirproperty_ambiguous: int = 0
+    dirproperty_unavailable: int = 0
+    dirproperty_invalid: int = 0
+    dirproperty_windows_folder: int = 0
+    rows_unavailable_basis: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_keys": self.unique_keys,
+            "duplicate_keys": self.duplicate_keys,
+            "duplicate_section_key_pairs": self.duplicate_section_key_pairs,
+            "action_counts": dict(self.action_counts),
+            "field_classes": {
+                name: dict(classes) for name, classes in self.field_classes.items()
+            },
+            "component_references_resolved": self.component_references_resolved,
+            "component_references_unresolved": self.component_references_unresolved,
+            "component_references_ambiguous": self.component_references_ambiguous,
+            "component_references_unavailable": self.component_references_unavailable,
+            "component_references_invalid": self.component_references_invalid,
+            "dirproperty_in_directory": self.dirproperty_in_directory,
+            "dirproperty_not_in_directory": self.dirproperty_not_in_directory,
+            "dirproperty_ambiguous": self.dirproperty_ambiguous,
+            "dirproperty_unavailable": self.dirproperty_unavailable,
+            "dirproperty_invalid": self.dirproperty_invalid,
+            "dirproperty_windows_folder": self.dirproperty_windows_folder,
+            "rows_unavailable_basis": self.rows_unavailable_basis,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
+@dataclass
+class RemoveIniFileInventory:
+    """One bounded, honest attempt at the RemoveIniFile table.
+
+    Decodes documented INI-delete declarations with its own Action enum
+    (2 = remove line, 4 = remove tag, never merged with IniFile's). A
+    null ``DirProperty`` is the documented Windows-folder default; a null
+    ``Value`` is nullable in this table and only meaningful with the
+    documented remove-tag action, so it is classified, never repaired.
+    Formatted syntax is counted as opaque presence and never expanded.
+    No INI file is opened, created, read, edited or deleted, no path is
+    resolved against any filesystem, and no declared deletion implies a
+    real line was removed. No raw filename, section, key, value or
+    identifier is ever serialized, and none of this is a risk input.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_keys: int = 0
+    duplicate_keys: int = 0
+    duplicate_section_key_pairs: int = 0
+    action_counts: dict[str, int] = field(
+        default_factory=lambda: dict.fromkeys(REMOVE_INI_FILE_ACTIONS, 0)
+    )
+    field_classes: dict[str, dict[str, int]] = field(
+        default_factory=lambda: {
+            name: dict.fromkeys(INI_FIELD_CLASSES, 0) for name in _INI_FIELDS
+        }
+    )
+    component_references_resolved: int = 0
+    component_references_unresolved: int = 0
+    component_references_ambiguous: int = 0
+    component_references_unavailable: int = 0
+    component_references_invalid: int = 0
+    dirproperty_in_directory: int = 0
+    dirproperty_not_in_directory: int = 0
+    dirproperty_ambiguous: int = 0
+    dirproperty_unavailable: int = 0
+    dirproperty_invalid: int = 0
+    dirproperty_windows_folder: int = 0
+    rows_unavailable_basis: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_keys": self.unique_keys,
+            "duplicate_keys": self.duplicate_keys,
+            "duplicate_section_key_pairs": self.duplicate_section_key_pairs,
+            "action_counts": dict(self.action_counts),
+            "field_classes": {
+                name: dict(classes) for name, classes in self.field_classes.items()
+            },
+            "component_references_resolved": self.component_references_resolved,
+            "component_references_unresolved": self.component_references_unresolved,
+            "component_references_ambiguous": self.component_references_ambiguous,
+            "component_references_unavailable": self.component_references_unavailable,
+            "component_references_invalid": self.component_references_invalid,
+            "dirproperty_in_directory": self.dirproperty_in_directory,
+            "dirproperty_not_in_directory": self.dirproperty_not_in_directory,
+            "dirproperty_ambiguous": self.dirproperty_ambiguous,
+            "dirproperty_unavailable": self.dirproperty_unavailable,
+            "dirproperty_invalid": self.dirproperty_invalid,
+            "dirproperty_windows_folder": self.dirproperty_windows_folder,
+            "rows_unavailable_basis": self.rows_unavailable_basis,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
 @dataclass
 class DatabaseInventory:
     """Everything one bounded database decode reports."""
@@ -2132,6 +2387,8 @@ class DatabaseInventory:
     create_folder: CreateFolderInventory
     remove_files: RemoveFileInventory
     remove_folders: RemoveFolderInventory
+    ini_files: IniFileInventory
+    remove_ini_files: RemoveIniFileInventory
     features: FeatureTableInventory
     directories: DirectoryInventory
 
@@ -5941,6 +6198,460 @@ def _decode_remove_folder(
             not truncated and directory_usable and component_usable
         )
     return inventory
+
+
+def _decode_ini_file(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+    directory_keys: dict[str, int] | None = None,
+) -> IniFileInventory:
+    """Decode the bounded IniFile table.
+
+    Documented schema: ``IniFile`` (required primary key), ``FileName``,
+    ``Section``, ``Key``, ``Value`` (all required Formatted/text cells),
+    ``DirProperty`` (nullable - null is the documented Windows-folder
+    default), ``Action`` (documented 0/1/3 enum) and ``Component_``.
+    Counts and fixed classifications only; identifiers and text contents
+    never serialized; nothing is opened or modified on any filesystem.
+    """
+    inventory = IniFileInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(status: str, detail: str | None = None) -> IniFileInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "inifile",
+            "ini_file_table_absent",
+            (
+                ("inifile", True, "inifile_column_missing_or_not_string"),
+                ("filename", True, "filename_column_missing_or_not_string"),
+                ("section", True, "section_column_missing_or_not_string"),
+                ("key", True, "key_column_missing_or_not_string"),
+                ("value", True, "value_column_missing_or_not_string"),
+                ("dirproperty", True, "dirproperty_column_missing_or_not_string"),
+                ("component_", True, "component_column_missing_or_not_string"),
+                ("action", False, "action_column_missing"),
+            ),
+            "ini",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+
+    blocks = _column_blocks(payloads)
+    _cn, (component_status, _cd, _cr, _crd, _crt), _cdir, comp_keys = (
+        _decode_component_table(reader, strings, blocks, declared=declared)
+    )
+    component_known = component_status in ("decoded", "empty") and not _crt
+    component_basis = comp_keys if component_known else None
+
+    directory_usable = directory_keys is not None
+    component_usable = component_basis is not None
+    truncated = False
+    component_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    dirproperty_counts = {"in": 0, "out": 0, "amb": 0, "un": 0}
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_INIFILE_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_INIFILE_ROWS)
+        key_refs = cells["inifile"]
+        component_refs = cells["component_"]
+        dirproperty_refs = cells["dirproperty"]
+        action_raw = cells["action"]
+        action_width = widths["action"][0]
+        text_refs = {
+            name: cells[name] for name in ("filename", "section", "key", "value")
+        }
+        seen_keys: dict[str, int] = {}
+        seen_pairs: dict[tuple[str, str, str], int] = {}
+        for row_index in range(processed):
+            try:
+                key_text = _string_cell(key_refs[row_index], strings)
+            except ValueError:
+                key_text = None
+            try:
+                component_text = _string_cell(
+                    component_refs[row_index], strings
+                )
+            except ValueError:
+                component_text = None
+            raw_dirproperty = dirproperty_refs[row_index]
+            try:
+                dirproperty_text = (
+                    None
+                    if raw_dirproperty == 0
+                    else _string_cell(raw_dirproperty, strings)
+                )
+                # the documented null DirProperty (Windows-folder
+                # default) is a valid row, never malformed evidence
+                dirproperty_invalid = raw_dirproperty != 0 and (
+                    dirproperty_text is None
+                )
+            except ValueError:
+                dirproperty_text = None
+                dirproperty_invalid = True
+            key_invalid = key_text is None
+            component_invalid = component_text is None
+            folded_key = key_text.casefold() if key_text is not None else None
+            if folded_key is not None:
+                prior = seen_keys.get(folded_key)
+                if prior is None:
+                    seen_keys[folded_key] = 1
+                else:
+                    seen_keys[folded_key] = prior + 1
+                    inventory.duplicate_keys += 1
+            field_texts: dict[str, str | None] = {}
+            for name, refs in text_refs.items():
+                try:
+                    text = _string_cell(refs[row_index], strings)
+                except ValueError:
+                    text = None
+                    inventory.field_classes[name]["invalid"] += 1
+                inventory.field_classes[name][_ini_field_class(text, False)] += 1
+                field_texts[name] = text
+            # a same-(FileName,Section,Key) second declaration is the
+            # documented conflicting-direction evidence, counted only
+            if all(
+                field_texts[name] is not None for name in ("filename", "section", "key")
+            ):
+                folded_pair = (
+                    field_texts["filename"].casefold(),  # type: ignore[union-attr]
+                    field_texts["section"].casefold(),  # type: ignore[union-attr]
+                    field_texts["key"].casefold(),  # type: ignore[union-attr]
+                )
+                prior = seen_pairs.get(folded_pair)
+                if prior is None:
+                    seen_pairs[folded_pair] = 1
+                else:
+                    seen_pairs[folded_pair] = prior + 1
+                    inventory.duplicate_section_key_pairs += 1
+            # null DirProperty is the documented Windows-folder default
+            # and a valid row; null or unreadable cells in the required
+            # identifier columns are malformed evidence
+            if key_invalid or component_invalid or dirproperty_invalid:
+                inventory.rows_invalid += 1
+                if component_invalid:
+                    inventory.component_references_invalid += 1
+                if dirproperty_invalid:
+                    inventory.dirproperty_invalid += 1
+                continue
+            inventory.rows_decoded += 1
+            raw_action = action_raw[row_index]
+            action_value = _int_cell(raw_action, action_width)
+            inventory.action_counts[
+                {
+                    0: "add_line",
+                    1: "create_line",
+                    3: "add_tag",
+                }.get(action_value, "unknown")
+            ] += 1
+            if dirproperty_text is None:
+                # a documented null default cannot be resolved against
+                # the Directory basis: Windows-folder rows are not
+                # unavailable-basis evidence
+                inventory.dirproperty_windows_folder += 1
+                dirproperty_basis_unavailable = False
+            else:
+                occurrences_d = (
+                    directory_keys.get(dirproperty_text.casefold(), 0)
+                    if directory_usable
+                    else None
+                )
+                _tally_ref(
+                    dirproperty_counts,
+                    occurrences_d,
+                    "in",
+                    "out",
+                    "amb",
+                    "un",
+                )
+                dirproperty_basis_unavailable = occurrences_d is None
+            occurrences_c = (
+                component_basis.get(component_text.casefold(), 0)
+                if component_usable
+                else None
+            )
+            _tally_ref(
+                component_counts,
+                occurrences_c,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            if dirproperty_basis_unavailable or occurrences_c is None:
+                inventory.rows_unavailable_basis += 1
+        inventory.unique_keys = len(seen_keys)
+        inventory.component_references_resolved = component_counts["resolved"]
+        inventory.component_references_unresolved = component_counts[
+            "unresolved"
+        ]
+        inventory.component_references_ambiguous = component_counts["ambiguous"]
+        inventory.component_references_unavailable = component_counts[
+            "unavailable"
+        ]
+        inventory.dirproperty_in_directory = dirproperty_counts["in"]
+        inventory.dirproperty_not_in_directory = dirproperty_counts["out"]
+        inventory.dirproperty_ambiguous = dirproperty_counts["amb"]
+        inventory.dirproperty_unavailable = dirproperty_counts["un"]
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+        inventory.inventory_complete = not truncated
+    else:
+        inventory.inventory_complete = (
+            not truncated and directory_usable and component_usable
+        )
+    return inventory
+
+
+def _decode_remove_ini_file(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+    directory_keys: dict[str, int] | None = None,
+) -> RemoveIniFileInventory:
+    """Decode the bounded RemoveIniFile table.
+
+    Documented schema: ``RemoveIniFile`` (required primary key),
+    ``FileName``, ``Section``, ``Key`` (required), ``Value`` (nullable;
+    only meaningful with the documented remove-tag action),
+    ``DirProperty`` (nullable - null is the documented Windows-folder
+    default), ``Action`` (documented 2/4 enum, its own - never merged
+    with IniFile's) and ``Component_``. Counts and fixed classifications
+    only; identifiers and text contents never serialized; nothing is
+    opened or modified on any filesystem.
+    """
+    inventory = RemoveIniFileInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(
+        status: str, detail: str | None = None
+    ) -> RemoveIniFileInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "removeinifile",
+            "remove_ini_file_table_absent",
+            (
+                (
+                    "removeinifile",
+                    True,
+                    "removeinifile_column_missing_or_not_string",
+                ),
+                ("filename", True, "filename_column_missing_or_not_string"),
+                ("section", True, "section_column_missing_or_not_string"),
+                ("key", True, "key_column_missing_or_not_string"),
+                ("value", True, "value_column_missing_or_not_string"),
+                ("dirproperty", True, "dirproperty_column_missing_or_not_string"),
+                ("component_", True, "component_column_missing_or_not_string"),
+                ("action", False, "action_column_missing"),
+            ),
+            "rini",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+
+    blocks = _column_blocks(payloads)
+    _cn, (component_status, _cd, _cr, _crd, _crt), _cdir, comp_keys = (
+        _decode_component_table(reader, strings, blocks, declared=declared)
+    )
+    component_known = component_status in ("decoded", "empty") and not _crt
+    component_basis = comp_keys if component_known else None
+
+    directory_usable = directory_keys is not None
+    component_usable = component_basis is not None
+    truncated = False
+    component_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    dirproperty_counts = {"in": 0, "out": 0, "amb": 0, "un": 0}
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_REMOVEINIFILE_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_REMOVEINIFILE_ROWS)
+        key_refs = cells["removeinifile"]
+        component_refs = cells["component_"]
+        dirproperty_refs = cells["dirproperty"]
+        action_raw = cells["action"]
+        action_width = widths["action"][0]
+        text_refs = {
+            name: cells[name] for name in ("filename", "section", "key", "value")
+        }
+        seen_keys: dict[str, int] = {}
+        seen_pairs: dict[tuple[str, str, str], int] = {}
+        for row_index in range(processed):
+            try:
+                key_text = _string_cell(key_refs[row_index], strings)
+            except ValueError:
+                key_text = None
+            try:
+                component_text = _string_cell(
+                    component_refs[row_index], strings
+                )
+            except ValueError:
+                component_text = None
+            raw_dirproperty = dirproperty_refs[row_index]
+            try:
+                dirproperty_text = (
+                    None
+                    if raw_dirproperty == 0
+                    else _string_cell(raw_dirproperty, strings)
+                )
+                # the documented null DirProperty (Windows-folder
+                # default) is a valid row, never malformed evidence
+                dirproperty_invalid = raw_dirproperty != 0 and (
+                    dirproperty_text is None
+                )
+            except ValueError:
+                dirproperty_text = None
+                dirproperty_invalid = True
+            key_invalid = key_text is None
+            component_invalid = component_text is None
+            folded_key = key_text.casefold() if key_text is not None else None
+            if folded_key is not None:
+                prior = seen_keys.get(folded_key)
+                if prior is None:
+                    seen_keys[folded_key] = 1
+                else:
+                    seen_keys[folded_key] = prior + 1
+                    inventory.duplicate_keys += 1
+            field_texts: dict[str, str | None] = {}
+            for name, refs in text_refs.items():
+                try:
+                    text = _string_cell(refs[row_index], strings)
+                except ValueError:
+                    text = None
+                    inventory.field_classes[name]["invalid"] += 1
+                inventory.field_classes[name][_ini_field_class(text, False)] += 1
+                field_texts[name] = text
+            if all(
+                field_texts[name] is not None for name in ("filename", "section", "key")
+            ):
+                folded_pair = (
+                    field_texts["filename"].casefold(),  # type: ignore[union-attr]
+                    field_texts["section"].casefold(),  # type: ignore[union-attr]
+                    field_texts["key"].casefold(),  # type: ignore[union-attr]
+                )
+                prior = seen_pairs.get(folded_pair)
+                if prior is None:
+                    seen_pairs[folded_pair] = 1
+                else:
+                    seen_pairs[folded_pair] = prior + 1
+                    inventory.duplicate_section_key_pairs += 1
+            if key_invalid or component_invalid or dirproperty_invalid:
+                inventory.rows_invalid += 1
+                if component_invalid:
+                    inventory.component_references_invalid += 1
+                if dirproperty_invalid:
+                    inventory.dirproperty_invalid += 1
+                continue
+            inventory.rows_decoded += 1
+            raw_action = action_raw[row_index]
+            action_value = _int_cell(raw_action, action_width)
+            inventory.action_counts[
+                {2: "remove_line", 4: "remove_tag"}.get(action_value, "unknown")
+            ] += 1
+            if dirproperty_text is None:
+                inventory.dirproperty_windows_folder += 1
+                dirproperty_basis_unavailable = False
+            else:
+                occurrences_d = (
+                    directory_keys.get(dirproperty_text.casefold(), 0)
+                    if directory_usable
+                    else None
+                )
+                _tally_ref(
+                    dirproperty_counts,
+                    occurrences_d,
+                    "in",
+                    "out",
+                    "amb",
+                    "un",
+                )
+                dirproperty_basis_unavailable = occurrences_d is None
+            occurrences_c = (
+                component_basis.get(component_text.casefold(), 0)
+                if component_usable
+                else None
+            )
+            _tally_ref(
+                component_counts,
+                occurrences_c,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            if dirproperty_basis_unavailable or occurrences_c is None:
+                inventory.rows_unavailable_basis += 1
+        inventory.unique_keys = len(seen_keys)
+        inventory.component_references_resolved = component_counts["resolved"]
+        inventory.component_references_unresolved = component_counts[
+            "unresolved"
+        ]
+        inventory.component_references_ambiguous = component_counts["ambiguous"]
+        inventory.component_references_unavailable = component_counts[
+            "unavailable"
+        ]
+        inventory.dirproperty_in_directory = dirproperty_counts["in"]
+        inventory.dirproperty_not_in_directory = dirproperty_counts["out"]
+        inventory.dirproperty_ambiguous = dirproperty_counts["amb"]
+        inventory.dirproperty_unavailable = dirproperty_counts["un"]
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+        inventory.inventory_complete = not truncated
+    else:
+        inventory.inventory_complete = (
+            not truncated and directory_usable and component_usable
+        )
+    return inventory
 def _decode_shortcuts(
     reader: _BoundedCfbReader,
     strings: list[str],
@@ -6876,6 +7587,18 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            IniFileInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
+            RemoveIniFileInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
             FeatureTableInventory(
                 attempted=True,
                 decoded=False,
@@ -6919,6 +7642,12 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
     remove_folders = _decode_remove_folder(
         reader, strings, payloads, declared, directory_keys
     )
+    ini_files = _decode_ini_file(
+        reader, strings, payloads, declared, directory_keys
+    )
+    remove_ini_files = _decode_remove_ini_file(
+        reader, strings, payloads, declared, directory_keys
+    )
     return DatabaseInventory(
         _decode_properties(payloads, strings),
         files,
@@ -6935,6 +7664,8 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         create_folder,
         remove_files,
         remove_folders,
+        ini_files,
+        remove_ini_files,
         features,
         directories,
     )

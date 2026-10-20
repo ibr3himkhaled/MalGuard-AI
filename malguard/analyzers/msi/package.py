@@ -134,6 +134,17 @@ class MsiSummary:
     remove_folders_status: str = "not_attempted"
     remove_folders_detail: str | None = None
     remove_folders_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- IniFile/RemoveIniFile tables (bounded declaration inventories;
+    # nothing is opened, created, edited or deleted and no INI text is
+    # ever surfaced) ----
+    ini_files_attempted: bool = False
+    ini_files_status: str = "not_attempted"
+    ini_files_detail: str | None = None
+    ini_files_inventory: dict[str, object] = field(default_factory=dict)
+    remove_ini_files_attempted: bool = False
+    remove_ini_files_status: str = "not_attempted"
+    remove_ini_files_detail: str | None = None
+    remove_ini_files_inventory: dict[str, object] = field(default_factory=dict)
     # ---- Feature table (bounded; resolution basis only, keys withheld) ----
     feature_attempted: bool = False
     feature_status: str = "not_attempted"
@@ -280,6 +291,16 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.remove_folders_status = remove_folders.status
     summary.remove_folders_detail = remove_folders.detail
     summary.remove_folders_inventory = remove_folders.as_payload()
+    ini_files = attempt.ini_files
+    summary.ini_files_attempted = ini_files.attempted
+    summary.ini_files_status = ini_files.status
+    summary.ini_files_detail = ini_files.detail
+    summary.ini_files_inventory = ini_files.as_payload()
+    remove_ini_files = attempt.remove_ini_files
+    summary.remove_ini_files_attempted = remove_ini_files.attempted
+    summary.remove_ini_files_status = remove_ini_files.status
+    summary.remove_ini_files_detail = remove_ini_files.detail
+    summary.remove_ini_files_inventory = remove_ini_files.as_payload()
     features = attempt.features
     summary.feature_attempted = features.attempted
     summary.feature_status = features.status

@@ -190,12 +190,35 @@ DEFAULT_REMOVEFOLDER_COLUMNS = (
     ("Component_", 0x9D14),
     ("InstallMode", 0x8502),
 )
+DEFAULT_INIFILE_COLUMNS = (
+    ("IniFile", 0x9D14),
+    ("FileName", 0x9D14),
+    ("DirProperty", 0x9D14),
+    ("Section", 0x9D14),
+    ("Key", 0x9D14),
+    ("Value", 0x9D14),
+    ("Action", 0x8502),
+    ("Component_", 0x9D14),
+)
+DEFAULT_REMOVEINIFILE_COLUMNS = (
+    ("RemoveIniFile", 0x9D14),
+    ("FileName", 0x9D14),
+    ("DirProperty", 0x9D14),
+    ("Section", 0x9D14),
+    ("Key", 0x9D14),
+    ("Value", 0x9D14),
+    ("Action", 0x8502),
+    ("Component_", 0x9D14),
+)
 
 
 def _fixture_debias_int(value: int, width: int) -> int:
-    """XOR the width's own sign bit; raw ``0`` stays the null cell."""
-    if not value:
-        return 0
+    """XOR the width's own sign bit into one integer cell value.
+
+    ``None`` is handled by the callers (they write the integer null cell
+    themselves), so ``0`` here is a legitimate documented value, e.g. the
+    IniFile add-line Action, encoded as ``0x8000`` in the raw cell.
+    """
     span = 1 << (width * 8)
     return (value ^ (span >> 1)) & (span - 1)
 
@@ -222,6 +245,36 @@ def _encode_payloads(
     removefolder_rows: tuple[tuple[str, str, int | None], ...] = (),
     removefolder_columns: tuple[tuple[str, int], ...] = (
         DEFAULT_REMOVEFOLDER_COLUMNS
+    ),
+    inifile_rows: tuple[
+        tuple[
+            str,
+            str,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            int | None,
+            str | None,
+        ],
+        ...
+    ] = (),
+    inifile_columns: tuple[tuple[str, int], ...] = DEFAULT_INIFILE_COLUMNS,
+    removeinifile_rows: tuple[
+        tuple[
+            str,
+            str,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            int | None,
+            str | None,
+        ],
+        ...
+    ] = (),
+    removeinifile_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_REMOVEINIFILE_COLUMNS
     ),
     file_rows: tuple[tuple[str, int | None, str], ...] = (),
     component_rows: tuple[str, ...] = (),
@@ -1219,6 +1272,112 @@ def _encode_payloads(
                 )
         return values
 
+    def ini_file_value_columns(
+        rows: tuple[
+            tuple[
+                str,
+                str,
+                str | None,
+                str | None,
+                str | None,
+                str | None,
+                int | None,
+                str | None,
+            ],
+            ...
+        ],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the IniFile table.
+
+        ``rows`` are ``(inifile, filename, dirproperty, section, key,
+        value, action)``; ``None`` string parts write the null cell (a
+        null DirProperty is the documented Windows-folder default) and
+        ``None`` actions write the integer null cell.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in columns
+            if not (type_id & 0x800)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        for key, filename, dirproperty, section, ini_key, value, action, component in rows:
+            put("inifile", 0 if key is None else intern(key))
+            put("filename", 0 if filename is None else intern(filename))
+            put("dirproperty", 0 if dirproperty is None else intern(dirproperty))
+            put("section", 0 if section is None else intern(section))
+            put("key", 0 if ini_key is None else intern(ini_key))
+            put("value", 0 if value is None else intern(value))
+            if action is None:
+                put("action", 0)
+            else:
+                put(
+                    "action",
+                    _fixture_debias_int(action, raw_widths.get("action", 2)),
+                )
+            put("component_", 0 if component is None else intern(component))
+        return values
+
+    def remove_ini_file_value_columns(
+        rows: tuple[
+            tuple[
+                str,
+                str,
+                str | None,
+                str | None,
+                str | None,
+                str | None,
+                int | None,
+                str | None,
+            ],
+            ...
+        ],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the RemoveIniFile table.
+
+        ``rows`` are ``(removeinifile, filename, dirproperty, section,
+        key, value, action)``; ``None`` parts write null cells.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in columns
+            if not (type_id & 0x800)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        for key, filename, dirproperty, section, ini_key, value, action, component in rows:
+            put("removeinifile", 0 if key is None else intern(key))
+            put("filename", 0 if filename is None else intern(filename))
+            put("dirproperty", 0 if dirproperty is None else intern(dirproperty))
+            put("section", 0 if section is None else intern(section))
+            put("key", 0 if ini_key is None else intern(ini_key))
+            put("value", 0 if value is None else intern(value))
+            if action is None:
+                put("action", 0)
+            else:
+                put(
+                    "action",
+                    _fixture_debias_int(action, raw_widths.get("action", 2)),
+                )
+            put("component_", 0 if component is None else intern(component))
+        return values
+
     # ---- FeatureComponents table ------------------------------------------
     if feature_components_rows:
         table_specs.append(
@@ -1276,6 +1435,32 @@ def _encode_payloads(
                 ),
             )
         )
+    if inifile_rows:
+        table_specs.append(
+            (
+                "inifile",
+                intern("IniFile"),
+                [
+                    (intern(n), t) for n, t in inifile_columns
+                ],
+                ini_file_value_columns(
+                    inifile_rows, inifile_columns
+                ),
+            )
+        )
+    if removeinifile_rows:
+        table_specs.append(
+            (
+                "removeinifile",
+                intern("RemoveIniFile"),
+                [
+                    (intern(n), t) for n, t in removeinifile_columns
+                ],
+                remove_ini_file_value_columns(
+                    removeinifile_rows, removeinifile_columns
+                ),
+            )
+        )
 
     # ---- declared-empty tables --------------------------------------------
     # Each named logical table is declared in _Columns and listed in the
@@ -1293,6 +1478,8 @@ def _encode_payloads(
         "createfolder": ("CreateFolder", createfolder_columns),
         "removefile": ("RemoveFile", removefile_columns),
         "removefolder": ("RemoveFolder", removefolder_columns),
+        "inifile": ("IniFile", inifile_columns),
+        "removeinifile": ("RemoveIniFile", removeinifile_columns),
     }
     for logical in declared_empty_tables:
         if any(spec[0] == logical for spec in table_specs):
@@ -1522,6 +1709,36 @@ def build_msi_database_bytes(
     removefolder_columns: tuple[tuple[str, int], ...] = (
         DEFAULT_REMOVEFOLDER_COLUMNS
     ),
+    inifile_rows: tuple[
+        tuple[
+            str,
+            str,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            int | None,
+            str | None,
+        ],
+        ...
+    ] = (),
+    inifile_columns: tuple[tuple[str, int], ...] = DEFAULT_INIFILE_COLUMNS,
+    removeinifile_rows: tuple[
+        tuple[
+            str,
+            str,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            int | None,
+            str | None,
+        ],
+        ...
+    ] = (),
+    removeinifile_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_REMOVEINIFILE_COLUMNS
+    ),
     declared_empty_tables: tuple[str, ...] = (),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
@@ -1598,6 +1815,10 @@ def build_msi_database_bytes(
         removefile_columns=removefile_columns,
         removefolder_rows=removefolder_rows,
         removefolder_columns=removefolder_columns,
+        inifile_rows=inifile_rows,
+        inifile_columns=inifile_columns,
+        removeinifile_rows=removeinifile_rows,
+        removeinifile_columns=removeinifile_columns,
         declared_empty_tables=declared_empty_tables,
     )
     bodies.update(
@@ -8442,6 +8663,363 @@ def test_features_summary_wires_remove_file_and_folder(tmp_path) -> None:
     rldi = features["remove_folders_inventory"]
     assert rldi["directory_references_resolved"] == 1
     # no risk-shaped key and no identifier leakage path in the payload
+    assert not any(
+        "risk" in key or "verdict" in key for key in features
+    )
+    assert features["table_contents_decoded"] is False
+
+
+# ==========================================================================
+# MSI_INIFILE_REMOVEINIFILE_STATIC_ANALYSIS_IMPLEMENTED: bounded
+# IniFile/RemoveIniFile declaration decoding with separate documented
+# Action enums, Formatted syntax counted as opaque presence, the
+# documented Windows-folder null-DirProperty default, and Component/
+# DirProperty cross-reference validation. Aggregate counts and fixed
+# classification labels only: no IniFile key, no FileName, no section,
+# no key, no value, and no identifier is ever serialized; no INI file
+# is opened, created, read, edited or deleted on any filesystem, no
+# property is expanded, and no installer action is simulated.
+# ==========================================================================
+
+
+INI_ROWS_BASE = (
+    ("ini.one", "app.ini", "ExeDir", "Settings", "Version", "1.0", 0, "CMP.A"),
+    ("ini.two", "app.ini", None, "[SETTINGS]", "SomeKey", "[~]SomeValue", 1, "CMP.A"),
+    ("ini.three", "%APPDATA%\\db.ini", "MenuDir", "DB", "Host",
+     "%COMPUTERNAME%", 3, "CMP.A"),
+)
+
+
+def _ini_result(**overrides):
+    kwargs = {
+        "component_rows": ("CMP.A", "CMP.B"),
+        "directory_rows": FIXTURE_DIRECTORIES
+        + (("MenuDir", "ExeDir", "AppMenuSub"),),
+        "inifile_rows": INI_ROWS_BASE,
+    }
+    kwargs.update(overrides)
+    return decode_database_inventory(build_msi_database_bytes(**kwargs))
+
+
+def test_ini_file_full_classification() -> None:
+    result = _ini_result()
+    ini = result.ini_files
+    assert ini.status == "decoded" and ini.decoded
+    assert (ini.rows_read, ini.rows_decoded, ini.rows_invalid) == (3, 3, 0)
+    assert (ini.unique_keys, ini.duplicate_keys) == (3, 0)
+    assert ini.duplicate_section_key_pairs == 0
+    assert ini.action_counts == {
+        "add_line": 1,
+        "create_line": 1,
+        "add_tag": 1,
+        "unknown": 0,
+    }
+    fc = ini.field_classes
+    assert fc["filename"] == {
+        "null": 0, "empty": 0, "formatted_marker": 1, "plain": 2, "invalid": 0,
+    }
+    assert fc["section"] == {
+        "null": 0, "empty": 0, "formatted_marker": 1, "plain": 2, "invalid": 0,
+    }
+    assert fc["key"] == {
+        "null": 0, "empty": 0, "formatted_marker": 0, "plain": 3, "invalid": 0,
+    }
+    assert fc["value"] == {
+        "null": 0, "empty": 0, "formatted_marker": 2, "plain": 1, "invalid": 0,
+    }
+    # null DirProperty is the documented Windows-folder default, valid
+    assert ini.dirproperty_windows_folder == 1
+    assert ini.dirproperty_in_directory == 2
+    assert (
+        ini.dirproperty_not_in_directory,
+        ini.dirproperty_ambiguous,
+        ini.dirproperty_unavailable,
+        ini.dirproperty_invalid,
+    ) == (0, 0, 0, 0)
+    assert ini.component_references_resolved == 3
+    assert ini.rows_unavailable_basis == 0
+    assert ini.inventory_complete is True
+
+
+def test_ini_file_removeini_enum_values_rejected_as_unknown() -> None:
+    # Action 2 and 4 belong to RemoveIniFile's documented enum: here
+    # they stay explicitly unknown, never reinterpreted
+    result = _ini_result(
+        inifile_rows=(
+            ("ini.a", "app.ini", "ExeDir", "S", "K", "V", 2, "CMP.A"),
+            ("ini.b", "app.ini", "ExeDir", "S", "K", "V", 9, "CMP.A"),
+            ("ini.c", "app.ini", "ExeDir", "S", "K", "V", None, "CMP.A"),
+        )
+    )
+    ini = result.ini_files
+    assert ini.rows_decoded == 3 and ini.rows_invalid == 0
+    assert ini.action_counts == {
+        "add_line": 0,
+        "create_line": 0,
+        "add_tag": 0,
+        "unknown": 3,
+    }
+
+
+def test_remove_ini_file_full_classification() -> None:
+    result = _ini_result(
+        removefile_rows=(),
+        inifile_rows=(),
+        removeinifile_rows=(
+            ("rini.one", "app.ini", "ExeDir", "Settings", "Version",
+             "1.0", 2, "CMP.A"),
+            ("rini.two", "app.ini", None, "Settings", "Tag", None, 4, "CMP.A"),
+        ),
+    )
+    rini = result.remove_ini_files
+    assert rini.status == "decoded" and rini.decoded
+    assert (rini.rows_read, rini.rows_decoded, rini.rows_invalid) == (2, 2, 0)
+    assert rini.action_counts == {
+        "remove_line": 1,
+        "remove_tag": 1,
+        "unknown": 0,
+    }
+    # the documented nullable Value is classified, never repaired
+    assert rini.field_classes["value"]["null"] == 1
+    assert rini.dirproperty_windows_folder == 1
+    assert rini.dirproperty_in_directory == 1
+    assert rini.component_references_resolved == 2
+    assert rini.inventory_complete is True
+
+
+def test_ini_enum_separation_round_trip() -> None:
+    result = _ini_result(
+        removeinifile_rows=(
+            ("rini.two", "app.ini", "ExeDir", "S", "K", "V", 2, "CMP.A"),
+            ("rini.four", "app.ini", "ExeDir", "S", "K", "V", 4, "CMP.A"),
+            ("rini.other", "app.ini", "ExeDir", "S", "K", "V", 0, "CMP.A"),
+        )
+    )
+    rini = result.remove_ini_files
+    assert rini.action_counts == {
+        "remove_line": 1,
+        "remove_tag": 1,
+        "unknown": 1,
+    }
+
+
+def test_ini_file_duplicate_keys_and_conflicting_pairs() -> None:
+    result = _ini_result(
+        inifile_rows=(
+            ("ini.a", "app.ini", "ExeDir", "S", "K", "V", 0, "CMP.A"),
+            ("ini.a", "app.ini", "ExeDir", "S", "K", "V2", 1,
+             "CMP.A"),  # duplicate PK
+            ("ini.b", "app.ini", "ExeDir", "S", "K", "V3", 3,
+             "CMP.A"),  # conflict pair
+            ("ini.c", "APP.INI", "ExeDir", "s", "k", "V4", 0,
+             "CMP.A"),  # case pair
+        )
+    )
+    ini = result.ini_files
+    assert (ini.unique_keys, ini.duplicate_keys) == (3, 1)
+    # folded (FileName, Section, Key) pair repeats: counted conflicting
+    # declaration evidence, not silently merged
+    assert ini.duplicate_section_key_pairs == 3
+
+
+def test_remove_ini_file_duplicate_keys() -> None:
+    result = _ini_result(
+        removefile_rows=(),
+        inifile_rows=(),
+        removeinifile_rows=(
+            ("rini.a", "app.ini", "ExeDir", "S", "K", "V", 2, "CMP.A"),
+            ("RINI.A", "app.ini", "ExeDir", "S", "K", "V", 4, "CMP.A"),
+        ),
+    )
+    rini = result.remove_ini_files
+    assert rini.duplicate_keys == 1 and rini.unique_keys == 1
+
+
+def test_ini_file_malformed_required_cells_counted() -> None:
+    result = _ini_result(
+        inifile_rows=(
+            (None, "app.ini", "ExeDir", "S", "K", "V", 0, "CMP.A"),
+            ("ini.b", None, "ExeDir", "S", "K", "V", 0, "CMP.A"),  # null FileName
+            ("ini.c", "app.ini", None, "S", None, "V", 0, "CMP.A"),  # null Key
+            ("ini.d", "app.ini", "ExeDir", "S", "K", "V", 0, "CMP.A"),  # control
+        )
+    )
+    ini = result.ini_files
+    # the primary-key cell drives row validity; data cells (FileName,
+    # Section, Key, Value) are classified null, never silently dropped
+    assert (ini.rows_read, ini.rows_decoded, ini.rows_invalid) == (4, 3, 1)
+    assert ini.component_references_resolved == 3
+    assert ini.component_references_invalid == 0
+    assert ini.dirproperty_windows_folder == 1
+    assert ini.dirproperty_in_directory == 2
+    assert ini.field_classes["filename"]["null"] == 1
+    assert ini.field_classes["key"]["null"] == 1
+
+
+def test_ini_file_component_unavailable_when_component_absent() -> None:
+    result = _ini_result(
+        component_rows=(),
+    )
+    ini = result.ini_files
+    assert ini.component_references_unavailable == 3
+    assert ini.rows_unavailable_basis == 3
+    assert ini.inventory_complete is False
+
+
+def test_ini_file_declared_empty() -> None:
+    result = _ini_result(
+        removefile_rows=(),
+        inifile_rows=(),
+        declared_empty_tables=("inifile",),
+    )
+    ini = result.ini_files
+    assert ini.status == "empty" and ini.decoded is True
+    assert ini.rows_read == 0 and ini.duplicate_keys == 0
+    assert ini.inventory_complete is True
+
+
+def test_remove_ini_file_table_absent_by_default() -> None:
+    result = _ini_result()
+    assert result.remove_ini_files.status == "remove_ini_file_table_absent"
+    assert result.remove_ini_files.decoded is False
+    assert result.remove_ini_files.rows_read == 0
+
+
+def test_ini_file_table_absent_by_default() -> None:
+    result = _ini_result(inifile_rows=())
+    assert result.ini_files.status == "ini_file_table_absent"
+    assert result.ini_files.decoded is False
+    assert result.ini_files.rows_read == 0
+
+
+def test_ini_file_truncated_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from malguard.analyzers.msi import database
+
+    original = database._MAX_INIFILE_ROWS
+    try:
+        database._MAX_INIFILE_ROWS = 2
+        result = _ini_result()
+    finally:
+        database._MAX_INIFILE_ROWS = original
+    ini = result.ini_files
+    assert ini.rows_read == 3 and ini.rows_truncated is True
+    assert ini.rows_decoded == 2
+    assert ini.inventory_complete is False
+    assert ini.unique_keys == 2
+
+
+def test_ini_file_vocabulary() -> None:
+    from malguard.analyzers.msi.database import (
+        INI_FIELD_CLASSES,
+        INI_FILE_ACTIONS,
+        INI_FILE_STATUSES,
+        REMOVE_INI_FILE_ACTIONS,
+        REMOVE_INI_FILE_STATUSES,
+    )
+
+    assert set(INI_FILE_STATUSES) == {
+        "not_attempted", "decoded", "empty", "ini_file_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+    assert set(REMOVE_INI_FILE_STATUSES) == {
+        "not_attempted", "decoded", "empty", "remove_ini_file_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+    assert set(INI_FILE_ACTIONS) == {
+        "add_line", "create_line", "add_tag", "unknown",
+    }
+    assert set(REMOVE_INI_FILE_ACTIONS) == {
+        "remove_line", "remove_tag", "unknown",
+    }
+    assert set(INI_FIELD_CLASSES) == {
+        "null", "empty", "formatted_marker", "plain", "invalid",
+    }
+
+
+def test_ini_file_survives_cfb_layouts() -> None:
+    for kwargs in ({"sector_shift": 12}, {"mangled": False}):
+        result = _ini_result(**kwargs)
+        assert result.ini_files.status == "decoded", kwargs
+        assert result.ini_files.rows_decoded == 3, kwargs
+
+
+def test_ini_file_shared_failure_mirror() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(pool_override=b"\x00\x00\x00")
+    )
+    for inventory in (result.ini_files, result.remove_ini_files):
+        assert inventory.attempted is True
+        assert inventory.decoded is False
+        assert inventory.status == result.files.status
+
+
+def test_ini_file_contents_never_serialized() -> None:
+    import json
+
+    result = _ini_result(
+        inifile_rows=(
+            ("ini.secretkey", "supersecret.ini", "ExeDir", "SecretSection",
+             "SecretField", "%SECRETVALUE%", 0, "CMP.A"),
+        ),
+    )
+    ini = result.ini_files
+    assert ini.rows_decoded == 1
+    payload = ini.as_payload()
+    assert set(payload) == {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_keys", "duplicate_keys",
+        "duplicate_section_key_pairs", "action_counts", "field_classes",
+        "component_references_resolved", "component_references_unresolved",
+        "component_references_ambiguous", "component_references_unavailable",
+        "component_references_invalid", "dirproperty_in_directory",
+        "dirproperty_not_in_directory", "dirproperty_ambiguous",
+        "dirproperty_unavailable", "dirproperty_invalid",
+        "dirproperty_windows_folder", "rows_unavailable_basis",
+        "inventory_complete",
+    }
+    serialized = json.dumps(payload, ensure_ascii=False)
+    for secret in (
+        "secretkey", ".ini", "secret", "%secret", "cmp.a", "exedir",
+    ):
+        assert secret.lower() not in serialized.lower(), secret
+
+
+def test_remove_ini_file_contents_never_serialized() -> None:
+    import json
+
+    result = _ini_result(
+        removefile_rows=(),
+        inifile_rows=(),
+        removeinifile_rows=(
+            ("rini.secretkey", "supersecret.ini", "ExeDir", "Confidential",
+             "HiddenField", "UnknownValue", 2, "CMP.A"),
+        ),
+    )
+    rini = result.remove_ini_files
+    serialized = json.dumps(rini.as_payload(), ensure_ascii=False)
+    for secret in (
+        "secretkey", ".ini", "confidential", "hiddenfield", "cmp.a",
+    ):
+        assert secret.lower() not in serialized.lower(), secret
+
+
+def test_features_summary_wires_ini_tables(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            component_rows=("CMP.A", "CMP.B"),
+            directory_rows=FIXTURE_DIRECTORIES,
+            inifile_rows=INI_ROWS_BASE[:1],
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["ini_files_status"] == "decoded"
+    assert features["ini_files_decoded"] is True
+    assert features["ini_files_inventory"]["rows_decoded"] == 1
+    assert features["remove_ini_files_status"] == "remove_ini_file_table_absent"
+    assert features["remove_ini_files_decoded"] is False
     assert not any(
         "risk" in key or "verdict" in key for key in features
     )

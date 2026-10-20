@@ -260,6 +260,20 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "remove_folders_decoded": summary.remove_folders_status
         in ("decoded", "empty"),
         "remove_folders_inventory": dict(summary.remove_folders_inventory),
+        # ---- bounded IniFile/RemoveIniFile declaration inventories
+        # (documented separate Action enums, Formatted markers counted
+        # as opaque presence; filenames, sections, keys, values and
+        # identifiers withheld, aggregates only, nothing really changed) ----
+        "ini_files_attempted": summary.ini_files_attempted,
+        "ini_files_status": summary.ini_files_status,
+        "ini_files_decoded": summary.ini_files_status
+        in ("decoded", "empty"),
+        "ini_files_inventory": dict(summary.ini_files_inventory),
+        "remove_ini_files_attempted": summary.remove_ini_files_attempted,
+        "remove_ini_files_status": summary.remove_ini_files_status,
+        "remove_ini_files_decoded": summary.remove_ini_files_status
+        in ("decoded", "empty"),
+        "remove_ini_files_inventory": dict(summary.remove_ini_files_inventory),
         # ---- bounded Directory inventory (documented hierarchy validation;
         # keys withheld, parent/root/cycle aggregates only, no path
         # construction, never a risk input) ----

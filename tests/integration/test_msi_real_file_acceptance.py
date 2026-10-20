@@ -1945,3 +1945,57 @@ class TestRealRemoveInventory:
         serialized = json.dumps(rf_payload, ensure_ascii=False)
         for secret in ("hg.exe", "mercurial", "TARGETDIR"):
             assert secret.lower() not in serialized.lower(), secret
+
+
+class TestRealIniInventories:
+    """IniFile/RemoveIniFile handling on the real packages.
+
+    None of the staged genuine samples declares either table, so the
+    real-file acceptance here is honest declared absence end to end, plus
+    privacy of the summary schema; the decode paths themselves are
+    exercised by the synthetic unit fixtures above.
+    """
+
+    def test_ini_tables_declared_absent_in_all_real_packages(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        for msi_path in (_real_wix_msi(), _real_node_msi(), _real_mercurial_msi()):
+            inv = decode_database_inventory(msi_path.read_bytes())
+            for inventory, absent_status in (
+                (inv.ini_files, "ini_file_table_absent"),
+                (inv.remove_ini_files, "remove_ini_file_table_absent"),
+            ):
+                assert inventory.status == absent_status
+                assert inventory.decoded is False
+                assert inventory.attempted is True
+                assert inventory.rows_read == 0
+                assert inventory.duplicate_keys == 0
+
+    def test_summary_schema_stable_and_private(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.package import inspect_msi_file
+
+        summary = inspect_msi_file(_real_node_msi())
+        expected_keys = {
+            "status", "detail", "decoded", "rows_read", "rows_decoded",
+            "rows_invalid", "rows_truncated", "unique_keys", "duplicate_keys",
+            "duplicate_section_key_pairs", "action_counts", "field_classes",
+            "component_references_resolved", "component_references_unresolved",
+            "component_references_ambiguous",
+            "component_references_unavailable",
+            "component_references_invalid", "dirproperty_in_directory",
+            "dirproperty_not_in_directory", "dirproperty_ambiguous",
+            "dirproperty_unavailable", "dirproperty_invalid",
+            "dirproperty_windows_folder", "rows_unavailable_basis",
+            "inventory_complete",
+        }
+        for payload in (
+            summary.ini_files_inventory,
+            summary.remove_ini_files_inventory,
+        ):
+            assert set(payload) == expected_keys
+            serialized = json.dumps(payload, ensure_ascii=False)
+            # absent table: nothing package-provided can appear at all
+            for secret in ("node", "mercurial", "wix", "appdata", "runtime"):
+                assert secret.lower() not in serialized.lower(), secret
