@@ -283,6 +283,24 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "environment_decoded": summary.environment_status
         in ("decoded", "empty"),
         "environment_inventory": dict(summary.environment_inventory),
+        # ---- bounded ProgId/Extension/Verb declaration inventories
+        # (aggregates and fixed classification labels only: no
+        # identifier, CLSID, content type or verb text is ever
+        # serialized, and no registration or advertisement action is
+        # evaluated) ----
+        "prog_ids_attempted": summary.prog_ids_attempted,
+        "prog_ids_status": summary.prog_ids_status,
+        "prog_ids_decoded": summary.prog_ids_status in ("decoded", "empty"),
+        "prog_ids_inventory": dict(summary.prog_ids_inventory),
+        "extensions_attempted": summary.extensions_attempted,
+        "extensions_status": summary.extensions_status,
+        "extensions_decoded": summary.extensions_status
+        in ("decoded", "empty"),
+        "extensions_inventory": dict(summary.extensions_inventory),
+        "verbs_attempted": summary.verbs_attempted,
+        "verbs_status": summary.verbs_status,
+        "verbs_decoded": summary.verbs_status in ("decoded", "empty"),
+        "verbs_inventory": dict(summary.verbs_inventory),
         # ---- bounded Directory inventory (documented hierarchy validation;
         # keys withheld, parent/root/cycle aggregates only, no path
         # construction, never a risk input) ----

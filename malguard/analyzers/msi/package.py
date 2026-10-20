@@ -152,6 +152,22 @@ class MsiSummary:
     environment_status: str = "not_attempted"
     environment_detail: str | None = None
     environment_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- ProgId/Extension/Verb tables (bounded file-association
+    # declaration inventories; identifiers, CLSIDs, content types and
+    # verb command text withheld, aggregates only, nothing registered
+    # or advertised) ----
+    prog_ids_attempted: bool = False
+    prog_ids_status: str = "not_attempted"
+    prog_ids_detail: str | None = None
+    prog_ids_inventory: dict[str, object] = field(default_factory=dict)
+    extensions_attempted: bool = False
+    extensions_status: str = "not_attempted"
+    extensions_detail: str | None = None
+    extensions_inventory: dict[str, object] = field(default_factory=dict)
+    verbs_attempted: bool = False
+    verbs_status: str = "not_attempted"
+    verbs_detail: str | None = None
+    verbs_inventory: dict[str, object] = field(default_factory=dict)
     # ---- Feature table (bounded; resolution basis only, keys withheld) ----
     feature_attempted: bool = False
     feature_status: str = "not_attempted"
@@ -313,6 +329,21 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.environment_status = environment.status
     summary.environment_detail = environment.detail
     summary.environment_inventory = environment.as_payload()
+    prog_ids = attempt.prog_ids
+    summary.prog_ids_attempted = prog_ids.attempted
+    summary.prog_ids_status = prog_ids.status
+    summary.prog_ids_detail = prog_ids.detail
+    summary.prog_ids_inventory = prog_ids.as_payload()
+    extensions = attempt.extensions
+    summary.extensions_attempted = extensions.attempted
+    summary.extensions_status = extensions.status
+    summary.extensions_detail = extensions.detail
+    summary.extensions_inventory = extensions.as_payload()
+    verbs = attempt.verbs
+    summary.verbs_attempted = verbs.attempted
+    summary.verbs_status = verbs.status
+    summary.verbs_detail = verbs.detail
+    summary.verbs_inventory = verbs.as_payload()
     features = attempt.features
     summary.feature_attempted = features.attempted
     summary.feature_status = features.status

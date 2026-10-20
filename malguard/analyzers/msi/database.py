@@ -132,6 +132,12 @@ __all__ = [
     "ENVIRONMENT_STATUSES",
     "ENVIRONMENT_PREFIX_OPERATIONS",
     "ENVIRONMENT_VALUE_CLASSES",
+    "ProgIdInventory",
+    "PROGID_STATUSES",
+    "ExtensionInventory",
+    "EXTENSION_STATUSES",
+    "VerbInventory",
+    "VERB_STATUSES",
     "SHORTCUT_TARGET_CATEGORIES",
     "SHORTCUT_NAME_REPRESENTATIONS",
     "SHORTCUT_SHOW_CMD_VALUES",
@@ -762,6 +768,45 @@ ENVIRONMENT_VALUE_CLASSES: tuple[str, ...] = (
     "invalid",
 )
 
+#: Honest, mutually exclusive outcomes of one ProgId-table decode.
+PROGID_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "progid_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
+#: Honest, mutually exclusive outcomes of one Extension-table decode.
+EXTENSION_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "extension_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
+#: Honest, mutually exclusive outcomes of one Verb-table decode.
+VERB_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "verb_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
 #: Documented Shortcut target categories (Microsoft Learn "Shortcut
 #: Table"): the Target column is of type *Shortcut* — an advertised
 #: shortcut's Target is a foreign key into the Feature table (not
@@ -912,6 +957,9 @@ _MAX_REMOVEFOLDER_BYTES = 128 * 1024
 _MAX_INIFILE_BYTES = 256 * 1024
 _MAX_REMOVEINIFILE_BYTES = 128 * 1024
 _MAX_ENVIRONMENT_BYTES = 128 * 1024
+_MAX_PROGID_BYTES = 256 * 1024
+_MAX_EXTENSION_BYTES = 128 * 1024
+_MAX_VERB_BYTES = 256 * 1024
 _MAX_DEFAULTDIR_LENGTH = 256
 _MAX_TABLES_CATALOG_BYTES = 256 * 1024
 _MAX_FILE_ROWS = 20000
@@ -944,6 +992,9 @@ _MAX_REMOVEFOLDER_ROWS = 4096
 _MAX_INIFILE_ROWS = 8192
 _MAX_REMOVEINIFILE_ROWS = 4096
 _MAX_ENVIRONMENT_ROWS = 4096
+_MAX_PROGID_ROWS = 8192
+_MAX_EXTENSION_ROWS = 4096
+_MAX_VERB_ROWS = 8192
 _MAX_DIRECTORY_KEY_LENGTH = 128  # bounded analyzer limit; merge-module
 # style dotted identifiers legitimately exceed short name lengths
 _MAX_TABLES_CATALOG_ROWS = 4096
@@ -1022,6 +1073,9 @@ _READER_CAPS: dict[str, int] = {
     "inifile": _MAX_INIFILE_BYTES,
     "removeinifile": _MAX_REMOVEINIFILE_BYTES,
     "environment": _MAX_ENVIRONMENT_BYTES,
+    "progid": _MAX_PROGID_BYTES,
+    "extension": _MAX_EXTENSION_BYTES,
+    "verb": _MAX_VERB_BYTES,
     "_tables": 64 * 1024,
 }
 
@@ -2498,6 +2552,246 @@ class EnvironmentInventory:
 
 
 @dataclass
+class ProgIdInventory:
+    """One bounded, honest attempt at the ProgId table.
+
+    Decodes documented program-ID declarations: ``ProgId`` is the
+    required primary key, ``ProgId_Parent`` is the nullable foreign key
+    whose presence defines a version-independent ProgId entry (null is
+    a valid documented row shape, counted separately and never
+    "repaired"), ``Class_``/``Icon_``/``IconIndex`` are the nullable
+    documented cells that must be Null on version-independent entries,
+    and ``Description`` is free localized text left unexamined. The
+    Class and Icon tables are not decoded by this module, so those
+    cells are counted as presence only and never claimed resolved or
+    unresolved. All cells are classified as opaque text: no ProgId, no
+    parent identifier, no CLSID, no description and no icon name is
+    ever serialized, and nothing here registers, advertises or
+    simulates any registration action. None of this is a risk input.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_keys: int = 0
+    duplicate_keys: int = 0
+    parent_references_resolved: int = 0
+    parent_references_unresolved: int = 0
+    parent_references_ambiguous: int = 0
+    parent_references_unavailable: int = 0
+    parent_references_invalid: int = 0
+    parent_references_null: int = 0
+    class_cells_null: int = 0
+    class_cells_present: int = 0
+    class_cells_invalid: int = 0
+    icon_cells_null: int = 0
+    icon_cells_present: int = 0
+    icon_cells_invalid: int = 0
+    documented_invalid_rows: int = 0
+    rows_unavailable_basis: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_keys": self.unique_keys,
+            "duplicate_keys": self.duplicate_keys,
+            "parent_references_resolved": self.parent_references_resolved,
+            "parent_references_unresolved": self.parent_references_unresolved,
+            "parent_references_ambiguous": self.parent_references_ambiguous,
+            "parent_references_unavailable": self.parent_references_unavailable,
+            "parent_references_invalid": self.parent_references_invalid,
+            "parent_references_null": self.parent_references_null,
+            "class_cells_null": self.class_cells_null,
+            "class_cells_present": self.class_cells_present,
+            "class_cells_invalid": self.class_cells_invalid,
+            "icon_cells_null": self.icon_cells_null,
+            "icon_cells_present": self.icon_cells_present,
+            "icon_cells_invalid": self.icon_cells_invalid,
+            "documented_invalid_rows": self.documented_invalid_rows,
+            "rows_unavailable_basis": self.rows_unavailable_basis,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
+@dataclass
+class ExtensionInventory:
+    """One bounded, honest attempt at the Extension table.
+
+    Decodes documented file-extension declarations: ``Extension`` is the
+    required primary key, ``Component_`` and ``Feature_`` are required
+    foreign keys resolved against the complete Component and Feature
+    inventories, ``ProgId_`` is the nullable foreign key into the ProgId
+    table (null counted separately, never "repaired") and ``MIME_`` is
+    the nullable content-type reference into the undecoded MIME table
+    (presence only). Partial inventories never fabricate dangling
+    claims. No identifier or content type is ever serialized, nothing is
+    registered or advertised, and none of this is a risk input.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_keys: int = 0
+    duplicate_keys: int = 0
+    component_references_resolved: int = 0
+    component_references_unresolved: int = 0
+    component_references_ambiguous: int = 0
+    component_references_unavailable: int = 0
+    component_references_invalid: int = 0
+    progid_references_resolved: int = 0
+    progid_references_unresolved: int = 0
+    progid_references_ambiguous: int = 0
+    progid_references_unavailable: int = 0
+    progid_references_invalid: int = 0
+    progid_references_null: int = 0
+    feature_references_resolved: int = 0
+    feature_references_unresolved: int = 0
+    feature_references_ambiguous: int = 0
+    feature_references_unavailable: int = 0
+    feature_references_invalid: int = 0
+    mime_cells_null: int = 0
+    mime_cells_present: int = 0
+    mime_cells_invalid: int = 0
+    rows_unavailable_basis: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_keys": self.unique_keys,
+            "duplicate_keys": self.duplicate_keys,
+            "component_references_resolved": self.component_references_resolved,
+            "component_references_unresolved": (
+                self.component_references_unresolved
+            ),
+            "component_references_ambiguous": (
+                self.component_references_ambiguous
+            ),
+            "component_references_unavailable": (
+                self.component_references_unavailable
+            ),
+            "component_references_invalid": self.component_references_invalid,
+            "progid_references_resolved": self.progid_references_resolved,
+            "progid_references_unresolved": self.progid_references_unresolved,
+            "progid_references_ambiguous": self.progid_references_ambiguous,
+            "progid_references_unavailable": self.progid_references_unavailable,
+            "progid_references_invalid": self.progid_references_invalid,
+            "progid_references_null": self.progid_references_null,
+            "feature_references_resolved": self.feature_references_resolved,
+            "feature_references_unresolved": self.feature_references_unresolved,
+            "feature_references_ambiguous": self.feature_references_ambiguous,
+            "feature_references_unavailable": (
+                self.feature_references_unavailable
+            ),
+            "feature_references_invalid": self.feature_references_invalid,
+            "mime_cells_null": self.mime_cells_null,
+            "mime_cells_present": self.mime_cells_present,
+            "mime_cells_invalid": self.mime_cells_invalid,
+            "rows_unavailable_basis": self.rows_unavailable_basis,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
+@dataclass
+class VerbInventory:
+    """One bounded, honest attempt at the Verb table.
+
+    Decodes documented shell-verb declarations: the compound primary key
+    is ``(Extension_, Verb)``, ``Extension_`` is the required foreign
+    key into the Extension table resolved against the complete Extension
+    inventory, and ``Sequence`` is the nullable documented default-verb
+    ordering cell (null = not considered for the ordered shell list).
+    ``Command`` and ``Argument`` are nullable Formatted cells counted as
+    presence only, never expanded or evaluated. No extension, no verb,
+    no command text, no argument text and no identifier is ever
+    serialized, and nothing here is a risk input or implies any shell
+    integration will occur.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_pairs: int = 0
+    duplicate_pairs: int = 0
+    unique_extensions: int = 0
+    extension_references_resolved: int = 0
+    extension_references_unresolved: int = 0
+    extension_references_ambiguous: int = 0
+    extension_references_unavailable: int = 0
+    extension_references_invalid: int = 0
+    ordered_verb_rows: int = 0
+    argument_cells_null: int = 0
+    argument_cells_present: int = 0
+    argument_cells_invalid: int = 0
+    rows_unavailable_basis: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_pairs": self.unique_pairs,
+            "duplicate_pairs": self.duplicate_pairs,
+            "unique_extensions": self.unique_extensions,
+            "extension_references_resolved": (
+                self.extension_references_resolved
+            ),
+            "extension_references_unresolved": (
+                self.extension_references_unresolved
+            ),
+            "extension_references_ambiguous": (
+                self.extension_references_ambiguous
+            ),
+            "extension_references_unavailable": (
+                self.extension_references_unavailable
+            ),
+            "extension_references_invalid": self.extension_references_invalid,
+            "ordered_verb_rows": self.ordered_verb_rows,
+            "argument_cells_null": self.argument_cells_null,
+            "argument_cells_present": self.argument_cells_present,
+            "argument_cells_invalid": self.argument_cells_invalid,
+            "rows_unavailable_basis": self.rows_unavailable_basis,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
+@dataclass
 class DatabaseInventory:
     """Everything one bounded database decode reports."""
 
@@ -2518,6 +2812,9 @@ class DatabaseInventory:
     ini_files: IniFileInventory
     remove_ini_files: RemoveIniFileInventory
     environment: EnvironmentInventory
+    prog_ids: ProgIdInventory
+    extensions: ExtensionInventory
+    verbs: VerbInventory
     features: FeatureTableInventory
     directories: DirectoryInventory
 
@@ -7009,6 +7306,596 @@ def _decode_environment(
     return inventory
 
 
+
+
+def _decode_prog_ids(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+) -> tuple[ProgIdInventory, dict[str, int] | None]:
+    """Decode the bounded ProgId table.
+
+    Returns ``(inventory, basis)`` where ``basis`` is the internal
+    ProgId-key fold-count map (or ``None`` when the inventory is absent,
+    undecodable or truncated, so one decode can never support a
+    "definitively missing" parent claim). Documented semantics:
+    ``ProgId`` is the required primary key and ``ProgId_Parent`` the
+    nullable foreign key whose presence defines a version-independent
+    ProgId entry (null is a valid documented row shape, counted
+    separately and never repaired); the Class and Icon tables are not
+    decoded here, so those cells are only presence-counted.
+    Identifiers never serialized, nothing registered or advertised.
+    """
+    inventory = ProgIdInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(
+        status: str, detail: str | None = None
+    ) -> tuple[ProgIdInventory, dict[str, int] | None]:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory, None
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "progid",
+            "progid_table_absent",
+            (
+                ("progid", True, "progid_column_missing_or_not_string"),
+                (
+                    "progid_parent",
+                    True,
+                    "parent_column_missing_or_not_string",
+                ),
+                ("class_", True, "class_column_missing_or_not_string"),
+                ("description", True, "description_column_missing"),
+                ("icon_", True, "icon_column_missing_or_not_string"),
+                ("iconindex", False, "iconindex_column_missing"),
+            ),
+            "progid",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    iconindex_width = widths.get("iconindex", (2, False))[0]
+    truncated = False
+    parent_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    seen_keys: dict[str, int] = {}
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_PROGID_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_PROGID_ROWS)
+        key_refs = cells["progid"]
+        parent_refs = cells["progid_parent"]
+        class_refs = cells["class_"]
+        icon_refs = cells["icon_"]
+        iconindex_cells = cells["iconindex"]
+        for row_index in range(processed):
+            try:
+                key_text = _string_cell(key_refs[row_index], strings)
+            except ValueError:
+                key_text = None
+            key_invalid = key_text is None
+            folded_key = key_text.casefold() if key_text is not None else None
+            if folded_key is not None:
+                prior = seen_keys.get(folded_key)
+                if prior is None:
+                    seen_keys[folded_key] = 1
+                else:
+                    seen_keys[folded_key] = prior + 1
+                    inventory.duplicate_keys += 1
+            class_unreadable = False
+            try:
+                class_text = _string_cell(class_refs[row_index], strings)
+            except ValueError:
+                class_text = None
+                class_unreadable = True
+                inventory.class_cells_invalid += 1
+            if class_text is None and not class_unreadable:
+                # documented null Class_ on a dependent entry:
+                # registration through the Extension/Verb path; the
+                # Class table is not decoded here, so this stays
+                # presence-classified only
+                inventory.class_cells_null += 1
+            elif class_text is not None:
+                inventory.class_cells_present += 1
+            icon_unreadable = False
+            try:
+                icon_text = _string_cell(icon_refs[row_index], strings)
+            except ValueError:
+                icon_text = None
+                icon_unreadable = True
+                inventory.icon_cells_invalid += 1
+            if icon_text is None and not icon_unreadable:
+                inventory.icon_cells_null += 1
+            elif icon_text is not None:
+                inventory.icon_cells_present += 1
+            icon_index_value = _int_cell(
+                iconindex_cells[row_index], iconindex_width
+            )
+            try:
+                parent_text = _string_cell(parent_refs[row_index], strings)
+            except ValueError:
+                parent_text = None
+                inventory.parent_references_invalid += 1
+            if key_invalid:
+                # a null or unreadable primary key is malformed evidence
+                inventory.rows_invalid += 1
+                continue
+            inventory.rows_decoded += 1
+            if parent_text is not None and (
+                class_text is not None
+                or icon_text is not None
+                or icon_index_value is not None
+            ):
+                # documented invariant: Class_, Icon_ and IconIndex
+                # must be Null on a version-independent ProgId entry
+                # (the row that carries ProgId_Parent). Counted as a
+                # static documentation deviation, never a risk weight.
+                inventory.documented_invalid_rows += 1
+        # second bounded pass: parent resolution against the complete
+        # folded key set of this very table, so self- and forward
+        # references within one bounded inventory resolve honestly
+        for row_index in range(processed):
+            try:
+                key_text = _string_cell(key_refs[row_index], strings)
+            except ValueError:
+                continue
+            parent_unreadable = False
+            try:
+                parent_text = _string_cell(parent_refs[row_index], strings)
+            except ValueError:
+                parent_text = None
+                parent_unreadable = True
+            if parent_text is None:
+                if not parent_unreadable:
+                    # documented null parent: an ordinary dependent
+                    # ProgId row, a valid row shape counted separately
+                    # and never repaired or resolved
+                    inventory.parent_references_null += 1
+                continue
+            # the parent basis is this table's own key set: usable
+            # exactly when the decode itself is not truncated
+            occurrences = (
+                seen_keys.get(parent_text.casefold(), 0)
+                if not truncated
+                else None
+            )
+            _tally_ref(
+                parent_counts,
+                occurrences,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            if occurrences is None:
+                # a truncated inventory can never support a definitive
+                # "missing parent" claim
+                inventory.rows_unavailable_basis += 1
+        inventory.unique_keys = len(seen_keys)
+        inventory.parent_references_resolved = parent_counts["resolved"]
+        inventory.parent_references_unresolved = parent_counts["unresolved"]
+        inventory.parent_references_ambiguous = parent_counts["ambiguous"]
+        inventory.parent_references_unavailable = parent_counts["unavailable"]
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+    inventory.inventory_complete = not truncated
+    return inventory, (None if truncated else dict(seen_keys))
+
+
+def _decode_extensions(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+    progid_keys: dict[str, int] | None = None,
+    feature_keys: dict[str, int] | None = None,
+) -> tuple[ExtensionInventory, dict[str, int] | None]:
+    """Decode the bounded Extension table.
+
+    Returns ``(inventory, basis)`` where ``basis`` is the internal
+    Extension-key fold-count map (or ``None`` when unusable) for the
+    Verb decoder. Documented semantics: ``Extension`` is the required
+    primary key, ``Component_`` and ``Feature_`` are required foreign
+    keys resolved against the complete Component and Feature
+    inventories, ``ProgId_`` is the nullable foreign key into the ProgId
+    table (null counted separately, never "repaired") and ``MIME_`` is
+    counted as presence only because the MIME table is not decoded
+    here. A partial basis never fabricates a dangling claim;
+    identifiers never serialized, nothing registered.
+    """
+    inventory = ExtensionInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(
+        status: str, detail: str | None = None
+    ) -> tuple[ExtensionInventory, dict[str, int] | None]:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory, None
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "extension",
+            "extension_table_absent",
+            (
+                ("extension", True, "extension_column_missing_or_not_string"),
+                (
+                    "component_",
+                    True,
+                    "component_column_missing_or_not_string",
+                ),
+                ("progid_", True, "progid_column_missing_or_not_string"),
+                ("mime_", True, "mime_column_missing_or_not_string"),
+                ("feature_", True, "feature_column_missing_or_not_string"),
+            ),
+            "extension",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+
+    blocks = _column_blocks(payloads)
+    _cn, (component_status, _cd, _cr, _crd, _crt), _cdir, comp_keys = (
+        _decode_component_table(reader, strings, blocks, declared=declared)
+    )
+    component_known = component_status in ("decoded", "empty") and not _crt
+    component_basis = comp_keys if component_known else None
+
+    component_usable = component_basis is not None
+    feature_usable = feature_keys is not None
+    progid_usable = progid_keys is not None
+    truncated = False
+    component_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    progid_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    feature_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    seen_keys: dict[str, int] = {}
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_EXTENSION_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_EXTENSION_ROWS)
+        key_refs = cells["extension"]
+        component_refs = cells["component_"]
+        progid_refs = cells["progid_"]
+        mime_refs = cells["mime_"]
+        feature_refs = cells["feature_"]
+        for row_index in range(processed):
+            try:
+                key_text = _string_cell(key_refs[row_index], strings)
+            except ValueError:
+                key_text = None
+            key_invalid = key_text is None
+            folded_key = key_text.casefold() if key_text is not None else None
+            if folded_key is not None:
+                prior = seen_keys.get(folded_key)
+                if prior is None:
+                    seen_keys[folded_key] = 1
+                else:
+                    seen_keys[folded_key] = prior + 1
+                    inventory.duplicate_keys += 1
+            try:
+                component_text = _string_cell(
+                    component_refs[row_index], strings
+                )
+            except ValueError:
+                component_text = None
+            try:
+                progid_text = _string_cell(progid_refs[row_index], strings)
+            except ValueError:
+                progid_text = None
+                inventory.progid_references_invalid += 1
+            try:
+                mime_text = _string_cell(mime_refs[row_index], strings)
+            except ValueError:
+                mime_text = None
+                inventory.mime_cells_invalid += 1
+            if mime_text is None:
+                inventory.mime_cells_null += 1
+            else:
+                inventory.mime_cells_present += 1
+            try:
+                feature_text = _string_cell(feature_refs[row_index], strings)
+            except ValueError:
+                feature_text = None
+                inventory.feature_references_invalid += 1
+            component_invalid = component_text is None
+            feature_invalid = feature_text is None
+            if key_invalid or component_invalid or feature_invalid:
+                # null or unreadable cells in the required identifier
+                # columns are malformed evidence, not absent relations
+                inventory.rows_invalid += 1
+                if component_invalid:
+                    inventory.component_references_invalid += 1
+                if feature_invalid:
+                    inventory.feature_references_invalid += 1
+                continue
+            inventory.rows_decoded += 1
+            occurrences_c = (
+                component_basis.get(component_text.casefold(), 0)
+                if component_usable
+                else None
+            )
+            _tally_ref(
+                component_counts,
+                occurrences_c,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            progid_basis_unavailable = False
+            if progid_text is None:
+                # documented null ProgId_: a valid row shape, counted
+                # separately and never resolved or repaired
+                inventory.progid_references_null += 1
+            else:
+                occurrences_p = (
+                    progid_keys.get(progid_text.casefold(), 0)
+                    if progid_usable
+                    else None
+                )
+                _tally_ref(
+                    progid_counts,
+                    occurrences_p,
+                    "resolved",
+                    "unresolved",
+                    "ambiguous",
+                    "unavailable",
+                )
+                progid_basis_unavailable = occurrences_p is None
+            occurrences_f = (
+                feature_keys.get(feature_text.casefold(), 0)
+                if feature_usable
+                else None
+            )
+            _tally_ref(
+                feature_counts,
+                occurrences_f,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            if (
+                occurrences_c is None
+                or progid_basis_unavailable
+                or occurrences_f is None
+            ):
+                # an incomplete basis can never yield a definitive claim
+                inventory.rows_unavailable_basis += 1
+        inventory.unique_keys = len(seen_keys)
+        inventory.component_references_resolved = component_counts["resolved"]
+        inventory.component_references_unresolved = component_counts[
+            "unresolved"
+        ]
+        inventory.component_references_ambiguous = component_counts["ambiguous"]
+        inventory.component_references_unavailable = component_counts[
+            "unavailable"
+        ]
+        inventory.progid_references_resolved = progid_counts["resolved"]
+        inventory.progid_references_unresolved = progid_counts["unresolved"]
+        inventory.progid_references_ambiguous = progid_counts["ambiguous"]
+        inventory.progid_references_unavailable = progid_counts["unavailable"]
+        inventory.feature_references_resolved = feature_counts["resolved"]
+        inventory.feature_references_unresolved = feature_counts["unresolved"]
+        inventory.feature_references_ambiguous = feature_counts["ambiguous"]
+        inventory.feature_references_unavailable = feature_counts["unavailable"]
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+        inventory.inventory_complete = not truncated
+    else:
+        inventory.inventory_complete = (
+            not truncated and component_usable and feature_usable
+        )
+    return inventory, (None if truncated else dict(seen_keys))
+
+
+def _decode_verbs(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+    extension_keys: dict[str, int] | None = None,
+) -> VerbInventory:
+    """Decode the bounded Verb table.
+
+    Documented semantics: the compound primary key is
+    ``(Extension_, Verb)``, ``Extension_`` is the required foreign key
+    into the Extension table (resolved against that complete inventory;
+    an unusable basis means no dangling claim is ever fabricated) and
+    ``Sequence`` is the nullable documented default-ordering cell (null
+    = not considered for the ordered shell list). ``Command`` and
+    ``Argument`` are counted as presence only, never expanded or
+    evaluated. No extension, no verb, no command or argument text is
+    ever serialized; nothing is registered and no shell integration is
+    implied or simulated.
+    """
+    inventory = VerbInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(status: str, detail: str | None = None) -> VerbInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "verb",
+            "verb_table_absent",
+            (
+                (
+                    "extension_",
+                    True,
+                    "extension_column_missing_or_not_string",
+                ),
+                ("verb", True, "verb_column_missing_or_not_string"),
+                ("sequence", False, "sequence_column_missing"),
+                ("command", True, "command_column_missing_or_not_string"),
+                ("argument", True, "argument_column_missing_or_not_string"),
+            ),
+            "verb",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+
+    extension_usable = extension_keys is not None
+    truncated = False
+    extension_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_VERB_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_VERB_ROWS)
+        extension_refs = cells["extension_"]
+        verb_refs = cells["verb"]
+        sequence_cells = cells["sequence"]
+        argument_refs = cells["argument"]
+        seen_pairs: dict[tuple[str, str], int] = {}
+        seen_extensions: set[str] = set()
+        for row_index in range(processed):
+            try:
+                extension_text = _string_cell(
+                    extension_refs[row_index], strings
+                )
+            except ValueError:
+                extension_text = None
+            extension_invalid = extension_text is None
+            try:
+                verb_text = _string_cell(verb_refs[row_index], strings)
+            except ValueError:
+                verb_text = None
+            verb_invalid = verb_text is None
+            try:
+                argument_text = _string_cell(argument_refs[row_index], strings)
+            except ValueError:
+                argument_text = None
+                inventory.argument_cells_invalid += 1
+            if argument_text is None:
+                inventory.argument_cells_null += 1
+            else:
+                inventory.argument_cells_present += 1
+            if extension_invalid or verb_invalid:
+                # null or unreadable cells in the compound primary key
+                # are malformed evidence, not absent relations
+                inventory.rows_invalid += 1
+                if extension_invalid:
+                    inventory.extension_references_invalid += 1
+                continue
+            inventory.rows_decoded += 1
+            if _int_cell(sequence_cells[row_index], 2) is not None:
+                # non-null Sequence: a documented default-verb ordering
+                # candidate, still only a declared atom
+                inventory.ordered_verb_rows += 1
+            folded_pair = (
+                extension_text.casefold(),
+                verb_text.casefold(),
+            )
+            prior = seen_pairs.get(folded_pair)
+            if prior is None:
+                seen_pairs[folded_pair] = 1
+            else:
+                seen_pairs[folded_pair] = prior + 1
+                inventory.duplicate_pairs += 1
+            seen_extensions.add(folded_pair[0])
+            occurrences_e = (
+                extension_keys.get(folded_pair[0], 0)
+                if extension_usable
+                else None
+            )
+            _tally_ref(
+                extension_counts,
+                occurrences_e,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            if occurrences_e is None:
+                inventory.rows_unavailable_basis += 1
+        inventory.unique_pairs = len(seen_pairs)
+        inventory.unique_extensions = len(seen_extensions)
+        inventory.extension_references_resolved = extension_counts["resolved"]
+        inventory.extension_references_unresolved = extension_counts[
+            "unresolved"
+        ]
+        inventory.extension_references_ambiguous = extension_counts["ambiguous"]
+        inventory.extension_references_unavailable = extension_counts[
+            "unavailable"
+        ]
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+    inventory.inventory_complete = not truncated and extension_usable
+    return inventory
+
+
 def _decode_shortcuts(
     reader: _BoundedCfbReader,
     strings: list[str],
@@ -7962,6 +8849,24 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            ProgIdInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
+            ExtensionInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
+            VerbInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
             FeatureTableInventory(
                 attempted=True,
                 decoded=False,
@@ -8012,6 +8917,20 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         reader, strings, payloads, declared, directory_keys
     )
     environment = _decode_environment(reader, strings, payloads, declared)
+    prog_ids, progid_keys = _decode_prog_ids(
+        reader, strings, payloads, declared
+    )
+    extensions, extension_keys = _decode_extensions(
+        reader,
+        strings,
+        payloads,
+        declared,
+        progid_keys=progid_keys,
+        feature_keys=feature_basis,
+    )
+    verbs = _decode_verbs(
+        reader, strings, payloads, declared, extension_keys=extension_keys
+    )
     return DatabaseInventory(
         _decode_properties(payloads, strings),
         files,
@@ -8031,6 +8950,9 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         ini_files,
         remove_ini_files,
         environment,
+        prog_ids,
+        extensions,
+        verbs,
         features,
         directories,
     )

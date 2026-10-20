@@ -210,6 +210,28 @@ DEFAULT_REMOVEINIFILE_COLUMNS = (
     ("Action", 0x8502),
     ("Component_", 0x9D14),
 )
+DEFAULT_PROGID_COLUMNS = (
+    ("ProgId", 0x9D14),
+    ("ProgId_Parent", 0x9D14),
+    ("Class_", 0x9D14),
+    ("Description", 0x9D14),
+    ("Icon_", 0x9D14),
+    ("IconIndex", 0x8502),
+)
+DEFAULT_EXTENSION_COLUMNS = (
+    ("Extension", 0x9D14),
+    ("Component_", 0x9D14),
+    ("ProgId_", 0x9D14),
+    ("MIME_", 0x9D14),
+    ("Feature_", 0x9D14),
+)
+DEFAULT_VERB_COLUMNS = (
+    ("Extension_", 0x9D14),
+    ("Verb", 0x9D14),
+    ("Sequence", 0x8502),
+    ("Command", 0x9D14),
+    ("Argument", 0x9D14),
+)
 DEFAULT_ENVIRONMENT_COLUMNS = (
     ("Environment", 0x9D14),
     ("Name", 0x9D14),
@@ -288,6 +310,28 @@ def _encode_payloads(
     environment_columns: tuple[tuple[str, int], ...] = (
         DEFAULT_ENVIRONMENT_COLUMNS
     ),
+    progid_rows: tuple[
+        tuple[
+            str,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            int | None,
+        ],
+        ...
+    ] = (),
+    progid_columns: tuple[tuple[str, int], ...] = DEFAULT_PROGID_COLUMNS,
+    extension_rows: tuple[
+        tuple[str, str, str | None, str | None, str], ...
+    ] = (),
+    extension_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_EXTENSION_COLUMNS
+    ),
+    verb_rows: tuple[
+        tuple[str, str, int | None, str | None, str | None], ...
+    ] = (),
+    verb_columns: tuple[tuple[str, int], ...] = DEFAULT_VERB_COLUMNS,
     file_rows: tuple[tuple[str, int | None, str], ...] = (),
     component_rows: tuple[str, ...] = (),
     file_columns: tuple[tuple[str, int], ...] = DEFAULT_FILE_COLUMNS,
@@ -1417,6 +1461,129 @@ def _encode_payloads(
             put("component_", 0 if component is None else intern(component))
         return values
 
+    def progid_value_columns(
+        rows: tuple[
+            tuple[
+                str,
+                str | None,
+                str | None,
+                str | None,
+                str | None,
+                int | None,
+            ],
+            ...
+        ],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the ProgId table.
+
+        ``rows`` are ``(progid, parent, class_, description, icon_,
+        icon_index)``; ``None`` parts write the null cell (every
+        documented ProgId column except the primary key is nullable).
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in columns
+            if not (type_id & 0x800)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        for progid, parent, class_, description, icon_, icon_index in rows:
+            put("progid", 0 if progid is None else intern(progid))
+            put("progid_parent", 0 if parent is None else intern(parent))
+            put("class_", 0 if class_ is None else intern(class_))
+            put(
+                "description",
+                0 if description is None else intern(description),
+            )
+            put("icon_", 0 if icon_ is None else intern(icon_))
+            if icon_index is None:
+                put("iconindex", 0)
+            else:
+                put(
+                    "iconindex",
+                    _fixture_debias_int(
+                        icon_index, raw_widths.get("iconindex", 2)
+                    ),
+                )
+        return values
+
+    def extension_value_columns(
+        rows: tuple[tuple[str, str, str | None, str | None, str], ...],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the Extension table.
+
+        ``rows`` are ``(extension, component, progid_, mime_,
+        feature_)``; ``None`` parts write the null cell for the two
+        documented nullable foreign keys (ProgId_, MIME_).
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        for extension, component, progid_, mime_, feature_ in rows:
+            put("extension", 0 if extension is None else intern(extension))
+            put("component_", 0 if component is None else intern(component))
+            put("progid_", 0 if progid_ is None else intern(progid_))
+            put("mime_", 0 if mime_ is None else intern(mime_))
+            put("feature_", 0 if feature_ is None else intern(feature_))
+        return values
+
+    def verb_value_columns(
+        rows: tuple[
+            tuple[str, str, int | None, str | None, str | None], ...
+        ],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the Verb table.
+
+        ``rows`` are ``(extension_, verb, sequence, command,
+        argument)``; ``None`` parts write the null cell for the
+        documented nullable cells (Sequence, Command, Argument).
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in columns
+            if not (type_id & 0x800)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        for extension_, verb, sequence, command, argument in rows:
+            put("extension_", 0 if extension_ is None else intern(extension_))
+            put("verb", 0 if verb is None else intern(verb))
+            if sequence is None:
+                put("sequence", 0)
+            else:
+                put(
+                    "sequence",
+                    _fixture_debias_int(
+                        sequence, raw_widths.get("sequence", 2)
+                    ),
+                )
+            put("command", 0 if command is None else intern(command))
+            put("argument", 0 if argument is None else intern(argument))
+        return values
+
     # ---- FeatureComponents table ------------------------------------------
     if feature_components_rows:
         table_specs.append(
@@ -1513,6 +1680,35 @@ def _encode_payloads(
                 ),
             )
         )
+    if progid_rows:
+        table_specs.append(
+            (
+                "progid",
+                intern("ProgId"),
+                [(intern(n), t) for n, t in progid_columns],
+                progid_value_columns(progid_rows, progid_columns),
+            )
+        )
+    if extension_rows:
+        table_specs.append(
+            (
+                "extension",
+                intern("Extension"),
+                [(intern(n), t) for n, t in extension_columns],
+                extension_value_columns(
+                    extension_rows, extension_columns
+                ),
+            )
+        )
+    if verb_rows:
+        table_specs.append(
+            (
+                "verb",
+                intern("Verb"),
+                [(intern(n), t) for n, t in verb_columns],
+                verb_value_columns(verb_rows, verb_columns),
+            )
+        )
 
     # ---- declared-empty tables --------------------------------------------
     # Each named logical table is declared in _Columns and listed in the
@@ -1533,6 +1729,9 @@ def _encode_payloads(
         "inifile": ("IniFile", inifile_columns),
         "removeinifile": ("RemoveIniFile", removeinifile_columns),
         "environment": ("Environment", environment_columns),
+        "progid": ("ProgId", progid_columns),
+        "extension": ("Extension", extension_columns),
+        "verb": ("Verb", verb_columns),
     }
     for logical in declared_empty_tables:
         if any(spec[0] == logical for spec in table_specs):
@@ -1798,6 +1997,28 @@ def build_msi_database_bytes(
     environment_columns: tuple[tuple[str, int], ...] = (
         DEFAULT_ENVIRONMENT_COLUMNS
     ),
+    progid_rows: tuple[
+        tuple[
+            str,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            int | None,
+        ],
+        ...
+    ] = (),
+    progid_columns: tuple[tuple[str, int], ...] = DEFAULT_PROGID_COLUMNS,
+    extension_rows: tuple[
+        tuple[str, str, str | None, str | None, str], ...
+    ] = (),
+    extension_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_EXTENSION_COLUMNS
+    ),
+    verb_rows: tuple[
+        tuple[str, str, int | None, str | None, str | None], ...
+    ] = (),
+    verb_columns: tuple[tuple[str, int], ...] = DEFAULT_VERB_COLUMNS,
     declared_empty_tables: tuple[str, ...] = (),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
@@ -1880,6 +2101,12 @@ def build_msi_database_bytes(
         removeinifile_columns=removeinifile_columns,
         environment_rows=environment_rows,
         environment_columns=environment_columns,
+        progid_rows=progid_rows,
+        progid_columns=progid_columns,
+        extension_rows=extension_rows,
+        extension_columns=extension_columns,
+        verb_rows=verb_rows,
+        verb_columns=verb_columns,
         declared_empty_tables=declared_empty_tables,
     )
     bodies.update(
@@ -9335,6 +9562,450 @@ def test_features_summary_wires_environment(tmp_path) -> None:
     assert envi["rows_decoded"] == 2
     assert envi["name_prefix_counts"]["set"] == 1
     assert envi["name_prefix_counts"]["create_if_absent"] == 1
+    assert not any(
+        "risk" in key or "verdict" in key for key in features
+    )
+    assert features["table_contents_decoded"] is False
+
+
+# ==========================================================================
+# MSI_FILE_ASSOCIATION_STATIC_ANALYSIS_IMPLEMENTED: bounded ProgId,
+# Extension and Verb table decoding - the documented file-association
+# triangle with cross-reference validation against the complete Component,
+# Feature, ProgId and Extension inventories. Aggregate counts and fixed
+# classification labels only: no ProgId, no extension, no verb, no CLSID,
+# no content type, no command or argument text and no identifier is ever
+# serialized; nothing is registered, advertised or simulated; the Class,
+# Icon and MIME tables are not decoded (their cells are presence-counted
+# only); and none of this is a risk input.
+# ==========================================================================
+
+
+PROGID_ROWS_BASE = (
+    ("ProgOne", None, "ClsGuid", "desc", "IconOne", None),
+    ("ProgTwo", "ProgOne", None, None, None, None),
+    ("ProgThree", "Removed", None, None, None, None),
+    ("ProgFour", "ProgTwo", "ClsGuid", "desc", "IconTwo", 3),
+)
+
+EXTENSION_ROWS_BASE = (
+    ("txt", "CMP.A", "ProgOne", None, "FeatA"),
+    ("log", "CMP.B", "ProgGone", "text/plain", "FeatA"),
+    ("dat", "CMP.A", None, None, "FeatA"),
+    ("zip", "CMP.Z", "ProgOne", None, "FeatA"),
+)
+
+VERB_ROWS_BASE = (
+    ("txt", "open", 1, "OpenCmd", "arg"),
+    ("txt", "print", None, None, None),
+    ("gone", "open", 2, None, None),
+    ("txt", "OPEN", 3, None, None),
+)
+
+
+def _assoc_result(**overrides):
+    kwargs = {
+        "component_rows": ("CMP.A", "CMP.B"),
+        "feature_rows": (("FeatA", None),),
+        "progid_rows": PROGID_ROWS_BASE,
+        "extension_rows": EXTENSION_ROWS_BASE,
+        "verb_rows": VERB_ROWS_BASE,
+    }
+    kwargs.update(overrides)
+    return decode_database_inventory(build_msi_database_bytes(**kwargs))
+
+
+def test_association_full_classification() -> None:
+    result = _assoc_result()
+    progid = result.prog_ids
+    assert progid.status == "decoded" and progid.decoded
+    assert (progid.rows_read, progid.rows_decoded) == (4, 4)
+    assert progid.rows_invalid == 0
+    assert (progid.unique_keys, progid.duplicate_keys) == (4, 0)
+    # parent foreign key: two resolved, one dangling against the
+    # complete basis, one documented null (ordinary dependent entry)
+    assert progid.parent_references_resolved == 2
+    assert progid.parent_references_unresolved == 1
+    assert progid.parent_references_null == 1
+    assert (
+        progid.parent_references_ambiguous,
+        progid.parent_references_unavailable,
+        progid.parent_references_invalid,
+    ) == (0, 0, 0)
+    # Class_ / Icon_ are presence-counted only: two entries carry them
+    assert progid.class_cells_present == 2
+    assert progid.class_cells_null == 2
+    assert progid.icon_cells_present == 2
+    assert progid.icon_cells_null == 2
+    # documented invariant violation: "ProgFour" carries ProgId_Parent
+    # together with Class_/Icon_/IconIndex, which must be Null
+    assert progid.documented_invalid_rows == 1
+    assert progid.rows_unavailable_basis == 0
+    assert progid.inventory_complete is True
+
+    ext = result.extensions
+    assert ext.status == "decoded" and ext.decoded
+    assert (ext.rows_read, ext.rows_decoded, ext.rows_invalid) == (4, 4, 0)
+    assert (ext.unique_keys, ext.duplicate_keys) == (4, 0)
+    assert ext.component_references_resolved == 3
+    assert ext.component_references_unresolved == 1
+    assert (
+        ext.component_references_ambiguous,
+        ext.component_references_unavailable,
+        ext.component_references_invalid,
+    ) == (0, 0, 0)
+    assert ext.progid_references_resolved == 2
+    assert ext.progid_references_unresolved == 1
+    assert ext.progid_references_null == 1
+    assert ext.feature_references_resolved == 4
+    assert (
+        ext.feature_references_unresolved,
+        ext.feature_references_unavailable,
+    ) == (0, 0)
+    assert (ext.mime_cells_present, ext.mime_cells_null) == (1, 3)
+    assert ext.rows_unavailable_basis == 0
+    assert ext.inventory_complete is True
+
+    verb = result.verbs
+    assert verb.status == "decoded" and verb.decoded
+    assert (verb.rows_read, verb.rows_decoded, verb.rows_invalid) == (4, 4, 0)
+    # duplicated verb entry folds into one pair (case-insensitive PK)
+    assert (verb.unique_pairs, verb.duplicate_pairs) == (3, 1)
+    assert verb.unique_extensions == 2
+    assert verb.extension_references_resolved == 3
+    assert verb.extension_references_unresolved == 1
+    assert verb.extension_references_unavailable == 0
+    # non-null Sequence entries (default-verb ordering candidates)
+    assert verb.ordered_verb_rows == 3
+    assert (verb.argument_cells_present, verb.argument_cells_null) == (1, 3)
+    assert verb.rows_unavailable_basis == 0
+    assert verb.inventory_complete is True
+
+
+def test_progid_version_independent_documented_invariant() -> None:
+    result = _assoc_result(
+        progid_rows=(
+            ("ProgA", "ProgB", "ClsGuid", None, None, None),
+            ("ProgC", "ProgD", None, None, "IconA", None),
+            ("ProgE", "ProgF", None, None, None, 7),
+            ("ProgG", "ProgH", None, None, None, None),
+            ("ProgI", None, "ClsGuid", "d", "IconA", 1),
+        ),
+    )
+    p = result.prog_ids
+    # exactly the three entries that carry ProgId_Parent with a
+    # non-null Class_/Icon_/IconIndex violate the documentation
+    assert p.documented_invalid_rows == 3
+    assert p.parent_references_resolved == 0
+    assert p.parent_references_unresolved == 4
+    assert p.parent_references_null == 1
+
+
+def test_extension_progid_unresolved_against_complete_basis() -> None:
+    result = _assoc_result(
+        extension_rows=(("txt", "CMP.A", "ProgGone", None, "FeatA"),),
+    )
+    ext = result.extensions
+    assert ext.progid_references_unresolved == 1
+    assert ext.progid_references_resolved == 0
+    assert ext.rows_unavailable_basis == 0
+    assert ext.inventory_complete is True
+
+
+def test_extension_component_unavailable_when_component_absent() -> None:
+    result = _assoc_result(component_rows=())
+    ext = result.extensions
+    assert ext.component_references_unavailable == 4
+    assert ext.rows_unavailable_basis == 4
+    assert ext.inventory_complete is False
+
+
+def test_extension_feature_basis_unavailable_without_feature_table() -> None:
+    result = _assoc_result(feature_rows=())
+    ext = result.extensions
+    assert ext.feature_references_unavailable == 4
+    assert ext.feature_references_resolved == 0
+    assert ext.rows_unavailable_basis == 4
+    assert ext.inventory_complete is False
+
+
+def test_extension_progid_basis_unavailable_when_progid_absent() -> None:
+    result = _assoc_result(
+        extension_rows=EXTENSION_ROWS_BASE, progid_rows=()
+    )
+    ext = result.extensions
+    # only the three non-null ProgId_ cells become basis-unavailable
+    assert ext.progid_references_unavailable == 3
+    assert ext.progid_references_unresolved == 0
+    assert ext.progid_references_null == 1
+    assert ext.rows_unavailable_basis == 3
+    assert ext.inventory_complete is True
+
+
+def test_verb_extension_basis_unavailable_when_extension_absent() -> None:
+    result = _assoc_result(
+        verb_rows=VERB_ROWS_BASE, extension_rows=()
+    )
+    verb = result.verbs
+    assert verb.status == "decoded"
+    assert verb.unique_pairs == 3 and verb.duplicate_pairs == 1
+    assert verb.extension_references_unavailable == 4
+    assert verb.extension_references_resolved == 0
+    assert verb.rows_unavailable_basis == 4
+    assert verb.inventory_complete is False
+
+
+def test_association_duplicate_keys_case_insensitive() -> None:
+    result = _assoc_result(
+        progid_rows=(
+            ("ProgSame", "ProgTwo", None, None, None, None),
+            ("progsame", None, None, None, None, None),
+        ),
+        extension_rows=(
+            ("Example", "CMP.A", None, None, "FeatA"),
+            ("example", "CMP.A", None, None, "FeatA"),
+        ),
+        verb_rows=(
+            ("Example", "open", 1, None, None),
+            ("example", "OPEN", 2, None, None),
+        ),
+    )
+    p = result.prog_ids
+    assert (p.unique_keys, p.duplicate_keys) == (1, 1)
+    e = result.extensions
+    assert (e.unique_keys, e.duplicate_keys) == (1, 1)
+    v = result.verbs
+    assert (v.unique_pairs, v.duplicate_pairs) == (1, 1)
+
+
+def test_association_malformed_required_cells_counted() -> None:
+    result = _assoc_result(
+        progid_rows=(("ProgOne", None, "ClsGuid", None, None, None),),
+        extension_rows=(
+            ("txt", None, "ProgOne", None, "FeatA"),
+            ("log", "CMP.A", "ProgOne", None, None),
+        ),
+        verb_rows=(("txt", None, 1, None, None),),
+    )
+    p = result.prog_ids
+    assert (p.rows_read, p.rows_decoded, p.rows_invalid) == (1, 1, 0)
+    e = result.extensions
+    assert (e.rows_read, e.rows_decoded, e.rows_invalid) == (2, 0, 2)
+    assert e.component_references_invalid == 1
+    assert e.feature_references_invalid == 1
+    v = result.verbs
+    assert (v.rows_read, v.rows_decoded, v.rows_invalid) == (1, 0, 1)
+    # the null Verb cell is the defect here; the Extension_ cell itself
+    # is readable, so the extension reference stays unaccounted
+    assert v.extension_references_invalid == 0
+
+
+def test_association_declared_empty() -> None:
+    result = _assoc_result(
+        progid_rows=(),
+        extension_rows=(),
+        verb_rows=(),
+        declared_empty_tables=("progid", "extension", "verb"),
+    )
+    assert result.prog_ids.status == "empty"
+    assert result.prog_ids.decoded is True
+    assert result.prog_ids.inventory_complete is True
+    assert result.extensions.status == "empty"
+    assert result.extensions.decoded is True
+    assert result.extensions.inventory_complete is True
+    assert result.verbs.status == "empty"
+    assert result.verbs.decoded is True
+    assert result.verbs.inventory_complete is True
+
+
+def test_association_tables_absent_by_default() -> None:
+    result = _assoc_result(
+        progid_rows=(), extension_rows=(), verb_rows=(),
+    )
+    assert result.prog_ids.status == "progid_table_absent"
+    assert result.prog_ids.decoded is False
+    assert result.prog_ids.attempted is True
+    assert result.extensions.status == "extension_table_absent"
+    assert result.verbs.status == "verb_table_absent"
+
+
+def test_association_truncated_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from malguard.analyzers.msi import database
+
+    original_rows = (
+        database._MAX_PROGID_ROWS,
+        database._MAX_EXTENSION_ROWS,
+        database._MAX_VERB_ROWS,
+    )
+    try:
+        database._MAX_PROGID_ROWS = 2
+        database._MAX_EXTENSION_ROWS = 2
+        database._MAX_VERB_ROWS = 2
+        result = _assoc_result()
+    finally:
+        (
+            database._MAX_PROGID_ROWS,
+            database._MAX_EXTENSION_ROWS,
+            database._MAX_VERB_ROWS,
+        ) = original_rows
+    p = result.prog_ids
+    assert p.rows_read == 4 and p.rows_truncated is True
+    assert p.rows_decoded == 2
+    assert p.inventory_complete is False
+    e = result.extensions
+    assert e.rows_read == 4 and e.rows_truncated is True
+    assert e.rows_decoded == 2
+    assert e.inventory_complete is False
+    # a truncated ProgId decode cannot support the Extension basis
+    assert e.progid_references_unavailable == 2
+    v = result.verbs
+    assert v.rows_read == 4 and v.rows_truncated is True
+    assert v.rows_decoded == 2
+    assert v.inventory_complete is False
+
+
+def test_association_vocabulary() -> None:
+    from malguard.analyzers.msi.database import (
+        EXTENSION_STATUSES,
+        PROGID_STATUSES,
+        VERB_STATUSES,
+    )
+    shared = {
+        "not_attempted", "decoded", "empty", "unreadable",
+        "refs_too_wide", "codepage_unsupported", "limit_exceeded",
+        "schema_unsupported",
+    }
+    assert set(PROGID_STATUSES) == shared | {"progid_table_absent"}
+    assert set(EXTENSION_STATUSES) == shared | {"extension_table_absent"}
+    assert set(VERB_STATUSES) == shared | {"verb_table_absent"}
+
+
+def test_association_survives_cfb_layouts() -> None:
+    for kwargs in ({"sector_shift": 12}, {"mangled": False}):
+        result = _assoc_result(**kwargs)
+        assert result.prog_ids.rows_decoded == 4, kwargs
+        assert result.extensions.rows_decoded == 4, kwargs
+        assert result.verbs.rows_decoded == 4, kwargs
+
+
+def test_association_shared_failure_mirror() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(pool_override=b"\x00\x00\x00")
+    )
+    for inventory in (
+        result.prog_ids,
+        result.extensions,
+        result.verbs,
+    ):
+        assert inventory.attempted is True
+        assert inventory.decoded is False
+        assert inventory.status == result.files.status
+
+
+def _progid_payload_keys() -> set[str]:
+    return {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_keys",
+        "duplicate_keys", "parent_references_resolved",
+        "parent_references_unresolved", "parent_references_ambiguous",
+        "parent_references_unavailable", "parent_references_invalid",
+        "parent_references_null", "class_cells_null",
+        "class_cells_present", "class_cells_invalid", "icon_cells_null",
+        "icon_cells_present", "icon_cells_invalid",
+        "documented_invalid_rows", "rows_unavailable_basis",
+        "inventory_complete",
+    }
+
+
+def _extension_payload_keys() -> set[str]:
+    return {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_keys",
+        "duplicate_keys", "component_references_resolved",
+        "component_references_unresolved",
+        "component_references_ambiguous",
+        "component_references_unavailable",
+        "component_references_invalid", "progid_references_resolved",
+        "progid_references_unresolved", "progid_references_ambiguous",
+        "progid_references_unavailable", "progid_references_invalid",
+        "progid_references_null", "feature_references_resolved",
+        "feature_references_unresolved", "feature_references_ambiguous",
+        "feature_references_unavailable", "feature_references_invalid",
+        "mime_cells_null", "mime_cells_present", "mime_cells_invalid",
+        "rows_unavailable_basis", "inventory_complete",
+    }
+
+
+def _verb_payload_keys() -> set[str]:
+    return {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_pairs",
+        "duplicate_pairs", "unique_extensions",
+        "extension_references_resolved",
+        "extension_references_unresolved",
+        "extension_references_ambiguous",
+        "extension_references_unavailable",
+        "extension_references_invalid", "ordered_verb_rows",
+        "argument_cells_null", "argument_cells_present",
+        "argument_cells_invalid", "rows_unavailable_basis",
+        "inventory_complete",
+    }
+
+
+def test_association_identifiers_never_serialized() -> None:
+    import json
+
+    result = _assoc_result(
+        progid_rows=(
+            ("ProgPhantom", "ProgInvisible", "ClsCovert", "HiddenWords",
+             "IconHidden", 9),
+        ),
+        extension_rows=(
+            ("hiddenext", "CMP.A", "ProgPhantom", "x-secret/x", "FeatA"),
+        ),
+        verb_rows=(("hiddenext", "noisy", 1, "WhisperCmd", "QuietCmd"),),
+    )
+    payloads = (
+        result.prog_ids.as_payload(),
+        result.extensions.as_payload(),
+        result.verbs.as_payload(),
+    )
+    assert set(payloads[0]) == _progid_payload_keys()
+    assert set(payloads[1]) == _extension_payload_keys()
+    assert set(payloads[2]) == _verb_payload_keys()
+    serialized = json.dumps(
+        [dict(p) for p in payloads], ensure_ascii=False
+    )
+    for secret in (
+        "phantom", "invisible", "covert", "hidden", "whisper", "quiet",
+        "clsguid", "iconone", "x-secret", "noisy",
+    ):
+        assert secret.lower() not in serialized.lower(), secret
+
+
+def test_features_summary_wires_associations(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            component_rows=("CMP.A", "CMP.B"),
+            feature_rows=(("FeatA", None),),
+            progid_rows=PROGID_ROWS_BASE[:2],
+            extension_rows=EXTENSION_ROWS_BASE[:1],
+            verb_rows=VERB_ROWS_BASE[:1],
+        )
+    )
+    features = extract_msi_features(path)
+    for logical in ("prog_ids", "extensions", "verbs"):
+        assert features[f"{logical}_status"] == "decoded"
+        assert features[f"{logical}_decoded"] is True
+    assert features["prog_ids_inventory"]["rows_read"] == 2
+    assert features["extensions_inventory"]["rows_read"] == 1
+    assert features["verbs_inventory"]["rows_read"] == 1
+    assert features["prog_ids_inventory"]["unique_keys"] == 2
+    assert features["extensions_inventory"]["rows_read"] == 1
+    # the programmatically wrong verb count stays internal to the Verb
+    # decode: only fixed labels and aggregates leave the module
+    assert features["verbs_inventory"]["unique_pairs"] == 1
     assert not any(
         "risk" in key or "verdict" in key for key in features
     )

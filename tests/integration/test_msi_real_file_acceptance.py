@@ -2105,3 +2105,127 @@ class TestRealEnvironmentInventory:
         serialized = json.dumps(payload, ensure_ascii=False)
         for secret in ("pathext", "appdata", "runtime", "node"):
             assert secret.lower() not in serialized.lower(), secret
+
+
+class TestRealAssociationInventories:
+    """ProgId/Extension/Verb declarations decoded from the real packages.
+
+    None of the three real corpus samples declares a file association
+    (they are non-advertised installers), so every decode reports the
+    honest ``*_table_absent`` outcome: attempted but not decoded, zero
+    rows, and no fabricated inventory. No identifier, CLSID, content
+    type or verb text is ever serialized, nothing is registered or
+    advertised, and an absent table is never reported as decoded.
+    """
+
+    _ABSENT_PROGID_KEYS = {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_keys",
+        "duplicate_keys", "parent_references_resolved",
+        "parent_references_unresolved", "parent_references_ambiguous",
+        "parent_references_unavailable", "parent_references_invalid",
+        "parent_references_null", "class_cells_null",
+        "class_cells_present", "class_cells_invalid", "icon_cells_null",
+        "icon_cells_present", "icon_cells_invalid",
+        "documented_invalid_rows", "rows_unavailable_basis",
+        "inventory_complete",
+    }
+
+    _ABSENT_EXTENSION_KEYS = {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_keys",
+        "duplicate_keys", "component_references_resolved",
+        "component_references_unresolved",
+        "component_references_ambiguous",
+        "component_references_unavailable",
+        "component_references_invalid", "progid_references_resolved",
+        "progid_references_unresolved", "progid_references_ambiguous",
+        "progid_references_unavailable", "progid_references_invalid",
+        "progid_references_null", "feature_references_resolved",
+        "feature_references_unresolved", "feature_references_ambiguous",
+        "feature_references_unavailable", "feature_references_invalid",
+        "mime_cells_null", "mime_cells_present", "mime_cells_invalid",
+        "rows_unavailable_basis", "inventory_complete",
+    }
+
+    _ABSENT_VERB_KEYS = {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_pairs",
+        "duplicate_pairs", "unique_extensions",
+        "extension_references_resolved",
+        "extension_references_unresolved",
+        "extension_references_ambiguous",
+        "extension_references_unavailable",
+        "extension_references_invalid", "ordered_verb_rows",
+        "argument_cells_null", "argument_cells_present",
+        "argument_cells_invalid", "rows_unavailable_basis",
+        "inventory_complete",
+    }
+
+    def test_node_association_absent(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        inv = decode_database_inventory(_real_node_msi().read_bytes())
+        for item, status, keys in (
+            (inv.prog_ids, "progid_table_absent", self._ABSENT_PROGID_KEYS),
+            (
+                inv.extensions,
+                "extension_table_absent",
+                self._ABSENT_EXTENSION_KEYS,
+            ),
+            (inv.verbs, "verb_table_absent", self._ABSENT_VERB_KEYS),
+        ):
+            assert item.attempted is True
+            assert item.decoded is False
+            assert item.status == status
+            assert item.rows_read == 0
+            assert item.inventory_complete is False
+            payload = item.as_payload()
+            assert set(payload) == keys
+            serialized = json.dumps(payload, ensure_ascii=False)
+            for secret in ("node", "mercurial", "wix", "pathext", "appdata"):
+                assert secret.lower() not in serialized.lower(), secret
+
+    def test_mercurial_association_absent(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        inv = decode_database_inventory(_real_mercurial_msi().read_bytes())
+        assert inv.prog_ids.status == "progid_table_absent"
+        assert inv.extensions.status == "extension_table_absent"
+        assert inv.verbs.status == "verb_table_absent"
+        assert inv.prog_ids.rows_read == 0
+        assert inv.extensions.rows_read == 0
+        assert inv.verbs.rows_read == 0
+        # every count stays at zero: absence is never converted into
+        # resolved references, invented rows or fallback verdicts
+        assert inv.verbs.extension_references_resolved == 0
+        assert inv.extensions.component_references_unresolved == 0
+        assert inv.prog_ids.parent_references_unresolved == 0
+
+    def test_wix_association_absent(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        inv = decode_database_inventory(_real_wix_msi().read_bytes())
+        assert inv.prog_ids.status == "progid_table_absent"
+        assert inv.extensions.status == "extension_table_absent"
+        assert inv.verbs.status == "verb_table_absent"
+        assert inv.prog_ids.decoded is False
+        assert inv.extensions.decoded is False
+        assert inv.verbs.decoded is False
+
+    def test_features_summary_association_wiring(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_node_msi())
+        for logical in ("prog_ids", "extensions", "verbs"):
+            assert features[f"{logical}_status"].endswith("_table_absent")
+            assert features[f"{logical}_decoded"] is False
+            payload = features[f"{logical}_inventory"]
+            assert payload["rows_read"] == 0
+            assert payload["decoded"] is False
+        assert not any(
+            "risk" in key or "verdict" in key for key in features
+        )
+        assert features["table_contents_decoded"] is False
