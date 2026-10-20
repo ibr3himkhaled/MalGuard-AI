@@ -270,6 +270,16 @@ DEFAULT_MIME_COLUMNS = (
     ("Extension_", 0x9D14),
     ("CLSID", 0x9D14),
 )
+DEFAULT_TYPELIB_COLUMNS = (
+    ("LibID", 0x9D14),
+    ("Language", 0x8502),
+    ("Component_", 0x9D14),
+    ("Version", 0x8104),
+    ("Description", 0x9D14),
+    ("Directory_", 0x9D14),
+    ("Feature_", 0x9D14),
+    ("Cost", 0x8104),
+)
 
 
 def _fixture_debias_int(value: int, width: int) -> int:
@@ -401,6 +411,20 @@ def _encode_payloads(
     class_columns: tuple[tuple[str, int], ...] = DEFAULT_CLASS_COLUMNS,
     mime_rows: tuple[tuple[str | None, str | None, str | None], ...] = (),
     mime_columns: tuple[tuple[str, int], ...] = DEFAULT_MIME_COLUMNS,
+    typelib_rows: tuple[
+        tuple[
+            str,
+            int | None,
+            str,
+            int | None,
+            str | None,
+            str | None,
+            str,
+            int | None,
+        ],
+        ...
+    ] = (),
+    typelib_columns: tuple[tuple[str, int], ...] = DEFAULT_TYPELIB_COLUMNS,
     file_rows: tuple[tuple[str, int | None, str], ...] = (),
     component_rows: tuple[str, ...] = (),
     file_columns: tuple[tuple[str, int], ...] = DEFAULT_FILE_COLUMNS,
@@ -1966,6 +1990,65 @@ def _encode_payloads(
             )
         )
 
+    # ---- TypeLib table ---------------------------------------------------
+    if typelib_rows:
+        typelib_positions = {
+            name.lower(): index
+            for index, (name, _t) in enumerate(typelib_columns)
+        }
+        typelib_raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in typelib_columns
+            if not (type_id & 0x800)
+        }
+        typelib_values: list[list[int]] = [[] for _ in typelib_columns]
+
+        def typelib_put(column: str, value: int | None) -> None:
+            if column not in typelib_positions:
+                return
+            if value is None:
+                typelib_values[typelib_positions[column]].append(0)
+            else:
+                typelib_values[typelib_positions[column]].append(
+                    _fixture_debias_int(
+                        value, typelib_raw_widths.get(column, 4)
+                    )
+                )
+
+        for row in typelib_rows:
+            (
+                libid,
+                language,
+                component_,
+                version,
+                description,
+                directory_,
+                feature_,
+                cost,
+            ) = row
+            for column, text in (
+                ("libid", libid),
+                ("component_", component_),
+                ("description", description),
+                ("directory_", directory_),
+                ("feature_", feature_),
+            ):
+                if column in typelib_positions:
+                    typelib_values[typelib_positions[column]].append(
+                        0 if text is None else intern(text)
+                    )
+            typelib_put("language", language)
+            typelib_put("version", version)
+            typelib_put("cost", cost)
+        table_specs.append(
+            (
+                "typelib",
+                intern("TypeLib"),
+                [(intern(n), t) for n, t in typelib_columns],
+                typelib_values,
+            )
+        )
+
     # ---- declared-empty tables --------------------------------------------
     # Each named logical table is declared in _Columns and listed in the
     # _Tables catalog while carrying no physical row stream — the exact
@@ -1992,6 +2075,7 @@ def _encode_payloads(
         "icon": ("Icon", icon_columns),
         "class": ("Class", class_columns),
         "mime": ("MIME", mime_columns),
+        "typelib": ("TypeLib", typelib_columns),
     }
     for logical in declared_empty_tables:
         if any(spec[0] == logical for spec in table_specs):
@@ -2102,6 +2186,7 @@ def build_msi_database_bytes(
         "mime",
         "icon",
         "class",
+        "typelib",
         "_tables",
     ),
     mangled: bool = True,
@@ -2299,6 +2384,8 @@ def build_msi_database_bytes(
     class_columns: tuple[tuple[str, int], ...] = DEFAULT_CLASS_COLUMNS,
     mime_rows: tuple[tuple[str | None, str | None, str | None], ...] = (),
     mime_columns: tuple[tuple[str, int], ...] = DEFAULT_MIME_COLUMNS,
+    typelib_rows: tuple[tuple[object, ...], ...] = (),
+    typelib_columns: tuple[tuple[str, int], ...] = DEFAULT_TYPELIB_COLUMNS,
     declared_empty_tables: tuple[str, ...] = (),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
@@ -2395,6 +2482,8 @@ def build_msi_database_bytes(
         class_columns=class_columns,
         mime_rows=mime_rows,
         mime_columns=mime_columns,
+        typelib_rows=typelib_rows,
+        typelib_columns=typelib_columns,
         declared_empty_tables=declared_empty_tables,
     )
     bodies.update(
@@ -2494,6 +2583,7 @@ def _write_cfb(
                 "verb": "Verb",
                 "msifilehash": "MsiFileHash",
                 "mime": "MIME",
+                "typelib": "TypeLib",
                 "icon": "Icon",
                 "class": "Class",
             }.get(name, name)
@@ -11514,6 +11604,373 @@ def test_features_summary_wires_mime(tmp_path) -> None:
     payload = features["mime_inventory"]
     assert payload["rows_decoded"] == 1
     assert payload["extension_references_resolved"] == 1
+    assert not any(
+        "risk" in key or "verdict" in key for key in features
+    )
+    assert features["table_contents_decoded"] is False
+
+
+# ==========================================================================
+# MSI_TYPELIB_STATIC_ANALYSIS_IMPLEMENTED: the bounded, honest TypeLib
+# table inventory. Declared type-library registration only: the compound
+# primary key is (LibID, Language); the required Component_/Feature_ and
+# the nullable Directory_ foreign keys are resolved as aggregate counts
+# against complete bases only; Language and Cost are documented as
+# non-negative numbers (deviations counted, never repaired). Nothing is
+# registered or loaded, no type library is imported, no LibID or
+# description is ever serialized, and no verdict is ever attached.
+# ==========================================================================
+
+
+def _typelib_result(**overrides):
+    kwargs: dict[str, object] = {
+        "component_rows": ("CMP.A",),
+        "feature_rows": (("FeatA", None),),
+        "directory_rows": FIXTURE_DIRECTORIES,
+        "typelib_rows": (
+            (
+                "{ABCDEF00-1111-2222-3333-444455556666}",
+                1033,
+                "CMP.A",
+                None,
+                None,
+                None,
+                "FeatA",
+                None,
+            ),
+        ),
+    }
+    kwargs.update(overrides)
+    return decode_database_inventory(
+        build_msi_database_bytes(**kwargs)  # type: ignore[arg-type]
+    )
+
+
+def test_typelib_status_enumeration() -> None:
+    from malguard.analyzers.msi.database import TYPELIB_STATUSES
+
+    assert set(TYPELIB_STATUSES) == {
+        "not_attempted", "decoded", "empty", "typelib_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+
+
+def test_typelib_valid_row_resolves_references() -> None:
+    typelib = _typelib_result().typelib
+    assert typelib.attempted and typelib.decoded
+    assert typelib.status == "decoded"
+    assert (typelib.rows_read, typelib.rows_decoded, typelib.rows_invalid) == (
+        1,
+        1,
+        0,
+    )
+    assert typelib.unique_pairs == 1 and typelib.duplicate_pairs == 0
+    assert typelib.unique_libids == 1
+    assert typelib.libid_shape_valid == 1
+    assert typelib.libid_shape_invalid == 0
+    assert typelib.language_cells_present == 1
+    assert typelib.language_cells_negative == 0
+    assert typelib.component_references_resolved == 1
+    assert typelib.feature_references_resolved == 1
+    assert typelib.directory_references_null == 1
+    assert typelib.version_cells_null == 1
+    assert typelib.description_cells_null == 1
+    assert typelib.cost_cells_null == 1
+    assert typelib.rows_unavailable_basis == 0
+    assert typelib.inventory_complete is True
+
+
+def test_typelib_directory_reference_resolves() -> None:
+    target = FIXTURE_DIRECTORIES[0][0]
+    typelib = _typelib_result(
+        typelib_rows=(
+            (
+                "{ABCDEF00-1111-2222-3333-444455556666}",
+                1033,
+                "CMP.A",
+                None,
+                None,
+                target,
+                "FeatA",
+                None,
+            ),
+        ),
+    ).typelib
+    assert typelib.directory_references_resolved == 1
+    assert typelib.directory_references_null == 0
+    assert typelib.inventory_complete is True
+
+
+def test_typelib_negative_language_and_cost_counted() -> None:
+    typelib = _typelib_result(
+        typelib_rows=(
+            (
+                "{ABCDEF00-1111-2222-3333-444455556666}",
+                -1,
+                "CMP.A",
+                None,
+                None,
+                None,
+                "FeatA",
+                -2,
+            ),
+        ),
+    ).typelib
+    assert typelib.language_cells_negative == 1
+    assert typelib.cost_cells_negative == 1
+    # the row itself is still decoded: the deviation is counted, the
+    # pair key uses the documented two's-complement value
+    assert typelib.rows_decoded == 1
+
+
+def test_typelib_version_and_description_presence() -> None:
+    typelib = _typelib_result(
+        typelib_rows=(
+            (
+                "{ABCDEF00-1111-2222-3333-444455556666}",
+                0,
+                "CMP.A",
+                0,
+                "",
+                None,
+                "FeatA",
+                None,
+            ),
+        ),
+    ).typelib
+    assert typelib.version_cells_present == 1
+    assert typelib.description_cells_empty == 1
+    assert typelib.language_cells_present == 1
+
+
+def test_typelib_duplicate_pairs_casefolded() -> None:
+    typelib = _typelib_result(
+        typelib_rows=(
+            (
+                "{ABCDEF00-1111-2222-3333-444455556666}",
+                1033,
+                "CMP.A",
+                None,
+                None,
+                None,
+                "FeatA",
+                None,
+            ),
+            (
+                "{abcdef00-1111-2222-3333-444455556666}".upper(),
+                1033,
+                "CMP.A",
+                None,
+                None,
+                None,
+                "FeatA",
+                None,
+            ),
+        ),
+    ).typelib
+    assert typelib.unique_pairs == 1
+    assert typelib.duplicate_pairs == 1
+    assert typelib.unique_libids == 1
+
+
+def test_typelib_null_language_and_libid_refuse_rows() -> None:
+    typelib = _typelib_result(
+        typelib_rows=(
+            ("{ABCDEF00-1111-2222-3333-444455556666}", None, "CMP.A", None,
+             None, None, "FeatA", None),
+            (None, 1033, "CMP.A", None, None, None, "FeatA", None),
+        ),
+    ).typelib
+    assert typelib.rows_invalid == 2
+    assert typelib.rows_decoded == 0
+    assert typelib.component_references_invalid == 0
+
+
+def test_typelib_unresolved_component_and_feature_counted() -> None:
+    typelib = _typelib_result(
+        typelib_rows=(
+            (
+                "{ABCDEF00-1111-2222-3333-444455556666}",
+                1033,
+                "CMP.Miss",
+                5,
+                None,
+                None,
+                "FeatGone",
+                None,
+            ),
+        ),
+    ).typelib
+    assert typelib.component_references_unresolved == 1
+    assert typelib.feature_references_unresolved == 1
+    assert typelib.rows_decoded == 1
+
+
+def test_typelib_libid_shape_counts() -> None:
+    typelib = _typelib_result(
+        typelib_rows=(
+            ("not-a-libid", 1033, "CMP.A", None, None, None, "FeatA", None),
+        ),
+    ).typelib
+    assert typelib.libid_shape_invalid == 1
+    assert typelib.libid_shape_valid == 0
+    assert typelib.rows_decoded == 1
+
+
+def test_typelib_schema_refusal_on_missing_columns() -> None:
+    result = _typelib_result(
+        typelib_columns=tuple(
+            c for c in DEFAULT_TYPELIB_COLUMNS if c[0] != "Cost"
+        )
+    )
+    typelib = result.typelib
+    assert typelib.status == "schema_unsupported"
+    assert typelib.detail == "typelib:cost_column_missing"
+
+
+def test_typelib_declared_empty_reports_empty_status() -> None:
+    typelib = _typelib_result(
+        typelib_rows=(), declared_empty_tables=("typelib",)
+    ).typelib
+    assert typelib.attempted and typelib.decoded
+    assert typelib.status == "empty"
+    assert typelib.inventory_complete is True
+
+
+def test_typelib_absent_reports_honest_absence() -> None:
+    typelib = _typelib_result(typelib_rows=()).typelib
+    assert typelib.status == "typelib_table_absent"
+    assert typelib.decoded is False
+
+
+def test_typelib_truncation_reports_partial_inventory() -> None:
+    import malguard.analyzers.msi.database as msi_db
+
+    original = msi_db._MAX_TYPELIB_ROWS
+    try:
+        msi_db._MAX_TYPELIB_ROWS = 2
+        typelib = _typelib_result(
+            typelib_rows=tuple(
+                (
+                    "{ABCDEF00-1111-2222-3333-44445555%02d}" % index,
+                    1033 + index,
+                    "CMP.A",
+                    None,
+                    None,
+                    None,
+                    "FeatA",
+                    None,
+                )
+                for index in range(4)
+            )
+        ).typelib
+    finally:
+        msi_db._MAX_TYPELIB_ROWS = original
+    assert typelib.rows_truncated is True
+    assert typelib.rows_decoded == 2
+    assert typelib.inventory_complete is False
+
+
+def test_typelib_shared_failure_mirror() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(pool_override=b"\x00\x00\x00")
+    )
+    typelib = result.typelib
+    assert typelib.attempted is True
+    assert typelib.decoded is False
+    assert typelib.status == result.files.status
+
+
+def test_typelib_payload_exact_keys_and_privacy() -> None:
+    import json
+
+    typelib = _typelib_result().typelib
+    assert set(typelib.as_payload()) == {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_pairs",
+        "duplicate_pairs", "unique_libids", "libid_shape_valid",
+        "libid_shape_invalid", "language_cells_present",
+        "language_cells_negative", "component_references_resolved",
+        "component_references_unresolved", "component_references_ambiguous",
+        "component_references_unavailable", "component_references_invalid",
+        "feature_references_resolved", "feature_references_unresolved",
+        "feature_references_ambiguous", "feature_references_unavailable",
+        "feature_references_invalid", "directory_references_resolved",
+        "directory_references_unresolved", "directory_references_ambiguous",
+        "directory_references_unavailable", "directory_references_null",
+        "directory_references_invalid", "version_cells_null",
+        "version_cells_present", "description_cells_null",
+        "description_cells_empty", "description_cells_present",
+        "cost_cells_null", "cost_cells_present", "cost_cells_negative",
+        "rows_unavailable_basis", "inventory_complete",
+    }
+    secret = _typelib_result(
+        typelib_rows=(
+            (
+                "{SECRET000-1111-2222-3333-444455556666}",
+                1033,
+                "CMP.A",
+                None,
+                "SecretTypeLibDescription",
+                None,
+                "FeatA",
+                None,
+            ),
+        ),
+    ).typelib
+    serialized = json.dumps(secret.as_payload(), ensure_ascii=False)
+    low = serialized.lower()
+    assert "secret000" not in low
+    assert "secrettypelibdescription" not in low
+
+
+def test_typelib_decode_is_deterministic() -> None:
+    kwargs = dict(
+        typelib_rows=(
+            (
+                "{ABCDEF00-1111-2222-3333-444455556666}",
+                1033,
+                "CMP.A",
+                260,
+                "desc",
+                FIXTURE_DIRECTORIES[0][0],
+                "FeatA",
+                100,
+            ),
+        ),
+    )
+    first = _typelib_result(**kwargs).typelib.as_payload()
+    second = _typelib_result(**kwargs).typelib.as_payload()
+    assert first == second
+
+
+def test_features_summary_wires_typelib(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            component_rows=("CMP.A",),
+            feature_rows=(("FeatA", None),),
+            typelib_rows=(
+                (
+                    "{ABCDEF00-1111-2222-3333-444455556666}",
+                    1033,
+                    "CMP.A",
+                    None,
+                    None,
+                    None,
+                    "FeatA",
+                    None,
+                ),
+            ),
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["typelib_status"] == "decoded"
+    assert features["typelib_decoded"] is True
+    payload = features["typelib_inventory"]
+    assert payload["rows_decoded"] == 1
+    assert payload["component_references_resolved"] == 1
     assert not any(
         "risk" in key or "verdict" in key for key in features
     )

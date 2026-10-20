@@ -335,6 +335,14 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "mime_status": summary.mime_status,
         "mime_decoded": summary.mime_status in ("decoded", "empty"),
         "mime_inventory": dict(summary.mime_inventory),
+        # ---- bounded TypeLib declaration inventory: declared type-library
+        # registrations only. Nothing is registered or loaded; no LibID,
+        # description or path fragment is ever serialized; a declared row
+        # is never evidence of executed registration or a risk input. ----
+        "typelib_attempted": summary.typelib_attempted,
+        "typelib_status": summary.typelib_status,
+        "typelib_decoded": summary.typelib_status in ("decoded", "empty"),
+        "typelib_inventory": dict(summary.typelib_inventory),
         # ---- bounded cross-table consistency report (fixed
         # relationship/category labels and aggregate counts only; the
         # DirProperty relationships are excluded because they can

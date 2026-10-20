@@ -201,6 +201,15 @@ class MsiSummary:
     mime_status: str = "not_attempted"
     mime_detail: str | None = None
     mime_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- TypeLib table: bounded type-library declaration inventory.
+    # Declared rows describe registration the installer may perform;
+    # nothing is registered or loaded, no type library is imported, no
+    # LibID, description or path fragment is ever serialized, and none
+    # of this is a risk input. ----
+    typelib_attempted: bool = False
+    typelib_status: str = "not_attempted"
+    typelib_detail: str | None = None
+    typelib_inventory: dict[str, object] = field(default_factory=dict)
     # ---- Cross-table consistency report (bounded deterministic
     # findings over the final inventories; fixed relationship and
     # category labels with counts only, never identifiers and never a
@@ -405,6 +414,11 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.mime_status = mime.status
     summary.mime_detail = mime.detail
     summary.mime_inventory = mime.as_payload()
+    typelib = attempt.typelib
+    summary.typelib_attempted = typelib.attempted
+    summary.typelib_status = typelib.status
+    summary.typelib_detail = typelib.detail
+    summary.typelib_inventory = typelib.as_payload()
     consistency = attempt.consistency
     summary.consistency_attempted = consistency.attempted
     summary.consistency_status = consistency.status

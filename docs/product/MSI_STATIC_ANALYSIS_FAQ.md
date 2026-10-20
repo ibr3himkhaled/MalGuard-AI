@@ -136,6 +136,19 @@ partial view can never fabricate a dangling claim. Once the AppId
 inventory decodes, the same counters carry resolved/unresolved outcomes
 against its complete basis.
 
+## Questions about the TypeLib table
+
+**Does a TypeLib row mean a type library is registered or loaded?**
+No. The table declares what the installer may write during
+advertising: the `(LibID, Language)` compound primary key, the required
+Component_/Feature_ foreign keys resolved against complete bases and
+the nullable Directory_ foreign key. `Language` and `Cost` are
+documented as non-negative numbers, so a negative value is counted as
+a documentation deviation — never repaired, never a risk weight.
+`Version` and `Description` are counted as presence only. Nothing is
+registered or loaded and no LibID, description or path fragment is
+ever serialized.
+
 ## Questions about the MIME table
 
 **A MIME row with an unknown CLSID does not mean the reference is

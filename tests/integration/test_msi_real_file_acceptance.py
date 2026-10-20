@@ -2438,6 +2438,21 @@ class TestRealMimeInventory:
             assert mime.inventory_complete is False, path.name
 
 
+class TestRealTypeLibInventory:
+    """Real-package TypeLib inventory: the table is absent everywhere."""
+
+    def test_typelib_table_absent_in_all_real_packages(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        for path in (_real_wix_msi(), _real_node_msi(), _real_mercurial_msi()):
+            typelib = decode_database_inventory(path.read_bytes()).typelib
+            assert typelib.attempted is True, path.name
+            assert typelib.decoded is False, path.name
+            assert typelib.status == "typelib_table_absent", path.name
+            assert typelib.rows_read == 0, path.name
+            assert typelib.inventory_complete is False, path.name
+
+
 class TestRealConsistencyReport:
     """Cross-table consistency computed over the real packages.
 

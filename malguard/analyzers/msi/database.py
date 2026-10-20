@@ -148,6 +148,8 @@ __all__ = [
     "CLASS_HANDLER_CLASSES",
     "MimeInventory",
     "MIME_STATUSES",
+    "TypeLibInventory",
+    "TYPELIB_STATUSES",
     "ConsistencyReport",
     "CONSISTENCY_STATUSES",
     "CONSISTENCY_RELATIONSHIPS",
@@ -901,6 +903,19 @@ MIME_STATUSES: tuple[str, ...] = (
     "schema_unsupported",
 )
 
+#: Honest, mutually exclusive outcomes of one TypeLib-table decode.
+TYPELIB_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "typelib_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
 #: Honest, mutually exclusive outcomes of one cross-table consistency
 #: computation: it consumes the final bounded inventories and either
 #: reports or inherits a shared decode failure.
@@ -1154,6 +1169,7 @@ _MAX_MSIFILEHASH_BYTES = 256 * 1024
 _MAX_ICON_BYTES = 1024 * 1024
 _MAX_CLASS_BYTES = 512 * 1024
 _MAX_MIME_BYTES = 128 * 1024
+_MAX_TYPELIB_BYTES = 512 * 1024
 _MAX_DEFAULTDIR_LENGTH = 256
 _MAX_TABLES_CATALOG_BYTES = 256 * 1024
 _MAX_FILE_ROWS = 20000
@@ -1193,6 +1209,7 @@ _MAX_MSIFILEHASH_ROWS = 8192
 _MAX_ICON_ROWS = 4096
 _MAX_CLASS_ROWS = 8192
 _MAX_MIME_ROWS = 4096
+_MAX_TYPELIB_ROWS = 8192
 _MAX_DIRECTORY_KEY_LENGTH = 128  # bounded analyzer limit; merge-module
 # style dotted identifiers legitimately exceed short name lengths
 _MAX_TABLES_CATALOG_ROWS = 4096
@@ -1278,6 +1295,7 @@ _READER_CAPS: dict[str, int] = {
     "icon": _MAX_ICON_BYTES,
     "class": _MAX_CLASS_BYTES,
     "mime": _MAX_MIME_BYTES,
+    "typelib": _MAX_TYPELIB_BYTES,
     "_tables": 64 * 1024,
 }
 
@@ -3419,6 +3437,136 @@ class MimeInventory:
 
 
 @dataclass
+class TypeLibInventory:
+    """One bounded, honest attempt at the TypeLib table.
+
+    Decodes documented type-library registration *declarations*: the
+    compound primary key is ``(LibID, Language)``, ``Component_`` and
+    ``Feature_`` are the required foreign keys resolved against the
+    complete Component and Feature inventories, and ``Directory_`` is
+    the nullable foreign key into the Directory table. ``Language`` and
+    ``Cost`` are documented as non-negative numbers (a negative value
+    is counted as a documentation deviation, never a risk weight);
+    ``Version`` and ``Description`` are counted as presence only. No
+    LibID, path fragment, description text or identifier is ever
+    serialized. Nothing is registered or loaded, no type library is
+    imported, and a declared row is never evidence of an executed
+    registration or of anything malicious.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_pairs: int = 0
+    duplicate_pairs: int = 0
+    unique_libids: int = 0
+    libid_shape_valid: int = 0
+    libid_shape_invalid: int = 0
+    language_cells_present: int = 0
+    language_cells_negative: int = 0
+    component_references_resolved: int = 0
+    component_references_unresolved: int = 0
+    component_references_ambiguous: int = 0
+    component_references_unavailable: int = 0
+    component_references_invalid: int = 0
+    feature_references_resolved: int = 0
+    feature_references_unresolved: int = 0
+    feature_references_ambiguous: int = 0
+    feature_references_unavailable: int = 0
+    feature_references_invalid: int = 0
+    directory_references_resolved: int = 0
+    directory_references_unresolved: int = 0
+    directory_references_ambiguous: int = 0
+    directory_references_unavailable: int = 0
+    directory_references_null: int = 0
+    directory_references_invalid: int = 0
+    version_cells_null: int = 0
+    version_cells_present: int = 0
+    description_cells_null: int = 0
+    description_cells_empty: int = 0
+    description_cells_present: int = 0
+    cost_cells_null: int = 0
+    cost_cells_present: int = 0
+    cost_cells_negative: int = 0
+    rows_unavailable_basis: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_pairs": self.unique_pairs,
+            "duplicate_pairs": self.duplicate_pairs,
+            "unique_libids": self.unique_libids,
+            "libid_shape_valid": self.libid_shape_valid,
+            "libid_shape_invalid": self.libid_shape_invalid,
+            "language_cells_present": self.language_cells_present,
+            "language_cells_negative": self.language_cells_negative,
+            "component_references_resolved": (
+                self.component_references_resolved
+            ),
+            "component_references_unresolved": (
+                self.component_references_unresolved
+            ),
+            "component_references_ambiguous": (
+                self.component_references_ambiguous
+            ),
+            "component_references_unavailable": (
+                self.component_references_unavailable
+            ),
+            "component_references_invalid": (
+                self.component_references_invalid
+            ),
+            "feature_references_resolved": self.feature_references_resolved,
+            "feature_references_unresolved": (
+                self.feature_references_unresolved
+            ),
+            "feature_references_ambiguous": self.feature_references_ambiguous,
+            "feature_references_unavailable": (
+                self.feature_references_unavailable
+            ),
+            "feature_references_invalid": self.feature_references_invalid,
+            "directory_references_resolved": (
+                self.directory_references_resolved
+            ),
+            "directory_references_unresolved": (
+                self.directory_references_unresolved
+            ),
+            "directory_references_ambiguous": (
+                self.directory_references_ambiguous
+            ),
+            "directory_references_unavailable": (
+                self.directory_references_unavailable
+            ),
+            "directory_references_null": self.directory_references_null,
+            "directory_references_invalid": (
+                self.directory_references_invalid
+            ),
+            "version_cells_null": self.version_cells_null,
+            "version_cells_present": self.version_cells_present,
+            "description_cells_null": self.description_cells_null,
+            "description_cells_empty": self.description_cells_empty,
+            "description_cells_present": self.description_cells_present,
+            "cost_cells_null": self.cost_cells_null,
+            "cost_cells_present": self.cost_cells_present,
+            "cost_cells_negative": self.cost_cells_negative,
+            "rows_unavailable_basis": self.rows_unavailable_basis,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
+@dataclass
 class ConsistencyReport:
     """One bounded, deterministic cross-table consistency computation.
 
@@ -3519,6 +3667,7 @@ class DatabaseInventory:
     icons: IconInventory
     classes: ClassInventory
     mime: MimeInventory
+    typelib: TypeLibInventory
     features: FeatureTableInventory
     directories: DirectoryInventory
     # Appended last: built by _consistency_report after every bounded
@@ -9541,6 +9690,312 @@ def _decode_mime(
     return inventory
 
 
+def _decode_typelibs(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+    directory_keys: dict[str, int] | None = None,
+    feature_keys: dict[str, int] | None = None,
+) -> TypeLibInventory:
+    """Decode the bounded TypeLib table.
+
+    Documented semantics: the compound primary key is ``(LibID,
+    Language)``, ``Component_`` and ``Feature_`` are required foreign
+    keys resolved against the complete Component and Feature
+    inventories and ``Directory_`` is the nullable foreign key into the
+    Directory table. ``Language`` and ``Cost`` are documented as
+    non-negative numbers — a negative value is counted as a
+    documentation deviation and never a risk weight. ``Version`` and
+    ``Description`` are counted as presence only; no LibID, description
+    or path fragment is ever serialized, nothing is registered or
+    loaded and no verdict is ever attached to a declared row.
+    """
+    inventory = TypeLibInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(status: str, detail: str | None = None) -> TypeLibInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "typelib",
+            "typelib_table_absent",
+            (
+                ("libid", True, "libid_column_missing_or_not_string"),
+                ("language", False, "language_column_missing"),
+                ("component_", True, "component_column_missing"),
+                ("version", False, "version_column_missing"),
+                ("description", True, "description_column_missing"),
+                ("directory_", True, "directory_column_missing"),
+                ("feature_", True, "feature_column_missing"),
+                ("cost", False, "cost_column_missing"),
+            ),
+            "typelib",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    language_width = widths.get("language", (2, False))[0]
+    version_width = widths.get("version", (4, False))[0]
+    cost_width = widths.get("cost", (4, False))[0]
+    blocks = _column_blocks(payloads)
+    _cn, (component_status, _cd, _cr, _crd, _crt), _cdir, comp_keys = (
+        _decode_component_table(reader, strings, blocks, declared=declared)
+    )
+    component_known = component_status in ("decoded", "empty") and not _crt
+    component_basis = comp_keys if component_known else None
+    component_usable = component_basis is not None
+    directory_usable = directory_keys is not None
+    feature_usable = feature_keys is not None
+    truncated = False
+    component_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    feature_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    directory_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    seen_pairs: dict[tuple[str, int], int] = {}
+    seen_libids: dict[str, int] = {}
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_TYPELIB_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_TYPELIB_ROWS)
+        libid_refs = cells["libid"]
+        language_cells = cells["language"]
+        component_refs = cells["component_"]
+        version_cells = cells["version"]
+        description_refs = cells["description"]
+        directory_refs = cells["directory_"]
+        feature_refs = cells["feature_"]
+        cost_cells = cells["cost"]
+        for row_index in range(processed):
+            row_unavailable_basis = False
+            try:
+                libid_text = _string_cell(libid_refs[row_index], strings)
+            except ValueError:
+                libid_text = None
+            if libid_text is not None:
+                if _GUID_PATTERN.match(libid_text):
+                    inventory.libid_shape_valid += 1
+                else:
+                    inventory.libid_shape_invalid += 1
+                folded = libid_text.casefold()
+                prior = seen_libids.get(folded)
+                if prior is None:
+                    seen_libids[folded] = 1
+                else:
+                    seen_libids[folded] = prior + 1
+            language_value = _int_cell(
+                language_cells[row_index], language_width
+            )
+            if language_value is None:
+                language_number = None
+            else:
+                inventory.language_cells_present += 1
+                language_bias = (
+                    0x80000000 if language_width == 4 else 0x8000
+                )
+                if language_value >= language_bias:
+                    # documented: Language must be a non-negative number
+                    inventory.language_cells_negative += 1
+                    language_number = language_value - (
+                        1 << (language_width * 8)
+                    )
+                else:
+                    language_number = language_value
+            try:
+                component_text = _string_cell(
+                    component_refs[row_index], strings
+                )
+            except ValueError:
+                component_text = None
+            try:
+                feature_text = _string_cell(feature_refs[row_index], strings)
+            except ValueError:
+                feature_text = None
+            raw_directory = directory_refs[row_index]
+            try:
+                directory_text = (
+                    None
+                    if raw_directory == 0
+                    else _string_cell(raw_directory, strings)
+                )
+            except ValueError:
+                directory_text = None
+            try:
+                description_text = _string_cell(
+                    description_refs[row_index], strings
+                )
+            except ValueError:
+                description_text = None
+            version_value = _int_cell(version_cells[row_index], version_width)
+            if version_value is None:
+                inventory.version_cells_null += 1
+            else:
+                inventory.version_cells_present += 1
+            cost_value = _int_cell(cost_cells[row_index], cost_width)
+            if cost_value is None:
+                inventory.cost_cells_null += 1
+            else:
+                inventory.cost_cells_present += 1
+                cost_bias = 0x80000000 if cost_width == 4 else 0x8000
+                if cost_value >= cost_bias:
+                    # documented: Cost must be a non-negative number
+                    inventory.cost_cells_negative += 1
+            if description_text is None:
+                inventory.description_cells_null += 1
+            elif description_text == "":
+                inventory.description_cells_empty += 1
+            else:
+                inventory.description_cells_present += 1
+            pair_key = None
+            if libid_text is not None and language_number is not None:
+                pair_key = (
+                    libid_text.casefold(),
+                    language_number,
+                )
+                prior = seen_pairs.get(pair_key)
+                if prior is None:
+                    seen_pairs[pair_key] = 1
+                else:
+                    seen_pairs[pair_key] = prior + 1
+                    inventory.duplicate_pairs += 1
+            if libid_text is None or language_number is None:
+                inventory.rows_invalid += 1
+                continue
+            if component_text is None:
+                inventory.rows_invalid += 1
+                inventory.component_references_invalid += 1
+                continue
+            if feature_text is None:
+                inventory.rows_invalid += 1
+                inventory.feature_references_invalid += 1
+                continue
+            inventory.rows_decoded += 1
+            component_occurrences = (
+                component_basis.get(component_text.casefold(), 0)
+                if component_usable
+                else None
+            )
+            if component_occurrences is None:
+                row_unavailable_basis = True
+            _tally_ref(
+                component_counts,
+                component_occurrences,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            feature_occurrences = (
+                feature_keys.get(feature_text.casefold(), 0)
+                if feature_usable
+                else None
+            )
+            if feature_occurrences is None:
+                row_unavailable_basis = True
+            _tally_ref(
+                feature_counts,
+                feature_occurrences,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            if raw_directory == 0:
+                # documented nullable Directory_: a valid row shape
+                # counted separately, never "repaired"
+                inventory.directory_references_null += 1
+            elif directory_text is None:
+                inventory.directory_references_invalid += 1
+            elif directory_text == "":
+                inventory.directory_references_invalid += 1
+            else:
+                directory_occurrences = (
+                    directory_keys.get(directory_text.casefold(), 0)
+                    if directory_usable
+                    else None
+                )
+                if directory_occurrences is None:
+                    row_unavailable_basis = True
+                _tally_ref(
+                    directory_counts,
+                    directory_occurrences,
+                    "resolved",
+                    "unresolved",
+                    "ambiguous",
+                    "unavailable",
+                )
+            if row_unavailable_basis:
+                inventory.rows_unavailable_basis += 1
+        inventory.unique_pairs = len(seen_pairs)
+        inventory.unique_libids = len(seen_libids)
+        inventory.component_references_resolved = component_counts["resolved"]
+        inventory.component_references_unresolved = component_counts[
+            "unresolved"
+        ]
+        inventory.component_references_ambiguous = component_counts[
+            "ambiguous"
+        ]
+        inventory.component_references_unavailable = component_counts[
+            "unavailable"
+        ]
+        inventory.feature_references_resolved = feature_counts["resolved"]
+        inventory.feature_references_unresolved = feature_counts["unresolved"]
+        inventory.feature_references_ambiguous = feature_counts["ambiguous"]
+        inventory.feature_references_unavailable = feature_counts[
+            "unavailable"
+        ]
+        inventory.directory_references_resolved = directory_counts["resolved"]
+        inventory.directory_references_unresolved = directory_counts[
+            "unresolved"
+        ]
+        inventory.directory_references_ambiguous = directory_counts[
+            "ambiguous"
+        ]
+        inventory.directory_references_unavailable = directory_counts[
+            "unavailable"
+        ]
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+        inventory.inventory_complete = not truncated
+    else:
+        inventory.inventory_complete = not truncated and (
+            component_usable and feature_usable and directory_usable
+        )
+    return inventory
+
+
 def _decode_shortcuts(
     reader: _BoundedCfbReader,
     strings: list[str],
@@ -10536,6 +10991,12 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            TypeLibInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
             FeatureTableInventory(
                 attempted=True,
                 decoded=False,
@@ -10629,6 +11090,14 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         extension_keys=extension_keys,
         class_keys=class_keys,
     )
+    typelib = _decode_typelibs(
+        reader,
+        strings,
+        payloads,
+        declared,
+        directory_keys=directory_keys,
+        feature_keys=feature_basis,
+    )
     result = DatabaseInventory(
         _decode_properties(payloads, strings),
         files,
@@ -10655,6 +11124,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         icons,
         classes,
         mime,
+        typelib,
         features,
         directories,
     )
