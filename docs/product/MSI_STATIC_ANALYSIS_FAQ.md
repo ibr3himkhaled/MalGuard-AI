@@ -1,0 +1,174 @@
+# MSI Static Analysis — FAQ
+
+This FAQ answers the recurring questions about the bounded,
+decode-only MSI static analyzer as completed by the six-table
+expansion sprint (RemoveFile/RemoveFolder, IniFile/RemoveIniFile,
+Environment, ProgId/Extension/Verb, MsiFileHash and the cross-table
+consistency layer). It complements, and never replaces, the per-sprint
+reports in this directory.
+
+**Date:** 2026-10-20
+**Sprint commits (local only, nothing pushed):** `61c812d`, `f9bd4eb`,
+`f2f04cc`, `addd381`, `de2159e`, `2b1b2ef` (`main`)
+
+---
+
+## Questions about scope
+
+**Which MSI tables does the analyzer decode?**
+The analyzer is a *declaration* reader over a fixed, bounded set of
+tables: Property, File, Media, CustomAction, LaunchCondition, Upgrade,
+Registry, ServiceInstall/ServiceControl, Shortcut, Feature, FeatureComponents,
+Directory, CreateFolder, RemoveFile, RemoveFolder, IniFile, RemoveIniFile,
+Environment, ProgId, Extension, Verb, MsiFileHash. Every row is decoded
+through the same validated CFB / string-pool / `_Columns` infrastructure.
+
+**What does it produce from these tables?**
+Aggregate counters and fixed classification labels only. You get row
+counts, unique/duplicate key counts, presence classifications (null
+/ empty / marker shapes / operations), documented-action counts and
+foreign-key resolution outcomes. You never get identifiers, titles,
+file names, section or key text, paths, URLs, variable names, values,
+CLSIDs, content types, hashes or command text.
+
+**Does an inventory prove anything dangerous about the package?**
+No. The inventories describe what a package *declares* it would do.
+Nothing is executed, simulated or evaluated. No verdict, risk weight or
+score reads any of these counters; the structural verdict stays
+inconclusive on structure alone.
+
+## Questions about classifications
+
+**How is the Environment table classified?**
+Per row, the documented leading `Name` prefix characters (`=`, `+`,
+`-`, `!`, `*`, combinable) are counted into fixed operation labels
+(`set`, `create_if_absent`, `remove_on_uninstall`,
+`remove_on_install_match`, `machine_scope`) and the documented
+mutually-invalid combinations (`=+`, `!+`, `!=`) are counted as
+`documented_invalid_combinations`. A `Value` cell is classified
+`null`, `empty` (the documented removal form), `append_marker` /
+`prepend_marker` (`[~]` at one end), `formatted_marker`, `plain` or
+`unknown_syntax` (both ends). Counts only — nothing is resolved,
+expanded or changed.
+
+**What does IniFile/RemoveIniFile report?**
+The two tables each carry their own documented `Action` enum and are
+counted separately; null `DirProperty` is the documented Windows-folder
+default and classified as its own label; Formatted syntax presence
+(brackets) is counted as opaque presence; `Section`/`Key`/`Value` text
+is never serialized.
+
+**How are file associations (ProgId/Extension/Verb) handled?**
+The triangle is decoded with cross-reference validation:
+`Extension.Component_`/`Extension.Feature_` resolve against the
+complete Component and Feature inventories, `Extension.ProgId_`
+against the ProgId key inventory, `Verb.Extension_` against the
+Extension key inventory, and `ProgId.ProgId_Parent` against the
+ProgId's own key set in a two-pass decode. Null `ProgId_Parent` is a
+valid documented row shape, counted separately. The documented
+invariant that `Class_`, `Icon_` and `IconIndex` must be Null on
+version-independent entries is counted as
+`documented_invalid_rows`. The Class, Icon and MIME tables are not
+decoded, so `Class_`, `Icon_` and `MIME_` cells are presence-counted
+only and are never claimed resolved or unresolved. Nothing is
+registered, advertised or simulated.
+
+**What is `ordered_verb_rows`?**
+The count of Verb rows whose nullable `Sequence` cell is non-null —
+the documented default-shell-verb ordering candidates. It is a
+presence count, not an evaluation of any shell behavior.
+
+## Questions about missing and broken table states
+
+**Absence is never decoded as data?**
+Correct. Absent, declared-empty, malformed, unreadable, unsupported and
+truncated are distinct honest statuses. A table absent from the
+trustworthy `_Tables` catalog is `*_table_absent` with zero rows
+guessed; declared-empty is `empty` and vacuously complete; null or
+unreadable required cells make a row `rows_invalid` (never silently
+dropped); a truncated decode sets `rows_truncated` and
+`inventory_complete=False`.
+
+**How do partial bases affect reference resolution?**
+A reference is only ever labelled `unresolved` against a *complete*
+basis. When the target inventory is absent, truncated or unusable,
+references are `unavailable` — a partial view can never fabricate a
+dangling claim. Duplicate target keys make matching references
+`ambiguous`; no first-match choice is ever made.
+
+## Questions about MsiFileHash
+
+**Does a MsiFileHash row verify file contents?**
+No. The table stores documented 128-bit *source-file* hash
+declarations published at packaging time. The analyzer counts rows,
+duplicate `File_` keys, foreign-key resolution outcomes and hash-cell
+presence only. It never reads a file from any volume, never
+recomputes or compares any hash, and a declared row never implies any
+existing file matches it. A nonzero `Options` cell (the documentation
+requires 0) is counted as a documentation deviation, never a risk
+weight.
+
+**What does `hash_parts_present` mean?**
+The number of specifically present `HashPart1-4` cells across
+processed rows; `hash_parts_null` counts the rest. The 32-bit values
+themselves never leave the module.
+
+## Questions about the cross-table consistency layer
+
+**What is the consistency report?**
+A bounded, deterministic report computed *after* all bounded
+inventories are decoded, purely from their own aggregate counters.
+Each finding is one fixed relationship label (e.g.
+`extension_feature`) paired with one fixed category label
+(`reference_not_in_complete_basis`, `target_key_duplicated`,
+`reference_cell_malformed`, `basis_unavailable`) and a count.
+Zero-count findings are omitted; finding order is fixed; the report
+is byte-deterministic for a given package.
+
+**Why is the RemoveFile/IniFile DirProperty relationship missing from
+the consistency report?**
+Deliberately. `DirProperty` is documented as a *property* reference
+resolvable from the Directory table, AppSearch properties or any
+other full-path property, so a miss against the Directory inventory
+is not a proven dangling reference. The inventories still carry the
+raw `dirproperty_*` counters; the consistency layer simply refuses to
+mislabel them.
+
+**Is the consistency layer a risk signal?**
+No. It is structural metadata, computed with no ML, thresholds or
+score inputs. A count describes declared relationships; it never
+judges the package.
+
+## Questions about safety
+
+**Does any of this touch the machine?**
+No. No file is created, opened, removed or hashed; no path, URL,
+registry key, environment variable or service is resolved, read,
+written, created or modified; no MSI is installed, executed,
+launched, applied or upgraded; no Custom Action is run; no stream,
+manifest or cabinet is decompressed or extracted; no network request
+is made; no real-world corpus is analyzed here — the real packages in
+the acceptance suites stay in the out-of-repo validation folder and
+are never committed.
+
+**What about models?**
+No model is trained, activated, promoted, or modified; no threshold,
+feature schema or compatibility rule changed in this sprint; the
+model artifacts remain byte-identical. Routing and compatibility
+suites pass with no actual prediction executing.
+
+## Questions about limitations
+
+- The row/byte caps (e.g. 4096 or 8192 rows, 128–256 KiB streams) are
+  analyzer limits, not documented MSI maxima; oversized genuine tables
+  truncate honestly.
+- Databases without a readable `_Tables` catalog fall back to the
+  legacy stream-presence convention (absent, never empty).
+- `_Columns` carries no key/nullability metadata, so nullability is
+  never claimed; documented-nullable cells are classified, documented
+  required cells report malformed when null.
+- MSI detection still rests on directory-name evidence; a container
+  crafted to mimic the system/table stream names would pass detection
+  (detection is not adversarial hardening).
+- A structure verdict is never a malware verdict: no malicious or
+  benign claim can arise from this analyzer, with or without a model.
