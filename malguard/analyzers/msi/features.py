@@ -352,6 +352,15 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "app_ids_status": summary.app_ids_status,
         "app_ids_decoded": summary.app_ids_status in ("decoded", "empty"),
         "app_ids_inventory": dict(summary.app_ids_inventory),
+        # ---- bounded SelfReg declaration inventory: declared
+        # self-registration *cost declarations* only. Nothing is
+        # registered, no file is read or opened, no file key or cost
+        # value is ever serialized; a declared row is never evidence of
+        # executed self-registration and never a risk input. ----
+        "selfreg_attempted": summary.selfreg_attempted,
+        "selfreg_status": summary.selfreg_status,
+        "selfreg_decoded": summary.selfreg_status in ("decoded", "empty"),
+        "selfreg_inventory": dict(summary.selfreg_inventory),
         # ---- bounded cross-table consistency report (fixed
         # relationship/category labels and aggregate counts only; the
         # DirProperty relationships are excluded because they can

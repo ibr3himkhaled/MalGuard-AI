@@ -136,6 +136,20 @@ partial view can never fabricate a dangling claim. Once the AppId
 inventory decodes, the same counters carry resolved/unresolved outcomes
 against its complete basis.
 
+## Questions about the SelfReg table
+
+**Does a SelfReg row mean a file self-registered on the machine?**
+No. The table only declares which files the installer *believes*
+export a `RegisterServer` entry point — the analyzer never registers
+anything, never reads or opens any file and never inspects any
+machine. The bounded decode resolves the required `File_` foreign key
+against the complete File-key fold inventory (a truncated basis stays
+`unavailable`, never a dangling claim) and counts the nullable,
+documented non-negative `Cost` at presence level — a negative value is
+a counted documentation deviation, never repaired and never a risk
+weight. No file key, file name or cost is ever serialized, and a
+declared row is never evidence of executed self-registration.
+
 ## Questions about the AppId table
 
 **Does an AppId row mean DCOM was configured or a server was started?**

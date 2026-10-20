@@ -218,6 +218,15 @@ class MsiSummary:
     app_ids_status: str = "not_attempted"
     app_ids_detail: str | None = None
     app_ids_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- SelfReg table: bounded self-registration-cost declaration
+    # inventory. The table only declares which files the installer
+    # believes export a RegisterServer entry point; nothing is ever
+    # registered, no file is read or opened, no file key or cost is
+    # ever serialized, and none of this is a risk input. ----
+    selfreg_attempted: bool = False
+    selfreg_status: str = "not_attempted"
+    selfreg_detail: str | None = None
+    selfreg_inventory: dict[str, object] = field(default_factory=dict)
     # ---- Cross-table consistency report (bounded deterministic
     # findings over the final inventories; fixed relationship and
     # category labels with counts only, never identifiers and never a
@@ -432,6 +441,11 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.app_ids_status = app_ids.status
     summary.app_ids_detail = app_ids.detail
     summary.app_ids_inventory = app_ids.as_payload()
+    selfreg = attempt.selfreg
+    summary.selfreg_attempted = selfreg.attempted
+    summary.selfreg_status = selfreg.status
+    summary.selfreg_detail = selfreg.detail
+    summary.selfreg_inventory = selfreg.as_payload()
     consistency = attempt.consistency
     summary.consistency_attempted = consistency.attempted
     summary.consistency_status = consistency.status

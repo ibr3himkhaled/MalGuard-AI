@@ -289,6 +289,10 @@ DEFAULT_APPID_COLUMNS = (
     ("ActivateAtStorage", 0x8502),
     ("RunAsInteractiveUser", 0x8502),
 )
+DEFAULT_SELFREG_COLUMNS = (
+    ("File_", 0x9D14),
+    ("Cost", 0x8502),
+)
 
 
 def _fixture_debias_int(value: int, width: int) -> int:
@@ -447,6 +451,8 @@ def _encode_payloads(
         ...
     ] = (),
     appid_columns: tuple[tuple[str, int], ...] = DEFAULT_APPID_COLUMNS,
+    selfreg_rows: tuple[tuple[str | None, int | None], ...] = (),
+    selfreg_columns: tuple[tuple[str, int], ...] = DEFAULT_SELFREG_COLUMNS,
     file_rows: tuple[tuple[str, int | None, str], ...] = (),
     component_rows: tuple[str, ...] = (),
     file_columns: tuple[tuple[str, int], ...] = DEFAULT_FILE_COLUMNS,
@@ -2128,6 +2134,41 @@ def _encode_payloads(
             )
         )
 
+    # ---- SelfReg table ---------------------------------------------------
+    if selfreg_rows:
+        selfreg_positions = {
+            name.lower(): index
+            for index, (name, _t) in enumerate(selfreg_columns)
+        }
+        selfreg_raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in selfreg_columns
+            if not (type_id & 0x800)
+        }
+        selfreg_values: list[list[int]] = [[] for _ in selfreg_columns]
+        for file_, cost in selfreg_rows:
+            if "file_" in selfreg_positions:
+                selfreg_values[selfreg_positions["file_"]].append(
+                    0 if file_ is None else intern(file_)
+                )
+            if "cost" in selfreg_positions:
+                if cost is None:
+                    selfreg_values[selfreg_positions["cost"]].append(0)
+                else:
+                    selfreg_values[selfreg_positions["cost"]].append(
+                        _fixture_debias_int(
+                            cost, selfreg_raw_widths.get("cost", 2)
+                        )
+                    )
+        table_specs.append(
+            (
+                "selfreg",
+                intern("SelfReg"),
+                [(intern(n), t) for n, t in selfreg_columns],
+                selfreg_values,
+            )
+        )
+
     # ---- declared-empty tables --------------------------------------------
     # Each named logical table is declared in _Columns and listed in the
     # _Tables catalog while carrying no physical row stream — the exact
@@ -2156,6 +2197,7 @@ def _encode_payloads(
         "mime": ("MIME", mime_columns),
         "typelib": ("TypeLib", typelib_columns),
         "appid": ("AppId", appid_columns),
+        "selfreg": ("SelfReg", selfreg_columns),
     }
     for logical in declared_empty_tables:
         if any(spec[0] == logical for spec in table_specs):
@@ -2268,6 +2310,7 @@ def build_msi_database_bytes(
         "class",
         "typelib",
         "appid",
+        "selfreg",
         "_tables",
     ),
     mangled: bool = True,
@@ -2469,6 +2512,8 @@ def build_msi_database_bytes(
     typelib_columns: tuple[tuple[str, int], ...] = DEFAULT_TYPELIB_COLUMNS,
     appid_rows: tuple[tuple[object, ...], ...] = (),
     appid_columns: tuple[tuple[str, int], ...] = DEFAULT_APPID_COLUMNS,
+    selfreg_rows: tuple[tuple[object, ...], ...] = (),
+    selfreg_columns: tuple[tuple[str, int], ...] = DEFAULT_SELFREG_COLUMNS,
     declared_empty_tables: tuple[str, ...] = (),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
@@ -2569,6 +2614,8 @@ def build_msi_database_bytes(
         typelib_columns=typelib_columns,
         appid_rows=appid_rows,
         appid_columns=appid_columns,
+        selfreg_rows=selfreg_rows,
+        selfreg_columns=selfreg_columns,
         declared_empty_tables=declared_empty_tables,
     )
     bodies.update(
@@ -2670,6 +2717,7 @@ def _write_cfb(
                 "mime": "MIME",
                 "typelib": "TypeLib",
                 "appid": "AppId",
+                "selfreg": "SelfReg",
                 "icon": "Icon",
                 "class": "Class",
             }.get(name, name)
@@ -12393,6 +12441,244 @@ def test_features_summary_wires_app_ids(tmp_path) -> None:
     assert features["app_ids_decoded"] is True
     payload = features["app_ids_inventory"]
     assert payload["rows_decoded"] == 1
+    assert not any(
+        "risk" in key or "verdict" in key for key in features
+    )
+    assert features["table_contents_decoded"] is False
+
+
+# ==========================================================================
+# MSI_SELFREG_STATIC_ANALYSIS_IMPLEMENTED: the bounded, honest SelfReg
+# table inventory. Declared self-registration *cost declarations* only:
+# ``File_`` is the required foreign key resolved against the complete
+# File-key fold inventory and ``Cost`` is the documented non-negative
+# nullable cost estimate (a negative value counted, never repaired).
+# Nothing is ever registered here, no file is read or opened, no file
+# key or cost is ever serialized, and a declared row is never evidence
+# of executed self-registration or malware.
+# ==========================================================================
+
+
+def _selfreg_result(**overrides):
+    kwargs: dict[str, object] = {
+        "file_rows": (("dummy.a", 100, "CMP.A"),),
+        "selfreg_rows": (("FileSync0000", 100),),
+    }
+    kwargs.update(overrides)
+    return decode_database_inventory(
+        build_msi_database_bytes(**kwargs)  # type: ignore[arg-type]
+    )
+
+
+def test_selfreg_status_enumeration() -> None:
+    from malguard.analyzers.msi.database import SELFREG_STATUSES
+
+    assert set(SELFREG_STATUSES) == {
+        "not_attempted", "decoded", "empty", "selfreg_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+
+
+def test_selfreg_valid_row_resolves_file_reference() -> None:
+    selfreg = _selfreg_result().selfreg
+    assert selfreg.attempted and selfreg.decoded
+    assert selfreg.status == "decoded"
+    assert (selfreg.rows_read, selfreg.rows_decoded, selfreg.rows_invalid) == (
+        1,
+        1,
+        0,
+    )
+    assert selfreg.unique_keys == 1 and selfreg.duplicate_keys == 0
+    assert selfreg.file_references_resolved == 1
+    assert selfreg.file_references_unresolved == 0
+    assert selfreg.file_keys_known == 1
+    assert selfreg.cost_cells_present == 1
+    assert selfreg.cost_cells_negative == 0
+    assert selfreg.rows_unavailable_basis == 0
+    assert selfreg.inventory_complete is True
+
+
+def test_selfreg_null_cost_and_negative_cost_counted() -> None:
+    selfreg = _selfreg_result(
+        selfreg_rows=(
+            ("FileSync0000", None),
+            ("FileSync0001", -1),
+        ),
+        file_rows=(
+            ("dummy.a", 100, "CMP.A"),
+            ("dummy.b", 50, "CMP.A"),
+        ),
+    ).selfreg
+    assert selfreg.cost_cells_null == 1
+    assert selfreg.cost_cells_present == 1
+    assert selfreg.cost_cells_negative == 1
+    # a nullable Cost and a negative deviation are both valid decodes
+    assert selfreg.rows_decoded == 2
+    assert selfreg.rows_invalid == 0
+
+
+def test_selfreg_unresolved_file_reference_against_complete_basis() -> None:
+    selfreg = _selfreg_result(
+        selfreg_rows=(("FileGone", 5),),
+    ).selfreg
+    assert selfreg.file_references_unresolved == 1
+    assert selfreg.file_references_resolved == 0
+    assert selfreg.rows_decoded == 1
+    assert selfreg.inventory_complete is True
+
+
+def test_selfreg_duplicate_file_rows_share_resolved_target() -> None:
+    selfreg = _selfreg_result(
+        selfreg_rows=(
+            ("FileSync0000", 5),
+            ("FILESYNC0000", None),
+        ),
+    ).selfreg
+    assert selfreg.unique_keys == 1
+    assert selfreg.duplicate_keys == 1
+    # the File-key basis itself is complete and unique: both declared
+    # rows resolve against the same single File-table target
+    assert selfreg.file_references_resolved == 2
+    assert selfreg.file_references_ambiguous == 0
+
+
+def test_selfreg_null_file_key_refuses_row() -> None:
+    selfreg = _selfreg_result(
+        selfreg_rows=((None, 5),),
+    ).selfreg
+    assert selfreg.rows_invalid == 1
+    assert selfreg.rows_decoded == 0
+    assert selfreg.file_references_invalid == 1
+    assert selfreg.unique_keys == 0
+
+
+def test_selfreg_truncated_file_basis_is_unavailable() -> None:
+    import malguard.analyzers.msi.database as msi_db
+
+    original = msi_db._MAX_SHORTCUT_ROWS
+    try:
+        msi_db._MAX_SHORTCUT_ROWS = 1
+        selfreg = _selfreg_result(
+            file_rows=(
+                ("dummy.a", 100, "CMP.A"),
+                ("dummy.b", 50, "CMP.A"),
+            )
+        ).selfreg
+    finally:
+        msi_db._MAX_SHORTCUT_ROWS = original
+    # a truncated File basis can never support a "dangling file
+    # reference" claim: honestly unavailable
+    assert selfreg.file_references_unavailable == 1
+    assert selfreg.file_references_resolved == 0
+    assert selfreg.rows_unavailable_basis == 1
+    assert selfreg.inventory_complete is False
+
+
+def test_selfreg_schema_refusal_on_missing_columns() -> None:
+    result = _selfreg_result(
+        selfreg_columns=tuple(
+            c for c in DEFAULT_SELFREG_COLUMNS if c[0] != "Cost"
+        )
+    )
+    selfreg = result.selfreg
+    assert selfreg.status == "schema_unsupported"
+    assert selfreg.detail == "selfreg:cost_column_missing"
+
+
+def test_selfreg_declared_empty_reports_empty_status() -> None:
+    selfreg = _selfreg_result(
+        selfreg_rows=(), declared_empty_tables=("selfreg",)
+    ).selfreg
+    assert selfreg.attempted and selfreg.decoded
+    assert selfreg.status == "empty"
+    assert selfreg.rows_read == 0
+    assert selfreg.inventory_complete is True
+
+
+def test_selfreg_absent_reports_honest_absence() -> None:
+    selfreg = _selfreg_result(selfreg_rows=()).selfreg
+    assert selfreg.status == "selfreg_table_absent"
+    assert selfreg.decoded is False
+
+
+def test_selfreg_row_truncation_reports_partial_inventory() -> None:
+    import malguard.analyzers.msi.database as msi_db
+
+    original = msi_db._MAX_SELFREG_ROWS
+    try:
+        msi_db._MAX_SELFREG_ROWS = 2
+        selfreg = _selfreg_result(
+            selfreg_rows=tuple(
+                (f"FileSync000{index}", index)
+                for index in range(4)
+            )
+        ).selfreg
+    finally:
+        msi_db._MAX_SELFREG_ROWS = original
+    assert selfreg.rows_truncated is True
+    assert selfreg.rows_decoded == 2
+    assert selfreg.inventory_complete is False
+
+
+def test_selfreg_shared_failure_mirror() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(pool_override=b"\x00\x00\x00")
+    )
+    selfreg = result.selfreg
+    assert selfreg.attempted is True
+    assert selfreg.decoded is False
+    assert selfreg.status == result.files.status
+
+
+def test_selfreg_payload_exact_keys_and_privacy() -> None:
+    import json
+
+    selfreg = _selfreg_result(
+        file_rows=(("VerySecretFileName.dll", 100, "CMP.A"),),
+        selfreg_rows=(("FileSync0000", 100),),
+    ).selfreg
+    assert set(selfreg.as_payload()) == {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_keys",
+        "duplicate_keys", "file_keys_known",
+        "file_references_resolved", "file_references_unresolved",
+        "file_references_ambiguous", "file_references_unavailable",
+        "file_references_invalid", "cost_cells_null",
+        "cost_cells_present", "cost_cells_negative",
+        "rows_unavailable_basis", "inventory_complete",
+    }
+    serialized = json.dumps(selfreg.as_payload(), ensure_ascii=False)
+    low = serialized.lower()
+    assert "verysecretfilename" not in low
+    assert "filesync" not in low
+
+
+def test_selfreg_decode_is_deterministic() -> None:
+    kwargs = dict(
+        file_rows=(("dummy.a", 100, "CMP.A"),),
+        selfreg_rows=(("FileSync0000", 100),),
+    )
+    first = _selfreg_result(**kwargs).selfreg.as_payload()
+    second = _selfreg_result(**kwargs).selfreg.as_payload()
+    assert first == second
+
+
+def test_features_summary_wires_selfreg(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            component_rows=("CMP.A",),
+            file_rows=(("dummy.a", 100, "CMP.A"),),
+            selfreg_rows=(("FileSync0000", 100),),
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["selfreg_status"] == "decoded"
+    assert features["selfreg_decoded"] is True
+    payload = features["selfreg_inventory"]
+    assert payload["rows_decoded"] == 1
+    assert payload["file_references_resolved"] == 1
     assert not any(
         "risk" in key or "verdict" in key for key in features
     )

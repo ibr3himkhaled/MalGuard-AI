@@ -152,6 +152,8 @@ __all__ = [
     "TYPELIB_STATUSES",
     "AppIdInventory",
     "APPID_STATUSES",
+    "SelfRegInventory",
+    "SELFREG_STATUSES",
     "ConsistencyReport",
     "CONSISTENCY_STATUSES",
     "CONSISTENCY_RELATIONSHIPS",
@@ -931,6 +933,19 @@ APPID_STATUSES: tuple[str, ...] = (
     "schema_unsupported",
 )
 
+#: Honest, mutually exclusive outcomes of one SelfReg-table decode.
+SELFREG_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "selfreg_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
 #: Honest, mutually exclusive outcomes of one cross-table consistency
 #: computation: it consumes the final bounded inventories and either
 #: reports or inherits a shared decode failure.
@@ -1186,6 +1201,7 @@ _MAX_CLASS_BYTES = 512 * 1024
 _MAX_MIME_BYTES = 128 * 1024
 _MAX_TYPELIB_BYTES = 512 * 1024
 _MAX_APPID_BYTES = 256 * 1024
+_MAX_SELFREG_BYTES = 128 * 1024
 _MAX_DEFAULTDIR_LENGTH = 256
 _MAX_TABLES_CATALOG_BYTES = 256 * 1024
 _MAX_FILE_ROWS = 20000
@@ -1227,6 +1243,7 @@ _MAX_CLASS_ROWS = 8192
 _MAX_MIME_ROWS = 4096
 _MAX_TYPELIB_ROWS = 8192
 _MAX_APPID_ROWS = 8192
+_MAX_SELFREG_ROWS = 4096
 _MAX_DIRECTORY_KEY_LENGTH = 128  # bounded analyzer limit; merge-module
 # style dotted identifiers legitimately exceed short name lengths
 _MAX_TABLES_CATALOG_ROWS = 4096
@@ -1314,6 +1331,7 @@ _READER_CAPS: dict[str, int] = {
     "mime": _MAX_MIME_BYTES,
     "typelib": _MAX_TYPELIB_BYTES,
     "appid": _MAX_APPID_BYTES,
+    "selfreg": _MAX_SELFREG_BYTES,
     "_tables": 64 * 1024,
 }
 
@@ -3689,6 +3707,71 @@ class AppIdInventory:
 
 
 @dataclass
+class SelfRegInventory:
+    """One bounded, honest attempt at the SelfReg table.
+
+    Decodes documented *self-registration cost declarations*: ``File_``
+    is the required foreign key into the File table, resolved against
+    the complete File-key fold inventory, and ``Cost`` is the
+    documented non-negative cost estimate (nullable, a negative value
+    is counted as a documentation deviation, never a risk weight).
+    Nothing on any machine is registered here — the table only declares
+    which files the installer believes export a RegisterServer entry
+    point and never triggers any registration. No file key or any other
+    package-provided identifier is ever serialized, and a declared row
+    is never evidence of executed self-registration or of anything
+    malicious.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_keys: int = 0
+    duplicate_keys: int = 0
+    file_keys_known: int = 0
+    file_references_resolved: int = 0
+    file_references_unresolved: int = 0
+    file_references_ambiguous: int = 0
+    file_references_unavailable: int = 0
+    file_references_invalid: int = 0
+    cost_cells_null: int = 0
+    cost_cells_present: int = 0
+    cost_cells_negative: int = 0
+    rows_unavailable_basis: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_keys": self.unique_keys,
+            "duplicate_keys": self.duplicate_keys,
+            "file_keys_known": self.file_keys_known,
+            "file_references_resolved": self.file_references_resolved,
+            "file_references_unresolved": self.file_references_unresolved,
+            "file_references_ambiguous": self.file_references_ambiguous,
+            "file_references_unavailable": self.file_references_unavailable,
+            "file_references_invalid": self.file_references_invalid,
+            "cost_cells_null": self.cost_cells_null,
+            "cost_cells_present": self.cost_cells_present,
+            "cost_cells_negative": self.cost_cells_negative,
+            "rows_unavailable_basis": self.rows_unavailable_basis,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
+@dataclass
 class ConsistencyReport:
     """One bounded, deterministic cross-table consistency computation.
 
@@ -3791,6 +3874,7 @@ class DatabaseInventory:
     mime: MimeInventory
     typelib: TypeLibInventory
     app_ids: AppIdInventory
+    selfreg: SelfRegInventory
     features: FeatureTableInventory
     directories: DirectoryInventory
     # Appended last: built by _consistency_report after every bounded
@@ -10306,6 +10390,139 @@ def _decode_app_ids(
     return inventory, (None if truncated else dict(seen_keys))
 
 
+def _decode_selfreg(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+) -> SelfRegInventory:
+    """Decode the bounded SelfReg table.
+
+    Documented semantics: ``File_`` is the required foreign key into
+    the File table, resolved against the complete File-key fold
+    inventory, and ``Cost`` is the documented non-negative cost
+    estimate (nullable; a negative value is counted as a documentation
+    deviation). Nothing on any machine is registered here — the table
+    only declares which files the installer believes export a
+    RegisterServer entry point. No file key or cost value is ever
+    serialized, and a declared row is never evidence of executed
+    self-registration, never evaluated and never a risk input.
+    """
+    inventory = SelfRegInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(status: str, detail: str | None = None) -> SelfRegInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "selfreg",
+            "selfreg_table_absent",
+            (
+                ("file_", True, "file_column_missing_or_not_string"),
+                ("cost", False, "cost_column_missing"),
+            ),
+            "selfreg",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    cost_width = widths.get("cost", (2, False))[0]
+    blocks = _column_blocks(payloads)
+    file_keys, _fk_status, _fk_detail, _fk_count = _decode_file_keys(
+        reader, strings, blocks
+    )
+    file_usable = file_keys is not None
+    if file_keys is not None:
+        inventory.file_keys_known = len(file_keys)
+    truncated = False
+    file_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    seen_keys: dict[str, int] = {}
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_SELFREG_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_SELFREG_ROWS)
+        key_refs = cells["file_"]
+        cost_cells = cells["cost"]
+        for row_index in range(processed):
+            try:
+                key_text = _string_cell(key_refs[row_index], strings)
+            except ValueError:
+                key_text = None
+            folded_key = key_text.casefold() if key_text is not None else None
+            if folded_key is not None:
+                prior = seen_keys.get(folded_key)
+                if prior is None:
+                    seen_keys[folded_key] = 1
+                else:
+                    seen_keys[folded_key] = prior + 1
+                    inventory.duplicate_keys += 1
+            cost_value = _int_cell(cost_cells[row_index], cost_width)
+            if cost_value is None:
+                # documented nullable cost: a valid row shape counted
+                # separately, never "repaired"
+                inventory.cost_cells_null += 1
+            else:
+                inventory.cost_cells_present += 1
+                cost_bias = 0x80000000 if cost_width == 4 else 0x8000
+                if cost_value >= cost_bias:
+                    # documented: NonNegativeInteger; a negative value
+                    # is a documentation deviation only
+                    inventory.cost_cells_negative += 1
+            if key_text is None:
+                # a null or unreadable foreign key is malformed evidence
+                inventory.rows_invalid += 1
+                inventory.file_references_invalid += 1
+                continue
+            inventory.rows_decoded += 1
+            occurrences = (
+                file_keys.get(folded_key, 0) if file_usable else None
+            )
+            _tally_ref(
+                file_counts,
+                occurrences,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            if occurrences is None:
+                # a truncated File basis can never support a
+                # "dangling file reference" claim
+                inventory.rows_unavailable_basis += 1
+        inventory.unique_keys = len(seen_keys)
+        inventory.file_references_resolved = file_counts["resolved"]
+        inventory.file_references_unresolved = file_counts["unresolved"]
+        inventory.file_references_ambiguous = file_counts["ambiguous"]
+        inventory.file_references_unavailable = file_counts["unavailable"]
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+    inventory.inventory_complete = not truncated and file_usable
+    return inventory
+
+
 def _decode_shortcuts(
     reader: _BoundedCfbReader,
     strings: list[str],
@@ -11313,6 +11530,12 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            SelfRegInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
             FeatureTableInventory(
                 attempted=True,
                 decoded=False,
@@ -11415,6 +11638,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         directory_keys=directory_keys,
         feature_keys=feature_basis,
     )
+    selfreg = _decode_selfreg(reader, strings, payloads, declared)
     result = DatabaseInventory(
         _decode_properties(payloads, strings),
         files,
@@ -11443,6 +11667,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         mime,
         typelib,
         app_ids,
+        selfreg,
         features,
         directories,
     )
