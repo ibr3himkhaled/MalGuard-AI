@@ -183,6 +183,16 @@ class MsiSummary:
     icon_status: str = "not_attempted"
     icon_detail: str | None = None
     icon_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- Class table: bounded COM-registration declaration inventory.
+    # Declared rows describe what the installer *may* register; nothing
+    # is registered, activated or instantiated, no COM state is ever
+    # inspected, and no CLSID, ProgId, AppId or handler value is ever
+    # serialized. A declaration is never evidence of executed
+    # registration or of anything malicious. ----
+    class_attempted: bool = False
+    class_status: str = "not_attempted"
+    class_detail: str | None = None
+    class_inventory: dict[str, object] = field(default_factory=dict)
     # ---- Cross-table consistency report (bounded deterministic
     # findings over the final inventories; fixed relationship and
     # category labels with counts only, never identifiers and never a
@@ -377,6 +387,11 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.icon_status = icons.status
     summary.icon_detail = icons.detail
     summary.icon_inventory = icons.as_payload()
+    classes = attempt.classes
+    summary.class_attempted = classes.attempted
+    summary.class_status = classes.status
+    summary.class_detail = classes.detail
+    summary.class_inventory = classes.as_payload()
     consistency = attempt.consistency
     summary.consistency_attempted = consistency.attempted
     summary.consistency_status = consistency.status

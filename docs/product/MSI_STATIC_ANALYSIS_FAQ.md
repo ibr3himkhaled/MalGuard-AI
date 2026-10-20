@@ -113,9 +113,30 @@ The number of specifically present `HashPart1-4` cells across
 processed rows; `hash_parts_null` counts the rest. The 32-bit values
 themselves never leave the module.
 
-## Questions about the Icon table
+## Questions about the Class table
 
-**Does an Icon row prove the analyzer saw a valid icon?**
+**Does a Class row mean a COM server was registered or is malicious?**
+No — and it never will be either claim. The Class table is a
+*declaration*: each row says what the installer may write during
+advertising if that feature is ever installed. The analyzer decodes
+the documented columns statically: the compound `(CLSID, Context)`
+primary key, the required Component_/Feature_ foreign keys resolved
+against complete bases, the nullable ProgId_Default/AppId_/Icon_
+references, the four documented Context labels (everything else stays
+unknown), the documented DefInprocHandler 1/2/3 handler classes and the
+documented inproc-Null invariant (a deviation is counted, never
+repaired and never a risk weight). Nothing is registered, activated or
+instantiated, no COM state on any machine is inspected, and no CLSID,
+ProgId, AppId, handler value or argument text is ever serialized.
+
+**Why is the Class→AppId relationship reported `unavailable`?**
+The AppId table is decoded later in the same bounded pass; until its
+key basis is usable the reference is reported as unavailable — a
+partial view can never fabricate a dangling claim. Once the AppId
+inventory decodes, the same counters carry resolved/unresolved outcomes
+against its complete basis.
+
+## Questions about the Icon table
 No — and it never will. The Icon table declares icon assets: `Name`
 is the required primary key and `Data` is a documented *object/binary*
 column. The `Data` cell carries no decoder-readable content, so it is

@@ -2403,6 +2403,26 @@ class TestRealIconInventory:
         assert icon.inventory_complete is False
 
 
+class TestRealClassInventory:
+    """Real-package Class inventory: the table is absent everywhere.
+
+    None of the three corpus samples declares a Class table, so the
+    honest outcome is the documented absence status everywhere — an
+    absence that itself is package structure and never a verdict.
+    """
+
+    def test_class_table_absent_in_all_real_packages(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        for path in (_real_wix_msi(), _real_node_msi(), _real_mercurial_msi()):
+            cls = decode_database_inventory(path.read_bytes()).classes
+            assert cls.attempted is True, path.name
+            assert cls.decoded is False, path.name
+            assert cls.status == "class_table_absent", path.name
+            assert cls.rows_read == 0 and cls.rows_decoded == 0, path.name
+            assert cls.inventory_complete is False, path.name
+
+
 class TestRealConsistencyReport:
     """Cross-table consistency computed over the real packages.
 

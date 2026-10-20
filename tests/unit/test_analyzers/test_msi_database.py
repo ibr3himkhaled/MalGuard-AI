@@ -250,6 +250,26 @@ DEFAULT_ICON_COLUMNS = (
     ("Name", 0x9D14),
     ("Data", 0x9D14),
 )
+DEFAULT_CLASS_COLUMNS = (
+    ("CLSID", 0x9D14),
+    ("Context", 0x9D14),
+    ("Component_", 0x9D14),
+    ("ProgId_Default", 0x9D14),
+    ("Description", 0x9D14),
+    ("AppId_", 0x9D14),
+    ("FileTypeMask", 0x9D14),
+    ("Icon_", 0x9D14),
+    ("IconIndex", 0x8104),
+    ("DefInprocHandler", 0x9D14),
+    ("Argument", 0x9D14),
+    ("Feature_", 0x9D14),
+    ("Attributes", 0x8502),
+)
+DEFAULT_MIME_COLUMNS = (
+    ("ContentType", 0x9D14),
+    ("Extension_", 0x9D14),
+    ("CLSID", 0x9D14),
+)
 
 
 def _fixture_debias_int(value: int, width: int) -> int:
@@ -360,6 +380,25 @@ def _encode_payloads(
     ),
     icon_rows: tuple[tuple[str | None, int | None], ...] = (),
     icon_columns: tuple[tuple[str, int], ...] = DEFAULT_ICON_COLUMNS,
+    class_rows: tuple[
+        tuple[
+            str,
+            str,
+            str,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            int | None,
+            str | None,
+            str | None,
+            str,
+            int | None,
+        ],
+        ...
+    ] = (),
+    class_columns: tuple[tuple[str, int], ...] = DEFAULT_CLASS_COLUMNS,
     file_rows: tuple[tuple[str, int | None, str], ...] = (),
     component_rows: tuple[str, ...] = (),
     file_columns: tuple[tuple[str, int], ...] = DEFAULT_FILE_COLUMNS,
@@ -1831,6 +1870,74 @@ def _encode_payloads(
             )
         )
 
+    # ---- Class table ----------------------------------------------------
+    if class_rows:
+        positions = {
+            name.lower(): index
+            for index, (name, _t) in enumerate(class_columns)
+        }
+        raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in class_columns
+            if not (type_id & 0x800)
+        }
+        class_values: list[list[int]] = [[] for _ in class_columns]
+
+        def class_put(column: str, value: int | None) -> None:
+            if column not in positions:
+                return
+            if value is None:
+                class_values[positions[column]].append(0)
+            else:
+                class_values[positions[column]].append(
+                    _fixture_debias_int(value, raw_widths.get(column, 4))
+                )
+
+        for row in class_rows:
+            (
+                clsid,
+                context,
+                component_,
+                progid_default,
+                description,
+                appid_,
+                filetypemask,
+                icon_,
+                iconindex,
+                definprochandler,
+                argument,
+                feature_,
+                attributes,
+            ) = row
+            string_cells = (
+                ("clsid", clsid),
+                ("context", context),
+                ("component_", component_),
+                ("progid_default", progid_default),
+                ("description", description),
+                ("appid_", appid_),
+                ("filetypemask", filetypemask),
+                ("icon_", icon_),
+                ("definprochandler", definprochandler),
+                ("argument", argument),
+                ("feature_", feature_),
+            )
+            for column, text in string_cells:
+                if column in positions:
+                    class_values[positions[column]].append(
+                        0 if text is None else intern(text)
+                    )
+            class_put("iconindex", iconindex)
+            class_put("attributes", attributes)
+        table_specs.append(
+            (
+                "class",
+                intern("Class"),
+                [(intern(n), t) for n, t in class_columns],
+                class_values,
+            )
+        )
+
     # ---- declared-empty tables --------------------------------------------
     # Each named logical table is declared in _Columns and listed in the
     # _Tables catalog while carrying no physical row stream — the exact
@@ -1855,6 +1962,7 @@ def _encode_payloads(
         "verb": ("Verb", verb_columns),
         "msifilehash": ("MsiFileHash", msifilehash_columns),
         "icon": ("Icon", icon_columns),
+        "class": ("Class", class_columns),
     }
     for logical in declared_empty_tables:
         if any(spec[0] == logical for spec in table_specs):
@@ -2158,6 +2266,8 @@ def build_msi_database_bytes(
     ),
     icon_rows: tuple[tuple[str | None, int | None], ...] = (),
     icon_columns: tuple[tuple[str, int], ...] = DEFAULT_ICON_COLUMNS,
+    class_rows: tuple[tuple[object, ...], ...] = (),
+    class_columns: tuple[tuple[str, int], ...] = DEFAULT_CLASS_COLUMNS,
     declared_empty_tables: tuple[str, ...] = (),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
@@ -2250,6 +2360,8 @@ def build_msi_database_bytes(
         msifilehash_columns=msifilehash_columns,
         icon_rows=icon_rows,
         icon_columns=icon_columns,
+        class_rows=class_rows,
+        class_columns=class_columns,
         declared_empty_tables=declared_empty_tables,
     )
     bodies.update(
@@ -10591,6 +10703,472 @@ def test_features_summary_wires_icon(tmp_path) -> None:
     payload = features["icon_inventory"]
     assert payload["rows_read"] == 1
     assert payload["data_cells_declared"] == 1
+    assert not any(
+        "risk" in key or "verdict" in key for key in features
+    )
+    assert features["table_contents_decoded"] is False
+
+
+# ==========================================================================
+# MSI_CLASS_STATIC_ANALYSIS_IMPLEMENTED: the bounded, honest Class-table
+# inventory. Declared COM-server registration only: the compound primary
+# key is (CLSID, Context); the required Component_/Feature_ and the
+# nullable ProgId_Default/AppId_/Icon_ foreign keys are resolved as
+# aggregate counts against complete bases only; the documented
+# handler classes and the documented inproc-Null invariant are counted,
+# never repaired. Nothing is registered, activated or instantiated, no
+# COM state is inspected, no identifier is ever serialized, and a
+# declared row is never evidence of executed registration or malware.
+# ==========================================================================
+
+_CLASS_GUID_1 = "{B04EC2A1-B92E-4BD9-9C10-6D2F2C0C1CAB}"
+_CLASS_GUID_2 = "{12345678-90AB-CDEF-1234-567890ABCDEF}"
+
+
+def _class_result(**overrides):
+    kwargs: dict[str, object] = {
+        "component_rows": ("CMP.A",),
+        "feature_rows": (("FeatA", None),),
+        "progid_rows": (("ProgA", None, None, None, None, None),),
+        "icon_rows": (("A.ico", 1),),
+        "class_rows": (
+            (
+                _CLASS_GUID_1,
+                "LocalServer32",
+                "CMP.A",
+                "ProgA",
+                None,
+                None,
+                None,
+                "A.ico",
+                1,
+                "2",
+                None,
+                "FeatA",
+                None,
+            ),
+        ),
+    }
+    kwargs.update(overrides)
+    return decode_database_inventory(
+        build_msi_database_bytes(**kwargs)  # type: ignore[arg-type]
+    )
+
+
+def test_class_status_enumeration() -> None:
+    from malguard.analyzers.msi.database import (
+        CLASS_CONTEXTS,
+        CLASS_HANDLER_CLASSES,
+        CLASS_STATUSES,
+    )
+
+    assert set(CLASS_STATUSES) == {
+        "not_attempted", "decoded", "empty", "class_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+    assert set(CLASS_CONTEXTS) == {
+        "inprocserver", "inprocserver32", "localserver",
+        "localserver32", "unknown",
+    }
+    assert set(CLASS_HANDLER_CLASSES) == {
+        "null", "empty", "value_16bit_default", "value_32bit_default",
+        "value_both_default", "numeric_unknown", "filename_present",
+        "unreadable",
+    }
+
+
+def test_class_valid_row_resolves_references() -> None:
+    result = _class_result()
+    cls = result.classes
+    assert cls.attempted and cls.decoded
+    assert cls.status == "decoded"
+    assert (cls.rows_read, cls.rows_decoded, cls.rows_invalid) == (1, 1, 0)
+    assert cls.unique_pairs == 1 and cls.duplicate_pairs == 0
+    assert cls.unique_clsids == 1
+    assert cls.clsid_shape_valid == 1 and cls.clsid_shape_invalid == 0
+    assert cls.context_localserver32 == 1
+    assert cls.component_references_resolved == 1
+    assert cls.feature_references_resolved == 1
+    assert cls.progid_references_resolved == 1
+    # a null AppId_ is a valid documented row shape, counted separately
+    assert cls.appid_references_null == 1
+    assert cls.appid_references_unavailable == 0
+    assert cls.icon_references_resolved == 1
+    assert cls.handler_value_32bit_default == 1
+    assert cls.icon_index_present == 1
+    assert cls.icon_index_negative == 0
+    assert cls.attributes_unset == 1
+    assert cls.documented_invalid_rows == 0
+    assert cls.rows_unavailable_basis == 0
+    # the AppId basis never became usable in this pass, so the whole
+    # inventory stays honestly partial
+    assert cls.inventory_complete is False
+
+
+def test_class_context_classification() -> None:
+    rows = (
+        (_CLASS_GUID_1, "InprocServer", "CMP.A", None, None, None, None,
+         None, None, None, None, "FeatA", None),
+        (_CLASS_GUID_2, "localserver32", "CMP.A", None, None, None, None,
+         None, None, None, None, "FeatA", None),
+        ("{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}", "weird.context",
+         "CMP.A", None, None, None, None, None, None, None, None,
+         "FeatA", None),
+    )
+    cls = _class_result(class_rows=rows, progid_rows=()).classes
+    assert cls.context_inprocserver == 1
+    assert cls.context_localserver32 == 1
+    assert cls.context_unknown == 1
+    assert cls.rows_decoded == 3
+
+
+def test_class_appid_reference_unavailable_without_appid_table() -> None:
+    cls = _class_result(
+        class_rows=(
+            (
+                _CLASS_GUID_1,
+                "LocalServer",
+                "CMP.A",
+                None,
+                None,
+                "{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}",
+                None,
+                None,
+                None,
+                None,
+                None,
+                "FeatA",
+                None,
+            ),
+        )
+    ).classes
+    # the AppId table is not decoded in this pass: a non-null AppId_
+    # reference is honestly unavailable, never a dangling claim, and the
+    # row is flagged basis-unavailable
+    assert cls.appid_references_unavailable == 1
+    assert cls.appid_references_unresolved == 0
+    assert cls.rows_unavailable_basis == 1
+    assert cls.inventory_complete is False
+
+
+def test_class_handler_classes() -> None:
+    def row(clsid: str, context: str, handler: str | None):
+        return (
+            clsid, context, "CMP.A", None, None, None, None, None, None,
+            handler, None, "FeatA", None,
+        )
+
+    rows = (
+        row("{11111111-1111-1111-1111-111111111111}", "LocalServer", None),
+        row("{22222222-2222-2222-2222-222222222222}", "LocalServer", ""),
+        row("{33333333-3333-3333-3333-333333333333}", "LocalServer", "1"),
+        row("{44444444-4444-4444-4444-444444444444}", "LocalServer", "2"),
+        row("{55555555-5555-5555-5555-555555555555}", "LocalServer", "3"),
+        row("{66666666-6666-6666-6666-666666666666}", "LocalServer", "7"),
+        row("{77777777-7777-7777-7777-777777777777}", "LocalServer",
+            "mslh."),
+    )
+    cls = _class_result(class_rows=rows).classes
+    assert cls.handler_null == 1
+    assert cls.handler_empty == 1
+    assert cls.handler_value_16bit_default == 1
+    assert cls.handler_value_32bit_default == 1
+    assert cls.handler_value_both_default == 1
+    assert cls.handler_numeric_unknown == 1
+    assert cls.handler_filename_present == 1
+
+
+def test_class_inproc_handler_documented_invariant() -> None:
+    def row(context: str, handler: str | None):
+        return (
+            _CLASS_GUID_1, context, "CMP.A", None, None, None, None, None,
+            None, handler, None, "FeatA", None,
+        )
+
+    cls = _class_result(
+        class_rows=(row("InprocServer32", "2"), row("LocalServer", "2"))
+    ).classes
+    assert cls.documented_invalid_rows == 1
+    assert cls.rows_decoded == 2
+
+
+def test_class_icon_index_negative_is_counted() -> None:
+    cls = _class_result(
+        class_rows=(
+            (
+                _CLASS_GUID_1,
+                "LocalServer",
+                "CMP.A",
+                None,
+                None,
+                None,
+                None,
+                None,
+                -1,
+                None,
+                None,
+                "FeatA",
+                None,
+            ),
+        )
+    ).classes
+    assert cls.icon_index_present == 1
+    assert cls.icon_index_negative == 1
+
+
+def test_class_attributes_classification() -> None:
+    def row(attributes: int | None, clsid: str):
+        return (
+            clsid, "LocalServer", "CMP.A", None, None, None, None, None,
+            None, None, None, "FeatA", attributes,
+        )
+
+    cls = _class_result(
+        class_rows=(
+            row(0, "{11111111-1111-1111-1111-111111111111}"),
+            row(1, "{22222222-2222-2222-2222-222222222222}"),
+            row(5, "{33333333-3333-3333-3333-333333333333}"),
+            row(None, "{44444444-4444-4444-4444-444444444444}"),
+        )
+    ).classes
+    assert cls.attributes_unset == 2
+    assert cls.attributes_relative_path == 1
+    assert cls.attributes_unknown_bits == 1
+
+
+def test_class_duplicate_pairs_casefolded() -> None:
+    def row(clsid: str, context: str):
+        return (
+            clsid, context, "CMP.A", None, None, None, None, None, None,
+            None, None, "FeatA", None,
+        )
+
+    cls = _class_result(
+        class_rows=(
+            row(_CLASS_GUID_1.upper(), "LocalServer"),
+            row(_CLASS_GUID_1.lower(), "localserver"),
+        )
+    ).classes
+    assert cls.unique_pairs == 1
+    assert cls.duplicate_pairs == 1
+    assert cls.unique_clsids == 1
+
+
+def test_class_optional_cell_nulls_stay_separate() -> None:
+    cls = _class_result(
+        class_rows=(
+            (
+                _CLASS_GUID_1, "LocalServer", "CMP.A", None, None, None,
+                None, None, None, None, None, "FeatA", None,
+            ),
+        )
+    ).classes
+    assert cls.progid_references_null == 1
+    assert cls.progid_references_resolved == 0
+    # null ProgId_Default is a valid documented row shape, never "repaired"
+    assert cls.rows_invalid == 0
+
+
+def test_class_unresolved_and_shape_invalid_counted() -> None:
+    cls = _class_result(
+        class_rows=(
+            (
+                "not-a-guid",
+                "LocalServer",
+                "CMP.Miss",
+                "ProgGone",
+                None,
+                None,
+                None,
+                "Zico",
+                None,
+                None,
+                None,
+                "FeatA",
+                None,
+            ),
+        )
+    ).classes
+    assert cls.clsid_shape_invalid == 1
+    assert cls.clsid_shape_valid == 0
+    assert cls.component_references_unresolved == 1
+    assert cls.progid_references_unresolved == 1
+    assert cls.icon_references_unresolved == 1
+    assert cls.rows_decoded == 1
+
+
+def test_class_schema_refusal_on_missing_columns() -> None:
+    result = _class_result(
+        class_columns=tuple(
+            c for c in DEFAULT_CLASS_COLUMNS if c[0] != "Argument"
+        )
+    )
+    cls = result.classes
+    assert cls.status == "schema_unsupported"
+    assert cls.detail == "class:argument_column_missing"
+    assert cls.decoded is False
+    result2 = _class_result(
+        class_columns=tuple(
+            c for c in DEFAULT_CLASS_COLUMNS if c[0] != "CLSID"
+        )
+    )
+    assert result2.classes.status == "schema_unsupported"
+    assert (
+        result2.classes.detail == "class:clsid_column_missing_or_not_string"
+    )
+
+
+def test_class_declared_empty_reports_empty_status() -> None:
+    cls = _class_result(
+        class_rows=(), declared_empty_tables=("class",)
+    ).classes
+    assert cls.attempted and cls.decoded
+    assert cls.status == "empty"
+    assert cls.rows_read == 0 and cls.rows_decoded == 0
+    assert cls.inventory_complete is True
+
+
+def test_class_absent_reports_honest_absence() -> None:
+    cls = _class_result(class_rows=()).classes
+    assert cls.status == "class_table_absent"
+    assert cls.decoded is False
+
+
+def test_class_truncation_reports_partial_basis() -> None:
+    import malguard.analyzers.msi.database as msi_db
+
+    original = msi_db._MAX_CLASS_ROWS
+    try:
+        msi_db._MAX_CLASS_ROWS = 2
+        cls = _class_result(
+            class_rows=tuple(
+                (
+                    "{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEE%d}" % index,
+                    "LocalServer",
+                    "CMP.A",
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    "FeatA",
+                    None,
+                )
+                for index in range(4)
+            )
+        ).classes
+    finally:
+        msi_db._MAX_CLASS_ROWS = original
+    assert cls.rows_truncated is True
+    assert cls.rows_decoded == 2
+    assert cls.inventory_complete is False
+
+
+def test_class_shared_failure_mirror() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(pool_override=b"\x00\x00\x00")
+    )
+    cls = result.classes
+    assert cls.attempted is True
+    assert cls.decoded is False
+    assert cls.status == result.files.status
+
+
+def test_class_payload_exact_keys_and_privacy() -> None:
+    import json
+
+    cls = _class_result().classes
+    assert set(cls.as_payload()) == {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_pairs",
+        "duplicate_pairs", "unique_clsids", "clsid_shape_valid",
+        "clsid_shape_invalid", "context_inprocserver",
+        "context_inprocserver32", "context_localserver",
+        "context_localserver32", "context_unknown",
+        "component_references_resolved",
+        "component_references_unresolved",
+        "component_references_ambiguous",
+        "component_references_unavailable",
+        "component_references_invalid", "feature_references_resolved",
+        "feature_references_unresolved", "feature_references_ambiguous",
+        "feature_references_unavailable", "feature_references_invalid",
+        "progid_references_resolved", "progid_references_unresolved",
+        "progid_references_ambiguous", "progid_references_unavailable",
+        "progid_references_null", "appid_references_resolved",
+        "appid_references_unresolved", "appid_references_ambiguous",
+        "appid_references_unavailable", "appid_references_null",
+        "icon_references_resolved", "icon_references_unresolved",
+        "icon_references_ambiguous", "icon_references_unavailable",
+        "icon_references_null", "handler_null", "handler_empty",
+        "handler_value_16bit_default", "handler_value_32bit_default",
+        "handler_value_both_default", "handler_numeric_unknown",
+        "handler_filename_present", "handler_unreadable",
+        "icon_index_present", "icon_index_null", "icon_index_negative",
+        "attributes_unset", "attributes_relative_path",
+        "attributes_unknown_bits", "description_cells_null",
+        "description_cells_present", "filetype_mask_cells_null",
+        "filetype_mask_cells_present", "argument_cells_null",
+        "argument_cells_present", "documented_invalid_rows",
+        "rows_unavailable_basis", "inventory_complete",
+    }
+    secret = _class_result(
+        class_rows=(
+            (
+                "{DEADBEEF-DEAD-BEEF-DEAD-BEEFDEADBEEF}",
+                "LocalServer",
+                "CMP.A",
+                "TopSecretProgXY",
+                "ConfidentialDescription",
+                None,
+                None,
+                None,
+                None,
+                None,
+                "SecretArgument",
+                "FeatA",
+                None,
+            ),
+        )
+    ).classes
+    serialized = json.dumps(secret.as_payload(), ensure_ascii=False)
+    low = serialized.lower()
+    assert "topsecretprogxy" not in low
+    assert "confidentialdescription" not in low
+    assert "secretargument" not in low
+    assert "deadbeef" not in low
+
+
+def test_class_decode_is_deterministic() -> None:
+    kwargs = dict(component_rows=("CMP.A",), icon_rows=(("A.ico", 1),))
+    first = _class_result(**kwargs).classes.as_payload()
+    second = _class_result(**kwargs).classes.as_payload()
+    assert first == second
+
+
+def test_features_summary_wires_class(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            component_rows=("CMP.A",),
+            feature_rows=(("FeatA", None),),
+            class_rows=(
+                (
+                    _CLASS_GUID_1, "LocalServer", "CMP.A", None, None, None,
+                    None, None, None, None, None, "FeatA", None,
+                ),
+            ),
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["class_status"] == "decoded"
+    assert features["class_decoded"] is True
+    payload = features["class_inventory"]
+    assert payload["rows_decoded"] == 1
+    assert payload["component_references_resolved"] == 1
     assert not any(
         "risk" in key or "verdict" in key for key in features
     )

@@ -142,6 +142,10 @@ __all__ = [
     "MSIFILEHASH_STATUSES",
     "IconInventory",
     "ICON_STATUSES",
+    "ClassInventory",
+    "CLASS_STATUSES",
+    "CLASS_CONTEXTS",
+    "CLASS_HANDLER_CLASSES",
     "ConsistencyReport",
     "CONSISTENCY_STATUSES",
     "CONSISTENCY_RELATIONSHIPS",
@@ -841,6 +845,47 @@ ICON_STATUSES: tuple[str, ...] = (
     "schema_unsupported",
 )
 
+#: Documented Class ``Context`` values (Microsoft Learn "Class Table"):
+#: the four documented server-context registry keys. Everything else —
+#: any other identifier, including undocumented or renamed contexts —
+#: stays ``unknown``, never guessed into a documented label.
+CLASS_CONTEXTS: tuple[str, ...] = (
+    "inprocserver",
+    "inprocserver32",
+    "localserver",
+    "localserver32",
+    "unknown",
+)
+
+#: Documented Class ``DefInprocHandler`` classifications. ``1``/``2``/``3``
+#: are the documented default-handler values; a further numeric value is
+#: ``numeric_unknown``; any other text is documented as "a system file
+#: serving as the in-process handler" and is counted
+#: ``filename_present`` — the file name itself is never exposed.
+CLASS_HANDLER_CLASSES: tuple[str, ...] = (
+    "null",
+    "empty",
+    "value_16bit_default",
+    "value_32bit_default",
+    "value_both_default",
+    "numeric_unknown",
+    "filename_present",
+    "unreadable",
+)
+
+#: Honest, mutually exclusive outcomes of one Class-table decode.
+CLASS_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "class_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
 #: Honest, mutually exclusive outcomes of one cross-table consistency
 #: computation: it consumes the final bounded inventories and either
 #: reports or inherits a shared decode failure.
@@ -1092,6 +1137,7 @@ _MAX_EXTENSION_BYTES = 128 * 1024
 _MAX_VERB_BYTES = 256 * 1024
 _MAX_MSIFILEHASH_BYTES = 256 * 1024
 _MAX_ICON_BYTES = 1024 * 1024
+_MAX_CLASS_BYTES = 512 * 1024
 _MAX_DEFAULTDIR_LENGTH = 256
 _MAX_TABLES_CATALOG_BYTES = 256 * 1024
 _MAX_FILE_ROWS = 20000
@@ -1129,6 +1175,7 @@ _MAX_EXTENSION_ROWS = 4096
 _MAX_VERB_ROWS = 8192
 _MAX_MSIFILEHASH_ROWS = 8192
 _MAX_ICON_ROWS = 4096
+_MAX_CLASS_ROWS = 8192
 _MAX_DIRECTORY_KEY_LENGTH = 128  # bounded analyzer limit; merge-module
 # style dotted identifiers legitimately exceed short name lengths
 _MAX_TABLES_CATALOG_ROWS = 4096
@@ -1212,6 +1259,7 @@ _READER_CAPS: dict[str, int] = {
     "verb": _MAX_VERB_BYTES,
     "msifilehash": _MAX_MSIFILEHASH_BYTES,
     "icon": _MAX_ICON_BYTES,
+    "class": _MAX_CLASS_BYTES,
     "_tables": 64 * 1024,
 }
 
@@ -3069,6 +3117,193 @@ class IconInventory:
 
 
 @dataclass
+class ClassInventory:
+    """One bounded, honest attempt at the Class table.
+
+    Decodes documented COM-server registration *declarations*: the
+    compound primary key is ``(CLSID, Context)``, ``Component_`` and
+    ``Feature_`` are the required foreign keys resolved against the
+    complete Component and Feature inventories, ``ProgId_Default`` is
+    the nullable foreign key into the ProgId table, and ``AppId_`` is
+    the nullable foreign key into the AppId table (resolved against the
+    AppId inventory only once that table is decoded in the same pass;
+    until then — and when its basis is unusable — the relationship is
+    honestly ``unavailable``, never unresolved). ``Icon_`` is the
+    nullable foreign key into the Icon table resolved at the
+    naming-inventory level. ``Description``, ``FileTypeMask`` and
+    ``Argument`` are free or Formatted text counted as presence only;
+    ``DefInprocHandler`` is classified with the documented 1/2/3
+    handler values and the documented inproc-Null invariant (deviations
+    counted, never repaired). No CLSID, ProgId, AppId, description,
+    handler value, argument text, identifier or icon reference is ever
+    serialized. Nothing is registered, activated or instantiated, no
+    COM state is inspected, and none of this is a risk input: a Class
+    row declares a registration the installer may perform, and a
+    declaration is never evidence of executed registration or malware.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_pairs: int = 0
+    duplicate_pairs: int = 0
+    unique_clsids: int = 0
+    clsid_shape_valid: int = 0
+    clsid_shape_invalid: int = 0
+    context_inprocserver: int = 0
+    context_inprocserver32: int = 0
+    context_localserver: int = 0
+    context_localserver32: int = 0
+    context_unknown: int = 0
+    component_references_resolved: int = 0
+    component_references_unresolved: int = 0
+    component_references_ambiguous: int = 0
+    component_references_unavailable: int = 0
+    component_references_invalid: int = 0
+    feature_references_resolved: int = 0
+    feature_references_unresolved: int = 0
+    feature_references_ambiguous: int = 0
+    feature_references_unavailable: int = 0
+    feature_references_invalid: int = 0
+    progid_references_resolved: int = 0
+    progid_references_unresolved: int = 0
+    progid_references_ambiguous: int = 0
+    progid_references_unavailable: int = 0
+    progid_references_null: int = 0
+    appid_references_resolved: int = 0
+    appid_references_unresolved: int = 0
+    appid_references_ambiguous: int = 0
+    appid_references_unavailable: int = 0
+    appid_references_null: int = 0
+    icon_references_resolved: int = 0
+    icon_references_unresolved: int = 0
+    icon_references_ambiguous: int = 0
+    icon_references_unavailable: int = 0
+    icon_references_null: int = 0
+    handler_null: int = 0
+    handler_empty: int = 0
+    handler_value_16bit_default: int = 0
+    handler_value_32bit_default: int = 0
+    handler_value_both_default: int = 0
+    handler_numeric_unknown: int = 0
+    handler_filename_present: int = 0
+    handler_unreadable: int = 0
+    icon_index_present: int = 0
+    icon_index_null: int = 0
+    icon_index_negative: int = 0
+    attributes_unset: int = 0
+    attributes_relative_path: int = 0
+    attributes_unknown_bits: int = 0
+    description_cells_null: int = 0
+    description_cells_present: int = 0
+    filetype_mask_cells_null: int = 0
+    filetype_mask_cells_present: int = 0
+    argument_cells_null: int = 0
+    argument_cells_present: int = 0
+    #: Documented invariants that do not hold in the declared data,
+    #: counted per row. Currently: a Context of ``InprocServer`` or
+    #: ``InprocServer32`` with a non-Null ``DefInprocHandler`` (the
+    #: documentation requires Null there). Never repaired, never a
+    #: risk weight.
+    documented_invalid_rows: int = 0
+    rows_unavailable_basis: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_pairs": self.unique_pairs,
+            "duplicate_pairs": self.duplicate_pairs,
+            "unique_clsids": self.unique_clsids,
+            "clsid_shape_valid": self.clsid_shape_valid,
+            "clsid_shape_invalid": self.clsid_shape_invalid,
+            "context_inprocserver": self.context_inprocserver,
+            "context_inprocserver32": self.context_inprocserver32,
+            "context_localserver": self.context_localserver,
+            "context_localserver32": self.context_localserver32,
+            "context_unknown": self.context_unknown,
+            "component_references_resolved": (
+                self.component_references_resolved
+            ),
+            "component_references_unresolved": (
+                self.component_references_unresolved
+            ),
+            "component_references_ambiguous": (
+                self.component_references_ambiguous
+            ),
+            "component_references_unavailable": (
+                self.component_references_unavailable
+            ),
+            "component_references_invalid": (
+                self.component_references_invalid
+            ),
+            "feature_references_resolved": self.feature_references_resolved,
+            "feature_references_unresolved": (
+                self.feature_references_unresolved
+            ),
+            "feature_references_ambiguous": (
+                self.feature_references_ambiguous
+            ),
+            "feature_references_unavailable": (
+                self.feature_references_unavailable
+            ),
+            "feature_references_invalid": self.feature_references_invalid,
+            "progid_references_resolved": self.progid_references_resolved,
+            "progid_references_unresolved": self.progid_references_unresolved,
+            "progid_references_ambiguous": self.progid_references_ambiguous,
+            "progid_references_unavailable": (
+                self.progid_references_unavailable
+            ),
+            "progid_references_null": self.progid_references_null,
+            "appid_references_resolved": self.appid_references_resolved,
+            "appid_references_unresolved": self.appid_references_unresolved,
+            "appid_references_ambiguous": self.appid_references_ambiguous,
+            "appid_references_unavailable": self.appid_references_unavailable,
+            "appid_references_null": self.appid_references_null,
+            "icon_references_resolved": self.icon_references_resolved,
+            "icon_references_unresolved": self.icon_references_unresolved,
+            "icon_references_ambiguous": self.icon_references_ambiguous,
+            "icon_references_unavailable": self.icon_references_unavailable,
+            "icon_references_null": self.icon_references_null,
+            "handler_null": self.handler_null,
+            "handler_empty": self.handler_empty,
+            "handler_value_16bit_default": self.handler_value_16bit_default,
+            "handler_value_32bit_default": self.handler_value_32bit_default,
+            "handler_value_both_default": self.handler_value_both_default,
+            "handler_numeric_unknown": self.handler_numeric_unknown,
+            "handler_filename_present": self.handler_filename_present,
+            "handler_unreadable": self.handler_unreadable,
+            "icon_index_present": self.icon_index_present,
+            "icon_index_null": self.icon_index_null,
+            "icon_index_negative": self.icon_index_negative,
+            "attributes_unset": self.attributes_unset,
+            "attributes_relative_path": self.attributes_relative_path,
+            "attributes_unknown_bits": self.attributes_unknown_bits,
+            "description_cells_null": self.description_cells_null,
+            "description_cells_present": self.description_cells_present,
+            "filetype_mask_cells_null": self.filetype_mask_cells_null,
+            "filetype_mask_cells_present": self.filetype_mask_cells_present,
+            "argument_cells_null": self.argument_cells_null,
+            "argument_cells_present": self.argument_cells_present,
+            "documented_invalid_rows": self.documented_invalid_rows,
+            "rows_unavailable_basis": self.rows_unavailable_basis,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
+@dataclass
 class ConsistencyReport:
     """One bounded, deterministic cross-table consistency computation.
 
@@ -3167,6 +3402,7 @@ class DatabaseInventory:
     verbs: VerbInventory
     msi_file_hash: MsiFileHashInventory
     icons: IconInventory
+    classes: ClassInventory
     features: FeatureTableInventory
     directories: DirectoryInventory
     # Appended last: built by _consistency_report after every bounded
@@ -8528,6 +8764,467 @@ def _decode_icons(
     return inventory, (None if truncated else dict(seen_keys))
 
 
+def _decode_classes(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+    progid_keys: dict[str, int] | None = None,
+    feature_keys: dict[str, int] | None = None,
+    appid_keys: dict[str, int] | None = None,
+    icon_keys: dict[str, int] | None = None,
+) -> tuple[ClassInventory, dict[str, int] | None]:
+    """Decode the bounded Class table.
+
+    Returns ``(inventory, basis)`` where ``basis`` is the internal
+    CLSID fold-count map (or ``None`` when the inventory is absent,
+    undecodable or truncated) for the MIME decoder. Documented
+    semantics: the compound primary key is ``(CLSID, Context)``,
+    ``Component_`` and ``Feature_`` are required foreign keys resolved
+    against the complete Component and Feature inventories,
+    ``ProgId_Default``/``AppId_``/``Icon_`` are nullable foreign keys
+    resolved against the ProgId, AppId and Icon inventories when their
+    bases are usable (a partial basis never fabricates a dangling
+    claim), ``DefInprocHandler`` is classified with the documented
+    1/2/3 handler values and the documented inproc-Null invariant,
+    ``IconIndex`` accepts only non-negative values, and
+    ``Description``/``FileTypeMask``/``Argument`` are counted as
+    presence only. No identifier, description, handler value or
+    argument text is ever serialized; nothing is registered or
+    activated here, and a declared Class row is never evidence of
+    executed registration or of anything malicious.
+    """
+    inventory = ClassInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(
+        status: str, detail: str | None = None
+    ) -> tuple[ClassInventory, dict[str, int] | None]:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory, None
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "class",
+            "class_table_absent",
+            (
+                ("clsid", True, "clsid_column_missing_or_not_string"),
+                ("context", True, "context_column_missing_or_not_string"),
+                (
+                    "component_",
+                    True,
+                    "component_column_missing_or_not_string",
+                ),
+                ("progid_default", True, "progid_column_missing"),
+                ("description", True, "description_column_missing"),
+                ("appid_", True, "appid_column_missing"),
+                ("filetypemask", True, "filetypemask_column_missing"),
+                ("icon_", True, "icon_column_missing"),
+                ("iconindex", False, "iconindex_column_missing"),
+                ("definprochandler", True, "handler_column_missing"),
+                ("argument", True, "argument_column_missing"),
+                ("feature_", True, "feature_column_missing"),
+                ("attributes", False, "attributes_column_missing"),
+            ),
+            "class",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    iconindex_width = widths.get("iconindex", (2, False))[0]
+    attributes_width = widths.get("attributes", (2, False))[0]
+    blocks = _column_blocks(payloads)
+    _cn, (component_status, _cd, _cr, _crd, _crt), _cdir, comp_keys = (
+        _decode_component_table(reader, strings, blocks, declared=declared)
+    )
+    component_known = component_status in ("decoded", "empty") and not _crt
+    component_basis = comp_keys if component_known else None
+    component_usable = component_basis is not None
+    feature_usable = feature_keys is not None
+    progid_usable = progid_keys is not None
+    appid_usable = appid_keys is not None
+    icon_usable = icon_keys is not None
+    truncated = False
+    component_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    feature_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    progid_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    appid_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    icon_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    seen_pairs: dict[tuple[str, str], int] = {}
+    seen_clsids: dict[str, int] = {}
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_CLASS_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_CLASS_ROWS)
+        clsid_refs = cells["clsid"]
+        context_refs = cells["context"]
+        component_refs = cells["component_"]
+        progid_refs = cells["progid_default"]
+        description_refs = cells["description"]
+        appid_refs = cells["appid_"]
+        filetypemask_refs = cells["filetypemask"]
+        icon_refs = cells["icon_"]
+        iconindex_cells = cells["iconindex"]
+        handler_refs = cells["definprochandler"]
+        argument_refs = cells["argument"]
+        feature_refs = cells["feature_"]
+        attributes_cells = cells["attributes"]
+        for row_index in range(processed):
+            row_unavailable_basis = False
+            try:
+                clsid_text = _string_cell(clsid_refs[row_index], strings)
+            except ValueError:
+                clsid_text = None
+            try:
+                context_text = _string_cell(context_refs[row_index], strings)
+            except ValueError:
+                context_text = None
+            if clsid_text is not None:
+                if _GUID_PATTERN.match(clsid_text):
+                    inventory.clsid_shape_valid += 1
+                else:
+                    inventory.clsid_shape_invalid += 1
+                folded = clsid_text.casefold()
+                prior = seen_clsids.get(folded)
+                if prior is None:
+                    seen_clsids[folded] = 1
+                else:
+                    seen_clsids[folded] = prior + 1
+            # documented Context classification: exactly the four
+            # documented registry keys; everything else stays unknown
+            folded_context: str | None = None
+            if context_text is None:
+                inventory.context_unknown += 1
+            else:
+                folded_context = context_text.casefold()
+                if folded_context == "inprocserver":
+                    inventory.context_inprocserver += 1
+                elif folded_context == "inprocserver32":
+                    inventory.context_inprocserver32 += 1
+                elif folded_context == "localserver":
+                    inventory.context_localserver += 1
+                elif folded_context == "localserver32":
+                    inventory.context_localserver32 += 1
+                else:
+                    inventory.context_unknown += 1
+            try:
+                component_text = _string_cell(
+                    component_refs[row_index], strings
+                )
+            except ValueError:
+                component_text = None
+            try:
+                feature_text = _string_cell(feature_refs[row_index], strings)
+            except ValueError:
+                feature_text = None
+            raw_progid = progid_refs[row_index]
+            try:
+                progid_text = (
+                    None
+                    if raw_progid == 0
+                    else _string_cell(raw_progid, strings)
+                )
+            except ValueError:
+                progid_text = None
+            raw_appid = appid_refs[row_index]
+            try:
+                appid_text = (
+                    None
+                    if raw_appid == 0
+                    else _string_cell(raw_appid, strings)
+                )
+            except ValueError:
+                appid_text = None
+            raw_icon = icon_refs[row_index]
+            try:
+                icon_text = (
+                    None
+                    if raw_icon == 0
+                    else _string_cell(raw_icon, strings)
+                )
+            except ValueError:
+                icon_text = None
+            try:
+                description_text = _string_cell(
+                    description_refs[row_index], strings
+                )
+            except ValueError:
+                description_text = None
+            try:
+                filemask_text = _string_cell(
+                    filetypemask_refs[row_index], strings
+                )
+            except ValueError:
+                filemask_text = None
+            raw_argument = argument_refs[row_index]
+            try:
+                argument_text = (
+                    None
+                    if raw_argument == 0
+                    else _string_cell(raw_argument, strings)
+                )
+            except ValueError:
+                argument_text = None
+            try:
+                handler_text = _string_cell(handler_refs[row_index], strings)
+            except ValueError:
+                handler_text = None
+                inventory.handler_unreadable += 1
+            if handler_text is None and handler_refs[row_index] == 0:
+                inventory.handler_null += 1
+            elif handler_text == "":
+                inventory.handler_empty += 1
+            elif handler_text is not None:
+                folded_handler = handler_text.casefold()
+                if folded_handler == "1":
+                    inventory.handler_value_16bit_default += 1
+                elif folded_handler == "2":
+                    inventory.handler_value_32bit_default += 1
+                elif folded_handler == "3":
+                    inventory.handler_value_both_default += 1
+                elif handler_text.isdecimal():
+                    inventory.handler_numeric_unknown += 1
+                else:
+                    # documented: a non-numeric value names the system
+                    # file serving as the in-process handler
+                    inventory.handler_filename_present += 1
+            icon_index_value = _int_cell(
+                iconindex_cells[row_index], iconindex_width
+            )
+            if icon_index_value is None:
+                inventory.icon_index_null += 1
+            else:
+                inventory.icon_index_present += 1
+                # the XOR-debiased form carries the sign in its high bit:
+                # a value at or above the width's bias is the documented
+                # non-negative-only violation (a negative IconIndex)
+                bias = 0x80000000 if iconindex_width == 4 else 0x8000
+                if icon_index_value >= bias:
+                    inventory.icon_index_negative += 1
+            attributes_value = _int_cell(
+                attributes_cells[row_index], attributes_width
+            )
+            if attributes_value in (None, 0):
+                inventory.attributes_unset += 1
+            elif attributes_value == 1:
+                # documented msidbClassAttributesRelativePath bit
+                inventory.attributes_relative_path += 1
+            else:
+                inventory.attributes_unknown_bits += 1
+            if description_text is None:
+                inventory.description_cells_null += 1
+            else:
+                inventory.description_cells_present += 1
+            if filemask_text is None:
+                inventory.filetype_mask_cells_null += 1
+            else:
+                inventory.filetype_mask_cells_present += 1
+            if argument_text is None:
+                inventory.argument_cells_null += 1
+            else:
+                inventory.argument_cells_present += 1
+            if (
+                folded_context in ("inprocserver", "inprocserver32")
+                and handler_text is not None
+            ):
+                # documented invariant: DefInprocHandler must be Null
+                # for an in-process server context
+                inventory.documented_invalid_rows += 1
+            pair_key = None
+            if clsid_text is not None and context_text is not None:
+                pair_key = (clsid_text.casefold(), context_text.casefold())
+                prior = seen_pairs.get(pair_key)
+                if prior is None:
+                    seen_pairs[pair_key] = 1
+                else:
+                    seen_pairs[pair_key] = prior + 1
+                    inventory.duplicate_pairs += 1
+            if clsid_text is None or context_text is None:
+                # a null or unreadable primary key is malformed evidence
+                inventory.rows_invalid += 1
+                continue
+            if component_text is None:
+                inventory.rows_invalid += 1
+                inventory.component_references_invalid += 1
+                continue
+            if feature_text is None:
+                inventory.rows_invalid += 1
+                inventory.feature_references_invalid += 1
+                continue
+            inventory.rows_decoded += 1
+            component_occurrences = (
+                component_basis.get(component_text.casefold(), 0)
+                if component_usable
+                else None
+            )
+            if component_occurrences is None:
+                row_unavailable_basis = True
+            _tally_ref(
+                component_counts,
+                component_occurrences,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            feature_occurrences = (
+                feature_keys.get(feature_text.casefold(), 0)
+                if feature_usable
+                else None
+            )
+            if feature_occurrences is None:
+                row_unavailable_basis = True
+            _tally_ref(
+                feature_counts,
+                feature_occurrences,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            if progid_text is None:
+                # documented nullable ProgId_Default: a valid null row
+                # shape, counted separately and never "repaired"
+                inventory.progid_references_null += 1
+            else:
+                progid_occurrences = (
+                    progid_keys.get(progid_text.casefold(), 0)
+                    if progid_usable
+                    else None
+                )
+                if progid_occurrences is None:
+                    row_unavailable_basis = True
+                _tally_ref(
+                    progid_counts,
+                    progid_occurrences,
+                    "resolved",
+                    "unresolved",
+                    "ambiguous",
+                    "unavailable",
+                )
+            if appid_text is None:
+                inventory.appid_references_null += 1
+            else:
+                appid_occurrences = (
+                    appid_keys.get(appid_text.casefold(), 0)
+                    if appid_usable
+                    else None
+                )
+                if appid_occurrences is None:
+                    row_unavailable_basis = True
+                _tally_ref(
+                    appid_counts,
+                    appid_occurrences,
+                    "resolved",
+                    "unresolved",
+                    "ambiguous",
+                    "unavailable",
+                )
+            if icon_text is None:
+                inventory.icon_references_null += 1
+            else:
+                icon_occurrences = (
+                    icon_keys.get(icon_text.casefold(), 0)
+                    if icon_usable
+                    else None
+                )
+                if icon_occurrences is None:
+                    row_unavailable_basis = True
+                _tally_ref(
+                    icon_counts,
+                    icon_occurrences,
+                    "resolved",
+                    "unresolved",
+                    "ambiguous",
+                    "unavailable",
+                )
+            if row_unavailable_basis:
+                # a partial basis can never support a definitive
+                # "dangling reference" claim for any of the row's refs
+                inventory.rows_unavailable_basis += 1
+        inventory.unique_pairs = len(seen_pairs)
+        inventory.unique_clsids = len(seen_clsids)
+        inventory.component_references_resolved = component_counts["resolved"]
+        inventory.component_references_unresolved = component_counts[
+            "unresolved"
+        ]
+        inventory.component_references_ambiguous = component_counts[
+            "ambiguous"
+        ]
+        inventory.component_references_unavailable = component_counts[
+            "unavailable"
+        ]
+        inventory.feature_references_resolved = feature_counts["resolved"]
+        inventory.feature_references_unresolved = feature_counts["unresolved"]
+        inventory.feature_references_ambiguous = feature_counts["ambiguous"]
+        inventory.feature_references_unavailable = feature_counts[
+            "unavailable"
+        ]
+        inventory.progid_references_resolved = progid_counts["resolved"]
+        inventory.progid_references_unresolved = progid_counts["unresolved"]
+        inventory.progid_references_ambiguous = progid_counts["ambiguous"]
+        inventory.progid_references_unavailable = progid_counts["unavailable"]
+        inventory.appid_references_resolved = appid_counts["resolved"]
+        inventory.appid_references_unresolved = appid_counts["unresolved"]
+        inventory.appid_references_ambiguous = appid_counts["ambiguous"]
+        inventory.appid_references_unavailable = appid_counts["unavailable"]
+        inventory.icon_references_resolved = icon_counts["resolved"]
+        inventory.icon_references_unresolved = icon_counts["unresolved"]
+        inventory.icon_references_ambiguous = icon_counts["ambiguous"]
+        inventory.icon_references_unavailable = icon_counts["unavailable"]
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+    complete_bases = (
+        component_usable and feature_usable and progid_usable
+        and appid_usable and icon_usable
+    )
+    inventory.inventory_complete = not truncated and (
+        complete_bases if not declared_empty else not truncated
+    )
+    return inventory, (None if truncated else dict(seen_clsids))
+
+
 def _decode_shortcuts(
     reader: _BoundedCfbReader,
     strings: list[str],
@@ -9511,6 +10208,12 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            ClassInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
             FeatureTableInventory(
                 attempted=True,
                 decoded=False,
@@ -9586,6 +10289,16 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         reader, strings, payloads, declared
     )
     icons, icon_keys = _decode_icons(reader, strings, payloads, declared)
+    classes, _class_keys = _decode_classes(
+        reader,
+        strings,
+        payloads,
+        declared,
+        progid_keys=progid_keys,
+        feature_keys=feature_basis,
+        appid_keys=None,
+        icon_keys=icon_keys,
+    )
     result = DatabaseInventory(
         _decode_properties(payloads, strings),
         files,
@@ -9610,6 +10323,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         verbs,
         msi_file_hash,
         icons,
+        classes,
         features,
         directories,
     )

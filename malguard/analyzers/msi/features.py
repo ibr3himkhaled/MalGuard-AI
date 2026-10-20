@@ -318,6 +318,15 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "icon_status": summary.icon_status,
         "icon_decoded": summary.icon_status in ("decoded", "empty"),
         "icon_inventory": dict(summary.icon_inventory),
+        # ---- bounded Class declaration inventory: documented COM-server
+        # registration declarations only. Nothing is registered or
+        # activated; no CLSID, ProgId, AppId, handler value or argument
+        # text is ever serialized; a declared row is never evidence of
+        # executed registration and never a risk input. ----
+        "class_attempted": summary.class_attempted,
+        "class_status": summary.class_status,
+        "class_decoded": summary.class_status in ("decoded", "empty"),
+        "class_inventory": dict(summary.class_inventory),
         # ---- bounded cross-table consistency report (fixed
         # relationship/category labels and aggregate counts only; the
         # DirProperty relationships are excluded because they can
