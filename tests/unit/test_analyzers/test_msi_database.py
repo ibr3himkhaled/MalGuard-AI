@@ -12741,10 +12741,20 @@ def test_consistency_fixed_vocabulary() -> None:
         "remove_ini_file_component", "environment_component",
         "progid_parent", "extension_component", "extension_progid",
         "extension_feature", "verb_extension", "msifilehash_file",
+        "class_component", "class_feature", "class_progid_default",
+        "class_appid", "class_icon", "mime_extension",
+        "typelib_component", "typelib_feature", "typelib_directory",
+        "selfreg_file",
     }
     # no DirProperty relationship may ever exist in the vocabulary
     assert not any(
         "dirproperty" in label for label in CONSISTENCY_RELATIONSHIPS
+    )
+    # the documented MIME→CLSID relationship must never be a vocabulary
+    # label: the CLSID "can be a CLSID that already exists on the
+    # user's machine", so a miss is never a proven dangling reference
+    assert not any(
+        label == "mime_class" for label in CONSISTENCY_RELATIONSHIPS
     )
     assert set(CONSISTENCY_CATEGORIES) == {
         "reference_not_in_complete_basis", "target_key_duplicated",
@@ -12827,6 +12837,138 @@ def test_consistency_basis_unavailable_is_not_a_dangling_claim() -> None:
         for f in report.findings
     }
     assert got == {("environment_component", "basis_unavailable", 1)}
+
+
+def test_consistency_class_and_typelib_relationships() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=("CMP.A",),
+            feature_rows=(("FeatA", None),),
+            directory_rows=FIXTURE_DIRECTORIES,
+            progid_rows=(("ProgBase", None, None, None, None, None),),
+            icon_rows=(("A.ico", 1),),
+            class_rows=(
+                (
+                    _CLASS_GUID_1,
+                    "LocalServer32",
+                    "CMP.Miss",
+                    "ProgOther",
+                    None,
+                    "{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}",
+                    None,
+                    "IconGone",
+                    None,
+                    None,
+                    None,
+                    "FeatGone",
+                    None,
+                ),
+            ),
+            typelib_rows=(
+                (
+                    "{ABCDEF00-1111-2222-3333-444455556666}",
+                    1033,
+                    "CMP.Miss",
+                    None,
+                    None,
+                    "DIRMISS",
+                    "FeatGone",
+                    None,
+                ),
+            ),
+        )
+    )
+    got = {
+        (f["relationship"], f["category"], f["count"])
+        for f in result.consistency.findings
+    }
+    assert (
+        "class_component", "reference_not_in_complete_basis", 1
+    ) in got
+    assert ("class_feature", "reference_not_in_complete_basis", 1) in got
+    assert ("class_progid_default", "reference_not_in_complete_basis", 1) in got
+    assert ("class_icon", "reference_not_in_complete_basis", 1) in got
+    assert ("typelib_component", "reference_not_in_complete_basis", 1) in got
+    assert ("typelib_feature", "reference_not_in_complete_basis", 1) in got
+    assert ("typelib_directory", "reference_not_in_complete_basis", 1) in got
+    # the AppId table is absent and never a usable basis: unavailable,
+    # never a dangling claim
+    assert (
+        "class_appid", "basis_unavailable", 1
+    ) in got
+    # resolved Class Component_/Feature_ targets produce nothing extra
+    # (the null AppId_ is a documented valid shape, not a finding)
+
+
+def test_consistency_mime_class_misclassification_never_a_finding() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=("CMP.A",),
+            feature_rows=(("FeatA", None),),
+            extension_rows=(("txt", "CMP.A", None, None, "FeatA"),),
+            class_rows=(
+                (
+                    _CLASS_GUID_1,
+                    "LocalServer",
+                    "CMP.A",
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    "FeatA",
+                    None,
+                ),
+            ),
+            mime_rows=(("text/plain", "txt", _CLASS_GUID_2),),
+        )
+    )
+    mime = result.mime
+    # the documented MIME CLSID may exist on the user's machine: a miss
+    # against the complete Class basis is outside-the-table, never
+    # dangling
+    assert mime.class_references_outside_table == 1
+    assert mime.extension_references_resolved == 1
+    assert all(
+        f["relationship"] != "mime_class"
+        for f in result.consistency.findings
+    )
+
+
+def test_consistency_selfreg_file_and_truncated_vector() -> None:
+    import malguard.analyzers.msi.database as msi_db
+
+    original = msi_db._MAX_APPID_ROWS
+    try:
+        msi_db._MAX_APPID_ROWS = 1
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                component_rows=("CMP.A",),
+                file_rows=(("dummy.a", 100, "CMP.A"),),
+                selfreg_rows=(("FileGone", 5),),
+                appid_rows=(
+                    (
+                        "{C0DE0000-0000-0000-0000-000000000001}",
+                        None, None, None, None, None, None,
+                    ),
+                    (
+                        "{C0DE0000-0000-0000-0000-000000000002}",
+                        None, None, None, None, None, None,
+                    ),
+                ),
+            )
+        )
+    finally:
+        msi_db._MAX_APPID_ROWS = original
+    got = {
+        (f["relationship"], f["category"], f["count"])
+        for f in result.consistency.findings
+    }
+    assert ("selfreg_file", "reference_not_in_complete_basis", 1) in got
+    assert "app_ids" in result.consistency.truncated_inventories
 
 
 def test_consistency_absent_tables_contribute_nothing() -> None:

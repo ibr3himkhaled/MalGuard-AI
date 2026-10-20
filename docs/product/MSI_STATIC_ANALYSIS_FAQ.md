@@ -245,6 +245,23 @@ is not a proven dangling reference. The inventories still carry the
 raw `dirproperty_*` counters; the consistency layer simply refuses to
 mislabel them.
 
+**Why is the MIME→Class relationship missing from the consistency
+report?**
+For the same documented reason. The MIME table's `CLSID` column "can
+be a CLSID that already exists on the user's machine", so a miss
+against even a complete Class-table basis is counted
+`class_references_outside_table` in the MIME inventory — a neutral
+structural observation, never a dangling reference. The MIME→
+`Extension_` foreign key, which *is* constrained to the Extension
+table, is included as `mime_extension`. The six new inventories
+(Class, MIME, TypeLib, AppId, SelfReg, Icon) contribute their
+genuinely-constrained foreign-key relationships
+(`class_component`, `class_feature`, `class_progid_default`,
+`class_appid`, `class_icon`, `mime_extension`, `typelib_component`,
+`typelib_feature`, `typelib_directory`, `selfreg_file`) and their
+truncation vectors; documented nullable shapes (`*_null` counters)
+are valid rows and never findings.
+
 **Is the consistency layer a risk signal?**
 No. It is structural metadata, computed with no ML, thresholds or
 score inputs. A count describes declared relationships; it never

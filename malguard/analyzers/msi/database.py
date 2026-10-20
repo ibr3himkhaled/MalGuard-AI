@@ -974,6 +974,16 @@ CONSISTENCY_RELATIONSHIPS: tuple[str, ...] = (
     "extension_feature",
     "verb_extension",
     "msifilehash_file",
+    "class_component",
+    "class_feature",
+    "class_progid_default",
+    "class_appid",
+    "class_icon",
+    "mime_extension",
+    "typelib_component",
+    "typelib_feature",
+    "typelib_directory",
+    "selfreg_file",
 )
 
 #: Fixed finding categories. A finding is always one of these labels
@@ -992,7 +1002,12 @@ CONSISTENCY_CATEGORIES: tuple[str, ...] = (
 #: documented as a *property* reference resolvable from the Directory
 #: table, AppSearch properties or any other full-path property — a miss
 #: against the Directory table is not a proven dangling reference, so
-#: this layer must not label it as one.
+#: this layer must not label it as one. Deliberately absent as well:
+#: ``mime_class`` — the documented MIME CLSID "can be a CLSID that
+#: already exists on the user's machine", so a Class-table miss is
+#: counted ``class_references_outside_table`` in the MIME inventory and
+#: never a dangling reference; Nullable-shape counters (``*_null``) are
+#: documented valid row shapes and are not findings at all.
 _CONSISTENCY_SOURCES: tuple[tuple[str, str, str], ...] = (
     ("create_folder_directory", "create_folder", "directory_references"),
     ("create_folder_component", "create_folder", "component_references"),
@@ -1012,6 +1027,16 @@ _CONSISTENCY_SOURCES: tuple[tuple[str, str, str], ...] = (
     ("extension_feature", "extensions", "feature_references"),
     ("verb_extension", "verbs", "extension_references"),
     ("msifilehash_file", "msi_file_hash", "file_references"),
+    ("class_component", "classes", "component_references"),
+    ("class_feature", "classes", "feature_references"),
+    ("class_progid_default", "classes", "progid_references"),
+    ("class_appid", "classes", "appid_references"),
+    ("class_icon", "classes", "icon_references"),
+    ("mime_extension", "mime", "extension_references"),
+    ("typelib_component", "typelib", "component_references"),
+    ("typelib_feature", "typelib", "feature_references"),
+    ("typelib_directory", "typelib", "directory_references"),
+    ("selfreg_file", "selfreg", "file_references"),
 )
 
 #: Fixed category mapping from the shared reference-counter suffixes.
@@ -1040,6 +1065,12 @@ _CONSISTENCY_TRUNCATED_SOURCES: tuple[tuple[str, str], ...] = (
     ("extensions", "extensions"),
     ("verbs", "verbs"),
     ("msi_file_hash", "msi_file_hash"),
+    ("icons", "icons"),
+    ("classes", "classes"),
+    ("mime", "mime"),
+    ("typelib", "typelib"),
+    ("app_ids", "app_ids"),
+    ("selfreg", "selfreg"),
 )
 
 #: Documented Shortcut target categories (Microsoft Learn "Shortcut
