@@ -2322,3 +2322,75 @@ class TestRealMsiFileHashInventory:
             "risk" in key or "verdict" in key for key in features
         )
         assert features["table_contents_decoded"] is False
+
+
+class TestRealConsistencyReport:
+    """Cross-table consistency computed over the real packages.
+
+    All three corpus samples carry a complete, mutually consistent set
+    of decoded inventories, so every relationship resolves against its
+    complete basis and the bounded report carries zero findings and no
+    truncation flags. The report is computed purely from the final
+    inventories — no table is opened twice, no identifier of any kind
+    is serialized, and no count is a risk input.
+    """
+
+    _EXPECTED_KEYS = {
+        "status", "detail", "decoded", "findings",
+        "truncated_inventories",
+    }
+
+    def test_node_consistency_report(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        report = decode_database_inventory(
+            _real_node_msi().read_bytes()
+        ).consistency
+        assert report.attempted is True
+        assert report.decoded is True
+        assert report.status == "decoded"
+        assert report.findings == ()
+        assert report.truncated_inventories == ()
+        payload = report.as_payload()
+        assert set(payload) == self._EXPECTED_KEYS
+        serialized = json.dumps(payload, ensure_ascii=False)
+        for secret in ("node", "msi", "appdata", "pathext"):
+            assert secret.lower() not in serialized.lower(), secret
+
+    def test_mercurial_consistency_report(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        report = decode_database_inventory(
+            _real_mercurial_msi().read_bytes()
+        ).consistency
+        assert report.decoded is True
+        assert report.status == "decoded"
+        assert report.findings == ()
+        assert report.truncated_inventories == ()
+
+    def test_wix_consistency_report(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        report = decode_database_inventory(
+            _real_wix_msi().read_bytes()
+        ).consistency
+        assert report.decoded is True
+        assert report.status == "decoded"
+        assert report.findings == ()
+        assert report.truncated_inventories == ()
+
+    def test_features_summary_consistency_wiring(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_wix_msi())
+        assert features["consistency_status"] == "decoded"
+        assert features["consistency_decoded"] is True
+        payload = features["consistency_report"]
+        assert payload["findings"] == []
+        assert payload["truncated_inventories"] == []
+        assert not any(
+            "risk" in key or "verdict" in key for key in features
+        )
+        assert features["table_contents_decoded"] is False

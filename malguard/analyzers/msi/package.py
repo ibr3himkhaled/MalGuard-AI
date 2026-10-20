@@ -175,6 +175,14 @@ class MsiSummary:
     msi_file_hash_status: str = "not_attempted"
     msi_file_hash_detail: str | None = None
     msi_file_hash_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- Cross-table consistency report (bounded deterministic
+    # findings over the final inventories; fixed relationship and
+    # category labels with counts only, never identifiers and never a
+    # risk input) ----
+    consistency_attempted: bool = False
+    consistency_status: str = "not_attempted"
+    consistency_detail: str | None = None
+    consistency_report: dict[str, object] = field(default_factory=dict)
     # ---- Feature table (bounded; resolution basis only, keys withheld) ----
     feature_attempted: bool = False
     feature_status: str = "not_attempted"
@@ -356,6 +364,11 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.msi_file_hash_status = msi_file_hash.status
     summary.msi_file_hash_detail = msi_file_hash.detail
     summary.msi_file_hash_inventory = msi_file_hash.as_payload()
+    consistency = attempt.consistency
+    summary.consistency_attempted = consistency.attempted
+    summary.consistency_status = consistency.status
+    summary.consistency_detail = consistency.detail
+    summary.consistency_report = consistency.as_payload()
     features = attempt.features
     summary.feature_attempted = features.attempted
     summary.feature_status = features.status

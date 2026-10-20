@@ -10336,3 +10336,249 @@ def test_features_summary_wires_msifilehash(tmp_path) -> None:
         "risk" in key or "verdict" in key for key in features
     )
     assert features["table_contents_decoded"] is False
+
+
+# ==========================================================================
+# MSI_CROSS_TABLE_STATIC_CONSISTENCY_IMPLEMENTED: the bounded,
+# deterministic cross-table consistency layer over the final bounded
+# inventories. Every finding is a fixed relationship label paired with
+# a fixed category label and an aggregate count; misses are labelled
+# only against complete bases; every documented DirProperty
+# relationship is deliberately excluded because it can lawfully
+# resolve outside the Directory table; nothing here is a risk input
+# and no verdict is ever attached.
+# ==========================================================================
+
+
+def _consistency_multi_unresolved_result():
+    return decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=("CMP.A",),
+            feature_rows=(("FeatA", None),),
+            directory_rows=FIXTURE_DIRECTORIES,
+            createfolder_rows=(("MissingDir.Z", "CMP.Miss"),),
+            removefolder_rows=(("MissingDir.Z", "CMP.Miss", 1),),
+            removefile_rows=(("rfk.x", "CMP.Miss", None, "ExeDir", 1),),
+            inifile_rows=(
+                ("ini.a", "f.ini", "ExeDir", "sct", "key", "val", 0,
+                 "CMP.Miss"),
+            ),
+            removeinifile_rows=(
+                ("rin.a", "f.ini", "ExeDir", "sct", "key", "val", 0,
+                 "CMP.Miss"),
+            ),
+            environment_rows=(("env.a", "=VAR.A", "Plain", "CMP.Miss"),),
+            progid_rows=(("ProgA", "ProgB", None, None, None, None),),
+            extension_rows=(("txt", "CMP.A", "ProgGone", None, "FeatB"),),
+            verb_rows=(("gone", "open", 1, None, None),),
+            file_rows=(("dummy.a", 100, "CMP.A"),),
+            msifilehash_rows=(("FileSyncGone", 0, 1, 2, 3, 4),),
+        )
+    )
+
+
+def test_consistency_fixed_vocabulary() -> None:
+    from malguard.analyzers.msi.database import (
+        CONSISTENCY_CATEGORIES,
+        CONSISTENCY_RELATIONSHIPS,
+        CONSISTENCY_STATUSES,
+    )
+
+    assert set(CONSISTENCY_STATUSES) == {
+        "not_attempted", "decoded", "shared_failure",
+    }
+    assert set(CONSISTENCY_RELATIONSHIPS) == {
+        "create_folder_directory", "create_folder_component",
+        "remove_file_component", "remove_folder_directory",
+        "remove_folder_component", "ini_file_component",
+        "remove_ini_file_component", "environment_component",
+        "progid_parent", "extension_component", "extension_progid",
+        "extension_feature", "verb_extension", "msifilehash_file",
+    }
+    # no DirProperty relationship may ever exist in the vocabulary
+    assert not any(
+        "dirproperty" in label for label in CONSISTENCY_RELATIONSHIPS
+    )
+    assert set(CONSISTENCY_CATEGORIES) == {
+        "reference_not_in_complete_basis", "target_key_duplicated",
+        "reference_cell_malformed", "basis_unavailable",
+    }
+
+
+def test_consistency_findings_mapped_deterministically() -> None:
+    result = _consistency_multi_unresolved_result()
+    report = result.consistency
+    assert report.status == "decoded" and report.decoded
+    # deterministic: recomputation from the same inventories is byte-identical
+    findings_one = [dict(f) for f in report.findings]
+    from malguard.analyzers.msi.database import _consistency_report
+
+    findings_two = [dict(f) for f in _consistency_report(result).findings]
+    assert findings_one == findings_two
+    expected = {
+        ("create_folder_directory", "reference_not_in_complete_basis", 1),
+        ("create_folder_component", "reference_not_in_complete_basis", 1),
+        ("remove_file_component", "reference_not_in_complete_basis", 1),
+        ("remove_folder_directory", "reference_not_in_complete_basis", 1),
+        ("remove_folder_component", "reference_not_in_complete_basis", 1),
+        ("ini_file_component", "reference_not_in_complete_basis", 1),
+        ("remove_ini_file_component", "reference_not_in_complete_basis", 1),
+        ("environment_component", "reference_not_in_complete_basis", 1),
+        ("progid_parent", "reference_not_in_complete_basis", 1),
+        ("extension_progid", "reference_not_in_complete_basis", 1),
+        ("extension_feature", "reference_not_in_complete_basis", 1),
+        ("verb_extension", "reference_not_in_complete_basis", 1),
+        ("msifilehash_file", "reference_not_in_complete_basis", 1),
+    }
+    got = {
+        (f["relationship"], f["category"], f["count"]) for f in findings_one
+    }
+    assert got == expected
+    # findings carry only the three fixed keys
+    assert all(set(f) == {"relationship", "category", "count"}
+               for f in findings_one)
+    assert report.truncated_inventories == ()
+
+
+def test_consistency_dirproperty_relationships_excluded() -> None:
+    result = _consistency_multi_unresolved_result()
+    # the underlying inventories carry the raw miss counts
+    assert result.remove_files.dirproperty_not_in_directory == 0
+    # but no finding may ever reference a DirProperty relationship
+    report = result.consistency
+    assert all(
+        "dirproperty" not in str(f["relationship"]) for f in report.findings
+    )
+    # prove the exclusion is deliberate: a malformed DirProperty miss
+    # exists in the remove-file inventory yet produces no finding
+    result2 = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=("CMP.A",),
+            directory_rows=FIXTURE_DIRECTORIES,
+            removefile_rows=(
+                ("rfk.y", "CMP.A", "g.txt", "UnknownProp", 1),
+            ),
+        )
+    )
+    assert result2.remove_files.dirproperty_not_in_directory >= 1
+    assert result2.consistency.findings == ()
+
+
+def test_consistency_basis_unavailable_is_not_a_dangling_claim() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            environment_rows=(
+                ("env.a", "=VAR.A", "Plain", "CMP.Miss"),
+            ),
+        )
+    )
+    env = result.environment
+    assert env.component_references_unavailable == 1
+    report = result.consistency
+    got = {
+        (f["relationship"], f["category"], f["count"])
+        for f in report.findings
+    }
+    assert got == {("environment_component", "basis_unavailable", 1)}
+
+
+def test_consistency_absent_tables_contribute_nothing() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(component_rows=("CMP.A",))
+    )
+    report = result.consistency
+    assert report.status == "decoded" and report.decoded
+    assert report.findings == ()
+    assert report.truncated_inventories == ()
+
+
+def test_consistency_shared_failure() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(pool_override=b"\x00\x00\x00")
+    )
+    report = result.consistency
+    assert report.attempted is True
+    assert report.decoded is False
+    assert report.status == "shared_failure"
+    assert report.findings == ()
+    assert report.truncated_inventories == ()
+
+
+def test_consistency_truncated_inventories(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from malguard.analyzers.msi import database
+
+    original = database._MAX_ENVIRONMENT_ROWS
+    try:
+        database._MAX_ENVIRONMENT_ROWS = 1
+        result = _env_result()
+    finally:
+        database._MAX_ENVIRONMENT_ROWS = original
+    assert result.environment.rows_truncated is True
+    report = result.consistency
+    assert "environment" in report.truncated_inventories
+    # the truncated inventory never yields a "dangling" claim: rows
+    # beyond the cap are not counted anywhere
+    got = {
+        f["relationship"]
+        for f in report.findings
+    }
+    assert "environment_component" not in got
+
+
+def test_consistency_payload_shape_is_stable_and_private() -> None:
+    import json
+
+    result = _consistency_multi_unresolved_result()
+    report = result.consistency
+    payload = report.as_payload()
+    assert set(payload) == {
+        "status", "detail", "decoded", "findings",
+        "truncated_inventories",
+    }
+    serialized = json.dumps(payload, ensure_ascii=False)
+    for secret in (
+        "missingdir", "progone", "progb", "rfk", "env.", "filesync",
+        "secret", "cmp.",
+    ):
+        assert secret.lower() not in serialized.lower(), secret
+
+
+def test_features_summary_wires_consistency(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            component_rows=("CMP.A", "CMP.B"),
+            environment_rows=ENV_ROWS_BASE[:2],
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["consistency_status"] == "decoded"
+    assert features["consistency_decoded"] is True
+    report = features["consistency_report"]
+    assert report["status"] == "decoded"
+    assert report["findings"] == []
+    assert report["truncated_inventories"] == []
+    # a real miss becomes a bounded finding with the fixed labels only
+    path2 = tmp_path / "fixture-installer-miss.msi"
+    path2.write_bytes(
+        build_msi_database_bytes(
+            component_rows=("CMP.A",),
+            environment_rows=ENV_ROWS_BASE[3:4],
+        )
+    )
+    features2 = extract_msi_features(path2)
+    assert features2["consistency_status"] == "decoded"
+    findings = features2["consistency_report"]["findings"]
+    assert findings == [
+        {
+            "relationship": "environment_component",
+            "category": "reference_not_in_complete_basis",
+            "count": 1,
+        }
+    ]
+    assert not any(
+        "risk" in key or "verdict" in key for key in features
+    )
+    assert features["table_contents_decoded"] is False

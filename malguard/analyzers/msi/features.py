@@ -310,6 +310,15 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "msi_file_hash_decoded": summary.msi_file_hash_status
         in ("decoded", "empty"),
         "msi_file_hash_inventory": dict(summary.msi_file_hash_inventory),
+        # ---- bounded cross-table consistency report (fixed
+        # relationship/category labels and aggregate counts only; the
+        # DirProperty relationships are excluded because they can
+        # lawfully resolve outside the Directory table; never a risk
+        # input and no verdict is ever attached) ----
+        "consistency_attempted": summary.consistency_attempted,
+        "consistency_status": summary.consistency_status,
+        "consistency_decoded": summary.consistency_status == "decoded",
+        "consistency_report": dict(summary.consistency_report),
         # ---- bounded Directory inventory (documented hierarchy validation;
         # keys withheld, parent/root/cycle aggregates only, no path
         # construction, never a risk input) ----

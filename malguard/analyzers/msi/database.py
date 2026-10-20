@@ -140,6 +140,10 @@ __all__ = [
     "VERB_STATUSES",
     "MsiFileHashInventory",
     "MSIFILEHASH_STATUSES",
+    "ConsistencyReport",
+    "CONSISTENCY_STATUSES",
+    "CONSISTENCY_RELATIONSHIPS",
+    "CONSISTENCY_CATEGORIES",
     "SHORTCUT_TARGET_CATEGORIES",
     "SHORTCUT_NAME_REPRESENTATIONS",
     "SHORTCUT_SHOW_CMD_VALUES",
@@ -820,6 +824,102 @@ MSIFILEHASH_STATUSES: tuple[str, ...] = (
     "codepage_unsupported",
     "limit_exceeded",
     "schema_unsupported",
+)
+
+#: Honest, mutually exclusive outcomes of one cross-table consistency
+#: computation: it consumes the final bounded inventories and either
+#: reports or inherits a shared decode failure.
+CONSISTENCY_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "shared_failure",
+)
+
+#: Fixed cross-table relationship labels. Each label names one documented
+#: foreign-key relationship whose aggregate reference counters a final
+#: bounded inventory already carries. The layer never opens a table and
+#: never reads package-provided data beyond these inventories.
+CONSISTENCY_RELATIONSHIPS: tuple[str, ...] = (
+    "create_folder_directory",
+    "create_folder_component",
+    "remove_file_component",
+    "remove_folder_directory",
+    "remove_folder_component",
+    "ini_file_component",
+    "remove_ini_file_component",
+    "environment_component",
+    "progid_parent",
+    "extension_component",
+    "extension_progid",
+    "extension_feature",
+    "verb_extension",
+    "msifilehash_file",
+)
+
+#: Fixed finding categories. A finding is always one of these labels
+#: paired with a relationship label and a count; a count is never a
+#: risk weight and no verdict is ever attached.
+CONSISTENCY_CATEGORIES: tuple[str, ...] = (
+    "reference_not_in_complete_basis",
+    "target_key_duplicated",
+    "reference_cell_malformed",
+    "basis_unavailable",
+)
+
+#: Fixed sources: ``(relationship label, inventory attribute, counter
+#: base)``. Deliberately absent: every ``dirproperty`` counter
+#: (RemoveFile/IniFile/RemoveIniFile), because DirProperty is
+#: documented as a *property* reference resolvable from the Directory
+#: table, AppSearch properties or any other full-path property — a miss
+#: against the Directory table is not a proven dangling reference, so
+#: this layer must not label it as one.
+_CONSISTENCY_SOURCES: tuple[tuple[str, str, str], ...] = (
+    ("create_folder_directory", "create_folder", "directory_references"),
+    ("create_folder_component", "create_folder", "component_references"),
+    ("remove_file_component", "remove_files", "component_references"),
+    ("remove_folder_directory", "remove_folders", "directory_references"),
+    ("remove_folder_component", "remove_folders", "component_references"),
+    ("ini_file_component", "ini_files", "component_references"),
+    (
+        "remove_ini_file_component",
+        "remove_ini_files",
+        "component_references",
+    ),
+    ("environment_component", "environment", "component_references"),
+    ("progid_parent", "prog_ids", "parent_references"),
+    ("extension_component", "extensions", "component_references"),
+    ("extension_progid", "extensions", "progid_references"),
+    ("extension_feature", "extensions", "feature_references"),
+    ("verb_extension", "verbs", "extension_references"),
+    ("msifilehash_file", "msi_file_hash", "file_references"),
+)
+
+#: Fixed category mapping from the shared reference-counter suffixes.
+_CONSISTENCY_CATEGORY_BY_SUFFIX: tuple[tuple[str, str], ...] = (
+    ("unresolved", "reference_not_in_complete_basis"),
+    ("ambiguous", "target_key_duplicated"),
+    ("invalid", "reference_cell_malformed"),
+    ("unavailable", "basis_unavailable"),
+)
+
+#: Fixed logical labels of the bounded inventories checked for
+#: truncation. The labels are this module's own vocabulary, never
+#: package-provided identifiers.
+_CONSISTENCY_TRUNCATED_SOURCES: tuple[tuple[str, str], ...] = (
+    ("directories", "directories"),
+    ("files", "files"),
+    ("features", "features"),
+    ("feature_components", "feature_components"),
+    ("create_folder", "create_folder"),
+    ("remove_files", "remove_files"),
+    ("remove_folders", "remove_folders"),
+    ("ini_files", "ini_files"),
+    ("remove_ini_files", "remove_ini_files"),
+    ("environment", "environment"),
+    ("prog_ids", "prog_ids"),
+    ("extensions", "extensions"),
+    ("verbs", "verbs"),
+    ("msi_file_hash", "msi_file_hash"),
 )
 
 #: Documented Shortcut target categories (Microsoft Learn "Shortcut
@@ -2872,6 +2972,79 @@ class MsiFileHashInventory:
 
 
 @dataclass
+class ConsistencyReport:
+    """One bounded, deterministic cross-table consistency computation.
+
+    Consumes only the final bounded inventories of this module: it never
+    opens a table and never reads package-provided data beyond those
+    inventories. Each finding is a fixed ``relationship`` label paired
+    with a fixed ``category`` label and an aggregate count, so the
+    report is bounded by its own fixed vocabulary and deterministic
+    across runs. Reference misses are labelled only against *complete*
+    bases (a truncated basis is never a proven dangling reference), and
+    every documented ``dirproperty`` relationship is deliberately
+    excluded because it can lawfully resolve outside the Directory
+    table. No identifier of any kind is serialized and none of this is
+    a risk input: a count is a description of declared relationships,
+    not a judgment of the package.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    findings: tuple[dict[str, object], ...] = ()
+    truncated_inventories: tuple[str, ...] = ()
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "findings": [dict(f) for f in self.findings],
+            "truncated_inventories": list(self.truncated_inventories),
+        }
+
+
+def _consistency_report(
+    inventory: DatabaseInventory,
+) -> ConsistencyReport:
+    """Build the bounded cross-table consistency report.
+
+    Iterates the fixed source list in order, so the finding order is
+    deterministic for any given set of inventories. Counts are copied
+    from the inventories' own aggregate counters; zero counts are
+    omitted; nothing else is read.
+    """
+    findings: list[dict[str, object]] = []
+    truncated: list[str] = []
+    for logical, attr in _CONSISTENCY_TRUNCATED_SOURCES:
+        source = getattr(inventory, attr)
+        if bool(getattr(source, "rows_truncated", False)):
+            truncated.append(logical)
+    for relationship, attr, base in _CONSISTENCY_SOURCES:
+        source = getattr(inventory, attr)
+        for suffix, category in _CONSISTENCY_CATEGORY_BY_SUFFIX:
+            count = int(getattr(source, f"{base}_{suffix}", 0) or 0)
+            if count > 0:
+                findings.append(
+                    {
+                        "relationship": relationship,
+                        "category": category,
+                        "count": count,
+                    }
+                )
+    return ConsistencyReport(
+        attempted=True,
+        decoded=True,
+        status="decoded",
+        findings=tuple(findings),
+        truncated_inventories=tuple(truncated),
+    )
+
+
+@dataclass
 class DatabaseInventory:
     """Everything one bounded database decode reports."""
 
@@ -2898,6 +3071,13 @@ class DatabaseInventory:
     msi_file_hash: MsiFileHashInventory
     features: FeatureTableInventory
     directories: DirectoryInventory
+    # Appended last: built by _consistency_report after every bounded
+    # inventory above has been decoded, purely from their own counters.
+    consistency: ConsistencyReport = field(
+        default_factory=lambda: ConsistencyReport(
+            attempted=False, decoded=False, status="not_attempted"
+        )
+    )
 
 
 def _sanitize_text(value: str, limit: int) -> str:
@@ -8988,7 +9168,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
     """Decode everything this module reports from one analysis window."""
     reader, payloads, strings, shared = _open_database(window)
     if shared is not None:
-        return DatabaseInventory(
+        result = DatabaseInventory(
             shared,
             FileTableInventory(
                 attempted=True,
@@ -9123,6 +9303,13 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 detail=shared.detail,
             ),
         )
+        result.consistency = ConsistencyReport(
+            attempted=True,
+            decoded=False,
+            status="shared_failure",
+            detail=shared.status,
+        )
+        return result
     assert reader is not None and payloads is not None and strings is not None
     # The _Tables catalog (when readable) distinguishes declared-but-empty
     # tables from genuinely absent ones; an unavailable catalog keeps the
@@ -9177,7 +9364,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
     msi_file_hash = _decode_msi_file_hash(
         reader, strings, payloads, declared
     )
-    return DatabaseInventory(
+    result = DatabaseInventory(
         _decode_properties(payloads, strings),
         files,
         media,
@@ -9203,6 +9390,8 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         features,
         directories,
     )
+    result.consistency = _consistency_report(result)
+    return result
 
 
 def decode_package_properties(window: bytes) -> PackageProperties:
