@@ -210,6 +210,12 @@ DEFAULT_REMOVEINIFILE_COLUMNS = (
     ("Action", 0x8502),
     ("Component_", 0x9D14),
 )
+DEFAULT_ENVIRONMENT_COLUMNS = (
+    ("Environment", 0x9D14),
+    ("Name", 0x9D14),
+    ("Value", 0x9D14),
+    ("Component_", 0x9D14),
+)
 
 
 def _fixture_debias_int(value: int, width: int) -> int:
@@ -275,6 +281,12 @@ def _encode_payloads(
     ] = (),
     removeinifile_columns: tuple[tuple[str, int], ...] = (
         DEFAULT_REMOVEINIFILE_COLUMNS
+    ),
+    environment_rows: tuple[
+        tuple[str, str, str | None, str | None], ...
+    ] = (),
+    environment_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_ENVIRONMENT_COLUMNS
     ),
     file_rows: tuple[tuple[str, int | None, str], ...] = (),
     component_rows: tuple[str, ...] = (),
@@ -1326,6 +1338,33 @@ def _encode_payloads(
             put("component_", 0 if component is None else intern(component))
         return values
 
+    def environment_value_columns(
+        rows: tuple[tuple[str, str, str | None, str | None], ...],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the Environment table.
+
+        ``rows`` are ``(environment, name, value, component)``; ``None``
+        value parts write the null cell (a null Value is a documented
+        nullable Formatted cell) and ``None`` components write the null
+        component so malformed-row handling is testable.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        for environment, name, value, component in rows:
+            put("environment", 0 if environment is None else intern(environment))
+            put("name", 0 if name is None else intern(name))
+            put("value", 0 if value is None else intern(value))
+            put("component_", 0 if component is None else intern(component))
+        return values
+
     def remove_ini_file_value_columns(
         rows: tuple[
             tuple[
@@ -1461,6 +1500,19 @@ def _encode_payloads(
                 ),
             )
         )
+    if environment_rows:
+        table_specs.append(
+            (
+                "environment",
+                intern("Environment"),
+                [
+                    (intern(n), t) for n, t in environment_columns
+                ],
+                environment_value_columns(
+                    environment_rows, environment_columns
+                ),
+            )
+        )
 
     # ---- declared-empty tables --------------------------------------------
     # Each named logical table is declared in _Columns and listed in the
@@ -1480,6 +1532,7 @@ def _encode_payloads(
         "removefolder": ("RemoveFolder", removefolder_columns),
         "inifile": ("IniFile", inifile_columns),
         "removeinifile": ("RemoveIniFile", removeinifile_columns),
+        "environment": ("Environment", environment_columns),
     }
     for logical in declared_empty_tables:
         if any(spec[0] == logical for spec in table_specs):
@@ -1739,6 +1792,12 @@ def build_msi_database_bytes(
     removeinifile_columns: tuple[tuple[str, int], ...] = (
         DEFAULT_REMOVEINIFILE_COLUMNS
     ),
+    environment_rows: tuple[
+        tuple[str, str, str | None, str | None], ...
+    ] = (),
+    environment_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_ENVIRONMENT_COLUMNS
+    ),
     declared_empty_tables: tuple[str, ...] = (),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
@@ -1819,6 +1878,8 @@ def build_msi_database_bytes(
         inifile_columns=inifile_columns,
         removeinifile_rows=removeinifile_rows,
         removeinifile_columns=removeinifile_columns,
+        environment_rows=environment_rows,
+        environment_columns=environment_columns,
         declared_empty_tables=declared_empty_tables,
     )
     bodies.update(
@@ -9020,6 +9081,260 @@ def test_features_summary_wires_ini_tables(tmp_path) -> None:
     assert features["ini_files_inventory"]["rows_decoded"] == 1
     assert features["remove_ini_files_status"] == "remove_ini_file_table_absent"
     assert features["remove_ini_files_decoded"] is False
+    assert not any(
+        "risk" in key or "verdict" in key for key in features
+    )
+    assert features["table_contents_decoded"] is False
+
+
+# ==========================================================================
+# MSI_ENVIRONMENT_STATIC_ANALYSIS_IMPLEMENTED: bounded Environment-table
+# declaration decoding with the documented Name prefix operations (=, +,
+# -, !, * - combinable, with =+, !+, != documented-invalid), the
+# documented [~] append/prepend value marker, null-vs-empty-vs-malformed
+# value distinctions and Component cross-reference validation. Aggregate
+# counts and fixed classification labels only: no Environment key, no
+# variable name, no value text, and no identifier is ever serialized; no
+# real machine environment is read, enumerated or modified; no property
+# is expanded and no installer action is simulated.
+# ==========================================================================
+
+
+ENV_ROWS_BASE = (
+    ("env.one", "=VAR.A", "C:\\Path\\Bin", "CMP.A"),
+    ("env.two", "+VAR.B", "[~]Extra", "CMP.B"),
+    ("env.three", "*-VAR.C", "Existing[~]", "CMP.A"),
+    ("env.four", "VAR.D", "", "CMP.B"),
+    ("env.five", "!VAR.E", None, "CMP.A"),
+    ("env.six", "=+BAD", "Plain", "CMP.B"),
+    ("env.seven", "=!BAD", "Plain", "CMP.A"),
+    ("env.eight", "*=", "Plain", "CMP.B"),
+)
+
+
+def _env_result(**overrides):
+    kwargs = {
+        "component_rows": ("CMP.A", "CMP.B"),
+        "environment_rows": ENV_ROWS_BASE,
+    }
+    kwargs.update(overrides)
+    return decode_database_inventory(build_msi_database_bytes(**kwargs))
+
+
+def test_environment_full_classification() -> None:
+    result = _env_result()
+    env = result.environment
+    assert env.status == "decoded" and env.decoded
+    assert (env.rows_read, env.rows_decoded, env.rows_invalid) == (8, 8, 0)
+    assert (env.unique_keys, env.duplicate_keys) == (8, 0)
+    assert env.name_prefix_counts == {
+        "set": 4,
+        "create_if_absent": 2,
+        "remove_on_uninstall": 1,
+        "remove_on_install_match": 2,
+        "machine_scope": 2,
+        "none": 1,
+        "unknown_syntax": 1,
+    }
+    assert env.machine_scope_rows == 2
+    # documented invalid combinations (=+, !=) counted once per row
+    assert env.documented_invalid_combinations == 2
+    assert env.unknown_syntax_names == 1
+    assert env.value_classes == {
+        "null": 1,
+        "empty": 1,
+        "append_marker": 1,
+        "prepend_marker": 1,
+        "formatted_marker": 0,
+        "plain": 4,
+        "unknown_syntax": 0,
+        "invalid": 0,
+    }
+    # documented mutual exclusion: '+' with [~] cannot combine
+    assert env.plus_prefix_with_tilde_values == 1
+    assert env.component_references_resolved == 8
+    assert (
+        env.component_references_unresolved,
+        env.component_references_ambiguous,
+        env.component_references_unavailable,
+        env.component_references_invalid,
+    ) == (0, 0, 0, 0)
+    assert env.rows_unavailable_basis == 0
+    assert env.inventory_complete is True
+
+
+def test_environment_both_tilde_markers_is_unknown() -> None:
+    result = _env_result(
+        environment_rows=(("env.a", "=VAR.A", "[~]Both[~]", "CMP.A"),)
+    )
+    env = result.environment
+    assert env.value_classes["unknown_syntax"] == 1
+    assert env.value_classes["append_marker"] == 0
+    assert env.value_classes["prepend_marker"] == 0
+
+
+def test_environment_unresolved_component_against_complete_basis() -> None:
+    result = _env_result(
+        environment_rows=(("env.a", "=VAR.A", "Plain", "CMP.GONE"),)
+    )
+    env = result.environment
+    assert env.component_references_unresolved == 1
+    assert env.component_references_resolved == 0
+    assert env.inventory_complete is True
+
+
+def test_environment_component_unavailable_when_component_absent() -> None:
+    result = _env_result(component_rows=())
+    env = result.environment
+    assert env.component_references_unavailable == 8
+    assert env.rows_unavailable_basis == 8
+    assert env.inventory_complete is False
+
+
+def test_environment_duplicate_primary_keys_case_insensitive() -> None:
+    result = _env_result(
+        environment_rows=(
+            ("env.same", "=VAR.A", "One", "CMP.A"),
+            ("ENV.SAME", "=VAR.B", "Two", "CMP.B"),  # duplicate folding
+        )
+    )
+    env = result.environment
+    assert (env.unique_keys, env.duplicate_keys) == (1, 1)
+
+
+def test_environment_malformed_required_cells_counted() -> None:
+    result = _env_result(
+        environment_rows=(
+            (None, "=VAR.A", "One", "CMP.A"),      # null PK
+            ("env.b", None, "One", "CMP.A"),       # null Name
+            ("env.c", "=VAR.C", None, None),       # null Component_
+            ("env.d", "=VAR.D", "One", "CMP.B"),   # control
+        )
+    )
+    env = result.environment
+    assert (env.rows_read, env.rows_decoded, env.rows_invalid) == (4, 1, 3)
+    assert env.component_references_invalid == 1
+    assert env.component_references_resolved == 1
+    # null Value classified, not treated as a defect
+    assert env.value_classes["null"] == 1
+
+
+def test_environment_declared_empty() -> None:
+    result = _env_result(
+        environment_rows=(),
+        declared_empty_tables=("environment",),
+    )
+    env = result.environment
+    assert env.status == "empty" and env.decoded is True
+    assert env.rows_read == 0 and env.unique_keys == 0
+    assert env.inventory_complete is True
+
+
+def test_environment_table_absent_by_default() -> None:
+    result = _env_result(environment_rows=())
+    env = result.environment
+    assert env.status == "environment_table_absent"
+    assert env.decoded is False and env.attempted is True
+    assert env.rows_read == 0
+
+
+def test_environment_truncated_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from malguard.analyzers.msi import database
+
+    original = database._MAX_ENVIRONMENT_ROWS
+    try:
+        database._MAX_ENVIRONMENT_ROWS = 3
+        result = _env_result()
+    finally:
+        database._MAX_ENVIRONMENT_ROWS = original
+    env = result.environment
+    assert env.rows_read == 8 and env.rows_truncated is True
+    assert env.rows_decoded == 3
+    assert env.inventory_complete is False
+    assert env.unique_keys == 3
+
+
+def test_environment_vocabulary() -> None:
+    from malguard.analyzers.msi.database import (
+        ENVIRONMENT_PREFIX_OPERATIONS,
+        ENVIRONMENT_STATUSES,
+        ENVIRONMENT_VALUE_CLASSES,
+    )
+
+    assert set(ENVIRONMENT_STATUSES) == {
+        "not_attempted", "decoded", "empty", "environment_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+    assert set(ENVIRONMENT_PREFIX_OPERATIONS) == {
+        "set", "create_if_absent", "remove_on_uninstall",
+        "remove_on_install_match", "machine_scope", "none",
+        "unknown_syntax",
+    }
+    assert set(ENVIRONMENT_VALUE_CLASSES) == {
+        "null", "empty", "append_marker", "prepend_marker",
+        "formatted_marker", "plain", "unknown_syntax", "invalid",
+    }
+
+
+def test_environment_survives_cfb_layouts() -> None:
+    for kwargs in ({"sector_shift": 12}, {"mangled": False}):
+        result = _env_result(**kwargs)
+        assert result.environment.status == "decoded", kwargs
+        assert result.environment.rows_decoded == 8, kwargs
+
+
+def test_environment_shared_failure_mirror() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(pool_override=b"\x00\x00\x00")
+    )
+    assert result.environment.attempted is True
+    assert result.environment.decoded is False
+    assert result.environment.status == result.files.status
+
+
+def test_environment_identifiers_never_serialized() -> None:
+    import json
+
+    result = _env_result(
+        environment_rows=(
+            ("env.supersecret", "=SECRET_VARIABLE", "SecretPath%PATH%",
+             "CMP.A"),
+        ),
+    )
+    env = result.environment
+    assert env.rows_decoded == 1
+    payload = env.as_payload()
+    assert set(payload) == {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_keys", "duplicate_keys",
+        "name_prefix_counts", "documented_invalid_combinations",
+        "unknown_syntax_names", "machine_scope_rows", "value_classes",
+        "plus_prefix_with_tilde_values", "component_references_resolved",
+        "component_references_unresolved", "component_references_ambiguous",
+        "component_references_unavailable", "component_references_invalid",
+        "rows_unavailable_basis", "inventory_complete",
+    }
+    serialized = json.dumps(payload, ensure_ascii=False)
+    for secret in ("env.", "secret", "cmp.a", "variable", "path"):
+        assert secret.lower() not in serialized.lower(), secret
+
+
+def test_features_summary_wires_environment(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            component_rows=("CMP.A", "CMP.B"),
+            environment_rows=ENV_ROWS_BASE[:2],
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["environment_status"] == "decoded"
+    assert features["environment_decoded"] is True
+    envi = features["environment_inventory"]
+    assert envi["rows_decoded"] == 2
+    assert envi["name_prefix_counts"]["set"] == 1
+    assert envi["name_prefix_counts"]["create_if_absent"] == 1
     assert not any(
         "risk" in key or "verdict" in key for key in features
     )

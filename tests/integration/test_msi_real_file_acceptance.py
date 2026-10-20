@@ -1999,3 +1999,109 @@ class TestRealIniInventories:
             # absent table: nothing package-provided can appear at all
             for secret in ("node", "mercurial", "wix", "appdata", "runtime"):
                 assert secret.lower() not in serialized.lower(), secret
+
+
+class TestRealEnvironmentInventory:
+    """Environment-table declarations decoded from the real packages.
+
+    Every public field is an aggregate count or fixed classification: no
+    Environment key, no variable name, no value text and no identifier
+    is ever serialized. No machine environment is read, enumerated or
+    modified, no property is expanded, and no declared row implies any
+    environment change will occur.
+    """
+
+    def test_node_environment_inventory(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        inv = decode_database_inventory(_real_node_msi().read_bytes())
+        env = inv.environment
+        assert env.status == "decoded" and env.decoded
+        assert (env.rows_read, env.rows_decoded, env.rows_invalid) == (2, 2, 0)
+        assert (env.unique_keys, env.duplicate_keys) == (2, 0)
+        assert env.name_prefix_counts["set"] == 2
+        assert env.name_prefix_counts["remove_on_uninstall"] == 2
+        assert env.machine_scope_rows == 1
+        assert env.documented_invalid_combinations == 0
+        assert env.unknown_syntax_names == 0
+        assert env.value_classes["append_marker"] == 2
+        assert sum(env.value_classes.values()) == 2
+        assert env.plus_prefix_with_tilde_values == 0
+        assert env.component_references_resolved == 2
+        assert env.rows_unavailable_basis == 0
+        assert env.inventory_complete is True
+        serialized = json.dumps(env.as_payload(), ensure_ascii=False)
+        for marker in ("=", "path", "node", "var"):
+            # the payload carries fixed classification labels only: no
+            # prefix punctuation shape, no variable, no value text
+            assert marker.lower() not in serialized.lower(), marker
+
+    def test_mercurial_environment_inventory(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        inv = decode_database_inventory(_real_mercurial_msi().read_bytes())
+        env = inv.environment
+        assert env.status == "decoded" and env.decoded
+        assert (env.rows_read, env.rows_decoded, env.rows_invalid) == (1, 1, 0)
+        assert env.name_prefix_counts["set"] == 1
+        assert env.name_prefix_counts["remove_on_uninstall"] == 1
+        assert env.machine_scope_rows == 1
+        assert env.value_classes["append_marker"] == 1
+        assert env.component_references_resolved == 1
+        assert env.inventory_complete is True
+
+    def test_wix_environment_inventory(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        inv = decode_database_inventory(_real_wix_msi().read_bytes())
+        env = inv.environment
+        assert env.status == "decoded" and env.decoded
+        assert (env.rows_read, env.rows_decoded, env.rows_invalid) == (2, 2, 0)
+        assert env.name_prefix_counts["set"] == 2
+        assert env.name_prefix_counts["remove_on_uninstall"] == 2
+        assert env.machine_scope_rows == 2
+        assert env.value_classes["append_marker"] == 1
+        assert env.value_classes["formatted_marker"] == 1
+        assert env.component_references_resolved == 2
+        assert env.inventory_complete is True
+
+    def test_features_summary_environment_wiring(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_mercurial_msi())
+        assert features["environment_status"] == "decoded"
+        assert features["environment_decoded"] is True
+        envi = features["environment_inventory"]
+        assert envi["rows_read"] == 1 and envi["rows_decoded"] == 1
+        assert envi["name_prefix_counts"]["machine_scope"] == 1
+        assert not any(
+            "risk" in key or "verdict" in key for key in features
+        )
+        assert features["table_contents_decoded"] is False
+
+    def test_summary_schema_stable_and_private(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.package import inspect_msi_file
+
+        summary = inspect_msi_file(_real_node_msi())
+        payload = summary.environment_inventory
+        assert set(payload) == {
+            "status", "detail", "decoded", "rows_read", "rows_decoded",
+            "rows_invalid", "rows_truncated", "unique_keys",
+            "duplicate_keys", "name_prefix_counts",
+            "documented_invalid_combinations", "unknown_syntax_names",
+            "machine_scope_rows", "value_classes",
+            "plus_prefix_with_tilde_values",
+            "component_references_resolved",
+            "component_references_unresolved",
+            "component_references_ambiguous",
+            "component_references_unavailable",
+            "component_references_invalid", "rows_unavailable_basis",
+            "inventory_complete",
+        }
+        serialized = json.dumps(payload, ensure_ascii=False)
+        for secret in ("pathext", "appdata", "runtime", "node"):
+            assert secret.lower() not in serialized.lower(), secret

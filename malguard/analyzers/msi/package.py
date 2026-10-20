@@ -145,6 +145,13 @@ class MsiSummary:
     remove_ini_files_status: str = "not_attempted"
     remove_ini_files_detail: str | None = None
     remove_ini_files_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- Environment table (bounded declaration inventory; no machine
+    # environment is ever read, enumerated or modified, and no variable
+    # name or value is ever surfaced) ----
+    environment_attempted: bool = False
+    environment_status: str = "not_attempted"
+    environment_detail: str | None = None
+    environment_inventory: dict[str, object] = field(default_factory=dict)
     # ---- Feature table (bounded; resolution basis only, keys withheld) ----
     feature_attempted: bool = False
     feature_status: str = "not_attempted"
@@ -301,6 +308,11 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.remove_ini_files_status = remove_ini_files.status
     summary.remove_ini_files_detail = remove_ini_files.detail
     summary.remove_ini_files_inventory = remove_ini_files.as_payload()
+    environment = attempt.environment
+    summary.environment_attempted = environment.attempted
+    summary.environment_status = environment.status
+    summary.environment_detail = environment.detail
+    summary.environment_inventory = environment.as_payload()
     features = attempt.features
     summary.feature_attempted = features.attempted
     summary.feature_status = features.status

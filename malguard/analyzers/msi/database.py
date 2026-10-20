@@ -128,6 +128,10 @@ __all__ = [
     "RemoveIniFileInventory",
     "REMOVE_INI_FILE_STATUSES",
     "REMOVE_INI_FILE_ACTIONS",
+    "EnvironmentInventory",
+    "ENVIRONMENT_STATUSES",
+    "ENVIRONMENT_PREFIX_OPERATIONS",
+    "ENVIRONMENT_VALUE_CLASSES",
     "SHORTCUT_TARGET_CATEGORIES",
     "SHORTCUT_NAME_REPRESENTATIONS",
     "SHORTCUT_SHOW_CMD_VALUES",
@@ -712,6 +716,52 @@ INI_FIELD_CLASSES: tuple[str, ...] = (
     "invalid",
 )
 
+#: Honest, mutually exclusive outcomes of one Environment-table decode.
+ENVIRONMENT_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "environment_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
+#: Documented Environment ``Name`` prefix operations. The five documented
+#: leading characters are counted per row (they combine: ``=-``, ``!-``,
+#: ``*-`` are documented valid); ``none`` means no prefix character, and
+#: ``unknown_syntax`` means a name consisting only of prefix characters
+#: with no variable name. Documented invalid combinations (``=+``, ``!+``,
+#: ``!=``) are counted separately and never reinterpreted.
+ENVIRONMENT_PREFIX_OPERATIONS: tuple[str, ...] = (
+    "set",
+    "create_if_absent",
+    "remove_on_uninstall",
+    "remove_on_install_match",
+    "machine_scope",
+    "none",
+    "unknown_syntax",
+)
+
+#: Documented Environment ``Value`` classifications. ``[~]`` is the
+#: documented shared-value null marker: leading means append and trailing
+#: means prepend to the existing value; both is an unknown shape and
+#: counted as ``unknown_syntax``. ``null`` and ``empty`` stay distinct
+#: (a blank value is the documented removal form). Markers are counted
+#: as opaque presence only, never expanded or evaluated.
+ENVIRONMENT_VALUE_CLASSES: tuple[str, ...] = (
+    "null",
+    "empty",
+    "append_marker",
+    "prepend_marker",
+    "formatted_marker",
+    "plain",
+    "unknown_syntax",
+    "invalid",
+)
+
 #: Documented Shortcut target categories (Microsoft Learn "Shortcut
 #: Table"): the Target column is of type *Shortcut* — an advertised
 #: shortcut's Target is a foreign key into the Feature table (not
@@ -861,6 +911,7 @@ _MAX_REMOVEFILE_BYTES = 256 * 1024
 _MAX_REMOVEFOLDER_BYTES = 128 * 1024
 _MAX_INIFILE_BYTES = 256 * 1024
 _MAX_REMOVEINIFILE_BYTES = 128 * 1024
+_MAX_ENVIRONMENT_BYTES = 128 * 1024
 _MAX_DEFAULTDIR_LENGTH = 256
 _MAX_TABLES_CATALOG_BYTES = 256 * 1024
 _MAX_FILE_ROWS = 20000
@@ -892,6 +943,7 @@ _MAX_REMOVEFILE_ROWS = 8192
 _MAX_REMOVEFOLDER_ROWS = 4096
 _MAX_INIFILE_ROWS = 8192
 _MAX_REMOVEINIFILE_ROWS = 4096
+_MAX_ENVIRONMENT_ROWS = 4096
 _MAX_DIRECTORY_KEY_LENGTH = 128  # bounded analyzer limit; merge-module
 # style dotted identifiers legitimately exceed short name lengths
 _MAX_TABLES_CATALOG_ROWS = 4096
@@ -969,6 +1021,7 @@ _READER_CAPS: dict[str, int] = {
     "removefolder": _MAX_REMOVEFOLDER_BYTES,
     "inifile": _MAX_INIFILE_BYTES,
     "removeinifile": _MAX_REMOVEINIFILE_BYTES,
+    "environment": _MAX_ENVIRONMENT_BYTES,
     "_tables": 64 * 1024,
 }
 
@@ -2370,6 +2423,81 @@ class RemoveIniFileInventory:
 
 
 @dataclass
+class EnvironmentInventory:
+    """One bounded, honest attempt at the Environment table.
+
+    Decodes documented environment-variable declarations: ``Environment``
+    is the required primary key, ``Component_`` the required controlling
+    component, ``Name`` carries the documented prefix characters (``=``,
+    ``+``, ``-``, ``!``, ``*`` - combinable, with ``=+``, ``!+``, ``!=``
+    documented invalid) and ``Value`` is a nullable Formatted cell where
+    the documented ``[~]`` marker means append (leading) or prepend
+    (trailing). Every prefix, marker and value is classified as opaque
+    presence only: no variable name, no value text, no property is ever
+    serialized, expanded or evaluated, no real machine environment is
+    read, enumerated or modified, and no declared row implies any
+    environment change will occur. None of this is a risk input.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_keys: int = 0
+    duplicate_keys: int = 0
+    name_prefix_counts: dict[str, int] = field(
+        default_factory=lambda: dict.fromkeys(ENVIRONMENT_PREFIX_OPERATIONS, 0)
+    )
+    documented_invalid_combinations: int = 0
+    unknown_syntax_names: int = 0
+    machine_scope_rows: int = 0
+    value_classes: dict[str, int] = field(
+        default_factory=lambda: dict.fromkeys(ENVIRONMENT_VALUE_CLASSES, 0)
+    )
+    plus_prefix_with_tilde_values: int = 0
+    component_references_resolved: int = 0
+    component_references_unresolved: int = 0
+    component_references_ambiguous: int = 0
+    component_references_unavailable: int = 0
+    component_references_invalid: int = 0
+    rows_unavailable_basis: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_keys": self.unique_keys,
+            "duplicate_keys": self.duplicate_keys,
+            "name_prefix_counts": dict(self.name_prefix_counts),
+            "documented_invalid_combinations": (
+                self.documented_invalid_combinations
+            ),
+            "unknown_syntax_names": self.unknown_syntax_names,
+            "machine_scope_rows": self.machine_scope_rows,
+            "value_classes": dict(self.value_classes),
+            "plus_prefix_with_tilde_values": self.plus_prefix_with_tilde_values,
+            "component_references_resolved": self.component_references_resolved,
+            "component_references_unresolved": self.component_references_unresolved,
+            "component_references_ambiguous": self.component_references_ambiguous,
+            "component_references_unavailable": self.component_references_unavailable,
+            "component_references_invalid": self.component_references_invalid,
+            "rows_unavailable_basis": self.rows_unavailable_basis,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
+@dataclass
 class DatabaseInventory:
     """Everything one bounded database decode reports."""
 
@@ -2389,6 +2517,7 @@ class DatabaseInventory:
     remove_folders: RemoveFolderInventory
     ini_files: IniFileInventory
     remove_ini_files: RemoveIniFileInventory
+    environment: EnvironmentInventory
     features: FeatureTableInventory
     directories: DirectoryInventory
 
@@ -6652,6 +6781,234 @@ def _decode_remove_ini_file(
             not truncated and directory_usable and component_usable
         )
     return inventory
+
+
+def _decode_environment(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+) -> EnvironmentInventory:
+    """Decode the bounded Environment table.
+
+    Documented semantics: ``Environment`` (required primary key),
+    ``Component_`` (required controlling component), ``Name`` with the
+    documented prefix characters and ``Value`` as the nullable Formatted
+    cell with the documented ``[~]`` marker. All of it is classified as
+    opaque presence; identifiers and value text never serialized, no
+    real environment is touched, and no installer action is simulated.
+    """
+    inventory = EnvironmentInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(
+        status: str, detail: str | None = None
+    ) -> EnvironmentInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "environment",
+            "environment_table_absent",
+            (
+                (
+                    "environment",
+                    True,
+                    "environment_column_missing_or_not_string",
+                ),
+                ("name", True, "name_column_missing_or_not_string"),
+                ("value", True, "value_column_missing_or_not_string"),
+                ("component_", True, "component_column_missing_or_not_string"),
+            ),
+            "env",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+
+    blocks = _column_blocks(payloads)
+    _cn, (component_status, _cd, _cr, _crd, _crt), _cdir, comp_keys = (
+        _decode_component_table(reader, strings, blocks, declared=declared)
+    )
+    component_known = component_status in ("decoded", "empty") and not _crt
+    component_basis = comp_keys if component_known else None
+
+    component_usable = component_basis is not None
+    truncated = False
+    component_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_ENVIRONMENT_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_ENVIRONMENT_ROWS)
+        key_refs = cells["environment"]
+        name_refs = cells["name"]
+        value_refs = cells["value"]
+        component_refs = cells["component_"]
+        seen_keys: dict[str, int] = {}
+        for row_index in range(processed):
+            try:
+                key_text = _string_cell(key_refs[row_index], strings)
+            except ValueError:
+                key_text = None
+            key_invalid = key_text is None
+            folded_key = key_text.casefold() if key_text is not None else None
+            if folded_key is not None:
+                prior = seen_keys.get(folded_key)
+                if prior is None:
+                    seen_keys[folded_key] = 1
+                else:
+                    seen_keys[folded_key] = prior + 1
+                    inventory.duplicate_keys += 1
+            # Name classification: collect the documented leading prefix
+            # characters, count each documented operation per row, and
+            # keep documented-invalid combinations and prefix-only names
+            # explicitly unknown, never reinterpreted
+            try:
+                name_text = _string_cell(name_refs[row_index], strings)
+            except ValueError:
+                name_text = None
+            name_invalid = name_text is None
+            plus_prefix = False
+            if not name_invalid:
+                index = 0
+                collected: set[str] = set()
+                while index < len(name_text) and name_text[index] in "=+-!*":
+                    collected.add(name_text[index])
+                    index += 1
+                variable = name_text[index:]
+                plus_prefix = "+" in collected
+                if not collected:
+                    inventory.name_prefix_counts["none"] += 1
+                if collected:
+                    if "=" in collected:
+                        inventory.name_prefix_counts["set"] += 1
+                    if "+" in collected:
+                        inventory.name_prefix_counts[
+                            "create_if_absent"
+                        ] += 1
+                    if "-" in collected:
+                        inventory.name_prefix_counts[
+                            "remove_on_uninstall"
+                        ] += 1
+                    if "!" in collected:
+                        inventory.name_prefix_counts[
+                            "remove_on_install_match"
+                        ] += 1
+                    if "*" in collected:
+                        inventory.name_prefix_counts["machine_scope"] += 1
+                        inventory.machine_scope_rows += 1
+                if variable == "":
+                    # a name carrying only prefix characters carries no
+                    # variable name: explicitly unknown syntax
+                    inventory.unknown_syntax_names += 1
+                    inventory.name_prefix_counts["unknown_syntax"] += 1
+                if (
+                    ("=" in collected and "+" in collected)
+                    or ("!" in collected and "+" in collected)
+                    or ("!" in collected and "=" in collected)
+                ):
+                    # documented invalid combinations (=+, !+, !=)
+                    inventory.documented_invalid_combinations += 1
+            # Value classification: the documented [~] marker, null and
+            # empty kept distinct, everything opaque
+            try:
+                value_text = _string_cell(value_refs[row_index], strings)
+            except ValueError:
+                value_text = None
+                inventory.value_classes["invalid"] += 1
+            tilde_value = False
+            if value_text is None:
+                inventory.value_classes["null"] += 1
+            elif value_text == "":
+                inventory.value_classes["empty"] += 1
+            elif (
+                value_text.startswith("[~]")
+                and value_text.endswith("[~]")
+                and len(value_text) >= 6
+            ):
+                # [~] on both ends is an unknown shape, never split
+                inventory.value_classes["unknown_syntax"] += 1
+            elif value_text.startswith("[~]"):
+                inventory.value_classes["append_marker"] += 1
+                tilde_value = True
+            elif value_text.endswith("[~]"):
+                inventory.value_classes["prepend_marker"] += 1
+                tilde_value = True
+            elif "[" in value_text or "%" in value_text:
+                inventory.value_classes["formatted_marker"] += 1
+            else:
+                inventory.value_classes["plain"] += 1
+            try:
+                component_text = _string_cell(
+                    component_refs[row_index], strings
+                )
+            except ValueError:
+                component_text = None
+            component_invalid = component_text is None
+            if key_invalid or name_invalid or component_invalid:
+                # null or unreadable cells in the three required columns
+                # are malformed evidence, not absent relations
+                inventory.rows_invalid += 1
+                if component_invalid:
+                    inventory.component_references_invalid += 1
+                continue
+            inventory.rows_decoded += 1
+            if plus_prefix and tilde_value:
+                # documented mutual exclusion: a '+' prefix (create if
+                # absent) and a [~] marker cannot combine
+                inventory.plus_prefix_with_tilde_values += 1
+            occurrences_c = (
+                component_basis.get(component_text.casefold(), 0)
+                if component_usable
+                else None
+            )
+            _tally_ref(
+                component_counts,
+                occurrences_c,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            if occurrences_c is None:
+                inventory.rows_unavailable_basis += 1
+        inventory.unique_keys = len(seen_keys)
+        inventory.component_references_resolved = component_counts["resolved"]
+        inventory.component_references_unresolved = component_counts[
+            "unresolved"
+        ]
+        inventory.component_references_ambiguous = component_counts["ambiguous"]
+        inventory.component_references_unavailable = component_counts[
+            "unavailable"
+        ]
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+        inventory.inventory_complete = not truncated
+    else:
+        inventory.inventory_complete = not truncated and component_usable
+    return inventory
+
+
 def _decode_shortcuts(
     reader: _BoundedCfbReader,
     strings: list[str],
@@ -7599,6 +7956,12 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            EnvironmentInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
             FeatureTableInventory(
                 attempted=True,
                 decoded=False,
@@ -7648,6 +8011,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
     remove_ini_files = _decode_remove_ini_file(
         reader, strings, payloads, declared, directory_keys
     )
+    environment = _decode_environment(reader, strings, payloads, declared)
     return DatabaseInventory(
         _decode_properties(payloads, strings),
         files,
@@ -7666,6 +8030,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         remove_folders,
         ini_files,
         remove_ini_files,
+        environment,
         features,
         directories,
     )

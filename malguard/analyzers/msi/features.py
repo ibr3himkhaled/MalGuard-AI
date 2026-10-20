@@ -274,6 +274,15 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "remove_ini_files_decoded": summary.remove_ini_files_status
         in ("decoded", "empty"),
         "remove_ini_files_inventory": dict(summary.remove_ini_files_inventory),
+        # ---- bounded Environment declaration inventory (documented
+        # prefix operations and [~] markers counted as opaque presence;
+        # variable names, values and identifiers withheld, aggregates
+        # only, nothing read or changed on any machine) ----
+        "environment_attempted": summary.environment_attempted,
+        "environment_status": summary.environment_status,
+        "environment_decoded": summary.environment_status
+        in ("decoded", "empty"),
+        "environment_inventory": dict(summary.environment_inventory),
         # ---- bounded Directory inventory (documented hierarchy validation;
         # keys withheld, parent/root/cycle aggregates only, no path
         # construction, never a risk input) ----
