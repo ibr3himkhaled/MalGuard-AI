@@ -114,6 +114,13 @@ __all__ = [
     "SHORTCUT_STATUSES",
     "FEATURE_COMPONENTS_STATUSES",
     "CREATE_FOLDER_STATUSES",
+    "RemoveFileInventory",
+    "REMOVE_FILE_STATUSES",
+    "REMOVE_FILE_INSTALL_MODES",
+    "REMOVE_FILE_FILENAME_CLASSES",
+    "RemoveFolderInventory",
+    "REMOVE_FOLDER_STATUSES",
+    "REMOVE_FOLDER_INSTALL_MODES",
     "SHORTCUT_TARGET_CATEGORIES",
     "SHORTCUT_NAME_REPRESENTATIONS",
     "SHORTCUT_SHOW_CMD_VALUES",
@@ -616,6 +623,32 @@ CREATE_FOLDER_STATUSES: tuple[str, ...] = (
     "schema_unsupported",
 )
 
+#: Honest, mutually exclusive outcomes of one RemoveFile-table decode.
+REMOVE_FILE_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "remove_file_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
+#: Honest, mutually exclusive outcomes of one RemoveFolder-table decode.
+REMOVE_FOLDER_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "remove_folder_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
 #: Documented Shortcut target categories (Microsoft Learn "Shortcut
 #: Table"): the Target column is of type *Shortcut* — an advertised
 #: shortcut's Target is a foreign key into the Feature table (not
@@ -761,6 +794,8 @@ _MAX_DIRECTORY_BYTES = 256 * 1024
 _MAX_FEATURE_BYTES = 512 * 1024
 _MAX_FEATURE_COMPONENTS_BYTES = 256 * 1024
 _MAX_CREATEFOLDER_BYTES = 256 * 1024
+_MAX_REMOVEFILE_BYTES = 256 * 1024
+_MAX_REMOVEFOLDER_BYTES = 128 * 1024
 _MAX_DEFAULTDIR_LENGTH = 256
 _MAX_TABLES_CATALOG_BYTES = 256 * 1024
 _MAX_FILE_ROWS = 20000
@@ -788,6 +823,8 @@ _MAX_DIRECTORY_ROWS = 4096
 _MAX_FEATURE_ROWS = 4096
 _MAX_FEATURE_COMPONENTS_ROWS = 8192
 _MAX_CREATEFOLDER_ROWS = 4096
+_MAX_REMOVEFILE_ROWS = 8192
+_MAX_REMOVEFOLDER_ROWS = 4096
 _MAX_DIRECTORY_KEY_LENGTH = 128  # bounded analyzer limit; merge-module
 # style dotted identifiers legitimately exceed short name lengths
 _MAX_TABLES_CATALOG_ROWS = 4096
@@ -861,6 +898,8 @@ _READER_CAPS: dict[str, int] = {
     "feature": _MAX_FEATURE_BYTES,
     "featurecomponents": _MAX_FEATURE_COMPONENTS_BYTES,
     "createfolder": _MAX_CREATEFOLDER_BYTES,
+    "removefile": _MAX_REMOVEFILE_BYTES,
+    "removefolder": _MAX_REMOVEFOLDER_BYTES,
     "_tables": 64 * 1024,
 }
 
@@ -1885,6 +1924,196 @@ class CreateFolderInventory:
         }
 
 
+#: Documented RemoveFile/RemoveFolder InstallMode values. Anything else
+#: (including a null cell in a required integer column) is counted under
+#: ``unknown`` and never guessed.
+REMOVE_FILE_INSTALL_MODES: tuple[str, ...] = (
+    "on_install",
+    "on_remove",
+    "on_both",
+    "unknown",
+)
+
+REMOVE_FOLDER_INSTALL_MODES: tuple[str, ...] = (
+    "on_install",
+    "on_remove",
+    "on_both",
+    "unknown",
+)
+
+#: Documented-safe classifications of a RemoveFile ``FileName`` cell.
+#: ``null_folder_removal`` is the documented meaning of a *null* FileName:
+#: the declared folder is removed only when empty. Wildcards are recognised
+#: as the documented ``*``/``?`` characters, ``short_long_pair`` as the
+#: Filename ``short|long`` syntax; none of these classes is ever expanded,
+#: resolved against a filesystem, or proven to match a real file.
+REMOVE_FILE_FILENAME_CLASSES: tuple[str, ...] = (
+    "null_folder_removal",
+    "empty",
+    "wildcard",
+    "short_long_pair",
+    "plain",
+    "invalid",
+)
+
+
+@dataclass
+class RemoveFileInventory:
+    """One bounded, honest attempt at the RemoveFile table.
+
+    Decodes the documented file-removal declarations: ``FileKey`` is the
+    required primary key, ``Component_`` the controlling component and
+    ``DirProperty`` a *property* reference whose value is assumed to
+    resolve to the folder path (documented sources include the Directory
+    table, AppSearch properties and any other full-path property, so a
+    miss against a complete Directory inventory is classified
+    ``dirproperty_not_in_directory``, never a proven dangling reference).
+    ``FileName`` is a nullable WildCardFilename where null is the
+    documented empty-folder-only removal. ``InstallMode`` uses the
+    documented shared 1/2/3 constants. Every public field is an
+    aggregate count, a status, or a fixed classification label: no file
+    key, no component identifier, no directory property name, no
+    filename and no path is ever serialized. Nothing is deleted, no
+    path is resolved against any filesystem, no wildcard is evaluated,
+    and a declared removal is never evidence that a file exists or that
+    an uninstaller will remove it. None of this is a risk input.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_keys: int = 0
+    duplicate_keys: int = 0
+    folder_removal_declarations: int = 0
+    filename_classes: dict[str, int] = field(
+        default_factory=lambda: dict.fromkeys(REMOVE_FILE_FILENAME_CLASSES, 0)
+    )
+    install_mode_counts: dict[str, int] = field(
+        default_factory=lambda: dict.fromkeys(REMOVE_FILE_INSTALL_MODES, 0)
+    )
+    component_references_resolved: int = 0
+    component_references_unresolved: int = 0
+    component_references_ambiguous: int = 0
+    component_references_unavailable: int = 0
+    component_references_invalid: int = 0
+    dirproperty_in_directory: int = 0
+    dirproperty_not_in_directory: int = 0
+    dirproperty_ambiguous: int = 0
+    dirproperty_unavailable: int = 0
+    dirproperty_invalid: int = 0
+    rows_unavailable_basis: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_keys": self.unique_keys,
+            "duplicate_keys": self.duplicate_keys,
+            "folder_removal_declarations": self.folder_removal_declarations,
+            "filename_classes": dict(self.filename_classes),
+            "install_mode_counts": dict(self.install_mode_counts),
+            "component_references_resolved": self.component_references_resolved,
+            "component_references_unresolved": self.component_references_unresolved,
+            "component_references_ambiguous": self.component_references_ambiguous,
+            "component_references_unavailable": self.component_references_unavailable,
+            "component_references_invalid": self.component_references_invalid,
+            "dirproperty_in_directory": self.dirproperty_in_directory,
+            "dirproperty_not_in_directory": self.dirproperty_not_in_directory,
+            "dirproperty_ambiguous": self.dirproperty_ambiguous,
+            "dirproperty_unavailable": self.dirproperty_unavailable,
+            "dirproperty_invalid": self.dirproperty_invalid,
+            "rows_unavailable_basis": self.rows_unavailable_basis,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
+@dataclass
+class RemoveFolderInventory:
+    """One bounded, honest attempt at the RemoveFolder table.
+
+    Decodes the declared folder-removal associations. ``Directory_`` is
+    the primary key and a Directory-table reference (unlike the
+    RemoveFile ``DirProperty`` *property* reference, a miss against a
+    complete Directory basis here is a genuine unresolved reference);
+    ``Component_`` is the required controlling component and
+    ``InstallMode`` uses the documented shared RemoveFile-family 1/2/3
+    constants. Windows Installer documentation no longer publishes a
+    dedicated RemoveFolder page, so the column semantics are recorded
+    from the package's own ``_Columns`` schema and only the documented
+    shared InstallMode constants are labelled. Every public field is an
+    aggregate count or status: no directory identifier, component name
+    or path is ever serialized. Nothing is deleted, no path is resolved
+    against any filesystem, no installer action is simulated, and a
+    declared folder removal is never evidence that a folder exists or
+    will be removed. None of this is a risk input.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_keys: int = 0
+    duplicate_keys: int = 0
+    install_mode_counts: dict[str, int] = field(
+        default_factory=lambda: dict.fromkeys(REMOVE_FOLDER_INSTALL_MODES, 0)
+    )
+    directory_references_resolved: int = 0
+    directory_references_unresolved: int = 0
+    directory_references_ambiguous: int = 0
+    directory_references_unavailable: int = 0
+    directory_references_invalid: int = 0
+    component_references_resolved: int = 0
+    component_references_unresolved: int = 0
+    component_references_ambiguous: int = 0
+    component_references_unavailable: int = 0
+    component_references_invalid: int = 0
+    rows_unavailable_basis: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_keys": self.unique_keys,
+            "duplicate_keys": self.duplicate_keys,
+            "install_mode_counts": dict(self.install_mode_counts),
+            "directory_references_resolved": self.directory_references_resolved,
+            "directory_references_unresolved": self.directory_references_unresolved,
+            "directory_references_ambiguous": self.directory_references_ambiguous,
+            "directory_references_unavailable": self.directory_references_unavailable,
+            "directory_references_invalid": self.directory_references_invalid,
+            "component_references_resolved": self.component_references_resolved,
+            "component_references_unresolved": self.component_references_unresolved,
+            "component_references_ambiguous": self.component_references_ambiguous,
+            "component_references_unavailable": self.component_references_unavailable,
+            "component_references_invalid": self.component_references_invalid,
+            "rows_unavailable_basis": self.rows_unavailable_basis,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
 @dataclass
 class DatabaseInventory:
     """Everything one bounded database decode reports."""
@@ -1901,6 +2130,8 @@ class DatabaseInventory:
     shortcuts: ShortcutInventory
     feature_components: FeatureComponentsInventory
     create_folder: CreateFolderInventory
+    remove_files: RemoveFileInventory
+    remove_folders: RemoveFolderInventory
     features: FeatureTableInventory
     directories: DirectoryInventory
 
@@ -5197,6 +5428,519 @@ def _decode_create_folder(
     return inventory
 
 
+class _TableRefusal(Exception):
+    """Internal: one honest terminal status for an optional table.
+
+    Raised by ``_open_table`` so every new association/inventory decoder
+    can share the identical established stream-status and schema gate.
+    Carries only project status labels, never package-provided text.
+    """
+
+    def __init__(self, status: str, detail: str | None = None) -> None:
+        super().__init__(status)
+        self.status = status
+        self.detail = detail
+
+
+def _open_table(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None,
+    logical: str,
+    table_absent_status: str,
+    required: tuple[tuple[str, bool, str], ...],
+    missing_label: str,
+) -> tuple[list[tuple[str, int, bool]], bytes | None, bool]:
+    """Shared stream/schema gate for the optional-table decoders.
+
+    Establishes presence through the validated `_Tables` mechanism
+    (`declared` keeps absent and declared-empty distinct), validates the
+    actual `_Columns` schema and checks every required column's type.
+    ``required`` entries are ``(column_name, must_be_string, detail)``
+    where ``detail`` is the fixed failure label. Returns ``(columns,
+    payload, declared_empty)``; raises ``_TableRefusal`` otherwise.
+    """
+    blocks = _column_blocks(payloads)
+    if blocks is None:
+        raise _TableRefusal("unreadable", "column_rows_misaligned")
+    stream_status, stream_detail, payload = _table_stream_status(
+        reader, logical, declared
+    )
+    if stream_status == "absent":
+        raise _TableRefusal(table_absent_status, None)
+    if stream_status not in ("present", "empty"):
+        raise _TableRefusal(stream_status, stream_detail)
+    declared_empty = stream_status == "empty"
+    try:
+        columns = _table_schema(strings, blocks, logical)
+    except ValueError as exc:
+        raise _TableRefusal("schema_unsupported", str(exc)) from exc
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    for name, must_be_string, detail in required:
+        if name not in widths:
+            raise _TableRefusal("schema_unsupported", f"{missing_label}:{detail}")
+        if must_be_string and not widths[name][1]:
+            raise _TableRefusal("schema_unsupported", f"{missing_label}:{detail}")
+    return columns, payload, declared_empty
+
+
+def _range_cells(
+    cells: dict[str, list[int]],
+    max_rows: int,
+) -> tuple[int, bool]:
+    """Bounded row slice semantics: ``(processed, truncated)``."""
+    rows = len(next(iter(cells.values()))) if cells else 0
+    return min(rows, max_rows), rows > max_rows
+
+
+def _tally_ref(
+    counts: dict[str, int],
+    occurrences: int | None,
+    resolved_key: str,
+    unresolved_key: str,
+    ambiguous_key: str,
+    unavailable_key: str,
+) -> str:
+    """One reference resolution against a fold-count basis.
+
+    Returns the elementary status label: ``resolved`` for a unique hit,
+    ``unresolved`` only against a complete basis, ``ambiguous`` on a
+    duplicate target key, ``unavailable`` when the basis itself is
+    unusable (partial inventories never fabricate dangling claims).
+    """
+    if occurrences is None:
+        counts[unavailable_key] = counts.get(unavailable_key, 0) + 1
+        return "unavailable"
+    if occurrences == 1:
+        counts[resolved_key] = counts.get(resolved_key, 0) + 1
+        return "resolved"
+    if occurrences > 1:
+        counts[ambiguous_key] = counts.get(ambiguous_key, 0) + 1
+        return "ambiguous"
+    counts[unresolved_key] = counts.get(unresolved_key, 0) + 1
+    return "unresolved"
+
+
+def _install_mode_class(raw: int, width: int) -> str:
+    """Documented RemoveFile/RemoveFolder InstallMode classification.
+
+    The shared documented enum: 1 = on install, 2 = on remove, 3 = on
+    both. Anything else (including null) stays explicitly unknown —
+    never guessed, never a risk input.
+    """
+    value = _int_cell(raw, width)
+    return {1: "on_install", 2: "on_remove", 3: "on_both"}.get(value, "unknown")
+
+
+def _decode_remove_file(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+    directory_keys: dict[str, int] | None = None,
+) -> RemoveFileInventory:
+    """Decode the bounded RemoveFile table.
+
+    Documented semantics: ``FileKey`` is the required primary key,
+    ``Component_`` and ``DirProperty`` are required identifiers,
+    ``FileName`` is a *nullable* WildCardFilename where null means the
+    declared folder is removed when empty, and ``InstallMode`` uses the
+    documented shared 1/2/3 constants. ``DirProperty`` is documented as
+    a *property* reference - it may name a Directory-table row or any
+    other full-path property (AppSearch etc.), so a miss against a
+    complete Directory inventory is classified as
+    ``dirproperty_not_in_directory``, never a proven dangling reference.
+    No folder is touched, no file is removed and no path is resolved;
+    counts and classes only, identifiers never serialized.
+    """
+    inventory = RemoveFileInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(status: str, detail: str | None = None) -> RemoveFileInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "removefile",
+            "remove_file_table_absent",
+            (
+                ("filekey", True, "filekey_column_missing_or_not_string"),
+                (
+                    "component_",
+                    True,
+                    "component_column_missing_or_not_string",
+                ),
+                ("filename", True, "filename_column_missing_or_not_string"),
+                (
+                    "dirproperty",
+                    True,
+                    "dirproperty_column_missing_or_not_string",
+                ),
+                ("installmode", False, "installmode_column_missing"),
+            ),
+            "rf",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+
+    # Reference bases, mirroring the CreateFolder decoder: one reuse of
+    # the bounded Component-name decode, plus the validated Directory
+    # fold-counts handed down from the Directory decode (``None`` means
+    # the Directory basis itself is absent/truncated/unsupported, so
+    # neither in-directory nor not-in-directory claims are supportable).
+    blocks = _column_blocks(payloads)
+    _cn, (component_status, _cd, _cr, _crd, _crt), _cdir, comp_keys = (
+        _decode_component_table(reader, strings, blocks, declared=declared)
+    )
+    component_known = component_status in ("decoded", "empty") and not _crt
+    component_basis = comp_keys if component_known else None
+
+    directory_usable = directory_keys is not None
+    component_usable = component_basis is not None
+    truncated = False
+    component_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    dirproperty_counts = {"in": 0, "out": 0, "amb": 0, "un": 0}
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_REMOVEFILE_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_REMOVEFILE_ROWS)
+        key_refs = cells["filekey"]
+        component_refs = cells["component_"]
+        filename_refs = cells["filename"]
+        dirproperty_refs = cells["dirproperty"]
+        install_mode_raw = cells["installmode"]
+        install_width = widths["installmode"][0]
+        seen_keys: dict[str, int] = {}
+        for row_index in range(processed):
+            try:
+                key_text = _string_cell(key_refs[row_index], strings)
+            except ValueError:
+                key_text = None
+            try:
+                component_text = _string_cell(
+                    component_refs[row_index], strings
+                )
+            except ValueError:
+                component_text = None
+            try:
+                dirproperty_text = _string_cell(
+                    dirproperty_refs[row_index], strings
+                )
+            except ValueError:
+                dirproperty_text = None
+            key_invalid = key_text is None
+            component_invalid = component_text is None
+            dirproperty_invalid = dirproperty_text is None
+            # FileName classification runs for every processed row: a
+            # null cell is the documented empty-folder-only removal, an
+            # unreadable cell is malformed evidence, and none of these
+            # classes is ever expanded or matched against a filesystem.
+            try:
+                filename_text = _string_cell(filename_refs[row_index], strings)
+            except ValueError:
+                filename_text = None
+                inventory.filename_classes["invalid"] += 1
+            if filename_text is None:
+                inventory.filename_classes["null_folder_removal"] += 1
+                inventory.folder_removal_declarations += 1
+            elif filename_text == "":
+                inventory.filename_classes["empty"] += 1
+            elif "|" in filename_text:
+                inventory.filename_classes["short_long_pair"] += 1
+            elif "*" in filename_text or "?" in filename_text:
+                inventory.filename_classes["wildcard"] += 1
+            else:
+                inventory.filename_classes["plain"] += 1
+            folded_key = key_text.casefold() if key_text is not None else None
+            if folded_key is not None:
+                prior = seen_keys.get(folded_key)
+                if prior is None:
+                    seen_keys[folded_key] = 1
+                else:
+                    seen_keys[folded_key] = prior + 1
+                    inventory.duplicate_keys += 1
+            if key_invalid or component_invalid or dirproperty_invalid:
+                # null or unreadable cells in the three required
+                # identifier columns are malformed evidence, not absent
+                # relations; the row is counted and never discarded
+                inventory.rows_invalid += 1
+                if component_invalid:
+                    inventory.component_references_invalid += 1
+                if dirproperty_invalid:
+                    inventory.dirproperty_invalid += 1
+                continue
+            inventory.rows_decoded += 1
+            inventory.install_mode_counts[
+                _install_mode_class(
+                    install_mode_raw[row_index], install_width
+                )
+            ] += 1
+            occurrences_d = (
+                directory_keys.get(dirproperty_text.casefold(), 0)
+                if directory_usable
+                else None
+            )
+            _tally_ref(
+                dirproperty_counts,
+                occurrences_d,
+                "in",
+                "out",
+                "amb",
+                "un",
+            )
+            occurrences_c = (
+                component_basis.get(component_text.casefold(), 0)
+                if component_usable
+                else None
+            )
+            _tally_ref(
+                component_counts,
+                occurrences_c,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            if occurrences_d is None or occurrences_c is None:
+                # an incomplete basis can never yield a definitive claim
+                inventory.rows_unavailable_basis += 1
+        inventory.unique_keys = len(seen_keys)
+        inventory.component_references_resolved = component_counts["resolved"]
+        inventory.component_references_unresolved = component_counts[
+            "unresolved"
+        ]
+        inventory.component_references_ambiguous = component_counts["ambiguous"]
+        inventory.component_references_unavailable = component_counts[
+            "unavailable"
+        ]
+        inventory.dirproperty_in_directory = dirproperty_counts["in"]
+        inventory.dirproperty_not_in_directory = dirproperty_counts["out"]
+        inventory.dirproperty_ambiguous = dirproperty_counts["amb"]
+        inventory.dirproperty_unavailable = dirproperty_counts["un"]
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+        # zero declared rows: every present row (none) is classified, so
+        # the coverage itself is complete regardless of reference bases
+        inventory.inventory_complete = not truncated
+    else:
+        inventory.inventory_complete = (
+            not truncated and directory_usable and component_usable
+        )
+    return inventory
+
+
+def _decode_remove_folder(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+    directory_keys: dict[str, int] | None = None,
+) -> RemoveFolderInventory:
+    """Decode the bounded RemoveFolder table.
+
+    ``Directory_`` is both primary key and a genuine Directory-table
+    reference (a miss against a complete Directory basis is a real
+    unresolved reference here, unlike RemoveFile's ``DirProperty``
+    property reference). ``Component_`` is the required controlling
+    component and ``InstallMode`` uses the documented shared RemoveFile
+    family constants. Counts and classes only, identifiers never
+    serialized, nothing deleted or resolved on any filesystem.
+    """
+    inventory = RemoveFolderInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(status: str, detail: str | None = None) -> RemoveFolderInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "removefolder",
+            "remove_folder_table_absent",
+            (
+                (
+                    "directory_",
+                    True,
+                    "directory_column_missing_or_not_string",
+                ),
+                (
+                    "component_",
+                    True,
+                    "component_column_missing_or_not_string",
+                ),
+                ("installmode", False, "installmode_column_missing"),
+            ),
+            "rfld",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+
+    blocks = _column_blocks(payloads)
+    _cn, (component_status, _cd, _cr, _crd, _crt), _cdir, comp_keys = (
+        _decode_component_table(reader, strings, blocks, declared=declared)
+    )
+    component_known = component_status in ("decoded", "empty") and not _crt
+    component_basis = comp_keys if component_known else None
+
+    directory_usable = directory_keys is not None
+    component_usable = component_basis is not None
+    truncated = False
+    directory_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    component_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_REMOVEFOLDER_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_REMOVEFOLDER_ROWS)
+        directory_refs = cells["directory_"]
+        component_refs = cells["component_"]
+        install_mode_raw = cells["installmode"]
+        install_width = widths["installmode"][0]
+        seen_keys: dict[str, int] = {}
+        for row_index in range(processed):
+            try:
+                directory_text = _string_cell(
+                    directory_refs[row_index], strings
+                )
+            except ValueError:
+                directory_text = None
+            try:
+                component_text = _string_cell(
+                    component_refs[row_index], strings
+                )
+            except ValueError:
+                component_text = None
+            directory_invalid = directory_text is None
+            component_invalid = component_text is None
+            folded_key = (
+                directory_text.casefold()
+                if directory_text is not None
+                else None
+            )
+            if folded_key is not None:
+                prior = seen_keys.get(folded_key)
+                if prior is None:
+                    seen_keys[folded_key] = 1
+                else:
+                    seen_keys[folded_key] = prior + 1
+                    inventory.duplicate_keys += 1
+            if directory_invalid or component_invalid:
+                # null or unreadable cells in the two required identifier
+                # columns are malformed evidence, not absent relations
+                inventory.rows_invalid += 1
+                if directory_invalid:
+                    inventory.directory_references_invalid += 1
+                if component_invalid:
+                    inventory.component_references_invalid += 1
+                continue
+            inventory.rows_decoded += 1
+            inventory.install_mode_counts[
+                _install_mode_class(
+                    install_mode_raw[row_index], install_width
+                )
+            ] += 1
+            occurrences_d = (
+                directory_keys.get(folded_key, 0)
+                if directory_usable
+                else None
+            )
+            occurrences_c = (
+                component_basis.get(component_text.casefold(), 0)
+                if component_usable
+                else None
+            )
+            _tally_ref(
+                directory_counts,
+                occurrences_d,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            _tally_ref(
+                component_counts,
+                occurrences_c,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            if occurrences_d is None or occurrences_c is None:
+                # an incomplete basis can never yield a definitive claim
+                inventory.rows_unavailable_basis += 1
+        inventory.unique_keys = len(seen_keys)
+        inventory.directory_references_resolved = directory_counts["resolved"]
+        inventory.directory_references_unresolved = directory_counts[
+            "unresolved"
+        ]
+        inventory.directory_references_ambiguous = directory_counts["ambiguous"]
+        inventory.directory_references_unavailable = directory_counts[
+            "unavailable"
+        ]
+        inventory.component_references_resolved = component_counts["resolved"]
+        inventory.component_references_unresolved = component_counts[
+            "unresolved"
+        ]
+        inventory.component_references_ambiguous = component_counts["ambiguous"]
+        inventory.component_references_unavailable = component_counts[
+            "unavailable"
+        ]
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+        inventory.inventory_complete = not truncated
+    else:
+        inventory.inventory_complete = (
+            not truncated and directory_usable and component_usable
+        )
+    return inventory
 def _decode_shortcuts(
     reader: _BoundedCfbReader,
     strings: list[str],
@@ -6120,6 +6864,18 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            RemoveFileInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
+            RemoveFolderInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
             FeatureTableInventory(
                 attempted=True,
                 decoded=False,
@@ -6157,6 +6913,12 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
     create_folder = _decode_create_folder(
         reader, strings, payloads, declared, directory_keys
     )
+    remove_files = _decode_remove_file(
+        reader, strings, payloads, declared, directory_keys
+    )
+    remove_folders = _decode_remove_folder(
+        reader, strings, payloads, declared, directory_keys
+    )
     return DatabaseInventory(
         _decode_properties(payloads, strings),
         files,
@@ -6171,6 +6933,8 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         ),
         feature_components,
         create_folder,
+        remove_files,
+        remove_folders,
         features,
         directories,
     )

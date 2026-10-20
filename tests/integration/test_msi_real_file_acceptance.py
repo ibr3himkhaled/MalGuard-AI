@@ -1832,3 +1832,116 @@ class TestRealCreateFolder:
         assert inv.files.status == "decoded"
         assert inv.features.status == "decoded"
         assert inv.feature_components.status == "decoded"
+
+
+class TestRealRemoveInventory:
+    """RemoveFile/RemoveFolder declarations decoded from real packages.
+
+    Every public field is an aggregate count or fixed classification: no
+    FileKey, no Component identifier, no DirProperty name, no filename
+    and no path is ever serialized. Nothing is deleted, no wildcard is
+    evaluated and no declared removal implies any filesystem evidence.
+    """
+
+    def test_node_removefile_inventory(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        inv = decode_database_inventory(_real_node_msi().read_bytes())
+        rf = inv.remove_files
+        assert rf.status == "decoded" and rf.decoded
+        assert (rf.rows_read, rf.rows_decoded, rf.rows_invalid) == (3, 3, 0)
+        assert rf.rows_truncated is False
+        assert (rf.unique_keys, rf.duplicate_keys) == (3, 0)
+        assert rf.folder_removal_declarations == 1
+        assert rf.filename_classes["null_folder_removal"] == 1
+        assert rf.filename_classes["short_long_pair"] == 2
+        assert sum(rf.filename_classes.values()) == 3
+        assert rf.install_mode_counts["on_remove"] == 3
+        assert rf.dirproperty_in_directory == 3
+        assert (
+            rf.dirproperty_not_in_directory,
+            rf.dirproperty_ambiguous,
+            rf.dirproperty_unavailable,
+            rf.dirproperty_invalid,
+        ) == (0, 0, 0, 0)
+        assert rf.component_references_resolved == 3
+        assert rf.rows_unavailable_basis == 0
+        assert rf.inventory_complete is True
+        serialized = json.dumps(rf.as_payload(), ensure_ascii=False)
+        for marker in ("rfk", ".exe", "|", "*", "Node"):
+            assert marker.lower() not in serialized.lower(), marker
+
+    def test_mercurial_removefile_folder_removal(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        inv = decode_database_inventory(_real_mercurial_msi().read_bytes())
+        rf = inv.remove_files
+        assert rf.status == "decoded" and rf.decoded
+        assert (rf.rows_read, rf.rows_decoded, rf.rows_invalid) == (1, 1, 0)
+        # the single real row is the documented null-FileName folder
+        # removal on uninstall: classified, never "repaired"
+        assert rf.folder_removal_declarations == 1
+        assert rf.filename_classes["null_folder_removal"] == 1
+        assert rf.install_mode_counts["on_remove"] == 1
+        assert rf.dirproperty_in_directory == 1
+        assert rf.component_references_resolved == 1
+        assert rf.inventory_complete is True
+
+    def test_wix_removefile_absent(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        inv = decode_database_inventory(_real_wix_msi().read_bytes())
+        rf = inv.remove_files
+        assert rf.status == "remove_file_table_absent"
+        assert rf.decoded is False
+        assert rf.rows_read == 0 and rf.rows_invalid == 0
+
+    def test_remove_folder_absent_in_all_real_packages(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        for msi_path in (_real_wix_msi(), _real_node_msi(), _real_mercurial_msi()):
+            inv = decode_database_inventory(msi_path.read_bytes())
+            rld = inv.remove_folders
+            assert rld.status == "remove_folder_table_absent"
+            assert rld.decoded is False
+            assert rld.rows_read == 0 and rld.duplicate_keys == 0
+
+    def test_features_summary_wiring(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_node_msi())
+        assert features["remove_files_status"] == "decoded"
+        assert features["remove_files_decoded"] is True
+        rfi = features["remove_files_inventory"]
+        assert rfi["rows_read"] == 3 and rfi["rows_decoded"] == 3
+        assert features["remove_folders_status"] == "remove_folder_table_absent"
+        assert features["remove_folders_decoded"] is False
+        assert not any(
+            "risk" in key or "verdict" in key for key in features
+        )
+        assert features["table_contents_decoded"] is False
+
+    def test_summary_schema_stable(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.package import inspect_msi_file
+
+        summary = inspect_msi_file(_real_mercurial_msi())
+        rf_payload = summary.remove_files_inventory
+        assert set(rf_payload) == {
+            "status", "detail", "decoded", "rows_read", "rows_decoded",
+            "rows_invalid", "rows_truncated", "unique_keys", "duplicate_keys",
+            "folder_removal_declarations", "filename_classes",
+            "install_mode_counts", "component_references_resolved",
+            "component_references_unresolved", "component_references_ambiguous",
+            "component_references_unavailable", "component_references_invalid",
+            "dirproperty_in_directory", "dirproperty_not_in_directory",
+            "dirproperty_ambiguous", "dirproperty_unavailable",
+            "dirproperty_invalid", "rows_unavailable_basis",
+            "inventory_complete",
+        }
+        serialized = json.dumps(rf_payload, ensure_ascii=False)
+        for secret in ("hg.exe", "mercurial", "TARGETDIR"):
+            assert secret.lower() not in serialized.lower(), secret

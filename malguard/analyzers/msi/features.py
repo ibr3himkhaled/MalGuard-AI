@@ -246,6 +246,20 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "create_folder_decoded": summary.create_folder_status
         in ("decoded", "empty"),
         "create_folder_inventory": dict(summary.create_folder_inventory),
+        # ---- bounded RemoveFile/RemoveFolder declaration inventories
+        # (documented removal declarations classified only; filenames,
+        # wildcards, directory properties and identifiers withheld,
+        # aggregates only, never a risk input, nothing really removed) ----
+        "remove_files_attempted": summary.remove_files_attempted,
+        "remove_files_status": summary.remove_files_status,
+        "remove_files_decoded": summary.remove_files_status
+        in ("decoded", "empty"),
+        "remove_files_inventory": dict(summary.remove_files_inventory),
+        "remove_folders_attempted": summary.remove_folders_attempted,
+        "remove_folders_status": summary.remove_folders_status,
+        "remove_folders_decoded": summary.remove_folders_status
+        in ("decoded", "empty"),
+        "remove_folders_inventory": dict(summary.remove_folders_inventory),
         # ---- bounded Directory inventory (documented hierarchy validation;
         # keys withheld, parent/root/cycle aggregates only, no path
         # construction, never a risk input) ----

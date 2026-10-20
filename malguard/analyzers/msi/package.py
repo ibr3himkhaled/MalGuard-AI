@@ -124,6 +124,16 @@ class MsiSummary:
     create_folder_status: str = "not_attempted"
     create_folder_detail: str | None = None
     create_folder_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- RemoveFile/RemoveFolder tables (bounded declaration inventories;
+    # nothing is deleted and no filename or path is ever surfaced) ----
+    remove_files_attempted: bool = False
+    remove_files_status: str = "not_attempted"
+    remove_files_detail: str | None = None
+    remove_files_inventory: dict[str, object] = field(default_factory=dict)
+    remove_folders_attempted: bool = False
+    remove_folders_status: str = "not_attempted"
+    remove_folders_detail: str | None = None
+    remove_folders_inventory: dict[str, object] = field(default_factory=dict)
     # ---- Feature table (bounded; resolution basis only, keys withheld) ----
     feature_attempted: bool = False
     feature_status: str = "not_attempted"
@@ -260,6 +270,16 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.create_folder_status = create_folder.status
     summary.create_folder_detail = create_folder.detail
     summary.create_folder_inventory = create_folder.as_payload()
+    remove_files = attempt.remove_files
+    summary.remove_files_attempted = remove_files.attempted
+    summary.remove_files_status = remove_files.status
+    summary.remove_files_detail = remove_files.detail
+    summary.remove_files_inventory = remove_files.as_payload()
+    remove_folders = attempt.remove_folders
+    summary.remove_folders_attempted = remove_folders.attempted
+    summary.remove_folders_status = remove_folders.status
+    summary.remove_folders_detail = remove_folders.detail
+    summary.remove_folders_inventory = remove_folders.as_payload()
     features = attempt.features
     summary.feature_attempted = features.attempted
     summary.feature_status = features.status

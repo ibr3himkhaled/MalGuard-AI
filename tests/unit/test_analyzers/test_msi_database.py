@@ -178,6 +178,26 @@ DEFAULT_CREATEFOLDER_COLUMNS = (
     ("Directory_", 0x9D14),
     ("Component_", 0x9D14),
 )
+DEFAULT_REMOVEFILE_COLUMNS = (
+    ("FileKey", 0x9D14),
+    ("Component_", 0x9D14),
+    ("FileName", 0x9D14),
+    ("DirProperty", 0x9D14),
+    ("InstallMode", 0x8502),
+)
+DEFAULT_REMOVEFOLDER_COLUMNS = (
+    ("Directory_", 0x9D14),
+    ("Component_", 0x9D14),
+    ("InstallMode", 0x8502),
+)
+
+
+def _fixture_debias_int(value: int, width: int) -> int:
+    """XOR the width's own sign bit; raw ``0`` stays the null cell."""
+    if not value:
+        return 0
+    span = 1 << (width * 8)
+    return (value ^ (span >> 1)) & (span - 1)
 
 
 def _encode_payloads(
@@ -192,6 +212,16 @@ def _encode_payloads(
     createfolder_rows: tuple[tuple[str, str], ...] = (),
     createfolder_columns: tuple[tuple[str, int], ...] = (
         DEFAULT_CREATEFOLDER_COLUMNS
+    ),
+    removefile_rows: tuple[
+        tuple[str, str, str | None, str, int | None], ...
+    ] = (),
+    removefile_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_REMOVEFILE_COLUMNS
+    ),
+    removefolder_rows: tuple[tuple[str, str, int | None], ...] = (),
+    removefolder_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_REMOVEFOLDER_COLUMNS
     ),
     file_rows: tuple[tuple[str, int | None, str], ...] = (),
     component_rows: tuple[str, ...] = (),
@@ -1111,6 +1141,84 @@ def _encode_payloads(
             put("component_", 0 if component is None else intern(component))
         return values
 
+    def remove_file_value_columns(
+        rows: tuple[tuple[str, str, str | None, str, int | None], ...],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the RemoveFile table.
+
+        ``rows`` are ``(filekey, component, filename, dirproperty,
+        install_mode)``; ``None`` string parts write the null cell (a
+        null FileName is the documented empty-folder-only removal) and
+        ``None`` install modes write the integer null cell.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in columns
+            if not (type_id & 0x800)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        for filekey, component, filename, dirproperty, install_mode in rows:
+            put("filekey", 0 if filekey is None else intern(filekey))
+            put("component_", 0 if component is None else intern(component))
+            put("filename", 0 if filename is None else intern(filename))
+            put("dirproperty", 0 if dirproperty is None else intern(dirproperty))
+            if install_mode is None:
+                put("installmode", 0)
+            else:
+                put(
+                    "installmode",
+                    _fixture_debias_int(
+                        install_mode, raw_widths.get("installmode", 2)
+                    ),
+                )
+        return values
+
+    def remove_folder_value_columns(
+        rows: tuple[tuple[str, str, int | None], ...],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the RemoveFolder table.
+
+        ``rows`` are ``(directory_, component_, install_mode)``; ``None``
+        string parts and ``None`` install modes write null cells.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in columns
+            if not (type_id & 0x800)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        for directory, component, install_mode in rows:
+            put("directory_", 0 if directory is None else intern(directory))
+            put("component_", 0 if component is None else intern(component))
+            if install_mode is None:
+                put("installmode", 0)
+            else:
+                put(
+                    "installmode",
+                    _fixture_debias_int(
+                        install_mode, raw_widths.get("installmode", 2)
+                    ),
+                )
+        return values
+
     # ---- FeatureComponents table ------------------------------------------
     if feature_components_rows:
         table_specs.append(
@@ -1141,6 +1249,34 @@ def _encode_payloads(
             )
         )
 
+    # ---- RemoveFile / RemoveFolder tables ----------------------------------
+    if removefile_rows:
+        table_specs.append(
+            (
+                "removefile",
+                intern("RemoveFile"),
+                [
+                    (intern(n), t) for n, t in removefile_columns
+                ],
+                remove_file_value_columns(
+                    removefile_rows, removefile_columns
+                ),
+            )
+        )
+    if removefolder_rows:
+        table_specs.append(
+            (
+                "removefolder",
+                intern("RemoveFolder"),
+                [
+                    (intern(n), t) for n, t in removefolder_columns
+                ],
+                remove_folder_value_columns(
+                    removefolder_rows, removefolder_columns
+                ),
+            )
+        )
+
     # ---- declared-empty tables --------------------------------------------
     # Each named logical table is declared in _Columns and listed in the
     # _Tables catalog while carrying no physical row stream — the exact
@@ -1155,6 +1291,8 @@ def _encode_payloads(
         "shortcut": ("Shortcut", shortcut_columns),
         "featurecomponents": ("FeatureComponents", feature_components_columns),
         "createfolder": ("CreateFolder", createfolder_columns),
+        "removefile": ("RemoveFile", removefile_columns),
+        "removefolder": ("RemoveFolder", removefolder_columns),
     }
     for logical in declared_empty_tables:
         if any(spec[0] == logical for spec in table_specs):
@@ -1253,6 +1391,18 @@ def build_msi_database_bytes(
         "feature",
         "featurecomponents",
         "createfolder",
+        "removefile",
+        "removefolder",
+        "inifile",
+        "removeinifile",
+        "environment",
+        "extension",
+        "progid",
+        "verb",
+        "msifilehash",
+        "mime",
+        "icon",
+        "class",
         "_tables",
     ),
     mangled: bool = True,
@@ -1362,6 +1512,16 @@ def build_msi_database_bytes(
     createfolder_columns: tuple[tuple[str, int], ...] = (
         DEFAULT_CREATEFOLDER_COLUMNS
     ),
+    removefile_rows: tuple[
+        tuple[str, str, str | None, str, int | None], ...
+    ] = (),
+    removefile_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_REMOVEFILE_COLUMNS
+    ),
+    removefolder_rows: tuple[tuple[str, str, int | None], ...] = (),
+    removefolder_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_REMOVEFOLDER_COLUMNS
+    ),
     declared_empty_tables: tuple[str, ...] = (),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
@@ -1434,6 +1594,10 @@ def build_msi_database_bytes(
         feature_components_columns=feature_components_columns,
         createfolder_rows=createfolder_rows,
         createfolder_columns=createfolder_columns,
+        removefile_rows=removefile_rows,
+        removefile_columns=removefile_columns,
+        removefolder_rows=removefolder_rows,
+        removefolder_columns=removefolder_columns,
         declared_empty_tables=declared_empty_tables,
     )
     bodies.update(
@@ -1521,6 +1685,20 @@ def _write_cfb(
                 "shortcut": "Shortcut",
                 "directory": "Directory",
                 "feature": "Feature",
+                "featurecomponents": "FeatureComponents",
+                "createfolder": "CreateFolder",
+                "removefile": "RemoveFile",
+                "removefolder": "RemoveFolder",
+                "inifile": "IniFile",
+                "removeinifile": "RemoveIniFile",
+                "environment": "Environment",
+                "extension": "Extension",
+                "progid": "ProgId",
+                "verb": "Verb",
+                "msifilehash": "MsiFileHash",
+                "mime": "MIME",
+                "icon": "Icon",
+                "class": "Class",
             }.get(name, name)
             pname = (
                 encode_stream_name(title_case, is_table=True)
@@ -7801,4 +7979,470 @@ def test_features_summary_wires_create_folder(tmp_path) -> None:
     assert cfi["pairs_resolved"] == 3
     assert cfi["unique_pairs"] == 3
     assert not any("risk" in key or "verdict" in key for key in features)
+    assert features["table_contents_decoded"] is False
+
+
+# ==========================================================================
+# MSI_REMOVEFILE_REMOVEFOLDER_STATIC_ANALYSIS_IMPLEMENTED: bounded
+# RemoveFile/RemoveFolder declaration decoding and Component/Directory
+# cross-reference validation. Aggregate counts and fixed classification
+# labels only - no FileKey, no Component identifier, no DirProperty name,
+# no filename and no path is ever serialized; a null RemoveFile FileName
+# is the documented empty-folder-only removal, never a missing value to
+# repair; nothing is deleted and no wildcard is evaluated.
+# ==========================================================================
+
+
+RF_ROWS_BASE = (
+    ("rfk.one", "CMP.A", "readme.txt", "ExeDir", 1),
+    ("rfk.two", "CMP.B", "legacy*.tmp", "ProgramMenuDir", 2),
+    ("rfk.three", "CMP.A", "SHORT|LongName.txt", "MenuDir", 3),
+)
+
+
+def _rf_result(**overrides):
+    kwargs = {
+        "component_rows": ("CMP.A", "CMP.B"),
+        "directory_rows": FIXTURE_DIRECTORIES
+        + (("MenuDir", "ExeDir", "AppMenuSub"),),
+        "removefile_rows": RF_ROWS_BASE,
+    }
+    kwargs.update(overrides)
+    return decode_database_inventory(build_msi_database_bytes(**kwargs))
+
+
+def _rld_result(**overrides):
+    kwargs = {
+        "component_rows": ("CMP.A", "CMP.B"),
+        "directory_rows": FIXTURE_DIRECTORIES,
+        "removefolder_rows": (
+            ("ExeDir", "CMP.A", 1),
+            ("ProgramMenuDir", "CMP.B", 2),
+        ),
+    }
+    kwargs.update(overrides)
+    return decode_database_inventory(build_msi_database_bytes(**kwargs))
+
+
+def test_remove_file_full_classification() -> None:
+    result = _rf_result()
+    rf = result.remove_files
+    assert rf.status == "decoded" and rf.decoded
+    assert (rf.rows_read, rf.rows_decoded, rf.rows_invalid) == (3, 3, 0)
+    assert rf.rows_truncated is False
+    assert (rf.unique_keys, rf.duplicate_keys) == (3, 0)
+    assert rf.filename_classes == {
+        "null_folder_removal": 0,
+        "empty": 0,
+        "wildcard": 1,
+        "short_long_pair": 1,
+        "plain": 1,
+        "invalid": 0,
+    }
+    assert rf.folder_removal_declarations == 0
+    assert rf.install_mode_counts == {
+        "on_install": 1,
+        "on_remove": 1,
+        "on_both": 1,
+        "unknown": 0,
+    }
+    assert rf.component_references_resolved == 3
+    assert (
+        rf.component_references_unresolved,
+        rf.component_references_ambiguous,
+        rf.component_references_unavailable,
+        rf.component_references_invalid,
+    ) == (0, 0, 0, 0)
+    assert rf.dirproperty_in_directory == 3
+    assert (
+        rf.dirproperty_not_in_directory,
+        rf.dirproperty_ambiguous,
+        rf.dirproperty_unavailable,
+        rf.dirproperty_invalid,
+    ) == (0, 0, 0, 0)
+    assert rf.rows_unavailable_basis == 0
+    assert rf.inventory_complete is True
+
+
+def test_remove_file_null_filename_documents_empty_folder_removal() -> None:
+    result = _rf_result(
+        removefile_rows=(("rfk.null", "CMP.A", None, "ExeDir", 1),)
+    )
+    rf = result.remove_files
+    assert rf.rows_decoded == 1 and rf.rows_invalid == 0
+    assert rf.filename_classes["null_folder_removal"] == 1
+    assert rf.folder_removal_declarations == 1
+    # the documented null-FileName semantic is a declaration about the
+    # folder, never a missing value to repair or an invalid row
+    assert rf.inventory_complete is True
+
+
+def test_remove_file_unknown_install_mode_stays_unknown() -> None:
+    result = _rf_result(
+        removefile_rows=(("rfk.x", "CMP.A", "f.txt", "ExeDir", 9),)
+    )
+    rf = result.remove_files
+    assert rf.rows_decoded == 1 and rf.rows_invalid == 0
+    assert rf.install_mode_counts["unknown"] == 1
+    assert rf.install_mode_counts["on_install"] == 0
+
+
+def test_remove_file_null_install_mode_is_unknown_not_invalid() -> None:
+    result = _rf_result(
+        removefile_rows=(("rfk.x", "CMP.A", "f.txt", "ExeDir", None),)
+    )
+    rf = result.remove_files
+    assert rf.rows_decoded == 1
+    assert rf.install_mode_counts["unknown"] == 1
+
+
+def test_remove_file_dirproperty_not_in_directory_is_not_a_defect() -> None:
+    # DirProperty is a documented *property* reference capable of naming
+    # Directory rows, AppSearch properties and any other full-path
+    # property, so a miss against the complete Directory basis is here
+    # classified not_in_directory, never a dangling-reference verdict
+    result = _rf_result(
+        removefile_rows=(("rfk.x", "CMP.A", "f.txt", "UnknownProp", 1),)
+    )
+    rf = result.remove_files
+    assert rf.dirproperty_not_in_directory == 1
+    assert rf.dirproperty_in_directory == 0
+    assert rf.inventory_complete is True
+    assert rf.rows_unavailable_basis == 0
+
+
+def test_remove_file_dirproperty_ambiguous_against_duplicate_dirs() -> None:
+    result = _rf_result(
+        directory_rows=FIXTURE_DIRECTORIES
+        + (("DupDir", "ExeDir", "Dup"), ("DUPDIR", "ExeDir", "Dup")),
+        removefile_rows=(("rfk.x", "CMP.A", "f.txt", "DUPDIR", 1),),
+    )
+    rf = result.remove_files
+    assert rf.dirproperty_ambiguous == 1
+
+
+def test_remove_file_dirproperty_unavailable_when_directory_absent() -> None:
+    # no Directory table at all: the basis itself is unavailable, and no
+    # in-directory/not-in-directory claim may be manufactured
+    result = _rf_result(
+        directory_rows=(),
+        removefile_rows=(("rfk.x", "CMP.A", "f.txt", "ExeDir", 1),),
+    )
+    rf = result.remove_files
+    assert rf.dirproperty_unavailable == 1
+    assert rf.rows_unavailable_basis == 1
+    assert rf.inventory_complete is False
+
+
+def test_remove_file_component_unavailable_when_component_absent() -> None:
+    result = _rf_result(
+        component_rows=(),
+        removefile_rows=(("rfk.x", "CMP.A", "f.txt", "ExeDir", 1),),
+    )
+    rf = result.remove_files
+    assert rf.component_references_unavailable == 1
+    assert rf.rows_unavailable_basis == 1
+    assert rf.inventory_complete is False
+
+
+def test_remove_file_duplicate_primary_keys_counted() -> None:
+    result = _rf_result(
+        removefile_rows=(
+            ("rfk.same", "CMP.A", "a.txt", "ExeDir", 1),
+            ("rfk.same", "CMP.B", "b.txt", "ExeDir", 2),
+        )
+    )
+    rf = result.remove_files
+    assert (rf.unique_keys, rf.duplicate_keys) == (1, 1)
+    assert rf.component_references_resolved == 2
+
+
+def test_remove_file_duplicate_keys_case_insensitive() -> None:
+    result = _rf_result(
+        removefile_rows=(
+            ("rfk.Same", "CMP.A", "a.txt", "ExeDir", 1),
+            ("RFK.SAME", "CMP.B", "b.txt", "ExeDir", 2),
+        )
+    )
+    rf = result.remove_files
+    assert rf.duplicate_keys == 1 and rf.unique_keys == 1
+
+
+def test_remove_file_malformed_required_cells_counted() -> None:
+    result = _rf_result(
+        removefile_rows=(
+            (None, "CMP.A", "a.txt", "ExeDir", 1),    # null FileKey
+            ("rfk.b", None, "b.txt", "ExeDir", 2),     # null Component_
+            ("rfk.c", "CMP.A", "c.txt", None, 3),      # null DirProperty
+            ("rfk.d", "CMP.B", "d.txt", "ExeDir", 1),  # valid control row
+        )
+    )
+    rf = result.remove_files
+    assert (rf.rows_read, rf.rows_decoded, rf.rows_invalid) == (4, 1, 3)
+    assert rf.component_references_invalid == 1
+    assert rf.dirproperty_invalid == 1
+    # valid row still fully resolvable; filename classes still cover all four
+    assert rf.component_references_resolved == 1
+    assert rf.dirproperty_in_directory == 1
+    assert (
+        sum(rf.filename_classes.values()) - rf.filename_classes["invalid"] == 4
+    )
+
+
+def test_remove_file_declared_empty_table() -> None:
+    result = _rf_result(
+        removefile_rows=(),
+        declared_empty_tables=("removefile",),
+    )
+    rf = result.remove_files
+    assert rf.status == "empty" and rf.decoded is True
+    assert (rf.rows_read, rf.rows_decoded) == (0, 0)
+    assert rf.inventory_complete is True
+    assert rf.install_mode_counts == dict.fromkeys(
+        rf.install_mode_counts, 0
+    )
+
+
+def test_remove_file_table_absent_by_default() -> None:
+    result = _rf_result(removefile_rows=())
+    rf = result.remove_files
+    assert rf.status == "remove_file_table_absent"
+    assert rf.decoded is False and rf.attempted is True
+    assert rf.rows_read == 0
+
+
+def test_remove_folder_table_absent_by_default() -> None:
+    result = _rld_result(removefolder_rows=())
+    rld = result.remove_folders
+    assert rld.status == "remove_folder_table_absent"
+    assert rld.decoded is False and rld.attempted is True
+
+
+def test_remove_file_and_folder_declared_empty() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(
+            component_rows=("CMP.A", "CMP.B"),
+            directory_rows=FIXTURE_DIRECTORIES,
+            declared_empty_tables=("removefile", "removefolder"),
+        )
+    )
+    assert result.remove_files.status == "empty"
+    assert result.remove_folders.status == "empty"
+    assert result.remove_files.decoded and result.remove_folders.decoded
+
+
+def test_remove_file_truncated_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from malguard.analyzers.msi import database
+
+    original = database._MAX_REMOVEFILE_ROWS
+    try:
+        database._MAX_REMOVEFILE_ROWS = 2
+        result = _rf_result()
+    finally:
+        database._MAX_REMOVEFILE_ROWS = original
+    rf = result.remove_files
+    assert rf.rows_read == 3 and rf.rows_truncated is True
+    assert rf.rows_decoded == 2
+    assert rf.inventory_complete is False
+    assert rf.unique_keys == 2
+
+
+def test_remove_folder_full_classification() -> None:
+    result = _rld_result()
+    rld = result.remove_folders
+    assert rld.status == "decoded" and rld.decoded
+    assert (rld.rows_read, rld.rows_decoded, rld.rows_invalid) == (2, 2, 0)
+    assert (rld.unique_keys, rld.duplicate_keys) == (2, 0)
+    assert rld.install_mode_counts == {
+        "on_install": 1,
+        "on_remove": 1,
+        "on_both": 0,
+        "unknown": 0,
+    }
+    assert rld.directory_references_resolved == 2
+    assert rld.directory_references_unresolved == 0
+    assert rld.component_references_resolved == 2
+    assert rld.component_references_unavailable == 0
+    assert rld.rows_unavailable_basis == 0
+    assert rld.inventory_complete is True
+
+
+def test_remove_folder_unresolved_against_complete_directory_basis() -> None:
+    # unlike RemoveFile's DirProperty *property* reference, Directory_ is
+    # a genuine Directory-table primary key, so a miss against the
+    # complete basis is honestly unresolved
+    result = _rld_result(
+        removefolder_rows=(("NotADirectory", "CMP.A", 1),)
+    )
+    rld = result.remove_folders
+    assert rld.directory_references_unresolved == 1
+    assert rld.directory_references_resolved == 0
+    assert rld.inventory_complete is True
+
+
+def test_remove_folder_duplicate_primary_keys_counted() -> None:
+    result = _rld_result(
+        removefolder_rows=(
+            ("ExeDir", "CMP.A", 1),
+            ("EXEDIR", "CMP.B", 2),  # case-insensitive duplicate key
+        )
+    )
+    rld = result.remove_folders
+    assert (rld.unique_keys, rld.duplicate_keys) == (1, 1)
+
+
+def test_remove_folder_malformed_cells_counted() -> None:
+    result = _rld_result(
+        removefolder_rows=(
+            (None, "CMP.A", 1),
+            ("ExeDir", None, 2),
+            ("ExeDir", "CMP.B", 3),  # valid control row
+        )
+    )
+    rld = result.remove_folders
+    assert (rld.rows_read, rld.rows_decoded, rld.rows_invalid) == (3, 1, 2)
+    assert rld.directory_references_invalid == 1
+    assert rld.component_references_invalid == 1
+    assert rld.directory_references_resolved == 1
+    assert rld.component_references_resolved == 1
+
+
+def test_remove_folder_declared_empty() -> None:
+    result = _rld_result(removefolder_rows=(),
+                         declared_empty_tables=("removefolder",))
+    rld = result.remove_folders
+    assert rld.status == "empty" and rld.decoded is True
+    assert (rld.rows_read, rld.rows_decoded) == (0, 0)
+    assert rld.inventory_complete is True
+
+
+def test_remove_file_vocabulary() -> None:
+    from malguard.analyzers.msi.database import (
+        REMOVE_FILE_FILENAME_CLASSES,
+        REMOVE_FILE_INSTALL_MODES,
+        REMOVE_FILE_STATUSES,
+    )
+
+    assert set(REMOVE_FILE_STATUSES) == {
+        "not_attempted", "decoded", "empty", "remove_file_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+    assert set(REMOVE_FILE_INSTALL_MODES) == {
+        "on_install", "on_remove", "on_both", "unknown",
+    }
+    assert set(REMOVE_FILE_FILENAME_CLASSES) == {
+        "null_folder_removal", "empty", "wildcard", "short_long_pair",
+        "plain", "invalid",
+    }
+
+
+def test_remove_folder_vocabulary() -> None:
+    from malguard.analyzers.msi.database import (
+        REMOVE_FOLDER_INSTALL_MODES,
+        REMOVE_FOLDER_STATUSES,
+    )
+
+    assert set(REMOVE_FOLDER_STATUSES) == {
+        "not_attempted", "decoded", "empty", "remove_folder_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+    assert set(REMOVE_FOLDER_INSTALL_MODES) == {
+        "on_install", "on_remove", "on_both", "unknown",
+    }
+
+
+def test_remove_file_survives_cfb_layouts() -> None:
+    for kwargs in ({"sector_shift": 12}, {"mangled": False}):
+        result = _rf_result(**kwargs)
+        assert result.remove_files.status == "decoded", kwargs
+        assert result.remove_files.rows_decoded == 3, kwargs
+
+
+def test_remove_file_and_folder_shared_failure_mirror() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(pool_override=b"\x00\x00\x00")
+    )
+    rf = result.remove_files
+    rld = result.remove_folders
+    assert rf.attempted is True and rld.attempted is True
+    assert rf.decoded is False and rld.decoded is False
+    assert rf.status == result.files.status
+    assert rld.status == result.files.status
+
+
+def test_remove_file_identifiers_never_serialized() -> None:
+    import json
+
+    result = _rf_result(
+        component_rows=("CMP.A", "SyntheticGuid{44D2E1AB}"),
+        removefile_rows=(
+            ("rfk.supersecret", "CMP.A", "topsecret*.dll", "ExeDir", 1),
+            ("rfk.g", "SyntheticGuid{44D2E1AB}", "other.txt",
+             "ProgramMenuDir", 2),
+        ),
+    )
+    rf = result.remove_files
+    assert rf.rows_decoded == 2
+    payload = rf.as_payload()
+    assert set(payload) == {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_keys", "duplicate_keys",
+        "folder_removal_declarations", "filename_classes",
+        "install_mode_counts", "component_references_resolved",
+        "component_references_unresolved", "component_references_ambiguous",
+        "component_references_unavailable", "component_references_invalid",
+        "dirproperty_in_directory", "dirproperty_not_in_directory",
+        "dirproperty_ambiguous", "dirproperty_unavailable",
+        "dirproperty_invalid", "rows_unavailable_basis",
+        "inventory_complete",
+    }
+    serialized = json.dumps(payload, ensure_ascii=False)
+    for secret in (
+        "rfk.", "supersecret", "topsecret", "CMP.A", "SyntheticGuid",
+        "ExeDir", ".dll", ".txt",
+    ):
+        assert secret not in serialized, secret
+
+
+def test_remove_folder_identifiers_never_serialized() -> None:
+    import json
+
+    result = _rld_result(
+        removefolder_rows=(("SecretDirName", "CMP.A", 1),)
+    )
+    payload = result.remove_folders.as_payload()
+    serialized = json.dumps(payload, ensure_ascii=False)
+    for secret in ("SecretDirName", "CMP.A", "ExeDir"):
+        assert secret not in serialized, secret
+
+
+def test_features_summary_wires_remove_file_and_folder(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            component_rows=("CMP.A", "CMP.B"),
+            directory_rows=FIXTURE_DIRECTORIES,
+            removefile_rows=RF_ROWS_BASE,
+            removefolder_rows=(("ExeDir", "CMP.A", 1),),
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["remove_files_status"] == "decoded"
+    assert features["remove_files_decoded"] is True
+    assert features["remove_folders_status"] == "decoded"
+    assert features["remove_folders_decoded"] is True
+    rfi = features["remove_files_inventory"]
+    assert rfi["rows_decoded"] == 3
+    # two DirProperty rows name Directory-table rows; the third names a
+    # property outside the Directory inventory (documented, not a defect)
+    assert rfi["dirproperty_in_directory"] == 2
+    assert rfi["dirproperty_not_in_directory"] == 1
+    rldi = features["remove_folders_inventory"]
+    assert rldi["directory_references_resolved"] == 1
+    # no risk-shaped key and no identifier leakage path in the payload
+    assert not any(
+        "risk" in key or "verdict" in key for key in features
+    )
     assert features["table_contents_decoded"] is False
