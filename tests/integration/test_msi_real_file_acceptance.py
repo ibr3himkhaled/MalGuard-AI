@@ -1765,3 +1765,70 @@ class TestRealFeatureComponents:
                 assert value is True or value is False
             else:
                 assert isinstance(value, int), (key, value)
+
+
+class TestRealCreateFolder:
+    """CreateFolder association inventory from the genuine packages.
+
+    Every public number is an aggregate count: no directory key, no
+    component name/GUID, no raw pair and no path. A declared association
+    is never evidence that a folder was or will be created, and none of
+    it is a risk input.
+    """
+
+    def test_wix_and_mercurial_declared_absent(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        # both packages carry a trustworthy _Tables catalog that does
+        # not list CreateFolder: honest declared-absence with no rows
+        # ever guessed from stream sizes
+        for msi_path in (_real_wix_msi(), _real_mercurial_msi()):
+            inv = decode_database_inventory(msi_path.read_bytes())
+            cf = inv.create_folder
+            assert cf.status == "create_folder_table_absent"
+            assert cf.decoded is False
+            assert (cf.rows_read, cf.rows_decoded) == (0, 0)
+            assert cf.unique_pairs == 0 and cf.duplicate_pairs == 0
+            assert cf.inventory_complete is False
+            # absence of this optional table is not evidence of anything
+            assert cf.rows_invalid == 0
+
+    def test_node_create_folder_resolves(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        inv = decode_database_inventory(_real_node_msi().read_bytes())
+        cf = inv.create_folder
+        assert cf.status == "decoded" and cf.decoded
+        assert (cf.rows_read, cf.rows_decoded) == (1, 1)
+        assert cf.rows_invalid == 0 and cf.rows_truncated is False
+        assert (cf.unique_pairs, cf.duplicate_pairs) == (1, 0)
+        assert cf.directory_references_resolved == 1
+        assert (
+            cf.directory_references_unresolved,
+            cf.directory_references_ambiguous,
+            cf.directory_references_unavailable,
+            cf.directory_references_invalid,
+        ) == (0, 0, 0, 0)
+        assert cf.component_references_resolved == 1
+        assert (
+            cf.component_references_unresolved,
+            cf.component_references_ambiguous,
+            cf.component_references_unavailable,
+            cf.component_references_invalid,
+        ) == (0, 0, 0, 0)
+        assert (cf.pairs_resolved, cf.rows_unavailable_basis) == (1, 0)
+        assert cf.inventory_complete is True
+        # payload is aggregates only: statuses, counts and null detail
+        for key, value in cf.as_payload().items():
+            if key == "detail":
+                assert value is None
+            elif key in ("status",):
+                assert value == "decoded"
+            elif key in ("decoded", "rows_truncated", "inventory_complete"):
+                assert value is True or value is False
+            else:
+                assert isinstance(value, int), (key, value)
+        # prior inventories untouched
+        assert inv.files.status == "decoded"
+        assert inv.features.status == "decoded"
+        assert inv.feature_components.status == "decoded"

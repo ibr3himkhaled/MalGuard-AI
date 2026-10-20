@@ -1,0 +1,148 @@
+{
+  "sprint": "msi_createfolder_static_analysis",
+  "decision": "MSI_CREATEFOLDER_STATIC_ANALYSIS_IMPLEMENTED",
+  "date": "2026-10-20",
+  "base_commit": "db574ff",
+  "final_commit": "see git log (one focused local commit)",
+  "commit_message": "feat(msi): decode the CreateFolder table and validate Directory_/Component_ references against the decoded Directory and Component inventories with honest duplicate, ambiguous and partial-basis accounting (MSI_CREATEFOLDER_STATIC_ANALYSIS_IMPLEMENTED)",
+  "scope": {
+    "purpose": "bounded CreateFolder decoding plus Directory/Component cross-reference validation, aggregate counts only",
+    "files": [
+      {
+        "path": "malguard/analyzers/msi/database.py",
+        "purpose": "CREATE_FOLDER_STATUSES vocabulary, CreateFolderInventory dataclass and allowlisted payload, _decode_create_folder bounded decoder, 256 KiB / 4096-row caps and reader cap, orchestrator wiring reusing the established Directory basis decision"
+      },
+      {
+        "path": "malguard/analyzers/msi/package.py",
+        "purpose": "MsiSummary.create_folder_* fields and wiring"
+      },
+      {
+        "path": "malguard/analyzers/msi/features.py",
+        "purpose": "create_folder_attempted/status/decoded/inventory extraction keys"
+      },
+      {
+        "path": "tests/unit/test_analyzers/test_msi_database.py",
+        "purpose": "createfolder_rows/createfolder_columns fixture parameters, declared-empty CreateFolder spec, 21 new tests"
+      },
+      {
+        "path": "tests/integration/test_msi_real_file_acceptance.py",
+        "purpose": "TestRealCreateFolder for all three genuine packages"
+      },
+      {
+        "path": "docs/product/MSI_CREATEFOLDER_STATIC_ANALYSIS_REPORT.md",
+        "purpose": "validated sprint report"
+      }
+    ],
+    "explicitly_excluded": [
+      "CreateFolders/RemoveFolders action simulation",
+      "directory creation or any filesystem access",
+      "path construction or resolution",
+      "Icon and other MSI table families",
+      "ML training, thresholds or activation states",
+      "global risk-weight changes"
+    ]
+  },
+  "schema_validation": {
+    "source": "_Columns metadata via _table_schema(strings, blocks, 'createfolder')",
+    "required_columns": [
+      {"name": "Directory_", "type": "string", "on_violation": "schema_unsupported cf:directory_column_missing_or_not_string"},
+      {"name": "Component_", "type": "string", "on_violation": "schema_unsupported cf:component_column_missing_or_not_string"}
+    ],
+    "rows_never_read_from_unvalidated_schema": true,
+    "key_semantics": "compound Directory_/Component_ pair honored for pair uniqueness; _Columns carries no key/nullability metadata so nullability is never claimed and null required-key cells report as malformed rows"
+  },
+  "table_status_vocabulary": [
+    "not_attempted", "decoded", "empty", "create_folder_table_absent",
+    "unreadable", "refs_too_wide", "codepage_unsupported", "limit_exceeded",
+    "schema_unsupported"
+  ],
+  "table_presence": {
+    "mechanism": "_table_stream_status(reader, 'createfolder', declared) backed by the _Tables catalog",
+    "rules": {
+      "declared_no_stream": "empty (decoded presence, zero rows)",
+      "undeclared_no_stream": "create_folder_table_absent",
+      "declared_zero_rows": "complete regardless of basis availability (vacuously complete; nothing to classify)"
+    }
+  },
+  "reference_resolution": {
+    "directory_basis": "orchestrator's established basis decision (directories._key_counts when Directory decoded/empty and not truncated); None when absent/truncated/unusable; complete empty dict from a declared-empty Directory proves misses (unresolved)",
+    "component_basis": "internal Component key fold-counts via one reuse of _decode_component_table; unusable when absent or truncated",
+    "per_reference_outcomes": ["resolved", "unresolved (complete basis miss)", "ambiguous (duplicate primary key)", "unavailable (unusable basis)", "invalid (null or unreadable required cell)"],
+    "row_outcomes": {
+      "invalid_cell_row": "rows_invalid only, never classified",
+      "any_unavailable_basis": "rows_unavailable_basis, never resolved/unresolved claims",
+      "any_ambiguous": "pairs_ambiguous",
+      "both_unresolved": "pairs_unresolved",
+      "one_resolved": "pairs_partial",
+      "both_resolved": "pairs_resolved"
+    },
+    "duplicate_pairs": "counted separately, do not inflate unique_pairs",
+    "orthogonality": "table decode completeness and relationship-basis availability are separate facts: a fully decoded table with unusable bases reports decoded=True with inventory_complete=False"
+  },
+  "limits": {
+    "max_stream_bytes": 262144,
+    "max_rows": 4096,
+    "pair_tracking": "bounded folded-key dictionary up to processed rows",
+    "no_extra_directory_reparse": "CreateFolder reuses the orchestrator's existing Directory basis decision"
+  },
+  "privacy": {
+    "never_serialized": [
+      "raw Directory keys",
+      "raw Component primary keys or GUIDs",
+      "raw CreateFolder rows or pairs",
+      "filesystem paths",
+      "arbitrary string-pool contents",
+      "full raw table rows"
+    ],
+    "payload_key_set_tested_exactly": true,
+    "aggregate_only_payload_tested_on_genuine_node_database": true,
+    "ui_change": "none needed; flows through the existing bounded features extraction"
+  },
+  "genuine_package_results": [
+    {
+      "sample": "wix-cli-x64.msi",
+      "feature_components": "decoded feature_components inventory unchanged",
+      "create_folder": {"status": "create_folder_table_absent", "rows_read": 0, "unique_pairs": 0, "duplicate_pairs": 0, "inventory_complete": false, "note": "trustworthy _Tables catalog does not list CreateFolder; no stream guessed empty"}
+    },
+    {
+      "sample": "node-v22.23.3-x64.msi",
+      "create_folder": {"status": "decoded", "rows_read": 1, "rows_decoded": 1, "rows_invalid": 0, "unique_pairs": 1, "duplicate_pairs": 0, "directory_references_resolved": 1, "directory_references_unresolved": 0, "directory_references_ambiguous": 0, "directory_references_unavailable": 0, "directory_references_invalid": 0, "component_references_resolved": 1, "component_references_unresolved": 0, "component_references_ambiguous": 0, "component_references_unavailable": 0, "component_references_invalid": 0, "pairs_resolved": 1, "pairs_partial": 0, "pairs_unresolved": 0, "pairs_ambiguous": 0, "rows_unavailable_basis": 0, "inventory_complete": true}
+    },
+    {
+      "sample": "mercurial-1.6.2.msi",
+      "create_folder": {"status": "create_folder_table_absent", "rows_read": 0, "unique_pairs": 0, "duplicate_pairs": 0, "inventory_complete": false, "note": "trustworthy _Tables catalog does not list CreateFolder"}
+    }
+  ],
+  "test_results": {
+    "unit_msi_database": {"file": "tests/unit/test_analyzers/test_msi_database.py", "passed": 246, "previous": 225, "new": 21},
+    "real_file_acceptance": {"file": "tests/integration/test_msi_real_file_acceptance.py", "passed": 51, "previous": 49, "new": 2},
+    "regression_msi_and_ml": {"files": ["tests/unit/test_analyzers/test_msi_analyzer.py", "tests/integration/test_msi_validation.py", "tests/unit/test_ml/test_compatibility_matrix.py", "tests/unit/test_ml/test_capability_routing.py"], "passed": 144},
+    "fastapi_subset": {"files": ["tests/integration/test_upload_progress.py", "tests/integration/test_analysis_workflow.py"], "passed": 23},
+    "ruff": "all five touched files clean"
+  },
+  "limitations": [
+    "4096-row and 256 KiB caps are analyzer limits, not documented MSI maxima; oversized tables truncate with inventory_complete=False",
+    "databases without a readable _Tables catalog keep the legacy stream-presence convention (absent, not empty)",
+    "_Columns carries no key/nullability metadata; compound-key semantics are honored for uniqueness but nullability is left unclaimed",
+    "component basis shared with FeatureComponents semantics: unreadable Component tables yield component_references_unavailable, never unresolved",
+    "per-directory aggregate counts intentionally not exposed (little public value beyond unique_pairs, added identifier-adjacent surface)"
+  ],
+  "confirmations": {
+    "no_directory_created_or_touched": true,
+    "no_filesystem_path_constructed_or_resolved": true,
+    "no_installer_action_executed_or_simulated": true,
+    "no_msi_installed_or_executed": true,
+    "no_filesystem_registry_scm_network_access": true,
+    "no_risk_weights_added": true,
+    "verdict_and_thresholds_unchanged": true,
+    "ml_static_only_enforced": true,
+    "no_incompatible_inference_executed": true,
+    "model_artifacts_byte_identical": {
+      "xgboost_v1.0.joblib": "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8",
+      "lightgbm_v1.0.joblib": "71cea658cb6f875882965f107915a1be33e2d88c6aaeccdb636f75a091ded5fe",
+      "random_forest_v1.0.joblib": "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd"
+    },
+    "no_samples_or_binaries_committed": true,
+    "nothing_pushed": true
+  }
+}

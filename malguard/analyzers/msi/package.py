@@ -119,6 +119,11 @@ class MsiSummary:
     feature_components_status: str = "not_attempted"
     feature_components_detail: str | None = None
     feature_components_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- CreateFolder table (bounded association-only inventory) ----
+    create_folder_attempted: bool = False
+    create_folder_status: str = "not_attempted"
+    create_folder_detail: str | None = None
+    create_folder_inventory: dict[str, object] = field(default_factory=dict)
     # ---- Feature table (bounded; resolution basis only, keys withheld) ----
     feature_attempted: bool = False
     feature_status: str = "not_attempted"
@@ -250,6 +255,11 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.feature_components_status = feature_components.status
     summary.feature_components_detail = feature_components.detail
     summary.feature_components_inventory = feature_components.as_payload()
+    create_folder = attempt.create_folder
+    summary.create_folder_attempted = create_folder.attempted
+    summary.create_folder_status = create_folder.status
+    summary.create_folder_detail = create_folder.detail
+    summary.create_folder_inventory = create_folder.as_payload()
     features = attempt.features
     summary.feature_attempted = features.attempted
     summary.feature_status = features.status

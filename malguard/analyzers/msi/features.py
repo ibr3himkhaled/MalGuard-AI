@@ -237,6 +237,15 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "feature_components_decoded": summary.feature_components_status
         in ("decoded", "empty"),
         "feature_components_inventory": dict(summary.feature_components_inventory),
+        # ---- bounded CreateFolder inventory (documented Directory↔
+        # Component folder-creation associations resolved against the
+        # decoded inventories; identifiers, raw pairs and paths withheld,
+        # aggregates only, never a risk input, nothing really created) ----
+        "create_folder_attempted": summary.create_folder_attempted,
+        "create_folder_status": summary.create_folder_status,
+        "create_folder_decoded": summary.create_folder_status
+        in ("decoded", "empty"),
+        "create_folder_inventory": dict(summary.create_folder_inventory),
         # ---- bounded Directory inventory (documented hierarchy validation;
         # keys withheld, parent/root/cycle aggregates only, no path
         # construction, never a risk input) ----

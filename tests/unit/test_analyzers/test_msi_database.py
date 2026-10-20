@@ -174,6 +174,10 @@ DEFAULT_FEATURE_COMPONENTS_COLUMNS = (
     ("Feature_", 0x9D14),
     ("Component_", 0x9D14),
 )
+DEFAULT_CREATEFOLDER_COLUMNS = (
+    ("Directory_", 0x9D14),
+    ("Component_", 0x9D14),
+)
 
 
 def _encode_payloads(
@@ -184,6 +188,10 @@ def _encode_payloads(
     feature_components_rows: tuple[tuple[str, str], ...] = (),
     feature_components_columns: tuple[tuple[str, int], ...] = (
         DEFAULT_FEATURE_COMPONENTS_COLUMNS
+    ),
+    createfolder_rows: tuple[tuple[str, str], ...] = (),
+    createfolder_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_CREATEFOLDER_COLUMNS
     ),
     file_rows: tuple[tuple[str, int | None, str], ...] = (),
     component_rows: tuple[str, ...] = (),
@@ -1078,6 +1086,31 @@ def _encode_payloads(
             put("component_", 0 if component is None else intern(component))
         return values
 
+    def create_folder_value_columns(
+        rows: tuple[tuple[str, str], ...],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the CreateFolder table.
+
+        ``rows`` are ``(directory, component)`` association pairs; a
+        ``None`` part writes the null cell so malformed-row handling is
+        testable. Directory keys are interned exactly; ``None`` keeps
+        the null-cell semantic.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int) -> None:
+            if column in positions:
+                values[positions[column]].append(value)
+
+        for directory, component in rows:
+            put("directory_", 0 if directory is None else intern(directory))
+            put("component_", 0 if component is None else intern(component))
+        return values
+
     # ---- FeatureComponents table ------------------------------------------
     if feature_components_rows:
         table_specs.append(
@@ -1089,6 +1122,21 @@ def _encode_payloads(
                 ],
                 feature_components_value_columns(
                     feature_components_rows, feature_components_columns
+                ),
+            )
+        )
+
+    # ---- CreateFolder table ------------------------------------------------
+    if createfolder_rows:
+        table_specs.append(
+            (
+                "createfolder",
+                intern("CreateFolder"),
+                [
+                    (intern(n), t) for n, t in createfolder_columns
+                ],
+                create_folder_value_columns(
+                    createfolder_rows, createfolder_columns
                 ),
             )
         )
@@ -1106,6 +1154,7 @@ def _encode_payloads(
         "feature": ("Feature", feature_columns),
         "shortcut": ("Shortcut", shortcut_columns),
         "featurecomponents": ("FeatureComponents", feature_components_columns),
+        "createfolder": ("CreateFolder", createfolder_columns),
     }
     for logical in declared_empty_tables:
         if any(spec[0] == logical for spec in table_specs):
@@ -1203,6 +1252,7 @@ def build_msi_database_bytes(
         "directory",
         "feature",
         "featurecomponents",
+        "createfolder",
         "_tables",
     ),
     mangled: bool = True,
@@ -1308,6 +1358,10 @@ def build_msi_database_bytes(
     feature_components_columns: tuple[tuple[str, int], ...] = (
         DEFAULT_FEATURE_COMPONENTS_COLUMNS
     ),
+    createfolder_rows: tuple[tuple[str, str], ...] = (),
+    createfolder_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_CREATEFOLDER_COLUMNS
+    ),
     declared_empty_tables: tuple[str, ...] = (),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
@@ -1378,6 +1432,8 @@ def build_msi_database_bytes(
         feature_directory_refs=feature_directory_refs,
         feature_components_rows=feature_components_rows,
         feature_components_columns=feature_components_columns,
+        createfolder_rows=createfolder_rows,
+        createfolder_columns=createfolder_columns,
         declared_empty_tables=declared_empty_tables,
     )
     bodies.update(
@@ -7376,4 +7432,373 @@ def test_features_summary_wires_feature_components(tmp_path) -> None:
     assert not any(
         "risk" in key or "verdict" in key for key in features
     )
+    assert features["table_contents_decoded"] is False
+
+
+# ==========================================================================
+# MSI_CREATEFOLDER_STATIC_ANALYSIS_IMPLEMENTED: bounded CreateFolder
+# decoding and Directory/Component cross-reference validation.
+# Aggregate counts only — no directory key, no component name and no raw
+# pair is ever serialized, no folder is created and no installer action
+# is simulated: nothing here implies a directory exists or will exist.
+# ==========================================================================
+
+
+CF_ROWS_BASE = (
+    ("ExeDir", "CMP.A"),
+    ("ExeDir", "CMP.B"),              # same Directory, distinct Component: unique pair
+    ("ProgramMenuDir", "CMP.A"),      # same Component, distinct Directory: unique pair
+)
+
+
+def _cf_result(**overrides):
+    # a third fixture Directory beyond FIXTURE_DIRECTORIES so the three
+    # base rows resolve without every test needing custom directory rows
+    kwargs = {
+        "component_rows": ("CMP.A", "CMP.B"),
+        "directory_rows": FIXTURE_DIRECTORIES
+        + (("MenuDir", "ExeDir", "AppMenuSub"),),
+        "createfolder_rows": CF_ROWS_BASE,
+    }
+    kwargs.update(overrides)
+    return decode_database_inventory(build_msi_database_bytes(**kwargs))
+
+
+def test_create_folder_full_classification() -> None:
+    fixture = (
+        ("ExeDir", "CMP.A"),
+        ("ExeDir", "CMP.B"),
+        ("MenuDir", "CMP.A"),
+    )
+    result = _cf_result(createfolder_rows=fixture)
+    cf = result.create_folder
+    assert cf.status == "decoded" and cf.decoded
+    assert (cf.rows_read, cf.rows_decoded, cf.rows_invalid) == (3, 3, 0)
+    assert cf.rows_truncated is False
+    # same Directory twice and same Component twice: three unique pairs
+    assert (cf.unique_pairs, cf.duplicate_pairs) == (3, 0)
+    assert cf.directory_references_resolved == 3
+    assert (
+        cf.directory_references_unresolved,
+        cf.directory_references_ambiguous,
+        cf.directory_references_unavailable,
+        cf.directory_references_invalid,
+    ) == (0, 0, 0, 0)
+    assert cf.component_references_resolved == 3
+    assert (
+        cf.component_references_unresolved,
+        cf.component_references_ambiguous,
+        cf.component_references_unavailable,
+        cf.component_references_invalid,
+    ) == (0, 0, 0, 0)
+    assert (
+        cf.pairs_resolved, cf.pairs_partial, cf.pairs_unresolved, cf.pairs_ambiguous,
+    ) == (3, 0, 0, 0)
+    assert cf.rows_unavailable_basis == 0
+    assert cf.inventory_complete is True
+    payload = cf.as_payload()
+    assert payload["status"] == "decoded" and payload["pairs_resolved"] == 3
+
+
+def test_create_folder_forward_reference_resolves() -> None:
+    result = _cf_result(
+        component_rows=("CMP.A",),
+        directory_rows=(("ExeDir", "TARGETDIR", "AppExeDir"),),
+        createfolder_rows=(("ExeDir", "CMP.A"),),
+    )
+    cf = result.create_folder
+    assert (cf.pairs_resolved, cf.pairs_unresolved) == (1, 0)
+    assert cf.directory_references_resolved == 1
+
+
+def test_create_folder_unresolved_refs_against_complete_bases() -> None:
+    # valid cells that name identifiers absent from the complete
+    # inventories: honestly unresolved, not unavailable
+    fixture = (
+        ("ProgMenuDir", "CMP.A"),   # complete directory basis misses this key
+        ("ExeDir", "CMP.GHOST"),    # complete component basis misses this key
+    )
+    result = _cf_result(component_rows=("CMP.A",), createfolder_rows=fixture)
+    cf = result.create_folder
+    assert cf.directory_references_unresolved == 1
+    assert cf.directory_references_resolved == 1
+    assert cf.component_references_resolved == 1
+    assert cf.component_references_unresolved == 1
+    # each row resolves on one side and misses on the other: both
+    # halves are partial relationships, never fully resolved and never
+    # counted as rows with no resolution at all
+    assert (cf.pairs_partial, cf.pairs_unresolved, cf.pairs_resolved) == (2, 0, 0)
+    assert cf.rows_unavailable_basis == 0
+    assert cf.inventory_complete is True
+
+
+def test_create_folder_malformed_rows_never_classified() -> None:
+    result = _cf_result(
+        component_rows=("CMP.A",),
+        directory_rows=(("ExeDir", "TARGETDIR", "AppExeDir"),),
+        createfolder_rows=((None, "CMP.A"),),   # null required Directory_
+    )
+    cf = result.create_folder
+    assert cf.rows_invalid == 1 and cf.rows_decoded == 0
+    assert cf.directory_references_invalid == 1
+    assert cf.unique_pairs == 0
+    assert (cf.pairs_resolved, cf.pairs_partial, cf.pairs_unresolved) == (0, 0, 0)
+
+
+def test_create_folder_null_component_required_cell() -> None:
+    result = _cf_result(
+        component_rows=("CMP.A",),
+        directory_rows=(("ExeDir", "TARGETDIR", "AppExeDir"),),
+        createfolder_rows=(("ExeDir", None), (None, None)),
+    )
+    cf = result.create_folder
+    assert cf.rows_invalid == 2
+    # row 1 has a valid Directory_ but a null Component_; row 2 is
+    # entirely null — each column's invalid count reflects its own cells
+    assert (cf.component_references_invalid, cf.directory_references_invalid) == (2, 1)
+    assert cf.rows_decoded == 0
+
+
+def test_create_folder_table_absent() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(component_rows=("CMP.A",))
+    )
+    cf = result.create_folder
+    assert cf.status == "create_folder_table_absent"
+    assert cf.decoded is False and cf.rows_read == 0
+
+
+def test_create_folder_declared_empty() -> None:
+    result = _cf_result(
+        declared_empty_tables=("createfolder",),
+        createfolder_rows=(),
+    )
+    cf = result.create_folder
+    assert cf.status == "empty" and cf.decoded
+    assert (cf.rows_read, cf.rows_decoded, cf.unique_pairs) == (0, 0, 0)
+    assert cf.inventory_complete is True
+    assert cf.directory_references_unavailable == 0
+
+
+def test_create_folder_schema_variants() -> None:
+    for columns, detail in (
+        (
+            (("Attributes", 0x9D14), ("Component_", 0x9D14)),
+            "cf:directory_column_missing_or_not_string",
+        ),
+        (
+            DEFAULT_CREATEFOLDER_COLUMNS[:1],
+            "cf:component_column_missing_or_not_string",
+        ),
+        (
+            (("Directory_", 0x8502), ("Component_", 0x9D14)),  # integer Directory_
+            "cf:directory_column_missing_or_not_string",
+        ),
+    ):
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                component_rows=("CMP.A",),
+                createfolder_rows=CF_ROWS_BASE,
+                createfolder_columns=columns,
+            )
+        )
+        cf = result.create_folder
+        assert cf.status == "schema_unsupported", columns
+        assert cf.detail == detail
+        assert cf.rows_read == 0  # never decoded, never classified
+
+
+def test_create_folder_directory_basis_absent_never_fabricates_unresolved() -> None:
+    # no Directory table at all: every Directory_ reference is honestly
+    # "unavailable", the rows are unclaimed, nothing is "unresolved"
+    result = _cf_result(directory_rows=())
+    cf = result.create_folder
+    assert result.directories.status == "directory_table_absent"
+    assert cf.directory_references_unavailable == 3
+    assert cf.directory_references_unresolved == 0
+    assert cf.component_references_resolved == 3
+    assert cf.rows_unavailable_basis == 3
+    assert (cf.pairs_resolved, cf.pairs_partial, cf.pairs_unresolved) == (0, 0, 0)
+    assert cf.inventory_complete is False
+
+
+def test_create_folder_directory_basis_partial_never_fabricates_unresolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from malguard.analyzers.msi import database
+
+    original = database._MAX_DIRECTORY_ROWS
+    try:
+        database._MAX_DIRECTORY_ROWS = 1  # Directory decode truncates
+        result = _cf_result()
+    finally:
+        database._MAX_DIRECTORY_ROWS = original
+    cf = result.create_folder
+    # a truncated Directory decode yields no usable basis: no Directory_
+    # reference may claim resolved or unresolved, all stay unavailable
+    assert result.directories.rows_truncated is True
+    assert cf.directory_references_resolved == 0
+    assert cf.directory_references_unavailable == 3
+    assert cf.directory_references_unresolved == 0
+    assert cf.component_references_resolved == 3
+    assert cf.rows_unavailable_basis == 3
+    assert (cf.pairs_resolved, cf.pairs_partial, cf.pairs_unresolved) == (0, 0, 0)
+    assert cf.inventory_complete is False
+
+
+def test_create_folder_component_basis_partial_never_fabricates_unresolved() -> None:
+    from malguard.analyzers.msi import database
+
+    original = database._MAX_COMPONENT_ROWS
+    try:
+        database._MAX_COMPONENT_ROWS = 1  # one of two Component rows survives
+        result = _cf_result()
+    finally:
+        database._MAX_COMPONENT_ROWS = original
+    cf = result.create_folder
+    assert cf.component_references_unresolved == 0
+    assert cf.component_references_unavailable == 3
+    assert cf.rows_unavailable_basis == 3
+    assert cf.inventory_complete is False
+
+
+def test_create_folder_directory_duplicates_ambiguous() -> None:
+    result = _cf_result(
+        component_rows=("CMP.A",),
+        directory_rows=(
+            ("DupDir", "TARGETDIR", "D1"),
+            ("DUPDIR", "TARGETDIR", "D2"),
+        ),
+        createfolder_rows=(("DupDir", "CMP.A"),),
+    )
+    cf = result.create_folder
+    assert cf.directory_references_ambiguous == 1
+    assert cf.pairs_ambiguous == 1
+    assert cf.pairs_resolved == 0
+
+
+def test_create_folder_component_duplicates_ambiguous() -> None:
+    result = _cf_result(
+        component_rows=("CMP.A", "CMP.A"),  # duplicate primary key
+        createfolder_rows=(("ExeDir", "CMP.A"),),
+    )
+    cf = result.create_folder
+    assert cf.component_references_ambiguous == 1
+    assert cf.pairs_ambiguous == 1
+
+
+def test_create_folder_duplicate_pairs_counted_separately() -> None:
+    fixture = (
+        ("ExeDir", "CMP.A"),
+        ("ExeDir", "CMP.A"),  # exact duplicate pair
+        ("ExeDir", "CMP.B"),
+    )
+    result = _cf_result(createfolder_rows=fixture)
+    cf = result.create_folder
+    assert cf.rows_decoded == 3
+    assert (cf.unique_pairs, cf.duplicate_pairs) == (2, 1)
+    # duplicate evidence is preserved, never inflated into a third
+    # unique relationship and never dropped
+    assert cf.pairs_resolved == 3
+
+
+def test_create_folder_shared_component_rows_are_distinct_pairs() -> None:
+    # same Directory with two components, and one component in two
+    # directories: both scenarios are unique pairs, not duplicates
+    fixture = (
+        ("ExeDir", "CMP.A"),
+        ("ExeDir", "CMP.B"),
+        ("MenuDir", "CMP.A"),
+    )
+    result = _cf_result(createfolder_rows=fixture)
+    cf = result.create_folder
+    assert cf.unique_pairs == 3 and cf.duplicate_pairs == 0
+
+
+def test_create_folder_truncated_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from malguard.analyzers.msi import database
+
+    original = database._MAX_CREATEFOLDER_ROWS
+    try:
+        database._MAX_CREATEFOLDER_ROWS = 2
+        result = _cf_result()
+    finally:
+        database._MAX_CREATEFOLDER_ROWS = original
+    cf = result.create_folder
+    assert cf.rows_read == 3 and cf.rows_truncated is True
+    assert cf.rows_decoded == 2
+    assert cf.inventory_complete is False
+    assert cf.unique_pairs == 2
+
+
+def test_create_folder_identifiers_never_serialized() -> None:
+    import json
+
+    result = _cf_result(
+        component_rows=("CMP.A", "SyntheticGuid{44D2E1AB}"),
+        createfolder_rows=(("ExeDir", "CMP.A"), ("ExeDir", "SyntheticGuid{44D2E1AB}")),
+    )
+    cf = result.create_folder
+    assert cf.pairs_resolved == 2
+    payload = cf.as_payload()
+    assert set(payload) == {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_pairs", "duplicate_pairs",
+        "directory_references_resolved", "directory_references_unresolved",
+        "directory_references_ambiguous", "directory_references_unavailable",
+        "directory_references_invalid", "component_references_resolved",
+        "component_references_unresolved", "component_references_ambiguous",
+        "component_references_unavailable", "component_references_invalid",
+        "pairs_resolved", "pairs_partial", "pairs_unresolved",
+        "pairs_ambiguous", "rows_unavailable_basis", "inventory_complete",
+    }
+    serialized = json.dumps(payload, ensure_ascii=False)
+    for secret in ("ExeDir", "CMP.A", "SyntheticGuid", "AppExeDir"):
+        assert secret not in serialized, secret
+
+
+def test_create_folder_vocabulary() -> None:
+    from malguard.analyzers.msi.database import CREATE_FOLDER_STATUSES
+
+    assert set(CREATE_FOLDER_STATUSES) == {
+        "not_attempted", "decoded", "empty", "create_folder_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+
+
+def test_create_folder_survives_cfb_layouts() -> None:
+    for kwargs in ({"sector_shift": 12}, {"mangled": False}):
+        result = _cf_result(**kwargs)
+        cf = result.create_folder
+        assert cf.status == "decoded", kwargs
+        assert cf.pairs_resolved == 3, kwargs
+
+
+def test_create_folder_shared_failure_mirror() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(pool_override=b"\x00\x00\x00")
+    )
+    cf = result.create_folder
+    assert cf.attempted is True
+    assert cf.decoded is False
+    assert cf.status == result.files.status
+
+
+def test_features_summary_wires_create_folder(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            component_rows=("CMP.A", "CMP.B"),
+            directory_rows=FIXTURE_DIRECTORIES,
+            createfolder_rows=CF_ROWS_BASE,
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["create_folder_status"] == "decoded"
+    assert features["create_folder_decoded"] is True
+    cfi = features["create_folder_inventory"]
+    assert cfi["pairs_resolved"] == 3
+    assert cfi["unique_pairs"] == 3
+    assert not any("risk" in key or "verdict" in key for key in features)
     assert features["table_contents_decoded"] is False
