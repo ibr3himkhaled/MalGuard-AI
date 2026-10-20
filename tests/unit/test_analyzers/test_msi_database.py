@@ -11325,6 +11325,22 @@ def test_class_truncation_reports_partial_basis() -> None:
     assert cls.inventory_complete is False
 
 
+def test_class_over_budget_stream_refuses() -> None:
+    import malguard.analyzers.msi.database as msi_db
+    from malguard.analyzers.msi.database import _REQUIRED_STREAMS
+
+    monkeypatch_cap = {name: 16384 for name in _REQUIRED_STREAMS}
+    monkeypatch_cap["class"] = 2
+    original = msi_db._READER_CAPS
+    try:
+        msi_db._READER_CAPS = monkeypatch_cap
+        cls = _class_result().classes
+    finally:
+        msi_db._READER_CAPS = original
+    assert cls.status == "limit_exceeded"
+    assert (cls.detail or "").endswith("class_over_budget")
+
+
 def test_class_shared_failure_mirror() -> None:
     result = decode_database_inventory(
         build_msi_database_bytes(pool_override=b"\x00\x00\x00")
@@ -11680,6 +11696,22 @@ def test_mime_truncation_reports_partial_inventory() -> None:
     assert mime.inventory_complete is False
 
 
+def test_mime_over_budget_stream_refuses() -> None:
+    import malguard.analyzers.msi.database as msi_db
+    from malguard.analyzers.msi.database import _REQUIRED_STREAMS
+
+    monkeypatch_cap = {name: 16384 for name in _REQUIRED_STREAMS}
+    monkeypatch_cap["mime"] = 2
+    original = msi_db._READER_CAPS
+    try:
+        msi_db._READER_CAPS = monkeypatch_cap
+        mime = _mime_result().mime
+    finally:
+        msi_db._READER_CAPS = original
+    assert mime.status == "limit_exceeded"
+    assert (mime.detail or "").endswith("mime_over_budget")
+
+
 def test_mime_shared_failure_mirror() -> None:
     result = decode_database_inventory(
         build_msi_database_bytes(pool_override=b"\x00\x00\x00")
@@ -12006,6 +12038,22 @@ def test_typelib_truncation_reports_partial_inventory() -> None:
     assert typelib.inventory_complete is False
 
 
+def test_typelib_over_budget_stream_refuses() -> None:
+    import malguard.analyzers.msi.database as msi_db
+    from malguard.analyzers.msi.database import _REQUIRED_STREAMS
+
+    monkeypatch_cap = {name: 16384 for name in _REQUIRED_STREAMS}
+    monkeypatch_cap["typelib"] = 2
+    original = msi_db._READER_CAPS
+    try:
+        msi_db._READER_CAPS = monkeypatch_cap
+        typelib = _typelib_result().typelib
+    finally:
+        msi_db._READER_CAPS = original
+    assert typelib.status == "limit_exceeded"
+    assert (typelib.detail or "").endswith("typelib_over_budget")
+
+
 def test_typelib_shared_failure_mirror() -> None:
     result = decode_database_inventory(
         build_msi_database_bytes(pool_override=b"\x00\x00\x00")
@@ -12306,6 +12354,22 @@ def test_appid_truncation_reports_partial_basis() -> None:
     assert app_ids.rows_truncated is True
     assert app_ids.rows_decoded == 2
     assert app_ids.inventory_complete is False
+
+
+def test_appid_over_budget_stream_refuses() -> None:
+    import malguard.analyzers.msi.database as msi_db
+    from malguard.analyzers.msi.database import _REQUIRED_STREAMS
+
+    monkeypatch_cap = {name: 16384 for name in _REQUIRED_STREAMS}
+    monkeypatch_cap["appid"] = 2
+    original = msi_db._READER_CAPS
+    try:
+        msi_db._READER_CAPS = monkeypatch_cap
+        app_ids = _appid_result().app_ids
+    finally:
+        msi_db._READER_CAPS = original
+    assert app_ids.status == "limit_exceeded"
+    assert (app_ids.detail or "").endswith("appid_over_budget")
 
 
 def test_appid_shared_failure_mirror() -> None:
@@ -12619,6 +12683,22 @@ def test_selfreg_row_truncation_reports_partial_inventory() -> None:
     assert selfreg.rows_truncated is True
     assert selfreg.rows_decoded == 2
     assert selfreg.inventory_complete is False
+
+
+def test_selfreg_over_budget_stream_refuses() -> None:
+    import malguard.analyzers.msi.database as msi_db
+    from malguard.analyzers.msi.database import _REQUIRED_STREAMS
+
+    monkeypatch_cap = {name: 16384 for name in _REQUIRED_STREAMS}
+    monkeypatch_cap["selfreg"] = 2
+    original = msi_db._READER_CAPS
+    try:
+        msi_db._READER_CAPS = monkeypatch_cap
+        selfreg = _selfreg_result().selfreg
+    finally:
+        msi_db._READER_CAPS = original
+    assert selfreg.status == "limit_exceeded"
+    assert (selfreg.detail or "").endswith("selfreg_over_budget")
 
 
 def test_selfreg_shared_failure_mirror() -> None:
@@ -13014,6 +13094,84 @@ def test_consistency_truncated_inventories(
         for f in report.findings
     }
     assert "environment_component" not in got
+
+
+def test_consistency_lists_truncated_newest_inventories() -> None:
+    import malguard.analyzers.msi.database as msi_db
+
+    original = (
+        msi_db._MAX_ICON_ROWS,
+        msi_db._MAX_CLASS_ROWS,
+        msi_db._MAX_MIME_ROWS,
+        msi_db._MAX_TYPELIB_ROWS,
+        msi_db._MAX_APPID_ROWS,
+        msi_db._MAX_SELFREG_ROWS,
+    )
+    try:
+        msi_db._MAX_ICON_ROWS = 1
+        msi_db._MAX_CLASS_ROWS = 1
+        msi_db._MAX_MIME_ROWS = 1
+        msi_db._MAX_TYPELIB_ROWS = 1
+        msi_db._MAX_APPID_ROWS = 1
+        msi_db._MAX_SELFREG_ROWS = 1
+        result = decode_database_inventory(
+            build_msi_database_bytes(
+                icon_rows=(("A.ico", 1), ("B.ico", 2)),
+                class_rows=(
+                    (
+                        "{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEE1}",
+                        "LocalServer",
+                        None, None, None, None, None, None, None, None,
+                        None, None, None,
+                    ),
+                    (
+                        "{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEE2}",
+                        "LocalServer",
+                        None, None, None, None, None, None, None, None,
+                        None, None, None,
+                    ),
+                ),
+                mime_rows=(("ct/1", "txt", None), ("ct/2", "txt", None)),
+                typelib_rows=(
+                    (
+                        "{ABCDEF00-1111-2222-3333-444455556661}",
+                        1033, None, None, None, None, None, None,
+                    ),
+                    (
+                        "{ABCDEF00-1111-2222-3333-444455556662}",
+                        1033, None, None, None, None, None, None,
+                    ),
+                ),
+                appid_rows=(
+                    (
+                        "{C0DE0000-0000-0000-0000-000000000001}",
+                        None, None, None, None, None, None,
+                    ),
+                    (
+                        "{C0DE0000-0000-0000-0000-000000000002}",
+                        None, None, None, None, None, None,
+                    ),
+                ),
+                selfreg_rows=(
+                    ("FileSync0001", 1),
+                    ("FileSync0002", 2),
+                ),
+            )
+        )
+    finally:
+        (
+            msi_db._MAX_ICON_ROWS,
+            msi_db._MAX_CLASS_ROWS,
+            msi_db._MAX_MIME_ROWS,
+            msi_db._MAX_TYPELIB_ROWS,
+            msi_db._MAX_APPID_ROWS,
+            msi_db._MAX_SELFREG_ROWS,
+        ) = original
+    assert result.consistency.status == "decoded"
+    listed = set(result.consistency.truncated_inventories)
+    assert {
+        "icons", "classes", "mime", "typelib", "app_ids", "selfreg",
+    } <= listed
 
 
 def test_consistency_payload_shape_is_stable_and_private() -> None:

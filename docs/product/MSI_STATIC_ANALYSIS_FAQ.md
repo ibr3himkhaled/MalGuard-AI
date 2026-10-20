@@ -1,11 +1,10 @@
 # MSI Static Analysis — FAQ
 
 This FAQ answers the recurring questions about the bounded,
-decode-only MSI static analyzer as completed by the six-table
-expansion sprint (RemoveFile/RemoveFolder, IniFile/RemoveIniFile,
-Environment, ProgId/Extension/Verb, MsiFileHash and the cross-table
-consistency layer). It complements, and never replaces, the per-sprint
-reports in this directory.
+decode-only MSI static analyzer through the COM-declarations batch
+(Icon, Class, MIME, TypeLib, AppId, SelfReg) and the extended
+cross-table consistency layer. It complements, and never replaces, the
+per-sprint reports in this directory.
 
 **Date:** 2026-10-20
 **Sprint commits (local only, nothing pushed):** `61c812d`, `f9bd4eb`,
@@ -20,8 +19,9 @@ The analyzer is a *declaration* reader over a fixed, bounded set of
 tables: Property, File, Media, CustomAction, LaunchCondition, Upgrade,
 Registry, ServiceInstall/ServiceControl, Shortcut, Feature, FeatureComponents,
 Directory, CreateFolder, RemoveFile, RemoveFolder, IniFile, RemoveIniFile,
-Environment, ProgId, Extension, Verb, MsiFileHash. Every row is decoded
-through the same validated CFB / string-pool / `_Columns` infrastructure.
+Environment, ProgId, Extension, Verb, MsiFileHash, Icon, Class, MIME,
+TypeLib, AppId and SelfReg. Every row is decoded through the same
+validated CFB / string-pool / `_Columns` infrastructure.
 
 **What does it produce from these tables?**
 Aggregate counters and fixed classification labels only. You get row
@@ -68,10 +68,11 @@ ProgId's own key set in a two-pass decode. Null `ProgId_Parent` is a
 valid documented row shape, counted separately. The documented
 invariant that `Class_`, `Icon_` and `IconIndex` must be Null on
 version-independent entries is counted as
-`documented_invalid_rows`. The Class, Icon and MIME tables are not
-decoded, so `Class_`, `Icon_` and `MIME_` cells are presence-counted
-only and are never claimed resolved or unresolved. Nothing is
-registered, advertised or simulated.
+`documented_invalid_rows`. Null `ProgId.Class_`/`Icon_`/`IconIndex` on
+version-independent entries is the documented valid shape; present
+cells are presence-counted only (the Class and Icon inventories decode
+in later passes and are not basisses for these cells), as is
+`Extension.MIME_`. Nothing is registered, advertised or simulated.
 
 **What is `ordered_verb_rows`?**
 The count of Verb rows whose nullable `Sequence` cell is non-null —
@@ -202,6 +203,8 @@ resolved against the complete Extension basis like every other
 documented foreign key.
 
 ## Questions about the Icon table
+
+**Does a decoded Icon row prove the icon payload is valid?**
 No — and it never will. The Icon table declares icon assets: `Name`
 is the required primary key and `Data` is a documented *object/binary*
 column. The `Data` cell carries no decoder-readable content, so it is
@@ -287,6 +290,11 @@ suites pass with no actual prediction executing.
 
 ## Questions about limitations
 
+- Real-package acceptance covers only the three packages actually
+  tested — a WiX Toolset CLI x64 MSI, a Node.js x64 MSI and a
+  Mercurial MSI. Some decoders are exercised only through synthetic
+  fixtures; real samples do not declare every table or every documented
+  shape. No other packages were downloaded for this release.
 - The row/byte caps (e.g. 4096 or 8192 rows, 128–256 KiB streams) are
   analyzer limits, not documented MSI maxima; oversized genuine tables
   truncate honestly.

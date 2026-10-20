@@ -189,4 +189,306 @@ class TestSafeHandling:
         assert spy.calls == [
             {"file_type": "msi", "target_analyzer": "universal", "scored": False}
         ]
+
+
+# ==========================================================================
+# Rich-database integration boundaries (hardening sprint)
+#
+# The synthetic databases below come from the unit fixture builder
+# (``build_msi_database_bytes``); the same import precedent already exists in
+# ``test_msi_real_file_acceptance.py``. They are structurally valid, harmless
+# CFB databases; nothing is installed, executed or launched and no stream body
+# beyond the bounded database inspection window is ever read.
+# ==========================================================================
+
+_FRAME_SECRET_MARKERS: tuple[str, ...] = (
+    "ZQXY1prop",      # non-allowlisted Property key/value
+    "ZQXY2env",       # Environment variable name
+    "ZQXY2val",       # Environment variable value
+    "ZQXY3regname",   # Registry value Name cell
+    "ZQXY3regvalue",  # Registry value Data cell
+    "ZQXY4casrc",     # CustomAction Source cell
+    "ZQXY4catgt",     # CustomAction Target cell
+    "ZQXY5prog",      # ProgId identifier
+    "ZQXY6clsid",     # Class CLSID cell
+    "ZQXY6desc",      # Class Description cell
+    "ZQXY6arg",       # Class Argument cell
+    "ZQXY7mime",      # MIME content type, Extension and CLSID cells
+    "ZQXY8libid",     # TypeLib LibID cell
+    "ZQXY8desc",      # TypeLib Description cell
+    "ZQXY9remote",    # AppId RemoteServerName
+    "ZQXY9local",     # AppId LocalServerName
+    "ZQXY9parms",     # AppId ServiceParameters
+    "ZQXY10file",     # SelfReg File_ cell
+    "ZQXY11hash",     # MsiFileHash File_ declaration
+    "ZQXY12icon",     # Icon Name cell (payload never read)
+)
+
+#: Declared primary-key cells the project deliberately publishes per row
+#: (same allowlist class as the File-table sample entries): the Registry
+#: key path and the CustomAction action identifier. The test asserts these
+#: stay confined to the in-process feature/frame boundary and never reach
+#: the persisted API response.
+_FRAME_PUBLISHED_MARKERS: tuple[str, ...] = (
+    "ZQXPUBREGKEY",
+    "ZQXPUBCAKEY",
+)
+
+
+def _build_marker_database_bytes() -> bytes:
+    """One rich synthetic database with synthetic secret markers in every
+    withheld field family.
+
+    Every marker lives in a *cell value* the documented privacy contract
+    withholds (never in a stream name: the CFB directory listing is a
+    deliberately published structural observation). The first marker family,
+    ``ZQXY1prop``, is the non-allowlisted Property row: the value must stay
+    withheld while the five allowlisted metadata values are published.
+    """
+    from tests.unit.test_analyzers.test_msi_database import (
+        build_msi_database_bytes,
+    )
+
+    return build_msi_database_bytes(
+        component_rows=("WixExe", "NodeFiles"),
+        decoy_properties=(("ZQXY1prop", "ZQXY1prop-secret"),),
+        environment_rows=(("ZQXY2env", "!ZQXY2val", None, "WixExe"),),
+        registry_rows=(
+            (
+                "RegZQXPUB",
+                2,
+                "ZQXPUBREGKEY\\Path",
+                "ZQXY3regname",
+                "ZQXY3regvalue",
+                "WixExe",
+            ),
+        ),
+        custom_action_rows=(("ZQXPUBCAKEY", 34, "ZQXY4casrc", "ZQXY4catgt"),),
+        icon_rows=(("ZQXY12icon.ico", 1),),
+        progid_rows=(("ProgZQXY5prog", None, None, None, None, None),),
+        class_rows=(
+            (
+                "{ZQXY6clsid-1111-2222-3333-444455556666}",
+                "LocalServer32",
+                "WixExe",
+                "ProgZQXY5prog",
+                "ZQXY6desc",
+                None,
+                None,
+                "ZQXY12icon.ico",
+                1,
+                "2",
+                "ZQXY6arg",
+                None,
+                0,
+            ),
+        ),
+        mime_rows=(("ct/ZQXY7mime", "ZQXY7mime", "clsid-ZQXY7mime"),),
+        typelib_rows=(
+            (
+                "{ZQXY8libid-1111-2222-3333-444455556666}",
+                1033,
+                "WixExe",
+                None,
+                "ZQXY8desc",
+                None,
+                "FeatZQXY8libid",
+                None,
+            ),
+        ),
+        appid_rows=(
+            (
+                "{ZQXY9remote-1111-2222-3333-444455556666}",
+                "ZQXY9remote",
+                "ZQXY9local",
+                "ZQXY9parms",
+                "",
+                1,
+                None,
+            ),
+        ),
+        selfreg_rows=(("ZQXY10file.dll", 100),),
+        msifilehash_rows=(("ZQXY11hash.dll", 0, 1, 2, 3, 4),),
+    )
+
+
+class TestRichDatabaseBoundaries:
+    """The live workflow keeps rich per-table inventories coherent, complete
+    and private across the worker frame and the final API response."""
+
+    def test_feature_vector_survives_the_worker_frame_contract(
+        self, tmp_path
+    ) -> None:
+        """The complete rich feature vector round-trips the JSON frame that
+        carries worker results back to the parent, losing nothing: no
+        inventory field, status, count or consistency finding is silently
+        dropped between the analyzer and the executor."""
+        import io
+        import json
+
+        from malguard.analyzers.msi.features import extract_msi_features
+        from malguard.execution.contracts import read_frame, write_frame
+        from tests.unit.test_analyzers.test_msi_database import (
+            build_msi_database_bytes,
+        )
+
+        path = tmp_path / "rich-installer.msi"
+        path.write_bytes(build_msi_database_bytes(
+            component_rows=("WixExe", "NodeFiles"),
+            directory_rows=(("ProgramMenuDir", "TARGETDIR", "AppMenuDir"),),
+            feature_rows=(("FeatA", None),),
+            icon_rows=(("A.ico", 1),),
+            class_rows=(
+                (
+                    "{CCCCCCCC-1111-2222-3333-444455556666}",
+                    "LocalServer32",
+                    "WixExe",
+                    None,
+                    None,
+                    None,
+                    None,
+                    "A.ico",
+                    1,
+                    "2",
+                    None,
+                    "FeatA",
+                    None,
+                ),
+            ),
+            mime_rows=(("text/plain", "txt", None),),
+            typelib_rows=(
+                (
+                    "{DDDDEEEE-1111-2222-3333-444455556666}",
+                    1033,
+                    "WixExe",
+                    None,
+                    None,
+                    None,
+                    "FeatA",
+                    None,
+                ),
+            ),
+            appid_rows=(
+                (
+                    "{EEEEEEEE-1111-2222-3333-444455556666}",
+                    None, None, None, None, None, None,
+                ),
+            ),
+            selfreg_rows=(("FixtureFile", 100),),
+        ))
+        features = extract_msi_features(path)
+
+        # the six newest inventory families stayed decoded end to end
+        assert features["icon_status"] == "decoded"
+        assert features["class_status"] == "decoded"
+        assert features["mime_status"] == "decoded"
+        assert features["typelib_status"] == "decoded"
+        assert features["app_ids_status"] == "decoded"
+        assert features["selfreg_status"] == "decoded"
+        assert features["consistency_status"] == "decoded"
+
+        stream = io.BytesIO()
+        write_frame(stream, {"type": "result", "features": features})
+        stream.seek(0)
+        frame = read_frame(stream)
+        assert frame is not None and frame["type"] == "result"
+        payload = {"features": dict(features)}  # the parent's only input
+        stream.seek(0)
+        stream.truncate()
+        write_frame(stream, payload)
+        stream.seek(0)
+        rebuilt = read_frame(stream)
+        assert rebuilt == json.loads(json.dumps(payload))
+
+        # one absent optional table stays honestly absent through the frame
+        from malguard.analyzers.msi.database import _REQUIRED_STREAMS
+
+        path_absent = tmp_path / "absent-installer.msi"
+        path_absent.write_bytes(build_msi_database_bytes(
+            component_rows=("WixExe",),
+            include_streams=_REQUIRED_STREAMS
+            + ("file", "component", "media", "_tables"),
+        ))
+        features_absent = extract_msi_features(path_absent)
+        for key in (
+            "class_status", "mime_status", "typelib_status",
+            "app_ids_status", "selfreg_status", "icon_status",
+        ):
+            assert features_absent[key].endswith("_absent")
+        absent_selfreg = features_absent["selfreg_inventory"]
+        assert absent_selfreg["rows_read"] == 0
+        assert absent_selfreg["rows_decoded"] == 0
+
+    def test_secret_markers_never_reach_the_api_response(self, client) -> None:
+        """Synthetic secret markers planted in every withheld field family of
+        one rich database never surface in the feature vector, in the worker
+        frame payload, or in the final persisted API response.
+
+        Boundaries this proves: per-table decoder inventories (allowlisted
+        serialization keys), the aggregate feature vector, the JSON worker
+        frame DTO, and the completed GET-analysis response. Deliberately
+        published channels (the five allowlisted properties and the capped
+        File-table sample entries) carry no markers, so a marker occurrence
+        would be an unambiguous escape.
+        """
+        import io
+        import json
+
+        from malguard.analyzers.msi.features import extract_msi_features
+        from malguard.execution.contracts import read_frame, write_frame
+
+        marked = _build_marker_database_bytes()
+
+        path = None  # uploaded through the live workflow below
+        submitted = client.post(
+            "/api/v1/analyze/upload",
+            files={"file": ("marked.msi", marked)},
+        )
+        assert submitted.status_code == 200, submitted.text
+        submitted_json = submitted.json()
+        done = wait_for_analysis(client, submitted_json["analysis_id"])
+        assert done["status"] == "completed"
+        assert done["verdict"] == "inconclusive"
+        assert done["risk_score"] == 0.0
+        assert done["risk_level"] == "low"
+        assert done["is_scored"] is True
+        assert done["breakdown"] == []
         assert "was not trained on 'msi' files" in (done["ml_error"] or "")
+
+        response = client.get(f"/api/v1/analyze/{submitted_json['analysis_id']}")
+        assert response.status_code == 200
+
+        serialized_api = json.dumps(response.json())
+        serialized_upload = json.dumps(submitted_json)
+        for marker in _FRAME_SECRET_MARKERS + _FRAME_PUBLISHED_MARKERS:
+            assert marker.lower() not in serialized_api.lower()
+            assert marker.lower() not in serialized_upload.lower()
+
+        # the direct analyzer side: aggregate dict and worker frame DTO
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "marked.msi"
+            path.write_bytes(marked)
+            features = extract_msi_features(path)
+        serialized_features = json.dumps(features).lower()
+        for marker in _FRAME_SECRET_MARKERS:
+            assert marker.lower() not in serialized_features
+        # the deliberately published declaration cells stay in-process:
+        # visible in the feature payload, absent from the persisted response
+        for marker in _FRAME_PUBLISHED_MARKERS:
+            assert marker.lower() in serialized_features
+
+        stream = io.BytesIO()
+        write_frame(stream, {"type": "result", "features": features})
+        stream.seek(0)
+        serialized_frame = json.dumps(read_frame(stream)).lower()
+        for marker in _FRAME_SECRET_MARKERS:
+            assert marker.lower() not in serialized_frame
+        for marker in _FRAME_PUBLISHED_MARKERS:
+            assert marker.lower() in serialized_frame
+
+        drain_in_flight_analyses()
+        assert "was not trained on 'msi' files" in (done["ml_error"] or "")
+
