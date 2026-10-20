@@ -193,6 +193,14 @@ class MsiSummary:
     class_status: str = "not_attempted"
     class_detail: str | None = None
     class_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- MIME table: bounded MIME-declaration inventory. The documented
+    # CLSID may resolve outside the Class table, so no Class-table miss
+    # is ever reported as dangling; nothing is advertised or registered,
+    # no content type, extension or CLSID is ever serialized. ----
+    mime_attempted: bool = False
+    mime_status: str = "not_attempted"
+    mime_detail: str | None = None
+    mime_inventory: dict[str, object] = field(default_factory=dict)
     # ---- Cross-table consistency report (bounded deterministic
     # findings over the final inventories; fixed relationship and
     # category labels with counts only, never identifiers and never a
@@ -392,6 +400,11 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.class_status = classes.status
     summary.class_detail = classes.detail
     summary.class_inventory = classes.as_payload()
+    mime = attempt.mime
+    summary.mime_attempted = mime.attempted
+    summary.mime_status = mime.status
+    summary.mime_detail = mime.detail
+    summary.mime_inventory = mime.as_payload()
     consistency = attempt.consistency
     summary.consistency_attempted = consistency.attempted
     summary.consistency_status = consistency.status

@@ -399,6 +399,8 @@ def _encode_payloads(
         ...
     ] = (),
     class_columns: tuple[tuple[str, int], ...] = DEFAULT_CLASS_COLUMNS,
+    mime_rows: tuple[tuple[str | None, str | None, str | None], ...] = (),
+    mime_columns: tuple[tuple[str, int], ...] = DEFAULT_MIME_COLUMNS,
     file_rows: tuple[tuple[str, int | None, str], ...] = (),
     component_rows: tuple[str, ...] = (),
     file_columns: tuple[tuple[str, int], ...] = DEFAULT_FILE_COLUMNS,
@@ -1938,6 +1940,32 @@ def _encode_payloads(
             )
         )
 
+    # ---- MIME table ------------------------------------------------------
+    if mime_rows:
+        mime_positions = {
+            name.lower(): index
+            for index, (name, _t) in enumerate(mime_columns)
+        }
+        mime_values: list[list[int]] = [[] for _ in mime_columns]
+        for content_type, extension, clsid in mime_rows:
+            for column, text in (
+                ("contenttype", content_type),
+                ("extension_", extension),
+                ("clsid", clsid),
+            ):
+                if column in mime_positions:
+                    mime_values[mime_positions[column]].append(
+                        0 if text is None else intern(text)
+                    )
+        table_specs.append(
+            (
+                "mime",
+                intern("MIME"),
+                [(intern(n), t) for n, t in mime_columns],
+                mime_values,
+            )
+        )
+
     # ---- declared-empty tables --------------------------------------------
     # Each named logical table is declared in _Columns and listed in the
     # _Tables catalog while carrying no physical row stream — the exact
@@ -1963,6 +1991,7 @@ def _encode_payloads(
         "msifilehash": ("MsiFileHash", msifilehash_columns),
         "icon": ("Icon", icon_columns),
         "class": ("Class", class_columns),
+        "mime": ("MIME", mime_columns),
     }
     for logical in declared_empty_tables:
         if any(spec[0] == logical for spec in table_specs):
@@ -2268,6 +2297,8 @@ def build_msi_database_bytes(
     icon_columns: tuple[tuple[str, int], ...] = DEFAULT_ICON_COLUMNS,
     class_rows: tuple[tuple[object, ...], ...] = (),
     class_columns: tuple[tuple[str, int], ...] = DEFAULT_CLASS_COLUMNS,
+    mime_rows: tuple[tuple[str | None, str | None, str | None], ...] = (),
+    mime_columns: tuple[tuple[str, int], ...] = DEFAULT_MIME_COLUMNS,
     declared_empty_tables: tuple[str, ...] = (),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
@@ -2362,6 +2393,8 @@ def build_msi_database_bytes(
         icon_columns=icon_columns,
         class_rows=class_rows,
         class_columns=class_columns,
+        mime_rows=mime_rows,
+        mime_columns=mime_columns,
         declared_empty_tables=declared_empty_tables,
     )
     bodies.update(
@@ -11169,6 +11202,318 @@ def test_features_summary_wires_class(tmp_path) -> None:
     payload = features["class_inventory"]
     assert payload["rows_decoded"] == 1
     assert payload["component_references_resolved"] == 1
+    assert not any(
+        "risk" in key or "verdict" in key for key in features
+    )
+    assert features["table_contents_decoded"] is False
+
+
+# ==========================================================================
+# MSI_MIME_STATIC_ANALYSIS_IMPLEMENTED: the bounded, honest MIME-table
+# inventory. ContentType is the required primary key; Extension_ is a
+# genuine foreign key resolved against the complete Extension basis,
+# while the nullable CLSID "can be a CLSID that already exists on the
+# user's machine" per the documented table — so a miss against even a
+# complete Class basis is counted as class_references_outside_table,
+# never unresolved, and the MIME→Class relationship is deliberately
+# excluded from the cross-table consistency layer (same documented
+# reason as every DirProperty relationship). No content type,
+# extension, CLSID or package-provided text is ever serialized, and
+# nothing is advertised or registered.
+# ==========================================================================
+
+
+def _mime_result(**overrides):
+    kwargs: dict[str, object] = {
+        "component_rows": ("CMP.A",),
+        "feature_rows": (("FeatA", None),),
+        "extension_rows": (("txt", "CMP.A", None, None, "FeatA"),),
+        "class_rows": (
+            (
+                _CLASS_GUID_1,
+                "LocalServer",
+                "CMP.A",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                "FeatA",
+                None,
+            ),
+        ),
+        "mime_rows": (
+            ("text/plain", "txt", _CLASS_GUID_1),
+        ),
+    }
+    kwargs.update(overrides)
+    return decode_database_inventory(
+        build_msi_database_bytes(**kwargs)  # type: ignore[arg-type]
+    )
+
+
+def test_mime_status_enumeration() -> None:
+    from malguard.analyzers.msi.database import MIME_STATUSES
+
+    assert set(MIME_STATUSES) == {
+        "not_attempted", "decoded", "empty", "mime_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+
+
+def test_mime_valid_row_resolves_genuine_foreign_keys() -> None:
+    mime = _mime_result().mime
+    assert mime.attempted and mime.decoded
+    assert mime.status == "decoded"
+    assert (mime.rows_read, mime.rows_decoded, mime.rows_invalid) == (1, 1, 0)
+    assert mime.unique_keys == 1 and mime.duplicate_keys == 0
+    assert mime.extension_references_resolved == 1
+    assert mime.extension_references_unresolved == 0
+    assert mime.class_references_resolved == 1
+    assert mime.class_references_outside_table == 0
+    assert mime.clsid_shape_valid == 1 and mime.clsid_shape_invalid == 0
+    assert mime.rows_unavailable_basis == 0
+    assert mime.inventory_complete is True
+
+
+def test_mime_clsid_outside_class_table_is_never_dangling() -> None:
+    mime = _mime_result(
+        mime_rows=(("text/plain", "txt", _CLASS_GUID_2),)
+    ).mime
+    # documented: the MIME CLSID may already exist on the user's machine
+    assert mime.class_references_outside_table == 1
+    assert mime.clsid_shape_valid == 1
+    assert mime.rows_decoded == 1 and mime.rows_invalid == 0
+    assert mime.inventory_complete is True
+
+
+def test_mime_null_clsid_stays_separate_from_resolved() -> None:
+    def row(clsid: str | None, ctype: str | None = None):
+        return (ctype, "txt", clsid)
+
+    mime = _mime_result(
+        mime_rows=(row(None, "text/plain"),),
+    ).mime
+    assert mime.class_references_null == 1
+    assert mime.class_references_resolved == 0
+    assert mime.rows_decoded == 1
+
+
+def test_mime_ambiguous_class_target_is_counted() -> None:
+    def row(clsid: str, context: str):
+        return (
+            clsid, context, "CMP.A", None, None, None, None, None, None,
+            None, None, "FeatA", None,
+        )
+
+    mime = _mime_result(
+        class_rows=(
+            row(_CLASS_GUID_1, "LocalServer"),
+            row(_CLASS_GUID_1, "InprocServer32"),
+        ),
+    ).mime
+    assert mime.class_references_ambiguous == 1
+    assert mime.class_references_resolved == 0
+
+
+def test_mime_extension_unresolved_against_complete_basis() -> None:
+    mime = _mime_result(
+        mime_rows=(("text/plain", "gone", None),)
+    ).mime
+    assert mime.extension_references_unresolved == 1
+    assert mime.extension_references_resolved == 0
+    assert mime.rows_decoded == 1
+
+
+def test_mime_class_basis_unavailable_is_honest() -> None:
+    import malguard.analyzers.msi.database as msi_db
+
+    extra_rows = (
+        (
+            _CLASS_GUID_1,
+            "LocalServer",
+            "CMP.A",
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            "FeatA",
+            None,
+        ),
+        (
+            _CLASS_GUID_1,
+            "InprocServer32",
+            "CMP.A",
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            "FeatA",
+            None,
+        ),
+    )
+    original = msi_db._MAX_CLASS_ROWS
+    try:
+        msi_db._MAX_CLASS_ROWS = 1
+        mime = _mime_result(class_rows=extra_rows).mime
+    finally:
+        msi_db._MAX_CLASS_ROWS = original
+    assert mime.class_references_unavailable == 1
+    assert mime.class_references_resolved == 0
+    assert mime.rows_unavailable_basis == 1
+    assert mime.inventory_complete is False
+
+
+def test_mime_duplicate_content_types_casefolded() -> None:
+    mime = _mime_result(
+        mime_rows=(
+            ("Text/Plain", "txt", None),
+            ("TEXT/PLAIN", "txt", None),
+        )
+    ).mime
+    assert mime.unique_keys == 1
+    assert mime.duplicate_keys == 1
+    assert mime.rows_decoded == 2
+
+
+def test_mime_null_and_empty_keys_and_extensions_refuse_rows() -> None:
+    mime = _mime_result(
+        mime_rows=(
+            (None, "txt", None),
+            ("", "txt", None),
+            ("text/plain", None, None),
+        )
+    ).mime
+    assert mime.content_type_cells_null == 1
+    assert mime.content_type_cells_empty == 1
+    assert mime.rows_invalid == 3
+    assert mime.rows_decoded == 0
+    assert mime.extension_references_invalid == 3
+
+
+def test_mime_clsid_shape_counts() -> None:
+    mime = _mime_result(
+        mime_rows=(("text/plain", "txt", "not-a-guid"),)
+    ).mime
+    assert mime.clsid_shape_invalid == 1
+    assert mime.clsid_shape_valid == 0
+    # a malformed shape still resolves structurally: it is keyed and
+    # compared against the class basis as-is
+    assert mime.class_references_outside_table == 1
+
+
+def test_mime_schema_refusal_on_missing_columns() -> None:
+    result = _mime_result(
+        mime_columns=tuple(
+            c for c in DEFAULT_MIME_COLUMNS if c[0] != "CLSID"
+        )
+    )
+    mime = result.mime
+    assert mime.status == "schema_unsupported"
+    assert mime.detail == "mime:clsid_column_missing"
+
+
+def test_mime_declared_empty_reports_empty_status() -> None:
+    mime = _mime_result(mime_rows=(), declared_empty_tables=("mime",)).mime
+    assert mime.attempted and mime.decoded
+    assert mime.status == "empty"
+    assert mime.inventory_complete is True
+
+
+def test_mime_absent_reports_honest_absence() -> None:
+    mime = _mime_result(mime_rows=()).mime
+    assert mime.status == "mime_table_absent"
+    assert mime.decoded is False
+
+
+def test_mime_truncation_reports_partial_inventory() -> None:
+    import malguard.analyzers.msi.database as msi_db
+
+    original = msi_db._MAX_MIME_ROWS
+    try:
+        msi_db._MAX_MIME_ROWS = 2
+        mime = _mime_result(
+            mime_rows=tuple(
+                (f"ct/{index}", "txt", None) for index in range(4)
+            )
+        ).mime
+    finally:
+        msi_db._MAX_MIME_ROWS = original
+    assert mime.rows_truncated is True
+    assert mime.rows_decoded == 2
+    assert mime.inventory_complete is False
+
+
+def test_mime_shared_failure_mirror() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(pool_override=b"\x00\x00\x00")
+    )
+    mime = result.mime
+    assert mime.attempted is True
+    assert mime.decoded is False
+    assert mime.status == result.files.status
+
+
+def test_mime_payload_exact_keys_and_privacy() -> None:
+    import json
+
+    mime = _mime_result().mime
+    assert set(mime.as_payload()) == {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_keys",
+        "duplicate_keys", "content_type_cells_null",
+        "content_type_cells_empty", "content_type_cells_unreadable",
+        "extension_references_resolved", "extension_references_unresolved",
+        "extension_references_ambiguous", "extension_references_unavailable",
+        "extension_references_invalid", "class_references_resolved",
+        "class_references_outside_table", "class_references_ambiguous",
+        "class_references_unavailable", "class_references_null",
+        "class_references_invalid", "clsid_shape_valid",
+        "clsid_shape_invalid", "rows_unavailable_basis",
+        "inventory_complete",
+    }
+    secret = _mime_result(
+        mime_rows=(("text/TopSecretType", "txt", None),)
+    ).mime
+    serialized = json.dumps(secret.as_payload(), ensure_ascii=False)
+    assert "topsecrettype" not in serialized.lower()
+
+
+def test_mime_decode_is_deterministic() -> None:
+    kwargs = dict(mime_rows=(("text/plain", "txt", None),))
+    first = _mime_result(**kwargs).mime.as_payload()
+    second = _mime_result(**kwargs).mime.as_payload()
+    assert first == second
+
+
+def test_features_summary_wires_mime(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            component_rows=("CMP.A",),
+            feature_rows=(("FeatA", None),),
+            extension_rows=(("txt", "CMP.A", None, None, "FeatA"),),
+            mime_rows=(("text/plain", "txt", None),),
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["mime_status"] == "decoded"
+    assert features["mime_decoded"] is True
+    payload = features["mime_inventory"]
+    assert payload["rows_decoded"] == 1
+    assert payload["extension_references_resolved"] == 1
     assert not any(
         "risk" in key or "verdict" in key for key in features
     )

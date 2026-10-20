@@ -327,6 +327,14 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "class_status": summary.class_status,
         "class_decoded": summary.class_status in ("decoded", "empty"),
         "class_inventory": dict(summary.class_inventory),
+        # ---- bounded MIME declaration inventory: the documented CLSID
+        # may already exist on the user's machine, so a Class-table miss
+        # is never a dangling claim; nothing is advertised or registered
+        # and no MIME value is ever serialized. ----
+        "mime_attempted": summary.mime_attempted,
+        "mime_status": summary.mime_status,
+        "mime_decoded": summary.mime_status in ("decoded", "empty"),
+        "mime_inventory": dict(summary.mime_inventory),
         # ---- bounded cross-table consistency report (fixed
         # relationship/category labels and aggregate counts only; the
         # DirProperty relationships are excluded because they can

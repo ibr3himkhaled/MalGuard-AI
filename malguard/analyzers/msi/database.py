@@ -146,6 +146,8 @@ __all__ = [
     "CLASS_STATUSES",
     "CLASS_CONTEXTS",
     "CLASS_HANDLER_CLASSES",
+    "MimeInventory",
+    "MIME_STATUSES",
     "ConsistencyReport",
     "CONSISTENCY_STATUSES",
     "CONSISTENCY_RELATIONSHIPS",
@@ -886,6 +888,19 @@ CLASS_STATUSES: tuple[str, ...] = (
     "schema_unsupported",
 )
 
+#: Honest, mutually exclusive outcomes of one MIME-table decode.
+MIME_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "mime_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
 #: Honest, mutually exclusive outcomes of one cross-table consistency
 #: computation: it consumes the final bounded inventories and either
 #: reports or inherits a shared decode failure.
@@ -1138,6 +1153,7 @@ _MAX_VERB_BYTES = 256 * 1024
 _MAX_MSIFILEHASH_BYTES = 256 * 1024
 _MAX_ICON_BYTES = 1024 * 1024
 _MAX_CLASS_BYTES = 512 * 1024
+_MAX_MIME_BYTES = 128 * 1024
 _MAX_DEFAULTDIR_LENGTH = 256
 _MAX_TABLES_CATALOG_BYTES = 256 * 1024
 _MAX_FILE_ROWS = 20000
@@ -1176,6 +1192,7 @@ _MAX_VERB_ROWS = 8192
 _MAX_MSIFILEHASH_ROWS = 8192
 _MAX_ICON_ROWS = 4096
 _MAX_CLASS_ROWS = 8192
+_MAX_MIME_ROWS = 4096
 _MAX_DIRECTORY_KEY_LENGTH = 128  # bounded analyzer limit; merge-module
 # style dotted identifiers legitimately exceed short name lengths
 _MAX_TABLES_CATALOG_ROWS = 4096
@@ -1260,6 +1277,7 @@ _READER_CAPS: dict[str, int] = {
     "msifilehash": _MAX_MSIFILEHASH_BYTES,
     "icon": _MAX_ICON_BYTES,
     "class": _MAX_CLASS_BYTES,
+    "mime": _MAX_MIME_BYTES,
     "_tables": 64 * 1024,
 }
 
@@ -3304,6 +3322,103 @@ class ClassInventory:
 
 
 @dataclass
+class MimeInventory:
+    """One bounded, honest attempt at the MIME table.
+
+    Decodes documented MIME declarations: ``ContentType`` is the
+    required primary key, ``Extension_`` is the required foreign key
+    resolved against the complete Extension inventory and ``CLSID`` is
+    the nullable foreign key into the Class table — with the documented
+    caveat that it *may be a CLSID already on the user's machine*, so a
+    miss against even a complete Class basis is never a dangling
+    claim: it is counted ``class_references_outside_table`` and this
+    relationship is deliberately excluded from the cross-table
+    consistency layer (the same reason the DirProperty relationships
+    are excluded). The Class-table basis carries duplicate-CLSID
+    ambiguity and availability honestly. No content type, extension,
+    CLSID or package-provided text is ever serialized, nothing is
+    advertised or registered, and none of this is a risk input.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_keys: int = 0
+    duplicate_keys: int = 0
+    content_type_cells_null: int = 0
+    content_type_cells_empty: int = 0
+    content_type_cells_unreadable: int = 0
+    extension_references_resolved: int = 0
+    extension_references_unresolved: int = 0
+    extension_references_ambiguous: int = 0
+    extension_references_unavailable: int = 0
+    extension_references_invalid: int = 0
+    class_references_resolved: int = 0
+    class_references_outside_table: int = 0
+    class_references_ambiguous: int = 0
+    class_references_unavailable: int = 0
+    class_references_null: int = 0
+    class_references_invalid: int = 0
+    clsid_shape_valid: int = 0
+    clsid_shape_invalid: int = 0
+    rows_unavailable_basis: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_keys": self.unique_keys,
+            "duplicate_keys": self.duplicate_keys,
+            "content_type_cells_null": self.content_type_cells_null,
+            "content_type_cells_empty": self.content_type_cells_empty,
+            "content_type_cells_unreadable": (
+                self.content_type_cells_unreadable
+            ),
+            "extension_references_resolved": (
+                self.extension_references_resolved
+            ),
+            "extension_references_unresolved": (
+                self.extension_references_unresolved
+            ),
+            "extension_references_ambiguous": (
+                self.extension_references_ambiguous
+            ),
+            "extension_references_unavailable": (
+                self.extension_references_unavailable
+            ),
+            "extension_references_invalid": (
+                self.extension_references_invalid
+            ),
+            "class_references_resolved": self.class_references_resolved,
+            "class_references_outside_table": (
+                self.class_references_outside_table
+            ),
+            "class_references_ambiguous": self.class_references_ambiguous,
+            "class_references_unavailable": (
+                self.class_references_unavailable
+            ),
+            "class_references_null": self.class_references_null,
+            "class_references_invalid": self.class_references_invalid,
+            "clsid_shape_valid": self.clsid_shape_valid,
+            "clsid_shape_invalid": self.clsid_shape_invalid,
+            "rows_unavailable_basis": self.rows_unavailable_basis,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
+@dataclass
 class ConsistencyReport:
     """One bounded, deterministic cross-table consistency computation.
 
@@ -3403,6 +3518,7 @@ class DatabaseInventory:
     msi_file_hash: MsiFileHashInventory
     icons: IconInventory
     classes: ClassInventory
+    mime: MimeInventory
     features: FeatureTableInventory
     directories: DirectoryInventory
     # Appended last: built by _consistency_report after every bounded
@@ -9225,6 +9341,206 @@ def _decode_classes(
     return inventory, (None if truncated else dict(seen_clsids))
 
 
+def _decode_mime(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+    extension_keys: dict[str, int] | None = None,
+    class_keys: dict[str, int] | None = None,
+) -> MimeInventory:
+    """Decode the bounded MIME table.
+
+    Documented semantics: ``ContentType`` is the required primary key,
+    ``Extension_`` is the required foreign key resolved against the
+    complete Extension inventory and ``CLSID`` is the nullable foreign
+    key into the Class table *or* a CLSID that already exists on the
+    user's machine — so a miss against even a complete Class basis is
+    counted ``class_references_outside_table``, never unresolved, and
+    the MIME→CLSID relationship is deliberately excluded from the
+    cross-table consistency layer for exactly that documented reason.
+    No content type, extension, CLSID or package-provided text is ever
+    serialized; nothing is advertised or registered here.
+    """
+    inventory = MimeInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(status: str, detail: str | None = None) -> MimeInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "mime",
+            "mime_table_absent",
+            (
+                ("contenttype", True, "contenttype_column_missing"),
+                ("extension_", True, "extension_column_missing"),
+                ("clsid", True, "clsid_column_missing"),
+            ),
+            "mime",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+
+    extension_usable = extension_keys is not None
+    class_usable = class_keys is not None
+    truncated = False
+    extension_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    class_counts = {
+        "resolved": 0,
+        "outside": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    seen_keys: dict[str, int] = {}
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_MIME_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_MIME_ROWS)
+        contenttype_refs = cells["contenttype"]
+        extension_refs = cells["extension_"]
+        clsid_refs = cells["clsid"]
+        for row_index in range(processed):
+            row_unavailable_basis = False
+            try:
+                ctype_text = _string_cell(contenttype_refs[row_index], strings)
+            except ValueError:
+                ctype_text = None
+                inventory.content_type_cells_unreadable += 1
+            key_usable = ctype_text is not None and ctype_text != ""
+            if ctype_text is None and contenttype_refs[row_index] == 0:
+                inventory.content_type_cells_null += 1
+            elif ctype_text == "":
+                inventory.content_type_cells_empty += 1
+            if key_usable:
+                folded_key = ctype_text.casefold()
+                prior = seen_keys.get(folded_key)
+                if prior is None:
+                    seen_keys[folded_key] = 1
+                else:
+                    seen_keys[folded_key] = prior + 1
+                    inventory.duplicate_keys += 1
+            try:
+                extension_text = _string_cell(
+                    extension_refs[row_index], strings
+                )
+            except ValueError:
+                extension_text = None
+            raw_clsid = clsid_refs[row_index]
+            try:
+                clsid_text = (
+                    None
+                    if raw_clsid == 0
+                    else _string_cell(raw_clsid, strings)
+                )
+            except ValueError:
+                clsid_text = None
+            if not key_usable or extension_text is None:
+                # a null, empty or unreadable primary key, or a null or
+                # unreadable required Extension_ foreign key, is
+                # malformed evidence
+                inventory.rows_invalid += 1
+                if extension_text is None:
+                    inventory.extension_references_invalid += 1
+                if not key_usable and extension_text is not None:
+                    inventory.extension_references_invalid += 1
+                continue
+            inventory.rows_decoded += 1
+            if clsid_text is not None:
+                if _GUID_PATTERN.match(clsid_text):
+                    inventory.clsid_shape_valid += 1
+                else:
+                    inventory.clsid_shape_invalid += 1
+            extension_occurrences = (
+                extension_keys.get(extension_text.casefold(), 0)
+                if extension_usable
+                else None
+            )
+            if extension_occurrences is None:
+                row_unavailable_basis = True
+            _tally_ref(
+                extension_counts,
+                extension_occurrences,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            if raw_clsid == 0:
+                # documented nullable CLSID: a valid row shape counted
+                # separately, never "repaired"
+                inventory.class_references_null += 1
+            elif clsid_text is None:
+                inventory.class_references_invalid += 1
+            elif clsid_text == "":
+                inventory.class_references_invalid += 1
+            else:
+                class_occurrences = (
+                    class_keys.get(clsid_text.casefold(), 0)
+                    if class_usable
+                    else None
+                )
+                if class_occurrences is None:
+                    row_unavailable_basis = True
+                    class_counts["unavailable"] += 1
+                elif class_occurrences == 1:
+                    class_counts["resolved"] += 1
+                elif class_occurrences > 1:
+                    class_counts["ambiguous"] += 1
+                else:
+                    # documented: the MIME CLSID "can be a CLSID that
+                    # already exists on the user's machine" — a miss
+                    # against even a complete Class basis is never a
+                    # dangling claim
+                    class_counts["outside"] += 1
+            if row_unavailable_basis:
+                inventory.rows_unavailable_basis += 1
+        inventory.unique_keys = len(seen_keys)
+        inventory.extension_references_resolved = extension_counts["resolved"]
+        inventory.extension_references_unresolved = extension_counts[
+            "unresolved"
+        ]
+        inventory.extension_references_ambiguous = extension_counts[
+            "ambiguous"
+        ]
+        inventory.extension_references_unavailable = extension_counts[
+            "unavailable"
+        ]
+        inventory.class_references_resolved = class_counts["resolved"]
+        inventory.class_references_outside_table = class_counts["outside"]
+        inventory.class_references_ambiguous = class_counts["ambiguous"]
+        inventory.class_references_unavailable = class_counts["unavailable"]
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+        inventory.inventory_complete = not truncated
+    else:
+        inventory.inventory_complete = not truncated and (
+            extension_usable and class_usable
+        )
+    return inventory
+
+
 def _decode_shortcuts(
     reader: _BoundedCfbReader,
     strings: list[str],
@@ -10214,6 +10530,12 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            MimeInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
             FeatureTableInventory(
                 attempted=True,
                 decoded=False,
@@ -10289,7 +10611,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         reader, strings, payloads, declared
     )
     icons, icon_keys = _decode_icons(reader, strings, payloads, declared)
-    classes, _class_keys = _decode_classes(
+    classes, class_keys = _decode_classes(
         reader,
         strings,
         payloads,
@@ -10298,6 +10620,14 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         feature_keys=feature_basis,
         appid_keys=None,
         icon_keys=icon_keys,
+    )
+    mime = _decode_mime(
+        reader,
+        strings,
+        payloads,
+        declared,
+        extension_keys=extension_keys,
+        class_keys=class_keys,
     )
     result = DatabaseInventory(
         _decode_properties(payloads, strings),
@@ -10324,6 +10654,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         msi_file_hash,
         icons,
         classes,
+        mime,
         features,
         directories,
     )

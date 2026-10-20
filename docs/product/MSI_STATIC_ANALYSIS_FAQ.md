@@ -136,6 +136,22 @@ partial view can never fabricate a dangling claim. Once the AppId
 inventory decodes, the same counters carry resolved/unresolved outcomes
 against its complete basis.
 
+## Questions about the MIME table
+
+**A MIME row with an unknown CLSID does not mean the reference is
+dangling — why?**
+The documented MIME table states the `CLSID` column "can be a CLSID
+that already exists on the user's machine". A miss against even a
+complete Class-table basis is therefore never a proven dangling
+reference: it is counted as `class_references_outside_table`, a
+neutral structural observation, and the MIME→Class relationship is
+deliberately excluded from the cross-table consistency layer for
+exactly this documented reason (the same exclusion logic applied to
+every DirProperty relationship). The `Extension_` foreign key, by
+contrast, is genuinely constrained to the Extension table and is
+resolved against the complete Extension basis like every other
+documented foreign key.
+
 ## Questions about the Icon table
 No — and it never will. The Icon table declares icon assets: `Name`
 is the required primary key and `Data` is a documented *object/binary*
