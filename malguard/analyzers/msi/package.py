@@ -168,6 +168,13 @@ class MsiSummary:
     verbs_status: str = "not_attempted"
     verbs_detail: str | None = None
     verbs_inventory: dict[str, object] = field(default_factory=dict)
+    # ---- MsiFileHash table (bounded declaration inventory; hash
+    # values and identifiers withheld, aggregates only, no file read
+    # back and no hash recomputed or verified) ----
+    msi_file_hash_attempted: bool = False
+    msi_file_hash_status: str = "not_attempted"
+    msi_file_hash_detail: str | None = None
+    msi_file_hash_inventory: dict[str, object] = field(default_factory=dict)
     # ---- Feature table (bounded; resolution basis only, keys withheld) ----
     feature_attempted: bool = False
     feature_status: str = "not_attempted"
@@ -344,6 +351,11 @@ def _apply_package_properties(summary: MsiSummary, window: bytes) -> None:
     summary.verbs_status = verbs.status
     summary.verbs_detail = verbs.detail
     summary.verbs_inventory = verbs.as_payload()
+    msi_file_hash = attempt.msi_file_hash
+    summary.msi_file_hash_attempted = msi_file_hash.attempted
+    summary.msi_file_hash_status = msi_file_hash.status
+    summary.msi_file_hash_detail = msi_file_hash.detail
+    summary.msi_file_hash_inventory = msi_file_hash.as_payload()
     features = attempt.features
     summary.feature_attempted = features.attempted
     summary.feature_status = features.status

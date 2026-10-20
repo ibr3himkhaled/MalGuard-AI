@@ -232,6 +232,14 @@ DEFAULT_VERB_COLUMNS = (
     ("Command", 0x9D14),
     ("Argument", 0x9D14),
 )
+DEFAULT_MSIFILEHASH_COLUMNS = (
+    ("File_", 0x9D14),
+    ("Options", 0x8502),
+    ("HashPart1", 0x8104),
+    ("HashPart2", 0x8104),
+    ("HashPart3", 0x8104),
+    ("HashPart4", 0x8104),
+)
 DEFAULT_ENVIRONMENT_COLUMNS = (
     ("Environment", 0x9D14),
     ("Name", 0x9D14),
@@ -332,6 +340,20 @@ def _encode_payloads(
         tuple[str, str, int | None, str | None, str | None], ...
     ] = (),
     verb_columns: tuple[tuple[str, int], ...] = DEFAULT_VERB_COLUMNS,
+    msifilehash_rows: tuple[
+        tuple[
+            str,
+            int | None,
+            int | None,
+            int | None,
+            int | None,
+            int | None,
+        ],
+        ...
+    ] = (),
+    msifilehash_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_MSIFILEHASH_COLUMNS
+    ),
     file_rows: tuple[tuple[str, int | None, str], ...] = (),
     component_rows: tuple[str, ...] = (),
     file_columns: tuple[tuple[str, int], ...] = DEFAULT_FILE_COLUMNS,
@@ -1584,6 +1606,58 @@ def _encode_payloads(
             put("argument", 0 if argument is None else intern(argument))
         return values
 
+    def msifilehash_value_columns(
+        rows: tuple[
+            tuple[
+                str,
+                int | None,
+                int | None,
+                int | None,
+                int | None,
+                int | None,
+            ],
+            ...
+        ],
+        columns: tuple[tuple[str, int], ...],
+    ) -> list[list[int]]:
+        """Per-column stream cells for the MsiFileHash table.
+
+        ``rows`` are ``(file_, options, hashpart1..4)``; ``None`` options
+        or hash parts write the integer null cell, so the documented
+        non-null expectations are exercisable in both directions.
+        """
+        positions = {
+            name.lower(): index for index, (name, _t) in enumerate(columns)
+        }
+        raw_widths = {
+            name.lower(): type_id & 0xFF
+            for name, type_id in columns
+            if not (type_id & 0x800)
+        }
+        values: list[list[int]] = [[] for _ in columns]
+
+        def put(column: str, value: int | None) -> None:
+            if column not in positions:
+                return
+            if value is None:
+                values[positions[column]].append(0)
+            else:
+                values[positions[column]].append(
+                    _fixture_debias_int(value, raw_widths.get(column, 4))
+                )
+
+        for file_, options, part1, part2, part3, part4 in rows:
+            # File_ is a string cell: the reference or the null cell
+            values[positions["file_"]].append(
+                0 if file_ is None else intern(file_)
+            )
+            put("options", options)
+            put("hashpart1", part1)
+            put("hashpart2", part2)
+            put("hashpart3", part3)
+            put("hashpart4", part4)
+        return values
+
     # ---- FeatureComponents table ------------------------------------------
     if feature_components_rows:
         table_specs.append(
@@ -1709,6 +1783,17 @@ def _encode_payloads(
                 verb_value_columns(verb_rows, verb_columns),
             )
         )
+    if msifilehash_rows:
+        table_specs.append(
+            (
+                "msifilehash",
+                intern("MsiFileHash"),
+                [(intern(n), t) for n, t in msifilehash_columns],
+                msifilehash_value_columns(
+                    msifilehash_rows, msifilehash_columns
+                ),
+            )
+        )
 
     # ---- declared-empty tables --------------------------------------------
     # Each named logical table is declared in _Columns and listed in the
@@ -1732,6 +1817,7 @@ def _encode_payloads(
         "progid": ("ProgId", progid_columns),
         "extension": ("Extension", extension_columns),
         "verb": ("Verb", verb_columns),
+        "msifilehash": ("MsiFileHash", msifilehash_columns),
     }
     for logical in declared_empty_tables:
         if any(spec[0] == logical for spec in table_specs):
@@ -2019,6 +2105,20 @@ def build_msi_database_bytes(
         tuple[str, str, int | None, str | None, str | None], ...
     ] = (),
     verb_columns: tuple[tuple[str, int], ...] = DEFAULT_VERB_COLUMNS,
+    msifilehash_rows: tuple[
+        tuple[
+            str,
+            int | None,
+            int | None,
+            int | None,
+            int | None,
+            int | None,
+        ],
+        ...
+    ] = (),
+    msifilehash_columns: tuple[tuple[str, int], ...] = (
+        DEFAULT_MSIFILEHASH_COLUMNS
+    ),
     declared_empty_tables: tuple[str, ...] = (),
     ca_override: bytes | None = None,
     execute_override: bytes | None = None,
@@ -2107,6 +2207,8 @@ def build_msi_database_bytes(
         extension_columns=extension_columns,
         verb_rows=verb_rows,
         verb_columns=verb_columns,
+        msifilehash_rows=msifilehash_rows,
+        msifilehash_columns=msifilehash_columns,
         declared_empty_tables=declared_empty_tables,
     )
     bodies.update(
@@ -10003,9 +10105,233 @@ def test_features_summary_wires_associations(tmp_path) -> None:
     assert features["verbs_inventory"]["rows_read"] == 1
     assert features["prog_ids_inventory"]["unique_keys"] == 2
     assert features["extensions_inventory"]["rows_read"] == 1
-    # the programmatically wrong verb count stays internal to the Verb
-    # decode: only fixed labels and aggregates leave the module
     assert features["verbs_inventory"]["unique_pairs"] == 1
+    assert not any(
+        "risk" in key or "verdict" in key for key in features
+    )
+    assert features["table_contents_decoded"] is False
+
+
+# ==========================================================================
+# MSI_MSIFILEHASH_STATIC_ANALYSIS_IMPLEMENTED: bounded MsiFileHash-table
+# declaration decoding with File foreign-key validation against the
+# complete File-key inventory, the documented Options-must-be-0
+# invariant and per-cell presence counts for the four documented 32-bit
+# hash cells. Aggregate counts and fixed classification labels only: no
+# hash value, no file name and no identifier is ever serialized; no
+# file on any volume is read back, no hash is recomputed or verified
+# against any content, and a declared row never implies an existing
+# file matches it. None of this is a risk input.
+# ==========================================================================
+
+
+MSIFILEHASH_ROWS_BASE = (
+    ("FileSync0000", 0, 1, 2, 3, 4),
+    ("FileSync0001", 0, None, None, None, None),
+    ("FileSync0002", 0, 5, None, None, None),
+)
+
+
+def _hash_result(**overrides):
+    kwargs = {
+        "file_rows": (
+            ("dummy.a", 100, "comp.a"),
+            ("dummy.b", 50, "comp.a"),
+            ("dummy.c", 1, "comp.a"),
+        ),
+        "component_rows": ("comp.a",),
+        "msifilehash_rows": MSIFILEHASH_ROWS_BASE,
+    }
+    kwargs.update(overrides)
+    return decode_database_inventory(build_msi_database_bytes(**kwargs))
+
+
+def test_msifilehash_full_classification() -> None:
+    result = _hash_result()
+    h = result.msi_file_hash
+    assert h.status == "decoded" and h.decoded
+    assert (h.rows_read, h.rows_decoded, h.rows_invalid) == (3, 3, 0)
+    assert (h.unique_keys, h.duplicate_keys) == (3, 0)
+    assert h.file_references_resolved == 3
+    assert (
+        h.file_references_unresolved,
+        h.file_references_ambiguous,
+        h.file_references_unavailable,
+        h.file_references_invalid,
+    ) == (0, 0, 0, 0)
+    # row 1 carries all four parts, row 3 carries one, row 2 carries none
+    assert h.hash_parts_present == 5
+    assert h.hash_parts_null == 7
+    # the documented Options must-be-0 invariant is satisfied
+    assert h.options_nonzero_rows == 0
+    assert h.rows_unavailable_basis == 0
+    assert h.inventory_complete is True
+
+
+def test_msifilehash_options_nonzero_is_documented_anomaly() -> None:
+    result = _hash_result(
+        msifilehash_rows=(("FileSync0000", 7, 1, 2, 3, 4),),
+    )
+    h = result.msi_file_hash
+    assert h.rows_decoded == 1
+    assert h.options_nonzero_rows == 1
+    assert h.file_references_resolved == 1
+
+
+def test_msifilehash_unresolved_and_malformed_file_cells() -> None:
+    result = _hash_result(
+        msifilehash_rows=(
+            ("FileSync0000", 0, 1, 2, 3, 4),
+            ("FileSyncGone", 0, 1, 2, 3, 4),
+            (None, 0, 1, 2, 3, 4),
+        ),
+    )
+    h = result.msi_file_hash
+    assert (h.rows_read, h.rows_decoded, h.rows_invalid) == (3, 2, 1)
+    assert h.file_references_resolved == 1
+    assert h.file_references_unresolved == 1
+    assert h.file_references_invalid == 1
+    assert h.rows_unavailable_basis == 0
+    assert h.inventory_complete is True
+
+
+def test_msifilehash_basis_unavailable_when_file_absent() -> None:
+    result = _hash_result(
+        file_rows=(),
+        msifilehash_rows=(("FileSyncGone", 0, 1, 2, 3, 4),),
+    )
+    h = result.msi_file_hash
+    assert h.status == "decoded"
+    # the File basis is unusable: nothing is claimed dangling
+    assert h.file_references_unavailable == 1
+    assert h.rows_unavailable_basis == 1
+    assert h.inventory_complete is False
+
+
+def test_msifilehash_all_hash_parts_null() -> None:
+    result = _hash_result(
+        msifilehash_rows=(("FileSync0000", 0, None, None, None, None),),
+    )
+    h = result.msi_file_hash
+    assert h.hash_parts_null == 4
+    assert h.hash_parts_present == 0
+
+
+def test_msifilehash_duplicate_file_keys() -> None:
+    result = _hash_result(
+        msifilehash_rows=(
+            ("FileSync0000", 0, 1, 2, 3, 4),
+            ("filesync0000", 0, 1, 2, 3, 4),
+        ),
+    )
+    h = result.msi_file_hash
+    assert (h.unique_keys, h.duplicate_keys) == (1, 1)
+    assert h.rows_decoded == 2
+
+
+def test_msifilehash_declared_empty() -> None:
+    result = _hash_result(
+        msifilehash_rows=(),
+        declared_empty_tables=("msifilehash",),
+    )
+    h = result.msi_file_hash
+    assert h.status == "empty" and h.decoded is True
+    assert h.rows_read == 0 and h.unique_keys == 0
+    assert h.inventory_complete is True
+
+
+def test_msifilehash_table_absent_by_default() -> None:
+    result = _hash_result(msifilehash_rows=())
+    h = result.msi_file_hash
+    assert h.status == "msifilehash_table_absent"
+    assert h.decoded is False and h.attempted is True
+    assert h.rows_read == 0
+
+
+def test_msifilehash_truncated_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from malguard.analyzers.msi import database
+
+    original = database._MAX_MSIFILEHASH_ROWS
+    try:
+        database._MAX_MSIFILEHASH_ROWS = 2
+        result = _hash_result()
+    finally:
+        database._MAX_MSIFILEHASH_ROWS = original
+    h = result.msi_file_hash
+    assert h.rows_read == 3 and h.rows_truncated is True
+    assert h.rows_decoded == 2
+    assert h.inventory_complete is False
+    assert h.unique_keys == 2
+
+
+def test_msifilehash_vocabulary() -> None:
+    from malguard.analyzers.msi.database import MSIFILEHASH_STATUSES
+
+    assert set(MSIFILEHASH_STATUSES) == {
+        "not_attempted", "decoded", "empty", "msifilehash_table_absent",
+        "unreadable", "refs_too_wide", "codepage_unsupported",
+        "limit_exceeded", "schema_unsupported",
+    }
+
+
+def test_msifilehash_survives_cfb_layouts() -> None:
+    for kwargs in ({"sector_shift": 12}, {"mangled": False}):
+        result = _hash_result(**kwargs)
+        assert result.msi_file_hash.status == "decoded", kwargs
+        assert result.msi_file_hash.rows_decoded == 3, kwargs
+
+
+def test_msifilehash_shared_failure_mirror() -> None:
+    result = decode_database_inventory(
+        build_msi_database_bytes(pool_override=b"\x00\x00\x00")
+    )
+    h = result.msi_file_hash
+    assert h.attempted is True
+    assert h.decoded is False
+    assert h.status == result.files.status
+
+
+def test_msifilehash_contents_never_serialized() -> None:
+    import json
+
+    result = _hash_result(
+        file_rows=(("secret.a", 100, "comp.a"),),
+        msifilehash_rows=(("FileSync0000", 9, -3, 5, 0, -9),),
+    )
+    h = result.msi_file_hash
+    assert h.rows_decoded == 1
+    assert h.hash_parts_present == 4
+    payload = h.as_payload()
+    assert set(payload) == {
+        "status", "detail", "decoded", "rows_read", "rows_decoded",
+        "rows_invalid", "rows_truncated", "unique_keys",
+        "duplicate_keys", "file_references_resolved",
+        "file_references_unresolved", "file_references_ambiguous",
+        "file_references_unavailable", "file_references_invalid",
+        "options_nonzero_rows", "hash_parts_present", "hash_parts_null",
+        "rows_unavailable_basis", "inventory_complete",
+    }
+    serialized = json.dumps(payload, ensure_ascii=False)
+    for secret in ("secret", "filesync", "hashpart", "comp.a"):
+        assert secret.lower() not in serialized.lower(), secret
+
+
+def test_features_summary_wires_msifilehash(tmp_path) -> None:
+    path = tmp_path / "fixture-installer.msi"
+    path.write_bytes(
+        build_msi_database_bytes(
+            file_rows=(("dummy.a", 100, "comp.a"),),
+            component_rows=("comp.a",),
+            msifilehash_rows=MSIFILEHASH_ROWS_BASE[:1],
+        )
+    )
+    features = extract_msi_features(path)
+    assert features["msi_file_hash_status"] == "decoded"
+    assert features["msi_file_hash_decoded"] is True
+    payload = features["msi_file_hash_inventory"]
+    assert payload["rows_read"] == 1
+    assert payload["hash_parts_present"] == 4
+    assert payload["file_references_resolved"] == 1
     assert not any(
         "risk" in key or "verdict" in key for key in features
     )

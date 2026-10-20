@@ -2229,3 +2229,96 @@ class TestRealAssociationInventories:
             "risk" in key or "verdict" in key for key in features
         )
         assert features["table_contents_decoded"] is False
+
+
+class TestRealMsiFileHashInventory:
+    """MsiFileHash declarations decoded from the real packages.
+
+    Every field is an aggregate count or fixed classification: no hash
+    value, no file name and no identifier is ever serialized. No file
+    on any volume is read back, no hash is recomputed or verified
+    against any content, and the presence of a declared row never
+    implies that any existing file matches it. None of this is a risk
+    input.
+    """
+
+    def test_node_msifilehash_inventory(self) -> None:
+        import json
+
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        h = decode_database_inventory(
+            _real_node_msi().read_bytes()
+        ).msi_file_hash
+        assert h.status == "decoded" and h.decoded
+        assert (h.rows_read, h.rows_decoded, h.rows_invalid) == (2029, 2029, 0)
+        assert h.rows_truncated is False
+        assert (h.unique_keys, h.duplicate_keys) == (2029, 0)
+        assert h.file_references_resolved == 2029
+        assert (
+            h.file_references_unresolved,
+            h.file_references_ambiguous,
+            h.file_references_unavailable,
+            h.file_references_invalid,
+        ) == (0, 0, 0, 0)
+        # documented Options-must-be-0 invariant holds throughout
+        assert h.options_nonzero_rows == 0
+        assert h.hash_parts_present == 8116
+        assert h.hash_parts_null == 0
+        assert h.rows_unavailable_basis == 0
+        assert h.inventory_complete is True
+        payload = h.as_payload()
+        assert set(payload) == {
+            "status", "detail", "decoded", "rows_read", "rows_decoded",
+            "rows_invalid", "rows_truncated", "unique_keys",
+            "duplicate_keys", "file_references_resolved",
+            "file_references_unresolved", "file_references_ambiguous",
+            "file_references_unavailable", "file_references_invalid",
+            "options_nonzero_rows", "hash_parts_present", "hash_parts_null",
+            "rows_unavailable_basis", "inventory_complete",
+        }
+        serialized = json.dumps(payload, ensure_ascii=False)
+        for secret in ("node", "msi", "hashpart", "path"):
+            assert secret.lower() not in serialized.lower(), secret
+
+    def test_mercurial_msifilehash_inventory(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        h = decode_database_inventory(
+            _real_mercurial_msi().read_bytes()
+        ).msi_file_hash
+        assert h.status == "decoded" and h.decoded
+        assert (h.rows_read, h.rows_decoded, h.rows_invalid) == (191, 191, 0)
+        assert (h.unique_keys, h.duplicate_keys) == (191, 0)
+        assert h.file_references_resolved == 191
+        assert h.options_nonzero_rows == 0
+        assert h.hash_parts_present == 764
+        assert h.hash_parts_null == 0
+        assert h.inventory_complete is True
+
+    def test_wix_msifilehash_inventory(self) -> None:
+        from malguard.analyzers.msi.database import decode_database_inventory
+
+        h = decode_database_inventory(_real_wix_msi().read_bytes()).msi_file_hash
+        assert h.status == "decoded" and h.decoded
+        assert (h.rows_read, h.rows_decoded, h.rows_invalid) == (3, 3, 0)
+        assert (h.unique_keys, h.duplicate_keys) == (3, 0)
+        assert h.file_references_resolved == 3
+        assert h.options_nonzero_rows == 0
+        assert h.hash_parts_present == 12
+        assert h.hash_parts_null == 0
+        assert h.inventory_complete is True
+
+    def test_features_summary_msifilehash_wiring(self) -> None:
+        from malguard.analyzers.msi.features import extract_msi_features
+
+        features = extract_msi_features(_real_mercurial_msi())
+        assert features["msi_file_hash_status"] == "decoded"
+        assert features["msi_file_hash_decoded"] is True
+        payload = features["msi_file_hash_inventory"]
+        assert payload["rows_decoded"] == 191
+        assert payload["file_references_resolved"] == 191
+        assert not any(
+            "risk" in key or "verdict" in key for key in features
+        )
+        assert features["table_contents_decoded"] is False

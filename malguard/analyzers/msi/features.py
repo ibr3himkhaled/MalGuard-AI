@@ -301,6 +301,15 @@ def extract_msi_features(file_path: Path) -> FeatureVector:
         "verbs_status": summary.verbs_status,
         "verbs_decoded": summary.verbs_status in ("decoded", "empty"),
         "verbs_inventory": dict(summary.verbs_inventory),
+        # ---- bounded MsiFileHash declaration inventory (aggregates and
+        # fixed classification labels only: no hash value, no file name
+        # and no identifier is ever serialized; no file is read back
+        # and no hash is recomputed, compared or verified) ----
+        "msi_file_hash_attempted": summary.msi_file_hash_attempted,
+        "msi_file_hash_status": summary.msi_file_hash_status,
+        "msi_file_hash_decoded": summary.msi_file_hash_status
+        in ("decoded", "empty"),
+        "msi_file_hash_inventory": dict(summary.msi_file_hash_inventory),
         # ---- bounded Directory inventory (documented hierarchy validation;
         # keys withheld, parent/root/cycle aggregates only, no path
         # construction, never a risk input) ----

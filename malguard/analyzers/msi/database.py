@@ -138,6 +138,8 @@ __all__ = [
     "EXTENSION_STATUSES",
     "VerbInventory",
     "VERB_STATUSES",
+    "MsiFileHashInventory",
+    "MSIFILEHASH_STATUSES",
     "SHORTCUT_TARGET_CATEGORIES",
     "SHORTCUT_NAME_REPRESENTATIONS",
     "SHORTCUT_SHOW_CMD_VALUES",
@@ -807,6 +809,19 @@ VERB_STATUSES: tuple[str, ...] = (
     "schema_unsupported",
 )
 
+#: Honest, mutually exclusive outcomes of one MsiFileHash-table decode.
+MSIFILEHASH_STATUSES: tuple[str, ...] = (
+    "not_attempted",
+    "decoded",
+    "empty",
+    "msifilehash_table_absent",
+    "unreadable",
+    "refs_too_wide",
+    "codepage_unsupported",
+    "limit_exceeded",
+    "schema_unsupported",
+)
+
 #: Documented Shortcut target categories (Microsoft Learn "Shortcut
 #: Table"): the Target column is of type *Shortcut* — an advertised
 #: shortcut's Target is a foreign key into the Feature table (not
@@ -960,6 +975,7 @@ _MAX_ENVIRONMENT_BYTES = 128 * 1024
 _MAX_PROGID_BYTES = 256 * 1024
 _MAX_EXTENSION_BYTES = 128 * 1024
 _MAX_VERB_BYTES = 256 * 1024
+_MAX_MSIFILEHASH_BYTES = 256 * 1024
 _MAX_DEFAULTDIR_LENGTH = 256
 _MAX_TABLES_CATALOG_BYTES = 256 * 1024
 _MAX_FILE_ROWS = 20000
@@ -995,6 +1011,7 @@ _MAX_ENVIRONMENT_ROWS = 4096
 _MAX_PROGID_ROWS = 8192
 _MAX_EXTENSION_ROWS = 4096
 _MAX_VERB_ROWS = 8192
+_MAX_MSIFILEHASH_ROWS = 8192
 _MAX_DIRECTORY_KEY_LENGTH = 128  # bounded analyzer limit; merge-module
 # style dotted identifiers legitimately exceed short name lengths
 _MAX_TABLES_CATALOG_ROWS = 4096
@@ -1076,6 +1093,7 @@ _READER_CAPS: dict[str, int] = {
     "progid": _MAX_PROGID_BYTES,
     "extension": _MAX_EXTENSION_BYTES,
     "verb": _MAX_VERB_BYTES,
+    "msifilehash": _MAX_MSIFILEHASH_BYTES,
     "_tables": 64 * 1024,
 }
 
@@ -2792,6 +2810,68 @@ class VerbInventory:
 
 
 @dataclass
+class MsiFileHashInventory:
+    """One bounded, honest attempt at the MsiFileHash table.
+
+    Decodes documented 128-bit source-file hash declarations: ``File_``
+    is the required primary key and foreign key into the File table
+    (resolved against the complete File-key inventory), ``Options`` is
+    the documented integer that must be 0 (any other value is counted
+    as a documentation deviation, never a risk weight), and
+    ``HashPart1-4`` are the four 32-bit hash cells counted as
+    present/null only. No hash value, no file name and no identifier is
+    ever serialized; no file is read back, no hash is recomputed or
+    verified against any content, and no unrelated hash-verdict claim
+    is made. None of this is a risk input.
+    """
+
+    attempted: bool
+    decoded: bool
+    status: str
+    detail: str | None = None
+    rows_read: int = 0
+    rows_decoded: int = 0
+    rows_invalid: int = 0
+    rows_truncated: bool = False
+    unique_keys: int = 0
+    duplicate_keys: int = 0
+    file_references_resolved: int = 0
+    file_references_unresolved: int = 0
+    file_references_ambiguous: int = 0
+    file_references_unavailable: int = 0
+    file_references_invalid: int = 0
+    options_nonzero_rows: int = 0
+    hash_parts_present: int = 0
+    hash_parts_null: int = 0
+    rows_unavailable_basis: int = 0
+    inventory_complete: bool = False
+
+    def as_payload(self) -> dict[str, object]:
+        """Serialization-ready bounded payload for the analysis results."""
+        return {
+            "status": self.status,
+            "detail": self.detail,
+            "decoded": self.decoded,
+            "rows_read": self.rows_read,
+            "rows_decoded": self.rows_decoded,
+            "rows_invalid": self.rows_invalid,
+            "rows_truncated": self.rows_truncated,
+            "unique_keys": self.unique_keys,
+            "duplicate_keys": self.duplicate_keys,
+            "file_references_resolved": self.file_references_resolved,
+            "file_references_unresolved": self.file_references_unresolved,
+            "file_references_ambiguous": self.file_references_ambiguous,
+            "file_references_unavailable": self.file_references_unavailable,
+            "file_references_invalid": self.file_references_invalid,
+            "options_nonzero_rows": self.options_nonzero_rows,
+            "hash_parts_present": self.hash_parts_present,
+            "hash_parts_null": self.hash_parts_null,
+            "rows_unavailable_basis": self.rows_unavailable_basis,
+            "inventory_complete": self.inventory_complete,
+        }
+
+
+@dataclass
 class DatabaseInventory:
     """Everything one bounded database decode reports."""
 
@@ -2815,6 +2895,7 @@ class DatabaseInventory:
     prog_ids: ProgIdInventory
     extensions: ExtensionInventory
     verbs: VerbInventory
+    msi_file_hash: MsiFileHashInventory
     features: FeatureTableInventory
     directories: DirectoryInventory
 
@@ -5244,14 +5325,17 @@ def _decode_file_keys(
     reader: _BoundedCfbReader,
     strings: list[str],
     blocks: list[list[int]],
-) -> tuple[set[str] | None, str, str | None, int]:
+) -> tuple[dict[str, int] | None, str, str | None, int]:
     """Decode the bounded File-table primary-key basis.
 
-    Returns ``(folded keys | None, status, detail, count)``. The keys
-    are internal only — used to resolve ``[#filekey]`` shortcut targets
-    — and are never serialized. A truncated decode yields ``None`` so
-    callers can never claim a target is *invalid* merely from partial
-    data.
+    Returns ``(folded key occurrence map | None, status, detail,
+    count)``. The map is internal only — used to resolve ``[#filekey]``
+    shortcut targets and MsiFileHash ``File_`` foreign keys — and is
+    never serialized. Occurrence counts above 1 expose duplicate File
+    keys as ambiguous targets for callers that need the distinction;
+    plain membership keeps working for the shortcut resolution. A
+    truncated decode yields ``None`` so callers can never claim a
+    target is *invalid* merely from partial data.
     """
     stream_status, stream_detail, payload = _table_stream_status(reader, "file")
     if stream_status == "absent":
@@ -5271,11 +5355,12 @@ def _decode_file_keys(
         return None, "unavailable", str(exc), 0
     if rows > _MAX_SHORTCUT_ROWS:
         return None, "unavailable", "file_keys_truncated", 0
-    keys: set[str] = set()
+    keys: dict[str, int] = {}
     for row_index in range(rows):
         text = _string_cell(cells["file"][row_index], strings)
         if text:
-            keys.add(text.casefold())
+            folded = text.casefold()
+            keys[folded] = keys.get(folded, 0) + 1
     return keys, "decoded", None, len(keys)
 
 
@@ -7896,6 +7981,158 @@ def _decode_verbs(
     return inventory
 
 
+
+
+def _decode_msi_file_hash(
+    reader: _BoundedCfbReader,
+    strings: list[str],
+    payloads: dict[str, bytes],
+    declared: set[str] | None = None,
+) -> MsiFileHashInventory:
+    """Decode the bounded MsiFileHash table.
+
+    Documented semantics: ``File_`` is the required primary key and
+    foreign key into the File table (resolved against the complete
+    File-key fold inventory), ``Options`` is the documented integer
+    that must be 0 (any other declared value is counted as a
+    documentation deviation, never a risk weight) and ``HashPart1-4``
+    are the four documented 32-bit hash cells, counted as
+    present/null only. No hash value, no file name and no identifier
+    is ever serialized; no file on any volume is read back, no hash is
+    recomputed or compared against any content, and the presence of a
+    declared row never implies any existing file matches it.
+    """
+    inventory = MsiFileHashInventory(
+        attempted=True, decoded=False, status="decoded"
+    )
+
+    def fail(status: str, detail: str | None = None) -> MsiFileHashInventory:
+        inventory.status = status
+        inventory.detail = detail
+        return inventory
+
+    try:
+        columns, payload, declared_empty = _open_table(
+            reader,
+            strings,
+            payloads,
+            declared,
+            "msifilehash",
+            "msifilehash_table_absent",
+            (
+                ("file_", True, "file_column_missing_or_not_string"),
+                ("options", False, "options_column_missing"),
+                ("hashpart1", False, "hashpart_column_missing"),
+                ("hashpart2", False, "hashpart_column_missing"),
+                ("hashpart3", False, "hashpart_column_missing"),
+                ("hashpart4", False, "hashpart_column_missing"),
+            ),
+            "msifilehash",
+        )
+    except _TableRefusal as refusal:
+        return fail(refusal.status, refusal.detail)
+
+    widths = {name: (width, is_str) for name, width, is_str in columns}
+    options_width = widths.get("options", (2, False))[0]
+    part_widths = {
+        name: widths.get(name, (4, False))[0]
+        for name in ("hashpart1", "hashpart2", "hashpart3", "hashpart4")
+    }
+    blocks = _column_blocks(payloads)
+    file_keys, _fk_status, _fk_detail, _fk_count = _decode_file_keys(
+        reader, strings, blocks
+    )
+    file_usable = file_keys is not None
+    truncated = False
+    file_counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "unavailable": 0,
+    }
+    seen_keys: dict[str, int] = {}
+
+    if not declared_empty:
+        try:
+            rows, cells = _decode_table_cells(payload or b"", columns)
+        except ValueError as exc:
+            return fail("unreadable", str(exc))
+        inventory.rows_read = rows
+        if rows > _MAX_MSIFILEHASH_ROWS:
+            inventory.rows_truncated = True
+        truncated = inventory.rows_truncated
+        processed = min(rows, _MAX_MSIFILEHASH_ROWS)
+        key_refs = cells["file_"]
+        options_cells = cells["options"]
+        part_cells = [
+            cells[name]
+            for name in ("hashpart1", "hashpart2", "hashpart3", "hashpart4")
+        ]
+        for row_index in range(processed):
+            try:
+                key_text = _string_cell(key_refs[row_index], strings)
+            except ValueError:
+                key_text = None
+            folded_key = key_text.casefold() if key_text is not None else None
+            if folded_key is not None:
+                prior = seen_keys.get(folded_key)
+                if prior is None:
+                    seen_keys[folded_key] = 1
+                else:
+                    seen_keys[folded_key] = prior + 1
+                    inventory.duplicate_keys += 1
+            options_value = _int_cell(
+                options_cells[row_index], options_width
+            )
+            if options_value not in (None, 0):
+                # documented invariant: Options must be 0. Counted as a
+                # declared documentation deviation only.
+                inventory.options_nonzero_rows += 1
+            for part_index, part_cell in enumerate(part_cells):
+                if (
+                    _int_cell(
+                        part_cell[row_index],
+                        part_widths[f"hashpart{part_index + 1}"],
+                    )
+                    is None
+                ):
+                    inventory.hash_parts_null += 1
+                else:
+                    inventory.hash_parts_present += 1
+            if key_text is None:
+                # a null or unreadable foreign key is malformed evidence
+                inventory.rows_invalid += 1
+                inventory.file_references_invalid += 1
+                continue
+            inventory.rows_decoded += 1
+            occurrences = (
+                file_keys.get(folded_key, 0) if file_usable else None
+            )
+            _tally_ref(
+                file_counts,
+                occurrences,
+                "resolved",
+                "unresolved",
+                "ambiguous",
+                "unavailable",
+            )
+            if occurrences is None:
+                # a truncated File basis can never support a
+                # "dangling file reference" claim
+                inventory.rows_unavailable_basis += 1
+        inventory.unique_keys = len(seen_keys)
+        inventory.file_references_resolved = file_counts["resolved"]
+        inventory.file_references_unresolved = file_counts["unresolved"]
+        inventory.file_references_ambiguous = file_counts["ambiguous"]
+        inventory.file_references_unavailable = file_counts["unavailable"]
+
+    inventory.decoded = True
+    if declared_empty:
+        inventory.status = "empty"
+    inventory.inventory_complete = not truncated and file_usable
+    return inventory
+
+
 def _decode_shortcuts(
     reader: _BoundedCfbReader,
     strings: list[str],
@@ -8867,6 +9104,12 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
                 status=shared.status,
                 detail=shared.detail,
             ),
+            MsiFileHashInventory(
+                attempted=True,
+                decoded=False,
+                status=shared.status,
+                detail=shared.detail,
+            ),
             FeatureTableInventory(
                 attempted=True,
                 decoded=False,
@@ -8931,6 +9174,9 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
     verbs = _decode_verbs(
         reader, strings, payloads, declared, extension_keys=extension_keys
     )
+    msi_file_hash = _decode_msi_file_hash(
+        reader, strings, payloads, declared
+    )
     return DatabaseInventory(
         _decode_properties(payloads, strings),
         files,
@@ -8953,6 +9199,7 @@ def decode_database_inventory(window: bytes) -> DatabaseInventory:
         prog_ids,
         extensions,
         verbs,
+        msi_file_hash,
         features,
         directories,
     )
