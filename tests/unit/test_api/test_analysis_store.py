@@ -29,7 +29,12 @@ import pytest
 
 from malguard.api.analysis_store import AnalysisStore, InvalidTransition
 from malguard.common.constants import AnalysisStatus
-from malguard.common.types import AnalysisResult, RiskResult
+from malguard.common.types import (
+    AnalysisResult,
+    RiskFinding,
+    RiskResult,
+    Severity,
+)
 from malguard.db.session import session_scope
 
 
@@ -210,6 +215,57 @@ class TestDurability:
         )
         store.save("id-1", record)
         assert store.get("id-1").ml_error == "ModelNotFound: active_universal"
+
+    def test_a_refused_inference_keeps_the_static_risk_evidence(
+        self, store: AnalysisStore
+    ) -> None:
+        """ML refusal deletes the detection row but must not touch the risk row.
+
+        The two rows have deliberately different honesty rules: a withheld
+        prediction leaves no ``detection_results`` row at all, while static
+        indicators were *measured* and so ``risk_assessments`` must still hold
+        the scored level, the score, and its findings -- with ``is_scored``
+        true. If a refusal ever erased the risk side too, a script analyzer's
+        dangerous-cmdlet evidence would vanish exactly when ML was declined,
+        and an inconclusive verdict would read as "nothing was found".
+        """
+        from sqlalchemy import func, select
+
+        from malguard.db.models import DetectionResult, RiskAssessment
+        from malguard.db.models.risk_assessment import RiskFinding as RiskFindingRow
+
+        finding = RiskFinding(
+            "Dangerous cmdlet",
+            6.5,
+            "Invoke-Expression found in script body",
+            Severity.HIGH,
+            "behaviour",
+        )
+        refused = make_completed()
+        refused.file_type = "script"
+        refused.risk_result = RiskResult(
+            score=6.5, level="high", breakdown=[finding]
+        )
+        refused.ml_error = "no compatible model for file type 'script'"
+
+        store.create("id-1", file_name="run.ps1", file_type="script", sha256="f" * 64, file_size=10)
+        store.set_status("id-1", AnalysisStatus.PROCESSING.value)
+        stored = store.save("id-1", refused)
+
+        assert stored.verdict == "inconclusive", "no prediction, no verdict state"
+        assert stored.ml_result is None
+        assert stored.is_scored is True, "static indicators were measured"
+
+        with session_scope() as db:
+            assert (
+                db.execute(select(func.count()).select_from(DetectionResult)).scalar_one() == 0
+            ), "a withheld inference leaves no detection row"
+            risk = db.execute(select(RiskAssessment)).scalars().one()
+            assert risk.scored is True
+            assert risk.score == 6.5
+            assert risk.level == "high"
+            findings = db.execute(select(RiskFindingRow)).scalars().all()
+            assert [f.factor_name for f in findings] == ["Dangerous cmdlet"]
 
 
 class TestPerAnalysisFileName:
