@@ -257,3 +257,48 @@ def test_provenance_is_echoed_onto_the_summary_and_defaults_to_empty() -> None:
         [CaseRecord(case_id="s2", label="benign", observed="benign")]
     ).summary()
     assert plain["provenance"] == {}
+
+
+def test_a_malformed_input_case_is_representable_without_claimed_ground_truth() -> None:
+    """M9.2 WS-D: a structurally invalid input that reaches inference has no
+    defensible ground-truth label - a corrupted derivative never inherits its
+    source's label. The framework's honest representation is therefore a
+    *synthetic-declared* case whose note says exactly what the label claim is
+    and is not. The counts below are what the coupling computes for such a
+    case, and they mean here only what the declared synthetic provenance and
+    the note say: an operational exercise of the framework semantics (a
+    fabricated vector scored 'malicious' against a synthetic 'benign' claim)
+    - not a real-world false-positive rate."""
+    records = [
+        CaseRecord(
+            case_id="synthetic-fabricated-pdf-claim-scored",
+            label="benign",
+            observed="malicious",
+            note=(
+                "synthetic fabricated-vector case (M9.2): a contract-shaped"
+                " vector from invalid bytes reached inference; the label is a"
+                " declared synthetic claim, not measured malware ground truth"
+            ),
+        ),
+        CaseRecord(
+            case_id="synthetic-fabricated-pdf-claim-refused",
+            label="malicious",
+            observed="inconclusive",
+            note="synthetic case: inference refused, so it stays in coverage",
+        ),
+    ]
+    summary = bench_summary(
+        records,
+        provenance={
+            "manifest_version": "1.0.0",
+            "evaluation_scope": "fabricated-vector stage characterization (M9.2)",
+            "dataset": "synthetic",
+            "label_provenance": "declared synthetic; no measured ground truth exists",
+        },
+    ).summary()
+    counts = summary["counts"]
+    assert (counts["tp"], counts["fp"], counts["tn"], counts["fn"]) == (0, 1, 0, 0)
+    assert counts["unresolved"] == {"inconclusive": 1}
+    assert counts["total"] == 2 and summary["coverage"] == pytest.approx(0.5)
+    assert summary["provenance"]["dataset"] == "synthetic"
+    assert summary["level"] == "end-to-end"
