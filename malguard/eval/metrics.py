@@ -22,6 +22,16 @@ wrong):
   and resolution-absent at the prediction level). Nothing here publishes a
   "the model scored X%" figure on corpus rows — that layer already exists in
   ``scripts/evaluation`` on hash-verified held-out splits.
+* **A case counts once.** A record set (built directly, not via a validated
+  manifest) that repeats a ``case_id`` would double-count those cells while
+  looking like more evidence; the coupling refuses it, the same way the
+  manifest layer refuses duplicate identifiers.
+* **A summary carries its own context.** :meth:`BenchResult.summary` states
+  which verdict contract and level it was computed under and echoes the
+  caller-supplied provenance (manifest version, evaluation scope, dataset
+  declaration), so a frozen report is reproducible without trusting its
+  surroundings. Provenance content is the caller's responsibility — this
+  module never invents a claim about the data.
 """
 
 from __future__ import annotations
@@ -114,6 +124,10 @@ class BenchResult:
     #: ``inconclusive`` / ``failed`` counts by reason. These cases are NOT in
     #: the four cells above — that is the whole point of this layer.
     unresolved: dict[str, int] = field(default_factory=dict)
+    #: Caller-supplied report context (e.g. manifest version, evaluation
+    #: scope, whether the dataset is synthetic). Echoed verbatim by
+    #: :meth:`summary`; never populated by this module itself.
+    provenance: dict[str, str] = field(default_factory=dict)
 
     @property
     def total(self) -> int:
@@ -132,8 +146,22 @@ class BenchResult:
         return self.resolved / self.total
 
     def summary(self) -> dict[str, object]:
-        """JSON-ready report: every denominator-zero metric is ``None``."""
+        """JSON-ready report: every denominator-zero metric is ``None``.
+
+        The report also states the contract it was computed under (which
+        observed states exist, which count as resolved, which labels) and the
+        measurement level — always ``"end-to-end"``, since verdict-level
+        figures are all this layer publishes — so a frozen summary stays
+        interpretable without its surrounding manifest.
+        """
         return {
+            "level": "end-to-end",
+            "contract": {
+                "observed_states": list(OBSERVED_STATES),
+                "resolved_states": list(RESOLVED_STATES),
+                "label_vocabulary": list(LABELS),
+            },
+            "provenance": dict(self.provenance),
             "counts": {
                 "tp": self.tp,
                 "fp": self.fp,
@@ -152,16 +180,32 @@ class BenchResult:
         }
 
 
-def bench_summary(records: list[CaseRecord]) -> BenchResult:
+def bench_summary(
+    records: list[CaseRecord], provenance: dict[str, str] | None = None
+) -> BenchResult:
     """Couple labelled cases with observed verdicts into confusion counts.
 
     Verdict semantics (single-source in ``AnalysisResult.verdict``) apply
     unchanged: ``malicious``/``benign`` count as predicted-positive/negative;
     ``inconclusive`` and ``failed`` count as unresolved — never as a negative
     prediction, which is what would silently turn a refusal into a clean.
+
+    ``case_id`` must be unique across records, exactly as the manifest layer
+    requires: the coupling refuses to convert a duplicated identifier into
+    double-counted cells. ``provenance`` is optional report context (manifest
+    version, evaluation scope, dataset declaration) echoed by
+    :meth:`BenchResult.summary`.
     """
-    result = BenchResult()
+    result = BenchResult(provenance=dict(provenance or {}))
+    seen: set[str] = set()
     for record in records:
+        if record.case_id in seen:
+            raise ValueError(
+                f"duplicate case_id {record.case_id!r}: a benchmark case "
+                "counts once, or the confusion cells double-count it into "
+                "evidence it is not"
+            )
+        seen.add(record.case_id)
         if record.observed == "inconclusive":
             result.unresolved["inconclusive"] = result.unresolved.get("inconclusive", 0) + 1
             continue

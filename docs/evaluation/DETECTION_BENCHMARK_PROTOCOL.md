@@ -101,3 +101,17 @@ Coupling (`bench_summary`) applies the verdict contract unchanged:
 * The framework measures; it does not itself adjudicate *which* verdicts are
   acceptable. Setting targets (e.g. "coverage must be ≥ X") is a per-format
   decision for the team, recorded per manifest when one is frozen.
+
+## 5. M9.1 addendum (2026-10): summary context and readiness
+
+Two verified gaps were closed additively (`malguard/eval/metrics.py`):
+`bench_summary` now refuses a repeated `case_id` (previously enforced only at
+manifest load, so directly-built records could double-count), and
+`summary()` publishes `level` (always `"end-to-end"`), the `contract`
+(observed/resolved states, label vocabulary) and caller-supplied
+`provenance` verbatim — record `manifest_version`, `evaluation_scope`, the
+dataset declaration and the label-provenance summary there when freezing a
+run. The full readiness/governance report with the prerequisites for a
+real-world run (captured records, label authorization, runner, per-format
+targets) is `docs/evaluation/BENCHMARK_READINESS.md`. No benchmark run has
+been published and no real-world performance claim is made.

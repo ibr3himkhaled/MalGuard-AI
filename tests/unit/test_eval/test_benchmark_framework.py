@@ -196,3 +196,64 @@ def test_a_real_case_with_evidence_is_accepted() -> None:
     }
     cases = validate_manifest(raw)
     assert cases[0].label_evidence.startswith("ember2024")
+
+
+# ------------------------------------------- M9.1 readiness additions (2026-10)
+
+
+def test_bench_summary_refuses_a_repeated_case_id() -> None:
+    """The manifest layer refuses duplicate case ids at load, but records may
+    also be built directly; the coupling itself must refuse to turn a repeated
+    identifier into double-counted confusion cells (a verified gap)."""
+    records = [
+        CaseRecord(case_id="dup", label="malicious", observed="malicious"),
+        CaseRecord(case_id="dup", label="malicious", observed="malicious"),
+    ]
+    with pytest.raises(ValueError, match="duplicate case_id"):
+        bench_summary(records)
+    # A fresh, unique set still couples even after a refusal — nothing was
+    # mutated into a half-counted state.
+    result = bench_summary(records[:1])
+    assert (result.tp, result.unresolved) == (1, {})
+
+
+def test_summary_publishes_its_contract_and_measurement_level() -> None:
+    """A frozen summary must be interpretable without its surroundings: which
+    verdict contract produced the cells, which states count as resolved, and
+    that these are end-to-end verdict figures (this layer never publishes a
+    model-level number; that is the split harness' job)."""
+    summary = bench_summary(
+        [CaseRecord(case_id="c", label="benign", observed="benign")]
+    ).summary()
+    assert summary["level"] == "end-to-end"
+    assert summary["contract"]["observed_states"] == [
+        "malicious",
+        "benign",
+        "inconclusive",
+        "failed",
+    ]
+    assert summary["contract"]["resolved_states"] == ["malicious", "benign"]
+    assert summary["contract"]["label_vocabulary"] == ["malicious", "benign"]
+
+
+def test_provenance_is_echoed_onto_the_summary_and_defaults_to_empty() -> None:
+    """Reproducibility context (manifest version, evaluation scope, dataset
+    declaration, label provenance) is supplied by the caller and echoed
+    verbatim; the layer never invents a claim about the data."""
+    summary = bench_summary(
+        [CaseRecord(case_id="s1", label="benign", observed="benign")],
+        provenance={
+            "manifest_version": "1.0.0",
+            "evaluation_scope": "pdf",
+            "dataset": "synthetic (in-repo fixtures)",
+            "label_provenance": "declared synthetic; no real labels involved",
+        },
+    ).summary()
+    assert summary["provenance"]["manifest_version"] == "1.0.0"
+    assert summary["provenance"]["dataset"].startswith("synthetic")
+    assert "real-world" not in str(summary["provenance"])
+
+    plain = bench_summary(
+        [CaseRecord(case_id="s2", label="benign", observed="benign")]
+    ).summary()
+    assert plain["provenance"] == {}
