@@ -267,6 +267,59 @@ class TestDurability:
             findings = db.execute(select(RiskFindingRow)).scalars().all()
             assert [f.factor_name for f in findings] == ["Dangerous cmdlet"]
 
+    def test_a_re_analysis_replaces_findings_instead_of_accumulating(
+        self, store: AnalysisStore
+    ) -> None:
+        """Re-running an analysis rewrites the breakdown; it must not append.
+
+        ``_upsert_risk`` deletes every finding row for the analysis before
+        re-inserting (``malguard/api/analysis_store.py``). If that delete were
+        ever dropped, each re-analysis would duplicate its findings until
+        ``uq_risk_findings_factor`` refused the second, or worse, keep pairs of
+        stale and current rows readable by the report.
+        """
+        from sqlalchemy import func, select
+
+        from malguard.db.models.risk_assessment import RiskFinding as RiskFindingRow
+
+        store.create("id-1", file_name="b.ps1", file_type="script", sha256="f" * 64, file_size=10)
+        store.set_status("id-1", AnalysisStatus.PROCESSING.value)
+
+        first = make_completed()
+        first.file_type = "script"
+        first.risk_result = RiskResult(
+            score=20.0,
+            level="medium",
+            breakdown=[
+                RiskFinding(
+                    "Invoke-Expression (IEX)", 20.0, "IEX call", Severity.CRITICAL, "behaviour"
+                )
+            ],
+        )
+        store.save("id-1", first)
+
+        second = make_completed()
+        second.file_type = "script"
+        second.risk_result = RiskResult(
+            score=3.0,
+            level="low",
+            breakdown=[
+                RiskFinding(
+                    "Dangerous Cmdlets", 3.0, "one dangerous cmdlet", Severity.MEDIUM, "behaviour"
+                )
+            ],
+        )
+        store.save("id-1", second)
+
+        with session_scope() as db:
+            rows = db.execute(select(RiskFindingRow)).scalars().all()
+            assert [r.factor_name for r in rows] == ["Dangerous Cmdlets"], (
+                "only the current breakdown survives a re-analysis"
+            )
+            assert (
+                db.execute(select(func.count()).select_from(RiskFindingRow)).scalar_one() == 1
+            )
+
 
 class TestPerAnalysisFileName:
     """M7 fidelity fix: same bytes, different filenames.
