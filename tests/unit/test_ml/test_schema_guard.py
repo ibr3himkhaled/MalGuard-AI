@@ -91,6 +91,43 @@ def test_engine_predict_refuses_nonfinite_features_without_calling_model() -> No
     assert model.predict_calls == 0, "a non-finite vector must never reach the model"
 
 
+def test_values_outside_float64_range_are_refused_not_raised() -> None:
+    # An int is part of the feature-value union, and an int larger than
+    # float64 can hold raises ``OverflowError`` on ``float()`` -- every other
+    # non-measurement (nan, inf, "abc") is refused with a compatibility
+    # report, so this one must be refused the same way rather than crashing
+    # the gate. Regression for M9.4.
+    report = check_feature_schema(
+        {"a": 1.0, "b": 10**400, "c": 3.0}, ["a", "b", "c"], "model fake"
+    )
+    assert report.compatible is False
+    assert report.nonfinite == ("b",), "out-of-range values refuse like infinities"
+    assert "non-finite" in report.describe()
+
+
+def test_engine_predict_refuses_out_of_range_integers_with_the_schema_error() -> None:
+    model = _FakeModel(["alpha", "beta"])
+    engine = MLEngine(registry=_FakeRegistry(model))
+
+    with pytest.raises(FeatureSchemaMismatch):
+        engine.predict({"alpha": 10**400, "beta": 1.0}, target_analyzer="universal")
+
+    assert model.predict_calls == 0, "an unrepresentable vector must never reach the model"
+
+
+def test_check_compatibility_reports_out_of_range_integers_without_raising() -> None:
+    model = _FakeModel(["alpha", "beta"])
+    engine = MLEngine(registry=_FakeRegistry(model))
+
+    report = engine.check_compatibility(
+        {"alpha": 10**400, "beta": 1.0}, target_analyzer="universal"
+    )
+
+    assert report.compatible is False
+    assert report.nonfinite == ("alpha",)
+    assert model.predict_calls == 0
+
+
 def test_extra_features_do_not_break_compatibility() -> None:
     report = check_feature_schema(
         {"a": 1, "b": 2, "c": 3, "unexpected": 4}, ["a", "b", "c"], "model fake"

@@ -114,26 +114,39 @@ def _is_coercible(value: object) -> bool:
         # Type-only narrowing: the isinstance guards above already handled the
         # numeric cases, and what remains is whatever else float() accepts. The
         # cast satisfies mypy without changing which values are tried.
+        # ``OverflowError`` is caught on purpose: a numeric object whose float()
+        # conversion overflows (e.g. an int beyond float64's range reached
+        # through a non-``int`` type such as ``fractions.Fraction``) cannot be a
+        # model input either, and the gate must refuse it, not crash on it.
         float(cast("str | bytes | bytearray", value))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return False
     return True
 
 
 def _is_finite(value: object) -> bool:
-    """Whether ``value`` is a coercible, finite measurement.
+    """Whether ``value`` is a coercible, finite float64 measurement.
 
     ``float('nan')`` and ``float('inf')`` are coercible but are not
     measurements. A vector containing one must not be padded, rounded or
     scored: a model handed a non-finite column produces a probability that is
     an artefact of the input, not a classification, so the gate refuses before
     the model is reached.
+
+    The same refusal applies to a value too *large* for float64: ``int`` is
+    part of the feature-value union, and ``float(10**400)`` raises
+    ``OverflowError`` rather than returning ``inf`` the way a *string* like
+    ``"1e999"`` does. Without catching it, a schema check would crash with a
+    raw ``OverflowError`` on the one numeric kind it cannot represent, instead
+    of returning the refusal report its contract promises. Such a value is
+    reported in the ``nonfinite`` bucket -- from the model's point of view it
+    is exactly as unusable as an infinity.
     """
     if isinstance(value, bool):
         return True
     try:
         return math.isfinite(float(cast("str | bytes | bytearray", value)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return False
 
 
