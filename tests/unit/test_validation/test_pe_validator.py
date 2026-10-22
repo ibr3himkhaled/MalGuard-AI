@@ -1,0 +1,221 @@
+"""M10 WS-D: PE structural-validator tests.
+
+The one valid PE is fully synthesized from header bytes (no real binaries,
+no LIEF-built artifacts on disk). LIEF parses it authoritatively, so the
+"validated" path is exercised against the real installed parser.
+"""
+
+from __future__ import annotations
+
+import struct
+import sys
+from pathlib import Path
+
+import pytest
+
+from malguard.validation import pe as pe_module
+from malguard.validation.pe import validate_pe_structure
+from malguard.validation.result import StructuralStatus
+
+
+def build_valid_pe(
+    *,
+    num_sections: int = 1,
+    raw_pointer: int | None = None,
+    raw_size: int = 0x200,
+    virtual_only: bool = False,
+    opt_size: int = 0xF0,
+    magic: int = 0x20B,
+    machine: int = 0x8664,
+) -> bytes:
+    dos = bytearray(0x40)
+    dos[0:2] = b"MZ"
+    struct.pack_into("<I", dos, 0x3C, 0x40)
+    pe = bytearray()
+    pe += b"PE\x00\x00"
+    pe += struct.pack("<HHIIIHH", machine, num_sections, 0x60000, 0, 0, opt_size, 0x22)
+    opt = bytearray(opt_size)
+    if opt_size:
+        struct.pack_into("<H", opt, 0x00, magic)
+        struct.pack_into("<I", opt, 0x10, 0x1000)  # AddressOfEntryPoint (PE32+)
+        struct.pack_into("<I", opt, 0x14, 0x1000)  # BaseOfCode
+        struct.pack_into("<I", opt, 0x18, 0x200000)  # ImageBase (PE32+)
+        struct.pack_into("<I", opt, 0x1C, 0x1000)  # SectionAlignment
+        struct.pack_into("<I", opt, 0x20, 0x200)  # FileAlignment
+        struct.pack_into("<I", opt, 0x38, 0x2000)  # SizeOfImage
+        struct.pack_into("<I", opt, 0x3C, 0x200)  # SizeOfHeaders
+        struct.pack_into("<H", opt, 0x46, 6)  # Subsystem (interactive)
+    data = bytes(dos) + bytes(pe) + bytes(opt)
+    for index in range(num_sections):
+        section = bytearray(40)
+        section[0:6] = f".tx{index:02d}\x00\x00".encode()[:8]
+        if virtual_only:
+            struct.pack_into("<II", section, 16, 0, 0)
+        else:
+            struct.pack_into(
+                "<II",
+                section,
+                16,
+                raw_size,
+                0x200 if raw_pointer is None else raw_pointer,
+            )
+        data += bytes(section)
+    data += b"\x00" * max(0, 0x200 - len(data))
+    data += b"section-payload" + b"\x00" * 0x80
+    return data
+
+
+@pytest.fixture()
+def pe_file(tmp_path: Path):
+    def _write(data: bytes, name: str = "sample.bin") -> Path:
+        target = tmp_path / name
+        target.write_bytes(data)
+        return target
+
+    return _write
+
+
+class TestValidated:
+    def test_minimal_valid_pe_is_validated_by_lief(self, pe_file) -> None:
+        result = validate_pe_structure(pe_file(build_valid_pe()))
+        assert result.status is StructuralStatus.VALIDATED
+        assert result.downstream_eligible
+        names = [c.name for c in result.checks]
+        assert {
+            "dos_header",
+            "e_lfanew_bounds",
+            "pe_signature",
+            "coff_header",
+            "optional_header",
+            "section_table_bounds",
+            "section_bounds",
+            "authoritative_parse",
+        } <= set(names)
+
+    def test_virtual_only_sections_are_not_rejected(self, pe_file) -> None:
+        result = validate_pe_structure(pe_file(build_valid_pe(virtual_only=True)))
+        assert result.status is StructuralStatus.VALIDATED
+        bounds = next(c for c in result.checks if c.name == "section_bounds")
+        assert bounds.passed
+
+    def test_precheck_only_has_no_lief_semantics(self, pe_file) -> None:
+        """Checks are pointer geometry; no malware reasoning exists here."""
+        result = validate_pe_structure(pe_file(build_valid_pe()))
+        evidence = " ".join(c.evidence for c in result.checks)
+        assert "malicious" not in evidence.lower()
+        assert "benign" not in evidence.lower()
+
+    def test_repeated_validation_is_deterministic(self, pe_file) -> None:
+        target = pe_file(build_valid_pe())
+        first, second = validate_pe_structure(target), validate_pe_structure(target)
+        assert first.checks == second.checks
+        assert first.status == second.status
+
+
+class TestInvalid:
+    def test_mz_only_garbage_is_invalid_not_validated(self, pe_file) -> None:
+        payload = b"MZ" + b"\x87" * 500
+        result = validate_pe_structure(pe_file(payload))
+        assert result.status is StructuralStatus.INVALID
+        assert "e_lfanew_bounds" in result.failed_checks
+        assert not result.downstream_eligible
+
+    def test_truncated_dos_header_is_invalid(self, pe_file) -> None:
+        result = validate_pe_structure(pe_file(b"MZ\x03\x00\x04\x00"))
+        assert result.status is StructuralStatus.INVALID
+        assert "dos_header" in result.failed_checks
+
+    def test_invalid_e_lfanew_is_invalid(self, pe_file) -> None:
+        """A past-EOF e_lfanew with a stray PE signature deeper in the file
+        must not become a validated image."""
+        doc = bytearray(build_valid_pe())
+        struct.pack_into("<I", doc, 0x3C, len(doc) + 0x100)
+        result = validate_pe_structure(pe_file(bytes(doc)))
+        assert result.status is StructuralStatus.INVALID
+        assert "e_lfanew_bounds" in result.failed_checks
+
+    def test_missing_pe_signature_is_invalid(self, pe_file) -> None:
+        doc = bytearray(build_valid_pe())
+        doc[0x40 : 0x44] = b"XXXX"
+        result = validate_pe_structure(pe_file(bytes(doc)))
+        assert result.status is StructuralStatus.INVALID
+        assert "pe_signature" in result.failed_checks
+
+    def test_truncated_optional_header_is_invalid(self, pe_file) -> None:
+        doc = bytearray(build_valid_pe())
+        # Optional header starts at 0x40 (sig) + 4 + 20; end it 8 bytes early.
+        del doc[0x40 + 4 + 20 + 0xF0 - 8 :]
+        result = validate_pe_structure(pe_file(bytes(doc)))
+        assert result.status is StructuralStatus.INVALID
+        assert "optional_header" in result.failed_checks
+
+    def test_section_table_past_eof_is_invalid(self, pe_file) -> None:
+        doc = bytearray(build_valid_pe())
+        struct.pack_into("<H", doc, 0x40 + 4 + 2, 99)  # NumberOfSections
+        result = validate_pe_structure(pe_file(bytes(doc)))
+        assert result.status is StructuralStatus.INVALID
+        assert "section_table_bounds" in result.failed_checks
+
+    def test_section_pointer_past_eof_is_invalid(self, pe_file) -> None:
+        doc = bytearray(build_valid_pe(raw_pointer=0x1000000))
+        result = validate_pe_structure(pe_file(bytes(doc)))
+        assert result.status is StructuralStatus.INVALID
+        assert "section_bounds" in result.failed_checks
+
+    def test_zero_machine_is_invalid(self, pe_file) -> None:
+        result = validate_pe_structure(pe_file(build_valid_pe(machine=0)))
+        assert result.status is StructuralStatus.INVALID
+        assert "machine_declared" in result.failed_checks
+
+
+class TestParserStates:
+    def test_lief_unavailable_is_unsupported_with_partial_evidence(
+        self, pe_file, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        target = pe_file(build_valid_pe())
+        monkeypatch.setitem(sys.modules, "lief", None)
+        result = validate_pe_structure(target)
+        assert result.status is StructuralStatus.UNSUPPORTED
+        assert result.parser_available is False
+        assert not result.is_complete
+        assert result.reason is not None
+        assert result.checks, "precheck evidence must survive parser absence"
+
+    def test_lief_parse_none_is_invalid(self, pe_file, monkeypatch: pytest.MonkeyPatch) -> None:
+        target = pe_file(build_valid_pe())
+        monkeypatch.setattr(
+            "lief.parse", lambda *_a, **_k: None
+        )
+        result = validate_pe_structure(target)
+        assert result.status is StructuralStatus.INVALID
+        assert "authoritative_parse" in result.failed_checks
+
+    def test_lief_exception_is_indeterminate_not_invalid(
+        self, pe_file, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        target = pe_file(build_valid_pe())
+
+        def _boom(*_a: object, **_k: object) -> object:
+            raise RuntimeError("parser exploded")
+
+        monkeypatch.setattr("lief.parse", _boom)
+        result = validate_pe_structure(target)
+        assert result.status is StructuralStatus.INDETERMINATE
+        assert not result.is_complete
+        assert "RuntimeError" in result.reason
+
+    def test_unreadable_file_is_indeterminate(self, tmp_path: Path) -> None:
+        result = validate_pe_structure(tmp_path / "ghost.bin")
+        assert result.status is StructuralStatus.INDETERMINATE
+        assert result.reason is not None
+
+
+class TestBoundaries:
+    def test_signature_detection_and_validation_are_distinct(self, pe_file) -> None:
+        """The file carries an MZ prefix (what a signature detector keys on),
+        yet validation explicitly refuses VALIDATED."""
+        payload = b"MZ" + b"stub" * 200
+        result = validate_pe_structure(pe_file(payload))
+        assert result.status is StructuralStatus.INVALID
+        assert pe_module._PE_ALSO_READABLE == b"MZ"  # the signature matched
+        assert not result.downstream_eligible
