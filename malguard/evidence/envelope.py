@@ -26,6 +26,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from malguard.common.versions import version_supported
+
 #: Version of this envelope contract. Component contracts (validation,
 #: envelope, diagnostics, trace) carry their own versions inside their
 #: sections and are not defined here.
@@ -110,8 +112,16 @@ class AnalysisEvidence:
     @classmethod
     def from_dict(cls, data: Any) -> AnalysisEvidence | None:
         """Rebuild from :meth:`as_dict` output. ``None`` when absent/malformed:
-        lost evidence is never fabricated into recorded evidence."""
+        lost evidence is never fabricated into recorded evidence.
+
+        An envelope that declares a *different* evidence version is refused
+        (M14 WS-F): its section semantics are not this contract's. An
+        envelope that declares no version is a legacy record and is read as
+        before.
+        """
         if not isinstance(data, dict):
+            return None
+        if not version_supported(data, "evidence_version", EVIDENCE_VERSION):
             return None
         try:
             kwargs: dict[str, Any] = {"analysis_id": str(data["analysis_id"])}

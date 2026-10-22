@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from malguard.common.constants import AnalysisStatus
+from malguard.common.versions import version_supported
 
 #: Version of this consistency contract. Findings reference the versions of
 #: the contracts they inspect (trace_version, envelope_version) -- those are
@@ -120,8 +121,17 @@ class ConsistencyReport:
     @classmethod
     def from_dict(cls, data: Any) -> ConsistencyReport | None:
         """Rebuild from :meth:`as_dict`. ``None`` when absent or malformed:
-        lost diagnostics are never fabricated into a clean report."""
+        lost diagnostics are never fabricated into a clean report.
+
+        A report that declares a *different* consistency version is refused
+        (M14 WS-F): its findings were produced by a contract this build
+        does not know, and re-stamping them with the current version would
+        be a silent reinterpretation. A report that declares no version is
+        a legacy record and is read as before.
+        """
         if not isinstance(data, dict):
+            return None
+        if not version_supported(data, "consistency_version", CONSISTENCY_VERSION):
             return None
         try:
             findings: list[ConsistencyFinding] = []
@@ -205,6 +215,115 @@ def _sections_of(result: Any, collector: _Collector) -> dict[str, dict[str, Any]
         for name in ("structural", "extraction")
         if (content := getattr(envelope, name)) is not None
     }
+
+
+def _check_extraction_integrity(
+    extraction: dict, features: Any, collector: _Collector
+) -> None:
+    """Check the extraction envelope's own internal integrity (M14 WS-G).
+
+    The envelope is a *record*: it states, per feature name, what happened
+    to the value that entered the model input. Four properties must hold for
+    such a record to be trustworthy, and each of them can only break through
+    mutation, truncation in transit or a producer bug -- never through an
+    honest run:
+
+    1. every recorded count equals the length of the list it counts;
+    2. no provenance list repeats a name (a repeated name is either a
+       duplicate producer bug or a tampered record);
+    3. a name claimed as produced is also claimed as observed -- provenance
+       for a value the envelope says does not exist is meaningless;
+    4. the envelope's observed names are the vector's names -- a divergence
+       means the envelope describes a *different* extraction than the one
+       whose features reached inference (the cross-execution contamination
+       shape).
+
+    Property 4 compares the envelope's names with the feature vector's names.
+    It is reported as a **warning**, not a violation: an envelope that does
+    not enumerate every produced name is an under-reporting (a legacy or
+    partial record, a producer that merged features after building the
+    envelope), not a contradiction the operator can act on as a hard
+    integrity failure. The direction that *is* a contradiction -- the
+    envelope naming a value the vector does not carry -- is reported in the
+    same warning with its own detail, because the envelope and the vector
+    are two records of one extraction and a disagreement between them means
+    one of them is not from this analysis.
+
+    Details carry counts only -- never a feature name, never a value.
+    """
+    count_fields = (
+        ("observed_count", "observed_names"),
+        ("default_value_count", "default_value_names"),
+        ("contract_default_value_count", "contract_default_value_names"),
+    )
+    for count_key, list_key in count_fields:
+        if count_key not in extraction:
+            continue
+        names = extraction.get(list_key)
+        if not isinstance(names, list) or not isinstance(
+            extraction.get(count_key), int
+        ):
+            # A malformed field is the producer's business; the extraction
+            # record's own deserialization rejects it. Here it only means
+            # there is nothing comparable to check.
+            continue
+        if len(names) != extraction[count_key]:
+            collector.violation(
+                "extraction_count_mismatch",
+                f"the extraction envelope's {count_key} disagrees with the "
+                f"number of names in {list_key}; the record cannot be read "
+                "as an accurate account of the extraction",
+            )
+
+    for list_key in (
+        "observed_names",
+        "defaulted_names",
+        "unavailable_names",
+        "default_value_names",
+        "contract_default_value_names",
+    ):
+        names = extraction.get(list_key)
+        if not isinstance(names, list):
+            continue
+        if len(set(names)) != len(names):
+            collector.violation(
+                "duplicate_provenance_names",
+                f"the extraction envelope repeats a name in {list_key}; a "
+                "duplicated provenance entry cannot be counted, ordered or "
+                "reconciled with the feature vector",
+            )
+
+    observed_names = extraction.get("observed_names")
+    if isinstance(observed_names, list):
+        observed_set = {str(name) for name in observed_names}
+        for list_key in ("default_value_names", "contract_default_value_names"):
+            names = extraction.get(list_key)
+            if not isinstance(names, list):
+                continue
+            outside = [str(name) for name in names if str(name) not in observed_set]
+            if outside:
+                collector.violation(
+                    "provenance_outside_observed",
+                    f"the extraction envelope records {len(outside)} "
+                    f"policy-filled name(s) in {list_key} that the envelope "
+                    "does not list as observed; provenance for a value the "
+                    "record says does not exist is not evidence",
+                )
+
+    if isinstance(observed_names, list) and observed_names and features:
+        feature_names = {str(name) for name in features}
+        observed_set = {str(name) for name in observed_names}
+        if observed_set != feature_names:
+            missing = len(feature_names - observed_set)
+            extra = len(observed_set - feature_names)
+            collector.warning(
+                "extraction_features_unaccounted",
+                "the extraction envelope's observed names and the feature "
+                f"vector disagree ({missing} feature name(s) the envelope "
+                f"does not mention, {extra} provenance name(s) with no "
+                "feature); the envelope and the vector are two records of "
+                "one extraction, so one of them is not from this analysis",
+            )
 
 
 def check_consistency(
@@ -364,6 +483,7 @@ def check_consistency(
                 "recording policy-filled, missing or unobserved contract "
                 "keys",
             )
+        _check_extraction_integrity(extraction, features, collector)
 
     # -- structural status description ----------------------------------------
     if isinstance(structural, dict):

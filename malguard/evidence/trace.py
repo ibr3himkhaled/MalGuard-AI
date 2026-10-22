@@ -38,6 +38,8 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
+from malguard.common.versions import version_supported
+
 #: Version of the trace contract itself. The analysis result it describes is
 #: *not* defined here and must not change with it.
 TRACE_VERSION = "1"
@@ -308,9 +310,14 @@ class DecisionTrace:
         """Rebuild a trace from :meth:`as_dict` output.
 
         ``None`` when absent or malformed: a lost trace is never fabricated
-        into a completed-looking one.
+        into a completed-looking one. A trace that declares a *different*
+        trace version is refused as well (M14 WS-F): its events cannot be
+        read with this contract's semantics. A trace that declares no
+        version is a legacy record and is read as before.
         """
         if not isinstance(data, dict):
+            return None
+        if not version_supported(data, "trace_version", TRACE_VERSION):
             return None
         try:
             trace = cls(str(data["analysis_id"]))

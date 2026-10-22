@@ -37,6 +37,8 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from malguard.common.versions import version_supported
+
 #: Version of this diagnostics contract.
 DIAGNOSTICS_VERSION = "1"
 
@@ -134,8 +136,15 @@ class FeatureDiagnosticsReport:
 
     @classmethod
     def from_dict(cls, data: Any) -> FeatureDiagnosticsReport | None:
-        """Rebuild from :meth:`as_dict` output; ``None`` when absent/malformed."""
+        """Rebuild from :meth:`as_dict` output; ``None`` when absent/malformed.
+
+        A report that declares a *different* diagnostics version is refused
+        (M14 WS-F): its field semantics are not this contract's. A report
+        that declares no version is a legacy record and is read as before.
+        """
         if not isinstance(data, dict):
+            return None
+        if not version_supported(data, "diagnostics_version", DIAGNOSTICS_VERSION):
             return None
         try:
             return cls(

@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Iterable
 
+from malguard.common.versions import version_supported
+
 #: Envelope contract version. The feature contract it describes is *not*
 #: defined here and must not change with it.
 ENVELOPE_VERSION = "1"
@@ -192,8 +194,16 @@ class ExtractionRecord:
     @classmethod
     def from_dict(cls, data: Any) -> ExtractionRecord | None:
         """Rebuild a record from :meth:`as_dict` output. ``None`` when absent
-        or corrupt: lost provenance is never fabricated into success."""
+        or corrupt: lost provenance is never fabricated into success.
+
+        A record that declares a *different* envelope version is refused
+        (M14 WS-F): its fields cannot be read with this contract's
+        semantics. A record that declares no version at all is a legacy
+        record and is read as before.
+        """
         if not isinstance(data, dict):
+            return None
+        if not version_supported(data, "envelope_version", ENVELOPE_VERSION):
             return None
         try:
             return cls(
