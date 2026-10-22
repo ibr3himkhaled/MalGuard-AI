@@ -84,11 +84,29 @@ NETWORK_PATTERNS: list[re.Pattern] = [
 ]
 
 
-def extract_script_features(file_path: Path) -> FeatureVector:
+def extract_script_features(
+    file_path: Path, *, defaults_out: set[str] | None = None
+) -> FeatureVector:
+    """Script features with optional origin collection (M14 WS-C).
+
+    ``defaults_out`` (optional): when a set is supplied it receives the
+    feature *names* whose values in the returned dict came from this
+    function's documented fallback initialization instead of a measurement
+    or a derivation from the file content. It never receives a name because
+    of that name's value: an observed zero, an empty container and a failed
+    coercion are all measurements and are never classified. The returned
+    dict is identical with or without the collector.
+    """
+    measured: set[str] = set()
     try:
         file_size = file_path.stat().st_size
     except OSError:
         file_size = 0
+        if defaults_out is not None:
+            # A failed stat leaves ``file_size`` at the fallback value.
+            defaults_out.add("file_size")
+    else:
+        measured.add("file_size")
     features: FeatureAccumulator = {
         "file_size": file_size,
         "line_count": 0,
@@ -111,77 +129,96 @@ def extract_script_features(file_path: Path) -> FeatureVector:
         "has_exec": False,
     }
 
+    def _set(name: str, value: object) -> None:
+        features[name] = value
+        measured.add(name)
+
     try:
         content = file_path.read_bytes()
         text = content.decode("utf-8", errors="replace")
     except OSError as e:
         logger.warning(f"Cannot read {file_path}: {e}")
+        if defaults_out is not None:
+            # Nothing was measured from the content: every remaining name
+            # sits at its fallback initialization value.
+            defaults_out.update(set(features) - measured)
         return features
 
-    features["line_count"] = text.count("\n") + 1
-    features["char_count"] = len(text)
-    features["entropy"] = round(_shannon_entropy(content), 4)
+    _set("line_count", text.count("\n") + 1)
+    _set("char_count", len(text))
+    _set("entropy", round(_shannon_entropy(content), 4))
     lines = text.splitlines()
     if lines:
-        features["max_line_length"] = max(len(line) for line in lines)
+        _set("max_line_length", max(len(line) for line in lines))
+    elif defaults_out is not None:
+        # An empty text body leaves max_line_length at its fallback.
+        defaults_out.add("max_line_length")
 
     comment_lines = sum(1 for line in lines if line.strip().startswith("#"))
-    features["comment_ratio"] = round(
-        comment_lines / features["line_count"], 4
-    ) if features["line_count"] > 0 else 0.0
+    _set(
+        "comment_ratio",
+        round(
+            comment_lines / features["line_count"], 4
+        ) if features["line_count"] > 0 else 0.0,
+    )
 
     ext = file_path.suffix.lower()
 
     if ext == ".ps1":
         cmdlets = _analyze_powershell(text)
-        features["dangerous_cmdlet_count"] = cmdlets["dangerous_count"]
-        features["has_iex"] = cmdlets["has_iex"]
-        features["has_download"] = cmdlets["has_download"]
-        features["has_exec"] = cmdlets["has_exec"]
-        features["obfuscation_score"] = cmdlets["obfuscation_score"]
+        _set("dangerous_cmdlet_count", cmdlets["dangerous_count"])
+        _set("has_iex", cmdlets["has_iex"])
+        _set("has_download", cmdlets["has_download"])
+        _set("has_exec", cmdlets["has_exec"])
+        _set("obfuscation_score", cmdlets["obfuscation_score"])
 
     elif ext in (".bat", ".cmd"):
         dangerous_count = 0
         for cmd in DANGEROUS_BAT_COMMANDS:
             count = len(re.findall(rf"\b{re.escape(cmd)}\b", text, re.I))
             dangerous_count += count
-        features["dangerous_cmdlet_count"] = dangerous_count
+        _set("dangerous_cmdlet_count", dangerous_count)
 
     elif ext == ".vbs":
         dangerous_count = 0
         for func in DANGEROUS_VBS_FUNCTIONS:
             count = len(re.findall(rf"\b{re.escape(func)}\b", text, re.I))
             dangerous_count += count
-        features["dangerous_cmdlet_count"] = dangerous_count
+        _set("dangerous_cmdlet_count", dangerous_count)
 
     elif ext in (".js", ".jse"):
         dangerous_count = 0
         for func in DANGEROUS_JAVASCRIPT_FUNCTIONS:
             count = len(re.findall(rf"\b{re.escape(func)}\b", text, re.I))
             dangerous_count += count
-        features["dangerous_cmdlet_count"] = dangerous_count
+        _set("dangerous_cmdlet_count", dangerous_count)
 
     elif ext == ".wsf":
+        # Value semantics unchanged: the last present keyword's count wins,
+        # exactly as before; the explicit 0 write only turns an implicit
+        # fallback zero (none of the keywords occur) into the measured
+        # observation it always was.
+        dangerous_count = 0
         for kw in ("JavaScript", "VBScript", "JScript"):
             if kw in text:
                 dangerous_count = len(re.findall(rf"\b{re.escape(kw)}\b", text, re.I))
-                features["dangerous_cmdlet_count"] = dangerous_count
+        _set("dangerous_cmdlet_count", dangerous_count)
 
     encoded_count = 0
     for pattern in ENCODING_PATTERNS:
         matches = pattern.findall(text)
         encoded_count += len(matches)
-    features["num_encoded_patterns"] = encoded_count
-    features["has_encoded_payload"] = encoded_count > 0
-    features["has_base64"] = bool(re.search(r'[A-Za-z0-9+/]{50,}={0,2}', text))
-    features["has_hex_encoding"] = bool(re.search(r'(?:[0-9A-Fa-f]{2}\s*){20,}', text))
+    _set("num_encoded_patterns", encoded_count)
+    _set("has_encoded_payload", encoded_count > 0)
+    _set("has_base64", bool(re.search(r'[A-Za-z0-9+/]{50,}={0,2}', text)))
+    _set("has_hex_encoding", bool(re.search(r'(?:[0-9A-Fa-f]{2}\s*){20,}', text)))
 
     network_count = 0
     for pattern in NETWORK_PATTERNS:
         matches = pattern.findall(text)
         network_count += len(matches)
-    features["num_network_indicators"] = network_count
-    features["has_network_indicator"] = network_count > 0
+    _set("num_network_indicators", network_count)
+    _set("has_network_indicator", network_count > 0)
 
     obfuscation_signals = 0
     obfuscation_checks = [
@@ -200,14 +237,20 @@ def extract_script_features(file_path: Path) -> FeatureVector:
         text.count(".") > 50,
     ]
     obfuscation_signals = sum(1 for check in obfuscation_checks if check)
-    features["obfuscation_score"] = round(obfuscation_signals / len(obfuscation_checks), 4)
+    _set("obfuscation_score", round(obfuscation_signals / len(obfuscation_checks), 4))
 
     has_obfuscation_checks = [
         features["obfuscation_score"] > 0.3,
         encoded_count > 5,
         features["max_line_length"] > 1000,
     ]
-    features["has_obfuscation"] = any(has_obfuscation_checks)
+    _set("has_obfuscation", any(has_obfuscation_checks))
+
+    if defaults_out is not None:
+        # Names outside this script family's scan branch keep their fallback
+        # initialization (e.g. the PowerShell-specific booleans for a .bat
+        # file): policy artifacts, not measurements.
+        defaults_out.update(set(features) - measured)
 
     return features
 

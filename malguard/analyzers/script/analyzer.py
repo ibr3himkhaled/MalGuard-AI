@@ -32,6 +32,16 @@ class ScriptAnalyzer(BaseAnalyzer):
         defaults_out: set[str] | None = None,
         contract_defaults_out: set[str] | None = None,
     ) -> FeatureVector:
-        # No universal/contract layer: provenance stays uncaptured here, so
-        # the worker must treat these names' origins as unknown (M13 WS-C).
-        return extract_script_features(file_path)
+        """Extract script features with optional origin collection (M14 WS-C).
+
+        ``defaults_out`` records the names whose values came from the
+        extractor's fallback initialization rather than a measurement
+        (failure paths, out-of-scan-branch names). The vector itself is
+        always the extractor's untouched return value.
+        ``contract_defaults_out`` stays ignored: the script layer is not a
+        feature contract (the compatibility matrix refuses the type, so no
+        contract zero-fill channel exists).
+        """
+        # No universal/contract layer exists here (M13 WS-C); what this
+        # extractor can classify honestly is its own fallback fills.
+        return extract_script_features(file_path, defaults_out=defaults_out)

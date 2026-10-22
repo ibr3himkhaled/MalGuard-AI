@@ -31,6 +31,14 @@ class ArchiveAnalyzer(BaseAnalyzer):
         defaults_out: set[str] | None = None,
         contract_defaults_out: set[str] | None = None,
     ) -> FeatureVector:
-        # No universal/contract layer: provenance stays uncaptured here, so
-        # the worker must treat these names' origins as unknown (M13 WS-C).
-        return extract_archive_features(file_path)
+        """Extract archive features with optional origin collection (M14 WS-C).
+
+        ``defaults_out`` records the names whose values came from the
+        extractor's fallback initialization rather than from an enumeration
+        of the archive (scan-less and truncated-setup paths). The vector
+        itself is always the extractor's untouched return value.
+        ``contract_defaults_out`` stays ignored: no contract layer exists for
+        archives (no model is compatible, so there is no contract zero-fill
+        channel to classify).
+        """
+        return extract_archive_features(file_path, defaults_out=defaults_out)

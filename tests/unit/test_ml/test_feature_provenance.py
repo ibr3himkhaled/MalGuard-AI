@@ -174,6 +174,10 @@ def test_pdf_analyzer_signature_matches_base_contract() -> None:
 
 
 def test_non_universal_analyzer_accepts_collectors(tmp_path: Path) -> None:
+    """M14 WS-C upgraded the script layer from ``unknown-origin`` to honest
+    fallback-fill collection: a fully-measured .ps1 run records nothing
+    beyond the one reserve name no scan branch ever writes, and the vector
+    stays identical whether or not collectors were supplied."""
     from malguard.analyzers.script.analyzer import ScriptAnalyzer
 
     script = tmp_path / "sample.ps1"
@@ -181,12 +185,16 @@ def test_non_universal_analyzer_accepts_collectors(tmp_path: Path) -> None:
     analyzer = ScriptAnalyzer()
     without = analyzer.extract_features(script)
     collected: set[str] = set()
+    contract_collected: set[str] = set()
     with_collector = analyzer.extract_features(
-        script, defaults_out=collected, contract_defaults_out=collected
+        script, defaults_out=collected, contract_defaults_out=contract_collected
     )
     assert with_collector == without
-    # No universal layer: nothing is recorded, origin stays unknown.
-    assert collected == set()
+    # The only fallback-origin name on this fully-measured run is the
+    # reserve ``dangerous_function_count``, which no scan branch writes.
+    assert collected == {"dangerous_function_count"}
+    # No contract layer exists: the contract collector stays empty.
+    assert contract_collected == set()
 
 
 def test_pe_analyzer_contract_zero_fills_are_recorded(tmp_path: Path) -> None:

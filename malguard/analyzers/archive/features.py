@@ -31,13 +31,26 @@ INSPECTION_DEPTH = 1
 
 
 class _Scan:
-    """Per-archive accumulators for one format's scan loop."""
+    """Per-archive accumulators for one format's scan loop.
+
+    Carries the M14 WS-C origin bookkeeping: ``started`` records whether the
+    format handler actually began enumerating (an opened archive, before any
+    member is read), and ``measure`` marks the names a write actually
+    observed. Names never touched by the scan stay at their fallback
+    initialization and are classified as policy defaults, never as
+    observations.
+    """
 
     def __init__(self, features: FeatureAccumulator) -> None:
         self.features = features
+        self.started = False
         self.suspicious_files: list[str] = []
         self.exts: set[str] = set()
         self.largest = 0
+
+    def mark_started(self) -> None:
+        """Record that the format handler actually began enumerating."""
+        self.started = True
 
     def account(self, name: str, size: int, budget: ArchiveBudget) -> bool:
         """Charge one member against the budget. False means stop scanning."""
@@ -75,11 +88,59 @@ class _Scan:
         self.features["largest_file_size"] = self.largest
 
 
-def extract_archive_features(file_path: Path) -> FeatureVector:
+#: Names the scan evaluates for every enumerated member. Once enumeration has
+#: begun, the values these names carry reflect the enumeration genuinely: an
+#: all-zero outcome among the observed members is an observation of
+#: emptiness, never a policy fill. Their origin tracks enumeration, not the
+#: individual conditional writes.
+_ENUMERATION_EVALUABLES: frozenset[str] = frozenset(
+    {
+        "has_executable",
+        "has_script",
+        "suspicious_filename_score",
+        "has_suspicious_filename",
+        "nested_archive_depth",
+        "num_dirs",
+        "largest_file_size",
+    }
+)
+
+#: Names the post-scan stage writes from the scan/budget state itself.
+_POST_SCAN_AGGREGATES: frozenset[str] = frozenset(
+    {
+        "num_files",
+        "total_uncompressed_size",
+        "limits_truncated",
+        "truncated_reason",
+        "unsafe_path_count",
+        "compression_ratio",
+        "suspicious_file_count",
+        "num_extensions_unique",
+    }
+)
+
+
+def extract_archive_features(
+    file_path: Path, *, defaults_out: set[str] | None = None
+) -> FeatureVector:
+    """Archive features with optional origin collection (M14 WS-C).
+
+    ``defaults_out`` (optional): receives the feature names whose values came
+    from the documented fallback initialization rather than from the
+    enumeration that feeds this vector -- a scan that did not run in full
+    leaves every untouched name honestly classified. Zero-valued and
+    empty-enumeration observations are measurements, never classified. The
+    returned dict is identical with or without the collector.
+    """
+    measured: set[str] = set()
     try:
         raw_size = file_path.stat().st_size
     except OSError:
         raw_size = 0
+        if defaults_out is not None:
+            defaults_out.add("file_size")
+    else:
+        measured.add("file_size")
 
     features: FeatureAccumulator = {
         "file_size": raw_size,
@@ -105,6 +166,10 @@ def extract_archive_features(file_path: Path) -> FeatureVector:
     if not is_within_archive_depth(INSPECTION_DEPTH):
         features["limits_truncated"] = True
         features["truncated_reason"] = "max_archive_depth"
+        if defaults_out is not None:
+            # The depth cap refused the scan before it began: nothing but the
+            # file size (if the stat succeeded) is a measurement.
+            defaults_out.update(set(features) - measured)
         return features
 
     ext = file_path.suffix.lower()
@@ -131,11 +196,22 @@ def extract_archive_features(file_path: Path) -> FeatureVector:
     if budget.total_uncompressed > 0:
         features["compression_ratio"] = round(budget.total_uncompressed / max(raw_size, 1), 2)
 
+    if defaults_out is not None:
+        if scan.started:
+            # Enumeration genuinely classified these names: their origin is
+            # the observed listing (whatever it contained).
+            measured.update(_ENUMERATION_EVALUABLES)
+            measured.update(_POST_SCAN_AGGREGATES)
+        # Anything left at its fallback initialization (a scan that never
+        # ran, or ./code paths it never reached) is a policy artifact.
+        defaults_out.update(set(features) - measured)
+
     return features
 
 
 def _analyze_zip(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
     with zipfile.ZipFile(path, "r") as zf:
+        scan.mark_started()
         for info in zf.infolist():
             if info.is_dir():
                 scan.features["num_dirs"] += 1
@@ -148,6 +224,7 @@ def _analyze_rar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
     try:
         import rarfile
         with rarfile.RarFile(path) as rf:
+            scan.mark_started()
             for info in rf.infolist():
                 if info.is_dir():
                     scan.features["num_dirs"] += 1
@@ -164,6 +241,7 @@ def _analyze_7z(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
     try:
         import py7zr
         with py7zr.SevenZipFile(path, "r") as szf:
+            scan.mark_started()
             for name in szf.getnames():
                 if not scan.account(name, 0, budget):
                     break
@@ -177,6 +255,7 @@ def _analyze_tar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
     import tarfile
     try:
         with tarfile.open(path, "r") as tf:
+            scan.mark_started()
             for member in tf:
                 if member.isdir():
                     scan.features["num_dirs"] += 1
