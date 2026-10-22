@@ -44,6 +44,14 @@ MAX_FINDINGS = 20
 #: Hard cap on any free-text detail string.
 MAX_DETAIL = 300
 
+#: Hard cap on the number of provenance entries one check inspects. The
+#: check is read-only and runs on every analysis, so the work it does must
+#: not grow with a hostile payload. A list above the cap is inspected only
+#: up to the cap, and the overflow is reported explicitly
+#: (``provenance_list_overflow``) rather than being silently ignored or
+#: silently dropped (M14 WS-K).
+MAX_INSPECTED_NAMES = 4096
+
 COMPLETED = "completed"
 FAILED = "failed"
 
@@ -285,6 +293,16 @@ def _check_extraction_integrity(
         names = extraction.get(list_key)
         if not isinstance(names, list):
             continue
+        if len(names) > MAX_INSPECTED_NAMES:
+            # Explicit and observable: the tail was not inspected because
+            # inspecting it would make the checker's cost unbounded.
+            collector.warning(
+                "provenance_list_overflow",
+                f"the extraction envelope's {list_key} exceeds the "
+                "inspection bound; only its head was checked, so a defect "
+                "in the tail would not be reported by this pass",
+            )
+            names = names[:MAX_INSPECTED_NAMES]
         if len(set(names)) != len(names):
             collector.violation(
                 "duplicate_provenance_names",
@@ -295,12 +313,17 @@ def _check_extraction_integrity(
 
     observed_names = extraction.get("observed_names")
     if isinstance(observed_names, list):
+        if len(observed_names) > MAX_INSPECTED_NAMES:
+            observed_names = observed_names[:MAX_INSPECTED_NAMES]
         observed_set = {str(name) for name in observed_names}
         for list_key in ("default_value_names", "contract_default_value_names"):
             names = extraction.get(list_key)
             if not isinstance(names, list):
                 continue
-            outside = [str(name) for name in names if str(name) not in observed_set]
+            inspected = names[:MAX_INSPECTED_NAMES]
+            outside = [
+                str(name) for name in inspected if str(name) not in observed_set
+            ]
             if outside:
                 collector.violation(
                     "provenance_outside_observed",
@@ -311,7 +334,10 @@ def _check_extraction_integrity(
                 )
 
     if isinstance(observed_names, list) and observed_names and features:
-        feature_names = {str(name) for name in features}
+        feature_names = {
+            str(name)
+            for name in list(features)[:MAX_INSPECTED_NAMES]
+        }
         observed_set = {str(name) for name in observed_names}
         if observed_set != feature_names:
             missing = len(feature_names - observed_set)

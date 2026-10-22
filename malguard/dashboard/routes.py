@@ -27,6 +27,12 @@ from malguard.common.constants import (
     SCRIPT_EXTENSIONS,
     FileType,
 )
+from malguard.dashboard.observability import (
+    render_safe_consistency,
+    render_safe_diagnostics,
+    render_safe_evidence,
+    render_safe_trace,
+)
 from malguard.history.query import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -52,6 +58,38 @@ from malguard.security.authorization import (
 from malguard.security.headers import csp_nonce
 
 router = APIRouter(tags=["dashboard"])
+
+
+def _render_safe_response(response):
+    """Return a copy of the response whose observability payloads are shaped
+    for the template (M14 WS-L).
+
+    The stored payloads are optional and versioned, so they can arrive in a
+    shape the template does not expect -- an older record, a truncated
+    serialization, something that is not a mapping at all. The template
+    reads them by attribute path, and an absent key there raises
+    ``UndefinedError``: the detail page answered 500 and the operator saw
+    nothing at all, on the page whose whole job is to show what was
+    recorded.
+
+    Shaping invents nothing: an unrecorded section stays unrecorded, a
+    missing list stays empty, and a payload that is not renderable becomes
+    ``None`` so its panel is skipped rather than rendered empty. The API
+    response itself is untouched -- it passes the producer's payloads
+    through verbatim.
+    """
+    return response.model_copy(
+        update={
+            "evidence": render_safe_evidence(response.evidence),
+            "decision_trace": render_safe_trace(response.decision_trace),
+            "feature_diagnostics": render_safe_diagnostics(
+                response.feature_diagnostics
+            ),
+            "consistency_report": render_safe_consistency(
+                response.consistency_report
+            ),
+        }
+    )
 
 templates_dir = Path(__file__).parent / "templates"
 templates = Jinja2Templates(directory=str(templates_dir))
@@ -760,7 +798,7 @@ async def analysis_detail(request: Request, analysis_id: str):
         request,
         "analysis_detail.html",
         {
-            "result": response,
+            "result": _render_safe_response(response),
             "top_features": top_features,
             "local": response.local_explanation,
             "explanation_state": explanation_state,

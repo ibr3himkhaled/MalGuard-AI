@@ -325,7 +325,14 @@ class DecisionTrace:
             return None
         truncated = bool(data.get("truncated", False))
         rebuilt: list[TraceEvent] = []
-        for raw in data.get("events", []):
+        # Bound the scan: a payload may declare far more events than the
+        # cap allows, and rebuilding all of them would make the reader's
+        # cost unbounded. Only the head is scanned, which is where the
+        # events that fit under the cap live (M14 WS-K).
+        raw_events = data.get("events", [])
+        if not isinstance(raw_events, list):
+            return None
+        for raw in raw_events[:MAX_TRACE_EVENTS * 4]:
             event = TraceEvent.from_dict(raw)
             if event is not None:
                 rebuilt.append(event)

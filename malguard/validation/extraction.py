@@ -29,6 +29,16 @@ from malguard.common.versions import version_supported
 #: defined here and must not change with it.
 ENVELOPE_VERSION = "1"
 
+#: Hard cap on the number of feature names one record may list. The
+#: largest contract in the project is the 373-name PE contract, so this is
+#: an order of magnitude above anything a real analyzer produces: its
+#: purpose is to bound the *work* a hostile or corrupt payload can cause
+#: during deserialization (sorting and deduplicating a list is not free),
+#: not to truncate real records. A record above the cap is refused, not
+#: silently shortened -- an unproducible record is invalid evidence, and
+#: invalid evidence must not be read as trustworthy evidence (M14 WS-K).
+MAX_LISTED_NAMES = 4096
+
 
 class ExtractionStatus(str, Enum):
     """How much of the extraction actually happened.
@@ -205,6 +215,20 @@ class ExtractionRecord:
             return None
         if not version_supported(data, "envelope_version", ENVELOPE_VERSION):
             return None
+        # Bound the deserialization work before the lists are sorted and
+        # deduplicated: an unproducible list is invalid evidence, and an
+        # invalid record is refused rather than shortened (M14 WS-K).
+        for list_key in (
+            "observed_names",
+            "defaulted_names",
+            "unavailable_names",
+            "extra_names",
+            "default_value_names",
+            "contract_default_value_names",
+        ):
+            names = data.get(list_key)
+            if isinstance(names, (list, tuple)) and len(names) > MAX_LISTED_NAMES:
+                return None
         try:
             return cls(
                 analyzer=str(data["analyzer"]),

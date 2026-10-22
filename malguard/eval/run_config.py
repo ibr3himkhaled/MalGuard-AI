@@ -36,6 +36,12 @@ class EvaluationRunConfig:
     synthetic_case_count: int
     model_name: str
     model_version: str
+    #: Digest of the model artifact the run would evaluate (M14 WS-J). The
+    #: pre-evaluation plan lists the artifact digest among the identifiers
+    #: a run must record; a *name* and a *version* do not pin a binary.
+    #: Empty means "not pinned yet" -- the honest value, not a fabricated
+    #: default, and never an authorization.
+    model_artifact_digest: str = ""
     #: ``None`` when the run is not bound to a split (no authorised split
     #: exists): absent is the honest value, not a fabricated default.
     split_digest: str | None = None
@@ -57,6 +63,7 @@ class EvaluationRunConfig:
             "synthetic_case_count": self.synthetic_case_count,
             "model_name": self.model_name,
             "model_version": self.model_version,
+            "model_artifact_digest": self.model_artifact_digest,
             "split_digest": self.split_digest,
             "duplicate_analysis_ref_count": self.duplicate_analysis_ref_count,
             "duplicate_label_contradictions": {
@@ -76,6 +83,7 @@ class EvaluationRunConfig:
                 "synthetic_case_count": self.synthetic_case_count,
                 "model_name": self.model_name,
                 "model_version": self.model_version,
+                "model_artifact_digest": self.model_artifact_digest,
                 "split_digest": self.split_digest,
                 "duplicate_analysis_ref_count": self.duplicate_analysis_ref_count,
                 "duplicate_label_contradictions": {
@@ -95,6 +103,7 @@ def build_run_config(
     *,
     model_name: str,
     model_version: str,
+    model_artifact_digest: str = "",
     split_digest: str | None = None,
     notes: str = "",
 ) -> EvaluationRunConfig:
@@ -105,6 +114,12 @@ def build_run_config(
     happened there and is not repeated beyond cheap assertions. Refuses to
     pin an empty manifest or an unnamed model: an unpinned identifier would
     read as "any model", and configuration capture exists to prevent that.
+
+    ``model_artifact_digest`` pins the *binary* the run would evaluate
+    (M14 WS-J). It is optional here because a configuration may be
+    captured before the artifact is chosen; an empty value means "not
+    pinned", never "any artifact", and a configuration digest is never an
+    authorization.
     """
     from malguard.eval.manifest import duplicate_analysis_refs, manifest_digest
 
@@ -129,6 +144,7 @@ def build_run_config(
         synthetic_case_count=synthetic_count,
         model_name=model_name.strip(),
         model_version=model_version.strip(),
+        model_artifact_digest=model_artifact_digest.strip(),
         split_digest=split_digest,
         duplicate_analysis_ref_count=len(duplicates.groups),
         duplicate_label_contradictions=dict(duplicates.label_contradictions),
