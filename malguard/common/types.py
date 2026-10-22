@@ -153,6 +153,18 @@ class AnalysisResult:
     #: (:meth:`malguard.validation.extraction.ExtractionRecord.as_dict`), or
     #: ``None``. Same in-memory-only caveat as :attr:`structural_validation`.
     extraction_provenance: dict[str, Any] | None = None
+    #: Serialized M11 feature-diagnostics report
+    #: (:class:`malguard.evidence.diagnostics.FeatureDiagnosticsReport`), or
+    #: ``None``. Observability only: never a model input, never a gate.
+    feature_diagnostics: dict[str, Any] | None = None
+    #: Serialized M11 decision trace
+    #: (:class:`malguard.evidence.trace.DecisionTrace.as_dict`), or ``None``.
+    #: The trace observes the analysis and deliberately cannot influence it.
+    analysis_trace: dict[str, Any] | None = None
+    #: Serialized M11 evidence envelope
+    #: (:class:`malguard.evidence.envelope.AnalysisEvidence.as_dict`), or
+    #: ``None``. Same in-memory-only caveat as above.
+    analysis_evidence: dict[str, Any] | None = None
 
     @property
     def verdict(self) -> str:

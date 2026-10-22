@@ -80,10 +80,31 @@ def run_job(job: AnalysisJob, send) -> None:
             {
                 "type": "result",
                 "ok": False,
+                "error_kind": _classify_worker_failure(exc),
                 "error": f"{type(exc).__name__}: {exc}",
                 "traceback": traceback.format_exc(limit=6),
             }
         )
+
+
+def _classify_worker_failure(exc: BaseException) -> str:
+    """Stable classification of a fatal worker failure (M11 WS-D).
+
+    These kinds let the executor and an operator tell apart the three honest
+    cases that previously all collapsed into one opaque ``analysis`` string:
+
+    * ``missing_upload``     -- the file vanished before the worker got it;
+    * ``unsupported``        -- the routed type has no usable analyzer here
+      (a routing/capability statement, never an input doubt);
+    * ``analyzer_error``     -- the analyzer itself failed on this input.
+    """
+    from malguard.core.exceptions import FileTypeNotSupported
+
+    if isinstance(exc, FileNotFoundError):
+        return "missing_upload"
+    if isinstance(exc, FileTypeNotSupported):
+        return "unsupported"
+    return "analyzer_error"
 
 
 #: Formats with an M10 structural validator, by detector file-type key.

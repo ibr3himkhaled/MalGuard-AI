@@ -408,6 +408,7 @@ class WorkerPool:
         kind: str,
         message: str,
         started: float,
+        stages: list[str] | None = None,
     ) -> WorkerOutcome:
         self._kill(worker, message)
         with self._cond:
@@ -418,9 +419,15 @@ class WorkerPool:
             error_kind=kind,
             elapsed_seconds=time.monotonic() - started,
             worker_pid=worker.pid,
+            # Evidence observed before the failure stays with the failure:
+            # a timeout after a completed extraction still reports that the
+            # extraction stage ran, instead of discarding the timeline.
+            stages=list(stages) if stages else [],
         )
 
-    def _supervise(self, worker: _Worker, started: float) -> WorkerOutcome | None:
+    def _supervise(
+        self, worker: _Worker, started: float, stages: list[str] | None = None
+    ) -> WorkerOutcome | None:
         """Called only while the worker is silent. Returns a failure if it must
         be terminated; ``None`` means keep waiting."""
         now = time.monotonic()
@@ -431,6 +438,7 @@ class WorkerPool:
                 "timeout",
                 f"Analysis timed out after {timeout:.0f}s and the worker was terminated",
                 started,
+                stages,
             )
 
         limit = self.memory_limit_bytes
@@ -442,6 +450,7 @@ class WorkerPool:
                 f"Analysis worker exceeded the {limit // (1024 * 1024)} MB memory "
                 f"limit ({rss // (1024 * 1024)} MB) and was terminated",
                 started,
+                stages,
             )
 
         if worker.proc.poll() is not None:
@@ -454,6 +463,7 @@ class WorkerPool:
                     "Analysis worker exited before reporting a result "
                     f"(exit code {worker.proc.returncode})",
                     started,
+                    stages,
                 )
         else:
             worker.dead_since = None
@@ -495,13 +505,14 @@ class WorkerPool:
                 "crash",
                 f"Could not dispatch the job to the analysis worker: {exc}",
                 started,
+                stages,
             )
 
         while True:
             try:
                 frame = worker.inbox.get(timeout=POLL_INTERVAL)
             except stdlib_queue.Empty:
-                failure = self._supervise(worker, started)
+                failure = self._supervise(worker, started, stages)
                 if failure is not None:
                     return failure
                 continue
@@ -513,6 +524,7 @@ class WorkerPool:
                     "crash",
                     "Analysis worker closed its output before reporting a result",
                     started,
+                    stages,
                 )
 
             kind = frame.get("type")
@@ -532,13 +544,29 @@ class WorkerPool:
                 error = frame.get("error")
                 structural = frame.get("structural")
                 extraction = frame.get("extraction")
+                worker_kind = frame.get("error_kind")
+                worker_traceback = frame.get("traceback")
+                if not ok and worker_traceback:
+                    # Internal diagnostic only: a worker's own traceback is
+                    # never surfaced to users; it lands in the operator log at
+                    # debug level and in no API surface.
+                    logger.debug(
+                        "worker traceback for %s:\n%s", job.analysis_id, worker_traceback
+                    )
                 self._release(worker)
                 return WorkerOutcome(
                     ok=ok,
                     features=dict(frame.get("features") or {}),
                     stages=stages,
                     error=None if ok else (str(error) or "analysis failed"),
-                    error_kind=None if ok else "analysis",
+                    # The worker's own classification (M11 WS-D) is honest
+                    # and finer-grained than a generic "analysis"; fall
+                    # back only when it is absent or unusable.
+                    error_kind=(
+                        worker_kind
+                        if isinstance(worker_kind, str) and worker_kind
+                        else ("analysis" if not ok else None)
+                    ),
                     elapsed_seconds=time.monotonic() - started,
                     worker_pid=worker.pid,
                     structural=structural if isinstance(structural, dict) else None,

@@ -37,6 +37,14 @@ from malguard.common.utils.logger import get_logger
 from malguard.core.events import event_bus
 from malguard.core.exceptions import QueueAtCapacity
 from malguard.core.task_queue import task_queue
+from malguard.evidence.diagnostics import diagnose_features, failed_diagnostics
+from malguard.evidence.envelope import AnalysisEvidence
+from malguard.evidence.trace import (
+    DecisionTrace,
+    EventKind,
+    TraceStage,
+    failure_trace,
+)
 from malguard.execution.contracts import AnalysisJob, WorkerOutcome
 from malguard.execution.pool import WorkerPool, analysis_pool
 from malguard.ml.inference import InferenceService, UnsupportedFileType
@@ -54,6 +62,75 @@ MAX_RELAY_THREADS = 64
 
 #: How often the event loop picks up stage events emitted by a worker.
 STAGE_DRAIN_INTERVAL = 0.02
+
+#: File types whose analyzers produce universal-contract (EMBER2024) features;
+#: kept in step with the worker's own set.
+_CONTRACT_TYPES = frozenset({"pdf", "apk", "pe"})
+
+#: Worker stage-frame names this executor recognises, mapped to trace stages.
+_WORKER_STAGE_EVENTS = {"feature_extraction": TraceStage.FEATURE_EXTRACTION}
+
+#: Order of trace stages the executor is responsible for recording after the
+#: worker stages. Used only to mark stages a failed analysis never reached.
+_EXECUTOR_ORDER = (
+    TraceStage.FEATURE_EXTRACTION,
+    TraceStage.STRUCTURAL_VALIDATION,
+    TraceStage.EXTRACTION_PROVENANCE,
+    TraceStage.ML_PREDICTION,
+    TraceStage.RISK_ASSESSMENT,
+    TraceStage.FEATURE_DIAGNOSTICS,
+    TraceStage.VERDICT,
+)
+
+
+class _AnalysisFailure(Exception):
+    """Carries the in-flight decision trace out of a failed analysis.
+
+    The terminal failure payload is byte-identical to the pre-M11 one; this
+    only lets the already-recorded observations travel with it instead of
+    being lost at exactly the point where they matter most.
+    """
+
+    def __init__(self, cause: BaseException, trace: DecisionTrace) -> None:
+        super().__init__(str(cause))
+        self.cause = cause
+        self.trace = trace
+
+
+def _failure_kind(exc: BaseException) -> str:
+    """Stable classification of a pipeline failure for trace detail only."""
+    if isinstance(exc, FileNotFoundError):
+        return "missing_upload"
+    return type(exc).__name__
+
+
+def _derived_verdict(ml_result) -> str:
+    """The verdict the result-about-to-be-saved will carry.
+
+    Mirrors ``AnalysisResult.verdict`` arithmetic (completed + prediction).
+    Named "derived" deliberately: the trace records what is already decided,
+    and this field must never feed back into the decision.
+    """
+    if ml_result is None:
+        return "inconclusive"
+    return "malicious" if ml_result.prediction == 1 else "benign"
+
+
+def _record_skipped_stages(trace: DecisionTrace, progress: int) -> None:
+    """Record stages a failed analysis honestly never reached.
+
+    Everything after ``progress`` in the executor's own stage order gets a
+    ``not_run`` event with the observed failure as its reason context. This
+    is derived metadata about the *pipeline*, labelled as such, never a
+    fabricated stage outcome. Stages that already carry an event (e.g. an
+    extraction whose stage frame arrived before a pool-level kill) are left
+    alone: the trace must not contradict its own earlier observations.
+    """
+    already_recorded = {event.stage for event in trace.events}
+    for stage in _EXECUTOR_ORDER[progress:]:
+        if stage in already_recorded:
+            continue
+        trace.stage_not_run(stage, "analysis ended earlier", after_stage="failure")
 
 
 def cleanup_upload(path: Path) -> None:
@@ -198,22 +275,40 @@ class AnalysisExecutor:
         """Blocking analysis pipeline. Never raises; always releases capacity."""
         try:
             return self._analyze(job, context, stages)
+        except _AnalysisFailure as failure:
+            logger.warning("Analysis %s failed: %s", job.analysis_id, failure.cause)
+            return self._terminal_failure(job, context, failure.cause, failure.trace)
         except Exception as exc:  # noqa: BLE001 - one job must never kill a thread
             logger.exception("Analysis %s failed", job.analysis_id)
-            payload = {
-                "event": "done",
-                "status": AnalysisStatus.FAILED.value,
-                "analysis_id": job.analysis_id,
-                "error": str(exc) or type(exc).__name__,
-            }
-            try:
-                analysis_store.save(job.analysis_id, self._failed_result(job, context, exc))
-            except Exception:  # pragma: no cover - history write itself failed
-                logger.exception("could not persist failure for %s", job.analysis_id)
-            return payload
+            return self._terminal_failure(
+                job, context, exc, failure_trace(job.analysis_id, exc)
+            )
         finally:
             cleanup_upload(Path(job.storage_path))
             self.release()
+
+    def _terminal_failure(
+        self,
+        job: AnalysisJob,
+        context: JobContext,
+        exc: BaseException,
+        trace: DecisionTrace,
+    ) -> dict[str, Any]:
+        """The failed-terminal payload, with the failure recorded honestly."""
+        payload = {
+            "event": "done",
+            "status": AnalysisStatus.FAILED.value,
+            "analysis_id": job.analysis_id,
+            "error": str(exc) or type(exc).__name__,
+        }
+        try:
+            analysis_store.save(
+                job.analysis_id,
+                self._failed_result(job, context, exc, trace=trace),
+            )
+        except Exception:  # pragma: no cover - history write itself failed
+            logger.exception("could not persist failure for %s", job.analysis_id)
+        return payload
 
     def _analyze(
         self,
@@ -221,15 +316,85 @@ class AnalysisExecutor:
         context: JobContext,
         stages: queue.SimpleQueue[dict[str, Any]],
     ) -> dict[str, Any]:
-        outcome = self._pool.run_job(job, self._stage_collector(stages))
-        features = self._require_features(outcome, job)
+        trace = DecisionTrace(job.analysis_id)
+        progress = 0
+        outcome: WorkerOutcome | None = None
+        ml_result = None
+        ml_error: str | None = None
+        ml_outcome = "unavailable"
+        features: dict[str, Any] = {}
+        risk_result = risk_engine.compute({}, None)
+        explanation = ""
+        diagnostics = None
+        pe_subtype: str | None = None
+        try:
+            trace.record(
+                TraceStage.SUBMITTED,
+                EventKind.INFO,
+                "analysis job dispatched",
+                file_type=job.file_type,
+                file_size=job.file_size,
+            )
+            outcome = self._pool.run_job(job, self._stage_collector(stages))
+            self._record_worker_stages(trace, outcome)
+            features = self._require_features(outcome, job)
+            progress = 3
 
-        ml_result, ml_error = self._predict(features, job.file_type, job.file_name)
-        pe_subtype = self._pe_subtype(features, job.file_type)
-        stages.put({"event": "stage", "stage": "ml_prediction"})
+            ml_result, ml_error, ml_outcome = self._predict(
+                features, job.file_type, job.file_name
+            )
+            self._record_ml_outcome(trace, ml_outcome, ml_result, ml_error)
+            pe_subtype = self._pe_subtype(features, job.file_type)
+            stages.put({"event": "stage", "stage": "ml_prediction"})
+            progress = 4
 
-        risk_result, explanation = self._score(features, ml_result)
-        stages.put({"event": "stage", "stage": "risk_assessment"})
+            risk_result, explanation = self._score(features, ml_result)
+            self._record_risk(trace, risk_result)
+            stages.put({"event": "stage", "stage": "risk_assessment"})
+            progress = 5
+
+            diagnostics = self._diagnose(features, job.file_type, outcome.extraction)
+            self._record_diagnostics(trace, diagnostics)
+            progress = 6
+        except _AnalysisFailure:
+            raise
+        except Exception as exc:  # noqa: BLE001 - reported, never propagated
+            _record_skipped_stages(trace, progress)
+            trace.record(
+                TraceStage.ANALYSIS,
+                EventKind.FAILED,
+                "analysis failed",
+                error_kind=_failure_kind(exc),
+                reason=str(exc) or type(exc).__name__,
+            )
+            raise _AnalysisFailure(exc, trace) from exc
+
+        # The envelope is observability metadata; its failure must never turn
+        # a completed detection into a failed analysis.
+        try:
+            evidence = self._build_evidence(
+                job, trace, outcome, ml_outcome, ml_result, ml_error,
+                risk_result, diagnostics,
+            )
+        except Exception:  # noqa: BLE001 - metadata, detected, never fatal
+            logger.exception(
+                "evidence envelope could not be constructed for %s",
+                job.analysis_id,
+            )
+            evidence = None
+            trace.record(
+                TraceStage.ANALYSIS,
+                EventKind.FAILED,
+                "evidence envelope could not be constructed "
+                "(the analysis itself is unaffected)",
+            )
+
+        trace.record(
+            TraceStage.VERDICT,
+            EventKind.COMPLETED,
+            "result constructed",
+            verdict=_derived_verdict(ml_result),
+        )
 
         analysis_store.save(
             job.analysis_id,
@@ -248,10 +413,16 @@ class AnalysisExecutor:
                 status=AnalysisStatus.COMPLETED.value,
                 ml_error=ml_error,
                 pe_subtype=pe_subtype,
-                # M10 in-memory provenance: carried on the result object only,
-                # never persisted to the database schema (outstanding decision).
-                structural_validation=outcome.structural,
-                extraction_provenance=outcome.extraction,
+                # M10/M11 in-memory provenance: carried on the result object
+                # only, never persisted to the database schema (outstanding
+                # decision).
+                structural_validation=outcome.structural if outcome else None,
+                extraction_provenance=outcome.extraction if outcome else None,
+                feature_diagnostics=diagnostics.as_dict() if diagnostics else None,
+                analysis_trace=trace.as_dict(),
+                analysis_evidence=(
+                    evidence.as_dict() if evidence is not None else None
+                ),
             ),
         )
         return {
@@ -261,7 +432,11 @@ class AnalysisExecutor:
         }
 
     def _failed_result(
-        self, job: AnalysisJob, context: JobContext, exc: BaseException
+        self,
+        job: AnalysisJob,
+        context: JobContext,
+        exc: BaseException,
+        trace: DecisionTrace | None = None,
     ) -> AnalysisResult:
         return AnalysisResult(
             file_name=context.safe_name,
@@ -278,6 +453,10 @@ class AnalysisExecutor:
             error=str(exc) or type(exc).__name__,
             status=AnalysisStatus.FAILED.value,
             ml_error=None,
+            # The failure trace travels with the failed record so an honest
+            # "why did this fail" answer is possible; no evidence sections are
+            # attached because no evidence sections were produced.
+            analysis_trace=trace.as_dict() if trace is not None else None,
         )
 
     # -------------------------------------------------------------- internals
@@ -308,8 +487,18 @@ class AnalysisExecutor:
         )
         raise RuntimeError(outcome.error or f"analysis {kind}")
 
-    def _predict(self, features: dict[str, Any], file_type: str, file_name: str):
+    def _predict(
+        self, features: dict[str, Any], file_type: str, file_name: str
+    ) -> tuple[Any, str | None, str]:
         """Score the upload, or record why ML declined to.
+
+        Returns ``(ml_result, ml_error, outcome)`` where ``outcome`` is one of
+        ``"predicted"``, ``"withheld"`` (a compatibility/policy refusal: the
+        format or subtype is outside the model's validated population, the
+        candidate is inactive, or the schema does not match) or
+        ``"unavailable"`` (an unexpected inference failure). The distinction
+        is honest trace metadata; the returned values behave exactly as
+        before.
 
         PE uploads are routed by **subtype**, not by feature contract. The
         historical path resolves the ``universal`` contract and answers anything
@@ -321,12 +510,16 @@ class AnalysisExecutor:
         """
         target = "pe" if file_type == "pe" else "universal"
         try:
-            return self.inference_service.predict(
-                features, file_type=file_type, target_analyzer=target
-            ), None
+            return (
+                self.inference_service.predict(
+                    features, file_type=file_type, target_analyzer=target
+                ),
+                None,
+                "predicted",
+            )
         except (UnsupportedFileType, FeatureSchemaMismatch) as exc:
             logger.info("ML prediction withheld for %s (%s): %s", file_name, file_type, exc)
-            return None, str(exc)
+            return None, str(exc), "withheld"
         except Exception as exc:  # noqa: BLE001 - reported as an inconclusive run
             logger.warning(
                 "ML prediction unavailable for %s (%s): %s",
@@ -334,7 +527,7 @@ class AnalysisExecutor:
                 file_type,
                 f"{type(exc).__name__}: {exc}",
             )
-            return None, f"{type(exc).__name__}: {exc}"
+            return None, f"{type(exc).__name__}: {exc}", "unavailable"
 
     @staticmethod
     def _pe_subtype(features: dict[str, Any], file_type: str) -> str | None:
@@ -360,6 +553,223 @@ class AnalysisExecutor:
     def _score(features: dict[str, Any], ml_result):
         risk_result = risk_engine.compute(features, ml_result)
         return risk_result, risk_explainer.explain(risk_result)
+
+    # --------------------------------------------------- trace recording
+
+    @staticmethod
+    def _record_worker_stages(trace: DecisionTrace, outcome: WorkerOutcome) -> None:
+        """Record what the worker actually reported, nothing more.
+
+        Worker stage frames are observed completed-stage facts. Structural and
+        provenance evidence only exist when the frame carried a decodable
+        record; anything else is recorded as absent-with-reason rather than
+        guessed into shape.
+        """
+        trace.record(
+            TraceStage.WORKER_DISPATCH,
+            EventKind.COMPLETED,
+            "worker reported a result",
+            elapsed_seconds=round(outcome.elapsed_seconds, 3),
+            ok=outcome.ok,
+        )
+        for stage_name in outcome.stages:
+            stage = _WORKER_STAGE_EVENTS.get(stage_name)
+            if stage is not None:
+                trace.record(stage, EventKind.COMPLETED, "observed worker stage frame")
+            else:
+                trace.record(
+                    TraceStage.ANALYSIS,
+                    EventKind.INFO,
+                    "observed unrecognised worker stage frame",
+                    stage_name=stage_name,
+                )
+        structural = outcome.structural
+        if structural is None:
+            trace.stage_not_run(
+                TraceStage.STRUCTURAL_VALIDATION,
+                "worker reported no structural evidence",
+                after_stage="worker",
+            )
+        elif structural.get("status") is not None:
+            trace.record(
+                TraceStage.STRUCTURAL_VALIDATION,
+                EventKind.COMPLETED,
+                "structural evidence recorded",
+                structural_status=str(structural.get("status")),
+                complete=bool(structural.get("complete", False)),
+                downstream_eligible=bool(structural.get("downstream_eligible", False)),
+            )
+        extraction = outcome.extraction
+        if extraction is None:
+            trace.stage_not_run(
+                TraceStage.EXTRACTION_PROVENANCE,
+                "worker reported no extraction provenance",
+                after_stage="worker",
+            )
+        elif extraction.get("status") is not None:
+            status = str(extraction.get("status"))
+            kind = (
+                EventKind.FAILED
+                if status == "failed"
+                else EventKind.COMPLETED
+            )
+            detail = {"extraction_status": status}
+            error = extraction.get("extraction_error")
+            if error:
+                detail["extraction_error"] = error
+            trace.record(
+                TraceStage.EXTRACTION_PROVENANCE,
+                kind,
+                "extraction provenance recorded",
+                **detail,
+            )
+
+    @staticmethod
+    def _record_ml_outcome(
+        trace: DecisionTrace, outcome: str, ml_result, ml_error: str | None
+    ) -> None:
+        """Record the single inference decision and its outcome.
+
+        ``withheld`` (the model's population/compatibility gate declined) is
+        deliberately distinct from ``unavailable`` (an unexpected failure) and
+        from ``not_run`` (the analysis never reached inference).
+        """
+        detail: dict[str, Any] = {}
+        if ml_result is not None:
+            detail.update(
+                {
+                    "prediction": ml_result.prediction,
+                    "confidence": round(ml_result.confidence, 6),
+                    "model_name": ml_result.model_name,
+                    "model_version": ml_result.model_version,
+                    "schema_id": ml_result.schema_id,
+                }
+            )
+        if ml_error:
+            detail["ml_error"] = ml_error
+        kind = {
+            "predicted": EventKind.COMPLETED,
+            "withheld": EventKind.WITHHELD,
+            "unavailable": EventKind.UNAVAILABLE,
+        }.get(outcome, EventKind.INFO)
+        trace.record(
+            TraceStage.ML_PREDICTION,
+            kind,
+            f"inference outcome: {outcome}",
+            **detail,
+        )
+
+    @staticmethod
+    def _record_risk(trace: DecisionTrace, risk_result) -> None:
+        """Record the risk engine's output. Arithmetic untouched by the trace.
+
+        A ``0.0`` score with an ``inconclusive`` level is recorded as exactly
+        that (an unscored analysis), never as a measured low risk.
+        """
+        trace.record(
+            TraceStage.RISK_ASSESSMENT,
+            EventKind.COMPLETED,
+            "risk assessment produced",
+            score=risk_result.score,
+            level=risk_result.level,
+            factor_count=len(risk_result.breakdown),
+            score_basis=risk_result.score_basis,
+        )
+
+    @staticmethod
+    def _record_diagnostics(trace: DecisionTrace, diagnostics) -> None:
+        """Record the diagnostics outcome; a stages crash was already caught.
+
+        ``diagnostics_failed`` in the report is the honest marker for a
+        diagnostics-generation crash, not a clean-but-empty run.
+        """
+        detail: dict[str, Any] = {"warnings": ",".join(diagnostics.warnings)}
+        if diagnostics.diagnostics_failed:
+            kind = EventKind.FAILED
+            detail["reason"] = diagnostics.diagnostics_failure
+        else:
+            kind = EventKind.COMPLETED
+        trace.record(
+            TraceStage.FEATURE_DIAGNOSTICS,
+            kind,
+            "feature diagnostics produced",
+            observed_count=diagnostics.observed_count,
+            **detail,
+        )
+
+    # --------------------------------------------------- diagnostics/envelope
+
+    @staticmethod
+    def _diagnose(features: dict[str, Any], file_type: str, extraction):
+        """Feature-quality diagnostics for one extracted vector.
+
+        Read-only over the vector. A diagnostics failure is captured as an
+        explicit failed report; it cannot fail the analysis.
+        """
+        try:
+            contract = None
+            if file_type in _CONTRACT_TYPES:
+                from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
+
+                contract = UNIVERSAL_SCHEMA
+            return diagnose_features(features, contract=contract, extraction=extraction)
+        except Exception as exc:  # noqa: BLE001 - diagnostics, not enforcement
+            logger.exception("feature diagnostics failed for this analysis")
+            return failed_diagnostics(exc)
+
+    @staticmethod
+    def _build_evidence(
+        job: AnalysisJob,
+        trace: DecisionTrace,
+        outcome: WorkerOutcome,
+        ml_outcome: str,
+        ml_result,
+        ml_error: str | None,
+        risk_result,
+        diagnostics,
+    ) -> AnalysisEvidence:
+        """Assemble the canonical evidence envelope from produced facts.
+
+        The ``evidence`` package version is stated once; section contents are
+        the producer's own serialized forms (M10 dicts, the M11 diagnostics
+        and trace payloads). No section is synthesized: an absent fact stays
+        ``recorded: false``.
+        """
+        inference: dict[str, Any] = {
+            "outcome": ml_outcome,
+            "prediction": ml_result.prediction if ml_result else None,
+            "confidence": round(ml_result.confidence, 6) if ml_result else None,
+            "model_name": ml_result.model_name if ml_result else None,
+            "model_version": ml_result.model_version if ml_result else None,
+            "schema_id": (ml_result.schema_id if ml_result else None),
+            "ml_error": ml_error,
+        }
+        risk: dict[str, Any] = {
+            "score": risk_result.score,
+            "level": risk_result.level,
+            "factor_count": len(risk_result.breakdown),
+            "score_basis": risk_result.score_basis,
+            "model_confidence": risk_result.model_confidence,
+            "model_name": risk_result.model_name,
+            "model_version": risk_result.model_version,
+            # Structured, versioned explanation of the engine's own output
+            # (M11 WS-F): derived, bounded, arithmetic-preserving.
+            "explanation": risk_explainer.explain_struct(risk_result),
+        }
+        verdict: dict[str, Any] = {
+            "verdict": _derived_verdict(ml_result),
+            "status": AnalysisStatus.COMPLETED.value,
+            "is_malicious": (ml_result.prediction == 1) if ml_result else None,
+        }
+        return AnalysisEvidence(
+            analysis_id=job.analysis_id,
+            structural=outcome.structural,
+            extraction=outcome.extraction,
+            diagnostics=diagnostics.as_dict() if diagnostics else None,
+            inference=inference,
+            risk=risk,
+            verdict=verdict,
+        )
 
     # ------------------------------------------------------------------ stats
 

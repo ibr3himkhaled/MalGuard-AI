@@ -119,6 +119,17 @@ class AnalysisResponse(BaseModel):
     completed_at: str | None
     error: str | None
     ml_error: str | None = None
+    # -- M11 observability (all optional; existing clients see no change). --
+    #: Versioned evidence envelope (M11 WS-B) or ``None`` when none was
+    #: produced. Every section carries its own ``recorded`` flag, so missing
+    #: evidence is explicit rather than success-shaped.
+    evidence: dict[str, Any] | None = None
+    #: Versioned decision trace (M11 WS-C) or ``None``. Observability only:
+    #: the trace never altered the verdict it reports.
+    decision_trace: dict[str, Any] | None = None
+    #: Bounded feature-quality diagnostics (M11 WS-E, names and counts only)
+    #: or ``None``. Diagnostic, never enforcement; not a feature vector.
+    feature_diagnostics: dict[str, Any] | None = None
     #: The PE subtype this upload was detected as. ``None`` for a non-PE, and
     #: also for a PE whose subtype could not be determined -- those two cases are
     #: deliberately the same value here, and the UI must read ``ml_error`` to tell

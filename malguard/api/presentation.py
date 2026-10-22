@@ -85,4 +85,10 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         error=result.error,
         ml_error=result.ml_error,
         pe_subtype=result.pe_subtype,
+        # M11 observability: pass the already-bounded, already-versioned
+        # payloads through untouched. An absent field stays None; nothing is
+        # synthesized here, and none of these can change the verdict above.
+        evidence=result.analysis_evidence,
+        decision_trace=result.analysis_trace,
+        feature_diagnostics=result.feature_diagnostics,
     )

@@ -340,6 +340,89 @@
                     {% endif %}
                 </div>
             </div>
+
+            {% if result.evidence or result.decision_trace or result.feature_diagnostics %}
+            {# M11 evidence panel: statuses, stage outcomes and bounded counts
+               only -- never feature values, vectors or file contents. Absent
+               evidence renders as "not recorded", never as a success. #}
+            <div class="mt-6 surface-container rounded-xl border border-surface-200 p-5">
+                <h2 class="text-base font-semibold text-surface-900 mb-3">Evidence &amp; diagnostics</h2>
+                {% if result.evidence %}
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+                    <div>
+                        <span class="text-surface-600">Structural validation:</span>
+                        <strong class="text-surface-900">
+                            {% if result.evidence.sections.structural.recorded %}
+                                {{ result.evidence.sections.structural.content.status }}
+                            {% else %}
+                                not recorded
+                            {% endif %}
+                        </strong>
+                    </div>
+                    <div>
+                        <span class="text-surface-600">Extraction provenance:</span>
+                        <strong class="text-surface-900">
+                            {% if result.evidence.sections.extraction.recorded %}
+                                {{ result.evidence.sections.extraction.content.status }}
+                            {% else %}
+                                not recorded
+                            {% endif %}
+                        </strong>
+                    </div>
+                    <div>
+                        <span class="text-surface-600">Inference outcome:</span>
+                        <strong class="text-surface-900">
+                            {% if result.evidence.sections.inference.recorded %}
+                                {{ result.evidence.sections.inference.content.outcome }}
+                            {% else %}
+                                not recorded
+                            {% endif %}
+                        </strong>
+                    </div>
+                </div>
+                {% endif %}
+                {% if result.feature_diagnostics %}
+                <div class="mt-3 text-sm">
+                    <span class="text-surface-600">Feature diagnostics:</span>
+                    <span class="text-surface-900">
+                        {{ result.feature_diagnostics.observed_count }} observed names,
+                        {{ result.feature_diagnostics.warnings | length }} warning(s)
+                    </span>
+                    {% if result.feature_diagnostics.warnings %}
+                    <ul class="mt-1 text-xs text-amber-700 list-disc list-inside">
+                        {% for warning in result.feature_diagnostics.warnings[:8] %}
+                        <li>{{ warning }}</li>
+                        {% endfor %}
+                        {% if result.feature_diagnostics.warnings | length > 8 %}
+                        <li>and {{ result.feature_diagnostics.warnings | length - 8 }} more</li>
+                        {% endif %}
+                    </ul>
+                    <p class="mt-1 text-xs text-surface-500">
+                        Heuristic software diagnostics; they do not change this verdict.
+                    </p>
+                    {% endif %}
+                </div>
+                {% endif %}
+                {% if result.decision_trace %}
+                <div class="mt-3 text-sm">
+                    <span class="text-surface-600">Decision trace:</span>
+                    {% if result.decision_trace.truncated %}<span class="text-xs text-amber-700">(trace truncated — not all stages shown)</span>{% endif %}
+                    <ul class="mt-1 space-y-0.5 text-xs text-surface-700">
+                        {% for event in result.decision_trace.events[:12] %}
+                        <li>
+                            <span class="font-mono">{{ event.stage }}</span>
+                            — {{ event.kind }}
+                            {% if event.details %}({% for key, value in event.details.items() %}{{ key }}: {{ value }}{% if not loop.last %}, {% endif %}{% endfor %}){% endif %}
+                        </li>
+                        {% endfor %}
+                        {% if result.decision_trace.events | length > 12 %}
+                        <li>… and {{ result.decision_trace.events | length - 12 }} more events</li>
+                        {% endif %}
+                    </ul>
+                </div>
+                {% endif %}
+            </div>
+            {% endif %}
         </div>
     </div>
 </div>

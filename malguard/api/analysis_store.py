@@ -28,6 +28,8 @@ thread boundary, and nothing here is called from the event loop directly.
 
 from __future__ import annotations
 
+import threading
+from collections import OrderedDict
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any, cast
@@ -65,6 +67,61 @@ from malguard.ml.explainability.local_explanation import (
     UNIT_LOG_ODDS,
     LocalExplanation,
 )
+
+# --------------------------------------------------------------------------
+# In-memory observability overlay (M11).
+#
+# The M10 provenance fields and the M11 trace / evidence / diagnostics fields
+# are deliberate in-memory-only contracts (no DB migration was authorised);
+# the database stores the *detection* record. This small bounded overlay
+# re-attaches those fields to results rebuilt from the database so the API
+# and dashboard surfaces can serve them, without either persisting unreviewed
+# payloads or growing without bound: FIFO eviction, ``MAX_OVERLAY_RESULTS``
+# entries, each bounded by its own producing contract (trace <= 64 events,
+# diagnostics names <= 20 per issue).
+# --------------------------------------------------------------------------
+
+#: Entries kept. One entry is a few tens of KB worst case, so this caps the
+#: overlay at single-digit MB even in the absolute worst case.
+MAX_OVERLAY_RESULTS = 256
+
+_OVERLAY_FIELDS = (
+    "structural_validation",
+    "extraction_provenance",
+    "feature_diagnostics",
+    "analysis_trace",
+    "analysis_evidence",
+)
+
+_overlay_lock = threading.Lock()
+_observability_overlay: OrderedDict[str, dict[str, Any]] = OrderedDict()
+
+
+def _overlay_store(analysis_id: str, result: AnalysisResult) -> None:
+    """Record one finished analysis's in-memory observability payload."""
+    payload: dict[str, Any] = {
+        field: getattr(result, field)
+        for field in _OVERLAY_FIELDS
+        if getattr(result, field, None) is not None
+    }
+    with _overlay_lock:
+        if not payload:
+            # Nothing recorded: do not let a stale entry resurface.
+            _observability_overlay.pop(analysis_id, None)
+            return
+        _observability_overlay[analysis_id] = payload
+        _observability_overlay.move_to_end(analysis_id)
+        while len(_observability_overlay) > MAX_OVERLAY_RESULTS:
+            _observability_overlay.popitem(last=False)
+
+
+def _overlay_load(analysis_id: str) -> dict[str, Any]:
+    with _overlay_lock:
+        payload = _observability_overlay.get(analysis_id)
+        if payload is not None:
+            _observability_overlay.move_to_end(analysis_id)
+        return dict(payload) if payload else {}
+
 
 logger = get_logger("analysis_store")
 
@@ -222,6 +279,10 @@ class AnalysisStore:
                     f"refusing to overwrite with {result.status!r}"
                 )
             self._apply_result(db, row, result)
+            # The in-memory observability payload (M11) rides on the result
+            # the caller passed in; record it so every later read-back can
+            # re-attach the same facts.
+            _overlay_store(analysis_id, result)
             db.flush()
             return self._to_result(db, self._load_fresh(db, row))
 
@@ -866,7 +927,7 @@ class AnalysisStore:
 
     def _to_result(self, db: Session, row: Analysis) -> AnalysisResult:
         sample = row.file_sample
-        return AnalysisResult(
+        result = AnalysisResult(
             # The name this analysis was given, which differs from the
             # sample's canonical name whenever the same bytes were uploaded
             # under more than one filename.
@@ -886,6 +947,14 @@ class AnalysisStore:
             ml_error=row.ml_error,
             pe_subtype=row.pe_subtype,
         )
+        # Re-attach the in-memory observability payload (M10 provenance and
+        # M11 trace / evidence / diagnostics), when this process produced it.
+        # An absent field stays None: absence is never upgraded into evidence.
+        observability = _overlay_load(row.external_id)
+        for field_name, value in observability.items():
+            if value is not None and getattr(result, field_name, None) is None:
+                setattr(result, field_name, value)
+        return result
 
 
 _KNOWN_LEVELS = frozenset({level.value for level in RiskLevel} | {"inconclusive"})

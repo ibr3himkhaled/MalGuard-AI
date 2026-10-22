@@ -338,7 +338,10 @@ class TestWorkerFailures:
         try:
             outcome = pool.run_job(_job(tmp_path / "gone.ps1"))
             assert not outcome.ok
-            assert outcome.error_kind == "analysis"
+            # M11 WS-D: the worker classifies failures instead of collapsing
+            # all analyzer paths into the generic "analysis" kind. A vanished
+            # upload is a real, nameable case.
+            assert outcome.error_kind == "missing_upload"
             assert "FileNotFoundError" in (outcome.error or "")
         finally:
             pool.shutdown(timeout=5.0)
