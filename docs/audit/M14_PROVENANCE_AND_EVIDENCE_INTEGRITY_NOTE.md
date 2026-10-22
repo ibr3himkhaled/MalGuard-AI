@@ -271,8 +271,7 @@ names only: no feature value, no file content, no secret.
 | `diagnostics_failed` | warning | diagnostics generation failed; the outcome is unaffected |
 | `ml_withheld_static_only` | warning | inference withheld; the score is static-only |
 | `extraction_policy_fills` | warning | some model-input values were policy fills |
-| `trace_truncated` / `trace_unreadable` / `evidence_unreadable` | warning | the record is incomplete or unreadable |
-| `stale_evidence`/`stale_trace` (unsupported version) | warning | the record's version is not this build's |
+| `trace_truncated` / `trace_unreadable` / `evidence_unreadable` | warning | the record is incomplete, unreadable, or from a contract version this build does not know |
 
 ### 4.2 The M14 findings
 

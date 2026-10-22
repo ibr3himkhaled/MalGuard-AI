@@ -503,6 +503,53 @@ def test_evidence_survives_serialization_and_reload(
 # ---------------------------------------------------------------------------
 
 
+def test_provenance_lost_at_the_worker_handoff_is_visible(
+    stored_row, stubbed_ml
+) -> None:
+    """Invariant: provenance recorded at extraction but lost at the worker
+    handoff is *visible*, not silently absorbed.
+
+    A worker that returns features without the extraction envelope produces
+    a record with no provenance: the evidence envelope's extraction section
+    reads "not recorded" rather than claiming an extraction that never
+    happened, and nothing is fabricated to fill the gap. The verdict is
+    unaffected either way.
+    """
+    analysis_id = "m14-lost-handoff"
+    job = stored_row(analysis_id)
+    outcome = WorkerOutcome(
+        ok=True,
+        features={"alpha": 1.0},
+        stages=["feature_extraction"],
+        error=None,
+        error_kind=None,
+        elapsed_seconds=0.1,
+        worker_pid=42,
+        structural=None,
+        extraction=None,  # the handoff lost it
+    )
+    executor = AnalysisExecutor(pool=_ScriptedPool([outcome]))
+    payload = executor._execute(job, _context(analysis_id), _queue())
+    assert payload["status"] == AnalysisStatus.COMPLETED.value
+    saved = analysis_store.get(analysis_id)
+    assert saved is not None
+    # No provenance was fabricated to fill the gap.
+    assert saved.extraction_provenance is None
+    # The loss is *visible*: the evidence envelope exists and its
+    # extraction section says "not recorded" rather than claiming an
+    # extraction that never happened.
+    envelope = saved.analysis_evidence
+    assert envelope is not None
+    section = envelope["sections"]["extraction"]
+    assert section["recorded"] is False
+    # The report the API serves is the one computed at save time, on the
+    # in-memory result (which still had the vector).
+    report = saved.consistency_report
+    assert report is not None
+    # The verdict is untouched by the missing evidence.
+    assert saved.verdict == "malicious"
+
+
 def test_evidence_bound_to_another_analysis_is_detected(
     stored_row, stubbed_ml
 ) -> None:

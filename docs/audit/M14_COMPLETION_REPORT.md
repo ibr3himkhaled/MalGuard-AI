@@ -3,8 +3,8 @@
 **Milestone:** M14 — End-to-End Feature Provenance & Evidence Integrity Marathon
 **Date:** 2026-10-22
 **Starting HEAD:** `90cf65a` (`M13_CONSISTENCY_PROVENANCE_AND_PIPELINE_RELIABILITY`)
-**Final HEAD:** `43dc748` (`M14_WS_A_CAPABILITY_ASSERTIONS_NOT_SKIPS`)
-**Branch:** `main` — 5 milestone commits, **not pushed**
+**Final HEAD:** `2a3548a` (`M14_AUDIT_DOCS_AND_CLARIFICATIONS`)
+**Branch:** `main` — 6 milestone commits, **not pushed**
 **Working tree at report time:** clean
 **Companion architecture note:** `docs/audit/M14_PROVENANCE_AND_EVIDENCE_INTEGRITY_NOTE.md`
 
@@ -249,8 +249,17 @@ introduced, and no lifecycle redesign was performed.
 | `malguard/dashboard/routes.py` | use the render-safe shaping on the detail page (WS-L) |
 | 11 new test modules, 1 modified | the workstream deliverables (WS-A…M) |
 
-Diff against the starting HEAD: **27 files, 6 601 insertions, 43 deletions**
-(5 milestone commits).
+Diff against the starting HEAD: **28 files, 7 146 insertions, 43 deletions**
+(6 milestone commits).
+
+| commit | workstream |
+| --- | --- |
+| `4c9b592` | WS-A, WS-C, WS-D |
+| `b1a2e2f` | WS-E, WS-F, WS-G, WS-H, WS-I |
+| `b8e7490` | WS-J, WS-K, WS-L |
+| `92d42c3` | WS-M |
+| `43dc748` | WS-A capability assertions (no skips) |
+| `2a3548a` | audit documents and two comment clarifications |
 
 No unrelated change was bundled into any commit; each commit is one
 workstream.
@@ -264,20 +273,19 @@ workstream.
 | module | tests |
 | --- | --- |
 | `tests/unit/test_analyzers/test_provenance_inventory.py` | 43 |
-| `tests/unit/test_analyzers/test_provenance_semantics.py` | 13 |
+| `tests/unit/test_analyzers/test_provenance_semantics.py` | 14 |
 | `tests/unit/test_execution/test_vector_identity_pipeline.py` | 9 |
-| `tests/unit/test_execution/test_execution_identity.py` | 13 |
+| `tests/unit/test_execution/test_execution_identity.py` | 14 |
 | `tests/unit/test_execution/test_persistence_boundary.py` | 15 |
 | `tests/unit/test_execution/test_m14_adversarial_matrix.py` | 27 |
-| `tests/unit/test_evidence/test_m14_consistency_findings.py` | 20 |
-| `tests/unit/test_evidence/test_serialization_matrix.py` | 35 |
-| `tests/unit/test_evidence/test_resource_safety_m14.py` | 16 |
+| `tests/unit/test_evidence/test_m14_consistency_findings.py` | 19 |
+| `tests/unit/test_evidence/test_serialization_matrix.py` | 42 |
+| `tests/unit/test_evidence/test_resource_safety_m14.py` | 15 |
 | `tests/unit/test_api/test_m14_api_dashboard_integrity.py` | 17 |
-| `tests/unit/test_eval/test_authorization_readiness.py` | 22 |
+| `tests/unit/test_eval/test_authorization_readiness.py` | 26 |
 
-**Total: 230 new tests** (235 collected; the 5 differences are the
-parameterized expansions of the inventory's per-analyzer matrix, which are
-counted once per analyzer).
+**Total: 241 new tests** (measured by `pytest --collect-only` per module;
+the counts include the parameterized expansions).
 
 **Modified test modules (1):** `tests/unit/test_ml/test_feature_provenance.py`
 — the M13 test `test_non_universal_analyzer_accepts_collectors` asserted
@@ -296,7 +304,7 @@ contract collector stays empty).
 
 | scope | result |
 | --- | --- |
-| the 11 new M14 modules | **230 passed** |
+| the 11 new M14 modules | **241 passed** |
 | all M14-touched test directories (`test_analyzers`, `test_execution`, `test_evidence`, `test_api`, `test_eval`, `test_ml/test_feature_provenance.py`) | **487 passed** |
 | database isolation + M11 checkpoint | **39 passed** |
 
@@ -344,7 +352,13 @@ isolation suite (39 passed).
 | universal schema id | `9e8169dd826762ec` | **identical** |
 | universal schema version | `1.0.0` | **identical** |
 | universal dimensions | 231 (55 required + 176 optional) | **identical** |
+| universal **ordered** name-list digest | `987870080e6f4eb4b334a6992feca0b5fb89e2f86926383b6f83f992690cc863` | **identical** |
 | PE contract dimensions | 373 names | **identical** |
+| PE contract **ordered** name-list digest | `46a2031601597a4f346a21d249e1ec1224b858c4a84f1b45daf4dc136fa227bf` | **identical** |
+
+The ordered digest is `sha256("|".join(UNIVERSAL_SCHEMA.feature_names))` —
+it pins the *order* as well as the set, so a reordering could not pass
+unnoticed.
 
 ### 7.3 Performance (measured, M14)
 
@@ -405,9 +419,9 @@ disabled.**
 
 ## 9. Explicit confirmations
 
-* **No push.** The branch is 49 commits ahead of `origin/main` and nothing
+* **No push.** The branch is 50 commits ahead of `origin/main` and nothing
   was pushed, amended, reset or rebased.
-* **No history rewrite.** Five ordinary new commits on `main`.
+* **No history rewrite.** Six ordinary new commits on `main`.
 * **No model retraining, no threshold tuning, no effectiveness claim.**
   Nothing in M14 evaluates, measures or claims detection quality.
 * **No unauthorized evaluation.** No dataset was downloaded, no file was
