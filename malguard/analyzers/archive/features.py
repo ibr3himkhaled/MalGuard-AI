@@ -35,10 +35,9 @@ class _Scan:
 
     Carries the M14 WS-C origin bookkeeping: ``started`` records whether the
     format handler actually began enumerating (an opened archive, before any
-    member is read), and ``measure`` marks the names a write actually
-    observed. Names never touched by the scan stay at their fallback
-    initialization and are classified as policy defaults, never as
-    observations.
+    member is read). A scan that never started leaves every member-derived
+    name at its fallback initialization, and those names are classified as
+    policy artifacts rather than as observations.
     """
 
     def __init__(self, features: FeatureAccumulator) -> None:
@@ -203,7 +202,7 @@ def extract_archive_features(
             measured.update(_ENUMERATION_EVALUABLES)
             measured.update(_POST_SCAN_AGGREGATES)
         # Anything left at its fallback initialization (a scan that never
-        # ran, or ./code paths it never reached) is a policy artifact.
+        # ran, or code paths it never reached) is a policy artifact.
         defaults_out.update(set(features) - measured)
 
     return features

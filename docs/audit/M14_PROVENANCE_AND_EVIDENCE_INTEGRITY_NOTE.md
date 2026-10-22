@@ -423,10 +423,18 @@ in-process, synthetic. The assertion is deliberately loose (well under any
 interactive latency budget) so ordinary machine variation cannot fail it.
 
 This is a **local synthetic measurement**, not a production throughput
-guarantee. The M13 measurement (≈0.134 ms/pass on a saturated trace)
-remains the comparable figure; M14's checker does strictly more work per
-pass (bounded), and the measured figure stays in the same order of
-magnitude.
+guarantee. The measured figures (best of 3 × 50 passes, in-process):
+
+| input | per-pass cost |
+| --- | --- |
+| saturated 64-event trace (the M13 benchmark's shape) | **0.110 ms** |
+| saturated trace + 4096-entry provenance list + 4096-feature vector (the bounded worst case) | **0.822 ms** |
+
+The first row is the same order of magnitude as the M13 figure
+(≈0.134 ms/pass): the M14 checker does strictly more work per pass (five
+extra checks plus bounded inspection) and stays within the same order.
+The second row shows what the bounds buy — the cost cannot grow without
+limit with a hostile payload.
 
 ---
 
