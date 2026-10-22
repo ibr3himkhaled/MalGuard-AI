@@ -85,6 +85,11 @@ class WorkerOutcome:
     error_kind: str | None = None
     elapsed_seconds: float = 0.0
     worker_pid: int | None = None
+    #: Serialized M10 structural-validation evidence the worker attached to a
+    #: successful result frame, or ``None`` (failure frames carry none).
+    structural: dict[str, Any] | None = None
+    #: Serialized feature-extraction provenance envelope, or ``None``.
+    extraction: dict[str, Any] | None = None
 
 
 def read_exact(stream: IO[bytes], size: int) -> bytes | None:

@@ -142,6 +142,17 @@ class AnalysisResult:
     #: between "ML classification is not currently validated for this PE
     #: subtype" and a bare "inconclusive".
     pe_subtype: str | None = None
+    #: Serialized M10 structural-validation evidence
+    #: (:meth:`malguard.validation.result.StructuralValidationResult.as_dict`),
+    #: or ``None`` when the run produced none (old workers, failure paths).
+    #: In-memory provenance only: no database schema carries it yet, which is
+    #: part of the outstanding refusal-gate activation decision
+    #: (``docs/evaluation/REFUSAL_GATE_DECISION_MEMO.md``).
+    structural_validation: dict[str, Any] | None = None
+    #: Serialized feature-extraction provenance envelope
+    #: (:meth:`malguard.validation.extraction.ExtractionRecord.as_dict`), or
+    #: ``None``. Same in-memory-only caveat as :attr:`structural_validation`.
+    extraction_provenance: dict[str, Any] | None = None
 
     @property
     def verdict(self) -> str:

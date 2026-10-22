@@ -347,6 +347,61 @@ class TestWorkerStreamIntegrity:
         worker.proc.wait(timeout=30)
 
 
+class TestWorkerIntegrityEvidence:
+    """M10 WS-G: evidence rides on successful result frames across the real
+    process boundary, and stays absent from failure frames."""
+
+    def test_pe_result_frame_carries_structural_and_provenance(
+        self, worker: WorkerProc, minimal_pe: Path
+    ) -> None:
+        worker.send(
+            {
+                "op": "run",
+                "job": {
+                    "analysis_id": "a-m10",
+                    "storage_path": str(minimal_pe),
+                    "file_name": minimal_pe.name,
+                    "file_type": "pe",
+                    "sha256": "0" * 64,
+                    "file_size": minimal_pe.stat().st_size,
+                },
+            }
+        )
+        worker.recv()  # stage frame
+        result = worker.recv()
+        assert result["type"] == "result"
+        assert result["ok"] is True, result.get("error")
+        structural = result["structural"]
+        assert structural["status"] == "validated"
+        assert structural["downstream_eligible"] is True
+        extraction = result["extraction"]
+        assert extraction["validation_ref"] == "pe:validated"
+        # Provenance stays bounded: it must never balloon a frame.
+        assert len(json.dumps(structural)) < 10_000
+        assert len(json.dumps(extraction)) < 100_000
+
+    def test_failure_frame_still_carries_no_evidence(
+        self, worker: WorkerProc, tmp_path: Path
+    ) -> None:
+        worker.send(
+            {
+                "op": "run",
+                "job": {
+                    "analysis_id": "a-m10-miss",
+                    "storage_path": str(tmp_path / "ghost.pdf"),
+                    "file_name": "ghost.pdf",
+                    "file_type": "pdf",
+                    "sha256": "",
+                    "file_size": 0,
+                },
+            }
+        )
+        result = worker.recv()
+        assert result["ok"] is False
+        assert "structural" not in result
+        assert "extraction" not in result
+
+
 @pytest.fixture
 def minimal_pe(tmp_path: Path) -> Path:
     """A real (minimal) PE, built by the test suite's own helper."""

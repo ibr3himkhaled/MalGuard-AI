@@ -530,6 +530,8 @@ class WorkerPool:
             if kind == "result":
                 ok = bool(frame.get("ok"))
                 error = frame.get("error")
+                structural = frame.get("structural")
+                extraction = frame.get("extraction")
                 self._release(worker)
                 return WorkerOutcome(
                     ok=ok,
@@ -539,6 +541,8 @@ class WorkerPool:
                     error_kind=None if ok else "analysis",
                     elapsed_seconds=time.monotonic() - started,
                     worker_pid=worker.pid,
+                    structural=structural if isinstance(structural, dict) else None,
+                    extraction=extraction if isinstance(extraction, dict) else None,
                 )
 
             logger.debug("ignoring unknown frame type %r from worker", kind)

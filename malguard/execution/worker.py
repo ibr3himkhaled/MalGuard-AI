@@ -61,8 +61,20 @@ def run_job(job: AnalysisJob, send) -> None:
             raise FileNotFoundError(f"upload no longer exists: {path.name}")
         analyzer = analyzer_router.get_analyzer(job.file_type)
         features = analyzer.extract_features(path)
+        structural = _structural_validation_evidence(job.file_type, path)
+        extraction = _extraction_provenance(
+            job.file_type, analyzer.file_type, features, structural
+        )
         send({"type": "stage", "stage": "feature_extraction"})
-        send({"type": "result", "ok": True, "features": features})
+        send(
+            {
+                "type": "result",
+                "ok": True,
+                "features": features,
+                "structural": structural,
+                "extraction": extraction,
+            }
+        )
     except Exception as exc:  # noqa: BLE001 - reported, never propagated
         send(
             {
@@ -72,6 +84,78 @@ def run_job(job: AnalysisJob, send) -> None:
                 "traceback": traceback.format_exc(limit=6),
             }
         )
+
+
+#: Formats with an M10 structural validator, by detector file-type key.
+_FORMAT_VALIDATORS = {
+    "pdf": "malguard.validation.pdf:validate_pdf",
+    "apk": "malguard.validation.apk:validate_apk",
+    "pe": "malguard.validation.pe:validate_pe_structure",
+}
+
+#: File types whose analyzers produce universal-contract (EMBER2024) features.
+_CONTRACT_TYPES = frozenset({"pdf", "apk", "pe"})
+
+
+def _structural_validation_evidence(file_type: str, path: Path) -> dict | None:
+    """Structural evidence for one upload: never None on a completed run.
+
+    A format without a validator gets an explicit ``NOT_CHECKED`` record --
+    absence of validation is evidence about the *pipeline*, not about the
+    file, and must not be silently collapsed into success. A validation-
+    stage crash must not fail the analysis; it becomes an ``INDETERMINATE``
+    record so the run stays honest without losing the job.
+    """
+    import importlib
+
+    try:
+        entry = _FORMAT_VALIDATORS.get(file_type)
+        if entry is None:
+            from malguard.validation.result import not_checked
+
+            result = not_checked(
+                file_type, "m10_uncovered", "no structural validator for this format"
+            )
+        else:
+            module_name, _, attr = entry.partition(":")
+            validator = getattr(importlib.import_module(module_name), attr)
+            result = validator(path)
+        return result.as_dict()
+    except Exception as exc:  # noqa: BLE001 - evidence stage, never a job killer
+        return {
+            "contract_version": "1.0.0",
+            "file_type": file_type,
+            "status": "indeterminate",
+            "validator": "worker_structural_stage",
+            "parser_available": True,
+            "signature_only_detection": False,
+            "reason": f"validation stage failed: {type(exc).__name__}",
+            "complete": False,
+            "downstream_eligible": False,
+            "checks": [],
+        }
+
+
+def _extraction_provenance(
+    file_type: str, analyzer_type: str, features: dict, structural: dict | None
+) -> dict:
+    """Feature-provenance envelope for one extraction run.
+
+    Reads feature key *names* only; the numeric vector handed to inference is
+    the untouched return value of ``analyzer.extract_features``.
+    """
+    from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
+    from malguard.validation.extraction import build_extraction_record
+    from malguard.validation.result import StructuralValidationResult
+
+    validation = StructuralValidationResult.from_dict(structural)
+    contract = UNIVERSAL_SCHEMA if file_type in _CONTRACT_TYPES else None
+    return build_extraction_record(
+        analyzer_type,
+        features,
+        contract=contract,
+        validation=validation,
+    ).as_dict()
 
 
 def serve(proto: int) -> int:

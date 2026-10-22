@@ -248,6 +248,10 @@ class AnalysisExecutor:
                 status=AnalysisStatus.COMPLETED.value,
                 ml_error=ml_error,
                 pe_subtype=pe_subtype,
+                # M10 in-memory provenance: carried on the result object only,
+                # never persisted to the database schema (outstanding decision).
+                structural_validation=outcome.structural,
+                extraction_provenance=outcome.extraction,
             ),
         )
         return {
