@@ -401,32 +401,121 @@ def test_vector_identity_with_and_without_collectors(
 
 @pytest.mark.parametrize("entry", INVENTORY, ids=lambda e: e.file_type)
 def test_collectors_match_the_recorded_claim(
-    entry: InventoryEntry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    entry: InventoryEntry, tmp_path: Path
 ) -> None:
-    """The invalid-content claim boundary: on a *valid synthetic sample* the
-    collectors behave exactly as the inventory says.
+    """The collectors behave exactly as the inventory says.
 
-    For ``policy-defaults`` analyzers the collectors may record names (the
-    sample decides); the invariant claim tested above holds regardless. For
-    ``unknown-origin`` analyzers no name may ever be recorded: unknown origin
-    must never silently turn into a fabricated classification.
+    For ``unknown-origin`` analyzers no name may ever be recorded:
+    unknown origin must never silently turn into a fabricated
+    classification. For ``policy-defaults`` analyzers the recorded names
+    must all be names this run produced -- and the capability must be
+    exercised, not merely accepted.
     """
-    if entry.collectors != "unknown-origin":
-        pytest.skip("behavioral absence asserted for unknown-origin analyzers only")
     target = tmp_path / f"sample{_EXTENSION_FALLBACK[entry.file_type]}"
     target.write_bytes(_sample(entry.file_type))
     analyzer = entry.analyzer_cls()
     defaults: set[str] = set()
     contract_defaults: set[str] = set()
-    analyzer.extract_features(
+    produced = analyzer.extract_features(
         target,
         defaults_out=defaults,
         contract_defaults_out=contract_defaults,
     )
-    assert defaults == set(), f"{entry.file_type} unexpectedly recorded {defaults}"
-    assert contract_defaults == set(), (
-        f"{entry.file_type} unexpectedly recorded {contract_defaults}"
+    assert defaults <= set(produced)
+    assert contract_defaults <= set(produced)
+    if entry.collectors == "unknown-origin":
+        assert defaults == set(), f"{entry.file_type} unexpectedly recorded {defaults}"
+        assert contract_defaults == set(), (
+            f"{entry.file_type} unexpectedly recorded {contract_defaults}"
+        )
+
+
+@pytest.mark.parametrize(
+    "file_type", ["script", "archive", "pdf", "apk", "pe"]
+)
+def test_policy_default_capability_is_exercised_not_merely_accepted(
+    file_type: str, tmp_path: Path
+) -> None:
+    """A capability that is only *accepted* is not a capability. Each
+    provenance-capable analyzer must actually record a policy default on an
+    input whose values came from a fallback rather than from a measurement.
+
+    The degraded inputs are deterministic and synthetic: an unreadable
+    script, an unopenable archive, and -- for the universal-contract
+    analyzers -- a byte string the EMBER2024 extractor can only partly
+    read, so its flattener policy-fills the rest."""
+    from malguard.analyzers.archive.features import extract_archive_features
+    from malguard.analyzers.script.features import extract_script_features
+
+    if file_type == "script":
+        script = tmp_path / "gone.ps1"
+        script.write_bytes(b"Get-Process\n")
+
+        def explode(self, *args, **kwargs):
+            raise OSError("read failed")
+
+        original = Path.read_bytes
+        try:
+            Path.read_bytes = explode  # type: ignore[method-assign]
+            defaults: set[str] = set()
+            extract_script_features(script, defaults_out=defaults)
+        finally:
+            Path.read_bytes = original  # type: ignore[method-assign]
+        assert defaults, "an unreadable script must record its fallback names"
+        return
+
+    if file_type == "archive":
+        broken = tmp_path / "broken.zip"
+        broken.write_bytes(b"PK\x03\x04" + b"\x00" * 40)
+        defaults = set()
+        extract_archive_features(broken, defaults_out=defaults)
+        assert defaults, "an unopenable archive must record its fallback names"
+        return
+
+    from tests.unit.test_validation.test_pe_validator import build_valid_pe
+
+    if file_type == "pe":
+        # The PE contract's documented zero-fill is the observable policy
+        # default.
+        from malguard.analyzers.pe.analyzer import PEAnalyzer
+
+        target = tmp_path / "sample.exe"
+        target.write_bytes(build_valid_pe())
+        defaults = set()
+        contract_defaults = set()
+        PEAnalyzer().extract_features(
+            target,
+            defaults_out=defaults,
+            contract_defaults_out=contract_defaults,
+        )
+        assert defaults or contract_defaults, (
+            "the PE analyzer must record at least one policy-filled name"
+        )
+        return
+
+    # pdf / apk: the universal layer. A truncated PE-shaped byte string is
+    # partly readable by the EMBER2024 extractor, so the flattener has to
+    # policy-fill the rest -- which is exactly what it records.
+    from malguard.analyzers.apk.analyzer import APKAnalyzer
+    from malguard.analyzers.pdf.analyzer import PDFAnalyzer
+
+    truncated = build_valid_pe()[:96]
+    suffix = ".pdf" if file_type == "pdf" else ".apk"
+    target = tmp_path / f"sample{suffix}"
+    target.write_bytes(truncated)
+    analyzer = PDFAnalyzer() if file_type == "pdf" else APKAnalyzer()
+    defaults = set()
+    contract_defaults = set()
+    produced = analyzer.extract_features(
+        target,
+        defaults_out=defaults,
+        contract_defaults_out=contract_defaults,
     )
+    assert defaults or contract_defaults, (
+        f"the {file_type} analyzer must record its universal policy fills"
+    )
+    assert defaults <= set(produced)
+    assert contract_defaults <= set(produced)
 
 
 # ---------------------------------------------------------------------------
