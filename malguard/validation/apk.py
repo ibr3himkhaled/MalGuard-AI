@@ -441,6 +441,14 @@ def validate_apk(path: Path) -> StructuralValidationResult:
             parser_available=False,
             reason="ZIP container machinery is unavailable in this environment",
         )
+    except OSError as exc:
+        return StructuralValidationResult(
+            file_type="apk",
+            status=StructuralStatus.INDETERMINATE,
+            validator=_validator_id(),
+            complete=False,
+            reason=f"file could not be opened: {type(exc).__name__}",
+        )
 
     container = validate_zip_container(path)
     if container.status is not StructuralStatus.VALIDATED:
