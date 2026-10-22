@@ -30,7 +30,26 @@ class BaseAnalyzer(ABC):
         ...
 
     @abstractmethod
-    def extract_features(self, file_path: Path) -> FeatureVector:
+    def extract_features(
+        self,
+        file_path: Path,
+        *,
+        defaults_out: set[str] | None = None,
+        contract_defaults_out: set[str] | None = None,
+    ) -> FeatureVector:
+        """Extract features from ``file_path``.
+
+        ``defaults_out`` and ``contract_defaults_out`` (M13 WS-C provenance,
+        both optional): when a set is supplied, an analyzer that supports
+        provenance records the *feature names* whose values in its output
+        came from a policy default instead of a measurement --
+        ``defaults_out`` for the EMBER2024 universal layer,
+        ``contract_defaults_out`` for the PE contract's documented
+        zero-fill of columns it could not derive. The returned vector must
+        be bit-identical with or without the collectors. Analyzers without
+        provenance support ignore both: absence of provenance is honest
+        "unknown origin", never a fabricated classification.
+        """
         ...
 
     def analyze(self, file_path: Path) -> AnalysisResult:

@@ -130,6 +130,10 @@ class AnalysisResponse(BaseModel):
     #: Bounded feature-quality diagnostics (M11 WS-E, names and counts only)
     #: or ``None``. Diagnostic, never enforcement; not a feature vector.
     feature_diagnostics: dict[str, Any] | None = None
+    #: Cross-stage consistency report (M13 WS-B) or ``None`` when the check
+    #: never ran. Findings describe recorded contradictions between stage
+    #: records; they are observations, never verdict inputs.
+    consistency_report: dict[str, Any] | None = None
     #: The PE subtype this upload was detected as. ``None`` for a non-PE, and
     #: also for a PE whose subtype could not be determined -- those two cases are
     #: deliberately the same value here, and the UI must read ``ml_error`` to tell

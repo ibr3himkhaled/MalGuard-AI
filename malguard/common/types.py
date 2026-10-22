@@ -165,6 +165,12 @@ class AnalysisResult:
     #: (:class:`malguard.evidence.envelope.AnalysisEvidence.as_dict`), or
     #: ``None``. Same in-memory-only caveat as above.
     analysis_evidence: dict[str, Any] | None = None
+    #: M13 WS-B cross-stage consistency report
+    #: (:class:`malguard.evidence.consistency.ConsistencyReport.as_dict`), or
+    #: ``None`` (legacy record / check never ran). Observability only: never
+    #: consulted when constructing a verdict, and never persisted to the
+    #: database schema.
+    consistency_report: dict[str, Any] | None = None
 
     @property
     def verdict(self) -> str:

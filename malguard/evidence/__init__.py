@@ -8,6 +8,12 @@ the M10 refusal gate remains a dry-run
 (``docs/evaluation/REFUSAL_GATE_DECISION_MEMO.md``).
 """
 
+from malguard.evidence.consistency import (
+    CONSISTENCY_VERSION,
+    ConsistencyFinding,
+    ConsistencyReport,
+    check_consistency,
+)
 from malguard.evidence.diagnostics import (
     DIAGNOSTICS_VERSION,
     FeatureDiagnosticsReport,
@@ -24,15 +30,19 @@ from malguard.evidence.trace import (
 )
 
 __all__ = [
+    "CONSISTENCY_VERSION",
     "DIAGNOSTICS_VERSION",
     "EVIDENCE_VERSION",
     "MAX_TRACE_EVENTS",
     "TRACE_VERSION",
     "AnalysisEvidence",
+    "ConsistencyFinding",
+    "ConsistencyReport",
     "DecisionTrace",
     "EventKind",
     "FeatureDiagnosticsReport",
     "TraceEvent",
     "TraceStage",
+    "check_consistency",
     "diagnose_features",
 ]

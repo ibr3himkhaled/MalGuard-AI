@@ -25,5 +25,13 @@ class ScriptAnalyzer(BaseAnalyzer):
     def validate(self, file_path: Path) -> ValidationResult:
         return file_type_detector.detect(file_path)
 
-    def extract_features(self, file_path: Path) -> FeatureVector:
+    def extract_features(
+        self,
+        file_path: Path,
+        *,
+        defaults_out: set[str] | None = None,
+        contract_defaults_out: set[str] | None = None,
+    ) -> FeatureVector:
+        # No universal/contract layer: provenance stays uncaptured here, so
+        # the worker must treat these names' origins as unknown (M13 WS-C).
         return extract_script_features(file_path)

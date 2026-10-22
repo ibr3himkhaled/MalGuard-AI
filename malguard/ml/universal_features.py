@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import numpy as np
 
@@ -128,18 +128,90 @@ def safe_float(value: object, default: float = 0.0) -> float:
     return default
 
 
-def flatten_features(raw: dict) -> dict[str, float]:
-    """Flatten raw ``thrember`` features into the training feature space."""
+_MISSING = object()
+
+
+def _scout(
+    source: Any,
+    key: str,
+    name: str,
+    defaults_out: set[str] | None,
+    default: Any,
+) -> Any:
+    """Read ``source.get(key, default)`` and optionally record provenance.
+
+    When ``defaults_out`` is ``None`` this is exactly ``source.get(key,
+    default)`` and nothing else happens. When a set is supplied, a key that is
+    *absent from the raw record* is recorded there under the feature ``name``
+    it feeds: the value that lands in the feature dict for that name came
+    from policy default, not from measurement. A key that is present but
+    uncoercible still routes through :func:`safe_float`'s documented
+    fallbacks and is *not* default-categorised key-wise (M13 WS-C).
+    """
+    if defaults_out is None:
+        return source.get(key, default)
+    value = source.get(key, _MISSING)
+    if value is _MISSING:
+        defaults_out.add(name)
+        return default
+    return value
+
+
+def _scout_absent(
+    source: Any,
+    key: str,
+    names: tuple[str, ...],
+    defaults_out: set[str] | None,
+) -> None:
+    """Record ``names`` when ``key`` is absent from ``source``.
+
+    Used for names *derived from a container's shape* (``len(...)``): when
+    the container key is missing the whole counts are policy artifacts.
+    Present-but-empty containers are genuine observations of emptiness and
+    are not recorded. A no-op when ``defaults_out`` is ``None``.
+    """
+    if defaults_out is None:
+        return
+    if source.get(key, _MISSING) is _MISSING:
+        defaults_out.update(names)
+
+
+def flatten_features(
+    raw: dict, *, defaults_out: set[str] | None = None
+) -> dict[str, float]:
+    """Flatten raw ``thrember`` features into the training feature space.
+
+    ``defaults_out`` (optional, M13 WS-C): a set that receives the feature
+    *name* of every value in the returned dict that came from a
+    policy default (the raw record did not carry the source key) rather than
+    from a measurement. The returned dict itself is identical either way --
+    the vector handed to models is never touched. A collector only sees the
+    names this flatten call itself policy-filled; names a caller merged in
+    from another layer are that layer's story.
+    """
     flat: dict[str, float] = {}
 
     general = raw.get("general", {})
-    flat["file_size"] = safe_float(general.get("size", 0))
-    flat["entropy"] = safe_float(general.get("entropy", 0))
-    flat["is_pe"] = safe_float(general.get("is_pe", 0))
+    flat["file_size"] = safe_float(_scout(general, "size", "file_size", defaults_out, 0))
+    flat["entropy"] = safe_float(_scout(general, "entropy", "entropy", defaults_out, 0))
+    flat["is_pe"] = safe_float(_scout(general, "is_pe", "is_pe", defaults_out, 0))
     sb = general.get("start_bytes", [])
-    flat["start_byte"] = safe_float(sb[0]) if isinstance(sb, list) and sb else 0.0
+    if isinstance(sb, list) and sb:
+        flat["start_byte"] = safe_float(sb[0])
+    else:
+        flat["start_byte"] = 0.0
+        if not general or "start_bytes" not in general:
+            if defaults_out is not None:
+                defaults_out.add("start_byte")
 
     histogram = raw.get("histogram", [])
+    if not isinstance(histogram, list) or not histogram:
+        _scout_absent(
+            raw,
+            "histogram",
+            ("hist_mean", "hist_std", "hist_max", "hist_min"),
+            defaults_out,
+        )
     if isinstance(histogram, list):
         for i, v in enumerate(histogram[:64]):
             flat[f"hist_{i}"] = safe_float(v)
@@ -149,6 +221,13 @@ def flatten_features(raw: dict) -> dict[str, float]:
         flat["hist_min"] = float(min(histogram)) if histogram else 0.0
 
     bent = raw.get("byteentropy", [])
+    if not isinstance(bent, list) or not bent:
+        _scout_absent(
+            raw,
+            "byteentropy",
+            ("bent_mean", "bent_std", "bent_max", "bent_min"),
+            defaults_out,
+        )
     if isinstance(bent, list):
         for i, v in enumerate(bent[:64]):
             flat[f"bent_{i}"] = safe_float(v)
@@ -158,72 +237,123 @@ def flatten_features(raw: dict) -> dict[str, float]:
         flat["bent_min"] = float(min(bent)) if bent else 0.0
 
     strings = raw.get("strings", {})
-    flat["num_strings"] = safe_float(strings.get("numstrings", 0))
-    flat["avg_string_length"] = safe_float(strings.get("avlength", 0))
-    flat["printable_count"] = safe_float(strings.get("printables", 0))
-    flat["string_entropy"] = safe_float(strings.get("entropy", 0))
+    flat["num_strings"] = safe_float(_scout(strings, "numstrings", "num_strings", defaults_out, 0))
+    flat["avg_string_length"] = safe_float(
+        _scout(strings, "avlength", "avg_string_length", defaults_out, 0)
+    )
+    flat["printable_count"] = safe_float(
+        _scout(strings, "printables", "printable_count", defaults_out, 0)
+    )
+    flat["string_entropy"] = safe_float(
+        _scout(strings, "entropy", "string_entropy", defaults_out, 0)
+    )
     pdist = strings.get("printabledist", [])
     if isinstance(pdist, list):
         for i, v in enumerate(pdist[:10]):
             flat[f"pdist_{i}"] = safe_float(v)
     counts = strings.get("string_counts", {})
     if isinstance(counts, dict):
+        _scout_absent(
+            strings, "string_counts", ("unique_str_count",), defaults_out
+        )
         for kw in _STRING_KEYWORDS:
-            flat[f"str_{kw}"] = safe_float(counts.get(kw, 0))
+            flat[f"str_{kw}"] = safe_float(_scout(counts, kw, f"str_{kw}", defaults_out, 0))
         flat["unique_str_count"] = float(len(counts))
 
     datadirs = raw.get("datadirectories", [])
     if isinstance(datadirs, list):
         flat["num_datadirs"] = float(len(datadirs))
+        if "datadirectories" not in raw and defaults_out is not None:
+            defaults_out.add("num_datadirs")
         for i, dd in enumerate(datadirs[:16]):
             if isinstance(dd, dict):
-                flat[f"dd_{i}_size"] = safe_float(dd.get("size", 0))
-                flat[f"dd_{i}_virtual"] = safe_float(dd.get("virtual_address", 0))
+                flat[f"dd_{i}_size"] = safe_float(
+                    _scout(dd, "size", f"dd_{i}_size", defaults_out, 0)
+                )
+                flat[f"dd_{i}_virtual"] = safe_float(
+                    _scout(dd, "virtual_address", f"dd_{i}_virtual", defaults_out, 0)
+                )
 
     header = raw.get("header", {})
     coff = header.get("coff", {}) if isinstance(header, dict) else {}
     if isinstance(coff, dict):
-        flat["machine"] = safe_float(coff.get("machine", 0))
-        flat["num_sections"] = safe_float(coff.get("number_of_sections", 0))
-        flat["timestamp"] = safe_float(coff.get("time_date_stamp", 0))
+        flat["machine"] = safe_float(_scout(coff, "machine", "machine", defaults_out, 0))
+        flat["num_sections"] = safe_float(
+            _scout(coff, "number_of_sections", "num_sections", defaults_out, 0)
+        )
+        flat["timestamp"] = safe_float(
+            _scout(coff, "time_date_stamp", "timestamp", defaults_out, 0)
+        )
     optional = header.get("optional", {}) if isinstance(header, dict) else {}
     if isinstance(optional, dict):
         for key, flat_key in _OPTIONAL_HEADER_KEYS:
-            flat[flat_key] = safe_float(optional.get(key, 0))
+            flat[flat_key] = safe_float(_scout(optional, key, flat_key, defaults_out, 0))
 
     section = raw.get("section", {})
     if isinstance(section, dict):
         entries = section.get("sections", [])
         flat["num_sections_real"] = float(len(entries))
+        if "sections" not in section and defaults_out is not None:
+            defaults_out.add("num_sections_real")
         if isinstance(entries, list):
             for i, s in enumerate(entries[:5]):
                 if isinstance(s, dict):
-                    flat[f"sec_{i}_size"] = safe_float(s.get("size", 0))
-                    flat[f"sec_{i}_entropy"] = safe_float(s.get("entropy", 0))
-                    flat[f"vc_{i}_size"] = safe_float(s.get("virtual_size", 0))
+                    flat[f"sec_{i}_size"] = safe_float(
+                        _scout(s, "size", f"sec_{i}_size", defaults_out, 0)
+                    )
+                    flat[f"sec_{i}_entropy"] = safe_float(
+                        _scout(s, "entropy", f"sec_{i}_entropy", defaults_out, 0)
+                    )
+                    flat[f"vc_{i}_size"] = safe_float(
+                        _scout(s, "virtual_size", f"vc_{i}_size", defaults_out, 0)
+                    )
         overlay = section.get("overlay", {})
         if isinstance(overlay, dict):
-            flat["overlay_size"] = safe_float(overlay.get("size", 0))
+            flat["overlay_size"] = safe_float(
+                _scout(overlay, "size", "overlay_size", defaults_out, 0)
+            )
 
     imports = raw.get("imports", {})
+    if not isinstance(imports, dict):
+        _scout_absent(raw, "imports", ("num_imports", "num_import_functions"), defaults_out)
     if isinstance(imports, dict):
         flat["num_imports"] = float(len(imports))
         total = sum(len(v) if isinstance(v, list) else 0 for v in imports.values())
         flat["num_import_functions"] = float(total)
+        if "imports" not in raw and defaults_out is not None:
+            defaults_out.update(("num_imports", "num_import_functions"))
 
     exports = raw.get("exports", [])
+    if not isinstance(exports, list):
+        _scout_absent(raw, "exports", ("num_exports",), defaults_out)
     flat["num_exports"] = float(len(exports)) if isinstance(exports, list) else 0.0
+    if "exports" not in raw and defaults_out is not None:
+        defaults_out.add("num_exports")
 
     auth = raw.get("authenticode", {})
     if isinstance(auth, dict):
-        flat["ac_num_certs"] = safe_float(auth.get("num_certs", 0))
-        flat["ac_self_signed"] = safe_float(auth.get("self_signed", 0))
-        flat["ac_parse_error"] = safe_float(auth.get("parse_error", 0))
+        flat["ac_num_certs"] = safe_float(
+            _scout(auth, "num_certs", "ac_num_certs", defaults_out, 0)
+        )
+        flat["ac_self_signed"] = safe_float(
+            _scout(auth, "self_signed", "ac_self_signed", defaults_out, 0)
+        )
+        flat["ac_parse_error"] = safe_float(
+            _scout(auth, "parse_error", "ac_parse_error", defaults_out, 0)
+        )
 
     rich = raw.get("richheader", [])
+    if not isinstance(rich, list):
+        _scout_absent(raw, "richheader", ("num_rich_entries",), defaults_out)
     flat["num_rich_entries"] = float(len(rich)) if isinstance(rich, list) else 0.0
+    if "richheader" not in raw and defaults_out is not None:
+        defaults_out.add("num_rich_entries")
     pf = raw.get("pefilewarnings", [])
+    if not isinstance(pf, list):
+        _scout_absent(raw, "pefilewarnings", ("num_pe_warnings",), defaults_out)
     flat["num_pe_warnings"] = float(len(pf)) if isinstance(pf, list) else 0.0
+    if "pefilewarnings" not in raw and defaults_out is not None:
+        defaults_out.add("num_pe_warnings")
 
     return flat
 
@@ -264,8 +394,15 @@ def extract_raw_features(bytez: bytes) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
-def extract_universal_features(bytez: bytes) -> FeatureVector:
-    """Produce the EMBER2024 feature space from raw file bytes."""
+def extract_universal_features(
+    bytez: bytes, *, defaults_out: set[str] | None = None
+) -> FeatureVector:
+    """Produce the EMBER2024 feature space from raw file bytes.
+
+    ``defaults_out`` (optional, M13 WS-C) collects the feature names whose
+    values in the returned vector are policy defaults instead of
+    measurements. The vector is bit-identical with or without a collector.
+    """
     raw = extract_raw_features(bytez)
     if not raw:
         return {}
@@ -273,14 +410,16 @@ def extract_universal_features(bytez: bytes) -> FeatureVector:
     # or float()), so this is a widening cast from dict[str, float] to the wider
     # FeatureVector union -- safe in the read direction, and a plain annotation
     # would not be accepted because dict is invariant in its value type.
-    return cast("FeatureVector", flatten_features(raw))
+    return cast("FeatureVector", flatten_features(raw, defaults_out=defaults_out))
 
 
-def extract_universal_features_from_path(file_path: Path) -> FeatureVector:
+def extract_universal_features_from_path(
+    file_path: Path, *, defaults_out: set[str] | None = None
+) -> FeatureVector:
     """Produce the EMBER2024 feature space from a file on disk."""
     try:
         bytez = file_path.read_bytes()
     except OSError as exc:
         logger.warning("could not read %s for feature extraction: %s", file_path, exc)
         return {}
-    return extract_universal_features(bytez)
+    return extract_universal_features(bytez, defaults_out=defaults_out)

@@ -60,10 +60,24 @@ def run_job(job: AnalysisJob, send) -> None:
         if not path.is_file():
             raise FileNotFoundError(f"upload no longer exists: {path.name}")
         analyzer = analyzer_router.get_analyzer(job.file_type)
-        features = analyzer.extract_features(path)
+        # M13 WS-C: origin collectors for policy-filled feature values. The
+        # vector is whatever the analyzer returns; the collectors only ever
+        # receive feature *names* that are already part of that vector.
+        defaults_out: set[str] = set()
+        contract_defaults_out: set[str] = set()
+        features = analyzer.extract_features(
+            path,
+            defaults_out=defaults_out,
+            contract_defaults_out=contract_defaults_out,
+        )
         structural = _structural_validation_evidence(job.file_type, path)
         extraction = _extraction_provenance(
-            job.file_type, analyzer.file_type, features, structural
+            job.file_type,
+            analyzer.file_type,
+            features,
+            structural,
+            default_value_names=defaults_out,
+            contract_default_value_names=contract_defaults_out,
         )
         send({"type": "stage", "stage": "feature_extraction"})
         send(
@@ -158,12 +172,21 @@ def _structural_validation_evidence(file_type: str, path: Path) -> dict | None:
 
 
 def _extraction_provenance(
-    file_type: str, analyzer_type: str, features: dict, structural: dict | None
+    file_type: str,
+    analyzer_type: str,
+    features: dict,
+    structural: dict | None,
+    *,
+    default_value_names: set[str] | None = None,
+    contract_default_value_names: set[str] | None = None,
 ) -> dict:
     """Feature-provenance envelope for one extraction run.
 
     Reads feature key *names* only; the numeric vector handed to inference is
-    the untouched return value of ``analyzer.extract_features``.
+    the untouched return value of ``analyzer.extract_features``. The optional
+    collectors (M13 WS-C) carry the origin classification the extraction
+    recorded: names whose values came from policy defaults rather than
+    measurement.
     """
     from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
     from malguard.validation.extraction import build_extraction_record
@@ -176,6 +199,8 @@ def _extraction_provenance(
         features,
         contract=contract,
         validation=validation,
+        default_value_names=default_value_names or (),
+        contract_default_value_names=contract_default_value_names or (),
     ).as_dict()
 
 

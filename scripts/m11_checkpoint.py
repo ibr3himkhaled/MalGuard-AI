@@ -61,12 +61,15 @@ DATASET_SUFFIXES = (
 #:
 #: data/malguard.db replaced on 2026-09-29 under the authorised recovery; since
 #: 2026-10-07 it also contains the documented ``migrate_verified`` upgrade to
-#: head (``b2d84c1af307``) and the operator's own app usage. The models/*.json
-#: values are the 2026-10-07 universal-rebaseline re-stamps. Provenance is in
-#: tests/integration/test_database_isolation.py -- the authority this copy
-#: must mirror.
+#: head (``b2d84c1af307``) and the operator's own app usage. On 2026-10-22 one
+#: accidental stray row from M13 development tooling was removed (incident
+#: preserved at ``.incident/20261022/``); the digest was re-stamped under
+#: documented event 3 in tests/integration/test_database_isolation.py. The
+#: models/*.json values are the 2026-10-07 universal-rebaseline re-stamps.
+#: Provenance is in tests/integration/test_database_isolation.py -- the
+#: authority this copy must mirror.
 PROTECTED: dict[str, str] = {
-    "data/malguard.db": ("e1ddb7635b47a2ae5e94aadf5223e80d915345f3ecf9ae0c3056b039cdeb721c"),
+    "data/malguard.db": ("54ae7ae1558a8710e066dffb488fdf704722a859f80af1cf7ca83a746a0a00f2"),
     "data/analyses.json": ("74dbd433eb08f341f8e1d951d978715f400143fcfcf633ded1db34d38d4401ea"),
     "models/xgboost_v1.0.joblib": (
         "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8"

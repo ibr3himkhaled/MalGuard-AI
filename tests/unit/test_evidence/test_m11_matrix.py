@@ -96,8 +96,10 @@ class TestLifecycleWithoutFabrication:
         not_run = {e["stage"] for e in _both_events(trace, "not_run")}
         assert {"ml_prediction", "verdict"} <= not_run
         # The terminal failure is classified from the executor-side exception
-        # (a pool failure outcome surfaces through _require_features).
-        assert saved_failure_kind(trace) == "RuntimeError"
+        # path (a pool failure outcome surfaces through _require_features).
+        # M13 WS-D: the pool's own kind is preserved instead of collapsing
+        # into an opaque RuntimeError.
+        assert saved_failure_kind(trace) == "memory"
 
     def test_unsupported_format_names_the_refusal(
         self, stubbed_ml, cleaned_job

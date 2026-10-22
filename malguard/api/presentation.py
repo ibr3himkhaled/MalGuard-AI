@@ -91,4 +91,5 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         evidence=result.analysis_evidence,
         decision_trace=result.analysis_trace,
         feature_diagnostics=result.feature_diagnostics,
+        consistency_report=result.consistency_report,
     )

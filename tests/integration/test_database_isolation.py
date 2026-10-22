@@ -68,6 +68,20 @@ from tests.conftest import (  # noqa: E402
 #:    (2026-10-07 08:43Z) and analyses dated 2026-10-07 through 2026-10-19 are
 #:    legitimate production rows, not test writes. No row is dated on any test
 #:    day, and the digest is unchanged across isolated suite reruns.
+#: 3. 2026-10-22: an accidental in-process write during M13 development -- a
+#:    debugging script called the analysis store without the test database
+#:    environment active and created one analysis row (external_id ``x1``,
+#:    dated 2026-10-22 08:19Z) plus its detection_result, risk_assessment,
+#:    two risk_findings and its file_sample. Remediated the same day: the
+#:    contaminated file is preserved read-only at
+#:    ``.incident/20261022/malguard.db.stray-row.sqlite3`` (digest
+#:    ``55e142b2…46c6e687``), the five stray rows were removed in one
+#:    transaction, and the semantic state was verified identical to the
+#:    pre-incident state -- four analyses, dated 2026-10-07/09/19 only, no
+#:    test-day rows. Deletion cannot restore the original bytes (freed pages
+#:    keep their allocation), so the digest is re-stamped here with this
+#:    provenance; the new value is unchanged across isolated suite reruns.
+#:    Disclosed in ``docs/audit/M13_COMPLETION_REPORT.md``.
 #:
 #: The ``models/*_v1.0.json`` values were re-stamped 2026-10-07 11:42 by the
 #: universal-model rebaseline (``d6d3d06``); the re-saved digests are recorded
@@ -77,7 +91,7 @@ from tests.conftest import (  # noqa: E402
 #: diff: the three ``sidecar_sha256`` entries only). Everything else below --
 #: ``data/analyses.json`` and all three joblibs -- is unchanged from the
 #: original baseline.
-_DB = "e1ddb7635b47a2ae5e94aadf5223e80d915345f3ecf9ae0c3056b039cdeb721c"
+_DB = "54ae7ae1558a8710e066dffb488fdf704722a859f80af1cf7ca83a746a0a00f2"
 _JSON = "74dbd433eb08f341f8e1d951d978715f400143fcfcf633ded1db34d38d4401ea"
 _XGB_JOB = "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8"
 _LGB_JOB = "71cea658cb6f875882965f107915a1be33e2d88c6aaeccdb636f75a091ded5fe"

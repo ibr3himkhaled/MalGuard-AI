@@ -333,9 +333,10 @@ class TestFailurePath:
             if e["kind"] == "failed" and e["stage"] == "analysis"
         ]
         assert len(failed) == 1
-        # The failure reason is recorded honestly; a missing upload surfaced
-        # through _require_features is a RuntimeError by existing contract.
-        assert failed[0]["details"]["error_kind"] == "RuntimeError"
+        # M13 WS-D: the worker's own classification survives the executor
+        # hand-off. Historically this collapsed to ``RuntimeError``; the
+        # honest kind is now preserved in the trace detail.
+        assert failed[0]["details"]["error_kind"] == "missing_upload"
         not_run = {
             e["stage"] for e in trace["events"] if e["kind"] == "not_run"
         }

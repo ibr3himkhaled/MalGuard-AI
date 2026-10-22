@@ -91,6 +91,7 @@ _OVERLAY_FIELDS = (
     "feature_diagnostics",
     "analysis_trace",
     "analysis_evidence",
+    "consistency_report",
 )
 
 _overlay_lock = threading.Lock()

@@ -341,7 +341,7 @@
                 </div>
             </div>
 
-            {% if result.evidence or result.decision_trace or result.feature_diagnostics %}
+            {% if result.evidence or result.decision_trace or result.feature_diagnostics or result.consistency_report %}
             {# M11 evidence panel: statuses, stage outcomes and bounded counts
                only -- never feature values, vectors or file contents. Absent
                evidence renders as "not recorded", never as a success. #}
@@ -419,6 +419,35 @@
                         <li>… and {{ result.decision_trace.events | length - 12 }} more events</li>
                         {% endif %}
                     </ul>
+                </div>
+                {% endif %}
+                {% if result.consistency_report %}
+                {# M13 consistency findings: recorded contradictions between
+                   stage records. Violations are contract surprises the
+                   operator should see; warnings are documented degradations.
+                   Findings never change the verdict above. Bounded to the
+                   first 8, in the report's own fixed order. #}
+                <div class="mt-3 text-sm">
+                    <span class="text-surface-600">Consistency:
+                        {{ result.consistency_report.violation_count }} violation(s),
+                        {{ result.consistency_report.warning_count }} warning(s)</span>
+                    {% if result.consistency_report.findings_truncated %}
+                    <span class="text-xs text-amber-700">(findings truncated at the cap)</span>
+                    {% endif %}
+                    <ul class="mt-1 space-y-0.5 text-xs text-surface-700">
+                        {% for finding in result.consistency_report.findings[:8] %}
+                        <li>
+                            <span class="font-mono">{{ finding.severity }}/{{ finding.code }}</span>
+                            — {{ finding.detail }}
+                        </li>
+                        {% endfor %}
+                        {% if result.consistency_report.findings | length > 8 %}
+                        <li>… and {{ result.consistency_report.findings | length - 8 }} more findings</li>
+                        {% endif %}
+                    </ul>
+                    <p class="mt-1 text-xs text-surface-500">
+                        Observations about the recorded analysis history; they do not change this verdict.
+                    </p>
                 </div>
                 {% endif %}
             </div>

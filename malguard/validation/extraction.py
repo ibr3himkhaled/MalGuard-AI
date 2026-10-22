@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import Any, Iterable
 
 #: Envelope contract version. The feature contract it describes is *not*
 #: defined here and must not change with it.
@@ -61,6 +61,19 @@ class ExtractionRecord:
     #: Names the analyzer produced that the contract does not declare
     #: (static feature layers, risk inputs). Provenance only.
     extra_names: tuple[str, ...] = ()
+    #: Produced (observed) names whose value came from a *policy default
+    #: inside the extraction itself* (M13 WS-C): e.g. the universal flattener
+    #: filled ``entropy`` from policy because the raw record carried no
+    #: ``general.entropy`` key. The name is present in the feature dict and
+    #: numerically indistinguishable from a genuine zero -- provenance is the
+    #: only thing that tells those apart. Empty when the analyzer did not
+    #: record provenance (unknown origin stays unknown, never fabricated).
+    default_value_names: tuple[str, ...] = ()
+    #: Names the PE contract could not derive and zero-filled per its
+    #: documented contract (``vectorize_pe_record``), recorded when the
+    #: contract layer ran. Like ``default_value_names`` these are present in
+    #: the feature dict but are policy artifacts, not measurements.
+    contract_default_value_names: tuple[str, ...] = ()
     extraction_error: str | None = None
     #: Compact pointer at the structural evidence used for this run, e.g.
     #: ``"pdf:invalid"`` -- never the validation result body itself.
@@ -77,6 +90,8 @@ class ExtractionRecord:
             "defaulted_names",
             "unavailable_names",
             "extra_names",
+            "default_value_names",
+            "contract_default_value_names",
         ):
             names = getattr(self, attr)
             if names != tuple(sorted(set(names))):
@@ -84,6 +99,21 @@ class ExtractionRecord:
             for name in names:
                 if not isinstance(name, str) or not name:
                     raise ValueError(f"{attr} entries must be non-empty strings")
+
+        # A default-fill claim for a name that is not in the produced feature
+        # dict would be provenance for a value that does not exist: the
+        # collectors run inside the extraction, so their entries must always
+        # be a subset of what was observed.
+        for attr in (
+            "default_value_names",
+            "contract_default_value_names",
+        ):
+            filled = getattr(self, attr)
+            unknown = [name for name in filled if name not in set(self.observed_names)]
+            if unknown:
+                raise ValueError(
+                    f"{attr} entries must be among the observed feature names"
+                )
 
         if set(self.observed_names) & (
             set(self.defaulted_names) | set(self.unavailable_names)
@@ -109,6 +139,8 @@ class ExtractionRecord:
                 self.defaulted_names
                 or self.unavailable_names
                 or self.extraction_error
+                or self.default_value_names
+                or self.contract_default_value_names
             ):
                 raise ValueError(
                     "PARTIAL requires at least one defaulted/unavailable name "
@@ -125,7 +157,12 @@ class ExtractionRecord:
     @property
     def numerically_unbacked_names(self) -> tuple[str, ...]:
         """Names whose values are policy artifacts, not measurements."""
-        return self.defaulted_names + self.unavailable_names
+        return (
+            self.defaulted_names
+            + self.unavailable_names
+            + self.default_value_names
+            + self.contract_default_value_names
+        )
 
     def as_dict(self) -> dict[str, Any]:
         """Persistable/serializable provenance: names and counts, no values."""
@@ -138,6 +175,14 @@ class ExtractionRecord:
             "defaulted_names": list(self.defaulted_names),
             "unavailable_names": list(self.unavailable_names),
             "extra_names": list(self.extra_names),
+            "default_value_names": list(self.default_value_names),
+            "default_value_count": len(self.default_value_names),
+            "contract_default_value_names": list(
+                self.contract_default_value_names
+            ),
+            "contract_default_value_count": len(
+                self.contract_default_value_names
+            ),
             "extraction_error": self.extraction_error,
             "validation_ref": self.validation_ref,
             "contract_id": self.contract_id,
@@ -158,6 +203,12 @@ class ExtractionRecord:
                 defaulted_names=tuple(data.get("defaulted_names", ())),
                 unavailable_names=tuple(data.get("unavailable_names", ())),
                 extra_names=tuple(data.get("extra_names", ())),
+                default_value_names=tuple(
+                    data.get("default_value_names", ())
+                ),
+                contract_default_value_names=tuple(
+                    data.get("contract_default_value_names", ())
+                ),
                 extraction_error=data.get("extraction_error"),
                 validation_ref=data.get("validation_ref"),
                 contract_id=data.get("contract_id"),
@@ -174,6 +225,8 @@ def build_extraction_record(
     contract: Any | None = None,
     validation: Any | None = None,
     error: str | None = None,
+    default_value_names: Iterable[str] = (),
+    contract_default_value_names: Iterable[str] = (),
 ) -> ExtractionRecord:
     """Build the record for one extraction run.
 
@@ -182,6 +235,13 @@ def build_extraction_record(
     object (``required_keys`` / ``optional_keys`` / ``schema_id`` /
     ``schema_version``); ``validation`` is a
     :class:`~malguard.validation.result.StructuralValidationResult`.
+
+    ``default_value_names`` / ``contract_default_value_names`` (M13 WS-C):
+    names the extraction *did* produce but whose values came from policy
+    defaults rather than measurement -- the universal flattener's default
+    fills and the PE contract's documented zero-fill respectively. A
+    default-filled *required* contract key forbids ``COMPLETE`` status:
+    "every required key observed" would overstate what was measured.
     """
     produced = features if isinstance(features, dict) else {}
     observed = tuple(sorted(str(key) for key in produced))
@@ -190,6 +250,10 @@ def build_extraction_record(
     extra: tuple[str, ...] = ()
     contract_id = None
     contract_version = None
+    default_filled = tuple(sorted({str(name) for name in default_value_names}))
+    contract_filled = tuple(
+        sorted({str(name) for name in contract_default_value_names})
+    )
     if contract is not None:
         contract_keyed = [*contract.required_keys, *contract.optional_keys]
         defaulted = tuple(sorted(key for key in contract.required_keys if key not in produced))
@@ -199,10 +263,21 @@ def build_extraction_record(
         schema_version = getattr(contract, "schema_version", None)
         contract_id = str(schema_id) if schema_id else None
         contract_version = str(schema_version) if schema_version else None
+        # A required key whose value is a documented policy fill rather than
+        # a measurement bounds the record at PARTIAL (M13 WS-C): declaring
+        # such a key "observed" would overstate what was measured.
+        forbids_complete = bool(
+            (set(default_filled) | set(contract_filled))
+            & {str(key) for key in contract.required_keys}
+        )
+    else:
+        # No contract: any recorded default fill concerns names outside a
+        # declared feature space, and is still not a measurement.
+        forbids_complete = bool(default_filled or contract_filled)
 
     if not observed:
         status = ExtractionStatus.FAILED
-    elif defaulted or unavailable or error:
+    elif defaulted or unavailable or error or forbids_complete:
         status = ExtractionStatus.PARTIAL
     else:
         status = ExtractionStatus.COMPLETE
@@ -217,6 +292,8 @@ def build_extraction_record(
         defaulted_names=defaulted,
         unavailable_names=unavailable,
         extra_names=extra,
+        default_value_names=default_filled,
+        contract_default_value_names=contract_filled,
         extraction_error=error,
         validation_ref=validation_ref,
         contract_id=contract_id,

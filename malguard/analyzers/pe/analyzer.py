@@ -27,7 +27,13 @@ class PEAnalyzer(BaseAnalyzer):
     def validate(self, file_path: Path) -> ValidationResult:
         return validate_pe(file_path)
 
-    def extract_features(self, file_path: Path) -> FeatureVector:
+    def extract_features(
+        self,
+        file_path: Path,
+        *,
+        defaults_out: set[str] | None = None,
+        contract_defaults_out: set[str] | None = None,
+    ) -> FeatureVector:
         """Static PE features, the EMBER2024 features, and the PE 1.2.0 contract.
 
         Three layers, in descending precedence, and the order matters:
@@ -56,10 +62,12 @@ class PEAnalyzer(BaseAnalyzer):
         """
         features: FeatureVector = {
             **extract_pe_features(file_path),
-            **extract_universal_features_from_path(file_path),
+            **extract_universal_features_from_path(
+                file_path, defaults_out=defaults_out
+            ),
         }
         try:
-            row, _zero_filled, _raw = extract_pe_contract_features(
+            row, zero_filled, _raw = extract_pe_contract_features(
                 file_path, PE_FEATURE_NAMES
             )
         except PEFeatureExtractionError as exc:
@@ -67,5 +75,7 @@ class PEAnalyzer(BaseAnalyzer):
                 "PE contract features unavailable for %s: %s", file_path.name, exc
             )
             return features
+        if contract_defaults_out is not None:
+            contract_defaults_out.update(zero_filled)
         features.update(zip(PE_FEATURE_NAMES, row))
         return features

@@ -99,9 +99,29 @@ class _AnalysisFailure(Exception):
 
 def _failure_kind(exc: BaseException) -> str:
     """Stable classification of a pipeline failure for trace detail only."""
+    if isinstance(exc, _WorkerRejection):
+        # Preserve the stage that classified it (pool supervision code or the
+        # worker's own catch-all): used for observability only.
+        return exc.worker_error_kind
     if isinstance(exc, FileNotFoundError):
         return "missing_upload"
     return type(exc).__name__
+
+
+class _WorkerRejection(RuntimeError):
+    """A worker outcome the executor could not turn into features.
+
+    Carries the *supervising stage's own* classification so the failed
+    record can say whether the upload vanished (``missing_upload``), the
+    routed type has no analyzer (``unsupported``), the analyzer crashed
+    (``analyzer_error``), or pool supervision ended the job (``timeout`` /
+    ``memory`` / ``crash`` / ``unavailable``) -- instead of collapsing every
+    case into one opaque runtime error string.
+    """
+
+    def __init__(self, message: str, worker_error_kind: str | None) -> None:
+        super().__init__(message)
+        self.worker_error_kind = worker_error_kind or "analysis"
 
 
 def _derived_verdict(ml_result) -> str:
@@ -396,35 +416,34 @@ class AnalysisExecutor:
             verdict=_derived_verdict(ml_result),
         )
 
-        analysis_store.save(
-            job.analysis_id,
-            AnalysisResult(
-                file_name=context.safe_name,
-                file_type=job.file_type,
-                sha256=context.file_hash,
-                file_size=context.size,
-                is_malicious=ml_result.prediction == 1 if ml_result else None,
-                ml_result=ml_result,
-                risk_result=risk_result,
-                explanation=explanation,
-                features=features,
-                started_at=context.started_at,
-                completed_at=datetime.now(timezone.utc),
-                status=AnalysisStatus.COMPLETED.value,
-                ml_error=ml_error,
-                pe_subtype=pe_subtype,
-                # M10/M11 in-memory provenance: carried on the result object
-                # only, never persisted to the database schema (outstanding
-                # decision).
-                structural_validation=outcome.structural if outcome else None,
-                extraction_provenance=outcome.extraction if outcome else None,
-                feature_diagnostics=diagnostics.as_dict() if diagnostics else None,
-                analysis_trace=trace.as_dict(),
-                analysis_evidence=(
-                    evidence.as_dict() if evidence is not None else None
-                ),
+        analysis_result = AnalysisResult(
+            file_name=context.safe_name,
+            file_type=job.file_type,
+            sha256=context.file_hash,
+            file_size=context.size,
+            is_malicious=ml_result.prediction == 1 if ml_result else None,
+            ml_result=ml_result,
+            risk_result=risk_result,
+            explanation=explanation,
+            features=features,
+            started_at=context.started_at,
+            completed_at=datetime.now(timezone.utc),
+            status=AnalysisStatus.COMPLETED.value,
+            ml_error=ml_error,
+            pe_subtype=pe_subtype,
+            # M10/M11 in-memory provenance: carried on the result object
+            # only, never persisted to the database schema (outstanding
+            # decision).
+            structural_validation=outcome.structural if outcome else None,
+            extraction_provenance=outcome.extraction if outcome else None,
+            feature_diagnostics=diagnostics.as_dict() if diagnostics else None,
+            analysis_trace=trace.as_dict(),
+            analysis_evidence=(
+                evidence.as_dict() if evidence is not None else None
             ),
         )
+        self._attach_consistency(analysis_result, job.analysis_id)
+        analysis_store.save(job.analysis_id, analysis_result)
         return {
             "event": "done",
             "status": AnalysisStatus.COMPLETED.value,
@@ -438,7 +457,7 @@ class AnalysisExecutor:
         exc: BaseException,
         trace: DecisionTrace | None = None,
     ) -> AnalysisResult:
-        return AnalysisResult(
+        failed = AnalysisResult(
             file_name=context.safe_name,
             file_type=job.file_type,
             sha256=context.file_hash,
@@ -458,6 +477,27 @@ class AnalysisExecutor:
             # attached because no evidence sections were produced.
             analysis_trace=trace.as_dict() if trace is not None else None,
         )
+        self._attach_consistency(failed, job.analysis_id)
+        return failed
+
+    @staticmethod
+    def _attach_consistency(
+        result: AnalysisResult, analysis_id: str
+    ) -> None:
+        """Attach the M13 WS-B consistency report (in-memory field).
+
+        Diagnostics never affect the outcome: a consistency-pass failure is
+        logged and skipped, never turned into an analysis failure.
+        """
+        try:
+            from malguard.evidence.consistency import consistency_payload
+
+            result.consistency_report = consistency_payload(result, analysis_id)
+        except Exception:  # noqa: BLE001 - metadata, detected, never fatal
+            logger.exception(
+                "consistency check failed for %s (analysis outcome unaffected)",
+                analysis_id,
+            )
 
     # -------------------------------------------------------------- internals
 
@@ -485,7 +525,9 @@ class AnalysisExecutor:
             kind,
             outcome.error,
         )
-        raise RuntimeError(outcome.error or f"analysis {kind}")
+        raise _WorkerRejection(
+            outcome.error or f"analysis {kind}", worker_error_kind=kind
+        )
 
     def _predict(
         self, features: dict[str, Any], file_type: str, file_name: str
@@ -571,6 +613,7 @@ class AnalysisExecutor:
             "worker reported a result",
             elapsed_seconds=round(outcome.elapsed_seconds, 3),
             ok=outcome.ok,
+            **({"error_kind": outcome.error_kind} if not outcome.ok else {}),
         )
         for stage_name in outcome.stages:
             stage = _WORKER_STAGE_EVENTS.get(stage_name)
