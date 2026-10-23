@@ -48,7 +48,15 @@ def _open_protocol_streams(proto: int):
 
 
 def run_job(job: AnalysisJob, send) -> None:
-    """Extract features for one job and emit the terminal result frame."""
+    """Extract features for one job and emit the terminal result frame.
+
+    Every frame this function emits echoes ``job.analysis_id`` (M15 WS-B):
+    the parent validates the echo against the job it dispatched, so a frame
+    from a stale or corrupted stream cannot be silently attributed to the
+    wrong execution. The worker has no other identity source -- no process
+    global, no ambient context -- which is the point: the identity travels
+    only inside the job frame and only gets echoed back from it.
+    """
     from config.settings import settings
 
     apply_limits(settings, job.limits)
@@ -79,11 +87,18 @@ def run_job(job: AnalysisJob, send) -> None:
             default_value_names=defaults_out,
             contract_default_value_names=contract_defaults_out,
         )
-        send({"type": "stage", "stage": "feature_extraction"})
+        send(
+            {
+                "type": "stage",
+                "stage": "feature_extraction",
+                "analysis_id": job.analysis_id,
+            }
+        )
         send(
             {
                 "type": "result",
                 "ok": True,
+                "analysis_id": job.analysis_id,
                 "features": features,
                 "structural": structural,
                 "extraction": extraction,
@@ -94,6 +109,7 @@ def run_job(job: AnalysisJob, send) -> None:
             {
                 "type": "result",
                 "ok": False,
+                "analysis_id": job.analysis_id,
                 "error_kind": _classify_worker_failure(exc),
                 "error": f"{type(exc).__name__}: {exc}",
                 "traceback": traceback.format_exc(limit=6),

@@ -469,7 +469,64 @@ class WorkerPool:
             worker.dead_since = None
         return None
 
-    # ------------------------------------------------------------------- jobs
+    # --------------------------------------------------------------- jobs
+
+    def _frame_identity_failure(
+        self,
+        frame: dict[str, Any],
+        worker: _Worker,
+        job: AnalysisJob,
+        started: float,
+        stages: list[str] | None = None,
+    ) -> WorkerOutcome | None:
+        """Validate one worker frame's identity echo (M15 WS-B).
+
+        Every job-bound frame the worker emits now echoes the ``analysis_id``
+        of the job it was dispatched with. Three cases, each with its own
+        honest handling:
+
+        * the echo **matches** the dispatched job -- the frame belongs to
+          this execution; proceed;
+        * the echo is **absent** -- a legacy frame shape from a worker
+          produced before M15. Accepted as before: refusing it would break
+          the frame protocol for no integrity gain, since only a corrupted
+          stream can produce a mismatch and absence carries no contradiction;
+        * the echo **disagrees** -- the frame claims to belong to a
+          *different* execution. A frame stream that carries another
+          execution's payload can no longer be trusted for anything else in
+          it, so the worker is terminated (the same discipline as a crash)
+          and the outcome is classified ``identity_mismatch``: the failure
+          is about identity, in a way ``crash`` and ``timeout`` are not.
+
+        The contradiction itself is reported by ids in the operator log
+        only; the returned outcome's error text names the *kind* of
+        contradiction without echoing the other execution's identifier, so
+        the failing record does not carry a foreign identity value.
+        """
+        echo = frame.get("analysis_id")
+        if echo is None:
+            return None  # legacy frame shape; accepted (see docstring)
+        if echo == job.analysis_id:
+            return None
+        detail = (
+            f"worker frame bound to analysis '{echo}' while executing "
+            f"'{job.analysis_id}'; the worker was terminated because a "
+            "frame stream carrying another execution's payload cannot be "
+            "trusted for the rest of this job"
+        )
+        logger.warning(
+            "identity mismatch on analysis %s (worker pid=%s): %s",
+            job.analysis_id,
+            worker.pid,
+            detail,
+        )
+        return self._failure(
+            worker,
+            "identity_mismatch",
+            "Worker reported a frame for a different analysis; terminated",
+            started,
+            stages,
+        )
 
     def run_job(
         self,
@@ -529,6 +586,11 @@ class WorkerPool:
 
             kind = frame.get("type")
             if kind == "stage":
+                mismatch = self._frame_identity_failure(
+                    frame, worker, job, started, stages
+                )
+                if mismatch is not None:
+                    return mismatch
                 stage = frame.get("stage")
                 if isinstance(stage, str):
                     stages.append(stage)
@@ -540,6 +602,11 @@ class WorkerPool:
                 continue
 
             if kind == "result":
+                mismatch = self._frame_identity_failure(
+                    frame, worker, job, started, stages
+                )
+                if mismatch is not None:
+                    return mismatch
                 ok = bool(frame.get("ok"))
                 error = frame.get("error")
                 structural = frame.get("structural")

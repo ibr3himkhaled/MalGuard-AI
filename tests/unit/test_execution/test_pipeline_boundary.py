@@ -59,7 +59,14 @@ class TestWorkerAttachesEvidence:
     ) -> None:
         frames = _run(_job("pdf", header_only_pdf))
         stage = [f for f in frames if f.get("type") == "stage"]
-        assert stage == [{"type": "stage", "stage": "feature_extraction"}]
+        # M15 WS-B: every job-bound frame echoes the dispatched analysis id.
+        assert stage == [
+            {
+                "type": "stage",
+                "stage": "feature_extraction",
+                "analysis_id": "a-m10",
+            }
+        ]
         result = frames[-1]
         assert result["ok"] is True
 

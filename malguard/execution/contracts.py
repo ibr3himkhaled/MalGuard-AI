@@ -14,6 +14,14 @@ from typing import IO, Any
 
 PROTOCOL_VERSION = 1
 
+#: M15 WS-B: job-bound frames the worker emits (``stage``, ``result``) echo
+#: the dispatched job's ``analysis_id``. The parent validates the echo and
+#: rejects the worker when a frame claims a different execution. Refusing to
+#: bump :data:`PROTOCOL_VERSION` is deliberate: the pool spawns the worker
+#: from this same tree, so the two sides always move together, and an absent
+#: echo is accepted as a pre-M15 frame rather than treated as a contract
+#: break.
+
 #: Any frame larger than this is a protocol violation, not a real payload.
 MAX_FRAME_BYTES = 32 * 1024 * 1024
 
