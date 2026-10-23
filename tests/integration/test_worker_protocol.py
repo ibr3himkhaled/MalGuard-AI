@@ -154,7 +154,13 @@ class TestWorkerRunsJobs:
             }
         )
         stage = worker.recv()
-        assert stage == {"type": "stage", "stage": "feature_extraction"}
+        # M15 WS-B: every job-bound frame echoes the dispatched analysis id,
+        # taken from the job frame above -- the real worker process included.
+        assert stage == {
+            "type": "stage",
+            "stage": "feature_extraction",
+            "analysis_id": "a-stage",
+        }
 
         result = worker.recv()
         assert result["type"] == "result"
