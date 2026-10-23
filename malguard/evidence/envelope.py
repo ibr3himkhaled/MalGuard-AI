@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from malguard.common.versions import version_supported
+from malguard.evidence.identity import VALID, execution_identity_state
 
 #: Version of this envelope contract. Component contracts (validation,
 #: envelope, diagnostics, trace) carry their own versions inside their
@@ -123,8 +124,14 @@ class AnalysisEvidence:
             return None
         if not version_supported(data, "evidence_version", EVIDENCE_VERSION):
             return None
+        # M15 WS-C: the envelope binds its whole payload to one execution
+        # through ``analysis_id``. A non-string, empty or oversized value is
+        # a corrupted binding: refuse instead of coercing the payload into a
+        # record that claims a different execution than it was written for.
+        if execution_identity_state(data.get("analysis_id")).state != VALID:
+            return None
         try:
-            kwargs: dict[str, Any] = {"analysis_id": str(data["analysis_id"])}
+            kwargs: dict[str, Any] = {"analysis_id": data["analysis_id"]}
             raw_sections = data.get("sections")
             if not isinstance(raw_sections, dict):
                 raw_sections = {}

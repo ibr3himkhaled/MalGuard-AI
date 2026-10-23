@@ -39,6 +39,7 @@ from enum import Enum
 from typing import Any
 
 from malguard.common.versions import version_supported
+from malguard.evidence.identity import VALID, execution_identity_state
 
 #: Version of the trace contract itself. The analysis result it describes is
 #: *not* defined here and must not change with it.
@@ -319,8 +320,16 @@ class DecisionTrace:
             return None
         if not version_supported(data, "trace_version", TRACE_VERSION):
             return None
+        # M15 WS-C: the trace's identity must be a well-formed identifier,
+        # not whatever str() makes of a corrupted value -- coercing an int or
+        # a mapping into an id would silently rename the execution the trace
+        # belongs to. A record whose identity does not survive the identity
+        # contract degrades to "not readable" (the checker reports it as
+        # trace_unreadable) rather than being rebuilt under a forged id.
+        if execution_identity_state(data.get("analysis_id")).state != VALID:
+            return None
         try:
-            trace = cls(str(data["analysis_id"]))
+            trace = cls(data["analysis_id"])
         except (KeyError, TypeError, ValueError):
             return None
         truncated = bool(data.get("truncated", False))

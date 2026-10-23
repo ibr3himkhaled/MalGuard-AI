@@ -55,6 +55,10 @@ MAX_INSPECTED_NAMES = 4096
 COMPLETED = "completed"
 FAILED = "failed"
 
+#: Sentinel distinguishing "the record carries no identity field at all" from
+#: "the record carries a value this contract classifies as missing".
+_UNSET = object()
+
 STATUS_VALUES = frozenset(
     {status.value for status in AnalysisStatus.__members__.values()}
 )
@@ -352,6 +356,109 @@ def _check_extraction_integrity(
             )
 
 
+def _identity_findings(
+    result: Any, collector: _Collector
+) -> tuple[str, str]:
+    """Check the execution identity every identity-bearing record declares (M15 WS-E).
+
+    The decision trace and the evidence envelope bind themselves to one
+    execution by embedding ``analysis_id``; the pipeline was built to embed
+    exactly one and only one, so what these records now *claim* is checked
+    against what the record set can prove:
+
+    1. ``missing_required_execution_identity`` (violation) -- a record that
+       declares its contract version (so it claims to follow the contract
+       family that has always included identity) but carries no
+       ``analysis_id``. Honest producers have never emitted this shape.
+    2. ``legacy_identity_unavailable`` (warning) -- a record with neither a
+       version declaration nor an identity: pre-version-shape data where the
+       absence is the documented legacy state, not evidence of tampering.
+    3. ``invalid_execution_identity`` (violation) -- something is present but
+       it is not a well-formed identifier (wrong type, empty, oversized,
+       control characters). Never normalized into a different identity.
+    4. ``execution_identity_mismatch`` (violation) -- a trace and an envelope
+       that both carry well-formed ids but name *different executions*,
+       regardless of whether either happens to match the caller's reference.
+
+    Details never echo an identity value: only shapes, types and lengths.
+    Returns the identity states for ``checked_at_stage_state``.
+    """
+    from malguard.evidence.identity import (
+        INVALID,
+        MISSING,
+        VALID,
+        execution_identity_state,
+    )
+
+    trace_data = result.analysis_trace
+    envelope_data = result.analysis_evidence
+    trace_id: str = ""
+    envelope_id: str = ""
+    trace_state = "not_a_record"
+    envelope_state = "not_a_record"
+
+    for label, data, version_key in (
+        ("decision trace", trace_data, "trace_version"),
+        ("evidence envelope", envelope_data, "evidence_version"),
+    ):
+        if data is None:
+            state = ""
+        elif not isinstance(data, dict):
+            state = "not_a_record"
+        else:
+            declares = data.get(version_key) is not None
+            raw = data.get("analysis_id", _UNSET)
+            if raw is _UNSET:
+                if declares:
+                    collector.violation(
+                        "missing_required_execution_identity",
+                        f"the {label} declares contract "
+                        f"'{version_key}' but carries no execution "
+                        "identity; no honest producer has ever emitted "
+                        "this record shape",
+                    )
+                else:
+                    collector.warning(
+                        "legacy_identity_unavailable",
+                        f"the {label} carries neither a contract version "
+                        "nor an execution identity; treated as legacy "
+                        "data, and the identity it described (if any) is "
+                        "represented as unavailable, not inferred",
+                    )
+                state = MISSING
+            else:
+                assessment = execution_identity_state(raw)
+                if assessment.state == INVALID:
+                    collector.violation(
+                        "invalid_execution_identity",
+                        f"the {label}'s identity is malformed: "
+                        f"{assessment.detail}",
+                    )
+                elif assessment.state == VALID:
+                    if label == "decision trace":
+                        trace_id = raw
+                    else:
+                        envelope_id = raw
+                state = assessment.state
+        if label == "decision trace":
+            trace_state = state
+        else:
+            envelope_state = state
+
+    if (
+        trace_id
+        and envelope_id
+        and trace_id != envelope_id
+    ):
+        collector.violation(
+            "execution_identity_mismatch",
+            "the decision trace and the evidence envelope name "
+            "different executions; at least one of them does not "
+            "belong to this analysis",
+        )
+    return trace_state, envelope_state
+
+
 def check_consistency(
     result: Any, analysis_id: str | None = None
 ) -> ConsistencyReport:
@@ -491,6 +598,11 @@ def check_consistency(
                 "own extraction provenance record",
             )
 
+    # -- execution identity binding (M15 WS-E) --------------------------------
+    trace_identity_state, envelope_identity_state = _identity_findings(
+        result, collector
+    )
+
     # -- extraction envelope status -------------------------------------------
     if isinstance(extraction, dict):
         status_name = extraction.get("status")
@@ -573,6 +685,10 @@ def check_consistency(
             "evidence_present": result.analysis_evidence is not None,
             "structural_present": structural is not None,
             "extraction_present": extraction is not None,
+            # M15 WS-E: what the embedded identities looked like to the
+            # identity contract. Shapes only, never values.
+            "trace_identity_state": trace_identity_state,
+            "envelope_identity_state": envelope_identity_state,
         },
     )
 
