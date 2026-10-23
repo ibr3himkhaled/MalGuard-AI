@@ -69,6 +69,20 @@ class AnalysisJob:
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> AnalysisJob:
+        # M15 WS-G: the dispatch frame's identity must deserialize exactly.
+        # str() would silently rename the execution on a corrupted payload
+        # (an int or a mapping becoming a plausible-looking id string); the
+        # process-level failure that follows a raise carries the *dispatched*
+        # identity from the pool, which is the attribution that can be
+        # trusted.
+        from malguard.evidence.identity import VALID, execution_identity_state
+
+        identity = payload["analysis_id"]
+        if execution_identity_state(identity).state != VALID:
+            raise ValueError(
+                "job payload carries a malformed analysis_id "
+                f"(state: {execution_identity_state(identity).state})"
+            )
         return cls(
             analysis_id=str(payload["analysis_id"]),
             storage_path=str(payload["storage_path"]),
