@@ -26,8 +26,6 @@ import pytest
 
 from malguard.execution.contracts import (
     AnalysisJob,
-    WorkerOutcome,
-    write_frame,
 )
 from malguard.execution.pool import WorkerPool, _Worker
 from malguard.execution.worker import run_job as worker_run_job
@@ -144,7 +142,6 @@ def test_worker_error_frame_echoes_the_dispatched_analysis_id() -> None:
     """A failed execution preserves the identity of the execution that
     failed: the failure frame echoes the dispatched id, never another's,
     and the pipeline's own classification is preserved."""
-    from types import SimpleNamespace
 
     import tempfile
     from pathlib import Path
@@ -196,12 +193,10 @@ def test_worker_echoes_only_its_own_dispatch_no_ambient_state() -> None:
             return {"f": 1.0}
 
     job = _job(_B)
-    frames: list[dict] = []
     # Drive the worker one level deep enough to observe the stage frame:
     # a missing structural validation path still emits the stage frame
     # after features exist. Stub the router and validators' imports hit
     # real modules -- run the real path against a real tiny file.
-    import sys
     import tempfile
     from pathlib import Path
 
