@@ -182,6 +182,22 @@ milestone does not have to rediscover it:
   technique), data verified intact. The failing witnesses are the
   truthful record of this event; the classification above separates them
   from all M15 verification results in §2.
+* **M15.1 addendum (2026-10-23, factual corrections only — original
+  account above untouched):** the baseline-suite log for the 07:39:40 run
+  records `6 failed, 4090 passed, 1 xfailed, 1 error in 25:01` — not the
+  5-failure/4214-passed line this section reports, which describes the
+  *later* M15 verification run. The extra failure is
+  `test_worker_protocol.py::TestWorkerRunsJobs::test_real_pe_yields_a_stage_frame_then_a_full_result`
+  (a stage-frame shape assertion, unrelated to the database), and the
+  `error` is the conftest session guard firing at the last test's
+  teardown: `54ae7ae1… → cc0d3413…`, i.e. the baseline run's own
+  detection of the 07:41 event. The logical content of the file was later
+  fully reconciled (read-only comparison against the preserved
+  `.incident/20261022/` artifact: only the documented M13 removals and
+  the documented 2026-10-22 18:05 owner rows differ), and within-run
+  byte-stability was confirmed over a full M15.1 suite (per-test
+  witness, 4,258 passes, no breach). Full record:
+  `docs/audit/M15_1_DATABASE_INTEGRITY_INVESTIGATION.md`.
 
 ---
 

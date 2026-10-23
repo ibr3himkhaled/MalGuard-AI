@@ -70,6 +70,57 @@ DEPLOYED_DATASET_FILES = ("datasets/MANIFEST.json",)
 #: Live production state.
 DEPLOYED_PRODUCTION_FILES = ("data/malguard.db", "data/analyses.json")
 
+# ---------------------------------------------------------------------------
+# M15.1 -- fail-closed test isolation and the within-run witness
+# ---------------------------------------------------------------------------
+#
+# Two record-keeping globals, written by the session fixture and by the
+# autouse ``protected_database_witness`` below:
+#
+# ``database_run_initial_digest`` is the digest of the protected database when
+# the session began. The within-run witness compares against it, so a test can
+# prove "this run did not change the protected database" independently of the
+# (deliberately failing) *historical* byte witness, which compares against the
+# protected baseline recorded in ``test_database_isolation.py``. The two are
+# different invariants and must never be conflated: a database whose bytes
+# already differ from a historical baseline can be perfectly stable during a
+# run, and a database that matches its baseline can still be mutated by a test.
+#
+# ``database_run_mutation`` records evidence if any test mutated the protected
+# database during the session.
+
+database_run_initial_digest: str | None = None
+database_run_mutation: dict[str, str] = {}
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Arm the engine-target guard for this process and its subprocesses.
+
+    ``config.database.assert_test_database_target_disposable`` then refuses,
+    before any engine exists, to point ``use_database``/``get_engine`` at the
+    protected production file. Worker subprocesses do not inherit Python state,
+    so two markers carry the arrangement to them: an engagement flag (guards
+    refuse), and the frozen derived set of protected filesystem targets
+    (so a subprocess re-resolving a database never canonicalises the *test*
+    URL into the protected set).
+    """
+    from config import database as database_config
+
+    database_config.engage_test_database_guard()
+    os.environ[database_config.TEST_DATABASE_GUARD_ENV] = "1"
+    os.environ[database_config.TEST_PROTECTED_DB_ENV] = ";".join(
+        sorted(database_config.protected_database_targets())
+    )
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    """Release the engine-target guard (never armed outside a test session)."""
+    from config import database as database_config
+
+    database_config.release_test_database_guard()
+    os.environ.pop(database_config.TEST_DATABASE_GUARD_ENV, None)
+    os.environ.pop(database_config.TEST_PROTECTED_DB_ENV, None)
+
 
 def missing_deployment_artifacts(paths: tuple[str, ...] | None = None) -> list[str]:
     """Names of the required deployment files that are not present."""
@@ -533,6 +584,52 @@ def _sha256(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+@pytest.fixture(autouse=True)
+def protected_database_witness(pytestconfig: pytest.Config) -> Generator[None, Any, None]:
+    """Attributed, same-run immutability check on the protected database.
+
+    The session fixture in ``isolated_test_storage`` proves the whole run was
+    clean, but a byte-level change discovered at session end cannot say WHICH
+    test caused it. This witness hashes the protected database around every
+    test, so a mutation is attributed to a single test immediately and further
+    database-capable execution stops (via ``shouldstop``).
+
+    Pure byte hashing of the file: no SQLite connection is opened, so the
+    witness itself cannot create or touch a WAL/SHM sidecar. When the
+    production database is absent (a fresh checkout) this is a no-op, mirroring
+    the session guard.
+    """
+    global database_run_initial_digest
+    before = _sha256(PRODUCTION_DATABASE)
+    if database_run_initial_digest is None:
+        database_run_initial_digest = before
+    if database_run_mutation:
+        # Stop DB-capable execution as soon as a breach is on record. The first
+        # failure carries the evidence; everything after this point would only
+        # pile noise onto an incident under investigation.
+        pytestconfig.shouldstop = True
+        raise AssertionError(
+            "stopping: the protected database was already mutated earlier in "
+            f"this session ({database_run_mutation['expected']} -> "
+            f"{database_run_mutation['observed']}); see the failing test above "
+            "before making any further database-capable run"
+        )
+    yield
+    after = _sha256(PRODUCTION_DATABASE)
+    if before is None or after == before:
+        return
+    if not database_run_mutation:
+        database_run_mutation["expected"] = before
+        database_run_mutation["observed"] = after
+    pytestconfig.shouldstop = True
+    raise AssertionError(
+        f"test execution modified the protected database {PRODUCTION_DATABASE} "
+        f"during this test: {before} -> {after}\n"
+        "This is an integrity incident, not a test failure: preserve the "
+        "resulting state, do not restore or re-baseline, and record the digests."
+    )
+
+
 def drain_in_flight_analyses(timeout: float = 120.0) -> None:
     """Block until no analysis job is still running.
 
@@ -684,7 +781,7 @@ def isolated_test_storage(tmp_path_factory: pytest.TempPathFactory) -> Generator
     """
     from config.settings import settings
     from malguard.db.bootstrap import create_schema_if_absent
-    from malguard.db.session import dispose_database, reset_database, use_database
+    from malguard.db.session import dispose_database, use_database
     from malguard.report.generator import report_generator
     from malguard.security.api_tokens import api_token_store
     from malguard.security.rate_limit import rate_limiter
@@ -692,9 +789,12 @@ def isolated_test_storage(tmp_path_factory: pytest.TempPathFactory) -> Generator
     from malguard.security.user_store import user_store
 
     global isolated_test_storage_database_url
+    global database_run_initial_digest
 
     before = _sha256(PRODUCTION_HISTORY)
     before_db = _sha256(PRODUCTION_DATABASE)
+    # Importable by the within-run witness tests (see ``conftest`` globals).
+    database_run_initial_digest = before_db
     tmp = tmp_path_factory.mktemp("malguard_isolated")
 
     original_upload_dir = settings.upload_dir
@@ -776,15 +876,14 @@ def isolated_test_storage(tmp_path_factory: pytest.TempPathFactory) -> Generator
         settings.upload_dir = original_upload_dir
         settings.report_dir = original_report_dir
         settings.data_dir = original_data_dir
-        settings.database_url = original_database_url
-        # Drop the engine override as well as the setting. Restoring the setting
-        # alone would leave the process pointing at a temporary database that
-        # pytest is about to delete; ``reset_database`` clears the override and
-        # the following ``dispose_database`` releases the engine, so the session
-        # ends exactly as pristine as it started. The engine is built lazily and
-        # is never connected, so production is not touched here.
-        reset_database()
+        # M15.1: release the engine *before* the restored settings can be seen.
+        # Since the M15.1 guard, ``reset_database`` after restoring
+        # ``database_url`` would fail closed instead of quietly building (and
+        # never connecting) an engine on the protected file, so the teardown no
+        # longer does either. ``dispose_database`` drops the engine; the
+        # ``use_database`` override it retains dies with the process.
         dispose_database()
+        settings.database_url = original_database_url
         report_generator.report_dir = original_report_dir_singleton
         user_store.path = original_users
         session_store.path = original_sessions

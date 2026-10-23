@@ -8,6 +8,12 @@ whatever ``database_url`` happened to be configured. That made the module
 unusable in tests and in the Alembic ``env.py``, and it meant a typo in a DSN
 surfaced as an import error rather than a startup error.
 
+**A test process never builds an engine for the protected database.** Since
+M15.1 :func:`use_database` and :func:`get_engine` refuse, before any connection
+exists, to target the protected production file while the test-isolation guard
+is engaged (see :mod:`config.database`). Production, benchmark and operator
+paths are unchanged.
+
 **The engine is re-pointable.** Tests need a private database per test, and the
 legacy importer needs to run against a database it is given rather than the
 ambient one. :func:`use_database` swaps the engine and disposes the old one, and
@@ -28,6 +34,7 @@ from typing import Any
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
+from config import database as database_config
 from config.settings import settings
 from malguard.common.utils.logger import get_logger
 
@@ -77,6 +84,16 @@ def _apply_sqlite_pragmas(engine: Engine) -> None:
             cursor.close()
 
 
+def _assert_target_allowed(url: str, purpose: str) -> None:
+    """M15.1: fail closed when a test run's engine is pointed at production.
+
+    Inert in production processes (the guard is engaged only by the pytest
+    session), and it runs *before* an engine exists, so a refused target
+    produces no connection, no WAL sidecar and no write.
+    """
+    database_config.assert_test_database_target_disposable(url, purpose=purpose)
+
+
 def _build_engine(url: str) -> Engine:
     """Create an engine suited to ``url``.
 
@@ -115,6 +132,7 @@ def get_engine() -> Engine:
     with _lock:
         if _engine is None:
             url = effective_url()
+            _assert_target_allowed(url, "build the engine")
             _engine = _build_engine(url)
             _session_factory = sessionmaker(
                 bind=_engine, autocommit=False, autoflush=False, expire_on_commit=False
@@ -158,6 +176,7 @@ def use_database(url: str) -> None:
     want the configured database back use :func:`reset_database`.
     """
     global _engine, _session_factory, _current_url, _override_url
+    _assert_target_allowed(url, "re-point the engine")
     with _lock:
         _override_url = url
         if _engine is not None and url == _current_url:

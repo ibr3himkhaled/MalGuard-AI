@@ -420,3 +420,135 @@ def require_disposable_stores(
     paths = [data_dir / name for name in CREDENTIAL_STORES]
     print(f"[database] credential stores in {data_dir}", file=out)
     return paths
+
+
+# ---------------------------------------------------------------------------
+# M15.1 -- in-process test-isolation guard for engine construction
+# ---------------------------------------------------------------------------
+#
+# :func:`require_disposable` protects the entry points that already declare
+# themselves destructive (Alembic, the migration script, the seed script). The
+# gap M15.1 closes is the process-wide engine in :mod:`malguard.db.session`:
+# ``use_database`` / ``get_engine`` accepted any URL, so a test that resolved to
+# the protected file without passing through the conftest fixtures connected
+# silently. During the M15.1 investigation the 2026-10-23 07:41 byte event left
+# the written-page signature of exactly such a WAL-mode connection (verified on
+# sandbox copies: a checkpoint only moves main-file bytes, never the logical
+# content). This guard makes that class of access fail closed *before* a
+# connection exists.
+#
+# Engagement is not keyed to a single environment variable that could be
+# silently absent: the pytest session turns the module flag on in
+# ``pytest_configure`` and propagates it to worker subprocesses through
+# ``MALGUARD_TEST_DATABASE_GUARD``, which those subprocesses honour when they
+# import this module afresh. Released in ``pytest_unconfigure``.
+
+#: Set by the pytest session so worker subprocesses (which import this module
+#: anew without inheriting Python state) run guarded too.
+TEST_DATABASE_GUARD_ENV = "MALGUARD_TEST_DATABASE_GUARD"
+
+#: Carries the parent session's *derived* protected target set to subprocesses.
+#: A worker that inherits the test environment reads the test database URL out
+#: of the environment (pydantic-settings), so re-resolving "production"
+#: settings inside the worker would protect the temporary database against
+#: itself. The parent session freezes the answer and ships it.
+TEST_PROTECTED_DB_ENV = "MALGUARD_TEST_PROTECTED_DATABASES"
+
+_engaged: bool = False
+_protected_targets: frozenset[str] | None = None
+
+
+def engage_test_database_guard() -> None:
+    """Arm the engine-target guard for the remainder of this process.
+
+    Idempotent. Called by the pytest session from ``pytest_configure``, which
+    runs *before* the session fixture redirects the settings singleton, so the
+    protected target set is derived from the untouched production
+    configuration. Calling it after the redirect would protect the temporary
+    database against itself. Production entry points never call this, so
+    ``require_disposable`` remains the only production-facing gate.
+    """
+    global _engaged, _protected_targets
+    _engaged = True
+    _protected_targets = _compute_protected_targets()
+
+
+def release_test_database_guard() -> None:
+    """Disarm the engine-target guard (end of the pytest session)."""
+    global _engaged
+    _engaged = False
+
+
+def test_database_guard_engaged() -> bool:
+    """Whether engine construction must refuse protected targets right now.
+
+    Either the in-process flag is set (the current pytest session) or the
+    environment carries the engagement marker (a worker subprocess that
+    inherited it from the session).
+    """
+    return _engaged or _truthy(os.environ.get(TEST_DATABASE_GUARD_ENV))
+
+
+def protected_database_targets() -> frozenset[str]:
+    """Every filesystem location the production configuration can resolve to.
+
+    Case-normalised canonical paths, so ``data/malguard.db``, an absolute path,
+    a symlink alias and any differing case compare equal on Windows.
+
+    In the engaging (parent) process the set is derived from the production
+    configuration with the isolation overrides emptied. In a worker subprocess
+    the parent session's set is shipped through ``MALGUARD_TEST_PROTECTED_DB_
+    ENV`` instead of re-derived, because a worker inheriting the test
+    environment would read the *test* database URL out of pydantic-settings and
+    protect the temporary database against itself.
+    """
+    global _protected_targets
+    if _protected_targets is not None:
+        return _protected_targets
+    propagated = os.environ.get(TEST_PROTECTED_DB_ENV, "").strip()
+    if propagated:
+        _protected_targets = frozenset(
+            os.path.normcase(part.strip()) for part in propagated.split(";") if part.strip()
+        )
+        return _protected_targets
+    _protected_targets = _compute_protected_targets()
+    return _protected_targets
+
+
+def _compute_protected_targets() -> frozenset[str]:
+    targets = {os.path.normcase(str(PRODUCTION_DB))}
+    resolved = resolve_database(
+        environ={name: "" for name in ("MALGUARD_DATABASE_URL", "MALGUARD_DATA_DIR")}
+    )
+    if resolved.path is not None:
+        targets.add(os.path.normcase(str(_canonical(resolved.path))))
+    return frozenset(targets)
+
+
+def assert_test_database_target_disposable(url: str, *, purpose: str) -> None:
+    """Refuse an engine URL that resolves to protected storage in a test run.
+
+    The comparison is canonical and case-normalised, and deliberately refuses
+    before an engine is built, so no connection (and therefore no WAL sidecar,
+    no checkpoint, no write) can exist first. In-memory databases and
+    non-SQLite backends have no protected filesystem target and pass.
+    """
+    if not test_database_guard_engaged():
+        return
+    if _truthy(os.environ.get(ALLOW_PRODUCTION_ENV)):
+        # Same escape hatch as Alembic's guard: explicit, documented, audited.
+        return
+    parsed = _from_url(url, f"engine target ({purpose})")
+    if parsed.path is None:
+        return  # in-memory SQLite, or a non-SQLite backend
+    if os.path.normcase(str(parsed.path)) not in protected_database_targets():
+        return
+    raise UnsafeDatabaseTargetError(
+        f"refusing to {purpose}: this test run's engine target resolves to the "
+        f"protected production database:\n"
+        f"  {parsed.path}\n"
+        f"  decided by: {parsed.source}\n"
+        "  A test must use a disposable database. The session fixture in "
+        "tests/conftest.py installs one automatically; do not re-point the "
+        "engine at the protected file."
+    )
