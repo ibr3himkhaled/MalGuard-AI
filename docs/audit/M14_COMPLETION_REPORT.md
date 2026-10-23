@@ -312,12 +312,35 @@ contract collector stays empty).
 
 | state | command | result |
 | --- | --- | --- |
-| baseline at `90cf65a` | `pytest tests -q -p no:randomly` | **3855 passed, 1 xfailed** (20 m 07 s) |
+| baseline at `90cf65a` | `pytest tests -q -p no:randomly` | **3855 passed, 1 xfailed** (20 m 07 s) — 3856 collected |
 | after M14 | `pytest tests -q -p no:randomly` | see §5.1 |
+
+The collection counts were measured in the *same environment* at both ends
+(`pytest tests --collect-only -q -p no:randomly`): **3856** at `90cf65a`
+and **4097** at the final HEAD — a delta of exactly **241**, which is the
+number of new tests this milestone added. No pre-existing test was removed
+(the only modified test file keeps its test count; one test body was
+updated to the M14 contract).
 
 #### 5.1 Final full-suite result
 
-*(filled from the actual command output — see the verification log below)*
+| | |
+| --- | --- |
+| command | `pytest tests -q -p no:randomly` |
+| result | **4096 passed, 1 xfailed, 0 skipped** (21 m 00 s) |
+| locations | 0 failed, 0 errors |
+
+Reconciliation against the verified baseline:
+
+| | passed | xfailed | collected |
+| --- | --- | --- | --- |
+| baseline at `90cf65a` | 3855 | 1 | 3856 |
+| final HEAD (`65d8cdc`) | **4096** | 1 | 4097 |
+| delta | **+241** | 0 | **+241** |
+
+The delta is exactly the number of new tests added by M14 (§4), and the
+single xfail is the same pre-existing expected failure in both runs. No
+pre-existing test was removed or weakened.
 
 ---
 
