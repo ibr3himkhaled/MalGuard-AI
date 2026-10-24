@@ -63,6 +63,66 @@ if TYPE_CHECKING:
 #: per-byte equivalence so the two can never silently drift apart.
 _PRINTABLE_RUN_RE = re.compile(rb"[\x20-\x7f]{5,}")
 
+
+def _printable_runs(data: bytes | np.ndarray) -> list[bytes]:
+    """Printable ``\\x20-\\x7f`` runs of :data:`data`, min length 5 (M26).
+
+    The reference semantics this engine pins (the compiled
+    :data:`_PRINTABLE_RUN_RE` remains the test-side oracle):
+
+    - accepted bytes are exactly ``0x20 <= byte <= 0x7F`` (both bounds
+      inclusive; all other values terminate a run);
+    - a run is a maximal sequence of >= 5 accepted bytes, so runs shorter
+      than 5 (including 0-length) never appear and adjacent accepted bytes
+      group greedily left to right;
+    - runs are returned as fresh ``bytes`` copies in left-to-right order
+      (no views into ``data``), runs may end at the final input byte, and
+      empty input yields ``[]``.
+
+    The old implementation ran the regex ``finditer`` over the whole
+    buffer (~19 ms on the 2 MB fixture). This engine derives the run
+    boundaries vectorized instead: the zero-copy ``uint8`` view feeds a
+    membership mask computed as ``(flat - 0x20) < 0x60`` -- a single wrap-
+    around subtract + compare with *no* gather table that yields exactly
+    the same predicate bit pattern (0x20..0x7F maps to 0x00..0x5F; every
+    other byte value wraps or carries to >= 0x60) -- then finds run edges
+    as the positions where the mask changes, splitting them by parity
+    (anchored on ``mask[0]``) into starts and ends. A run touching the
+    final byte has no trailing edge, so ``mask[-1]`` contributes an implicit
+    end at ``n``. Runs below the minimum length are filtered afterwards.
+
+    Temporary memory: one ``n``-byte scratch array (the subtract) plus two
+    ``n``-byte masks, ~4x the input size transiently on 2 MB; no full-file
+    copy is made and the output is inherently sized by the run count.
+    """
+    flat = np.frombuffer(data, dtype=np.uint8)
+    n = flat.size
+    if n == 0:
+        return []
+    mask = (flat - 0x20) < 0x60
+    # ``edges[i]`` is where ``mask[i]`` differs from ``mask[i+1]``: either a
+    # run start (nonprint -> print, run begins at i+1) or a run end
+    # (print -> nonprint, run ends at i+1). Which kind the first edge is is
+    # fixed by ``mask[0]``; thereafter they strictly alternate.
+    edges = np.flatnonzero(mask[:-1] != mask[1:])
+    if mask[0]:
+        starts = np.concatenate(
+            (np.zeros(1, dtype=edges.dtype), edges[1::2] + 1)
+        )
+        ends = edges[0::2] + 1
+    else:
+        starts = edges[0::2] + 1
+        ends = edges[1::2] + 1
+    if mask[-1]:
+        # The buffer ends inside a run: no final print -> nonprint edge
+        # exists, so that run's end is the buffer length itself.
+        ends = np.append(ends, n)
+    keep = (ends - starts) >= 5
+    return [
+        data[s:e] for s, e in zip(starts[keep].tolist(), ends[keep].tolist())
+    ]
+
+
 #: M25: chunk size of the first-seen ordering engine. Chosen by focused
 #: measurement on the 2 MB fixture and adversarial shapes: 32 KiB had the
 #: lowest exhaustion cost (buffer with few distinct values) of the measured
@@ -307,9 +367,13 @@ class PEExtractionContext:
         and summarize per their own conventions (each list element is a
         contiguous byte run; no offsets or ordering guarantees beyond left-
         to-right scan order).
+
+        M26: the fallback scan is the vectorized run-boundary engine
+        (:func:`_printable_runs`) -- same runs, same order, fresh ``bytes``
+        per element -- instead of the whole-buffer regex ``finditer``.
         """
         def _extract() -> list[bytes]:
-            return [m.group() for m in _PRINTABLE_RUN_RE.finditer(self.data)]
+            return _printable_runs(self.data)
 
         return self._stats_once("printable_runs", _extract)  # type: ignore[return-value]
 

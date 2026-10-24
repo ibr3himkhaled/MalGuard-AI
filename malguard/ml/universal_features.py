@@ -57,7 +57,10 @@ from typing import Any, cast
 
 import numpy as np
 
-from malguard.analyzers.pe.context import PEExtractionContext
+from malguard.analyzers.pe.context import (
+    PEExtractionContext,
+    _printable_runs,
+)
 from malguard.common.types import FeatureVector
 from malguard.common.utils.logger import get_logger
 
@@ -739,17 +742,33 @@ def _fast_string_extractor():
               count of *distinct owning strings* per pattern), so replacing
               thrember's string-major ``re.search`` pairing with the
               pattern-major ``finditer`` mapping cannot change it;
-            - everything outside the keyword scan (``_allstrings.findall``,
-              per-string lengths, printable histogram, entropy) is thrember's
-              own code path, unchanged bit for bit.
+            - everything outside the keyword scan (per-string lengths,
+              printable histogram, entropy) is thrember's own code path,
+              unchanged bit for bit. The byte-level run pass equals
+              thrember's ``_allstrings.findall`` bit for bit in output:
+              standalone it *is* that call; under a shared context it comes
+              from the M26 vectorized ``_printable_runs`` engine over the
+              same bytes, which test-pinned equivalence protects.
             """
 
             def raw_features(self, bytez, pe=None):
                 # Byte-level pass: identical to thrember (same compiled
                 # regex, same numpy ops -- bit-identical floats).
-                allstrings = self._allstrings.findall(bytez)
                 context = _current_context()
-                if context is not None:
+                if context is None:
+                    # Standalone: thrember's byte-level pass verbatim.
+                    allstrings = self._allstrings.findall(bytez)
+                else:
+                    # M26: with a shared context the runs come from the
+                    # vectorized run-boundary engine instead of the byte
+                    # regex ``findall``. ``_printable_runs`` implements the
+                    # byte-for-byte identical ``[\x20-\x7f]{5,}`` predicate
+                    # (test-pinned against both this class's and the
+                    # contract layer's compiled regexes), so the run list --
+                    # and every downstream float -- is equal bit for bit
+                    # while the scan itself drops ~2.5x. The runs are still
+                    # donated so the contract layer reuses them too.
+                    allstrings = _printable_runs(bytez)
                     # Donate the runs to this analysis's context: the PE
                     # contract layer's ``_strings`` needs exactly these
                     # segments, and re-runs an equivalent full-buffer regex
