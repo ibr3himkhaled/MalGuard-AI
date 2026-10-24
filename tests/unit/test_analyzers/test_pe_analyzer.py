@@ -16,7 +16,10 @@ from malguard.analyzers.pe.raw_record import (
 )
 from malguard.common.constants import PE_EXTENSIONS
 from malguard.common.types import FeatureVector
+from malguard.execution.worker import _structural_validation_evidence
 from malguard.ml.pe_schema import FEATURE_NAMES as PE_CONTRACT_NAMES
+from malguard.validation.pe import validate_pe_structure
+from malguard.validation.result import StructuralStatus
 
 
 class TestPEAnalyzer:
@@ -539,3 +542,339 @@ class TestSharedExtractionContext:
             got = results.pop(path.name)
             assert got == want
         assert not results  # every thread delivered exactly its own file's result
+
+
+class TestSharedValidationBoundary:
+    """M18: validation and extraction consume one immutable byte snapshot.
+
+    The worker creates a single ``PEExtractionContext`` per analysis and hands
+    the same snapshot to ``extract_features`` and to the structural validator
+    (``validate_pe_structure(path, data=...)``). The pre-change worker pipeline
+    physically read the file three times per analysis (one read in extraction,
+    one in the validator, one inside validation's ``lief.parse(str(path))``).
+    These tests prove the reduction on real reads, the exact byte binding
+    between the two stages, unchanged verdicts, unchanged legacy behaviour,
+    and isolation between analyses.
+    """
+
+    # --- A. read reuse (physical reads, not wrapper calls) --------------------
+
+    def test_worker_flow_reads_the_file_exactly_once(
+        self, realistic_pe_bytes: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The shared worker stage sequence: 3 physical reads -> 1.
+
+        Counters are Python-visible ``read_bytes`` and LIEF parses (a
+        path-parse is a full physical read performed inside LIEF; a bytes-parse
+        reads nothing from disk). LIEF's entry points are wrapped *only* around
+        the validator call -- M17 proved that wrapping them across a full
+        extraction corrupts third-party parse internals.
+        """
+        import builtins
+
+        path = tmp_path / "flow.exe"
+        path.write_bytes(realistic_pe_bytes)
+        counts = {"read_bytes": 0, "open": 0, "lief_path": 0, "lief_bytes": 0}
+        real_read = Path.read_bytes
+        real_open = builtins.open
+
+        def counting_read(self_path, *args, **kwargs):
+            counts["read_bytes"] += 1
+            return real_read(self_path, *args, **kwargs)
+
+        def counting_open(file, mode="r", *args, **kwargs):
+            if "b" in mode and Path(str(file)).resolve() == path.resolve():
+                counts["open"] += 1
+            return real_open(file, mode, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_bytes", counting_read)
+        monkeypatch.setattr(builtins, "open", counting_open)
+
+        # Extraction first, exactly as the worker does (reads not yet patched
+        # with anything LIEF-sensitive).
+        context = PEExtractionContext.from_file(path)
+        features = PEAnalyzer().extract_features(path, context=context)
+        read_during_extraction = counts["read_bytes"]
+
+        # Then the structural-validation stage over the same snapshot, with
+        # its parse entry points instrumented for the single call.
+        import lief
+
+        real_path_parse = lief.parse
+        real_pe_parse = lief.PE.parse
+
+        def counting_path_parse(obj, *args, **kwargs):
+            if isinstance(obj, (str, Path)):
+                counts["lief_path"] += 1
+            return real_path_parse(obj, *args, **kwargs)
+
+        def counting_pe_parse(obj, *args, **kwargs):
+            if isinstance(obj, (bytes, bytearray)):
+                counts["lief_bytes"] += 1
+            return real_pe_parse(obj, *args, **kwargs)
+
+        monkeypatch.setattr("lief.parse", counting_path_parse)
+        monkeypatch.setattr("lief.PE.parse", counting_pe_parse)
+        evidence = validate_pe_structure(path, data=context.data)
+
+        assert len(features) > 300  # full extraction really happened
+        assert evidence.status is StructuralStatus.VALIDATED
+        assert counts["read_bytes"] == 1 == read_during_extraction, counts
+        assert counts["open"] == 0, counts
+        assert counts["lief_path"] == 0, counts  # no LIEF disk read anywhere
+        assert counts["lief_bytes"] == 1, counts  # validator parsed from RAM
+
+    def test_legacy_flow_is_measured_for_the_record(
+        self, realistic_pe_bytes: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The pre-change sequence, instrumented exactly the same way."""
+        import builtins
+
+        path = tmp_path / "legacy-flow.exe"
+        path.write_bytes(realistic_pe_bytes)
+        counts = {"read_bytes": 0, "open": 0, "lief_path": 0}
+        real_read = Path.read_bytes
+        real_open = builtins.open
+        import lief
+
+        real_path_parse = lief.parse
+
+        def counting_read(self_path, *args, **kwargs):
+            counts["read_bytes"] += 1
+            return real_read(self_path, *args, **kwargs)
+
+        def counting_open(file, mode="r", *args, **kwargs):
+            if "b" in mode and Path(str(file)).resolve() == path.resolve():
+                counts["open"] += 1
+            return real_open(file, mode, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_bytes", counting_read)
+        monkeypatch.setattr(builtins, "open", counting_open)
+
+        analyzer = PEAnalyzer()
+        features = analyzer.extract_features(path)  # no LIEF wraps yet
+        read_during_extraction = counts["read_bytes"]
+
+        def counting_path_parse(obj, *args, **kwargs):
+            if isinstance(obj, (str, Path)):
+                counts["lief_path"] += 1
+            return real_path_parse(obj, *args, **kwargs)
+
+        monkeypatch.setattr("lief.parse", counting_path_parse)
+        validate_pe_structure(path)
+
+        assert counts["read_bytes"] == 2, counts  # extraction + validator
+        assert read_during_extraction == 1, counts
+        assert counts["open"] == 0, counts
+        assert counts["lief_path"] == 1, counts  # LIEF read the file itself
+        assert len(features) > 300
+
+    # --- B. validation/extraction binding -------------------------------------
+
+    def test_validator_parses_the_exact_extraction_snapshot(
+        self, realistic_pe_bytes: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``validate_pe_structure(path, data=context.data)`` gets those bytes.
+
+        Identity (``is``) on the object handed to LIEF: the authoritative
+        verdict is about the very ``bytes`` object extraction consumed, which
+        is stronger than value equality on a copy.
+        """
+        import lief
+
+        path = tmp_path / "bound.exe"
+        path.write_bytes(realistic_pe_bytes)
+        context = PEExtractionContext.from_file(path)
+        captured: list[object] = []
+        real_parse = lief.PE.parse
+        monkeypatch.setattr(
+            "lief.PE.parse",
+            lambda obj, *a, **kw: captured.append(obj) or real_parse(obj, *a, **kw),
+        )
+
+        result = validate_pe_structure(path, data=context.data)
+
+        assert result.status is StructuralStatus.VALIDATED
+        assert len(captured) == 1
+        assert captured[0] is context.data
+
+    def test_file_deleted_after_snapshot_still_validates_it(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        """Policy: the snapshot, not the disk, is the validation subject.
+
+        A file that disappears after the worker took its snapshot must not
+        make the pipeline crash its validation stage; the verdict is about the
+        bytes that were actually captured and analyzed. Equally, no second
+        disk read is spent re-verifying the snapshot (documented limitation:
+        post-snapshot disk modifications are invisible to the analysis).
+        """
+        path = tmp_path / "ephemeral.exe"
+        path.write_bytes(realistic_pe_bytes)
+        context = PEExtractionContext.from_file(path)
+        path.unlink()
+
+        result = validate_pe_structure(path, data=context.data)
+        assert result.status is StructuralStatus.VALIDATED
+
+    def test_missing_file_evidence_classification_is_preserved(
+        self, tmp_path: Path
+    ) -> None:
+        """Legacy (data=None) evidence for a missing file stays INDETERMINATE."""
+        evidence = _structural_validation_evidence("pe", tmp_path / "ghost.bin")
+        assert evidence["status"] == "indeterminate"
+        assert "could not be read" in evidence["reason"]
+
+    def test_shared_evidence_is_identical_to_legacy_evidence(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        """Same verdict either way, at the stage the worker actually calls."""
+        path = tmp_path / "same-verdict.exe"
+        path.write_bytes(realistic_pe_bytes)
+        legacy = _structural_validation_evidence("pe", path)
+        shared = _structural_validation_evidence(
+            "pe", path, data=PEExtractionContext.from_file(path).data
+        )
+        assert legacy == shared
+        assert shared["status"] == "validated"
+
+    # --- C. feature parity ----------------------------------------------------
+
+    def test_caller_context_and_self_built_context_agree_exactly(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        """extract_features(path) == extract_features(path, context=own)."""
+        path = tmp_path / "parity.exe"
+        path.write_bytes(realistic_pe_bytes)
+        features = PEAnalyzer().extract_features(path)
+        with_context = PEAnalyzer().extract_features(
+            path, context=PEExtractionContext.from_file(path)
+        )
+        assert with_context == features
+        assert "cc_RELOCS_STRIPPED" in with_context
+
+    # --- D/E. invalid input and validation failures ---------------------------
+
+    def test_non_pe_snapshot_is_invalid_and_extraction_stays_honest(
+        self, tmp_path: Path
+    ) -> None:
+        """Garbage bytes: INVALID evidence and an honest (partial) vector."""
+        path = tmp_path / "gone.exe"
+        garbage = b"MZ" + b"\xCC" * 300
+
+        result = validate_pe_structure(path, data=garbage)
+        assert result.status is StructuralStatus.INVALID
+        assert not result.downstream_eligible
+
+        features = PEAnalyzer().extract_features(
+            path, context=PEExtractionContext(data=garbage, file_path=path)
+        )
+        assert "cc_RELOCS_STRIPPED" not in features
+
+    def test_truncation_preserves_the_historical_verdict_grades(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        """A 64-byte stub is INVALID by the same prechecks as a disk read."""
+        context = PEExtractionContext(
+            data=realistic_pe_bytes[:64], file_path=tmp_path / "stub.exe"
+        )
+        stub = validate_pe_structure(context.file_path, data=context.data)
+        assert stub.status is StructuralStatus.INVALID
+        assert "dos_header" in stub.failed_checks or "e_lfanew_bounds" in stub.failed_checks
+        assert not stub.downstream_eligible
+
+    # --- F. isolation ---------------------------------------------------------
+
+    def test_sequential_analyses_bind_each_to_its_own_snapshot(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        """Two files, two contexts: no verdict or features cross over."""
+        file_a = tmp_path / "s-a.exe"
+        file_a.write_bytes(realistic_pe_bytes)
+        file_b = tmp_path / "s-b.exe"
+        file_b.write_bytes(realistic_pe_bytes + b"\x07" * 1024)
+        context_a = PEExtractionContext.from_file(file_a)
+        context_b = PEExtractionContext.from_file(file_b)
+        assert context_a.data is not context_b.data
+
+        verdict_b = validate_pe_structure(file_b, data=context_b.data)
+        features_a = PEAnalyzer().extract_features(file_a, context=context_a)
+        assert verdict_b.status is StructuralStatus.VALIDATED
+        assert features_a["file_size"] == len(context_a.data)
+        assert features_a["entropy"] != 0.0
+
+    def test_concurrent_analyses_cannot_share_snapshots(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        """Threads, one context each, simultaneous: every result is its own."""
+        import threading
+
+        files: list[Path] = []
+        contexts: list[PEExtractionContext] = []
+        for i in range(2):
+            path = tmp_path / f"t{i}.exe"
+            data = realistic_pe_bytes + b"\x07" * (1024 * (i + 1))
+            path.write_bytes(data)
+            files.append(path)
+            contexts.append(PEExtractionContext.from_file(path))
+
+        def run_stage_pair(path: Path, context: PEExtractionContext) -> tuple:
+            return (
+                PEAnalyzer().extract_features(path, context=context),
+                validate_pe_structure(path, data=context.data),
+            )
+
+        expected = [
+            run_stage_pair(path, context)
+            for path, context in zip(files, contexts, strict=True)
+        ]
+
+        barrier = threading.Barrier(len(contexts))
+        results: dict[str, tuple] = {}
+        errors: list[BaseException] = []
+
+        def worker(path: Path, context: PEExtractionContext) -> None:
+            barrier.wait()
+            try:
+                results[path.name] = run_stage_pair(path, context)
+            except BaseException as exc:  # noqa: BLE001 - surfaced by the test
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(target=worker, args=(path, context))
+            for path, context in zip(files, contexts, strict=True)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert not errors
+        for path, _context, want in zip(files, contexts, expected, strict=True):
+            got_features, got_verdict = results.pop(path.name)
+            assert got_features == want[0]
+            assert got_verdict.status == want[1].status
+        assert not results
+
+    # --- G. legacy callers ----------------------------------------------------
+
+    def test_base_and_non_pe_signatures_unchanged(self) -> None:
+        """The abstract surface and other analyzers do not grow the kwarg."""
+        import inspect
+
+        from malguard.analyzers.apk.analyzer import APKAnalyzer
+        from malguard.analyzers.base import BaseAnalyzer
+
+        base_params = list(inspect.signature(BaseAnalyzer.extract_features).parameters)
+        apk_params = list(inspect.signature(APKAnalyzer.extract_features).parameters)
+        assert "context" not in base_params
+        assert "context" not in apk_params
+        # ...and PE's own override keeps every original parameter name.
+        pe_params = list(inspect.signature(PEAnalyzer.extract_features).parameters)
+        assert pe_params == [
+            "self",
+            "file_path",
+            "defaults_out",
+            "contract_defaults_out",
+            "context",
+        ]

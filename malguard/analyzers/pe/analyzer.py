@@ -37,6 +37,7 @@ class PEAnalyzer(BaseAnalyzer):
         *,
         defaults_out: set[str] | None = None,
         contract_defaults_out: set[str] | None = None,
+        context: PEExtractionContext | None = None,
     ) -> FeatureVector:
         """Static PE features, the EMBER2024 features, and the PE 1.2.0 contract.
 
@@ -70,11 +71,19 @@ class PEAnalyzer(BaseAnalyzer):
         ``bytes`` snapshot is handed to all three layers. The snapshot cannot
         observe a file changing between layers; every layer still parses with
         its own library, and the "cannot derive" fallbacks are unchanged.
+
+        M18: ``context`` (optional) lets the caller hand in an already-built
+        shared context -- the worker creates one per analysis and passes the
+        identical snapshot to the structural-validation stage, so validation
+        and extraction are provably about the same bytes. When it is None
+        (every historical caller) this method builds its own context exactly
+        as in M17.
         """
-        try:
-            context = PEExtractionContext.from_file(file_path)
-        except OSError:
-            context = None  # each layer keeps its historical failure behaviour
+        if context is None:
+            try:
+                context = PEExtractionContext.from_file(file_path)
+            except OSError:
+                context = None  # each layer keeps its historical failure behaviour
         features: FeatureVector = {
             **extract_pe_features(file_path, context=context),
             **(

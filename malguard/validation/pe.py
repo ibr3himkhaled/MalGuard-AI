@@ -206,23 +206,41 @@ def _prechecks(
     )
 
 
-def validate_pe_structure(path: Path) -> StructuralValidationResult:
-    """Run bounded structural checks plus the LIEF authoritative check."""
+def validate_pe_structure(
+    path: Path, *, data: bytes | None = None
+) -> StructuralValidationResult:
+    """Run bounded structural checks plus the LIEF authoritative check.
+
+    M18: ``data`` (optional) is the analysis's immutable byte snapshot,
+    already read from this exact file by the caller (the worker's shared
+    ``PEExtractionContext``). When it is given, nothing here touches the
+    filesystem -- the bounded prechecks and the authoritative LIEF check both
+    run over the snapshot, so a validation verdict is always a statement about
+    the same bytes the extraction stage consumed. The snapshot content is
+    gated by the prechecks regardless of origin (MZ + ``PE\\0\\0`` signatures
+    are required before LIEF is consulted, so ``lief.PE.parse``'s forced-PE
+    interpretation cannot disagree with the historical auto-detecting
+    ``lief.parse(str(path))`` for any input that reaches it). When ``data`` is
+    absent the historical behaviour is preserved exactly: the file is read
+    here (OSError classified as INDETERMINATE) and LIEF parses from the path.
+    """
     checks: list[CheckOutcome] = []
     lief_error: str | None = None
     lief_missing = False
     lief_ok = False
+    shared_snapshot = data is not None
 
-    try:
-        data = path.read_bytes()
-    except OSError as exc:
-        return StructuralValidationResult(
-            file_type="pe",
-            status=StructuralStatus.INDETERMINATE,
-            validator=_validator_id(),
-            complete=False,
-            reason=f"file could not be read: {type(exc).__name__}",
-        )
+    if data is None:
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            return StructuralValidationResult(
+                file_type="pe",
+                status=StructuralStatus.INDETERMINATE,
+                validator=_validator_id(),
+                complete=False,
+                reason=f"file could not be read: {type(exc).__name__}",
+            )
 
     try:
         _prechecks(data, checks)
@@ -249,7 +267,10 @@ def validate_pe_structure(path: Path) -> StructuralValidationResult:
     try:
         import lief  # noqa: PLC0415 - optional dependency, checked per call
 
-        binary = lief.parse(str(path))
+        if shared_snapshot:
+            binary = lief.PE.parse(data)
+        else:
+            binary = lief.parse(str(path))
         if binary is None:
             checks.append(
                 CheckOutcome(

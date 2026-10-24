@@ -19,6 +19,11 @@ import sys
 import traceback
 from pathlib import Path
 
+# PE is currently the only analyzer with a cross-stage shared context
+# (M17/M18): the worker hands one context to extraction and the same bytes to
+# the structural-validator stage.
+from malguard.analyzers.pe.analyzer import PEAnalyzer
+from malguard.analyzers.pe.context import PEExtractionContext
 from malguard.execution.contracts import (
     AnalysisJob,
     apply_limits,
@@ -68,17 +73,45 @@ def run_job(job: AnalysisJob, send) -> None:
         if not path.is_file():
             raise FileNotFoundError(f"upload no longer exists: {path.name}")
         analyzer = analyzer_router.get_analyzer(job.file_type)
+        # M18: one immutable byte snapshot per analysis, for the one analyzer
+        # that supports it (PE today). Extraction and the structural-validation
+        # stage both consume this exact snapshot, so a VALIDATED verdict and
+        # the feature vector can never be statements about two different
+        # versions of the file -- the pre-change pipeline could even read the
+        # file separately at each stage and disagree with itself. The object
+        # lives only in this call frame: no global, nothing shared between
+        # concurrent analyses, dropped when the job returns. An OSError here
+        # leaves ``shared_context`` None and every stage keeps its historical
+        # read-and-classify behaviour.
+        shared_context: PEExtractionContext | None = None
+        if isinstance(analyzer, PEAnalyzer):
+            try:
+                shared_context = PEExtractionContext.from_file(path)
+            except OSError:
+                shared_context = None
         # M13 WS-C: origin collectors for policy-filled feature values. The
         # vector is whatever the analyzer returns; the collectors only ever
         # receive feature *names* that are already part of that vector.
         defaults_out: set[str] = set()
         contract_defaults_out: set[str] = set()
-        features = analyzer.extract_features(
+        if shared_context is not None:
+            features = analyzer.extract_features(
+                path,
+                defaults_out=defaults_out,
+                contract_defaults_out=contract_defaults_out,
+                context=shared_context,  # type: ignore[misc]  # pe-only kwarg
+            )
+        else:
+            features = analyzer.extract_features(
+                path,
+                defaults_out=defaults_out,
+                contract_defaults_out=contract_defaults_out,
+            )
+        structural = _structural_validation_evidence(
+            job.file_type,
             path,
-            defaults_out=defaults_out,
-            contract_defaults_out=contract_defaults_out,
+            data=None if shared_context is None else shared_context.data,
         )
-        structural = _structural_validation_evidence(job.file_type, path)
         extraction = _extraction_provenance(
             job.file_type,
             analyzer.file_type,
@@ -148,8 +181,14 @@ _FORMAT_VALIDATORS = {
 _CONTRACT_TYPES = frozenset({"pdf", "apk", "pe"})
 
 
-def _structural_validation_evidence(file_type: str, path: Path) -> dict | None:
+def _structural_validation_evidence(
+    file_type: str, path: Path, *, data: bytes | None = None
+) -> dict | None:
     """Structural evidence for one upload: never None on a completed run.
+
+    M18: ``data`` (optional) is the analysis's shared byte snapshot; when it
+    is given the format validator runs over those bytes instead of rereading
+    the file (PE only today -- other formats ignore it and read as before).
 
     A format without a validator gets an explicit ``NOT_CHECKED`` record --
     absence of validation is evidence about the *pipeline*, not about the
@@ -170,7 +209,7 @@ def _structural_validation_evidence(file_type: str, path: Path) -> dict | None:
         else:
             module_name, _, attr = entry.partition(":")
             validator = getattr(importlib.import_module(module_name), attr)
-            result = validator(path)
+            result = validator(path) if data is None else validator(path, data=data)
         return result.as_dict()
     except Exception as exc:  # noqa: BLE001 - evidence stage, never a job killer
         return {

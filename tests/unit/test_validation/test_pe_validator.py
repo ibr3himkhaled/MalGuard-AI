@@ -219,3 +219,132 @@ class TestBoundaries:
         assert result.status is StructuralStatus.INVALID
         assert pe_module._PE_ALSO_READABLE == b"MZ"  # the signature matched
         assert not result.downstream_eligible
+
+
+class TestSharedSnapshotData:
+    """M18: the worker hands the validator the analysis' shared byte snapshot.
+
+    The bytes came from the same file moments earlier (the worker's shared
+    ``PEExtractionContext``). The verdict must be identical to validating from
+    the file directly, must be a statement about exactly those bytes (never
+    about whatever sits at the path *now*), and must not touch the filesystem.
+    """
+
+    def test_shared_bytes_reach_the_identical_verdict(self, tmp_path: Path) -> None:
+        data = build_valid_pe()
+        target = tmp_path / "shared.bin"
+        target.write_bytes(data)
+        legacy = validate_pe_structure(target)
+        shared = validate_pe_structure(target, data=data)
+        assert shared.as_dict() == legacy.as_dict()
+        assert shared.status is StructuralStatus.VALIDATED
+
+    def test_shared_bytes_never_touch_the_filesystem(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import builtins
+
+        data = build_valid_pe()
+        target = tmp_path / "shared.bin"
+        target.write_bytes(data)
+        counts = {"read_bytes": 0, "binary_open": 0, "lief_path_parse": 0}
+        real_read = Path.read_bytes
+        real_open = builtins.open
+        import lief
+
+        real_path_parse = lief.parse
+
+        def counting_read(self, *args, **kwargs):
+            counts["read_bytes"] += 1
+            return real_read(self, *args, **kwargs)
+
+        def counting_open(file, mode="r", *args, **kwargs):
+            if "b" in mode and Path(str(file)).resolve() == target.resolve():
+                counts["binary_open"] += 1
+            return real_open(file, mode, *args, **kwargs)
+
+        def counting_path_parse(obj, *args, **kwargs):
+            if isinstance(obj, (str, Path)):
+                counts["lief_path_parse"] += 1
+            return real_path_parse(obj, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_bytes", counting_read)
+        monkeypatch.setattr(builtins, "open", counting_open)
+        monkeypatch.setattr("lief.parse", counting_path_parse)
+
+        result = validate_pe_structure(target, data=data)
+
+        assert counts == {"read_bytes": 0, "binary_open": 0, "lief_path_parse": 0}
+        assert result.status is StructuralStatus.VALIDATED
+
+    def test_the_snapshot_is_the_verdicts_subject_not_the_path(
+        self, tmp_path: Path
+    ) -> None:
+        """Same verdict must hold when the bytes came from elsewhere."""
+        result = validate_pe_structure(tmp_path / "never-existed.bin", data=build_valid_pe())
+        assert result.status is StructuralStatus.VALIDATED
+
+    def test_invalid_shared_bytes_are_invalid(self, tmp_path: Path) -> None:
+        data = b"MZ" + b"\x87" * 500  # MZ prefix only -- the classic refusal
+        result = validate_pe_structure(tmp_path / "gone.bin", data=data)
+        assert result.status is StructuralStatus.INVALID
+        assert "e_lfanew_bounds" in result.failed_checks
+
+    def test_a_failed_shared_validation_cannot_be_bypassed(
+        self, tmp_path: Path
+    ) -> None:
+        """A HALF-file that is still structurally stub-prone: the verdict for
+        the *snapshot bytes* is what the pipeline gets -- nothing downstream
+        can re-run "validation" against the disk image and get VALIDATED."""
+        data = build_valid_pe()
+        doc = bytearray(data)
+        doc[0x40 : 0x44] = b"XXXX"  # destroy the PE signature in the snapshot
+        result = validate_pe_structure(tmp_path / "gone.bin", data=bytes(doc))
+        assert result.status is StructuralStatus.INVALID
+        assert "pe_signature" in result.failed_checks
+        assert not result.downstream_eligible
+
+    def test_parser_states_are_preserved_for_shared_bytes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def _boom(*_a: object, **_k: object) -> object:
+            raise RuntimeError("parser exploded")
+
+        monkeypatch.setattr("lief.PE.parse", _boom)
+        result = validate_pe_structure(tmp_path / "shared.bin", data=build_valid_pe())
+        assert result.status is StructuralStatus.INDETERMINATE
+        assert "RuntimeError" in result.reason
+
+    def test_legacy_call_is_unchanged(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without ``data`` the validator reads the file itself (M10 legacy)."""
+        import builtins
+
+        data = build_valid_pe()
+        target = tmp_path / "legacy.bin"
+        target.write_bytes(data)
+        counts = {"read_bytes": 0, "binary_open": 0}
+        real_read = Path.read_bytes
+        real_open = builtins.open
+
+        def counting_read(self, *args, **kwargs):
+            counts["read_bytes"] += 1
+            return real_read(self, *args, **kwargs)
+
+        def counting_open(file, mode="r", *args, **kwargs):
+            if "b" in mode and Path(str(file)).resolve() == target.resolve():
+                counts["binary_open"] += 1
+            return real_open(file, mode, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_bytes", counting_read)
+        monkeypatch.setattr(builtins, "open", counting_open)
+        legacy = validate_pe_structure(target)
+        monkeypatch.setattr(Path, "read_bytes", real_read)
+        monkeypatch.setattr(builtins, "open", real_open)
+
+        assert counts["read_bytes"] == 1, "the legacy call reads the file itself"
+        assert counts["binary_open"] == 0
+        shared = validate_pe_structure(target, data=data)
+        assert legacy.as_dict() == shared.as_dict()
+        assert legacy.status is StructuralStatus.VALIDATED
