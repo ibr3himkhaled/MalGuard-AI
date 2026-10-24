@@ -55,6 +55,7 @@ import numpy as np
 
 if TYPE_CHECKING:
     import lief
+    import pefile
 
 #: Byte class both extraction layers segment on: printable ASCII ``0x20-0x7F``,
 #: runs of at least 5. thrember's ``StringExtractor`` and the PE contract's
@@ -72,9 +73,13 @@ class PEExtractionContext:
 
     ``parsed_binary`` adds the M19 lazily-cached LIEF parse of those bytes;
     ``byte_counts`` / ``first_seen_order`` / ``printable_runs`` add the M21
-    lazily-cached byte-level statistics, and ``overlay_counts`` /
-    ``overlay_first_seen_order`` the M22 overlay-tail statistics keyed by
-    the caller's own verified overlay offset. All the private state lives
+    lazily-cached byte-level statistics, ``overlay_counts`` /
+    ``overlay_first_seen_order`` the M22 overlay-tail statistics keyed by the
+    caller's own verified overlay offset, and ``pefile_binary`` the M23
+    one-per-analysis ``pefile.PE`` parse shared by the EMBER feature path and
+    the contract/raw-record path (identical configuration, verified in M23:
+    pefile's module default ``fast_load=False`` is exactly what the contract
+    layer used to pass explicitly). All the private state lives
     outside the dataclass fields (the object stays frozen, hashes, and
     reprs on ``data``/``file_path`` only) and dies with the object, so two
     analyses of the same path can never share parser or statistics state.
@@ -92,6 +97,10 @@ class PEExtractionContext:
         object.__setattr__(self, "_parsed", False)
         object.__setattr__(self, "_stats_lock", threading.Lock())
         object.__setattr__(self, "_stats_cache", dict[str, object]())
+        object.__setattr__(self, "_pefile_lock", threading.Lock())
+        object.__setattr__(self, "_pefile", None)
+        object.__setattr__(self, "_pefile_error", None)
+        object.__setattr__(self, "_pefile_parsed", False)
 
     @classmethod
     def from_file(cls, file_path: Path) -> "PEExtractionContext":
@@ -281,3 +290,48 @@ class PEExtractionContext:
                 f"{len(self.data)} bytes; callers guard "
                 f"offset < len(data) before asking for overlay statistics"
             )
+
+    # ------------------------------------------------- M23: shared pefile
+
+    def pefile_binary(self) -> "pefile.PE":
+        """The pefile parse of the snapshot, built once (M23).
+
+        Before M23 the EMBER layer's extractor and the PE contract layer each
+        constructed their own ``pefile.PE`` over the same immutable snapshot
+        (identical configuration: pefile's module default ``fast_load=False``,
+        which performs the same ``full_load()`` the contract layer's explicit
+        constructor argument triggered). :meth:`pefile_binary` builds the
+        single compatible parse at most once per context, thread-guarded like
+        the M19 LIEF accessor, and caches *both* outcomes:
+
+        - success: every consumer receives the identical instance. The object
+          is read-only by all consumers (both use it observationally; the
+          only state-changing call ever made on it was the contract's
+          ``close()``, which for a ``data=bytes`` parse is a no-op beyond
+          ``gc.collect()`` -- ownership shifts to this context, whose death
+          releases the object, mirroring the M19 LIEF binary);
+        - failure: the same exception object is re-raised to every later
+          caller, so each consumer keeps its *own* established classification
+          (thrember treats a failed parse as ``pe=None``; the contract layers
+          its ``PEFeatureExtractionError`` fallbacks) without any second
+          construction attempt.
+        """
+        def _build() -> "pefile.PE":
+            import pefile
+
+            return pefile.PE(data=self.data, fast_load=False)
+
+        with self._pefile_lock:  # type: ignore[attr-defined]
+            if self._pefile_parsed:  # type: ignore[attr-defined]
+                if self._pefile_error is not None:  # type: ignore[attr-defined]
+                    raise self._pefile_error  # type: ignore[attr-defined]
+                return self._pefile  # type: ignore[attr-defined]
+            try:
+                value = _build()
+                object.__setattr__(self, "_pefile", value)
+                return value
+            except BaseException as error:
+                object.__setattr__(self, "_pefile_error", error)
+                raise
+            finally:
+                object.__setattr__(self, "_pefile_parsed", True)

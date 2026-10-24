@@ -815,6 +815,19 @@ def build_pe_raw_record(
     arithmetic: only the runs and the counts are shared. Standalone callers
     (``data=`` or neither) compute all statistics locally, exactly as
     before.
+
+    M23: when a shared context is supplied, the record is assembled from the
+    context's ``pefile_binary()`` parse -- the *same configuration*, verified
+    under the installed pefile 2024.8.26 (its module default
+    ``fast_load=False``, which performs the ``full_load()`` this function
+    used to request explicitly), at most once per analysis, shared with the
+    EMBER feature path. Failure semantics are unchanged: a parse failure
+    (fresh or re-raised from the cached attempt) goes through the same two
+    ``except`` branches below, so ``PEFeatureExtractionError`` classification
+    is untouched. The shared object is context-owned (both consumers use it
+    observationally), so this function only closes a parse it constructed
+    itself; a ``data=bytes`` ``close()`` is a no-op beyond ``gc.collect()``,
+    and the object is released with the context.
     """
     if data is None and context is not None:
         data = context.data
@@ -828,12 +841,19 @@ def build_pe_raw_record(
 
     counts: np.ndarray | None = None
     runs: list[bytes] | None = None
-    if context is not None:
+    # Shared only when the snapshot matches the context's own bytes: shared
+    # statistics and the shared pefile parse are context-owned and must never
+    # mix with a different explicit snapshot.
+    shared_ownership = context is not None and data is context.data
+    if shared_ownership:
         counts = context.byte_counts()
         runs = context.printable_runs()
 
     try:
-        pe = pefile.PE(data=data, fast_load=False)
+        if shared_ownership:
+            pe = context.pefile_binary()
+        else:
+            pe = pefile.PE(data=data, fast_load=False)
     except pefile.PEFormatError as exc:
         raise PEFeatureExtractionError(
             f"{file_path.name} is not a parseable PE: {exc}"
@@ -867,7 +887,8 @@ def build_pe_raw_record(
             "pefilewarnings": list(pe.get_warnings()),
         }
     finally:
-        pe.close()
+        if not shared_ownership:
+            pe.close()
 
 
 def extract_pe_contract_features(

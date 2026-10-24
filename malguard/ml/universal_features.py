@@ -401,7 +401,6 @@ def _get_extractor():
     """Return the process-wide ``thrember`` extractor (imported lazily)."""
     global _extractor
     if _extractor is None:
-        from thrember import PEFeatureExtractor
         from thrember.features import (
             ByteHistogram as ThremberByteHistogram,
         )
@@ -413,7 +412,7 @@ def _get_extractor():
         )
         from thrember.features import StringExtractor as ThremberStringExtractor
 
-        _extractor = PEFeatureExtractor()
+        _extractor = _fast_pe_feature_extractor()
         _extractor.features = [
             _fast_byte_histogram()
             if type(feature) is ThremberByteHistogram
@@ -428,6 +427,65 @@ def _get_extractor():
         ]
         _extractor.dim = sum(fe.dim for fe in _extractor.features)
     return _extractor
+
+
+_fast_pe_feature_extractor_cls: type | None = None
+
+
+def _fast_pe_feature_extractor():
+    """The production extractor with a shared-parse ``raw_features`` (M23).
+
+    thrember's ``PEFeatureExtractor.raw_features`` begins by constructing its
+    own ``pefile.PE(data=bytez)`` and handing it to every feature -- a full
+    parse (~44 ms on 2 MB) whose result then duplicates the parse the PE
+    contract layer performs in the same analysis. M23's compatibility audit
+    established (under the installed pefile 2024.8.26) that pefile's module
+    default is ``fast_load=False`` (which runs ``full_load()``), so thrember's
+    implicit parse configuration is byte-for-byte the contract layer's
+    explicit ``fast_load=False`` one, and
+    every thrember feature only ever *reads* the parsed object.
+
+    This application-owned subclass (installed by :func:`_get_extractor`,
+    the same substitution point M20–M22 used) copies thrember's
+    ``raw_features`` body verbatim and replaces only the parse construction:
+    inside a shared analysis it asks the context for the at-most-once
+    ``pefile_binary()`` parse, falling back to the exact historical
+    ``pe=None`` behaviour on the same exceptions thrember catches. Without a
+    suitable context the original method runs unchanged, so standalone
+    callers and independent training extractors keep their own parses.
+    """
+    global _fast_pe_feature_extractor_cls
+    if _fast_pe_feature_extractor_cls is None:
+        import pefile
+        from thrember import PEFeatureExtractor as Base
+
+        class FastPEFeatureExtractor(Base):
+            def raw_features(self, bytez):
+                context = _current_context()
+                if context is None or bytez is not context.data:
+                    # thrember's own implementation, verbatim
+                    return super().raw_features(bytez)
+
+                # thrember's body with only its internal parse replaced by
+                # the analysis's shared parse (same construction config
+                # verified above); thrember's failure classification is
+                # preserved exactly: the same exceptions it catches become
+                # pe=None, anything else still propagates to this module's
+                # extract_raw_features fallback.
+                try:
+                    pe = context.pefile_binary()
+                except (pefile.PEFormatError, AttributeError):
+                    pe = None
+                features: dict[str, object] = {
+                    "sha256": hashlib.sha256(bytez).hexdigest()
+                }
+                features.update(
+                    {fe.name: fe.raw_features(bytez, pe) for fe in self.features}
+                )
+                return features
+
+        _fast_pe_feature_extractor_cls = FastPEFeatureExtractor
+    return _fast_pe_feature_extractor_cls()
 
 
 _fast_string_extractor_cls: type | None = None
