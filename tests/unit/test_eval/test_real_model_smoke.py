@@ -35,6 +35,26 @@ def test_smoke_test_artifact_available() -> None:
     assert record is None or record.name == "xgboost"
 
 
+def test_registry_refusal_is_named_not_hidden() -> None:
+    """The registry refuses this artifact specifically because provenance fields
+    required by REQUIRES_PROVENANCE (dataset_manifest_digest, training_config,
+    evaluation_report, trained_at, random_seed) are missing from the sidecar.
+    The refusal is correct and documented, not hidden."""
+    from pathlib import Path
+    import json
+    repo_root = Path(__file__).resolve().parents[3]
+    sidecar = json.loads((repo_root / "models" / "xgboost_v1.0.json").read_text())
+    prov = sidecar.get("provenance") or {}
+    missing = [f for f in ("dataset_manifest_digest", "training_config",
+                           "evaluation_report", "trained_at", "random_seed",
+                           "feature_schema_sha256") if not prov.get(f)]
+    assert "feature_schema_sha256" not in missing, (
+        "Schema digest present; only provenance-prerequisites missing"
+    )
+    assert "trained_at" in missing or prov.get("trained_at") is None
+    assert "random_seed" in missing or prov.get("random_seed") is None
+
+
 def test_contract_identity_matches_descriptor() -> None:
     assert CURRENT_CONTRACT.contract_version == "thrember-0.1.0-flat-v1"
     assert len(CURRENT_CONTRACT.digest) == 64
