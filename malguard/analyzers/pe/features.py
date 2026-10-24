@@ -3,10 +3,14 @@ from __future__ import annotations
 import math
 from collections import Counter
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from malguard.analyzers.pe.context import PEExtractionContext
 from malguard.common.types import FeatureVector
 from malguard.common.utils.logger import get_logger
+
+if TYPE_CHECKING:
+    import numpy as np
 
 logger = get_logger("pe_features")
 
@@ -94,30 +98,48 @@ def _compute_byte_histogram(data: bytes, buckets: int = 16) -> list[float]:
     return [round((count / total) * 100, 4) for count in hist]
 
 
-def _entropy_and_histogram(data: bytes) -> tuple[float, list[float]]:
-    """Entropy and 16-bucket histogram from a *single* pass over ``data``.
+def _entropy_and_histogram(
+    data: bytes, counts: "np.ndarray | None" = None
+) -> tuple[float, list[float]]:
+    """Entropy and 16-bucket histogram from one count source over ``data``.
 
     ``extract_pe_features`` needs both statistics for the raw file; computing
-    them from the one ``Counter`` halves the passes and guarantees the two
-    features can never disagree about the byte counts. The arithmetic matches
-    :func:`_shannon_entropy` / :func:`_compute_byte_histogram` exactly.
+    them from one count source guarantees the two features can never disagree
+    about the byte counts. The arithmetic matches :func:`_shannon_entropy` /
+    :func:`_compute_byte_histogram` exactly.
+
+    M16: the counts came from a single ``Counter`` pass (the previous code
+    scanned the buffer 256 extra times and then iterated every byte again in
+    Python). Values unchanged.
+
+    M24: inside a shared analysis the counts come from
+    ``PEExtractionContext.byte_counts()`` instead of a second full-buffer
+    Python pass -- the identical 256-bin integer counts thrember's
+    byte-histogram and the contract layer already consume, computed once per
+    analysis with one ``np.bincount``. The entropy loop below is unchanged
+    (same ascending byte order, same float operations), so the returned
+    values are bit-identical to the ``Counter`` path for every possible
+    count vector. Standalone callers keep the ``Counter`` pass.
     """
     if not data:
         return 0.0, [0.0] * 16
+    if counts is None:
+        counts = Counter(data)
     total = len(data)
-    counts = Counter(data)
     entropy = 0.0
     for x in range(256):
-        p_x = counts[x] / total
+        p_x = int(counts[x]) / total
         if p_x > 0:
             entropy += -p_x * math.log2(p_x)
     bucket_size = 256 // 16
     hist = [0.0] * 16
-    for byte_value, count in counts.items():
-        idx = byte_value // bucket_size
-        if idx >= 16:
-            idx = 15
-        hist[idx] += count
+    for byte_value in range(256):
+        count = int(counts[byte_value])
+        if count:
+            idx = byte_value // bucket_size
+            if idx >= 16:
+                idx = 15
+            hist[idx] += count
     return entropy, [round((count / total) * 100, 4) for count in hist]
 
 
@@ -173,7 +195,9 @@ def extract_pe_features(
     and the statistics consume the once-read bytes, so the file is neither
     re-read nor re-opened here. Failure behaviour -- the default indicator set
     exactly as before, keyed to the file's actual size -- is unchanged in both
-    branches.
+    branches. M24: the byte counts behind the file entropy and 16-bucket
+    histogram come from the shared context inside an analysis (bit-identical
+    values; the raw-byte ``Counter`` pass remains the standalone path).
     """
     if not file_path.exists():
         logger.warning(f"File not found: {file_path}")
@@ -214,7 +238,16 @@ def extract_pe_features(
     # M16: one counting pass serves both the file entropy and its 16-bucket
     # histogram (the previous code scanned the buffer 256 extra times and then
     # iterated every byte again in Python). Values unchanged.
-    features["entropy"], byte_hist = _entropy_and_histogram(raw_data)
+    # M24: in a shared analysis the counts were already computed once per
+    # analysis (``byte_counts``); the 47 ms full-file ``Counter`` pass this
+    # function used to run over the 2 MB fixture becomes a lookup. The
+    # arithmetic inside is unchanged, so every emitted value is bit-identical.
+    if context is None:
+        features["entropy"], byte_hist = _entropy_and_histogram(raw_data)
+    else:
+        features["entropy"], byte_hist = _entropy_and_histogram(
+            raw_data, context.byte_counts()
+        )
     features["entropy"] = round(features["entropy"], 4)
     for i, val in enumerate(byte_hist):
         features[f"byte_histogram_{i}"] = val
