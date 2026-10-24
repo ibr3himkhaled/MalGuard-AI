@@ -87,7 +87,9 @@ class PEAnalyzer(BaseAnalyzer):
         features: FeatureVector = {
             **extract_pe_features(file_path, context=context),
             **(
-                extract_universal_features(context.data, defaults_out=defaults_out)
+                extract_universal_features(
+                    context.data, defaults_out=defaults_out, context=context
+                )
                 if context is not None
                 else extract_universal_features_from_path(
                     file_path, defaults_out=defaults_out
@@ -98,7 +100,7 @@ class PEAnalyzer(BaseAnalyzer):
             row, zero_filled, _raw = extract_pe_contract_features(
                 file_path,
                 PE_FEATURE_NAMES,
-                data=None if context is None else context.data,
+                context=context,
             )
         except PEFeatureExtractionError as exc:
             logger.info(

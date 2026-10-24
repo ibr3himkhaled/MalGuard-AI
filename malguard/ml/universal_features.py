@@ -49,12 +49,15 @@ module ships a batched, behaviourally identical implementation -- see
 from __future__ import annotations
 
 import hashlib
-from collections import OrderedDict
+import math
+import threading
+from collections import Counter, OrderedDict
 from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
 
+from malguard.analyzers.pe.context import PEExtractionContext
 from malguard.common.types import FeatureVector
 from malguard.common.utils.logger import get_logger
 
@@ -108,6 +111,21 @@ _OPTIONAL_HEADER_KEYS: tuple[tuple[str, str], ...] = (
 STRING_KEYWORDS: tuple[str, ...] = _STRING_KEYWORDS
 
 _extractor = None
+
+# --- M21: per-analysis byte statistics handed to the extractor ------------
+#
+# ``extract_universal_features`` publishes the analysis's shared context on
+# the thread executing the thrember call, and the substituted sub-extractors
+# below consult (and donate to) it. It is thread-local, set just before the
+# single synchronous ``raw_features`` call and cleared in ``finally``: there
+# is no process-level or cross-request state, no other thread can observe
+# another analysis's context, and nothing survives the call.
+_CURRENT_ANALYSIS = threading.local()
+
+
+def _current_context() -> PEExtractionContext | None:
+    """The calling analysis's shared context, if the call runs inside one."""
+    return getattr(_CURRENT_ANALYSIS, "context", None)
 
 
 def stable_string_key(value: str) -> float:
@@ -384,11 +402,23 @@ def _get_extractor():
     global _extractor
     if _extractor is None:
         from thrember import PEFeatureExtractor
+        from thrember.features import (
+            ByteHistogram as ThremberByteHistogram,
+        )
+        from thrember.features import (
+            GeneralFileInfo as ThremberGeneralFileInfo,
+        )
         from thrember.features import StringExtractor as ThremberStringExtractor
 
         _extractor = PEFeatureExtractor()
         _extractor.features = [
-            _fast_string_extractor() if type(feature) is ThremberStringExtractor else feature
+            _fast_byte_histogram()
+            if type(feature) is ThremberByteHistogram
+            else _fast_general_info()
+            if type(feature) is ThremberGeneralFileInfo
+            else _fast_string_extractor()
+            if type(feature) is ThremberStringExtractor
+            else feature
             for feature in _extractor.features
         ]
         _extractor.dim = sum(fe.dim for fe in _extractor.features)
@@ -396,6 +426,92 @@ def _get_extractor():
 
 
 _fast_string_extractor_cls: type | None = None
+_fast_byte_histogram_cls: type | None = None
+_fast_general_info_cls: type | None = None
+
+
+def _fast_byte_histogram():
+    """thrember's ``histogram`` feature fed from the analysis's shared counts.
+
+    thrember already used ``np.bincount`` for this feature, so replacing the
+    full-buffer pass with the context's once-computed counts cannot change
+    the values (identical array, identical ``.tolist()``). Without a shared
+    context the original implementation text runs unchanged.
+    """
+    global _fast_byte_histogram_cls
+    if _fast_byte_histogram_cls is None:
+        from thrember.features import ByteHistogram as Base
+
+        class FastByteHistogram(Base):
+            def raw_features(self, bytez, pe=None):
+                context = _current_context()
+                if context is None:
+                    return super().raw_features(bytez, pe=None)
+                return context.byte_counts().tolist()
+
+        _fast_byte_histogram_cls = FastByteHistogram
+    return _fast_byte_histogram_cls()
+
+
+def _fast_general_info():
+    """thrember's ``general`` feature fed from the shared counts + order.
+
+    thrember's implementation builds ``Counter(bytez)`` -- a pure-Python
+    full-buffer pass (~47 ms on 2 MB) -- and derives its entropy float by
+    iterating ``Counter.values()`` in first-seen value order with sequential
+    ``p * log2(p)`` subtraction. This subclass reproduces that computation
+    bit exactly from shared integer counts plus the context's first-seen
+    order (same counts, same iteration order, same ops), without the
+    Counter pass. Everything else (``size``, ``is_pe``, ``start_bytes``) is
+    thrember's own code. Without a shared context the original code path
+    runs unchanged.
+    """
+    global _fast_general_info_cls
+    if _fast_general_info_cls is None:
+        from thrember.features import GeneralFileInfo as Base
+
+        class FastGeneralFileInfo(Base):
+            def raw_features(self, bytez, pe=None):
+                size = len(bytez)
+                context = _current_context()
+                if context is None:
+                    # thrember's own code, verbatim (including the unguarded
+                    # start_bytes[0] index: an empty buffer raises exactly as
+                    # thrember's always has, and extract_raw_features turns
+                    # that into the same empty-raw fallback as before).
+                    occurences = Counter(bytez)
+                    entropy = 0
+                    for x in occurences.values():
+                        p_x = float(x) / size
+                        entropy -= p_x * math.log(p_x, 2)
+                    start_bytes = [
+                        int(bytez[0]),
+                        int(bytez[1]) if size >= 2 else 0,
+                        int(bytez[2]) if size >= 3 else 0,
+                        int(bytez[3]) if size >= 4 else 0,
+                    ]
+                else:
+                    counts = context.byte_counts()
+                    entropy = 0
+                    for value in context.first_seen_order():
+                        x = int(counts[value])
+                        p_x = float(x) / size
+                        entropy -= p_x * math.log(p_x, 2)
+                    start_bytes = [
+                        int(bytez[0]),
+                        int(bytez[1]) if size >= 2 else 0,
+                        int(bytez[2]) if size >= 3 else 0,
+                        int(bytez[3]) if size >= 4 else 0,
+                    ]
+                return {
+                    "size": size,
+                    "entropy": entropy,
+                    "is_pe": 0 if pe is None else 1,
+                    "start_bytes": start_bytes,
+                }
+
+        _fast_general_info_cls = FastGeneralFileInfo
+    return _fast_general_info_cls()
 
 
 def _fast_string_extractor():
@@ -453,6 +569,13 @@ def _fast_string_extractor():
                 # Byte-level pass: identical to thrember (same compiled
                 # regex, same numpy ops -- bit-identical floats).
                 allstrings = self._allstrings.findall(bytez)
+                context = _current_context()
+                if context is not None:
+                    # Donate the runs to this analysis's context: the PE
+                    # contract layer's ``_strings`` needs exactly these
+                    # segments, and re-runs an equivalent full-buffer regex
+                    # for them otherwise.
+                    context.share_printable_runs(allstrings)
                 allstrings_ascii = [s.decode() for s in allstrings]
                 if allstrings:
                     string_lengths = [len(s) for s in allstrings]
@@ -530,15 +653,30 @@ def extract_raw_features(bytez: bytes) -> dict:
 
 
 def extract_universal_features(
-    bytez: bytes, *, defaults_out: set[str] | None = None
+    bytez: bytes,
+    *,
+    defaults_out: set[str] | None = None,
+    context: PEExtractionContext | None = None,
 ) -> FeatureVector:
     """Produce the EMBER2024 feature space from raw file bytes.
 
     ``defaults_out`` (optional, M13 WS-C) collects the feature names whose
     values in the returned vector are policy defaults instead of
     measurements. The vector is bit-identical with or without a collector.
+
+    M21: ``context`` (optional) publishes the analysis's shared byte
+    statistics for the duration of the single extraction call, so the
+    substituted features reuse the context's once-computed counts instead of
+    re-deriving them, and the string stage donates its printable runs to the
+    context for the contract layer. Without a context every sub-extractor
+    runs thrember's original implementation unchanged.
     """
-    raw = extract_raw_features(bytez)
+    if context is not None:
+        _CURRENT_ANALYSIS.context = context
+    try:
+        raw = extract_raw_features(bytez)
+    finally:
+        _CURRENT_ANALYSIS.context = None
     if not raw:
         return {}
     # flatten_features writes only floats (every value passes through safe_float

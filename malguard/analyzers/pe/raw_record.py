@@ -51,6 +51,7 @@ import numpy as np
 import pefile
 from signify.authenticode import SignedPEFile
 
+from malguard.analyzers.pe.context import PEExtractionContext
 from malguard.common.utils.logger import get_logger
 from malguard.ml.pe_features import (
     DOS_HEADER_FIELDS,
@@ -326,21 +327,35 @@ def _shannon(counts: np.ndarray | list[int]) -> float:
     return float(-(p * np.log2(p)).sum())
 
 
-def _general(data: bytes) -> dict[str, Any]:
-    """Whole-file facts. ``start_bytes`` is the first four bytes, as ints."""
+def _general(data: bytes, *, counts: np.ndarray | None = None) -> dict[str, Any]:
+    """Whole-file facts. ``start_bytes`` is the first four bytes, as ints.
+
+    M21: ``counts`` (optional) is the analysis's shared 256-bin byte
+    frequency histogram; when it is given, the whole-buffer bincount pass is
+    skipped and the existing ``_shannon`` arithmetic runs on the identical
+    values (bit-identical entropy). Without it the original local pass runs,
+    so standalone callers are unchanged.
+    """
+    if counts is None:
+        counts = np.bincount(np.frombuffer(data, dtype=np.uint8), minlength=256)
     return {
         "size": len(data),
-        "entropy": _shannon(np.bincount(np.frombuffer(data, dtype=np.uint8),
-                                        minlength=256)),
+        "entropy": _shannon(counts),
         "is_pe": 1 if data[:2] == b"MZ" else 0,
         "start_bytes": [int(b) for b in data[:4]],
     }
 
 
-def _histogram(data: bytes) -> list[int]:
-    """256 raw byte counts. Verified to sum to ``general.size`` on the corpus."""
-    return [int(v) for v in np.bincount(np.frombuffer(data, dtype=np.uint8),
-                                         minlength=256)]
+def _histogram(data: bytes, *, counts: np.ndarray | None = None) -> list[int]:
+    """256 raw byte counts. Verified to sum to ``general.size`` on the corpus.
+
+    M21: ``counts`` (optional) is the shared 256-bin histogram -- the same
+    array ``_general`` consumes once per analysis; ``data`` is still needed
+    for the legacy no-counts path (and the type documents the parameters).
+    """
+    if counts is None:
+        counts = np.bincount(np.frombuffer(data, dtype=np.uint8), minlength=256)
+    return [int(v) for v in counts]
 
 
 def _keyword_counts(joined: bytes) -> dict[str, int]:
@@ -358,15 +373,25 @@ def _keyword_counts(joined: bytes) -> dict[str, int]:
     return counts
 
 
-def _strings(data: bytes) -> dict[str, Any]:
+def _strings(data: bytes, *, runs: list[bytes] | None = None) -> dict[str, Any]:
     """Printable-run statistics.
 
     ``printabledist`` is a 96-bin histogram over byte codes 0x20-0x7F, so it
     sums to ``printables``; ``entropy`` is the Shannon entropy of that
     histogram, which reproduces the stored value exactly on every corpus record
     checked.
+
+    M21: ``runs`` (optional) carries printable-run segments already extracted
+    over the same snapshot by the shared analysis context (the EMBER string
+    stage donates its matches; the context's regex is per-byte-equivalent).
+    The downstream summarisation -- join, 96-bin counts, keyword counts,
+    ``avlength = printables / numstrings`` -- is exactly this function's own
+    arithmetic, unchanged. Without ``runs`` the original local pass runs.
     """
-    segments = [m.group() for m in _STRING_RE.finditer(data)]
+    if runs is None:
+        segments = [m.group() for m in _STRING_RE.finditer(data)]
+    else:
+        segments = list(runs)
     if segments:
         joined = b"".join(segments)
         printable = np.bincount(
@@ -748,7 +773,12 @@ def _signing_times(signer: Any) -> list[float]:
 # --------------------------------------------------------------------------
 
 
-def build_pe_raw_record(file_path: Path, *, data: bytes | None = None) -> dict[str, Any]:
+def build_pe_raw_record(
+    file_path: Path,
+    *,
+    data: bytes | None = None,
+    context: PEExtractionContext | None = None,
+) -> dict[str, Any]:
     """Assemble the raw ``thrember`` record for ``file_path``.
 
     :raises PEFeatureExtractionError: when the file cannot be parsed as a PE or
@@ -758,7 +788,19 @@ def build_pe_raw_record(file_path: Path, *, data: bytes | None = None) -> dict[s
     down by the shared analysis context. When it is given, nothing here
     touches the filesystem; when it is absent, the record is built from a
     fresh read exactly as before.
+
+    M21: ``context`` (optional) additionally hands over the analysis's
+    shared byte statistics -- the 256-bin frequency counts (consumed by
+    ``_general`` and ``_histogram`` instead of two extra whole-buffer passes)
+    and the printable runs (consumed by ``_strings`` instead of a second
+    full-buffer regex pass). When ``context`` deduplicates with ``data``,
+    ``data=context.data`` is derived here. Both layers keep their own
+    arithmetic: only the runs and the counts are shared. Standalone callers
+    (``data=`` or neither) compute all statistics locally, exactly as
+    before.
     """
+    if data is None and context is not None:
+        data = context.data
     if data is None:
         try:
             data = file_path.read_bytes()
@@ -766,6 +808,12 @@ def build_pe_raw_record(file_path: Path, *, data: bytes | None = None) -> dict[s
             raise PEFeatureExtractionError(
                 f"{file_path.name} could not be read: {exc}"
             ) from exc
+
+    counts: np.ndarray | None = None
+    runs: list[bytes] | None = None
+    if context is not None:
+        counts = context.byte_counts()
+        runs = context.printable_runs()
 
     try:
         pe = pefile.PE(data=data, fast_load=False)
@@ -781,13 +829,13 @@ def build_pe_raw_record(file_path: Path, *, data: bytes | None = None) -> dict[s
 
     try:
         return {
-            "general": _general(data),
-            "histogram": _histogram(data),
+            "general": _general(data, counts=counts),
+            "histogram": _histogram(data, counts=counts),
             # Declared not-reproducible in PARITY_NOTES. Emitted empty so the
             # 68 bent_* columns are zero-filled as *optional* keys and the
             # caller can see them in `vectorize_pe_record`'s zero-filled list.
             "byteentropy": [],
-            "strings": _strings(data),
+            "strings": _strings(data, runs=runs),
             "header": _header(pe),
             "section": _section_block(pe, data),
             "imports": _import_block(pe),
@@ -810,6 +858,7 @@ def extract_pe_contract_features(
     feature_names: tuple[str, ...] | list[str],
     *,
     data: bytes | None = None,
+    context: PEExtractionContext | None = None,
 ) -> tuple[list[float], list[str], dict[str, Any]]:
     """Return ``(row, zero_filled, raw)`` for ``file_path``.
 
@@ -819,10 +868,17 @@ def extract_pe_contract_features(
 
     M17: ``data`` is the shared analysis snapshot; without it the record is
     built from a fresh file read, unchanged.
+
+    M21: ``context`` (optional) carries the analysis's shared byte statistics
+    through to :func:`build_pe_raw_record` as described there.
     """
     from malguard.ml.pe_features import vectorize_pe_record
 
-    raw = build_pe_raw_record(file_path, data=data)
+    if data is not None:
+        # explicit snapshot wins: legacy byte-for-byte behaviour
+        raw = build_pe_raw_record(file_path, data=data)
+    else:
+        raw = build_pe_raw_record(file_path, context=context)
     row, zero_filled = vectorize_pe_record(raw, list(feature_names))
     return row, zero_filled, raw
 

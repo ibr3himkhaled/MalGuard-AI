@@ -31,17 +31,36 @@ the identical object or the identical failure instead of re-parsing. The binary
 is observational for both consumers: the validator reads ``format`` and
 ``sections``, the extractor reads sections/imports/exports/headers properties
 -- neither mutates it.
+
+M21 goes one step further for raw byte statistics: the EMBER2024 layer and the
+PE contract layer both counted every byte of the snapshot themselves (four
+full-buffer passes per analysis before M21). :meth:`byte_counts` computes the
+256-bin frequency counts exactly once, :meth:`first_seen_order` the value
+order a CPython ``Counter`` would produce (only the EMBER general-info float
+needs it), and :meth:`printable_runs` the printable-run segmentation the two
+layers' identical ``\\x20-\\x7f{5,}`` regexes both redrew. Consumers keep
+their own arithmetic over the shared counts; the context is purely a
+per-analysis memo. Standalone (no-context) callers never touch any of it.
 """
 
 from __future__ import annotations
 
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 if TYPE_CHECKING:
     import lief
+
+#: Byte class both extraction layers segment on: printable ASCII ``0x20-0x7F``,
+#: runs of at least 5. thrember's ``StringExtractor`` and the PE contract's
+#: ``_STRING_RE`` compile this range with the same bounds; the tests pin the
+#: per-byte equivalence so the two can never silently drift apart.
+_PRINTABLE_RUN_RE = re.compile(rb"[\x20-\x7f]{5,}")
 
 
 @dataclass(frozen=True)
@@ -52,10 +71,11 @@ class PEExtractionContext:
     never mutated, never cached anywhere else, and dropped with the object.
 
     ``parsed_binary`` adds the M19 lazily-cached LIEF parse of those bytes;
-    the private state it needs lives outside the dataclass fields (the object
-    stays frozen, hashes, and reprs on ``data``/``file_path`` only) and dies
-    with the object, so two analyses of the same path can never share parser
-    state.
+    ``byte_counts`` / ``first_seen_order`` / ``printable_runs`` add the M21
+    lazily-cached byte-level statistics. All the private state lives outside
+    the dataclass fields (the object stays frozen, hashes, and reprs on
+    ``data``/``file_path`` only) and dies with the object, so two analyses of
+    the same path can never share parser or statistics state.
     """
 
     data: bytes
@@ -68,6 +88,8 @@ class PEExtractionContext:
         object.__setattr__(self, "_binary", None)
         object.__setattr__(self, "_parse_error", None)
         object.__setattr__(self, "_parsed", False)
+        object.__setattr__(self, "_stats_lock", threading.Lock())
+        object.__setattr__(self, "_stats_cache", dict[str, object]())
 
     @classmethod
     def from_file(cls, file_path: Path) -> "PEExtractionContext":
@@ -115,3 +137,85 @@ class PEExtractionContext:
             if self._parse_error is not None:  # type: ignore[attr-defined]
                 raise self._parse_error  # type: ignore[attr-defined]
             return self._binary  # type: ignore[attr-defined]
+
+    # ------------------------------------------------------------------ M21
+
+    def _stats_once(self, key: str, compute) -> object:
+        """Compute-and-cache one byte-statistic at most once per context.
+
+        Lock-protected like ``parsed_binary``: whichever consumer (or thread)
+        reaches for the statistic first pays the full-buffer pass; later
+        consumers receive the identical cached object. The cache dict is
+        typed as ``object`` values and lives and dies with the context.
+        """
+        with self._stats_lock:  # type: ignore[attr-defined]
+            cache = self._stats_cache  # type: ignore[attr-defined]
+            if key in cache:
+                return cache[key]
+            value = compute()
+            cache[key] = value
+            return value
+
+    def byte_counts(self) -> np.ndarray:
+        """The 256-bin byte-frequency histogram of ``data``, computed once.
+
+        One ``np.bincount`` pass over the whole snapshot; the identical int64
+        array that ``thrember.ByteHistogram`` and the PE contract layer's
+        ``_histogram``/``_general`` previously re-derived per consumer. The
+        array is treated as immutable by every consumer -- none of them
+        writes into it -- so handing the same object around cannot drift.
+        """
+        def _count() -> np.ndarray:
+            return np.bincount(
+                np.frombuffer(self.data, dtype=np.uint8), minlength=256
+            )
+
+        return self._stats_once("byte_counts", _count)  # type: ignore[return-value]
+
+    def first_seen_order(self) -> list[int]:
+        """Byte values ordered by their first appearance in ``data``.
+
+        Reproduces the iteration order CPython's ``Counter`` showed already
+        thrember's general-info entropy while iterating ``Counter.values()``:
+        values appear in the order each value was *first seen* scanning from
+        the start. ``np.unique(flat, return_index=True)`` yields each unique
+        value with the index of its first occurrence; sorting those indices
+        recovers the appearance order exactly.
+        """
+        def _order() -> list[int]:
+            flat = np.frombuffer(self.data, dtype=np.uint8)
+            unique_values, first_indices = np.unique(flat, return_index=True)
+            order = np.argsort(first_indices, kind="stable")
+            return [int(v) for v in unique_values[order]]
+
+        return self._stats_once("first_seen_order", _order)  # type: ignore[return-value]
+
+    def share_printable_runs(self, runs: list[bytes]) -> None:
+        """Donate already-extracted printable runs (first donation wins).
+
+        The EMBER layer's string stage extracts the same printable runs as
+        the contract layer needs; when both run inside one analysis the
+        first extraction can hand its list over and the other consumer skips
+        its own pass. Donations arriving after anyone cached a result are
+        ignored -- the cached value cannot be invalidated, only never used,
+        and the semantics guarantee (identical regex over identical bytes)
+        makes any single value correct for all consumers.
+        """
+        with self._stats_lock:  # type: ignore[attr-defined]
+            if "printable_runs" not in self._stats_cache:  # type: ignore[attr-defined]
+                self._stats_cache["printable_runs"] = list(runs)  # type: ignore[attr-defined]
+
+    def printable_runs(self) -> list[bytes]:
+        """The printable ``\\x20-\\x7f`` runs of ``data``, min length 5.
+
+        Lazily computed from the snapshot with the same byte class and
+        minimum length both extraction layers already use, or reused from a
+        donated :meth:`share_printable_runs` extraction. Consumers convert
+        and summarize per their own conventions (each list element is a
+        contiguous byte run; no offsets or ordering guarantees beyond left-
+        to-right scan order).
+        """
+        def _extract() -> list[bytes]:
+            return [m.group() for m in _PRINTABLE_RUN_RE.finditer(self.data)]
+
+        return self._stats_once("printable_runs", _extract)  # type: ignore[return-value]
