@@ -878,3 +878,366 @@ class TestSharedValidationBoundary:
             "contract_defaults_out",
             "context",
         ]
+
+
+class TestSharedParsedBinary:
+    """M19: one LIEF parse per analysis, cached (with its failure) in the context.
+
+    Before, the worker's PE stages parsed the same snapshot twice: the
+    static-indicator layer (M17 bytes-parse) and the M10 structural validator
+    (M18 bytes-parse). Both consumers are observational (permission-format /
+    sections / headers property reads, never mutation), so the context now
+    owns at most one parse and hands the second consumer the identical
+    object -- or the identical cached failure.
+    """
+
+    # --- A/B. exactly one parse, same object -----------------------------------
+
+    def test_worker_flow_invokes_lief_exactly_once(
+        self, realistic_pe_bytes: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Extraction + structural validation = one ``lief.PE.parse`` call.
+
+        The wrapper spans the whole worker sequence; the 396-key feature
+        check proves the instrumentation did not corrupt third-party parse
+        internals (the M17 bisect's failure signature).
+        """
+        import lief
+
+        path = tmp_path / "one-parse.exe"
+        path.write_bytes(realistic_pe_bytes)
+        context = PEExtractionContext.from_file(path)
+        parse_args: list[tuple] = []
+        real_parse = lief.PE.parse
+
+        def counting_pe_parse(obj, *a, **kw):
+            parse_args.append((type(obj),))
+            return real_parse(obj, *a, **kw)
+
+        monkeypatch.setattr("lief.PE.parse", counting_pe_parse)
+        monkeypatch.setattr("lief.parse", lambda *a, **kw: real_parse(*a, **kw))
+
+        features = PEAnalyzer().extract_features(path, context=context)
+        evidence = validate_pe_structure(path, context=context)
+
+        assert len(parse_args) == 1, parse_args
+        assert parse_args[0] == (bytes,)  # parsed from the snapshot, not a path
+        assert len(features) == 396 and "cc_RELOCS_STRIPPED" in features
+        assert evidence.status is StructuralStatus.VALIDATED
+
+    def test_both_stages_receive_the_identical_binary(
+        self, realistic_pe_bytes: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Identity, observed at each consumer's own call.
+
+        Two seams: a recording ``lief.PE.parse`` (the parse that produced the
+        shared object) and an observer on ``PEExtractionContext.parsed_binary``
+        (what each *consumer* was handed). The consumer observation is the
+        argument each stage actually received.
+        """
+        import lief
+
+        path = tmp_path / "identity.exe"
+        path.write_bytes(realistic_pe_bytes)
+        context = PEExtractionContext.from_file(path)
+        produced: list[object] = []
+        real_parse = lief.PE.parse
+
+        def recording_parse(obj, *a, **kw):
+            binary = real_parse(obj, *a, **kw)
+            produced.append(binary)
+            return binary
+
+        monkeypatch.setattr("lief.PE.parse", recording_parse)
+
+        original_parsed = PEExtractionContext.parsed_binary
+        handed_to_consumers: list[object] = []
+
+        def observing_parsed(self, *args, **kwargs):
+            binary = original_parsed(self, *args, **kwargs)
+            handed_to_consumers.append(binary)
+            return binary
+
+        monkeypatch.setattr(PEExtractionContext, "parsed_binary", observing_parsed)
+
+        PEAnalyzer().extract_features(path, context=context)  # consumer 1
+        validate_pe_structure(path, context=context)  # consumer 2
+
+        assert len(produced) == 1  # the only parse in the analysis
+        assert len(handed_to_consumers) == 2  # both consumers observed
+        assert handed_to_consumers[0] is handed_to_consumers[1]
+        assert handed_to_consumers[0] is produced[0]
+
+    def test_repeated_parsed_binary_calls_return_one_instance(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "cache.exe"
+        path.write_bytes(realistic_pe_bytes)
+        context = PEExtractionContext.from_file(path)
+        first = context.parsed_binary()
+        second = context.parsed_binary()
+        assert first is not None and second is first
+
+    # --- C/D. parity -----------------------------------------------------------
+
+    def test_validation_evidence_identical_to_data_only_reference(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        """M19 evidence == M18 evidence, status/checks and serialization."""
+        path = tmp_path / "parity.exe"
+        path.write_bytes(realistic_pe_bytes)
+        context = PEExtractionContext.from_file(path)
+        data_only = validate_pe_structure(path, data=context.data)
+        context_only = validate_pe_structure(path, context=context)
+        assert context_only.as_dict() == data_only.as_dict()
+        assert context_only.status is StructuralStatus.VALIDATED
+
+    def test_worker_evidence_via_context_equals_data_only_evidence(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "worker-parity.exe"
+        path.write_bytes(realistic_pe_bytes)
+        context = PEExtractionContext.from_file(path)
+        via_data = _structural_validation_evidence("pe", path, data=context.data)
+        via_context = _structural_validation_evidence("pe", path, context=context)
+        assert via_data == via_context
+        assert via_context["status"] == "validated"
+
+    # --- E. parser-failure behavior --------------------------------------------
+
+    def test_cached_failure_preserves_both_classifications(
+        self, realistic_pe_bytes: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A broken shared parse: extractor falls back, validator INDETERMINATE.
+
+        The cached failure must not hide anywhere, and the two stages must not
+        retry it: still exactly one parse in the sequence.
+        """
+        path = tmp_path / "broken-parse.exe"
+        path.write_bytes(realistic_pe_bytes)
+        context = PEExtractionContext.from_file(path)
+        parse_calls: list[object] = []
+
+        def exploding_parse(obj, *a, **kw):
+            parse_calls.append(obj)
+            raise RuntimeError("parser exploded")
+
+        monkeypatch.setattr("lief.PE.parse", exploding_parse)
+
+        static_layer = extract_pe_features(path, context=context)
+        features = PEAnalyzer().extract_features(path, context=context)
+        evidence = validate_pe_structure(path, context=context)
+
+        assert len(parse_calls) == 1  # attempted once, cache re-raised it
+        # the static layer keeps its legacy fallback; the contract layer
+        # legitimately still fills its own columns (pefile does not need
+        # LIEF), so the full merged vector is not a fallback marker here
+        assert static_layer["entropy"] == 0.0
+        assert static_layer["num_sections"] == 0
+        assert static_layer["has_signature"] is False
+        assert features["entropy"] is not None and features["file_size"] > 0
+        assert evidence.status is StructuralStatus.INDETERMINATE
+        assert "RuntimeError" in evidence.reason
+
+    def test_cached_none_preserves_both_classifications(
+        self, realistic_pe_bytes: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``parse -> None``: extractor falls back, validator INVALID."""
+        path = tmp_path / "none-parse.exe"
+        path.write_bytes(realistic_pe_bytes)
+        context = PEExtractionContext.from_file(path)
+        parse_calls: list[object] = []
+
+        def rejecting_parse(obj, *a, **kw):
+            parse_calls.append(obj)
+            return None
+
+        monkeypatch.setattr("lief.PE.parse", rejecting_parse)
+
+        static_layer = extract_pe_features(path, context=context)
+        evidence = validate_pe_structure(path, context=context)
+
+        assert len(parse_calls) == 1
+        assert static_layer["entropy"] == 0.0 and static_layer["num_sections"] == 0
+        assert evidence.status is StructuralStatus.INVALID
+        assert "authoritative_parse" in evidence.failed_checks
+
+    def test_lief_missing_shared_flow_matches_legacy_unsupported(
+        self, realistic_pe_bytes: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without LIEF: static fallback, validator UNSUPPORTED -- and the
+        cache is never consulted by the validator's availability probe."""
+        import sys
+
+        path = tmp_path / "no-lief.exe"
+        path.write_bytes(realistic_pe_bytes)
+        context = PEExtractionContext.from_file(path)
+        monkeypatch.setitem(sys.modules, "lief", None)
+
+        static_layer = extract_pe_features(path, context=context)
+        shared = validate_pe_structure(path, context=context)
+        data_only = validate_pe_structure(path, data=context.data)
+        features = PEAnalyzer().extract_features(path, context=context)
+
+        assert static_layer["entropy"] == 0.0  # the static layer's legacy fallback
+        assert features["file_size"] > 0  # the other layers still measured the bytes
+        assert shared.as_dict() == data_only.as_dict()
+        assert shared.status is StructuralStatus.UNSUPPORTED
+
+    def test_snapshot_that_fails_prechecks_never_reaches_the_parser(
+        self, tmp_path: Path
+    ) -> None:
+        """MZ-only garbage: INVALID by prechecks; LIEF is not consulted even
+        though a (cached) parse would be available."""
+        import lief
+
+        context = PEExtractionContext(
+            data=b"MZ" + b"\x87" * 500, file_path=tmp_path / "gone.exe"
+        )
+        parse_calls: list[object] = []
+        real_parse = lief.PE.parse
+
+        def counting_parse(obj, *a, **kw):
+            parse_calls.append(obj)
+            return real_parse(obj, *a, **kw)
+
+        monkeypatch = pytest.MonkeyPatch()
+        try:
+            monkeypatch.setattr("lief.PE.parse", counting_parse)
+            evidence = validate_pe_structure(context.file_path, context=context)
+        finally:
+            monkeypatch.undo()
+
+        assert evidence.status is StructuralStatus.INVALID
+        assert "e_lfanew_bounds" in evidence.failed_checks
+        assert parse_calls == []  # structural checks gate the shared parse too
+
+    # --- F. context isolation ----------------------------------------------------
+
+    def test_repeated_analyses_of_one_path_each_parse_for_themselves(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        """Two contexts for the same path: two parses, two distinct binaries."""
+        import lief
+
+        path = tmp_path / "again.exe"
+        path.write_bytes(realistic_pe_bytes)
+        data = path.read_bytes()
+        binaries: list[object] = []
+        real_parse = lief.PE.parse
+
+        monkeypatch = pytest.MonkeyPatch()
+        try:
+            def recording_parse(obj, *a, **kw):
+                binary = real_parse(obj, *a, **kw)
+                binaries.append(binary)
+                return binary
+
+            monkeypatch.setattr("lief.PE.parse", recording_parse)
+            first = PEAnalyzer().extract_features(path, context=PEExtractionContext(data, path))
+            second = PEAnalyzer().extract_features(path, context=PEExtractionContext(data, path))
+            assert first == second
+        finally:
+            monkeypatch.undo()
+
+        assert len(binaries) == 2  # one parse per context, never shared
+        assert binaries[0] is not binaries[1]
+
+    def test_concurrent_analyses_remain_isolated(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        """Threads, one context each: one parse per analysis, no crossing."""
+        import threading
+
+        import lief
+
+        files: list[Path] = []
+        for i in range(2):
+            path = tmp_path / f"c{i}.exe"
+            data = realistic_pe_bytes + b"\x07" * (1024 * (i + 1))
+            path.write_bytes(data)
+            files.append(path)
+
+        def stage_pair(path: Path, context: PEExtractionContext) -> tuple:
+            return (
+                PEAnalyzer().extract_features(path, context=context),
+                validate_pe_structure(path, context=context).status,
+            )
+
+        # sequential reference, each run with its own fresh context (hence its
+        # own parse); the threaded phase below uses fresh contexts again
+        expected = [
+            stage_pair(path, PEExtractionContext.from_file(path)) for path in files
+        ]
+
+        parse_calls: list[int] = []
+        lock = threading.Lock()
+        real_parse = lief.PE.parse
+
+        monkeypatch = pytest.MonkeyPatch()
+        try:
+            def counting_parse(obj, *a, **kw):
+                with lock:
+                    parse_calls.append(1)
+                return real_parse(obj, *a, **kw)
+
+            monkeypatch.setattr("lief.PE.parse", counting_parse)
+            barrier = threading.Barrier(len(files))
+            results: dict[str, tuple] = {}
+            errors: list[BaseException] = []
+
+            def worker(path: Path) -> None:
+                barrier.wait()
+                try:
+                    results[path.name] = stage_pair(
+                        path, PEExtractionContext.from_file(path)
+                    )
+                except BaseException as exc:  # noqa: BLE001 - surfaced by the test
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=worker, args=(path,)) for path in files]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        finally:
+            monkeypatch.undo()
+
+        assert not errors
+        for path, want in zip(files, expected, strict=True):
+            got = results.pop(path.name)
+            assert got == want
+        assert not results
+        assert len(parse_calls) == 2  # exactly one parse per concurrent analysis
+
+    # --- G. legacy behavior --------------------------------------------------
+
+    def test_data_only_validator_still_parses_for_itself(
+        self, realistic_pe_bytes: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """M18 callers (``data=``) keep their M18 parse counts.
+
+        The context is not involved in the validation call, so its cached
+        parse is not consulted: the validator runs its own LIEF parse over
+        the given bytes, exactly as in M18.
+        """
+        import lief
+
+        path = tmp_path / "m18-style.exe"
+        path.write_bytes(realistic_pe_bytes)
+        context = PEExtractionContext.from_file(path)
+        parse_calls: list[object] = []
+        real_parse = lief.PE.parse
+
+        def counting_parse(obj, *a, **kw):
+            parse_calls.append(obj)
+            return real_parse(obj, *a, **kw)
+
+        monkeypatch.setattr("lief.PE.parse", counting_parse)
+
+        features = PEAnalyzer().extract_features(path, context=context)
+        evidence = validate_pe_structure(path, data=context.data)  # no context=
+
+        assert evidence.status is StructuralStatus.VALIDATED
+        assert len(features) == 396
+        assert len(parse_calls) == 2  # extraction's shared parse + validator's own

@@ -26,6 +26,7 @@ from __future__ import annotations
 import struct
 from pathlib import Path
 
+from malguard.analyzers.pe.context import PEExtractionContext
 from malguard.validation.result import (
     CheckOutcome,
     StructuralStatus,
@@ -207,7 +208,10 @@ def _prechecks(
 
 
 def validate_pe_structure(
-    path: Path, *, data: bytes | None = None
+    path: Path,
+    *,
+    data: bytes | None = None,
+    context: PEExtractionContext | None = None,
 ) -> StructuralValidationResult:
     """Run bounded structural checks plus the LIEF authoritative check.
 
@@ -223,13 +227,26 @@ def validate_pe_structure(
     ``lief.parse(str(path))`` for any input that reaches it). When ``data`` is
     absent the historical behaviour is preserved exactly: the file is read
     here (OSError classified as INDETERMINATE) and LIEF parses from the path.
+
+    M19: ``context`` (optional, preferred by the worker over ``data``) makes
+    the authoritative check consume the context's cached LIEF parse instead
+    of parsing again. The outcome mapping is the established one, applied to
+    the *cached* result: a parsed binary is VALIDATED evidence (``format`` /
+    ``sections`` read off it), ``None`` is the INVALID ``authoritative_parse``
+    refusal, and a cached parser exception raises back into the established
+    INDETERMINATE classification ("LIEF raised ...; validation could not
+    complete"). LIEF availability is still probed here first: without the
+    parser the verdict is UNSUPPORTED whether or not a context was handed
+    over.
     """
     checks: list[CheckOutcome] = []
     lief_error: str | None = None
     lief_missing = False
     lief_ok = False
-    shared_snapshot = data is not None
+    shared_snapshot = data is not None or context is not None
 
+    if data is None and context is not None:
+        data = context.data
     if data is None:
         try:
             data = path.read_bytes()
@@ -267,7 +284,12 @@ def validate_pe_structure(
     try:
         import lief  # noqa: PLC0415 - optional dependency, checked per call
 
-        if shared_snapshot:
+        if context is not None:
+            # M19: the context's cached outcome (one parse per analysis);
+            # a call here is either a cache reuse or the analysis's first
+            # -- and only -- parse.
+            binary = context.parsed_binary()
+        elif shared_snapshot:
             binary = lief.PE.parse(data)
         else:
             binary = lief.parse(str(path))

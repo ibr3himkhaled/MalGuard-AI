@@ -110,7 +110,7 @@ def run_job(job: AnalysisJob, send) -> None:
         structural = _structural_validation_evidence(
             job.file_type,
             path,
-            data=None if shared_context is None else shared_context.data,
+            context=shared_context,
         )
         extraction = _extraction_provenance(
             job.file_type,
@@ -182,13 +182,20 @@ _CONTRACT_TYPES = frozenset({"pdf", "apk", "pe"})
 
 
 def _structural_validation_evidence(
-    file_type: str, path: Path, *, data: bytes | None = None
+    file_type: str,
+    path: Path,
+    *,
+    data: bytes | None = None,
+    context: PEExtractionContext | None = None,
 ) -> dict | None:
     """Structural evidence for one upload: never None on a completed run.
 
     M18: ``data`` (optional) is the analysis's shared byte snapshot; when it
     is given the format validator runs over those bytes instead of rereading
-    the file (PE only today -- other formats ignore it and read as before).
+    the file. M19: ``context`` (optional, preferred by the worker) additionally
+    lets the validator consume the context's cached LIEF parse, so one
+    analysis parses with LIEF exactly once (PE only today -- other formats
+    ignore both parameters and read as before).
 
     A format without a validator gets an explicit ``NOT_CHECKED`` record --
     absence of validation is evidence about the *pipeline*, not about the
@@ -209,7 +216,12 @@ def _structural_validation_evidence(
         else:
             module_name, _, attr = entry.partition(":")
             validator = getattr(importlib.import_module(module_name), attr)
-            result = validator(path) if data is None else validator(path, data=data)
+            if context is not None:
+                result = validator(path, context=context)
+            elif data is not None:
+                result = validator(path, data=data)
+            else:
+                result = validator(path)
         return result.as_dict()
     except Exception as exc:  # noqa: BLE001 - evidence stage, never a job killer
         return {

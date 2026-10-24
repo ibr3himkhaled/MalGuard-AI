@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from malguard.analyzers.pe.context import PEExtractionContext
 from malguard.validation import pe as pe_module
 from malguard.validation.pe import validate_pe_structure
 from malguard.validation.result import StructuralStatus
@@ -348,3 +349,111 @@ class TestSharedSnapshotData:
         shared = validate_pe_structure(target, data=data)
         assert legacy.as_dict() == shared.as_dict()
         assert legacy.status is StructuralStatus.VALIDATED
+
+
+class TestSharedContextParse:
+    """M19: the validator consumes the context's cached LIEF parse.
+
+    The context performs at most one ``lief.PE.parse`` per analysis; when the
+    validator is handed ``context=`` it receives the identical parsed object
+    (or the identical cached failure) that extraction received, instead of
+    re-parsing the snapshot. The outcome mapping is unchanged: VALIDATED off
+    a binary, INVALID off ``None``, INDETERMINATE off an exception,
+    UNSUPPORTED without LIEF -- and the bounded prechecks still gate the
+    parser, cached or not.
+    """
+
+    def test_context_call_matches_data_only_call(self, tmp_path: Path) -> None:
+        """A valid PE: ``context=`` verdict == established ``data=`` verdict."""
+        data = build_valid_pe()
+        target = tmp_path / "shared.bin"
+        target.write_bytes(data)
+        context = PEExtractionContext(data=data, file_path=target)
+        via_context = validate_pe_structure(target, context=context)
+        via_data = validate_pe_structure(target, data=data)
+        assert via_context.as_dict() == via_data.as_dict()
+        assert via_context.status is StructuralStatus.VALIDATED
+
+    def test_precheck_failure_never_reads_the_cached_parse(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """MZ-garbage snapshot: INVALID by prechecks; the cached parse is
+        never even consulted (the context seam raises if it is)."""
+
+        def _unused(*_a: object, **_k: object) -> object:
+            raise AssertionError("cached parse must not be consulted")
+
+        data = b"MZ" + b"\x87" * 500
+        context = PEExtractionContext(data=data, file_path=tmp_path / "gone.bin")
+        monkeypatch.setattr(PEExtractionContext, "parsed_binary", _unused)
+        result = validate_pe_structure(tmp_path / "gone.bin", context=context)
+        assert result.status is StructuralStatus.INVALID
+        assert "e_lfanew_bounds" in result.failed_checks
+
+    def test_cached_exception_is_indeterminate_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A parse that exploded: the cached exception reaches the validator
+        verbatim on every call -- INDETERMINATE -- and the parse itself runs
+        exactly once across repeated consumption."""
+        data = build_valid_pe()
+        target = tmp_path / "shared.bin"
+        target.write_bytes(data)
+        context = PEExtractionContext(data=data, file_path=target)
+        parse_calls: list[object] = []
+
+        def exploding_parse(obj, *args, **kwargs):
+            parse_calls.append(obj)
+            raise RuntimeError("parser exploded")
+
+        monkeypatch.setattr("lief.PE.parse", exploding_parse)
+
+        first = validate_pe_structure(target, context=context)
+        second = validate_pe_structure(target, context=context)
+
+        assert len(parse_calls) == 1  # one parse; the failure is cached
+        assert first.status is StructuralStatus.INDETERMINATE
+        assert "RuntimeError" in first.reason
+        assert second.as_dict() == first.as_dict()
+
+    def test_cached_none_is_invalid_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A parse that produced ``None``: the authoritative refusal INVALID,
+        and repeated consumption re-checks the cached result, never re-parses."""
+        data = build_valid_pe()
+        target = tmp_path / "shared.bin"
+        target.write_bytes(data)
+        context = PEExtractionContext(data=data, file_path=target)
+        parse_calls: list[object] = []
+
+        def rejecting_parse(obj, *args, **kwargs):
+            parse_calls.append(obj)
+            return None
+
+        monkeypatch.setattr("lief.PE.parse", rejecting_parse)
+
+        first = validate_pe_structure(target, context=context)
+        second = validate_pe_structure(target, context=context)
+
+        assert len(parse_calls) == 1
+        assert first.status is StructuralStatus.INVALID
+        assert "authoritative_parse" in first.failed_checks
+        assert second.as_dict() == first.as_dict()
+
+    def test_lief_missing_with_context_stays_unsupported(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without LIEF the verdict is UNSUPPORTED whether or not a context
+        was handed over (identical to the ``data=`` reference)."""
+        data = build_valid_pe()
+        target = tmp_path / "shared.bin"
+        target.write_bytes(data)
+        context = PEExtractionContext(data=data, file_path=target)
+        monkeypatch.setitem(sys.modules, "lief", None)
+
+        shared = validate_pe_structure(target, context=context)
+        data_only = validate_pe_structure(target, data=data)
+
+        assert shared.as_dict() == data_only.as_dict()
+        assert shared.status is StructuralStatus.UNSUPPORTED

@@ -197,8 +197,11 @@ def extract_pe_features(
             return basic
         raw_data = file_path.read_bytes()
     else:
+        # M19: the context owns the one LIEF parse; the first caller pays it,
+        # this and the structural validator share the outcome (or a cached
+        # failure, re-raised verbatim -- classification text is unchanged).
         try:
-            binary = lief.PE.parse(context.data)
+            binary = context.parsed_binary()
         except Exception as e:
             logger.warning(f"LIEF failed to parse the snapshot for {file_path}: {e}")
             return basic
