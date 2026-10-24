@@ -37,7 +37,7 @@ the training value range (``0 .. 65535``). The impact is quantified in
 M20 batched string regex scan
 -----------------------------
 ``thrember``'s ``StringExtractor.raw_features`` searches *every* extracted
-ASCII string with *all 57* keyword regexes -- one ``re.search`` per
+ASCII string with *all 77* keyword regexes -- one ``re.search`` per
 (string, pattern) pair. For a typical 2 MB sample that is ~350k Python-level
 regex invocations per analysis (~315 ms), even though a pattern's contribution
 is only "how many strings contain a match". The subtraction cannot change the
@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
 import threading
 from collections import Counter, OrderedDict
 from pathlib import Path
@@ -696,7 +697,170 @@ def _fast_general_info():
     return _fast_general_info_cls()
 
 
+#: Lazy-built M28 keyword-scan engine state, populated exactly once by
+#: :func:`_keyword_engine` and immutable afterwards (thread-safety mirrors
+#: :func:`_fast_string_extractor`'s existing build-once convention).
+_keyword_scan_lowered: dict[str, Any] | None = None
+_keyword_scan_direct: dict[str, Any] | None = None
+_keyword_scan_filtered: tuple[tuple[str, Any, bool, tuple[str, ...]], ...] | None = None
+
+#: Exact thrember pattern text -> ``(kind, trigger_chars)``. A character is
+#: *necessary* for a pattern when every possible match contains it; since no
+#: keyword pattern can match across the ``\n`` string separator (see the
+#: :class:`FastStringExtractor` proof), every owning string must contain at
+#: least one trigger character, so strings without any of them are cut from
+#: that pattern's scan corpus. ``kind`` selects the scanned corpus: ``"raw"``
+#: matches the corpus as decoded, ``"lowered"`` the once-lowered corpus
+#: (M28 lower-scan parity, only valid for ASCII ``IGNORECASE`` patterns --
+#: verified against the live flags at build time, otherwise the pattern is
+#: left on the unfiltered path). Unknown pattern text never reaches this
+#: table and always scans the full corpus. ``mac_addr`` and ``email_addr``
+#: are byte-identical patterns; thrember keeps both keys and so does this
+#: table.
+_KEYWORD_TRIGGER_TABLE: dict[str, tuple[str, tuple[str, ...]]] = {
+    r"\b(?:http|https|ftp):\/\/[a-zA-Z0-9-._~:?#[\]@!$&'()*+,;=]+": (
+        "raw",
+        (":",),
+    ),
+    r"\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}"
+    r"(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b": (
+        "raw",
+        (".",),
+    ),
+    r"\b(?:[A-Fa-f0-9]{1,4}:){7}[A-Fa-f0-9]{1,4}\b"
+    r"|\b(?:[A-Fa-f0-9]{1,4}:){1,7}:\b"
+    r"|\b:[A-Fa-f0-9]{1,4}(?::[A-Fa-f0-9]{1,4}){1,6}\b": (
+        "raw",
+        (":",),
+    ),
+    r"\b(?:[0-9A-Fa-f]{2}[:-]){5}(?:[0-9A-Fa-f]{2})\b": (
+        "raw",
+        (":", "-"),
+    ),
+    r"[13][a-km-zA-HJ-NP-Z1-9]{25,34}": (
+        "raw",
+        ("1", "3"),
+    ),
+    r"\bC:/": (
+        "raw",
+        ("C",),
+    ),
+    "!This program ": (
+        "raw",
+        ("!",),
+    ),
+    r"\b(?:KHEY_|KHLM|HKCU)": (
+        "raw",
+        ("H", "K"),
+    ),
+    ".click": (
+        "lowered",
+        ("c",),
+    ),
+}
+
+
+def _eligible_strings(
+    flat: np.ndarray, sep: np.ndarray, triggers: tuple[str, ...]
+) -> np.ndarray:
+    """Global string indices containing any of ``triggers`` (vectorized).
+
+    ``flat`` is the joined corpus as a ``uint8`` view and ``sep`` the flat
+    positions of the ``\n`` separators. ``searchsorted(side="right")`` maps
+    a corpus position to its owning string; trigger characters are printable
+    bytes, so their positions can never coincide with a separator.
+    """
+    found = None
+    for char in triggers:
+        positions = np.flatnonzero(flat == ord(char))
+        if positions.size:
+            owners = np.searchsorted(sep, positions, "right")
+            found = owners if found is None else np.concatenate((found, owners))
+    if found is None:
+        return np.empty(0, dtype=np.int64)
+    return np.unique(found)
+
+
+def _keyword_engine():
+    """Build the M28 keyword-scan engine once from thrember's pattern set.
+
+    thrember's ``StringExtractor`` defines 77 keyword patterns. M20 scanned
+    each of them with one ``finditer`` over the joined corpus, which is
+    already batched but still pays per-pattern scan costs. M28 classifies
+    the live pattern list into three scan kinds (classification is derived
+    from the *installed* patterns, so a thrember change re-classifies
+    itself; unknown patterns always keep verbatim full-corpus semantics):
+
+    - **lowered scans** -- ``IGNORECASE`` patterns whose text is pure ASCII.
+      The corpus is ASCII by construction (runs are ``0x20..0x7F``), the
+      pattern is lowered once at build time, and for ASCII text
+      ``IGNORECASE`` over ``text`` is exactly case-sensitive matching over
+      ``text.lower()`` with the lowercased pattern. ``str.lower()`` maps
+      ASCII 1:1, so match positions are unchanged and ownership mapping is
+      unaffected. This restores ``re``'s literal-prefix prefilter, which
+      ``IGNORECASE`` compilation suppresses (measured 0.2-0.4 ms per CI
+      pattern vs ~0.01 ms lowered).
+    - **direct scans** -- every other pattern, verbatim (already prefilters
+      when case-sensitive).
+    - **filtered scans** -- patterns in :data:`_KEYWORD_TRIGGER_TABLE`,
+      scanned over a sub-corpus of only the strings that pass the vectorized
+      trigger test of :func:`_eligible_strings`; sub-corpus members are
+      re-mapped to their global string indices, so ownership is independent
+      of the filtering.
+    """
+    global _keyword_scan_lowered
+    global _keyword_scan_direct
+    global _keyword_scan_filtered
+    if _keyword_scan_filtered is not None:
+        return (
+            _keyword_scan_lowered,
+            _keyword_scan_direct,
+            _keyword_scan_filtered,
+        )
+    from thrember.features import StringExtractor
+
+    lowered_scans: dict[str, Any] = {}
+    direct_scans: dict[str, Any] = {}
+    filtered: list[tuple[str, Any, bool, tuple[str, ...]]] = []
+    raw = StringExtractor()
+    for key, rx in raw._regexes.items():
+        ci = bool(rx.flags & re.IGNORECASE)
+        entry = _KEYWORD_TRIGGER_TABLE.get(rx.pattern)
+        if entry is not None:
+            kind, triggers = entry
+            if kind == "lowered":
+                if ci and rx.pattern.isascii():
+                    filtered.append(
+                        (
+                            key,
+                            re.compile(
+                                rx.pattern.lower(), rx.flags & ~re.IGNORECASE
+                            ),
+                            True,
+                            triggers,
+                        )
+                    )
+                    continue
+                # Flag drift vs the table: keep the pattern unfiltered.
+            elif not ci:
+                filtered.append((key, rx, False, triggers))
+                continue
+            # CI pattern pinned as "raw": keep it unfiltered (correctness
+            # first -- the plain lowered scan below is always valid).
+        if ci and rx.pattern.isascii():
+            lowered_scans[key] = re.compile(
+                rx.pattern.lower(), rx.flags & ~re.IGNORECASE
+            )
+        else:
+            direct_scans[key] = rx
+    _keyword_scan_lowered = lowered_scans
+    _keyword_scan_direct = direct_scans
+    _keyword_scan_filtered = tuple(filtered)
+    return _keyword_scan_lowered, _keyword_scan_direct, _keyword_scan_filtered
+
+
 def _fast_string_extractor():
+
     """A batched-run subclass of thrember's ``StringExtractor`` (lazily built).
 
     Subclassing (not replacing) keeps ``name``, ``dim``, ``regex_idxs`` and
@@ -710,7 +874,7 @@ def _fast_string_extractor():
         class FastStringExtractor(Base):
             """thrember's ``strings`` feature with a batched keyword-regex scan.
 
-            thrember's implementation runs all 57 keyword regexes against
+            thrember's implementation runs all 77 keyword regexes against
             every extracted ASCII string -- one ``re.search`` per
             (string, pattern) pair, purely to learn *how many strings contain
             a match for each pattern*. At production scale (a 2 MB sample
@@ -749,6 +913,24 @@ def _fast_string_extractor():
               standalone it *is* that call; under a shared context it comes
               from the M26 vectorized ``_printable_runs`` engine over the
               same bytes, which test-pinned equivalence protects.
+
+            M28 refines the same contract further while keeping it exact:
+
+            - the corpus is decoded *once*: the runs are pure ASCII bytes
+              (``0x20..0x7F``) and ``\n`` (``0x0A``) is below the printable
+              range, so ``b"\n".join(allstrings)`` is an unambiguous
+              self-delimiting corpus -- one decode replaces the per-string
+              decode loop, the same buffer vectorizes the string boundaries
+              and the printable histogram, and ``avlength`` divides the
+              *same* length sum thrember sums per string;
+            - every ``IGNORECASE`` pattern with pure-ASCII text is re-added
+              case-sensitively and scanned over the once-lowered corpus
+              (``str.lower()`` maps ASCII 1:1, so positions and semantics
+              are unchanged -- see :func:`_keyword_engine`);
+            - patterns in ``_KEYWORD_TRIGGER_TABLE`` scan a trigger-filtered
+              sub-corpus; the trigger characters are *necessary* for any
+              match (and matches never span a separator), so cutting the
+              trigger-free strings cannot lose a match or change an owner.
             """
 
             def raw_features(self, bytez, pe=None):
@@ -774,57 +956,131 @@ def _fast_string_extractor():
                     # segments, and re-runs an equivalent full-buffer regex
                     # for them otherwise.
                     context.share_printable_runs(allstrings)
-                allstrings_ascii = [s.decode() for s in allstrings]
                 if allstrings:
-                    string_lengths = [len(s) for s in allstrings]
-                    avlength = sum(string_lengths) / len(allstrings)
+                    # M28: decode once. The runs are pure ASCII bytes
+                    # (0x20..0x7F) and \n (0x0A) is below the printable
+                    # range, so ``b"\n".join(allstrings)`` is an unambiguous
+                    # self-delimiting corpus: one ``decode`` replaces the
+                    # per-string decode loop, and the same buffer vectorizes
+                    # the string boundaries (separator offsets) and feeds
+                    # the printable histogram below.
+                    joined_line = b"\n".join(allstrings)
+                    corpus = joined_line.decode()
+                    flat = np.frombuffer(joined_line, dtype=np.uint8)
+                    sep = np.flatnonzero(flat == 0x0A)
+                    # ``starts[i]``/``ends[i]`` bound string ``i``; the byte
+                    # at ``ends[i]`` is the separator. ``searchsorted(
+                    # side="right") - 1`` maps a match offset to its owner.
+                    starts = np.empty(len(allstrings), dtype=np.int64)
+                    starts[0] = 0
+                    starts[1:] = sep + 1
+                    ends = np.empty(len(allstrings), dtype=np.int64)
+                    ends[:-1] = sep
+                    ends[-1] = flat.size
+                    lens = ends - starts
+                    avlength = int(lens.sum()) / len(allstrings)
                     # M27: the printable distribution over the concatenated
                     # runs. thrember's preparation built one Python int per
                     # byte (``[b - 0x20 for b in b"".join(allstrings)]``)
-                    # before ``np.bincount``; here the joined buffer is read
-                    # as a zero-copy ``uint8`` view and shifted vectorized.
-                    # Since every run byte lies in 0x20..0x7F, the uint8
-                    # subtract cannot wrap and yields exactly 0..95 -- the
-                    # identical 96 bins, so ``c`` (int64 counts), ``csum``,
-                    # the float32 normalization and the entropy float are
-                    # bit for bit thrember's (test-pinned).
-                    joined = b"".join(allstrings)
-                    shifted = np.frombuffer(joined, dtype=np.uint8) - 0x20
-                    c = np.bincount(shifted, minlength=96)
+                    # before ``np.bincount``. The separators are dropped
+                    # first (they carry no printable byte), so the stream is
+                    # exactly thrember's per-string bytes; every remaining
+                    # byte lies in 0x20..0x7F and the uint8 subtract cannot
+                    # wrap, yielding thrember's identical 96 bins (``c``
+                    # int64 counts, ``csum``, float32 normalization, entropy:
+                    # bit for bit, test-pinned).
+                    printable = flat[flat != 0x0A]
+                    c = np.bincount(printable - 0x20, minlength=96)
                     csum = c.sum()
                     p = c.astype(np.float32) / csum
                     wh = np.where(c)[0]
                     H = np.sum(-p[wh] * np.log2(p[wh]))
+
+                    # M28 keyword scan (replaces M20's per-pattern full-pass
+                    # loop): ``IGNORECASE`` patterns scan the once-lowered
+                    # corpus case-sensitively, other patterns scan verbatim,
+                    # and trigger-filtered patterns scan only their
+                    # sub-corpus. All three produce thrember's identical
+                    # per-pattern distinct-owning-string counts.
+                    lowered = corpus.lower()
+                    lowered_flat = np.frombuffer(
+                        joined_line.lower(), dtype=np.uint8
+                    )
+                    lowered_engine, direct_engine, filtered_engine = (
+                        _keyword_engine()
+                    )
+                    trigger_cache: dict[tuple[bool, tuple[str, ...]], Any] = {}
+                    string_counts: dict[str, int] = {}
+
+                    def _owners(positions, owner_starts):
+                        if not positions:
+                            return None
+                        arr = np.fromiter(positions, np.int64, len(positions))
+                        return np.searchsorted(owner_starts, arr, "right") - 1
+
+                    for key, pattern in lowered_engine.items():
+                        rel = _owners(
+                            [m.start() for m in pattern.finditer(lowered)], starts
+                        )
+                        if rel is not None:
+                            string_counts[key] = int(np.unique(rel).size)
+                    for key, pattern in direct_engine.items():
+                        rel = _owners(
+                            [m.start() for m in pattern.finditer(corpus)], starts
+                        )
+                        if rel is not None:
+                            string_counts[key] = int(np.unique(rel).size)
+                    for key, pattern, scan_lower, triggers in filtered_engine:
+                        if scan_lower:
+                            scan_corpus = lowered
+                            trigger_flat = lowered_flat
+                        else:
+                            scan_corpus = corpus
+                            trigger_flat = flat
+                        cache_key = (scan_lower, triggers)
+                        if cache_key in trigger_cache:
+                            eligible = trigger_cache[cache_key]
+                        else:
+                            eligible = _eligible_strings(
+                                trigger_flat, sep, triggers
+                            )
+                            if eligible.size == len(allstrings):
+                                # Nothing to cut: scan the full corpus.
+                                eligible = None
+                            trigger_cache[cache_key] = eligible
+                        if eligible is None:
+                            rel = _owners(
+                                [m.start() for m in pattern.finditer(scan_corpus)],
+                                starts,
+                            )
+                            if rel is not None:
+                                string_counts[key] = int(np.unique(rel).size)
+                            continue
+                        sub_lens = lens[eligible]
+                        sub_starts = (
+                            np.cumsum(sub_lens)
+                            - sub_lens
+                            + np.arange(eligible.size, dtype=np.int64)
+                        )
+                        subcorpus = "\n".join(
+                            [
+                                scan_corpus[s : s + e]
+                                for s, e in zip(starts[eligible], lens[eligible])
+                            ]
+                        )
+                        rel = _owners(
+                            [m.start() for m in pattern.finditer(subcorpus)],
+                            sub_starts,
+                        )
+                        if rel is not None:
+                            owners = eligible[rel]
+                            string_counts[key] = int(np.unique(owners).size)
                 else:  # pragma: no cover - thrember's own values, kept verbatim
                     avlength = 0
                     c = np.zeros((96,), dtype=np.float32)
                     H = 0
                     csum = 0
-
-                # Keyword scan, batched: one ``finditer`` per pattern over
-                # the joined corpus instead of one ``re.search`` per
-                # (string, pattern) pair.
-                string_counts = {}
-                if allstrings_ascii:
-                    corpus = "\n".join(allstrings_ascii)
-                    # ``corpus[starts[i] : starts[i] + len(s_i)]`` is string
-                    # ``i``; the byte at ``starts[i] + len(s_i)`` is the
-                    # separator. ``searchsorted(side="right") - 1`` maps a
-                    # match offset to its owning string.
-                    starts = np.empty(len(allstrings_ascii), dtype=np.int64)
-                    starts[0] = 0
-                    for i in range(1, len(allstrings_ascii)):
-                        starts[i] = (
-                            starts[i - 1] + len(allstrings_ascii[i - 1]) + 1
-                        )
-                    for key, pattern in self._regexes.items():
-                        owners = set()
-                        for match in pattern.finditer(corpus):
-                            owners.add(
-                                int(np.searchsorted(starts, match.start(), "right") - 1)
-                            )
-                        if owners:
-                            string_counts[key] = len(owners)
+                    string_counts = {}
                 string_counts = OrderedDict(sorted(string_counts.items()))
 
                 return {
