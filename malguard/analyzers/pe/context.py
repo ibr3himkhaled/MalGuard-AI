@@ -63,6 +63,81 @@ if TYPE_CHECKING:
 #: per-byte equivalence so the two can never silently drift apart.
 _PRINTABLE_RUN_RE = re.compile(rb"[\x20-\x7f]{5,}")
 
+#: M25: chunk size of the first-seen ordering engine. Chosen by focused
+#: measurement on the 2 MB fixture and adversarial shapes: 32 KiB had the
+#: lowest exhaustion cost (buffer with few distinct values) of the measured
+#: 8/16/32/64 KiB candidates (~2.5 ms vs the ~18 ms full-buffer
+#: ``np.unique``, which sorts the whole buffer) while keeping the
+#: all-256-values-early cost at ~0.27 ms (termination in the first chunk).
+_FIRST_SEEN_CHUNK_BYTES = 32 * 1024
+
+
+def _first_seen_chunk(
+    chunk: np.ndarray, unseen: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """First positions of one chunk's *unseen* values (M25 scan boundary).
+
+    One ``np.bincount`` answers presence (a linear pass, no sort); the
+    ``np.unique`` scan -- which sorts the chunk -- runs only when the chunk
+    contains at least one value not recorded before. Returns the newly
+    discovered values and, aligned with them, the index of each value's
+    first occurrence *within the chunk* (their absolute positions are the
+    caller's chunk offset plus these, computed at the call site).
+    """
+    present = np.bincount(chunk, minlength=256) > 0
+    firsts = present & unseen
+    if not firsts.any():
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
+    values, idxs = np.unique(chunk, return_index=True)
+    new_values = np.flatnonzero(firsts)
+    return new_values, idxs[np.searchsorted(values, new_values)]
+
+
+def _first_seen_order(flat: np.ndarray, chunk_size: int = 0) -> list[int]:
+    """Byte-values of ``flat`` in first-appearance order (M25 engine).
+
+    The reference semantics (unchanged): every distinct value of the buffer
+    exactly once, ordered by the position at which it *first* appears --
+    the order CPython's ``Counter`` iterates ``values()`` over the same
+    buffer, which the consumers' entropy float assigns bits to. The old
+    implementation ran ``np.unique(..., return_index=True)`` over the whole
+    buffer -- a full-buffer sort (~18 ms on 2 MB).
+
+    This engine instead walks fixed chunks (:data:`_FIRST_SEEN_CHUNK_BYTES`;
+    the internal ``chunk_size`` parameter exists for tests to exercise
+    boundaries and termination deterministically): for each chunk,
+    :func:`_first_seen_chunk` records the absolute first position of every
+    value not seen in earlier chunks, and walks stop once **all** 256
+    possible values have been established (a buffer may terminate early in
+    chunk one). Buffers with fewer distinct values exhaust every chunk --
+    absence of a value can only be proven by visiting the remaining bytes.
+    Buffers at most one chunk long take the historical full-buffer
+    ``np.unique`` pass verbatim (identical code, no chunk machinery), which
+    also keeps tiny inputs' behaviour and cost exactly as before.
+    """
+    if flat.size == 0:
+        return []
+    if not chunk_size:
+        chunk_size = _FIRST_SEEN_CHUNK_BYTES
+    if flat.size <= chunk_size:
+        unique_values, first_indices = np.unique(flat, return_index=True)
+        order = np.argsort(first_indices, kind="stable")
+        return [int(v) for v in unique_values[order]]
+
+    seen = np.zeros(256, dtype=bool)
+    first_pos = np.zeros(256, dtype=np.int64)
+    for start in range(0, flat.size, chunk_size):
+        chunk = flat[start : start + chunk_size]
+        new_values, positions = _first_seen_chunk(chunk, ~seen)
+        if new_values.size:
+            first_pos[new_values] = start + positions
+            seen[new_values] = True
+            if seen.all():
+                break
+    present = np.flatnonzero(seen)
+    order = np.argsort(first_pos[present], kind="stable")
+    return [int(v) for v in present[order]]
+
 
 @dataclass(frozen=True)
 class PEExtractionContext:
@@ -192,12 +267,19 @@ class PEExtractionContext:
         the start. ``np.unique(flat, return_index=True)`` yields each unique
         value with the index of its first occurrence; sorting those indices
         recovers the appearance order exactly.
+
+        M25: the appearance order is derived by the chunked first-seen
+        engine (:func:`_first_seen_order`) instead of a full-buffer
+        ``np.unique`` sort -- same order for every input (the engine's own
+        single-chunk path *is* the old implementation, and the chunked
+        records are sorted by absolute first position exactly as the old
+        sort did), computed from bounded 32 KiB steps with early
+        termination once every byte value's first occurrence is known.
         """
         def _order() -> list[int]:
-            flat = np.frombuffer(self.data, dtype=np.uint8)
-            unique_values, first_indices = np.unique(flat, return_index=True)
-            order = np.argsort(first_indices, kind="stable")
-            return [int(v) for v in unique_values[order]]
+            return _first_seen_order(
+                np.frombuffer(self.data, dtype=np.uint8)
+            )
 
         return self._stats_once("first_seen_order", _order)  # type: ignore[return-value]
 
@@ -270,13 +352,14 @@ class PEExtractionContext:
         ``bytearray(overlay)`` while thrember's ``SectionInfo`` walks
         ``Counter.values()`` to build its overlay entropy float -- same
         first-seen-order reproduction as :meth:`first_seen_order`, scoped to
-        the overlay tail. Only the EMBER overlay float needs it.
+        the overlay tail. Only the EMBER overlay float needs it. M25: both
+        scoped and whole-buffer orders derive from the same chunked engine
+        (:func:`_first_seen_order`).
         """
         def _order() -> list[int]:
-            view = np.frombuffer(self.data, dtype=np.uint8)[start:]
-            unique_values, first_indices = np.unique(view, return_index=True)
-            order = np.argsort(first_indices, kind="stable")
-            return [int(v) for v in unique_values[order]]
+            return _first_seen_order(
+                np.frombuffer(self.data, dtype=np.uint8)[start:]
+            )
 
         self._check_overlay_start(start)
         return self._stats_once(f"overlay_first_seen:{start}", _order)  # type: ignore[return-value]
