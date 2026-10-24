@@ -778,12 +778,19 @@ def _fast_string_extractor():
                 if allstrings:
                     string_lengths = [len(s) for s in allstrings]
                     avlength = sum(string_lengths) / len(allstrings)
-                    # map printable characters 0x20 - 0x7f to an int array
-                    # consisting of 0-95, inclusive
-                    as_shifted_string = [
-                        b - ord(b"\x20") for b in b"".join(allstrings)
-                    ]
-                    c = np.bincount(as_shifted_string, minlength=96)
+                    # M27: the printable distribution over the concatenated
+                    # runs. thrember's preparation built one Python int per
+                    # byte (``[b - 0x20 for b in b"".join(allstrings)]``)
+                    # before ``np.bincount``; here the joined buffer is read
+                    # as a zero-copy ``uint8`` view and shifted vectorized.
+                    # Since every run byte lies in 0x20..0x7F, the uint8
+                    # subtract cannot wrap and yields exactly 0..95 -- the
+                    # identical 96 bins, so ``c`` (int64 counts), ``csum``,
+                    # the float32 normalization and the entropy float are
+                    # bit for bit thrember's (test-pinned).
+                    joined = b"".join(allstrings)
+                    shifted = np.frombuffer(joined, dtype=np.uint8) - 0x20
+                    c = np.bincount(shifted, minlength=96)
                     csum = c.sum()
                     p = c.astype(np.float32) / csum
                     wh = np.where(c)[0]
