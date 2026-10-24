@@ -2,12 +2,21 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from malguard.analyzers.pe.analyzer import PEAnalyzer
+from malguard.analyzers.pe.context import PEExtractionContext
 from malguard.analyzers.pe.features import (
     SUSPICIOUS_APIS,
     extract_pe_features,
 )
+from malguard.analyzers.pe.raw_record import (
+    PEFeatureExtractionError,
+    extract_pe_contract_features,
+)
 from malguard.common.constants import PE_EXTENSIONS
+from malguard.common.types import FeatureVector
+from malguard.ml.pe_schema import FEATURE_NAMES as PE_CONTRACT_NAMES
 
 
 class TestPEAnalyzer:
@@ -187,3 +196,346 @@ class TestPEFeatureExtraction:
         expected_hist = _compute_byte_histogram(data)
         for i in range(16):
             assert features[f"byte_histogram_{i}"] == expected_hist[i]
+
+
+class TestSharedExtractionContext:
+    """M17: the once-read shared context must be output-identical read-cheap.
+
+    The pre-context pipeline read the input file once per extraction layer
+    (LIEF path-parse + byte statistics + the EMBER2024 layer + the contract
+    layer, which also reopened it for Authenticode: 3 ``read_bytes`` and 1
+    binary open per analysis in instrumented runs). The context reads the
+    file exactly once. Every test here proves either that the features are
+    exactly the same, or that the reads actually disappeared -- never that a
+    wrapper was merely bypassed.
+    """
+
+    @pytest.fixture
+    def large_pe_bytes(self, realistic_pe_bytes: bytes) -> bytes:
+        """The minimal PE with a 1 MB overlay, representative of real files."""
+        return realistic_pe_bytes + bytes(range(256)) * 4096
+
+    def _write(self, tmp_path: Path, name: str, data: bytes) -> Path:
+        target = tmp_path / name
+        target.write_bytes(data)
+        return target
+
+    # --- A. extraction parity ------------------------------------------------
+
+    @pytest.mark.parametrize(
+        "fixture_bytes_name",
+        ["realistic_pe_bytes", "large_pe_bytes"],
+    )
+    def test_context_output_is_exactly_the_layer_composition(
+        self,
+        request: pytest.FixtureRequest,
+        fixture_bytes_name: str,
+        tmp_path: Path,
+    ) -> None:
+        """Analyzer-with-context == the independent layer composition.
+
+        The reference is the documented pre-context precedence evaluated by
+        hand, each layer reading the file itself: static indicators, then the
+        EMBER2024 universal layer, then the PE contract (which overwrites the
+        shared names from its own extractor). This is exactly what
+        ``PEAnalyzer.extract_features`` did before the context existed. Exact
+        equality -- floats included -- is required; every one of these values
+        is a deterministic function of the file bytes.
+        """
+        from malguard.ml.pe_schema import FEATURE_NAMES as PE_FEATURE_NAMES
+        from malguard.ml.universal_features import (
+            extract_universal_features_from_path,
+        )
+
+        fixture_bytes = request.getfixturevalue(fixture_bytes_name)
+        path = self._write(tmp_path, f"{fixture_bytes_name}.bin", fixture_bytes)
+
+        reference: FeatureVector = dict(extract_pe_features(path))
+        reference.update(extract_universal_features_from_path(path))
+        row, zero_filled, _raw = extract_pe_contract_features(path, PE_FEATURE_NAMES)
+        reference.update(zip(PE_FEATURE_NAMES, row))
+
+        features = PEAnalyzer().extract_features(path)
+        assert features == reference
+        # and the contract genuinely contributes (the vector is not degenerate)
+        assert "cc_RELOCS_STRIPPED" in features
+
+    def test_pe_layer_with_context_equals_legacy_path_parse(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        """LIEF-from-shared-bytes yields the exact same indicators as LIEF-from-path.
+
+        The static-indicator layer parses with LIEF; byte parsing must be
+        value-identical to the path parse, including the M16 entropy and
+        histogram floats and the per-section entropies.
+        """
+        path = self._write(tmp_path, "parity.exe", realistic_pe_bytes)
+        context = PEExtractionContext.from_file(path)
+
+        legacy = extract_pe_features(path)
+        shared = extract_pe_features(path, context=context)
+        assert shared == legacy
+        assert shared["entropy"] == legacy["entropy"] != 0.0
+        assert shared["byte_histogram_0"] == legacy["byte_histogram_0"]
+
+    # --- B. read reuse -------------------------------------------------------
+
+    def test_analyzer_reads_the_file_exactly_once(
+        self, large_pe_bytes: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One production analysis = one read of the file and nothing else.
+
+        Counts are of the underlying operations: ``Path.read_bytes`` calls and
+        binary ``open()``s of the input. Before the context this was 3 reads
+        plus 1 binary open (Authenticode) per analysis in instrumented runs.
+        """
+        import builtins
+        import pathlib
+
+        path = self._write(tmp_path, "single-read.exe", large_pe_bytes)
+        counts = {"read_bytes": 0, "binary_open": 0}
+        real_read = pathlib.Path.read_bytes
+        real_open = builtins.open
+
+        def counting_read(self, *args, **kwargs):
+            counts["read_bytes"] += 1
+            return real_read(self, *args, **kwargs)
+
+        def counting_open(file, mode="r", *args, **kwargs):
+            if "b" in mode and Path(str(file)).resolve() == path.resolve():
+                counts["binary_open"] += 1
+            return real_open(file, mode, *args, **kwargs)
+
+        monkeypatch.setattr(pathlib.Path, "read_bytes", counting_read)
+        monkeypatch.setattr(builtins, "open", counting_open)
+
+        features = PEAnalyzer().extract_features(path)
+
+        assert features  # a full extraction happened, not a fallback
+        assert "cc_RELOCS_STRIPPED" in features
+        assert counts["read_bytes"] == 1, counts
+        assert counts["binary_open"] == 0, counts
+
+    def test_contract_layer_explicitly_uses_the_shared_bytes(
+        self, large_pe_bytes: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``extract_pe_contract_features(data=...)`` must not touch the file.
+
+        The contract layer feeds its ``pefile`` parse from the given snapshot
+        and Authenticode reads from an in-memory stream. (``pefile.PE`` itself
+        cannot be safely counted: replacing the class identity perturbs the
+        extraction -- established during M17's instrumentation bisect -- so
+        the *reads that feed it* are what is asserted here.)
+        """
+        import builtins
+        import pathlib
+
+        path = self._write(tmp_path, "contract-shared.exe", large_pe_bytes)
+        data = path.read_bytes()
+        counts = {"read_bytes": 0, "binary_open": 0}
+        real_read = pathlib.Path.read_bytes
+        real_open = builtins.open
+
+        def counting_read(self, *args, **kwargs):
+            counts["read_bytes"] += 1
+            return real_read(self, *args, **kwargs)
+
+        def counting_open(file, mode="r", *args, **kwargs):
+            if "b" in mode and Path(str(file)).resolve() == path.resolve():
+                counts["binary_open"] += 1
+            return real_open(file, mode, *args, **kwargs)
+
+        monkeypatch.setattr(pathlib.Path, "read_bytes", counting_read)
+        monkeypatch.setattr(builtins, "open", counting_open)
+        try:
+            row, zero_filled, raw = extract_pe_contract_features(
+                path, PE_CONTRACT_NAMES, data=data
+            )
+        finally:
+            assert counts["read_bytes"] == 0, counts
+            assert counts["binary_open"] == 0, counts
+        assert row and len(row) == 373
+        assert raw["general"]["size"] == len(data)
+
+    # --- C. parse reuse ------------------------------------------------------
+
+    def test_static_layer_parses_the_snapshot_exactly_once(
+        self, large_pe_bytes: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One LIEF parse from the shared bytes per static-layer call.
+
+        ``lief.PE.parse`` is patched only around :func:`extract_pe_features`
+        here -- this layer does not use any other PE parser, so the counting
+        wrapper cannot perturb third-party parse internals the way it did the
+        full analyzer in the M17 bisect.
+        """
+        import lief
+
+        path = self._write(tmp_path, "single-parse.exe", large_pe_bytes)
+        context = PEExtractionContext.from_file(path)
+        calls: list[tuple] = []
+        real_parse = lief.PE.parse
+        monkeypatch.setattr(
+            lief.PE,
+            "parse",
+            lambda obj, *a, **kw: calls.append((type(obj),)) or real_parse(obj, *a, **kw),
+        )
+
+        features = extract_pe_features(path, context=context)
+
+        assert features["num_sections"] >= 1
+        byte_parsed = [c for c in calls if c[0] is bytes]
+        assert len(byte_parsed) == 1, calls
+
+    # --- D. failure handling -------------------------------------------------
+
+    def test_missing_file_returns_the_legacy_partial_vector(
+        self, tmp_path: Path
+    ) -> None:
+        """Missing input: static defaults, no universal keys, no contract keys."""
+        path = tmp_path / "gone.exe"
+        features = PEAnalyzer().extract_features(path)
+        assert features["file_size"] == 0
+        assert features["entropy"] == 0.0
+        assert "cc_RELOCS_STRIPPED" not in features
+        assert len(features) == 30  # the static layer's default set only
+
+    def test_truncated_and_broken_pe_handled_without_invention(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        """Malformed input: measured where parseable, refused where not.
+
+        Two truncation grades, both honest:
+        - half the file: LIEF and pefile still parse the remaining structure
+          (lief logs a padding warning and continues), so the emitted vector
+          must still be *exactly* the legacy layer composition -- a real
+          measurement of the real bytes, never a fabricated one;
+        - a 64-byte stub (a partial DOS header): the contract layer's own
+          classification raises ``PEFeatureExtractionError``, and the analyzer
+          emits the static defaults plus nothing invented.
+        """
+        from malguard.ml.universal_features import extract_universal_features_from_path
+
+        half_path = self._write(
+            tmp_path, "half.exe", realistic_pe_bytes[: len(realistic_pe_bytes) // 2]
+        )
+        reference: FeatureVector = dict(extract_pe_features(half_path))
+        reference.update(extract_universal_features_from_path(half_path))
+        row, _zero, _raw = extract_pe_contract_features(half_path, PE_CONTRACT_NAMES)
+        reference.update(zip(PE_CONTRACT_NAMES, row))
+        features = PEAnalyzer().extract_features(half_path)
+        assert features == reference
+        assert "cc_RELOCS_STRIPPED" in features  # the structure was measurable
+
+        stub_path = self._write(tmp_path, "stub.exe", realistic_pe_bytes[:64])
+        with pytest.raises(PEFeatureExtractionError):
+            extract_pe_contract_features(stub_path, PE_CONTRACT_NAMES)
+        stub_features = PEAnalyzer().extract_features(stub_path)
+        assert "cc_RELOCS_STRIPPED" not in stub_features
+
+    def test_unreadable_file_propagates_read_errors_as_before(
+        self, large_pe_bytes: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An existing but unreadable file raises OSError, exactly as before.
+
+        The raw ``read_bytes`` OSError from the static layer historically
+        propagated out of ``extract_features``; the context's single read
+        failing must not swallow or reclassify that.
+        """
+        import pathlib
+
+        path = self._write(tmp_path, "locked.exe", large_pe_bytes)
+
+        def failing_read(self, *args, **kwargs):
+            raise PermissionError(13, "access denied")
+
+        monkeypatch.setattr(pathlib.Path, "read_bytes", failing_read)
+        with pytest.raises(PermissionError):
+            PEAnalyzer().extract_features(path)
+
+    def test_non_pe_garbage_cannot_produce_contract_columns(
+        self, tmp_path: Path
+    ) -> None:
+        """Bytes with an MZ magic but no valid PE structure stay partial."""
+        path = self._write(tmp_path, "garbage.exe", b"MZ" + b"\xCC" * 300)
+        features = PEAnalyzer().extract_features(path)
+        assert "cc_RELOCS_STRIPPED" not in features
+        assert features["file_size"] > 0
+
+    # --- E. repeated and concurrent analyses ---------------------------------
+
+    def test_repeated_analyses_do_not_share_bytes(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        """Two files, two contexts, no stale snapshot from the first."""
+        from malguard.ml.universal_features import extract_universal_features_from_path
+
+        file_a = self._write(tmp_path, "a.bin", realistic_pe_bytes)
+        # same image with different trailing content: a different real file,
+        # so every layer (including the byte statistics) must re-measure it
+        file_b = self._write(tmp_path, "b.bin", realistic_pe_bytes + b"\x07" * 1024)
+
+        def reference(path: Path) -> FeatureVector:
+            # the full pre-context layer composition, each layer reading the
+            # file itself (same composition as the parity test's reference)
+            features = dict(extract_pe_features(path))
+            features.update(extract_universal_features_from_path(path))
+            row, _zero, _raw = extract_pe_contract_features(path, PE_CONTRACT_NAMES)
+            features.update(zip(PE_CONTRACT_NAMES, row))
+            return features
+
+        analyzer = PEAnalyzer()
+        first = analyzer.extract_features(file_a)
+        second = analyzer.extract_features(file_b)
+        assert first == reference(file_a)
+        assert second == reference(file_b)
+        # byte effects differ, proving no snapshot from A leaked into B
+        assert first["entropy"] != second["entropy"]
+
+    def test_concurrent_analyses_do_not_contaminate_each_other(
+        self, realistic_pe_bytes: bytes, tmp_path: Path
+    ) -> None:
+        """Two files extracted at once each equal their own sequential result."""
+        import threading
+
+        from malguard.ml.universal_features import extract_universal_features_from_path
+
+        files = [
+            self._write(tmp_path, f"c{i}.bin", realistic_pe_bytes + b"\x07" * (1024 * (i + 1)))
+            for i in range(2)
+        ]
+        analyzer = PEAnalyzer()
+
+        def reference(path: Path) -> FeatureVector:
+            # the full pre-context layer composition, each layer reading the
+            # file itself (same composition as the parity test's reference)
+            features = dict(extract_pe_features(path))
+            features.update(extract_universal_features_from_path(path))
+            row, _zero, _raw = extract_pe_contract_features(path, PE_CONTRACT_NAMES)
+            features.update(zip(PE_CONTRACT_NAMES, row))
+            return features
+
+        expected = [reference(path) for path in files]
+
+        barrier = threading.Barrier(len(files))
+        results: dict[str, FeatureVector] = {}
+        errors: list[BaseException] = []
+
+        def worker(path: Path) -> None:
+            barrier.wait()
+            try:
+                results[path.name] = analyzer.extract_features(path)
+            except BaseException as exc:  # noqa: BLE001 - surfaced by the test
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(path,)) for path in files]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert not errors
+        for path, want in zip(files, expected):
+            got = results.pop(path.name)
+            assert got == want
+        assert not results  # every thread delivered exactly its own file's result

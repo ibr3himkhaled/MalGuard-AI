@@ -4,6 +4,7 @@ import math
 from collections import Counter
 from pathlib import Path
 
+from malguard.analyzers.pe.context import PEExtractionContext
 from malguard.common.types import FeatureVector
 from malguard.common.utils.logger import get_logger
 
@@ -132,29 +133,15 @@ def _get_suspicious_api_count(imports: dict[str, list[str]]) -> int:
     return count
 
 
-def extract_pe_features(file_path: Path) -> FeatureVector:
-    if not file_path.exists():
-        logger.warning(f"File not found: {file_path}")
-        return {
-            "file_size": 0,
-            "entropy": 0.0,
-            "num_sections": 0,
-            "suspicious_api_count": 0,
-            "has_tls_callbacks": False,
-            "has_relocation": False,
-            "subsystem": 0,
-            "image_base": 0.0,
-            "section_max_entropy": 0.0,
-            "section_min_entropy": 0.0,
-            "num_imports": 0,
-            "num_exports": 0,
-            "has_debug": False,
-            "has_signature": False,
-            **{f"byte_histogram_{i}": 0.0 for i in range(16)},
-        }
+def _basic_pe_features(*, file_size: int) -> FeatureVector:
+    """The indicator set emitted whenever a PE cannot be deep-parsed.
 
-    features: FeatureVector = {
-        "file_size": file_path.stat().st_size,
+    Same keys, same types, same zero values as every historical fallback in
+    this module (M17 extracted them from the four duplicated dict literals so
+    the shared-context branch cannot drift from the legacy one).
+    """
+    defaults: FeatureVector = {
+        "file_size": file_size,
         "entropy": 0.0,
         "num_sections": 0,
         "suspicious_api_count": 0,
@@ -169,26 +156,58 @@ def extract_pe_features(file_path: Path) -> FeatureVector:
         "has_debug": False,
         "has_signature": False,
     }
+    defaults.update({f"byte_histogram_{i}": 0.0 for i in range(16)})
+    return defaults
 
-    for i in range(16):
-        features[f"byte_histogram_{i}"] = 0.0
+
+def extract_pe_features(
+    file_path: Path,
+    *,
+    context: "PEExtractionContext | None" = None,
+) -> FeatureVector:
+    """Static analyzer indicators for one PE file (M16 single-pass statistics).
+
+    Without ``context`` this is the historical path: LIEF parses the path
+    itself and one ``read_bytes()`` feeds the byte statistics. With an M17
+    shared context, both the LIEF parse (``lief.PE.parse`` over the snapshot)
+    and the statistics consume the once-read bytes, so the file is neither
+    re-read nor re-opened here. Failure behaviour -- the default indicator set
+    exactly as before, keyed to the file's actual size -- is unchanged in both
+    branches.
+    """
+    if not file_path.exists():
+        logger.warning(f"File not found: {file_path}")
+        return _basic_pe_features(file_size=0)
 
     try:
         import lief
     except ImportError:
         logger.warning("LIEF not installed; returning basic PE features")
-        return features
+        return _basic_pe_features(file_size=file_path.stat().st_size)
 
-    try:
-        binary = lief.parse(str(file_path))
+    basic = _basic_pe_features(file_size=file_path.stat().st_size)
+    if context is None:
+        try:
+            binary = lief.parse(str(file_path))
+        except Exception as e:
+            logger.warning(f"LIEF failed to parse {file_path}: {e}")
+            return basic
         if binary is None:
             logger.warning(f"LIEF returned None for {file_path}")
-            return features
-    except Exception as e:
-        logger.warning(f"LIEF failed to parse {file_path}: {e}")
-        return features
+            return basic
+        raw_data = file_path.read_bytes()
+    else:
+        try:
+            binary = lief.PE.parse(context.data)
+        except Exception as e:
+            logger.warning(f"LIEF failed to parse the snapshot for {file_path}: {e}")
+            return basic
+        if binary is None:
+            logger.warning(f"LIEF could not parse the snapshot for {file_path}")
+            return basic
+        raw_data = context.data
 
-    raw_data = file_path.read_bytes()
+    features: FeatureVector = basic
     # M16: one counting pass serves both the file entropy and its 16-bucket
     # histogram (the previous code scanned the buffer 256 extra times and then
     # iterated every byte again in Python). Values unchanged.

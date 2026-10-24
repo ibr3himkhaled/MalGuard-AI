@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 
 from malguard.analyzers.base import BaseAnalyzer
+from malguard.analyzers.pe.context import PEExtractionContext
 from malguard.analyzers.pe.features import extract_pe_features
 from malguard.analyzers.pe.raw_record import (
     PEFeatureExtractionError,
@@ -13,7 +14,10 @@ from malguard.analyzers.pe.validator import validate_pe
 from malguard.common.constants import PE_EXTENSIONS
 from malguard.common.types import FeatureVector, ValidationResult
 from malguard.ml.pe_schema import FEATURE_NAMES as PE_FEATURE_NAMES
-from malguard.ml.universal_features import extract_universal_features_from_path
+from malguard.ml.universal_features import (
+    extract_universal_features,
+    extract_universal_features_from_path,
+)
 from malguard.security.limits import get_max_size_for_analyzer
 
 logger = logging.getLogger(__name__)
@@ -59,16 +63,33 @@ class PEAnalyzer(BaseAnalyzer):
         vector: the absent columns are exactly the ones the PE contract owns, and
         the ML layer's routing step sees the vector without them and refuses
         rather than zero-filling a model input.
+
+        M17 shared context: the input file is read exactly once at the top of
+        this method (unless reading it fails, in which case every layer falls
+        back to its own original read-and-classify behaviour), and the same
+        ``bytes`` snapshot is handed to all three layers. The snapshot cannot
+        observe a file changing between layers; every layer still parses with
+        its own library, and the "cannot derive" fallbacks are unchanged.
         """
+        try:
+            context = PEExtractionContext.from_file(file_path)
+        except OSError:
+            context = None  # each layer keeps its historical failure behaviour
         features: FeatureVector = {
-            **extract_pe_features(file_path),
-            **extract_universal_features_from_path(
-                file_path, defaults_out=defaults_out
+            **extract_pe_features(file_path, context=context),
+            **(
+                extract_universal_features(context.data, defaults_out=defaults_out)
+                if context is not None
+                else extract_universal_features_from_path(
+                    file_path, defaults_out=defaults_out
+                )
             ),
         }
         try:
             row, zero_filled, _raw = extract_pe_contract_features(
-                file_path, PE_FEATURE_NAMES
+                file_path,
+                PE_FEATURE_NAMES,
+                data=None if context is None else context.data,
             )
         except PEFeatureExtractionError as exc:
             logger.info(

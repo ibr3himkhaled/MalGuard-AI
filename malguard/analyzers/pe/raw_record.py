@@ -42,6 +42,7 @@ is not.
 
 from __future__ import annotations
 
+import io
 import re
 from pathlib import Path
 from typing import Any
@@ -632,7 +633,9 @@ def _chain_depth(certificates: list[Any]) -> int:
     return max(depth(cert) for cert in certificates)
 
 
-def _authenticode(file_path: Path, coff_timestamp: int) -> dict[str, Any]:
+def _authenticode(
+    file_path: Path, coff_timestamp: int, data: bytes | None = None
+) -> dict[str, Any]:
     """The 8 Authenticode fields, parsed with :mod:`signify`.
 
     A file with no embedded signature yields an all-zero block, which is a
@@ -643,6 +646,10 @@ def _authenticode(file_path: Path, coff_timestamp: int) -> dict[str, Any]:
     ``signing_time_diff`` is emitted rather than left to the flattener because
     the flattener *reads* it from the record; the corpus stores it as
     ``latest_signing_time - coff.timestamp``, verified on every record checked.
+
+    M17: when the caller carries a bytes snapshot of the file (shared context),
+    parsing reads from it in memory instead of reopening the file; the parse
+    semantics of :class:`~signify.authenticode.SignedPEFile` are unchanged.
     """
     unsigned = {
         "num_certs": 0,
@@ -656,7 +663,12 @@ def _authenticode(file_path: Path, coff_timestamp: int) -> dict[str, Any]:
     }
 
     try:
-        with open(file_path, "rb") as handle:
+        if data is None:
+            handle: io.BytesIO | io.BufferedReader
+            handle = open(file_path, "rb")
+        else:
+            handle = io.BytesIO(data)
+        with handle:
             signed_datas = list(SignedPEFile(handle).iter_signed_datas())
     except Exception as exc:  # noqa: BLE001 - signify raises a wide range
         raise PEFeatureExtractionError(
@@ -736,18 +748,24 @@ def _signing_times(signer: Any) -> list[float]:
 # --------------------------------------------------------------------------
 
 
-def build_pe_raw_record(file_path: Path) -> dict[str, Any]:
+def build_pe_raw_record(file_path: Path, *, data: bytes | None = None) -> dict[str, Any]:
     """Assemble the raw ``thrember`` record for ``file_path``.
 
     :raises PEFeatureExtractionError: when the file cannot be parsed as a PE or
         a required section cannot be derived. Never returns a partial record.
+
+    M17: ``data`` (optional) is the once-read bytes of the same file handed
+    down by the shared analysis context. When it is given, nothing here
+    touches the filesystem; when it is absent, the record is built from a
+    fresh read exactly as before.
     """
-    try:
-        data = file_path.read_bytes()
-    except OSError as exc:
-        raise PEFeatureExtractionError(
-            f"{file_path.name} could not be read: {exc}"
-        ) from exc
+    if data is None:
+        try:
+            data = file_path.read_bytes()
+        except OSError as exc:
+            raise PEFeatureExtractionError(
+                f"{file_path.name} could not be read: {exc}"
+            ) from exc
 
     try:
         pe = pefile.PE(data=data, fast_load=False)
@@ -777,7 +795,9 @@ def build_pe_raw_record(file_path: Path) -> dict[str, Any]:
             "datadirectories": _data_directories(pe),
             "richheader": _rich_header(pe),
             "authenticode": _authenticode(
-                file_path, int(pe.FILE_HEADER.TimeDateStamp)
+                file_path,
+                int(pe.FILE_HEADER.TimeDateStamp),
+                data=data,
             ),
             "pefilewarnings": list(pe.get_warnings()),
         }
@@ -788,16 +808,21 @@ def build_pe_raw_record(file_path: Path) -> dict[str, Any]:
 def extract_pe_contract_features(
     file_path: Path,
     feature_names: tuple[str, ...] | list[str],
+    *,
+    data: bytes | None = None,
 ) -> tuple[list[float], list[str], dict[str, Any]]:
     """Return ``(row, zero_filled, raw)`` for ``file_path``.
 
     Thin wrapper over :func:`build_pe_raw_record` and
     :func:`malguard.ml.pe_features.vectorize_pe_record` so the analyzer and the
     ML path share one extraction and one definition of "could not be derived".
+
+    M17: ``data`` is the shared analysis snapshot; without it the record is
+    built from a fresh file read, unchanged.
     """
     from malguard.ml.pe_features import vectorize_pe_record
 
-    raw = build_pe_raw_record(file_path)
+    raw = build_pe_raw_record(file_path, data=data)
     row, zero_filled = vectorize_pe_record(raw, list(feature_names))
     return row, zero_filled, raw
 
