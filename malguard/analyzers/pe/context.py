@@ -72,10 +72,12 @@ class PEExtractionContext:
 
     ``parsed_binary`` adds the M19 lazily-cached LIEF parse of those bytes;
     ``byte_counts`` / ``first_seen_order`` / ``printable_runs`` add the M21
-    lazily-cached byte-level statistics. All the private state lives outside
-    the dataclass fields (the object stays frozen, hashes, and reprs on
-    ``data``/``file_path`` only) and dies with the object, so two analyses of
-    the same path can never share parser or statistics state.
+    lazily-cached byte-level statistics, and ``overlay_counts`` /
+    ``overlay_first_seen_order`` the M22 overlay-tail statistics keyed by
+    the caller's own verified overlay offset. All the private state lives
+    outside the dataclass fields (the object stays frozen, hashes, and
+    reprs on ``data``/``file_path`` only) and dies with the object, so two
+    analyses of the same path can never share parser or statistics state.
     """
 
     data: bytes
@@ -219,3 +221,63 @@ class PEExtractionContext:
             return [m.group() for m in _PRINTABLE_RUN_RE.finditer(self.data)]
 
         return self._stats_once("printable_runs", _extract)  # type: ignore[return-value]
+
+    # ------------------------------------------------------- M22: overlay
+
+    def overlay_counts(self, start: int) -> np.ndarray:
+        """The 256-bin byte-frequency histogram of ``data[start:]`` (M22).
+
+        thrember's ``SectionInfo`` and the PE contract layer's
+        ``_section_block`` compute their overlay tail boundary with
+        pefile's ``get_overlay_data_start_offset`` over *their own* parse of
+        the same snapshot; both layers proved to derive the identical offset
+        (the algorithm is deterministic in the section table, optional-header
+        size and data directories, and `fast_load` does not change it). Each
+        layer keeps deriving the offset itself -- the boundary logic stays
+        where it always was -- and hands only the offset here. The memo is
+        keyed by that offset, so should the two parses ever produce different
+        offsets for the same bytes, each simply computes and uses its own
+        statistics: sharing happens only at exactly the same offset, never
+        by assumption.
+
+        The counts come from one ``np.bincount`` over a zero-copy view of
+        the snapshot (the whole file is never copied). Callers must pass a
+        valid in-range start (both production callers already guard:
+        ``offset is not None and offset < len(data)``); a misuse of that
+        contract raises instead of silently producing a zero histogram for a
+        nonexistent range.
+        """
+        def _count() -> np.ndarray:
+            view = np.frombuffer(self.data, dtype=np.uint8)[start:]
+            return np.bincount(view, minlength=256)
+
+        self._check_overlay_start(start)
+        return self._stats_once(f"overlay_counts:{start}", _count)  # type: ignore[return-value]
+
+    def overlay_first_seen_order(self, start: int) -> list[int]:
+        """Values of ``data[start:]`` in first-seen order (M22).
+
+        Reproduces the iteration order CPython's ``Counter`` produced over
+        ``bytearray(overlay)`` while thrember's ``SectionInfo`` walks
+        ``Counter.values()`` to build its overlay entropy float -- same
+        first-seen-order reproduction as :meth:`first_seen_order`, scoped to
+        the overlay tail. Only the EMBER overlay float needs it.
+        """
+        def _order() -> list[int]:
+            view = np.frombuffer(self.data, dtype=np.uint8)[start:]
+            unique_values, first_indices = np.unique(view, return_index=True)
+            order = np.argsort(first_indices, kind="stable")
+            return [int(v) for v in unique_values[order]]
+
+        self._check_overlay_start(start)
+        return self._stats_once(f"overlay_first_seen:{start}", _order)  # type: ignore[return-value]
+
+    def _check_overlay_start(self, start: int) -> None:
+        if not isinstance(start, int) or isinstance(start, bool) or start < 0:
+            raise TypeError(f"overlay start must be a non-negative int: {start!r}")
+        if start >= len(self.data):
+            raise ValueError(
+                f"overlay start {start} is out of range for "
+                f"{len(self.data)} bytes; callers guard "
+                f"offset < len(data) before asking for overlay statistics"
+            )

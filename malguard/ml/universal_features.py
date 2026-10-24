@@ -408,6 +408,9 @@ def _get_extractor():
         from thrember.features import (
             GeneralFileInfo as ThremberGeneralFileInfo,
         )
+        from thrember.features import (
+            SectionInfo as ThremberSectionInfo,
+        )
         from thrember.features import StringExtractor as ThremberStringExtractor
 
         _extractor = PEFeatureExtractor()
@@ -416,6 +419,8 @@ def _get_extractor():
             if type(feature) is ThremberByteHistogram
             else _fast_general_info()
             if type(feature) is ThremberGeneralFileInfo
+            else _fast_section_info()
+            if type(feature) is ThremberSectionInfo
             else _fast_string_extractor()
             if type(feature) is ThremberStringExtractor
             else feature
@@ -428,6 +433,122 @@ def _get_extractor():
 _fast_string_extractor_cls: type | None = None
 _fast_byte_histogram_cls: type | None = None
 _fast_general_info_cls: type | None = None
+_fast_section_info_cls: type | None = None
+
+
+def _fast_section_info():
+    """thrember's ``section`` feature fed from the analysis's overlay counts.
+
+    thrember's ``SectionInfo`` derives its overlay entropy with a pure-Python
+    ``Counter`` pass over ``pe.get_overlay()`` -- a full copy of the overlay
+    bytes plus the expensive Counter iteration (~44 ms for a 2 MB overlay,
+    measured in M22). The PE contract layer's ``_section_block`` computes its
+    overlay histogram over the very same ``data[offset:]`` tail with a cheap
+    ``np.bincount``. Both layers already derive the degenerate boundary with
+    pefile's ``get_overlay_data_start_offset`` over their own parse (verified
+    identical on the M22 fixtures: the algorithm is deterministic in the
+    section table / optional-header size / data directories and unaffected by
+    ``fast_load``), so the context shares the offset-keyed byte counts: this
+    subclass replaces *only* the overlay statistics block with the context's
+    counts plus a first-seen-order walk reproducing the ``Counter`` iteration
+    bit-exactly, avoiding both the ``get_overlay()`` copy and the Counter.
+
+    The boundary stays where it always was: this code calls
+    ``get_overlay_data_start_offset`` on its own ``pe`` parse and the memo is
+    keyed by that offset, so a hypothetical disagreement between the two
+    parses would mean each computes its own statistics rather than either
+    silently consuming the other's range. Everything except the overlay block
+    is thrember's own code verbatim, and the whole method falls back to
+    thrember's original implementation when no shared context applies.
+    """
+    global _fast_section_info_cls
+    if _fast_section_info_cls is None:
+        import pefile
+        from thrember.features import SectionInfo as Base
+
+        class FastSectionInfo(Base):
+            def raw_features(self, bytez, pe=None):
+                if pe is None:
+                    return {}
+                context = _current_context()
+                if context is None or bytez is not context.data:
+                    # thrember's own implementation, verbatim
+                    return super().raw_features(bytez, pe)
+
+                # ---- shared path: thrember's code with only the overlay
+                # statistics block replaced (pinned equal to thrember's by
+                # the regression tests, including bit-exact floats).
+                entry_section = ""
+                aoep = pe.OPTIONAL_HEADER.AddressOfEntryPoint
+                for section in pe.sections:
+                    if section.contains_rva(aoep):
+                        entry_section = (
+                            section.Name.strip(b"\x00")
+                            .decode(errors="ignore")
+                            .lower()
+                        )
+
+                isection = 0
+                while entry_section == "" and isection < len(pe.sections):
+                    if pe.sections[isection].Characteristics & 0x20000000 > 0:
+                        entry_section = (
+                            pe.sections[isection]
+                            .Name.strip(b"\x00")
+                            .decode(errors="ignore")
+                            .lower()
+                        )
+                    isection += 1
+
+                raw_obj = {"entry": entry_section}
+                raw_obj["sections"] = [
+                    {
+                        "name": section.Name.strip(b"\x00")
+                        .decode(errors="ignore")
+                        .lower(),
+                        "size": section.SizeOfRawData,
+                        "entropy": section.get_entropy(),
+                        "vsize": section.Misc_VirtualSize,
+                        "size_ratio": section.SizeOfRawData / len(bytez),
+                        "vsize_ratio": section.SizeOfRawData
+                        / max(section.Misc_VirtualSize, 1),
+                        "props": [
+                            sc[10:]
+                            for sc, _ in pefile.section_characteristics
+                            if section.__dict__[sc]
+                        ],
+                    }
+                    for section in pe.sections
+                ]
+                raw_obj["overlay"] = {
+                    "size": 0,
+                    "size_ratio": 0,
+                    "entropy": 0,
+                }
+
+                # From pefile entropy_H(), fed by the analysis's shared
+                # overlay counts instead of ``Counter(bytearray(overlay))``.
+                overlay_start = pe.get_overlay_data_start_offset()
+                if overlay_start is not None:
+                    # pefile only returns an offset strictly inside the file,
+                    # so the tail is non-empty exactly as ``get_overlay()``
+                    # would be.
+                    counts = context.overlay_counts(overlay_start)
+                    overlay_size = int(counts.sum())
+                    entropy = 0
+                    for value in context.overlay_first_seen_order(overlay_start):
+                        p_x = float(counts[value]) / overlay_size
+                        entropy -= p_x * math.log(p_x, 2)
+
+                    raw_obj["overlay"] = {
+                        "size": overlay_size,
+                        "size_ratio": overlay_size / len(bytez),
+                        "entropy": entropy,
+                    }
+
+                return raw_obj
+
+        _fast_section_info_cls = FastSectionInfo
+    return _fast_section_info_cls()
 
 
 def _fast_byte_histogram():

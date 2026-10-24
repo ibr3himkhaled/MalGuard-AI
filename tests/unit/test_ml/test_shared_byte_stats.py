@@ -435,3 +435,506 @@ def test_concurrent_analyses_compute_their_own_statistics(
     assert a["first"] == expected["first"] == b["first"]
     assert a["strings"] == expected["strings"] == b["strings"]
     assert a["counts_id"] != b["counts_id"]
+
+
+# ============================== M22: overlay statistics ======================
+#
+# thrember's ``SectionInfo`` and the contract ``_section_block`` both derive
+# the overlay boundary with pefile's ``get_overlay_data_start_offset`` over
+# their own parse of the same snapshot, and both proved to reach the same
+# offset (the algorithm is deterministic; ``fast_load`` does not change it).
+# Before M22 the EMBER overlay float ran a pure-Python ``Counter`` over the
+# overlay copy and the contract re-binned the same tail; the context now
+# shares offset-keyed byte counts (never the boundary itself).
+
+OVERLAY_254 = bytes(range(1, 255)) + b"\x00\x00"  # every byte value
+
+
+def _pe_with_overlay(base: bytes, overlay: bytes) -> bytes:
+    if not overlay:
+        return base
+    data = base + overlay
+    assert len(data) > len(base)
+    return data
+
+
+def _overlay_offset(data: bytes) -> int | None:
+    """The overlay offset pefile's algorithm derives, via a fresh parse."""
+    import pefile
+
+    pe = pefile.PE(data=data)
+    try:
+        return pe.get_overlay_data_start_offset()
+    finally:
+        pe.close()
+
+
+def _section_info_raw(data: bytes, feature, *, context: PEExtractionContext | None = None) -> dict:
+    """Run one SectionInfo raw_features with an optional published context."""
+    import pefile
+
+    if context is not None:
+        from malguard.ml.universal_features import _CURRENT_ANALYSIS
+
+        _CURRENT_ANALYSIS.context = context
+        try:
+            pe = pefile.PE(data=data)
+            try:
+                return feature.raw_features(data, pe)
+            finally:
+                pe.close()
+        finally:
+            _CURRENT_ANALYSIS.context = None
+    pe = pefile.PE(data=data)
+    try:
+        return feature.raw_features(data, pe)
+    finally:
+        pe.close()
+
+
+# ------------------------------------------------------------- A. boundaries
+
+
+@pytest.mark.parametrize(
+    "overlay_label, overlay",
+    [
+        ("none", b""),
+        ("one_byte", b"\xff"),
+        ("no_overlay_boundary", b""),  # covered with base alone below
+        ("all_byte_values", OVERLAY_254),
+        ("large_repeating", bytes(range(256)) * 4),
+        ("printable", b"abcde......xyz\x00\x00abcde."),
+    ],
+)
+def test_overlay_statistics_match_local_computations_exactly(
+    realistic_pe_bytes, overlay_label, overlay
+) -> None:
+    data = _pe_with_overlay(realistic_pe_bytes, overlay)
+    offset = _overlay_offset(data)
+    context = PEExtractionContext(data=data, file_path=f"overlay:{overlay_label}")
+
+    if offset is None:
+        # no overlay: nothing to share. The established zero/default results
+        # must hold and no overlay statistic may exist for this context.
+        import pefile
+        import thrember.features
+
+        from malguard.analyzers.pe.raw_record import _section_block
+
+        zeros = {"size": 0, "size_ratio": 0, "entropy": 0}
+        original = thrember.features.SectionInfo()
+        assert _section_info_raw(data, original)["overlay"] == zeros
+        pe = pefile.PE(data=data)
+        try:
+            assert _section_block(pe, data)["overlay"] is None
+        finally:
+            pe.close()
+        assert context._stats_cache == {}
+        return
+    expected_counts = np.bincount(
+        np.frombuffer(data, dtype=np.uint8)[offset:], minlength=256
+    )
+    expected_order = list(Counter(bytearray(data[offset:])))
+
+    assert np.array_equal(context.overlay_counts(offset), expected_counts)
+    assert context.overlay_first_seen_order(offset) == expected_order
+    # at most once per context per offset
+    assert context.overlay_counts(offset) is context.overlay_counts(offset)
+    assert (
+        context.overlay_first_seen_order(offset)
+        is context.overlay_first_seen_order(offset)
+    )
+
+
+def test_overlay_start_out_of_range_is_rejected_not_masked(
+    realistic_pe_bytes,
+) -> None:
+    """A bad offset raises; a malformed range never becomes zeros."""
+    context = PEExtractionContext(data=realistic_pe_bytes, file_path="bad")
+    with pytest.raises(ValueError):
+        context.overlay_counts(len(realistic_pe_bytes))
+    with pytest.raises(ValueError):
+        context.overlay_first_seen_order(len(realistic_pe_bytes) + 5)
+    with pytest.raises(TypeError):
+        context.overlay_counts(None)  # type: ignore[arg-type]
+
+
+def test_section_info_subclass_bit_identical_to_thrembers(
+    realistic_pe_bytes,
+) -> None:
+    """FastSectionInfo equals thrember's original, including bit-exact floats.
+
+    Cover no-overlay, one-byte, and multi-byte overlays; the empty case is
+    impossible for SectionInfo (``pe is None`` short-circuits to ``{}`` in
+    both) and the ``bytez is not context.data`` belt-and-braces check forces
+    an unsuitable context onto the original path, also asserted equal.
+    """
+    import thrember.features
+
+    from malguard.ml.universal_features import _fast_section_info
+
+    original = thrember.features.SectionInfo()
+    batched = _fast_section_info()
+    cases = {
+        "no_overlay": realistic_pe_bytes,
+        "one_byte_overlay": _pe_with_overlay(realistic_pe_bytes, b"\xff"),
+        "all_byte_values_overlay": _pe_with_overlay(
+            realistic_pe_bytes, OVERLAY_254
+        ),
+    }
+    for label, data in cases.items():
+        standalone = _section_info_raw(data, original)
+        context = PEExtractionContext(data=data, file_path=label)
+        shared = _section_info_raw(data, batched, context=context)
+        assert shared == standalone, label
+        assert shared["overlay"]["entropy"] == standalone["overlay"]["entropy"], (
+            label,
+            shared["overlay"],
+            standalone["overlay"],
+        )
+
+    # an unrelated context (different buffer) must not be consumed: the
+    # ``bytez is context.data`` check routes to thrember's original code
+    data = cases["all_byte_values_overlay"]
+    other = PEExtractionContext(data=b"", file_path="other")
+    healthy = _section_info_raw(data, original)
+    mismatched = _section_info_raw(data, batched, context=other)
+    assert mismatched == healthy
+
+
+# ----------------------------------------------------------------- B. proof
+
+
+def test_overlay_statistics_computed_once_per_context(
+    realistic_pe_bytes, tmp_path, monkeypatch
+) -> None:
+    """End-to-end: one overlay bincount, one overlay order pass, no Counter.
+
+    Instrumentation sits at the real boundaries (``np.bincount``/`np.unique``
+    input size, ``Counter`` input length), selecting the overlay tail by its
+    exact length, not by which wrapper is called.
+    """
+    import collections
+
+    import thrember.features as thrember_features
+
+
+    overlay = bytes(range(256)) * 4  # 1024 bytes, greater than half the file
+    data = _pe_with_overlay(realistic_pe_bytes, overlay)
+    path = tmp_path / "overlay_once.exe"
+    path.write_bytes(data)
+    overlay_len = len(overlay)
+    assert overlay_len != len(data)  # tail != whole buffer, no key collision
+
+    context = PEExtractionContext.from_file(path)
+
+    records = {"bincount": [], "unique": [], "counter": []}
+    real_bincount = np.bincount
+    real_unique = np.unique
+    real_counter = collections.Counter
+
+    def counting_bincount(a, *args, **kw):
+        arr = np.asarray(a)
+        if arr.dtype == np.uint8 and arr.size == overlay_len:
+            records["bincount"].append(arr.size)
+        return real_bincount(a, *args, **kw)
+
+    def counting_unique(a, *args, **kw):
+        arr = np.asarray(a)
+        if arr.dtype == np.uint8 and arr.size == overlay_len:
+            records["unique"].append(arr.size)
+        return real_unique(a, *args, **kw)
+
+    def counting_counter(iterable, *args, **kw):
+        try:
+            b = bytes(iterable)
+        except (TypeError, ValueError):
+            return real_counter(iterable, *args, **kw)
+        if len(b) == overlay_len:
+            records["counter"].append(len(b))
+        return real_counter(iterable, *args, **kw)
+
+    monkeypatch.setattr(np, "bincount", counting_bincount)
+    monkeypatch.setattr(np, "unique", counting_unique)
+    monkeypatch.setattr(collections, "Counter", counting_counter)
+    monkeypatch.setattr(thrember_features, "Counter", counting_counter)
+
+    PEAnalyzer().extract_features(path, context=context)
+
+    assert records["bincount"] == [overlay_len], (
+        "the overlay byte counts were computed more than once"
+    )
+    assert records["unique"] == [overlay_len], (
+        "the overlay first-seen order was computed more than once"
+    )
+    assert records["counter"] == [], (
+        "thrember's Counter pass survived the shared overlay statistics"
+    )
+
+
+def test_standalone_overlay_keeps_local_computations(
+    realistic_pe_bytes, tmp_path, monkeypatch
+) -> None:
+    """No context: the contract re-bins the tail and thrember runs Counter."""
+    import collections
+
+    import thrember.features as thrember_features
+
+    from malguard.ml.pe_schema import FEATURE_NAMES
+
+    overlay = bytes(range(256)) * 4
+    data = _pe_with_overlay(realistic_pe_bytes, overlay)
+    path = tmp_path / "overlay_standalone.exe"
+    path.write_bytes(data)
+    overlay_len = len(overlay)
+
+    records = {"bincount": [], "unique": [], "counter": []}
+    real_bincount = np.bincount
+    real_unique = np.unique
+    real_counter = collections.Counter
+
+    def counting_bincount(a, *args, **kw):
+        arr = np.asarray(a)
+        if (
+            arr.dtype == np.uint8
+            and arr.size == overlay_len
+            and kw.get("minlength") == 256
+        ):
+            records["bincount"].append(arr.size)
+        return real_bincount(a, *args, **kw)
+
+    def counting_unique(a, *args, **kw):
+        arr = np.asarray(a)
+        if arr.dtype == np.uint8 and arr.size == overlay_len:
+            records["unique"].append(arr.size)
+        return real_unique(a, *args, **kw)
+
+    def counting_counter(iterable, *args, **kw):
+        try:
+            b = bytes(iterable)
+        except (TypeError, ValueError):
+            return real_counter(iterable, *args, **kw)
+        if len(b) == overlay_len:
+            records["counter"].append(len(b))
+        return real_counter(iterable, *args, **kw)
+
+    monkeypatch.setattr(np, "bincount", counting_bincount)
+    monkeypatch.setattr(np, "unique", counting_unique)
+    monkeypatch.setattr(collections, "Counter", counting_counter)
+    monkeypatch.setattr(thrember_features, "Counter", counting_counter)
+
+    # universal standalone: no thread-local context -> thrember's own code
+    extract_universal_features(data)
+
+    records_universal = dict(records)
+    records.update({"bincount": [], "unique": [], "counter": []})
+
+    # contract standalone: data= without a context -> local tail bincount
+    import malguard.analyzers.pe.raw_record as raw_record
+
+    raw_record.extract_pe_contract_features(path, FEATURE_NAMES, data=data)
+    monkeypatch.undo()
+
+    # universal standalone: thrember's own Counter pass over the overlay
+    assert records_universal["counter"] == [overlay_len]
+    assert records_universal["bincount"] == []
+    assert records_universal["unique"] == []
+    # contract standalone: its own local tail bincount
+    assert records["bincount"] == [overlay_len]
+    assert records["unique"] == []
+
+
+# --------------------------------------------------------------- C. parity
+
+
+@pytest.mark.parametrize(
+    "overlay",
+    [b"", b"\xff", OVERLAY_254, bytes(range(256)) * 4],
+)
+def test_both_consumers_derive_the_same_overlay_offset(
+    realistic_pe_bytes, overlay
+) -> None:
+    """thrember-style parse (default kwargs) == contract parse settings."""
+    import pefile
+
+    data = _pe_with_overlay(realistic_pe_bytes, overlay)
+    pe_thrember = pefile.PE(data=data)  # thrember: pefile.PE(data=bytez)
+    pe_contract = pefile.PE(data=data, fast_load=False)  # contract layer
+    try:
+        thrember = pe_thrember.get_overlay_data_start_offset()
+        contract = pe_contract.get_overlay_data_start_offset()
+    finally:
+        pe_thrember.close()
+        pe_contract.close()
+    assert thrember == contract
+    if thrember is not None:
+        # and the byte ranges are identical
+        assert bytes(pe_thrember.get_overlay()) == data[contract:]
+
+
+def test_record_overlay_block_parity_context_vs_standalone(
+    realistic_pe_bytes, tmp_path
+) -> None:
+    """Contract record built with shared stats == built locally, exactly."""
+    overlay = bytes(range(256)) * 4
+    data = _pe_with_overlay(realistic_pe_bytes, overlay)
+    path = tmp_path / "overlay_parity.exe"
+    path.write_bytes(data)
+
+    context = PEExtractionContext.from_file(path)
+    shared = build_pe_raw_record(path, context=context)
+    local = build_pe_raw_record(path, data=context.data)
+    assert shared == local
+    assert shared["section"]["overlay"] is not None
+    assert shared["section"]["overlay"]["size"] == len(overlay)
+
+    # the EMBER section feature from the same context equals the standalone
+    # thrember computation too (covered exhaustively above; keyed smoke check)
+    import thrember.features
+
+    from malguard.ml.universal_features import (
+        _fast_section_info,
+        extract_universal_features,
+    )
+
+    section_via_context = extract_universal_features(
+        context.data, context=PEExtractionContext.from_file(path)
+    )
+    section_standalone = extract_universal_features(context.data)
+    assert section_via_context == section_standalone
+    original = thrember.features.SectionInfo()
+    assert (
+        _section_info_raw(data, original)
+        == _section_info_raw(
+            data,
+            _fast_section_info(),
+            context=PEExtractionContext.from_file(path),
+        )
+    )
+
+
+def test_malformed_truncation_keeps_the_established_result(
+    realistic_pe_bytes, tmp_path
+) -> None:
+    """Truncated (sections run past EOF): shared path == local path exactly."""
+    overlay = bytes(range(256)) * 4
+    full = _pe_with_overlay(realistic_pe_bytes, overlay)
+    truncated = full[:-32]  # last section's declared span exceeds the file
+
+    standalone = build_pe_raw_record(
+        tmp_path / "unused.exe", data=truncated  # never touched: data= given
+    )
+    context = PEExtractionContext(data=truncated, file_path="truncated")
+    # offset is whatever pefile derives; only a valid in-range offset is fed
+    offset = _overlay_offset(truncated)
+    if offset is not None and offset < len(truncated):
+        expected = np.bincount(
+            np.frombuffer(truncated, dtype=np.uint8)[offset:], minlength=256
+        )
+        assert np.array_equal(context.overlay_counts(offset), expected)
+    # full record with the sharing == the established local computation
+    pe_offset_bearing = tmp_path / "truncated.exe"
+    pe_offset_bearing.write_bytes(truncated)
+    shared = build_pe_raw_record(pe_offset_bearing, context=context)
+    assert shared == standalone
+
+
+def test_context_isolation_for_overlay_statistics(
+    realistic_pe_bytes, tmp_path
+) -> None:
+    """Fresh contexts never share overlay stats; different inputs cannot."""
+    overlay = bytes(range(256)) * 2
+
+    data = _pe_with_overlay(realistic_pe_bytes, overlay)
+    first = PEExtractionContext(data=data, file_path="same")
+    second = PEExtractionContext(data=data, file_path="same")
+    offset = _overlay_offset(data)
+    assert offset is not None
+    assert first.overlay_counts(offset) is not second.overlay_counts(offset)
+    assert first._stats_cache is not second._stats_cache
+
+    other_data = _pe_with_overlay(realistic_pe_bytes, b"\xff" * 8)
+    third = PEExtractionContext(data=other_data, file_path="different")
+    other_offset = _overlay_offset(other_data)
+    assert other_offset is not None
+    assert not np.array_equal(
+        first.overlay_counts(offset), third.overlay_counts(other_offset)
+    )
+
+
+def test_concurrent_analyses_overlay_statistics_once_each(
+    realistic_pe_bytes, tmp_path
+) -> None:
+    """Concurrent analyses each compute their own overlay stats exactly once."""
+    import collections
+
+    import thrember.features as thrember_features
+
+    from malguard.ml.universal_features import (
+        extract_universal_features,
+    )
+
+    overlay = bytes(range(256)) * 4
+    data = _pe_with_overlay(realistic_pe_bytes, overlay)
+    path = tmp_path / "overlay_concurrent.exe"
+    path.write_bytes(data)
+    overlay_len = len(overlay)
+
+    executions: list[int] = []
+    lock = threading.Lock()
+    real_bincount = np.bincount
+    real_counter = collections.Counter
+
+    def counting_bincount(a, *args, **kw):
+        arr = np.asarray(a)
+        if arr.dtype == np.uint8 and arr.size == overlay_len:
+            with lock:
+                executions.append(1)
+        return real_bincount(a, *args, **kw)
+
+    def counting_counter(iterable, *args, **kw):
+        return real_counter(iterable, *args, **kw)
+
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setattr(np, "bincount", counting_bincount)
+        monkeypatch.setattr(collections, "Counter", counting_counter)
+        monkeypatch.setattr(thrember_features, "Counter", counting_counter)
+
+        def analysis() -> dict:
+            context = PEExtractionContext.from_file(path)  # fresh per thread
+            universal = extract_universal_features(context.data, context=context)
+            record = build_pe_raw_record(path, context=context)
+            return {
+                "universal": universal,
+                "overlay": record["section"]["overlay"],
+            }
+
+        expected_universal = analysis()  # sequential reference, own context
+        executions.clear()
+
+        barrier = threading.Barrier(2)
+        results: dict[str, dict] = {}
+        errors: list[BaseException] = []
+
+        def worker(name: str) -> None:
+            barrier.wait()
+            try:
+                results[name] = analysis()
+            except BaseException as exc:  # noqa: BLE001 - surfaced below
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(n,)) for n in ("a", "b")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        monkeypatch.undo()
+
+    assert not errors
+    # one overlay computation per analysis: exactly 2 for 2 concurrent ones
+    assert len(executions) == 2
+    a, b = results["a"], results["b"]
+    assert a["universal"] == expected_universal["universal"] == b["universal"]
+    assert a["overlay"] == expected_universal["overlay"] == b["overlay"]

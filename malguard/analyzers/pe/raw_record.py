@@ -515,13 +515,25 @@ def _rich_header(pe: pefile.PE) -> list[int]:
 # --------------------------------------------------------------------------
 
 
-def _section_block(pe: pefile.PE, data: bytes) -> dict[str, Any]:
+def _section_block(
+    pe: pefile.PE,
+    data: bytes,
+    *,
+    context: PEExtractionContext | None = None,
+) -> dict[str, Any]:
     """Section table, entry-section name and overlay.
 
     ``size_ratio`` is ``section.size / general.size`` and ``vsize_ratio`` is
     ``section.size / section.vsize``; both reproduce the corpus values exactly,
     including a ``vsize_ratio`` above 1 for a section whose virtual size is
     smaller than its raw size.
+
+    M22: ``context`` (optional) provides the analysis's shared overlay byte
+    counts. The overlay tail boundary is still derived right here from
+    this function's own ``pe`` parse (the boundary logic does not move); the
+    context memo is keyed by that offset, so shared statistics are only ever
+    consumed at exactly the offset this parse derives. Without a context the
+    local ``np.bincount`` pass runs unchanged.
     """
     size = len(data)
     entries: list[dict[str, Any]] = []
@@ -559,12 +571,17 @@ def _section_block(pe: pefile.PE, data: bytes) -> dict[str, Any]:
     if overlay_offset is not None and overlay_offset < size:
         tail = data[overlay_offset:]
         if tail:
+            counts: np.ndarray | None = None
+            if context is not None:
+                counts = context.overlay_counts(overlay_offset)
+            if counts is None:
+                counts = np.bincount(
+                    np.frombuffer(tail, dtype=np.uint8), minlength=256
+                )
             overlay = {
                 "size": len(tail),
                 "size_ratio": len(tail) / size if size else 0.0,
-                "entropy": _shannon(
-                    np.bincount(np.frombuffer(tail, dtype=np.uint8), minlength=256)
-                ),
+                "entropy": _shannon(counts),
             }
 
     return {"entry": entry_name, "sections": entries, "overlay": overlay}
@@ -837,7 +854,7 @@ def build_pe_raw_record(
             "byteentropy": [],
             "strings": _strings(data, runs=runs),
             "header": _header(pe),
-            "section": _section_block(pe, data),
+            "section": _section_block(pe, data, context=context),
             "imports": _import_block(pe),
             "exports": _export_block(pe),
             "datadirectories": _data_directories(pe),
