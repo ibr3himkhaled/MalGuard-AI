@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from pathlib import Path
 
 from malguard.common.types import FeatureVector
@@ -50,28 +51,73 @@ def _as_text(value: object) -> str:
 
 
 def _shannon_entropy(data: bytes) -> float:
+    """Shannon entropy over the whole buffer, in one counting pass.
+
+    M16: the previous implementation called ``data.count(x)`` for every byte
+    value, scanning the buffer 256 times. One ``Counter`` pass produces the
+    same counts, and the arithmetic below runs over byte values in the same
+    ascending order with the same operations as before, so the returned float
+    is bit-identical to the old implementation's.
+    """
     if not data:
         return 0.0
+    total = len(data)
+    counts = Counter(data)
     entropy = 0.0
     for x in range(256):
-        p_x = data.count(x) / len(data)
+        p_x = counts[x] / total
         if p_x > 0:
             entropy += -p_x * math.log2(p_x)
     return entropy
 
 
 def _compute_byte_histogram(data: bytes, buckets: int = 16) -> list[float]:
+    """16-bucket byte histogram (percent, 4 dp), from one counting pass.
+
+    M16: the previous implementation looped over every byte in Python, one
+    interpreted iteration per byte in addition to the entropy pass. The bucket
+    totals are integer sums of exactly the same per-byte bucket assignments,
+    so the emitted percentages are identical to the loop's.
+    """
     if not data:
         return [0.0] * buckets
-    hist = [0.0] * buckets
+    counts = Counter(data)
     bucket_size = 256 // buckets
-    for byte in data:
-        idx = byte // bucket_size
+    hist = [0.0] * buckets
+    for byte_value, count in counts.items():
+        idx = byte_value // bucket_size
         if idx >= buckets:
             idx = buckets - 1
-        hist[idx] += 1
+        hist[idx] += count
     total = len(data)
     return [round((count / total) * 100, 4) for count in hist]
+
+
+def _entropy_and_histogram(data: bytes) -> tuple[float, list[float]]:
+    """Entropy and 16-bucket histogram from a *single* pass over ``data``.
+
+    ``extract_pe_features`` needs both statistics for the raw file; computing
+    them from the one ``Counter`` halves the passes and guarantees the two
+    features can never disagree about the byte counts. The arithmetic matches
+    :func:`_shannon_entropy` / :func:`_compute_byte_histogram` exactly.
+    """
+    if not data:
+        return 0.0, [0.0] * 16
+    total = len(data)
+    counts = Counter(data)
+    entropy = 0.0
+    for x in range(256):
+        p_x = counts[x] / total
+        if p_x > 0:
+            entropy += -p_x * math.log2(p_x)
+    bucket_size = 256 // 16
+    hist = [0.0] * 16
+    for byte_value, count in counts.items():
+        idx = byte_value // bucket_size
+        if idx >= 16:
+            idx = 15
+        hist[idx] += count
+    return entropy, [round((count / total) * 100, 4) for count in hist]
 
 
 def _get_suspicious_api_count(imports: dict[str, list[str]]) -> int:
@@ -143,9 +189,11 @@ def extract_pe_features(file_path: Path) -> FeatureVector:
         return features
 
     raw_data = file_path.read_bytes()
-    features["entropy"] = round(_shannon_entropy(raw_data), 4)
-
-    byte_hist = _compute_byte_histogram(raw_data, 16)
+    # M16: one counting pass serves both the file entropy and its 16-bucket
+    # histogram (the previous code scanned the buffer 256 extra times and then
+    # iterated every byte again in Python). Values unchanged.
+    features["entropy"], byte_hist = _entropy_and_histogram(raw_data)
+    features["entropy"] = round(features["entropy"], 4)
     for i, val in enumerate(byte_hist):
         features[f"byte_histogram_{i}"] = val
 
