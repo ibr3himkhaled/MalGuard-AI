@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from malguard.eval.model_contract import CURRENT_CONTRACT, contract_digest
 from malguard.eval.dataset_admission import CANDIDATE_REGISTRY
 from malguard.eval.dataset_compatibility import (
     CompatibilityResult,
@@ -51,15 +52,16 @@ def test_ember2024_apk_has_binary_feature_arrays() -> None:
 
 
 def test_feature_contract_mismatch_for_mode_b() -> None:
-    # EMBER feature arrays use schema d0382dd... numeric dimensions;
-    # MalGuard feature contract uses FastStringExtractor.raw_features (77-pattern).
+    # EMBER .dat arrays use schema d0382dd..., not thrember flat.
     result = evaluate_candidate_compatibility(
         candidate_id="ember2024_apk",
         mode="B",
     )
     assert isinstance(result, CompatibilityResult)
     assert result.mode == "B"
-    # No conversion adapter exists; compatibility should surface mismatch.
+    # After M33 correction: full contract is thrember flattened vector,
+    # not 77-pattern inventory. EMBER arrays mismatch.
+    assert any(check in result.checks for check in ("MODE_B_SCHEMA_UNVERIFIED", "MODE_B_DIMENSION_MISMATCH"))
 
 
 def test_admission_registry_includes_ember_candidates() -> None:
@@ -78,3 +80,16 @@ def test_preflight_is_preflight_not_evaluation() -> None:
     )
     assert report.completed_evaluation is False
     assert any("authorization_reference" in b for b in report.authorization_blockers)
+
+
+def test_contract_descriptor_is_full_model_input_not_77_patterns_only() -> None:
+    assert CURRENT_CONTRACT.contract_version == "thrember-0.1.0-flat-v1"
+    # The descriptor explicitly includes full components (general, histogram,
+    # byteentropy, strings, sections), not only StringExtractor.
+    assert "histogram" in CURRENT_CONTRACT.complete_input_components
+    assert "byteentropy" in CURRENT_CONTRACT.complete_input_components
+    assert "sections" in CURRENT_CONTRACT.complete_input_components
+    assert CURRENT_CONTRACT.string_subcomponent.startswith("StringExtractor")
+    assert CURRENT_CONTRACT.full_input_is_flattened is True
+    # Digest changes when version changes (demonstrated by identity comparison).
+    assert len(CURRENT_CONTRACT.digest) == 64

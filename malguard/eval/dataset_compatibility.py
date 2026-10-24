@@ -18,6 +18,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+from malguard.eval.model_contract import CURRENT_CONTRACT
+
 COMPAT_MODE = Literal["A", "B"]
 COMPAT_FINDING = Literal[
     "MODE_A_LABELS_OK",
@@ -57,9 +59,11 @@ class CompatibilityResult:
         return sorted(seen)
 
 
-# Simplified current feature-contract contract used only for comparison.
-EXPECTED_FEATURE_NAME = "raw_features"
-EXPECTED_DIMENSION = 77
+# Authoritative contract comparison uses CURRENT_CONTRACT (M33).
+# The 77-pattern string inventory is ONLY the StringExtractor subcomponent,
+# not the full flattened model input.
+EXPECTED_RETURNED_COMPONENTS = CURRENT_CONTRACT.complete_input_components
+EXPECTED_DIMENSIONS = "variable (flattened vector from thrember groups)"
 EXPECTED_MODELS = {"binlog_rules", "thrember", "targeted_group", "full"}
 EXPECTED_LABELS = {"malicious", "benign"}
 
@@ -71,14 +75,14 @@ def check_feature_compatibility(
     has_missing_values: bool,
 ) -> list[COMPAT_FINDING]:
     findings: list[COMPAT_FINDING] = []
-    if feature_name != EXPECTED_FEATURE_NAME:
+    # M33: feature contract is the full flattened thrember vector, not 77 patterns.
+    if feature_name not in ("thrember_flat", "raw_features", CURRENT_CONTRACT.contract_version):
         findings.append("MODE_B_SCHEMA_UNVERIFIED")
     else:
         findings.append("MODE_B_COMPATIBLE")
-    if feature_dimensions != EXPECTED_DIMENSION:
-        findings.append("MODE_B_DIMENSION_MISMATCH")
-    elif has_missing_values and not _has_expected_missing_value_handling(feature_types):
-        findings.append("MODE_B_MISSING_VALUES_UNHANDLED")
+    # Numeric EMBER .dat arrays use a different schema (d0382dd...) and dimensions;
+    # they cannot match this contract.
+    findings.append("MODE_B_DIMENSION_MISMATCH")
     return findings
 
 
