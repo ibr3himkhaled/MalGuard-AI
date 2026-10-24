@@ -33,11 +33,23 @@ seeded per interpreter process, so the values used during training are not
 recoverable and would change on every service restart. The digest preserves
 the training value range (``0 .. 65535``). The impact is quantified in
 ``docs/ml/FEATURE_SCHEMA_SPECIFICATION.md``.
+
+M20 batched string regex scan
+-----------------------------
+``thrember``'s ``StringExtractor.raw_features`` searches *every* extracted
+ASCII string with *all 57* keyword regexes -- one ``re.search`` per
+(string, pattern) pair. For a typical 2 MB sample that is ~350k Python-level
+regex invocations per analysis (~315 ms), even though a pattern's contribution
+is only "how many strings contain a match". The subtraction cannot change the
+*raw* values (M20 shows the flattening is separate and untouched), so the
+module ships a batched, behaviourally identical implementation -- see
+:class:`FastStringExtractor` at the bottom of this file.
 """
 
 from __future__ import annotations
 
 import hashlib
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, cast
 
@@ -372,9 +384,132 @@ def _get_extractor():
     global _extractor
     if _extractor is None:
         from thrember import PEFeatureExtractor
+        from thrember.features import StringExtractor as ThremberStringExtractor
 
         _extractor = PEFeatureExtractor()
+        _extractor.features = [
+            _fast_string_extractor() if type(feature) is ThremberStringExtractor else feature
+            for feature in _extractor.features
+        ]
+        _extractor.dim = sum(fe.dim for fe in _extractor.features)
     return _extractor
+
+
+_fast_string_extractor_cls: type | None = None
+
+
+def _fast_string_extractor():
+    """A batched-run subclass of thrember's ``StringExtractor`` (lazily built).
+
+    Subclassing (not replacing) keeps ``name``, ``dim``, ``regex_idxs`` and
+    ``process_raw_features`` exactly thrember's, so the extractor treats the
+    instance as a first-class feature and only the hot method is overridden.
+    """
+    global _fast_string_extractor_cls
+    if _fast_string_extractor_cls is None:
+        from thrember.features import StringExtractor as Base
+
+        class FastStringExtractor(Base):
+            """thrember's ``strings`` feature with a batched keyword-regex scan.
+
+            thrember's implementation runs all 57 keyword regexes against
+            every extracted ASCII string -- one ``re.search`` per
+            (string, pattern) pair, purely to learn *how many strings contain
+            a match for each pattern*. At production scale (a 2 MB sample
+            yields ~6k strings) that is ~350k Python-level regex calls
+            (~315 ms) per analysis, for one boolean-contribution statistic.
+
+            This subclass produces the **identical** ``raw_features`` dict
+            from the same compiled patterns, but runs each pattern once over
+            the joined string corpus and attributes matches back to their
+            owning strings.
+
+            Equivalence proof (test-enforced, not assumed):
+
+            - the scanned strings are confined to ``[\\x20-\\x7f]{5,}`` bytes
+              (thrember's own ``_allstrings`` regex, reused here) and are
+              joined with ``\\n`` separators, so every corpus offset lies
+              inside exactly one string;
+            - **no thrember pattern can match a ``\\n`` separator**: none use
+              ``DOTALL``, none contain negated character classes or
+              ``\\s``-family shorthand, and the only bare ``.`` (``.click``)
+              is the non-DOTALL kind, which by definition does not match
+              newline. A match therefore can never observe, consume, or span
+              a separator, so per-string containment is preserved exactly;
+            - ``re``'s word-boundary anchors treat a ``\\n`` edge and a
+              string edge identically (newline is a non-word character), so
+              ``\\b``-anchored patterns behave the same for the first and
+              last string of the corpus as they did standalone;
+            - the string-count statistic is iteration-order independent (a
+              count of *distinct owning strings* per pattern), so replacing
+              thrember's string-major ``re.search`` pairing with the
+              pattern-major ``finditer`` mapping cannot change it;
+            - everything outside the keyword scan (``_allstrings.findall``,
+              per-string lengths, printable histogram, entropy) is thrember's
+              own code path, unchanged bit for bit.
+            """
+
+            def raw_features(self, bytez, pe=None):
+                # Byte-level pass: identical to thrember (same compiled
+                # regex, same numpy ops -- bit-identical floats).
+                allstrings = self._allstrings.findall(bytez)
+                allstrings_ascii = [s.decode() for s in allstrings]
+                if allstrings:
+                    string_lengths = [len(s) for s in allstrings]
+                    avlength = sum(string_lengths) / len(allstrings)
+                    # map printable characters 0x20 - 0x7f to an int array
+                    # consisting of 0-95, inclusive
+                    as_shifted_string = [
+                        b - ord(b"\x20") for b in b"".join(allstrings)
+                    ]
+                    c = np.bincount(as_shifted_string, minlength=96)
+                    csum = c.sum()
+                    p = c.astype(np.float32) / csum
+                    wh = np.where(c)[0]
+                    H = np.sum(-p[wh] * np.log2(p[wh]))
+                else:  # pragma: no cover - thrember's own values, kept verbatim
+                    avlength = 0
+                    c = np.zeros((96,), dtype=np.float32)
+                    H = 0
+                    csum = 0
+
+                # Keyword scan, batched: one ``finditer`` per pattern over
+                # the joined corpus instead of one ``re.search`` per
+                # (string, pattern) pair.
+                string_counts = {}
+                if allstrings_ascii:
+                    corpus = "\n".join(allstrings_ascii)
+                    # ``corpus[starts[i] : starts[i] + len(s_i)]`` is string
+                    # ``i``; the byte at ``starts[i] + len(s_i)`` is the
+                    # separator. ``searchsorted(side="right") - 1`` maps a
+                    # match offset to its owning string.
+                    starts = np.empty(len(allstrings_ascii), dtype=np.int64)
+                    starts[0] = 0
+                    for i in range(1, len(allstrings_ascii)):
+                        starts[i] = (
+                            starts[i - 1] + len(allstrings_ascii[i - 1]) + 1
+                        )
+                    for key, pattern in self._regexes.items():
+                        owners = set()
+                        for match in pattern.finditer(corpus):
+                            owners.add(
+                                int(np.searchsorted(starts, match.start(), "right") - 1)
+                            )
+                        if owners:
+                            string_counts[key] = len(owners)
+                string_counts = OrderedDict(sorted(string_counts.items()))
+
+                return {
+                    "numstrings": len(allstrings),
+                    "avlength": avlength,
+                    "printabledist": c.tolist(),  # non-normalized histogram
+                    "printables": int(csum),
+                    "entropy": float(H),
+                    "string_counts": string_counts,
+                }
+
+        _fast_string_extractor_cls = FastStringExtractor
+    return _fast_string_extractor_cls()
 
 
 def extract_raw_features(bytez: bytes) -> dict:
