@@ -191,7 +191,8 @@ def run_provenance_diagnostic(model_dir: Path | None = None) -> ProvenanceDiagno
     registry_refusal_reason = ""
     try:
         registry = ModelRegistry(model_dir=model_dir)
-        record = registry.load("xgboost", version="v1.0")
+        # Use version="1.0" (not "v1.0") - the registry expects the version without the "v" prefix
+        record = registry.load("xgboost", version="1.0")
         if record is not None:
             registry_load_status = "loaded"
         else:
@@ -199,7 +200,7 @@ def run_provenance_diagnostic(model_dir: Path | None = None) -> ProvenanceDiagno
             # Check validation gaps
             gaps = registry.validate_registration(
                 name="xgboost",
-                version="v1.0",
+                version="1.0",
                 feature_names=list(UNIVERSAL_SCHEMA.feature_names),
                 provenance=prov,
             )

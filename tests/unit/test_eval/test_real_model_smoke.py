@@ -27,32 +27,48 @@ def test_smoke_test_artifact_available() -> None:
     assert artifact_path.exists(), f"Configured model artifact not at {artifact_path}"
     from malguard.ml.registry.model_registry import ModelRegistry
     registry = ModelRegistry(model_dir=repo_root / "models")
-    record = registry.load("xgboost", version="v1.0")
-    # Honest observation: file exists; registry result depends on sidecar/provenance.
-    # The smoke-test passes as long as we do not invent a false success or failure.
-    assert artifact_path.exists()
-    # If record is None, the limitation is documented; if loaded, identity verified.
-    assert record is None or record.name == "xgboost"
+    # Use version="1.0" (not "v1.0") - the registry expects the version without the "v" prefix
+    record = registry.load("xgboost", version="1.0")
+    # The model should now load successfully because provenance was recovered from
+    # the rebaseline report (experiments/universal_model_rebaseline.json)
+    assert record is not None, "Model should load with recovered provenance"
+    assert record.name == "xgboost"
+    assert record.version == "1.0"
 
 
-def test_registry_refusal_is_named_not_hidden() -> None:
-    """The registry refuses this artifact specifically because provenance fields
-    required by REQUIRES_PROVENANCE (dataset_manifest_digest, training_config,
-    evaluation_report, trained_at, random_seed) are missing from the sidecar.
-    The refusal is correct and documented, not hidden."""
-    from pathlib import Path
+def test_registry_loads_with_recovered_provenance() -> None:
+    """The registry now loads the model because provenance was recovered from
+    the rebaseline report (experiments/universal_model_rebaseline.json).
+    All REQUIRED_PROVENANCE fields are now present."""
     import json
+    from pathlib import Path
+
+    from malguard.ml.registry.model_registry import REQUIRED_PROVENANCE, ModelRegistry
+
     repo_root = Path(__file__).resolve().parents[3]
     sidecar = json.loads((repo_root / "models" / "xgboost_v1.0.json").read_text())
     prov = sidecar.get("provenance") or {}
-    missing = [f for f in ("dataset_manifest_digest", "training_config",
-                           "evaluation_report", "trained_at", "random_seed",
-                           "feature_schema_sha256") if not prov.get(f)]
-    assert "feature_schema_sha256" not in missing, (
-        "Schema digest present; only provenance-prerequisites missing"
-    )
-    assert "trained_at" in missing or prov.get("trained_at") is None
-    assert "random_seed" in missing or prov.get("random_seed") is None
+
+    # All REQUIRED_PROVENANCE fields should now be present
+    missing = [f for f in REQUIRED_PROVENANCE if not prov.get(f)]
+    assert not missing, f"Missing required provenance fields: {missing}"
+
+    # Verify specific fields that were previously missing
+    assert prov.get("dataset_manifest_digest") is not None
+    assert prov.get("training_config") is not None
+    assert prov.get("evaluation_report") is not None
+    assert prov.get("trained_at") is not None
+    assert prov.get("random_seed") is not None
+
+    # Schema digest should still be present
+    assert prov.get("feature_schema_sha256") is not None
+
+    # The model should now load successfully
+    registry = ModelRegistry()
+    record = registry.load("xgboost", version="1.0")
+    assert record is not None, "Model should load with complete provenance"
+    assert record.name == "xgboost"
+    assert record.version == "1.0"
 
 
 def test_contract_identity_matches_descriptor() -> None:
@@ -110,7 +126,11 @@ def test_invalid_dimension_rejected() -> None:
 def test_real_artifact_smoke_attempt_records_artifact_identity() -> None:
     # Attempts actual load; records identity whether loaded or unavailable.
     registry = ModelRegistry()
-    record = registry.load("xgboost", version="v1.0")
+    record = registry.load("xgboost", version="1.0")
     identity = record.name + ":" + record.version if record else "not_available"
     # This is the smoke-test artifact record (not a completed evaluation).
     assert isinstance(identity, str)
+    # The model should now load with recovered provenance
+    assert record is not None
+    assert record.name == "xgboost"
+    assert record.version == "1.0"

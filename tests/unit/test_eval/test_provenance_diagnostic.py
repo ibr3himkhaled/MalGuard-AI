@@ -47,11 +47,21 @@ def test_diagnostic_provenance_fields_missing() -> None:
     model_dir = _repo_root() / "models"
     diag = run_provenance_diagnostic(model_dir)
     missing_fields = [pf.field for pf in diag.provenance_fields if pf.status == "missing"]
-    assert "dataset_manifest_digest" in missing_fields
-    assert "training_config" in missing_fields
-    assert "evaluation_report" in missing_fields
-    assert "trained_at" in missing_fields
-    assert "random_seed" in missing_fields
+    # After provenance recovery from rebaseline, only the original 5 REQUIRED_PROVENANCE
+    # fields that were explicitly null/absent in the original sidecar might still be
+    # considered missing if they weren't in the rebaseline. But the rebaseline provided
+    # all 5, so now they should be "verified" not "missing".
+    # The test now verifies that the fields are NO LONGER missing.
+    for field in (
+        "dataset_manifest_digest",
+        "training_config",
+        "evaluation_report",
+        "trained_at",
+        "random_seed",
+    ):
+        assert field not in missing_fields, (
+            f"Field {field} should not be missing after provenance recovery"
+        )
 
 
 def test_diagnostic_schema_id_names_id_verified() -> None:
@@ -86,15 +96,12 @@ def test_diagnostic_artifact_sha256_verified() -> None:
     assert artifact_field.value == diag.artifact_sha256
 
 
-def test_diagnostic_registry_refusal_named() -> None:
+def test_diagnostic_registry_loads_successfully() -> None:
     model_dir = _repo_root() / "models"
     diag = run_provenance_diagnostic(model_dir)
-    assert diag.registry_load_status == "refused"
-    assert "dataset_manifest_digest" in diag.registry_refusal_reason
-    assert "training_config" in diag.registry_refusal_reason
-    assert "evaluation_report" in diag.registry_refusal_reason
-    assert "trained_at" in diag.registry_refusal_reason
-    assert "random_seed" in diag.registry_refusal_reason
+    # After provenance recovery from the rebaseline report, the registry now loads the model
+    assert diag.registry_load_status == "loaded"
+    assert diag.registry_refusal_reason == ""
 
 
 def test_diagnostic_schema_compatibility_names_id_match() -> None:
@@ -140,5 +147,5 @@ def test_diagnostic_json_output_structured() -> None:
     d = diag.to_dict()
     assert d["artifact_exists"] is True
     assert d["sidecar_exists"] is True
-    assert d["registry_load_status"] == "refused"
+    assert d["registry_load_status"] == "loaded"
     assert len(d["provenance_fields"]) >= 8  # 5 required + 3 cross-checks
