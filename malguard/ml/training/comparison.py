@@ -295,7 +295,6 @@ def delong_auc(
     are perfectly correlated, which both inflates the variance and collapses the
     matrix to rank one.
     """
-    from sklearn.metrics import roc_auc_score
 
     y_true = np.asarray(y_true).ravel()
     scores_a = np.asarray(scores_a, dtype=np.float64).ravel()

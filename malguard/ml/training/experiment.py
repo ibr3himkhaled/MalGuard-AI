@@ -31,8 +31,8 @@ the model that is serving traffic.
 from __future__ import annotations
 
 import json
-import platform
 import pickle
+import platform
 import sys
 import time
 from dataclasses import dataclass, field
@@ -52,18 +52,16 @@ from malguard.ml.pe_schema import (
 )
 from malguard.ml.provenance import sha256_file
 from malguard.ml.training.binary_metrics import (
-    BinaryMetrics,
     ThresholdChoice,
     binary_metrics,
     select_threshold,
 )
-from malguard.ml.training.preparation import PreparedCorpus, PreparationAudit
+from malguard.ml.training.preparation import PreparationAudit, PreparedCorpus
 from malguard.ml.training.selection import (
-    SelectionLedger,
     SplitBundle,
     TestPurpose,
-    assert_test_untouched,
     assert_temporal_ordering,
+    assert_test_untouched,
     make_temporal_split,
     make_validation_split,
 )

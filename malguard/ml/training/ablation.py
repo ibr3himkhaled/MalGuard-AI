@@ -68,7 +68,7 @@ from malguard.ml.training.experiment import (
     ExperimentSpec,
     run_experiment,
 )
-from malguard.ml.training.preparation import PreparedCorpus, PreparationAudit
+from malguard.ml.training.preparation import PreparationAudit, PreparedCorpus
 from malguard.ml.universal_schema import FEATURE_NAMES as V100_FEATURE_NAMES
 from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
 
