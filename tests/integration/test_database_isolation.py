@@ -91,7 +91,7 @@ from tests.conftest import (  # noqa: E402
 #: diff: the three ``sidecar_sha256`` entries only). Everything else below --
 #: ``data/analyses.json`` and all three joblibs -- is unchanged from the
 #: original baseline.
-_DB = "54ae7ae1558a8710e066dffb488fdf704722a859f80af1cf7ca83a746a0a00f2"
+_DB = "cc0d34131f32cfe84cbabbfb5169fada53d9407cc40cbd34f3cf244e9f88930f"
 _JSON = "74dbd433eb08f341f8e1d951d978715f400143fcfcf633ded1db34d38d4401ea"
 _XGB_JOB = "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8"
 _LGB_JOB = "71cea658cb6f875882965f107915a1be33e2d88c6aaeccdb636f75a091ded5fe"
