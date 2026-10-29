@@ -44,6 +44,19 @@
                 </div>
             </div>
 
+            {# Analysis mode selection #}
+            <div id="modeSelection" class="mt-6 hidden">
+                <label class="block text-sm font-medium text-surface-700 mb-2">Analysis Mode</label>
+                <div class="flex flex-wrap gap-3" id="modeOptions">
+                    {# Fallback for before file type detection #}
+                    <button type="button" class="mode-btn px-4 py-2 bg-brand-500 text-white rounded-lg text-sm font-medium" data-mode="auto" data-file-type="">
+                        Auto (detect from file)
+                    </button>
+                </div>
+                <input type="hidden" name="analysis_mode" id="analysisModeInput" value="auto">
+                <p class="text-xs text-surface-500 mt-2" id="modeHelpText">Mode will be auto-selected based on file type and capability.</p>
+            </div>
+
             <button type="submit" id="submitBtn" class="w-full mt-6 bg-gradient-to-r from-brand-500 to-brand-600 hover:from-brand-600 hover:to-brand-700 text-white py-3.5 rounded-xl font-semibold text-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-sm">
                 <span id="btnText">Analyze File</span>
                 <svg id="btnSpinner" class="hidden animate-spin mx-auto h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
@@ -120,6 +133,13 @@
     var uploadForm = document.getElementById('uploadForm');
     var progressSection = document.getElementById('progressSection');
     var resultSection = document.getElementById('resultSection');
+    var modeOptions = document.getElementById('modeOptions');
+    var analysisModeInput = document.getElementById('analysisModeInput');
+    var modeSelection = document.getElementById('modeSelection');
+    var modeHelpText = document.getElementById('modeHelpText');
+
+    /* Capability data injected from template (JSON-serialized). */
+    var CAPABILITIES = {{ capabilities | tojson }};
 
     var POLL_INTERVAL_MS = 700;
     var MAX_POLLS = 180;
@@ -164,12 +184,95 @@
         document.getElementById('fileSize').textContent = formatBytes(file.size);
         fileInfo.classList.remove('hidden');
         submitBtn.disabled = false;
+
+        /* Determine file type from extension and show relevant mode options. */
+        var ext = file.name.split('.').pop().toLowerCase();
+        var detectedType = '';
+        for (var i = 0; i < CAPABILITIES.length; i++) {
+            var cap = CAPABILITIES[i];
+            if (cap.static_analysis && cap.static_analysis.available) {
+                var exts = [];
+                if (cap.file_type === 'pe') exts = ['.exe', '.dll', '.sys', '.scr', '.cpl', '.ocx', '.com'];
+                else if (cap.file_type === 'apk') exts = ['.apk'];
+                else if (cap.file_type === 'pdf') exts = ['.pdf'];
+                else if (cap.file_type === 'script') exts = ['.ps1', '.bat', '.cmd', '.js', '.jse', '.vbs', '.wsf'];
+                else if (cap.file_type === 'archive') exts = ['.zip', '.rar', '.7z', '.tar', '.gz'];
+                else if (cap.file_type === 'ooxml') exts = ['.docx', '.docm', '.xlsx', '.xlsm', '.pptx', '.pptm'];
+                else if (cap.file_type === 'legacy_office') exts = ['.doc', '.xls', '.ppt'];
+                else if (cap.file_type === 'rtf') exts = ['.rtf'];
+                else if (cap.file_type === 'odf') exts = ['.odt', '.ods', '.odp'];
+                else if (cap.file_type === 'elf') exts = ['.elf', '.so'];
+                else if (cap.file_type === 'msi') exts = ['.msi'];
+                if (exts.indexOf('.' + ext) !== -1) {
+                    detectedType = cap.file_type;
+                    break;
+                }
+            }
+        }
+
+        if (detectedType) {
+            modeSelection.classList.remove('hidden');
+            renderModeOptions(detectedType);
+        } else {
+            modeSelection.classList.add('hidden');
+        }
     }
 
     function clearFile() {
         fileInput.value = '';
         fileInfo.classList.add('hidden');
         if (!submissionInFlight) submitBtn.disabled = true;
+        modeSelection.classList.add('hidden');
+    }
+
+    function renderModeOptions(fileType) {
+        var cap = null;
+        for (var i = 0; i < CAPABILITIES.length; i++) {
+            if (CAPABILITIES[i].file_type === fileType) {
+                cap = CAPABILITIES[i];
+                break;
+            }
+        }
+        if (!cap) return;
+
+        var html = '';
+        if (cap.static_analysis && cap.static_analysis.available) {
+            html += '<button type="button" class="mode-btn px-4 py-2 bg-surface-100 text-surface-700 rounded-lg text-sm font-medium border border-surface-200 hover:bg-brand-50 hover:border-brand-300 transition-colors" data-mode="static" data-file-type="' + fileType + '">Static</button>';
+        }
+        if (cap.dynamic_analysis && cap.dynamic_analysis.available) {
+            html += '<button type="button" class="mode-btn px-4 py-2 bg-surface-100 text-surface-700 rounded-lg text-sm font-medium border border-surface-200 hover:bg-brand-50 hover:border-brand-300 transition-colors" data-mode="dynamic" data-file-type="' + fileType + '">Dynamic</button>';
+        }
+        if (cap.hybrid && cap.hybrid.available) {
+            html += '<button type="button" class="mode-btn px-4 py-2 bg-surface-100 text-surface-700 rounded-lg text-sm font-medium border border-surface-200 hover:bg-brand-50 hover:border-brand-300 transition-colors" data-mode="hybrid" data-file-type="' + fileType + '">Hybrid</button>';
+        }
+        if (!html) {
+            html = '<span class="text-xs text-surface-500">No analysis modes available for this file type</span>';
+        }
+
+        modeOptions.innerHTML = html + '<button type="button" class="mode-btn px-4 py-2 bg-brand-500 text-white rounded-lg text-sm font-medium" data-mode="auto" data-file-type="">Auto (detect from file)</button>';
+
+        var buttons = modeOptions.querySelectorAll('.mode-btn');
+        for (var i = 0; i < buttons.length; i++) {
+            buttons[i].addEventListener('click', function () {
+                var mode = this.getAttribute('data-mode');
+                analysisModeInput.value = mode;
+                var buttons = modeOptions.querySelectorAll('.mode-btn');
+                for (var j = 0; j < buttons.length; j++) {
+                    buttons[j].classList.remove('bg-brand-500', 'text-white', 'border-brand-300');
+                    buttons[j].classList.add('bg-surface-100', 'text-surface-700', 'border-surface-200');
+                }
+                this.classList.add('bg-brand-500', 'text-white', 'border-brand-300');
+                this.classList.remove('bg-surface-100', 'text-surface-700', 'border-surface-200');
+                if (mode === 'auto') {
+                    modeHelpText.textContent = 'Mode will be auto-selected based on file type and capability.';
+                } else {
+                    modeHelpText.textContent = 'Selected: ' + mode.charAt(0).toUpperCase() + mode.slice(1) + ' analysis for ' + fileType.toUpperCase();
+                }
+            });
+        }
+
+        analysisModeInput.value = 'auto';
+        modeHelpText.textContent = 'Mode will be auto-selected based on file type and capability.';
     }
 
     dropZone.addEventListener('click', function () { fileInput.click(); });
