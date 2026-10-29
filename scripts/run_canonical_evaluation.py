@@ -76,9 +76,10 @@ DATASET_CONFIGS = {
     },
 }
 
-# The model's feature contract is built from PE features only. Formats not in
-# this set must never be scored with this model.
-SUPPORTED_INPUT_FORMATS = frozenset({"PE"})
+# The model's feature contract (thrember-0.1.0-flat-v1, 231 features) supports
+# PE, APK, and PDF by zero-filling the 38 PE-only structural features for
+# non-PE formats. Compatibility is determined by contract validation, not by
+# a hardcoded allowlist.
 FEATURE_CONTRACT_VERSION = "thrember-0.1.0-flat-v1"
 FEATURE_CONTRACT = TrainingSchemaContract.current()
 
@@ -89,18 +90,28 @@ MIN_FAMILY_SAMPLES = 10
 #: full breakdown stays in the JSON payload.
 MAX_FAMILIES_IN_REPORT = 50
 
+# Allowed per-format evaluation states (M43.1).
 STATUS_EVALUATED = "evaluated"
+STATUS_COMPATIBLE_DATA_UNAVAILABLE = "compatible_data_unavailable"
+STATUS_BLOCKED_BY_LABEL_VALIDATION = "blocked_by_label_validation"
+STATUS_BLOCKED_BY_SPLIT_VALIDATION = "blocked_by_split_validation"
+STATUS_BLOCKED_BY_FEATURE_CONTRACT = "blocked_by_feature_contract"
+STATUS_OUT_OF_SCOPE = "out_of_scope"
+STATUS_UNAVAILABLE = "unavailable"
+
+# Legacy status retained for backward compatibility in tests.
 STATUS_BLOCKED_INCOMPATIBLE = "blocked_incompatible"
 STATUS_BLOCKED_INVALID_LABELS = "blocked_invalid_labels"
 STATUS_BLOCKED_LABEL_CONFLICT = "blocked_label_conflict"
-STATUS_OUT_OF_SCOPE = "out_of_scope"
-STATUS_UNAVAILABLE = "unavailable"
 
 BLOCKED_STATUSES = frozenset(
     {
         STATUS_BLOCKED_INCOMPATIBLE,
         STATUS_BLOCKED_INVALID_LABELS,
         STATUS_BLOCKED_LABEL_CONFLICT,
+        STATUS_BLOCKED_BY_LABEL_VALIDATION,
+        STATUS_BLOCKED_BY_SPLIT_VALIDATION,
+        STATUS_BLOCKED_BY_FEATURE_CONTRACT,
         STATUS_OUT_OF_SCOPE,
         STATUS_UNAVAILABLE,
     }
@@ -277,7 +288,7 @@ def _collect_dataset(
 
     if invalid_label_count:
         return {
-            "status": STATUS_BLOCKED_INVALID_LABELS,
+            "status": STATUS_BLOCKED_BY_LABEL_VALIDATION,
             "reason": "invalid_or_missing_labels",
             "message": (
                 f"{invalid_label_count} of {sample_count} records have a missing or "
@@ -368,23 +379,8 @@ def evaluate_format(
     heldout_only: bool = True,
     per_family: bool = False,
 ) -> Dict[str, Any]:
-    """Evaluate the model on one format, refusing incompatible inputs."""
+    """Evaluate the model on one format, validating contract compatibility."""
     config = DATASET_CONFIGS[format_name]
-
-    if config["format"] not in SUPPORTED_INPUT_FORMATS:
-        return _blocked_result(
-            format_name,
-            STATUS_OUT_OF_SCOPE,
-            "pe_only_canonical_scope",
-            (
-                f"{config['format']} inputs are outside this PE-scoped canonical "
-                f"run under contract {FEATURE_CONTRACT_VERSION}. The contract can "
-                "represent them by zero-filling the PE-only structural features, "
-                "and the universal rebaseline protocol scores them with this same "
-                "artifact; this script deliberately does not duplicate that path, "
-                "so no metrics are reported here."
-            ),
-        )
 
     if not get_test_files(format_name, heldout_only):
         return _blocked_result(
@@ -422,7 +418,7 @@ def evaluate_format(
     if features.ndim != 2 or features.shape[1] != len(FEATURE_NAMES):
         return _blocked_result(
             format_name,
-            STATUS_BLOCKED_INCOMPATIBLE,
+            STATUS_BLOCKED_BY_FEATURE_CONTRACT,
             "feature_contract_dimension_mismatch",
             (
                 f"Extracted feature width {features.shape[1]} does not match "
@@ -750,8 +746,14 @@ def write_results(results: Dict[str, Any], output_dir: Path) -> Tuple[Path, Path
 
         handle.write("## Scope and Limitations\n\n")
         handle.write(
-            f"- Only formats implementing the {FEATURE_CONTRACT_VERSION} feature "
-            "contract are evaluated; incompatible formats are refused.\n"
+            f"- Formats implementing the {FEATURE_CONTRACT_VERSION} feature "
+            "contract are evaluated; formats that cannot fill the contract are "
+            "refused with a specific blocked status.\n"
+        )
+        handle.write(
+            "- APK and PDF are supported by the universal contract (PE-only "
+            "structural features are zero-filled for non-PE formats) and are "
+            "evaluated when dataset validation passes.\n"
         )
         handle.write(
             "- Metrics describe this public benchmark population; they are not a "
@@ -787,7 +789,7 @@ def main() -> int:
     parser.add_argument(
         "--formats",
         nargs="+",
-        default=["Win32", "Win64", "Dot_Net"],
+        default=["Win32", "Win64", "Dot_Net", "APK", "PDF"],
         choices=list(DATASET_CONFIGS.keys()),
         help="Formats to evaluate",
     )

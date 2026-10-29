@@ -1,15 +1,18 @@
-"""Focused tests for the canonical evaluation script (M43).
+"""Focused tests for the canonical evaluation script (M43/M43.1).
 
 These tests are synthetic contract tests: they never touch the real EMBER
 dataset, never load the production model, and never run inference on samples.
 They lock down evaluation semantics that the real reports depend on:
 
-- out-of-scope input formats are refused, not scored with a PE model;
-- deduplication is sha256-based, deterministic, and fail-closed on label
-  conflicts or invalid labels;
-- undefined metrics stay undefined instead of becoming zero;
-- batch size does not change results;
-- reports separate scope/limitations from measured metrics.
+- Formats that pass the feature contract are evaluated; those that cannot
+  fill the contract are refused with a specific blocked status.
+- APK and PDF are supported by the universal contract (PE-only structural
+  features zero-filled) and are evaluated when dataset validation passes.
+- Deduplication is sha256-based, deterministic, and fail-closed on label
+  conflicts or invalid labels.
+- Undefined metrics stay undefined instead of becoming zero.
+- Batch size does not change results.
+- Reports separate scope/limitations from measured metrics.
 """
 
 from __future__ import annotations
@@ -105,6 +108,70 @@ def _record(
     return record
 
 
+def _apk_record(sha: str, label: object, *, size: int = 411036) -> dict:
+    """An APK record that satisfies the feature contract (covers 193/231 features)."""
+    return {
+        "general": {
+            "size": size,
+            "entropy": 7.5,
+            "is_pe": 0,
+            "start_bytes": [80, 75, 3, 4],
+        },
+        "histogram": [float(i % 256) for i in range(256)],
+        "byteentropy": [float(i % 256) for i in range(256)],
+        "strings": {
+            "numstrings": 12,
+            "avlength": 7.5,
+            "printables": 90,
+            "entropy": 4.1,
+            "printabledist": [float(i) for i in range(10)],
+            "string_counts": {"http://": 1, "password": 2},
+        },
+        "datadirectories": [],
+        "header": {},
+        "section": {},
+        "imports": {},
+        "exports": [],
+        "authenticode": {},
+        "richheader": [],
+        "pefilewarnings": [],
+        "sha256": sha,
+        "label": label,
+    }
+
+
+def _pdf_record(sha: str, label: object, *, size: int = 10485760) -> dict:
+    """A PDF record that satisfies the feature contract (covers 193/231 features)."""
+    return {
+        "general": {
+            "size": size,
+            "entropy": 7.9,
+            "is_pe": 0,
+            "start_bytes": [37, 80, 68, 70],
+        },
+        "histogram": [float(i % 256) for i in range(256)],
+        "byteentropy": [float(i % 256) for i in range(256)],
+        "strings": {
+            "numstrings": 12,
+            "avlength": 7.5,
+            "printables": 90,
+            "entropy": 4.1,
+            "printabledist": [float(i) for i in range(10)],
+            "string_counts": {"http://": 1, "password": 2},
+        },
+        "datadirectories": [],
+        "header": {},
+        "section": {},
+        "imports": {},
+        "exports": [],
+        "authenticode": {},
+        "richheader": [],
+        "pefilewarnings": [],
+        "sha256": sha,
+        "label": label,
+    }
+
+
 def _configure(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -135,30 +202,37 @@ def _write(data_dir: Path, index: int, records: list[dict]) -> None:
     )
 
 
-def test_apk_is_out_of_scope_without_inference(
+def test_apk_evaluated_when_contract_satisfied(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """APK records that satisfy the feature contract are evaluated."""
     data_dir = _configure(monkeypatch, tmp_path, "APK", input_format="APK")
-    _write(data_dir, 0, [_record("a", 1, size=10)])
+    # Use a valid APK record that fills the contract (non-PE, missing 38 PE features)
+    _write(data_dir, 0, [_apk_record("a", 1)])
 
-    result = canonical.evaluate_format("APK", ExplodingModel(), deduplicate=True)
+    result = canonical.evaluate_format("APK", RecordingModel(), deduplicate=True)
 
-    assert result["status"] == canonical.STATUS_OUT_OF_SCOPE
-    assert result["reason"] == "pe_only_canonical_scope"
+    assert result["status"] == canonical.STATUS_EVALUATED
     assert result["input_format"] == "APK"
     assert result["feature_contract"] == canonical.FEATURE_CONTRACT_VERSION
-    assert result["samples_evaluated"] == 0
-    assert "metrics" not in result
+    assert result["samples_evaluated"] == 1
+    assert "metrics" in result
 
 
-def test_pdf_is_out_of_scope_too(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_pdf_evaluated_when_contract_satisfied(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """PDF records that satisfy the feature contract are evaluated."""
     data_dir = _configure(monkeypatch, tmp_path, "PDF", input_format="PDF")
-    _write(data_dir, 0, [_record("p", 0, size=0)])
+    _write(data_dir, 0, [_pdf_record("p", 0)])
 
-    result = canonical.evaluate_format("PDF", ExplodingModel())
+    result = canonical.evaluate_format("PDF", RecordingModel(), deduplicate=True)
 
-    assert result["status"] == canonical.STATUS_OUT_OF_SCOPE
-    assert result["reason"] == "pe_only_canonical_scope"
+    assert result["status"] == canonical.STATUS_EVALUATED
+    assert result["input_format"] == "PDF"
+    assert result["feature_contract"] == canonical.FEATURE_CONTRACT_VERSION
+    assert result["samples_evaluated"] == 1
+    assert "metrics" in result
 
 
 def test_missing_dataset_is_unavailable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -244,7 +318,7 @@ def test_invalid_or_missing_label_is_refused(
 
     result = canonical.evaluate_format("Win32", ExplodingModel(), deduplicate=True)
 
-    assert result["status"] == canonical.STATUS_BLOCKED_INVALID_LABELS
+    assert result["status"] == canonical.STATUS_BLOCKED_BY_LABEL_VALIDATION
     assert result["reason"] == "invalid_or_missing_labels"
     assert result["invalid_label_count"] == 1
     assert result["invalid_label_examples"] == ["b"]
@@ -371,7 +445,7 @@ def test_feature_width_mismatch_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_
 
     result = canonical.evaluate_format("Win32", ExplodingModel(), deduplicate=True)
 
-    assert result["status"] == canonical.STATUS_BLOCKED_INCOMPATIBLE
+    assert result["status"] == canonical.STATUS_BLOCKED_BY_FEATURE_CONTRACT
     assert result["reason"] == "feature_contract_dimension_mismatch"
 
 
