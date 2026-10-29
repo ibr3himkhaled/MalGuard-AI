@@ -40,6 +40,7 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
+from malguard.ml.compatibility import get_compatibility
 from malguard.ml.registry.model_registry import ModelRegistry
 from malguard.ml.training_entrypoint import (
     TrainingSchemaContract,
@@ -51,28 +52,71 @@ from malguard.ml.universal_schema import FEATURE_NAMES
 DATASET_CONFIGS = {
     "Win32": {
         "path": "datasets/ember2024/pe_win32_test/raw/*_Win32_test.jsonl",
-        "format": "PE",
+        "format": "pe",
         "heldout_weeks": 6,
     },
     "Win64": {
         "path": "datasets/ember2024/pe/raw/*_Win64_test.jsonl",
-        "format": "PE",
+        "format": "pe",
         "heldout_weeks": 6,
     },
     "Dot_Net": {
         "path": "datasets/ember2024/pe/raw/*_Dot_Net_test.jsonl",
-        "format": "PE",
+        "format": "pe",
         "heldout_weeks": 6,
     },
     "APK": {
         "path": "datasets/ember2024/apk/raw/*_APK_test.jsonl",
-        "format": "APK",
+        "format": "apk",
         "heldout_weeks": 6,
     },
     "PDF": {
         "path": "datasets/ember2024/pdf/raw/*_PDF_test.jsonl",
-        "format": "PDF",
+        "format": "pdf",
         "heldout_weeks": 6,
+    },
+    # The following formats have static analyzers but no compatible AI models
+    # or labeled evaluation data in the current dataset. They are included
+    # for completeness but will report appropriate blocked/unavailable status.
+    "SCRIPT": {
+        "path": "datasets/powershell/raw/*.jsonl",
+        "format": "script",
+        "heldout_weeks": 0,
+    },
+    "ARCHIVE": {
+        "path": "datasets/ember2024/pe/raw/*_archive_test.jsonl",
+        "format": "archive",
+        "heldout_weeks": 0,
+    },
+    "OOXML": {
+        "path": "datasets/napierone_documents/raw/*.jsonl",
+        "format": "ooxml",
+        "heldout_weeks": 0,
+    },
+    "LEGACY_OFFICE": {
+        "path": "datasets/dike_ole/files/*.jsonl",
+        "format": "legacy_office",
+        "heldout_weeks": 0,
+    },
+    "RTF": {
+        "path": "datasets/contagio_documents/raw/*.jsonl",
+        "format": "rtf",
+        "heldout_weeks": 0,
+    },
+    "ODF": {
+        "path": "datasets/contagio_documents/raw/*.jsonl",
+        "format": "odf",
+        "heldout_weeks": 0,
+    },
+    "ELF": {
+        "path": "datasets/elf_labeled/*.jsonl",
+        "format": "elf",
+        "heldout_weeks": 0,
+    },
+    "MSI": {
+        "path": "datasets/ember2024/pe/raw/*_msi_test.jsonl",
+        "format": "msi",
+        "heldout_weeks": 0,
     },
 }
 
@@ -184,6 +228,35 @@ def _blocked_result(
     }
     result.update(details)
     return result
+
+
+def _check_compatibility(format_name: str) -> Dict[str, Any] | None:
+    """Check if the format has a compatible model.
+
+    Returns None if compatible, or a blocked result dict if not compatible.
+    """
+    config = DATASET_CONFIGS[format_name]
+    input_format = config["format"]
+    compat = get_compatibility("universal")
+    if compat is None or not compat.supports(input_format):
+        supported = (
+            ", ".join(compat.supported_file_types)
+            if compat
+            else "none"
+        )
+        return _blocked_result(
+            format_name,
+            "no_compatible_model",
+            "model_refusal",
+            (
+                f"{input_format} is not supported by the universal model. "
+                f"Supported formats: {supported}. "
+                "Static analysis is available but ML scoring is not supported."
+            ),
+            input_format=input_format,
+            feature_contract=FEATURE_CONTRACT_VERSION,
+        )
+    return None
 
 
 def _validate_label(record: Dict[str, Any]) -> Optional[int]:
@@ -381,6 +454,11 @@ def evaluate_format(
 ) -> Dict[str, Any]:
     """Evaluate the model on one format, validating contract compatibility."""
     config = DATASET_CONFIGS[format_name]
+
+    # Check model compatibility first
+    compat_result = _check_compatibility(format_name)
+    if compat_result is not None:
+        return compat_result
 
     if not get_test_files(format_name, heldout_only):
         return _blocked_result(

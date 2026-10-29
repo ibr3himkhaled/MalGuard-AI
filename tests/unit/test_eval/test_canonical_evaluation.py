@@ -177,7 +177,7 @@ def _configure(
     tmp_path: Path,
     name: str,
     *,
-    input_format: str = "PE",
+    input_format: str = "pe",
     files: int = 1,
 ) -> Path:
     data_dir = tmp_path / name
@@ -206,14 +206,14 @@ def test_apk_evaluated_when_contract_satisfied(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """APK records that satisfy the feature contract are evaluated."""
-    data_dir = _configure(monkeypatch, tmp_path, "APK", input_format="APK")
+    data_dir = _configure(monkeypatch, tmp_path, "APK", input_format="apk")
     # Use a valid APK record that fills the contract (non-PE, missing 38 PE features)
     _write(data_dir, 0, [_apk_record("a", 1)])
 
     result = canonical.evaluate_format("APK", RecordingModel(), deduplicate=True)
 
     assert result["status"] == canonical.STATUS_EVALUATED
-    assert result["input_format"] == "APK"
+    assert result["input_format"] == "apk"
     assert result["feature_contract"] == canonical.FEATURE_CONTRACT_VERSION
     assert result["samples_evaluated"] == 1
     assert "metrics" in result
@@ -223,13 +223,13 @@ def test_pdf_evaluated_when_contract_satisfied(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """PDF records that satisfy the feature contract are evaluated."""
-    data_dir = _configure(monkeypatch, tmp_path, "PDF", input_format="PDF")
+    data_dir = _configure(monkeypatch, tmp_path, "PDF", input_format="pdf")
     _write(data_dir, 0, [_pdf_record("p", 0)])
 
     result = canonical.evaluate_format("PDF", RecordingModel(), deduplicate=True)
 
     assert result["status"] == canonical.STATUS_EVALUATED
-    assert result["input_format"] == "PDF"
+    assert result["input_format"] == "pdf"
     assert result["feature_contract"] == canonical.FEATURE_CONTRACT_VERSION
     assert result["samples_evaluated"] == 1
     assert "metrics" in result
