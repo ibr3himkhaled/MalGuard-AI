@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from malguard.core.capability_registry import capability_registry
 from malguard.ml import metric_display
 from malguard.ml.compatibility import compatibility_matrix
 from malguard.ml.registry.model_registry import ModelRegistry
@@ -45,6 +46,22 @@ async def list_models():
 async def model_compatibility_matrix():
     """Which file types each model family is allowed to score (G3 criterion 4)."""
     return {"matrix": compatibility_matrix()}
+
+
+@router.get("/capabilities")
+async def file_type_capabilities():
+    """Per-file-type analysis capability summary (M44).
+
+    Returns the actual implementation state for each supported file type:
+    - Static analyzer availability and feature categories
+    - Dynamic analysis availability and environment
+    - AI static/dynamic model availability
+    - Hybrid orchestration support
+    - Operational status and notes
+
+    This is the authoritative source for frontend capability display.
+    """
+    return {"capabilities": capability_registry.to_summary()}
 
 
 @router.get("/provenance")

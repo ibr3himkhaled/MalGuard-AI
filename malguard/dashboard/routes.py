@@ -477,6 +477,7 @@ async def dashboard_index(request: Request):
 @router.get("/dashboard/upload", response_class=HTMLResponse)
 async def upload_page(request: Request):
     from config.settings import settings
+    from malguard.core.capability_registry import capability_registry
 
     return templates.TemplateResponse(
         request,
@@ -484,6 +485,7 @@ async def upload_page(request: Request):
         {
             "max_upload_mb": settings.max_upload_size_mb,
             "supported_types": UPLOAD_TYPE_GROUPS,
+            "capabilities": capability_registry.to_summary(),
         },
     )
 
