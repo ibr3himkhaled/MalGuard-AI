@@ -223,6 +223,16 @@ def main() -> int:
     require_disposable_stores(purpose=f"benchmark the history query with {args.records} records")
     print(f"  target: {resolved.path}")
 
+    from malguard.db.bootstrap import create_schema_if_absent
+    from malguard.db.session import use_database
+
+    # The M4 worker pool launches each analysis in a *subprocess* that imports
+    # the settings from the environment. Redirecting the environment as well as
+    # the in-process attributes keeps a spawned worker from writing history back
+    # to the real ./data directory.
+    use_database(f"sqlite:///{resolved.path}")
+    create_schema_if_absent()
+
     from malguard.api.analysis_store import analysis_store
     from malguard.db.models.analysis import Analysis
     from malguard.db.models.user import User
