@@ -1157,3 +1157,60 @@ def extract_universal_features_from_path(
         logger.warning("could not read %s for feature extraction: %s", file_path, exc)
         return {}
     return extract_universal_features(bytez, defaults_out=defaults_out)
+
+
+def extract_universal_features_complete(
+    file_path: Path,
+    *,
+    defaults_out: set[str] | None = None,
+    contract_defaults_out: set[str] | None = None,
+) -> FeatureVector:
+    """Produce the complete 231-feature EMBER2024 vector from a file on disk.
+
+    This mirrors the training path's :func:`build_feature_row`: it extracts
+    raw features, flattens them, then fills in all contract features with 0.0
+    for any that are missing. The contract's required/optional split is
+    honoured: only features outside
+    :data:`malguard.ml.universal_schema.UNIVERSAL_SCHEMA.required_keys`
+    are zero-filled; missing required features raise via
+    :func:`malguard.ml.training_entrypoint.check_record_coverage` (which
+    permits the 38 PE-structural features to be absent for non-PE inputs).
+
+    ``defaults_out`` collects feature names whose values came from extractor
+    fallbacks rather than measurement. ``contract_defaults_out`` collects the
+    names that were zero-filled specifically due to the contract's missing-value
+    policy (i.e. the 38 PE-structural features for non-PE inputs).
+    """
+    from malguard.ml.training_entrypoint import (
+        TrainingSchemaContract,
+        check_record_coverage,
+    )
+
+    try:
+        bytez = file_path.read_bytes()
+    except OSError as exc:
+        logger.warning("could not read %s for feature extraction: %s", file_path, exc)
+        return {}
+
+    raw = extract_raw_features(bytez)
+    if not raw:
+        return {}
+
+    contract = TrainingSchemaContract.current()
+    check_record_coverage(raw, contract)
+
+    flat = flatten_features(raw, defaults_out=defaults_out)
+
+    # Fill in all contract features; zero-fill those the contract permits to be missing.
+    complete: dict[str, float] = {}
+    for name in contract.feature_names:
+        if name in flat:
+            complete[name] = flat[name]
+        else:
+            # Feature absent from flattened raw record. If it's a required key,
+            # check_record_coverage would have raised. So it must be optional.
+            complete[name] = 0.0
+            if contract_defaults_out is not None:
+                contract_defaults_out.add(name)
+
+    return complete

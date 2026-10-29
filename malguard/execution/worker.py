@@ -175,10 +175,25 @@ _FORMAT_VALIDATORS = {
     "pdf": "malguard.validation.pdf:validate_pdf",
     "apk": "malguard.validation.apk:validate_apk",
     "pe": "malguard.validation.pe:validate_pe_structure",
+    "elf": "malguard.validation.elf:validate_elf_structure",
+    "msi": "malguard.validation.msi:validate_msi_structure",
+    "ooxml": "malguard.validation.ooxml:validate_ooxml_structure",
+    "legacy_office": "malguard.validation.legacy_office:validate_legacy_office_structure",
+    "odf": "malguard.validation.odf:validate_odf_structure",
+    "rtf": "malguard.validation.rtf:validate_rtf_structure",
+    "script": "malguard.validation.script:validate_script_structure",
+    "archive": "malguard.validation.archive:validate_archive_structure",
 }
 
 #: File types whose analyzers produce universal-contract (EMBER2024) features.
 _CONTRACT_TYPES = frozenset({"pdf", "apk", "pe"})
+
+#: All file types that have a static analyzer registered in the analyzer router.
+#: This is the authoritative list for capability reporting.
+_ALL_ANALYZED_TYPES = frozenset({
+    "pe", "apk", "pdf", "script", "archive", "ooxml",
+    "legacy_office", "rtf", "odf", "elf", "msi"
+})
 
 
 def _structural_validation_evidence(
@@ -215,13 +230,22 @@ def _structural_validation_evidence(
             )
         else:
             module_name, _, attr = entry.partition(":")
-            validator = getattr(importlib.import_module(module_name), attr)
-            if context is not None:
-                result = validator(path, context=context)
-            elif data is not None:
-                result = validator(path, data=data)
+            try:
+                validator = getattr(importlib.import_module(module_name), attr)
+            except (ImportError, AttributeError):
+                # Validator module or function doesn't exist yet.
+                from malguard.validation.result import not_checked
+
+                result = not_checked(
+                    file_type, "m10_uncovered", "no structural validator for this format"
+                )
             else:
-                result = validator(path)
+                if context is not None:
+                    result = validator(path, context=context)
+                elif data is not None:
+                    result = validator(path, data=data)
+                else:
+                    result = validator(path)
         return result.as_dict()
     except Exception as exc:  # noqa: BLE001 - evidence stage, never a job killer
         return {
