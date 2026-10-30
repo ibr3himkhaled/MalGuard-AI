@@ -1199,5 +1199,12 @@
     "active_model_touched": false
   },
   "artifact_sha256": "999711e7ab61dc8240d08e0e44530b1a91e452f9a9189d53e17e9bc00b1b1413",
-  "artifact_path": "experiments\\win32_candidate_v0.2.0.joblib"
+  "artifact_path": "experiments\\win32_candidate_v0.2.0.joblib",
+  "trained_subtypes": [
+    "win32"
+  ],
+  "supported_format": "pe",
+  "supported_pe_subtypes": [
+    "win32"
+  ]
 }

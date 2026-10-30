@@ -555,13 +555,38 @@ class ModelRegistry:
         return None
 
     def activate(self, name: str, version: str, target_analyzer: str) -> bool:
+        """Activate a model for a target analyzer.
+
+        For universal analyzers, only one model may be active at a time.
+        For PE analyzers, multiple models may be active simultaneously,
+        one per supported subtype. Activation deactivates only models
+        whose declared subtypes overlap with the model being activated.
+        """
         target_path = self.model_dir / f"{name}_v{version}.json"
         if not target_path.exists():
             return False
 
+        target_meta = json.loads(target_path.read_text())
+        target_subtypes = set(target_meta.get("supported_pe_subtypes") or [])
+
+        # For non-PE analyzers, enforce single active model (legacy behavior)
+        if target_analyzer != "pe" or not target_subtypes:
+            for meta_path in self.model_dir.glob("*.json"):
+                metadata = json.loads(meta_path.read_text())
+                if metadata.get("target_analyzer") == target_analyzer:
+                    metadata["is_active"] = (meta_path == target_path)
+                    meta_path.write_text(json.dumps(metadata, indent=2))
+            self._cache.clear()
+            return True
+
+        # For PE analyzer with subtypes: deactivate only overlapping subtypes
         for meta_path in self.model_dir.glob("*.json"):
             metadata = json.loads(meta_path.read_text())
-            if metadata.get("target_analyzer") == target_analyzer:
+            if metadata.get("target_analyzer") != target_analyzer:
+                continue
+            existing_subtypes = set(metadata.get("supported_pe_subtypes") or [])
+            # Deactivate if this model shares any subtype with the target
+            if existing_subtypes & target_subtypes:
                 metadata["is_active"] = (meta_path == target_path)
                 meta_path.write_text(json.dumps(metadata, indent=2))
 
