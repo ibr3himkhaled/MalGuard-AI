@@ -476,7 +476,11 @@ class ModelRegistry:
             return None
 
         metadata = self._load_metadata(model_path)
-        model = joblib.load(str(model_path))
+        raw_model = joblib.load(str(model_path))
+        # The training pipeline saves a payload dict with the estimator under
+        # the "estimator" key. The registry must expose the estimator directly
+        # so that MLEngine can call .predict() and .predict_proba() on it.
+        model = raw_model.get("estimator", raw_model) if isinstance(raw_model, dict) else raw_model
         provenance = metadata.get("provenance")
         # A sidecar written before PE Sprint 2 has no declaration. It is read as
         # the empty tuple -- "undeclared" -- not as a permissive default, so a
