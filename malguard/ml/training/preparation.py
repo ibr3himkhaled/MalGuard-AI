@@ -736,6 +736,90 @@ def prepare(
     )
 
 
+def open_cached_corpus(
+    cache_dir: Path,
+    key: str | None = None,
+    *,
+    schema_id: str = PE_SCHEMA.schema_id,
+) -> PreparedCorpus:
+    """Open a prepared corpus from its cache, without re-reading the sources.
+
+    :func:`prepare` re-verifies the cache key by hashing every source file, which
+    is the right behaviour when *building* a corpus and the wrong behaviour when
+    a downstream analysis (a paired evaluation, an ablation) only needs the
+    matrix that was already built and audited. This loader performs the same
+    structural checks a cache hit performs -- schema, feature order, dtype, row
+    count, presence of the week/subtype sidecars -- and refuses an ambiguous
+    cache rather than guessing which matrix is meant.
+    """
+    if schema_id not in EXTRACTORS:
+        raise ValueError(
+            f"unknown schema_id {schema_id!r}; expected one of {sorted(EXTRACTORS)}"
+        )
+    feature_names = list(EXTRACTORS[schema_id]["feature_names"])
+    if key is None:
+        keys = sorted(
+            path.name[len("meta-") : -len(".json")] for path in cache_dir.glob("meta-*.json")
+        )
+        if not keys:
+            raise FileNotFoundError(f"no cached corpus under {cache_dir}")
+        if len(keys) > 1:
+            raise ValueError(
+                f"{cache_dir} holds several cached corpora ({keys}); pass the key explicitly"
+            )
+        key = keys[0]
+
+    meta_path = cache_dir / f"meta-{key}.json"
+    x_path = cache_dir / f"X-{key}.{ROW_SUFFIX}"
+    required = [
+        x_path,
+        meta_path,
+        cache_dir / f"y-{key}.npy",
+        cache_dir / f"id-{key}.npy",
+        cache_dir / f"split-{key}.npy",
+        cache_dir / f"week-{key}.npy",
+        cache_dir / f"subtype-{key}.npy",
+    ]
+    missing = [str(p) for p in required if not p.exists()]
+    if missing:
+        raise FileNotFoundError(f"cached corpus {key} is incomplete: {missing}")
+
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    if int(meta["n_features"]) != len(feature_names):
+        raise ValueError(
+            f"cache {key} has {meta['n_features']} features but schema {schema_id} "
+            f"declares {len(feature_names)}"
+        )
+    if meta.get("schema_id") != schema_id:
+        raise ValueError(
+            f"cache {key} was built with schema {meta.get('schema_id')!r}, not {schema_id!r}"
+        )
+    if meta.get("feature_names") != feature_names:
+        raise ValueError(f"cache {key} feature order does not match schema {schema_id}")
+    if meta.get("row_dtype") != np.dtype(ROW_DTYPE).name:
+        raise ValueError(
+            f"cache {key} row dtype is {meta.get('row_dtype')!r}, not {np.dtype(ROW_DTYPE).name!r}"
+        )
+
+    return PreparedCorpus(
+        np.memmap(
+            x_path,
+            dtype=ROW_DTYPE,
+            mode="r",
+            shape=(int(meta["n_rows"]), len(feature_names)),
+        ),
+        np.load(cache_dir / f"y-{key}.npy"),
+        np.load(cache_dir / f"id-{key}.npy"),
+        np.load(cache_dir / f"split-{key}.npy"),
+        PreparationAudit.from_dict(meta["audit"]),
+        cache_key=key,
+        week_ids=np.load(cache_dir / f"week-{key}.npy"),
+        subtypes=np.load(cache_dir / f"subtype-{key}.npy"),
+        feature_names=feature_names,
+        schema_id=schema_id,
+    )
+
+
 def deduplicate(
     corpus: PreparedCorpus,
     *,
@@ -914,6 +998,7 @@ __all__ = [
     "deduplicate",
     "discover_sources",
     "iter_records",
+    "open_cached_corpus",
     "prepare",
     "subtype_from_name",
 ]

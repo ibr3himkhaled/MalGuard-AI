@@ -42,6 +42,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import numbers
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -51,12 +53,40 @@ __all__ = [
     "MetricClass",
     "MetricProvenance",
     "ProvenanceRecord",
+    "jsonable",
     "sha256_file",
     "sha256_bytes",
     "verify_binding",
     "load_record",
     "load_all_records",
 ]
+
+
+def jsonable(value: Any) -> Any:
+    """Return a strict-JSON view of ``value``.
+
+    A metric can legitimately be undefined -- FPR on an all-malicious challenge
+    set has no true-negative column, so the honest value is ``NaN``. ``NaN`` is
+    not valid JSON, and serialising it produces ``NaN`` tokens that strict
+    parsers reject (``json.loads`` accepts them, many readers do not). Undefined
+    numbers are therefore written as ``null`` rather than dropped or replaced
+    with a misleading zero.
+    """
+    if isinstance(value, dict):
+        return {str(k): jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [jsonable(v) for v in value]
+    if value is None or isinstance(value, (str, bool)):
+        return value
+    if isinstance(value, numbers.Integral):
+        return int(value)
+    if isinstance(value, numbers.Real):
+        number = float(value)
+        return number if math.isfinite(number) else None
+    item = getattr(value, "item", None)
+    if callable(item):
+        return jsonable(item())
+    return str(value)
 
 
 class MetricClass(str, Enum):

@@ -1,0 +1,492 @@
+{
+  "run_name": "exp-012-win32-v03",
+  "milestone": "M49",
+  "started_utc": "2026-10-30T18:47:37.825525+00:00",
+  "completed_utc": "2026-10-30T19:29:45.647640+00:00",
+  "elapsed_seconds": 2537.84,
+  "source_commit": "7849c9fbad7484b0ce778f558a371785e7dd4e44",
+  "source_dirty": true,
+  "command": [
+    "python",
+    "-m",
+    "scripts.training.train_corpus_candidate",
+    "--run-name",
+    "exp-012-win32-v03",
+    "--raw-dir",
+    "C:\\MalGuard_data\\pe_win32_curated\\raw",
+    "--schema-id",
+    "4e90a866324b0758",
+    "--dataset-name",
+    "EMBER2024 Win32 (PE)",
+    "--seed",
+    "20261004",
+    "--output-root",
+    "experiments",
+    "--cache-dir",
+    "C:\\MalGuard_data\\caches\\exp-012-win32-v03"
+  ],
+  "dataset": {
+    "name": "EMBER2024 Win32 (PE)",
+    "version": "1.2.0",
+    "source": "https://huggingface.co/datasets/joyce8/EMBER2024",
+    "digest": "85727204bf452b5ad2929d63d7a162efd0e3a2c811c72fbbefe3f24c777b0323",
+    "digest_kind": "sha256 over sorted [name, sha256] source JSONL pairs",
+    "file_count": 128,
+    "rows_prepared": 1862117,
+    "cache_key": "56a00b1c8d49aade",
+    "cache_dir": "C:\\MalGuard_data\\caches\\exp-012-win32-v03",
+    "exclusions": {}
+  },
+  "feature_contract": {
+    "schema_id": "4e90a866324b0758",
+    "schema_version": "1.2.0",
+    "n_features": 373,
+    "feature_names_digest": "92971803014c27c0cccc79143cf68b83e9d420b997ccdc07fc29257df841c550"
+  },
+  "manifest": {
+    "path": "experiments\\exp-012-win32-v03\\split_manifest.json",
+    "canonical_digest": "a4df67c97ece4a35123bb64af793474212bde0e06af71a44b50197f615c51261",
+    "split_algorithm": {
+      "strategy": "temporal",
+      "week_label": "week",
+      "weeks_available": 52,
+      "n_validation_weeks": 8,
+      "train_weeks": [
+        738787,
+        738794,
+        738801,
+        738808,
+        738815,
+        738822,
+        738829,
+        738836,
+        738843,
+        738850,
+        738857,
+        738864,
+        738871,
+        738878,
+        738885,
+        738892,
+        738899,
+        738906,
+        738913,
+        738920,
+        738927,
+        738934,
+        738941,
+        738948,
+        738955,
+        738962,
+        738969,
+        738976,
+        738983,
+        738990,
+        738997,
+        739004,
+        739011,
+        739018,
+        739025,
+        739032,
+        739039,
+        739046,
+        739053,
+        739060,
+        739067,
+        739074,
+        739081,
+        739088
+      ],
+      "validation_weeks": [
+        739095,
+        739102,
+        739109,
+        739116,
+        739123,
+        739130,
+        739137,
+        739144
+      ],
+      "cut_week": 739095,
+      "last_train_week": 739088,
+      "rows_train": 1276916,
+      "rows_validation": 232333,
+      "rows_without_week": 0,
+      "realised_validation_row_fraction": 0.15393947585852302,
+      "requested_validation_week_fraction": 0.15
+    },
+    "splits": {
+      "train": {
+        "rows": 1276916,
+        "distinct_identities": 1276916,
+        "label_counts": {
+          "0": 624365,
+          "1": 652551
+        },
+        "members_digest": "d7b3b5eabc146965ef937e31365f2dd89c19a084a19825f45dcb42593db5827b",
+        "identity_digest": "6252d1a19ba37d374dca603f9a19a5476ebec1bd61f638f415020d2c1e10f4a3",
+        "week_min": 738787,
+        "week_max": 739088
+      },
+      "validation": {
+        "rows": 232333,
+        "distinct_identities": 232333,
+        "label_counts": {
+          "0": 114179,
+          "1": 118154
+        },
+        "members_digest": "7fdb33cfdb665e70c72ce55deac1fd9b01d958055dd114e95bae9431622de5a2",
+        "identity_digest": "2c98aa56657ac8444e32ed078bc02dd6906a4cce55e9cd7827d7f21343f2221e",
+        "week_min": 739095,
+        "week_max": 739144
+      },
+      "test": {
+        "rows": 346553,
+        "distinct_identities": 346553,
+        "label_counts": {
+          "0": 171538,
+          "1": 175015
+        },
+        "members_digest": "79f101fe7a864e886e53951cf84680557a7178a28d4065a4f4f91d8e8b8b7318",
+        "identity_digest": "0013c76430e21e5924e72894ae9d7f015aaab25e4f2669753ea810c99f3c0cfa",
+        "week_min": 739151,
+        "week_max": 739228
+      },
+      "challenge": {
+        "rows": 6315,
+        "distinct_identities": 6315,
+        "label_counts": {
+          "1": 6315
+        },
+        "members_digest": "58f13f4b7054f7f2357d340ea39834be654efb78af862f55161ac9c746e535af",
+        "identity_digest": "488b1dea639c58c3f8ab4bcbbb005cdc7a94c2c0e7b12945768b3c13311affa1",
+        "week_min": 738787,
+        "week_max": 739228
+      }
+    },
+    "cross_split_overlap": {
+      "challenge__test": 0,
+      "challenge__train": 0,
+      "challenge__validation": 0,
+      "test__train": 0,
+      "test__validation": 0,
+      "train__validation": 0
+    },
+    "duplicate_accounting": {
+      "rows": 1862117,
+      "distinct_identities": 1862117,
+      "duplicate_groups": 0,
+      "duplicated_rows_removed": 0,
+      "largest_group": 1,
+      "label_conflict_groups": 0,
+      "label_conflict_rows": 0,
+      "multiplicity_histogram": {
+        "1": 1862117
+      }
+    },
+    "binding": {
+      "match": true,
+      "recorded_canonical_digest": "a4df67c97ece4a35123bb64af793474212bde0e06af71a44b50197f615c51261",
+      "observed_canonical_digest": "a4df67c97ece4a35123bb64af793474212bde0e06af71a44b50197f615c51261",
+      "splits": {
+        "challenge": {
+          "recorded_members_digest": "58f13f4b7054f7f2357d340ea39834be654efb78af862f55161ac9c746e535af",
+          "observed_members_digest": "58f13f4b7054f7f2357d340ea39834be654efb78af862f55161ac9c746e535af",
+          "recorded_rows": 6315,
+          "observed_rows": 6315,
+          "match": true
+        },
+        "test": {
+          "recorded_members_digest": "79f101fe7a864e886e53951cf84680557a7178a28d4065a4f4f91d8e8b8b7318",
+          "observed_members_digest": "79f101fe7a864e886e53951cf84680557a7178a28d4065a4f4f91d8e8b8b7318",
+          "recorded_rows": 346553,
+          "observed_rows": 346553,
+          "match": true
+        },
+        "train": {
+          "recorded_members_digest": "d7b3b5eabc146965ef937e31365f2dd89c19a084a19825f45dcb42593db5827b",
+          "observed_members_digest": "d7b3b5eabc146965ef937e31365f2dd89c19a084a19825f45dcb42593db5827b",
+          "recorded_rows": 1276916,
+          "observed_rows": 1276916,
+          "match": true
+        },
+        "validation": {
+          "recorded_members_digest": "7fdb33cfdb665e70c72ce55deac1fd9b01d958055dd114e95bae9431622de5a2",
+          "observed_members_digest": "7fdb33cfdb665e70c72ce55deac1fd9b01d958055dd114e95bae9431622de5a2",
+          "recorded_rows": 232333,
+          "observed_rows": 232333,
+          "match": true
+        }
+      },
+      "verified": true
+    }
+  },
+  "training": {
+    "seed": 20261004,
+    "validation_fraction": 0.15,
+    "split_strategy": "temporal",
+    "objective": "validation ROC AUC",
+    "candidate_grid": [
+      {
+        "name": "xgboost_d6_lr03",
+        "model_type": "xgboost",
+        "params": {
+          "n_estimators": 400,
+          "max_depth": 6,
+          "learning_rate": 0.3,
+          "subsample": 0.9,
+          "colsample_bytree": 0.9
+        }
+      },
+      {
+        "name": "xgboost_d3_lr10",
+        "model_type": "xgboost",
+        "params": {
+          "n_estimators": 600,
+          "max_depth": 3,
+          "learning_rate": 0.1,
+          "subsample": 0.9,
+          "colsample_bytree": 0.7
+        }
+      },
+      {
+        "name": "xgboost_d10_lr05",
+        "model_type": "xgboost",
+        "params": {
+          "n_estimators": 300,
+          "max_depth": 10,
+          "learning_rate": 0.05,
+          "subsample": 1.0,
+          "colsample_bytree": 1.0
+        }
+      },
+      {
+        "name": "lightgbm_default",
+        "model_type": "lightgbm",
+        "params": {
+          "n_estimators": 400,
+          "num_leaves": 63,
+          "learning_rate": 0.1
+        }
+      },
+      {
+        "name": "logistic_regression_baseline",
+        "model_type": "logistic_regression",
+        "params": {
+          "max_iter": 2000,
+          "C": 1.0
+        }
+      }
+    ],
+    "winner": {
+      "name": "xgboost_d6_lr03",
+      "model_type": "xgboost",
+      "params": {
+        "n_estimators": 400,
+        "max_depth": 6,
+        "learning_rate": 0.3,
+        "subsample": 0.9,
+        "colsample_bytree": 0.9
+      }
+    },
+    "threshold": {
+      "value": 0.4173818315437171,
+      "objective": "youden_j",
+      "selected_on": "validation",
+      "candidates_considered": 999
+    },
+    "test_set_accesses": [
+      {
+        "decision": "final_evaluation",
+        "split": "test",
+        "detail": "single read of the held-out test weeks at the already-chosen threshold; no parameter, feature or threshold was selected here",
+        "purpose": "final_evaluation"
+      }
+    ],
+    "test_set_access_count": 1
+  },
+  "trained_subtypes": [],
+  "supported_pe_subtypes": [],
+  "evaluation": {
+    "validation": {
+      "n_rows": 232333,
+      "n_positive": 118154,
+      "n_negative": 114179,
+      "threshold": 0.4173818315437171,
+      "tp": 114829,
+      "fp": 2077,
+      "tn": 112102,
+      "fn": 3325,
+      "accuracy": 0.9767488906009908,
+      "precision": 0.9822335893795014,
+      "recall": 0.9718587606005721,
+      "f1": 0.9770186335403727,
+      "roc_auc": 0.9973817174478241,
+      "mcc": 0.9535477569911164,
+      "false_positive_rate": 0.018190735599365907,
+      "false_negative_rate": 0.028141239399427864,
+      "specificity": 0.9818092644006341,
+      "balanced_accuracy": 0.9768340125006031,
+      "average_precision": 0.9976840923888599,
+      "negative_predictive_value": 0.9711939147686417,
+      "confusion_matrix": {
+        "tp": 114829,
+        "fp": 2077,
+        "tn": 112102,
+        "fn": 3325
+      }
+    },
+    "test": {
+      "n_rows": 346553,
+      "n_positive": 175015,
+      "n_negative": 171538,
+      "threshold": 0.4173818315437171,
+      "tp": 169240,
+      "fp": 2733,
+      "tn": 168805,
+      "fn": 5775,
+      "accuracy": 0.9754496426232062,
+      "precision": 0.9841079704372198,
+      "recall": 0.9670028283290004,
+      "f1": 0.9754804200721638,
+      "roc_auc": 0.9973820867704114,
+      "mcc": 0.9510495389521288,
+      "false_positive_rate": 0.01593232986277093,
+      "false_negative_rate": 0.03299717167099963,
+      "specificity": 0.9840676701372291,
+      "balanced_accuracy": 0.9755352492331147,
+      "average_precision": 0.9976454716750258,
+      "negative_predictive_value": 0.9669206094627105,
+      "confusion_matrix": {
+        "tp": 169240,
+        "fp": 2733,
+        "tn": 168805,
+        "fn": 5775
+      },
+      "by_subtype": {
+        "win32": {
+          "n_rows": 346553,
+          "n_positive": 175015,
+          "n_negative": 171538,
+          "threshold": 0.4173818315437171,
+          "tp": 169240,
+          "fp": 2733,
+          "tn": 168805,
+          "fn": 5775,
+          "accuracy": 0.9754496426232062,
+          "precision": 0.9841079704372198,
+          "recall": 0.9670028283290004,
+          "f1": 0.9754804200721638,
+          "roc_auc": 0.9973820867704114,
+          "mcc": 0.9510495389521288,
+          "false_positive_rate": 0.01593232986277093,
+          "false_negative_rate": 0.03299717167099963,
+          "specificity": 0.9840676701372291,
+          "balanced_accuracy": 0.9755352492331147,
+          "average_precision": 0.9976454716750258,
+          "negative_predictive_value": 0.9669206094627105,
+          "confusion_matrix": {
+            "tp": 169240,
+            "fp": 2733,
+            "tn": 168805,
+            "fn": 5775
+          },
+          "n_distinct_samples": 346553
+        }
+      },
+      "subtype_note": "per-subtype slices of this same test read; the aggregate above spans sub-corpora of different composition and should not be read as performance on any one of them"
+    },
+    "challenge": {
+      "n_rows": 6315,
+      "n_positive": 6315,
+      "n_negative": 0,
+      "threshold": 0.4173818315437171,
+      "tp": 3038,
+      "fp": 0,
+      "tn": 0,
+      "fn": 3277,
+      "accuracy": 0.481076801266825,
+      "precision": 1.0,
+      "recall": 0.481076801266825,
+      "f1": 0.6496311343953811,
+      "roc_auc": null,
+      "mcc": null,
+      "false_positive_rate": null,
+      "false_negative_rate": 0.5189231987331749,
+      "specificity": null,
+      "balanced_accuracy": null,
+      "average_precision": null,
+      "negative_predictive_value": 0.0,
+      "confusion_matrix": {
+        "tp": 3038,
+        "fp": 0,
+        "tn": 0,
+        "fn": 3277
+      },
+      "interpretation": "every row is malicious, so precision is 1.0 by construction and ROC AUC is undefined (a single class); the number that matters is false_negative_rate, measured against samples ~70 antivirus products already failed to flag",
+      "by_subtype": {
+        "unknown": {
+          "n_rows": 6315,
+          "n_positive": 6315,
+          "n_negative": 0,
+          "threshold": 0.4173818315437171,
+          "tp": 3038,
+          "fp": 0,
+          "tn": 0,
+          "fn": 3277,
+          "accuracy": 0.481076801266825,
+          "precision": 1.0,
+          "recall": 0.481076801266825,
+          "f1": 0.6496311343953811,
+          "roc_auc": null,
+          "mcc": null,
+          "false_positive_rate": null,
+          "false_negative_rate": 0.5189231987331749,
+          "specificity": null,
+          "balanced_accuracy": null,
+          "average_precision": null,
+          "negative_predictive_value": 0.0,
+          "confusion_matrix": {
+            "tp": 3038,
+            "fp": 0,
+            "tn": 0,
+            "fn": 3277
+          },
+          "n_distinct_samples": 6315
+        }
+      },
+      "subtype_note": "per-subtype slices of this same challenge read. As above, every slice is single-class, so only the false-negative rate and the row counts carry information; ROC AUC and false-positive rate are undefined within each slice."
+    }
+  },
+  "artifact": {
+    "path": "D:\\MalGuard\\experiments\\exp-012-win32-v03\\exp-012-win32-v03.joblib",
+    "sha256": "2b7faaf7e906d0d998230bfe006fd1d17f9edafb549499e87862502aa6f82292",
+    "model_sha256": "dc6c7f88a4db636ba71d88480d313d43790b29c4ff8c9d6144c196a0d8b2dae5",
+    "production_dir_written": false,
+    "activated": false
+  },
+  "environment": {
+    "python": "3.12.0",
+    "python_implementation": "CPython",
+    "platform": "Windows-11-10.0.22631-SP0",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 151 Stepping 5, GenuineIntel",
+    "cpu_count": 12,
+    "packages": {
+      "numpy": "2.4.6",
+      "scikit-learn": "1.9.0",
+      "xgboost": "3.3.0",
+      "lightgbm": "4.7.0",
+      "joblib": "1.5.3",
+      "thrember": "0.1.0",
+      "scipy": "1.18.0"
+    },
+    "requirements_lock_sha256": "9c1b87e6f0860ace76bea4231073dea42956ec856233ab06a4321238201e3a7f",
+    "deterministic_settings": {
+      "model_random_state": "explicit --seed passed to every estimator",
+      "n_jobs": "estimator defaults (-1); see known_nondeterminism",
+      "xgboost_tree_method": "default (hist on this platform)"
+    },
+    "known_nondeterminism": "XGBoost and LightGBM fit with n_jobs=-1; floating-point summation order across threads is not guaranteed, so artifact bytes and the last digits of probabilities may differ between machines. Predictions and thresholded metrics are expected to agree within the tolerance recorded by the reproduction check."
+  }
+}

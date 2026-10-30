@@ -1,0 +1,1277 @@
+{
+  "generated_utc": "2026-10-30T19:29:45.048314+00:00",
+  "run_name": "exp-012-win32-v03",
+  "elapsed_seconds": 1200.867282152176,
+  "dataset": {
+    "name": "EMBER2024 Win32 (PE)",
+    "source": "https://huggingface.co/datasets/joyce8/EMBER2024",
+    "digest": "85727204bf452b5ad2929d63d7a162efd0e3a2c811c72fbbefe3f24c777b0323",
+    "digest_kind": "sha256 over sorted per-file sha256 of every source JSONL",
+    "file_count": 128
+  },
+  "feature_schema": {
+    "id": "4e90a866324b0758",
+    "version": "1.2.0",
+    "label": "pe",
+    "n_features": 373,
+    "dtype": "float64",
+    "extractor": "thrember.PEFeatureExtractor",
+    "extractor_version": "thrember-0.1.0",
+    "preprocessing": "thrember.PEFeatureExtractor.raw_features(bytes) -> malguard.ml.pe_features.flatten_pe_features() -> safe_float() coercion to float64 -> vector assembled in PE_FEATURE_NAMES order",
+    "missing_value_policy": "required keys must be present and numeric or the vector is rejected; documented optional keys are filled with 0.0, matching the zero-fill the training pipeline applied to the same keys",
+    "required_keys": 158,
+    "optional_keys": 215
+  },
+  "random_seed": 20261004,
+  "label_mapping": {
+    "benign": 0,
+    "malicious": 1
+  },
+  "split": {
+    "description": "TRAIN = de-duplicated EMBER2024 train weeks up to and including week 739088; VALIDATION = the later train weeks from 739095 onward, so validation is strictly later in time than every training week; TEST = the EMBER2024 test weeks (12 weeks still later), never repartitioned; CHALLENGE = the EMBER2024 AV-evasive challenge set, all malicious, used only for a post-hoc false-negative probe",
+    "sizes": {
+      "train": 1276916,
+      "validation": 232333,
+      "test": 346553,
+      "challenge": 6315
+    },
+    "fingerprint": "4db197d6b74679421520d511853a2463",
+    "derivation": {
+      "strategy": "temporal",
+      "week_label": "week",
+      "weeks_available": 52,
+      "n_validation_weeks": 8,
+      "train_weeks": [
+        738787,
+        738794,
+        738801,
+        738808,
+        738815,
+        738822,
+        738829,
+        738836,
+        738843,
+        738850,
+        738857,
+        738864,
+        738871,
+        738878,
+        738885,
+        738892,
+        738899,
+        738906,
+        738913,
+        738920,
+        738927,
+        738934,
+        738941,
+        738948,
+        738955,
+        738962,
+        738969,
+        738976,
+        738983,
+        738990,
+        738997,
+        739004,
+        739011,
+        739018,
+        739025,
+        739032,
+        739039,
+        739046,
+        739053,
+        739060,
+        739067,
+        739074,
+        739081,
+        739088
+      ],
+      "validation_weeks": [
+        739095,
+        739102,
+        739109,
+        739116,
+        739123,
+        739130,
+        739137,
+        739144
+      ],
+      "cut_week": 739095,
+      "last_train_week": 739088,
+      "rows_train": 1276916,
+      "rows_validation": 232333,
+      "rows_without_week": 0,
+      "realised_validation_row_fraction": 0.15393947585852302,
+      "requested_validation_week_fraction": 0.15
+    },
+    "ledger": {
+      "entries": [
+        {
+          "decision": "feature_selection",
+          "split": "train",
+          "detail": "373 features supplied explicitly by the caller; the contract's ordering was not modified"
+        },
+        {
+          "decision": "deduplication",
+          "split": "train",
+          "detail": "1862117 of 1862117 rows retained before splitting"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate xgboost_d6_lr03"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate xgboost_d3_lr10"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate xgboost_d10_lr05"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate lightgbm_default"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "scored candidate logistic_regression_baseline"
+        },
+        {
+          "decision": "model_selection",
+          "split": "validation",
+          "detail": "selected 'xgboost_d6_lr03' on validation ROC AUC (val AUC 0.997382); runner-up lightgbm_default"
+        },
+        {
+          "decision": "threshold_selection",
+          "split": "validation",
+          "detail": "threshold 0.417382 chosen on validation by youden_j (objective value 0.953668) from 999 candidates"
+        },
+        {
+          "decision": "final_evaluation",
+          "split": "test",
+          "detail": "single read of the held-out test weeks at the already-chosen threshold; no parameter, feature or threshold was selected here",
+          "purpose": "final_evaluation"
+        },
+        {
+          "decision": "challenge_probe",
+          "split": "challenge",
+          "detail": "AV-evasive challenge set, all malicious: measures the false-negative rate on samples ~70 antivirus products missed",
+          "purpose": "post_hoc_reporting"
+        }
+      ],
+      "test_access_count": 1,
+      "test_accesses": [
+        {
+          "decision": "final_evaluation",
+          "split": "test",
+          "detail": "single read of the held-out test weeks at the already-chosen threshold; no parameter, feature or threshold was selected here",
+          "purpose": "final_evaluation"
+        }
+      ],
+      "selection_purposes": [
+        "calibration",
+        "early_stopping",
+        "ensemble_weighting",
+        "feature_selection",
+        "hyperparameter_tuning",
+        "model_selection",
+        "threshold_selection"
+      ]
+    }
+  },
+  "preparation_audit": {
+    "volume": {
+      "physical_rows": 1862117,
+      "distinct_samples": 1862117,
+      "rows_after_dedup": 1862117,
+      "duplicate_groups": 0,
+      "duplicated_rows_removed": 0,
+      "largest_duplicate_group": 1,
+      "multiplicity_histogram": {
+        "1": 1862117
+      }
+    },
+    "labels": {
+      "class_distribution_raw": {
+        "0": 910082,
+        "1": 952035
+      },
+      "class_distribution_dedup": {
+        "0": 910082,
+        "1": 952035
+      },
+      "label_conflict_groups": 0,
+      "label_conflict_rows": 0,
+      "label_conflict_examples": []
+    },
+    "validity": {
+      "invalid_rows": 0,
+      "invalid_reasons": {},
+      "missing_identity_rows": 0
+    },
+    "feature_coverage": {
+      "feature_names": 373,
+      "zero_filled_total": 75244,
+      "zero_filled_per_row_max": 52,
+      "zero_filled_mean": 0.040407772443944175,
+      "required_key_violations": 0,
+      "non_finite_cells": 0,
+      "unmapped_feature_names": {}
+    },
+    "splits": {
+      "source_files": [
+        {
+          "name": "2023-09-24_2023-09-30_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738787,
+          "bytes": 1706714,
+          "sha256": "1094bcbb7822d623d17415b204dfab630016672c11d4e6298d3917abc711142d"
+        },
+        {
+          "name": "2023-09-24_2023-09-30_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738787,
+          "bytes": 502442909,
+          "sha256": "1b601120168d6c33bd904a78c0a6e26e58ab3415ed56b4f4e15ecdf060686ee2"
+        },
+        {
+          "name": "2023-10-01_2023-10-07_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738794,
+          "bytes": 1125076,
+          "sha256": "6a356c2f0c08a936295b6e0dcdabae8b763b19591050df1861d97867c50ae5eb"
+        },
+        {
+          "name": "2023-10-01_2023-10-07_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738794,
+          "bytes": 463295738,
+          "sha256": "3f6ea4841c79fcfb7cca2f1d73a62ecb03838935d2ff3d8652fec5b3cbdc82fe"
+        },
+        {
+          "name": "2023-10-08_2023-10-14_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738801,
+          "bytes": 1387378,
+          "sha256": "c2b2fea953f4e4fd71b34c2c868716cca79673e5075e232de92eb9538960cc88"
+        },
+        {
+          "name": "2023-10-08_2023-10-14_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738801,
+          "bytes": 513145558,
+          "sha256": "4bc7a8f3cc9ac8dbef37a561512252e14b67c5899112c79596e232a9b50c1fdd"
+        },
+        {
+          "name": "2023-10-15_2023-10-21_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738808,
+          "bytes": 1885218,
+          "sha256": "42f3bf3ba2e1c955c203a684159bc0119796618bebc7fd91600dd3bcf354a06d"
+        },
+        {
+          "name": "2023-10-15_2023-10-21_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738808,
+          "bytes": 498421008,
+          "sha256": "e64afbbe3e695483289b9c987e261e396edbb2357e1ad6ce32f9c0ecdb6bbb90"
+        },
+        {
+          "name": "2023-10-22_2023-10-28_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738815,
+          "bytes": 3797401,
+          "sha256": "a7363d554c40037d93fd6c968351a574c8d255614dbfbc13c76378c9a5cd1d4f"
+        },
+        {
+          "name": "2023-10-22_2023-10-28_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738815,
+          "bytes": 467939926,
+          "sha256": "27cd70302dc635333a99b1b040c5b7491b531b291932dfa7eaec25f430c692e7"
+        },
+        {
+          "name": "2023-10-29_2023-11-04_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738822,
+          "bytes": 3220049,
+          "sha256": "42640435f21817fad878875bbd539495b14692a6d9dbc91524335e9f84cf18c8"
+        },
+        {
+          "name": "2023-10-29_2023-11-04_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738822,
+          "bytes": 493687393,
+          "sha256": "77aa88bde4e17fd475c82e39e9e120f7668a33778b08a3c69f460367f74b235b"
+        },
+        {
+          "name": "2023-11-05_2023-11-11_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738829,
+          "bytes": 6722588,
+          "sha256": "9540bd46fd144e48c9c834f429fbfdfb85be604ee1beef2e2f7bb8cce963339f"
+        },
+        {
+          "name": "2023-11-05_2023-11-11_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738829,
+          "bytes": 487301493,
+          "sha256": "41bb120e3961ca98728001e79018b2a88d957e516f66e30024b15fee4857290f"
+        },
+        {
+          "name": "2023-11-12_2023-11-18_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738836,
+          "bytes": 3667197,
+          "sha256": "c133dd911420d8c7833c511caab0510607ac2058d1e62168d3162a827bbd13e2"
+        },
+        {
+          "name": "2023-11-12_2023-11-18_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738836,
+          "bytes": 502553546,
+          "sha256": "63572c311436e1d7b7ca9b4749bede23d98317fc7454d6f105e2c18b7ecc3275"
+        },
+        {
+          "name": "2023-11-19_2023-11-25_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738843,
+          "bytes": 7388336,
+          "sha256": "bfae222e60de4d4ea07531d19a20671e110933fd682c5ef095e59a78b1a8d0b2"
+        },
+        {
+          "name": "2023-11-19_2023-11-25_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738843,
+          "bytes": 519276693,
+          "sha256": "44f317c64419f65920c40a244df526523e0a86dc3ea0b936b1dba5a747524786"
+        },
+        {
+          "name": "2023-11-26_2023-12-02_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738850,
+          "bytes": 5778753,
+          "sha256": "6fbc2378fff8d6b541e90e9ee439e63a7628fa0693898be973d5331c23f841e8"
+        },
+        {
+          "name": "2023-11-26_2023-12-02_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738850,
+          "bytes": 498596146,
+          "sha256": "bd9059706dcb55b7be9de500079e3c7d17adf90c512cb240014f2fed36a00b73"
+        },
+        {
+          "name": "2023-12-03_2023-12-09_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738857,
+          "bytes": 4092310,
+          "sha256": "5688c996c445348d1ca6158b59fdc38274c4bd06da62e25cfd1d4ea6de56692b"
+        },
+        {
+          "name": "2023-12-03_2023-12-09_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738857,
+          "bytes": 512335504,
+          "sha256": "a6b6e941c39a15b3626cd29f3452865141ccf89c59d623c167ae241683618a71"
+        },
+        {
+          "name": "2023-12-10_2023-12-16_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738864,
+          "bytes": 2350653,
+          "sha256": "d8a83e8c42f1663a9421fed7109588b0648557f2ae72dd01f91b6278b96eff90"
+        },
+        {
+          "name": "2023-12-10_2023-12-16_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738864,
+          "bytes": 535688118,
+          "sha256": "64d12a9ab2b7db5bc9b212b826baac8da77565175cb27f6be36e05536f17b4f2"
+        },
+        {
+          "name": "2023-12-17_2023-12-23_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738871,
+          "bytes": 2070241,
+          "sha256": "fbf7371db56b17d1edd44caa0ede9f03b252c31eea7c089743134cbf166944ce"
+        },
+        {
+          "name": "2023-12-17_2023-12-23_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738871,
+          "bytes": 555095870,
+          "sha256": "cc50ee89a0d0ccf879aefaca07c9b8e25f9da091c03542550207caa4329e7e17"
+        },
+        {
+          "name": "2023-12-24_2023-12-30_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738878,
+          "bytes": 2534733,
+          "sha256": "8b33c0b4456d95d9908da36ca63aeaf67bfadc908ea8e6410a28ce4f210404ba"
+        },
+        {
+          "name": "2023-12-24_2023-12-30_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738878,
+          "bytes": 548596040,
+          "sha256": "ce707f230ae41d34ef37239d2e944093b77503f4543f0f679e1d857ffc7fd694"
+        },
+        {
+          "name": "2023-12-31_2024-01-06_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738885,
+          "bytes": 2670053,
+          "sha256": "0a5664ed006086dc0a4e64f7b47dc9852e356f586453329b1bdcaafa9d3e7587"
+        },
+        {
+          "name": "2023-12-31_2024-01-06_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738885,
+          "bytes": 488939878,
+          "sha256": "82f6c41c6a43eaafafba95032c2a2b12b857a799172569909388f3fd07e5dcf3"
+        },
+        {
+          "name": "2024-01-07_2024-01-13_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738892,
+          "bytes": 887876,
+          "sha256": "77d776a93b60b9e9e0c97c979706fc968ab9b4d89c9ec250c39f4aca4184b244"
+        },
+        {
+          "name": "2024-01-07_2024-01-13_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738892,
+          "bytes": 478426225,
+          "sha256": "e23c34e512a3732fe40f23ea3a033c351c6ea24082e597e4ea58a5fa1f7bf3a3"
+        },
+        {
+          "name": "2024-01-14_2024-01-20_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738899,
+          "bytes": 1929351,
+          "sha256": "31453095fcd52fe325bfe8e222ba484c902cd567538b766443716d0e63eeced9"
+        },
+        {
+          "name": "2024-01-14_2024-01-20_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738899,
+          "bytes": 481256206,
+          "sha256": "bd62e5caf20a93150d8cd10de6908ec63ddeea1e82046d7b29bed89968016038"
+        },
+        {
+          "name": "2024-01-21_2024-01-27_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738906,
+          "bytes": 1519211,
+          "sha256": "322a3bd5ae2902393daedb07de2b24a5a6ce2946857c61306df8a565cd49319a"
+        },
+        {
+          "name": "2024-01-21_2024-01-27_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738906,
+          "bytes": 434191321,
+          "sha256": "701b7bc8c72dfafdbcaa41584b79b27fa5c735e35186879fb45659e0268095eb"
+        },
+        {
+          "name": "2024-01-28_2024-02-03_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738913,
+          "bytes": 1854644,
+          "sha256": "19445b329468831ce921d67fa2f7e2e92739e8c5ae0c0e6054a65e33a701ed5f"
+        },
+        {
+          "name": "2024-01-28_2024-02-03_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738913,
+          "bytes": 522448382,
+          "sha256": "129a95eaaf4ef5859595de8a4412c5f33309a521ecd540f88bc317e94e7d1331"
+        },
+        {
+          "name": "2024-02-04_2024-02-10_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738920,
+          "bytes": 2915093,
+          "sha256": "06a711c7b8088bca5312434878e5492495d658b19a1db03906a7aee471e84863"
+        },
+        {
+          "name": "2024-02-04_2024-02-10_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738920,
+          "bytes": 518291089,
+          "sha256": "be2777007ec2a4eb9cef3ee90dfc12fc77e6fcafcf0aa9625c1e47a797b54592"
+        },
+        {
+          "name": "2024-02-11_2024-02-17_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738927,
+          "bytes": 2028277,
+          "sha256": "1344c9d621eb40092dface730007bc1035ef63e6722d6ca9d92da29da6966159"
+        },
+        {
+          "name": "2024-02-11_2024-02-17_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738927,
+          "bytes": 509660005,
+          "sha256": "793a33021efc49581d67c3b2e9004a9e392ca48c63ec4fa05178086d8bde7178"
+        },
+        {
+          "name": "2024-02-18_2024-02-24_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738934,
+          "bytes": 2326561,
+          "sha256": "948a6c4687b98f3bf0dd2d95c7afbced1917dc14dd88914bf30a3f191258be9f"
+        },
+        {
+          "name": "2024-02-18_2024-02-24_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738934,
+          "bytes": 538371289,
+          "sha256": "db7ba8f7d8fbd6214180b07c15f02b52278a3b8adad7b747ad999d04854ef447"
+        },
+        {
+          "name": "2024-02-25_2024-03-02_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738941,
+          "bytes": 2936733,
+          "sha256": "9544aa5a71493cfcd8abc22b49d85375ac86068583f7d6f7435450798404140c"
+        },
+        {
+          "name": "2024-02-25_2024-03-02_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738941,
+          "bytes": 525154687,
+          "sha256": "83c43fdc609c02a7d443a5ccf83a885f236fcc4b6f746598b46ec2eef231834a"
+        },
+        {
+          "name": "2024-03-03_2024-03-09_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738948,
+          "bytes": 2926295,
+          "sha256": "6e95efa515d32acb028a8fb9dbbb05178195e5a4e9ccdfc23d10661caed5b78b"
+        },
+        {
+          "name": "2024-03-03_2024-03-09_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738948,
+          "bytes": 513363873,
+          "sha256": "df7312d61d72362fc295eb2a1e8d0d600cc7c5837797a8d2cc3c0878ee8d8a9a"
+        },
+        {
+          "name": "2024-03-10_2024-03-16_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738955,
+          "bytes": 2725890,
+          "sha256": "0067c2edb7bb6d33920ff8c74494558290d6cfee83277e4ae6f884ec65998499"
+        },
+        {
+          "name": "2024-03-10_2024-03-16_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738955,
+          "bytes": 529382132,
+          "sha256": "9d6b54deb16b80ddec5ee4bf48d76055190f8b1908d2639d65c258f556a4b8e8"
+        },
+        {
+          "name": "2024-03-17_2024-03-23_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738962,
+          "bytes": 3201502,
+          "sha256": "12143962ebc6f579512b88cb05ee16e3d2b84af05eaad748e93bac8a77abdb2a"
+        },
+        {
+          "name": "2024-03-17_2024-03-23_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738962,
+          "bytes": 535673620,
+          "sha256": "5760eba42a64f414ca2cfe983e97815f3d854fed03b62bbffa99d3b0473a47e8"
+        },
+        {
+          "name": "2024-03-24_2024-03-30_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738969,
+          "bytes": 5524155,
+          "sha256": "884220afbd786a0c581033dbad52d18f0d10e80ee5358005d4c93e3ea615847b"
+        },
+        {
+          "name": "2024-03-24_2024-03-30_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738969,
+          "bytes": 542252078,
+          "sha256": "1fccdfee206e40010486c99342653af9e70c19f748b2fd7dd9e30c341451144d"
+        },
+        {
+          "name": "2024-03-31_2024-04-06_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738976,
+          "bytes": 3407445,
+          "sha256": "49eaeb8fc777d2c0f9511d547bdb107793b8dcd5b0c0dc1b9dd44325f9695af4"
+        },
+        {
+          "name": "2024-03-31_2024-04-06_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738976,
+          "bytes": 495951572,
+          "sha256": "fd0b1ac37b48197e65ceaadb5013e2073ca26f1cac42d7a2b02090ab1644ca43"
+        },
+        {
+          "name": "2024-04-07_2024-04-13_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738983,
+          "bytes": 2676693,
+          "sha256": "b85d4e2547091353b2e8569c10d45a059478a24fc59dd5a3118b9e5ccc3771ff"
+        },
+        {
+          "name": "2024-04-07_2024-04-13_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738983,
+          "bytes": 515661055,
+          "sha256": "4eeaf8ef7bbe9ac6d1589716de2c9ccbf0f7c3944812eafca9be7dbc414886ac"
+        },
+        {
+          "name": "2024-04-14_2024-04-20_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738990,
+          "bytes": 2208889,
+          "sha256": "e5e1bd8a59bbcb52110fb58986efbb4ff2d733a7fab332e90606aa5f4ffb38c1"
+        },
+        {
+          "name": "2024-04-14_2024-04-20_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738990,
+          "bytes": 513284713,
+          "sha256": "5b096137f7a1fb171de50fce68b2981a0a1c903739ac982b5facca590debae28"
+        },
+        {
+          "name": "2024-04-21_2024-04-27_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 738997,
+          "bytes": 157722,
+          "sha256": "e070f1d889dca524971eb5b72f5485e8fa80f1343a55abb6e3faa50a2ef6e53f"
+        },
+        {
+          "name": "2024-04-21_2024-04-27_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 738997,
+          "bytes": 545468408,
+          "sha256": "c2ef593d2999dfb911ffa89889caeaeec6c9444e5c4c0754c20376b522e683f4"
+        },
+        {
+          "name": "2024-04-28_2024-05-04_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739004,
+          "bytes": 22605,
+          "sha256": "db88cc4a841e09b28d1b3aab12a222188991bb595a824aa531c7339c112b2b83"
+        },
+        {
+          "name": "2024-04-28_2024-05-04_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739004,
+          "bytes": 496635129,
+          "sha256": "8064dceec9e9fa2a485ae3309a0d726161c142ed87c20010c2537dfe8b75497c"
+        },
+        {
+          "name": "2024-05-05_2024-05-11_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739011,
+          "bytes": 1713813,
+          "sha256": "809740ef21f648cb781851fa10fe80a925d22c972569c559d0098843fd154dcd"
+        },
+        {
+          "name": "2024-05-05_2024-05-11_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739011,
+          "bytes": 454274664,
+          "sha256": "3e76be1231cfd515a35baae91017b4aade34badfd989e50e70def169c1e49b3b"
+        },
+        {
+          "name": "2024-05-12_2024-05-18_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739018,
+          "bytes": 1339546,
+          "sha256": "5eceb90d39f4b899c140044e731d26ef3a51d2aa70ed2daf57e4cc3eb5b7e5db"
+        },
+        {
+          "name": "2024-05-12_2024-05-18_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739018,
+          "bytes": 460291293,
+          "sha256": "6f565af14dd25630cd9d60abf986f09669c87239832797f722cdc22b1501d07d"
+        },
+        {
+          "name": "2024-05-19_2024-05-25_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739025,
+          "bytes": 568607,
+          "sha256": "7348c3eeec3b8e3cac05be02f02775def690f38b9cc53cc511f4d2c7b7fc9479"
+        },
+        {
+          "name": "2024-05-19_2024-05-25_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739025,
+          "bytes": 505238981,
+          "sha256": "90c030e5a75bc0113058597d971e3d3381228777c6b5d23a3b1290c893ce8432"
+        },
+        {
+          "name": "2024-05-26_2024-06-01_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739032,
+          "bytes": 556563,
+          "sha256": "9377339466659956f413d1a6aa3674787eaf1c93d5437d960b325864b2994c69"
+        },
+        {
+          "name": "2024-05-26_2024-06-01_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739032,
+          "bytes": 502541304,
+          "sha256": "987d5918aa65ec2a33a84d423dc41a138a27b607236f4001b777fefaf86d78a1"
+        },
+        {
+          "name": "2024-06-02_2024-06-08_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739039,
+          "bytes": 599553,
+          "sha256": "1fc32e9336f71edf3384ec523eebb7467109d39e98817a0f403959517ae5331f"
+        },
+        {
+          "name": "2024-06-02_2024-06-08_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739039,
+          "bytes": 522790203,
+          "sha256": "afd8bb508fb2a1787d2963187956a1d7295fd45eca77252fee70187db43b32a1"
+        },
+        {
+          "name": "2024-06-09_2024-06-15_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739046,
+          "bytes": 1062865,
+          "sha256": "40777ef56867ce1e08a6e67062dc01c78880a672175f743bdd5ce8036027bea2"
+        },
+        {
+          "name": "2024-06-09_2024-06-15_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739046,
+          "bytes": 491608277,
+          "sha256": "86f9a0c9e4cf9cebd4e5596aa4a4eb8c0af3e183431c5c6b1892f6814f171235"
+        },
+        {
+          "name": "2024-06-16_2024-06-22_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739053,
+          "bytes": 402234,
+          "sha256": "4b087cbc58c02e4b0a7ec9f313327a5ec665479c1bdcd29bc16e5f7cde2afa05"
+        },
+        {
+          "name": "2024-06-16_2024-06-22_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739053,
+          "bytes": 537429896,
+          "sha256": "4878cb0472a34b8d776b96e4cb0a0a4fca16c1fa0efcf9c52ef9ece792c6296d"
+        },
+        {
+          "name": "2024-06-23_2024-06-29_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739060,
+          "bytes": 633431,
+          "sha256": "e63c1d104babe85712799b6180429d27160516262c93d86eae6af32fe7b4742e"
+        },
+        {
+          "name": "2024-06-23_2024-06-29_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739060,
+          "bytes": 543033765,
+          "sha256": "be4b254eca17311a9cb1dc81a9185786f809830606b94c81fbd624bcb4e0dd93"
+        },
+        {
+          "name": "2024-06-30_2024-07-06_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739067,
+          "bytes": 1568625,
+          "sha256": "a2109a317a60231a92443c9baf852add78ac4fabfe97727b6a1947dfadf4333f"
+        },
+        {
+          "name": "2024-06-30_2024-07-06_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739067,
+          "bytes": 532515820,
+          "sha256": "cf0fafef6ab9c8e0fcf9c93611ea04bebf41f38e1902e7baa7d4e7140acffd04"
+        },
+        {
+          "name": "2024-07-07_2024-07-13_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739074,
+          "bytes": 2051518,
+          "sha256": "8e10c903238eb21282f19df0af48e048298ddb1ab6654c5366fe77170bb95902"
+        },
+        {
+          "name": "2024-07-07_2024-07-13_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739074,
+          "bytes": 509525994,
+          "sha256": "5c07962e749d21f28b00c8cdddf0bf2f5f4d22e5c6a7c235d338496fed94ddf4"
+        },
+        {
+          "name": "2024-07-14_2024-07-20_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739081,
+          "bytes": 1731867,
+          "sha256": "93bc9829d403e58edf684e1988c806df85c1f5f453f9ab178634113beec9820c"
+        },
+        {
+          "name": "2024-07-14_2024-07-20_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739081,
+          "bytes": 509548166,
+          "sha256": "a71937f8a6a5543ef49a0f25045580ba4a59bfb0d19300cb7285ad2f8a050e17"
+        },
+        {
+          "name": "2024-07-21_2024-07-27_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739088,
+          "bytes": 1557026,
+          "sha256": "2ff67d53f680f80267f9ff5c5e6e394a6e13c03dc611d8b308cf21b3cb102f51"
+        },
+        {
+          "name": "2024-07-21_2024-07-27_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739088,
+          "bytes": 512481990,
+          "sha256": "33545e74b9c3dc064e25740b4597d7219eade78131f3b729b556b12b01ef3da1"
+        },
+        {
+          "name": "2024-07-28_2024-08-03_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739095,
+          "bytes": 1403378,
+          "sha256": "e59f3b36bd80a1641311a5e4035f0cf94ebd22509947a110a0a1c0c9ba5ed3e8"
+        },
+        {
+          "name": "2024-07-28_2024-08-03_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739095,
+          "bytes": 504647824,
+          "sha256": "7e7ed058c437fd96420eee4ef51560c99b9ab28d5ee9461d2e3f59194ce32f39"
+        },
+        {
+          "name": "2024-08-04_2024-08-10_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739102,
+          "bytes": 1379484,
+          "sha256": "44516ff8e945a85747549d7bf36612b4056934e4dc37bb879f3acdf5a4863494"
+        },
+        {
+          "name": "2024-08-04_2024-08-10_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739102,
+          "bytes": 458403566,
+          "sha256": "3e7ee49c58f2d068cf373453cda66efc9799c1d104b94d1d6f186bd839ae51b4"
+        },
+        {
+          "name": "2024-08-11_2024-08-17_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739109,
+          "bytes": 2156249,
+          "sha256": "805dabd095bbf93958f00b21fd3e2a3fd8cb3ac4e7375304dea0e502c0a968b1"
+        },
+        {
+          "name": "2024-08-11_2024-08-17_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739109,
+          "bytes": 509308385,
+          "sha256": "36b24503a580cc6106e08610f7a8eab8f3c1856973f434703d86230198c0ef02"
+        },
+        {
+          "name": "2024-08-18_2024-08-24_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739116,
+          "bytes": 2368432,
+          "sha256": "f3fff2ca0d34574839d96dda492f8d00913fd0e083870fc15e41e596119f6e34"
+        },
+        {
+          "name": "2024-08-18_2024-08-24_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739116,
+          "bytes": 459796673,
+          "sha256": "402c4d7a5dda1f79b6d8bee26612d0fb840eb19880fc978bd72d097890d1070c"
+        },
+        {
+          "name": "2024-08-25_2024-08-31_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739123,
+          "bytes": 3258040,
+          "sha256": "23de512b0b18f0bfc50dfbb6832876ae3452e19f1d9d0078d05c326cb922edf8"
+        },
+        {
+          "name": "2024-08-25_2024-08-31_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739123,
+          "bytes": 519683777,
+          "sha256": "493fdc02bb5a6c5ce0c4182320dfa3f3d4a9b3dc857f07efe65b2ed2652b7b4b"
+        },
+        {
+          "name": "2024-09-01_2024-09-07_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739130,
+          "bytes": 3175401,
+          "sha256": "da2156e5ee939f6af59898170f8136d9feee2774edc5a734b17246708e2b99cc"
+        },
+        {
+          "name": "2024-09-01_2024-09-07_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739130,
+          "bytes": 543836837,
+          "sha256": "d9aa8c10f774ac9fefb2501db954f2e4c2e82b9bf2ce5d03cc8a9dfeb93da13c"
+        },
+        {
+          "name": "2024-09-08_2024-09-14_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739137,
+          "bytes": 1622539,
+          "sha256": "184de653c024c13f0df38f86aae6b3580316400753a427bf9029ce8f5c647ec7"
+        },
+        {
+          "name": "2024-09-08_2024-09-14_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739137,
+          "bytes": 494757307,
+          "sha256": "35f338e7a5aeb26cf81d45f6364249248708183e320f24feaa714eb8d74f4454"
+        },
+        {
+          "name": "2024-09-15_2024-09-21_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739144,
+          "bytes": 2779431,
+          "sha256": "145f2a1b20c961a147a14af8b77939985cb4aa9ef9d5eb7b6cdabce6db2c6622"
+        },
+        {
+          "name": "2024-09-15_2024-09-21_Win32_train.jsonl",
+          "split": "train",
+          "week_id": 739144,
+          "bytes": 451451488,
+          "sha256": "cb308ea0958e3d4830f6608a8d49b9e5f6f58886c7a94630c052d1baa1663f3d"
+        },
+        {
+          "name": "2024-09-22_2024-09-28_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739151,
+          "bytes": 3193014,
+          "sha256": "bc28b3376a7e55e650af7e02d495544973e83147c2f52713c1bfe468b97a03bc"
+        },
+        {
+          "name": "2024-09-22_2024-09-28_Win32_test.jsonl",
+          "split": "test",
+          "week_id": 739151,
+          "bytes": 415289497,
+          "sha256": "dfbaf5a07c15912d647d359264dff0f97c9af1f18b811ffcf14e1f6391db9fda"
+        },
+        {
+          "name": "2024-09-29_2024-10-05_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739158,
+          "bytes": 4995823,
+          "sha256": "587acd763fe9995bde6e16982beb0d8a8bcc480bb6ee6c439056f9f83c7f136b"
+        },
+        {
+          "name": "2024-09-29_2024-10-05_Win32_test.jsonl",
+          "split": "test",
+          "week_id": 739158,
+          "bytes": 425955888,
+          "sha256": "56aa8cc1417c2d54662f8424bcc70329421bb5665b8f7e121bc8faacd46f7728"
+        },
+        {
+          "name": "2024-10-06_2024-10-12_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739165,
+          "bytes": 3691471,
+          "sha256": "d6621cdd1c9246fdf803eec0a9b1193722789c3e0de448a8cba68c0e55e13b20"
+        },
+        {
+          "name": "2024-10-06_2024-10-12_Win32_test.jsonl",
+          "split": "test",
+          "week_id": 739165,
+          "bytes": 425533867,
+          "sha256": "46d81e4c98eb2cf60a09af85bec667c8daa62c56e3ca2e0ad7d7ac4dfcd65816"
+        },
+        {
+          "name": "2024-10-13_2024-10-19_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739172,
+          "bytes": 2494489,
+          "sha256": "ca89b693a266ad959998f1221352b14a1a3ab8714e34481e6d58bc2db9371a42"
+        },
+        {
+          "name": "2024-10-13_2024-10-19_Win32_test.jsonl",
+          "split": "test",
+          "week_id": 739172,
+          "bytes": 449389579,
+          "sha256": "a5b7752372841b693838cb34fbf3621b77d4e3a60a29b40bc36f1609d9f598f3"
+        },
+        {
+          "name": "2024-10-20_2024-10-26_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739179,
+          "bytes": 3121030,
+          "sha256": "3dbd0ef90ff7d5f0b6a0cad753e3963e268213847afbbacec09779cd258cda6d"
+        },
+        {
+          "name": "2024-10-20_2024-10-26_Win32_test.jsonl",
+          "split": "test",
+          "week_id": 739179,
+          "bytes": 430347452,
+          "sha256": "2248e97e8a6f9f6b9240f0d71458300c6ad88918420fe385b0dcebdb701b83ac"
+        },
+        {
+          "name": "2024-10-27_2024-11-02_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739186,
+          "bytes": 6099950,
+          "sha256": "a3283fae3ee656a025567a116b8bbcdcba06a1574286525fcebbe46f76b1d877"
+        },
+        {
+          "name": "2024-10-27_2024-11-02_Win32_test.jsonl",
+          "split": "test",
+          "week_id": 739186,
+          "bytes": 454303316,
+          "sha256": "72e6af6abad05b1331025817002bfab3bbda70932e673b221baaecebfce9d7da"
+        },
+        {
+          "name": "2024-11-03_2024-11-09_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739193,
+          "bytes": 2925800,
+          "sha256": "90b2b8687e09034ee607576fdf7954f9437936e8ede3cbf07a3e955d3f1bb7c6"
+        },
+        {
+          "name": "2024-11-03_2024-11-09_Win32_test.jsonl",
+          "split": "test",
+          "week_id": 739193,
+          "bytes": 441055974,
+          "sha256": "42ab6d71209e7dd6c127fd768ddad10351dbd8309a072d6343afe4725ff9db35"
+        },
+        {
+          "name": "2024-11-10_2024-11-16_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739200,
+          "bytes": 3161250,
+          "sha256": "bddc40813dec242281e321b4f54ff22d62c91393ac1ff99e2890f077a59efc4c"
+        },
+        {
+          "name": "2024-11-10_2024-11-16_Win32_test.jsonl",
+          "split": "test",
+          "week_id": 739200,
+          "bytes": 459521424,
+          "sha256": "635f96b8c5546df8c648e18ca1473bf8b047a28ecd0b2c30434da7fac4c3a49f"
+        },
+        {
+          "name": "2024-11-17_2024-11-23_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739207,
+          "bytes": 1984782,
+          "sha256": "6352ac076696c2f8b63535b710790205914a9a48010f5ba2eed3273ebbd2669b"
+        },
+        {
+          "name": "2024-11-17_2024-11-23_Win32_test.jsonl",
+          "split": "test",
+          "week_id": 739207,
+          "bytes": 433433221,
+          "sha256": "04f0efc40ed8e451e6e455746e9bc84da526fc1db2af2edf0223c2e680860d92"
+        },
+        {
+          "name": "2024-11-24_2024-11-30_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739214,
+          "bytes": 4197050,
+          "sha256": "1ea8f5d5f057504803805b26c5e5c9ad3bccd201feec1e8ea949ed1e4fbeba3e"
+        },
+        {
+          "name": "2024-11-24_2024-11-30_Win32_test.jsonl",
+          "split": "test",
+          "week_id": 739214,
+          "bytes": 474497638,
+          "sha256": "b23dae46389679ecab6df0be66ad3e2225cb254a4ced51e5cdd8573701245bdb"
+        },
+        {
+          "name": "2024-12-01_2024-12-07_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739221,
+          "bytes": 3866813,
+          "sha256": "b728fb05fb196c99e0744e52ae254f6642be6d5df9fee61ceddf256d98b2babc"
+        },
+        {
+          "name": "2024-12-01_2024-12-07_Win32_test.jsonl",
+          "split": "test",
+          "week_id": 739221,
+          "bytes": 479086776,
+          "sha256": "3d32564aeeb81721b8d4dfde27a10a096a2e303b36072b5640ab49dcbb0dd41b"
+        },
+        {
+          "name": "2024-12-08_2024-12-14_challenge_malicious.jsonl",
+          "split": "challenge",
+          "week_id": 739228,
+          "bytes": 834324,
+          "sha256": "0b0663ffd1f582f45148cc9bb1fa723dba7e75a55aa894deb21d575277a9b669"
+        },
+        {
+          "name": "2024-12-08_2024-12-14_Win32_test.jsonl",
+          "split": "test",
+          "week_id": 739228,
+          "bytes": 494852372,
+          "sha256": "829c5b8d72f47b5191f08e3626053c03e9a178c935117c40008beb3ffb5b329d"
+        }
+      ],
+      "rows_per_source_split": {
+        "train": 1509249,
+        "test": 346553,
+        "challenge": 6315
+      },
+      "cross_split_duplicates": 0,
+      "cross_split_duplicate_examples": []
+    }
+  },
+  "model_selection": {
+    "objective": "validation ROC AUC",
+    "candidate_grid": [
+      {
+        "name": "xgboost_d6_lr03",
+        "model_type": "xgboost",
+        "params": {
+          "n_estimators": 400,
+          "max_depth": 6,
+          "learning_rate": 0.3,
+          "subsample": 0.9,
+          "colsample_bytree": 0.9
+        }
+      },
+      {
+        "name": "xgboost_d3_lr10",
+        "model_type": "xgboost",
+        "params": {
+          "n_estimators": 600,
+          "max_depth": 3,
+          "learning_rate": 0.1,
+          "subsample": 0.9,
+          "colsample_bytree": 0.7
+        }
+      },
+      {
+        "name": "xgboost_d10_lr05",
+        "model_type": "xgboost",
+        "params": {
+          "n_estimators": 300,
+          "max_depth": 10,
+          "learning_rate": 0.05,
+          "subsample": 1.0,
+          "colsample_bytree": 1.0
+        }
+      },
+      {
+        "name": "lightgbm_default",
+        "model_type": "lightgbm",
+        "params": {
+          "n_estimators": 400,
+          "num_leaves": 63,
+          "learning_rate": 0.1
+        }
+      },
+      {
+        "name": "logistic_regression_baseline",
+        "model_type": "logistic_regression",
+        "params": {
+          "max_iter": 2000,
+          "C": 1.0
+        }
+      }
+    ],
+    "candidates": [
+      {
+        "name": "xgboost_d6_lr03",
+        "validation_auc": 0.9973817174478241,
+        "validation_mcc": 0.95239995658958,
+        "validation_f1": 0.976290562362229,
+        "selected": true,
+        "rank": 1,
+        "train_seconds": 110.91323661804199
+      },
+      {
+        "name": "xgboost_d3_lr10",
+        "validation_auc": 0.9921534954208192,
+        "validation_mcc": 0.9088236266392877,
+        "validation_f1": 0.9544991220180736,
+        "selected": false,
+        "rank": 4,
+        "train_seconds": 121.16666603088379
+      },
+      {
+        "name": "xgboost_d10_lr05",
+        "validation_auc": 0.9968982407335714,
+        "validation_mcc": 0.9468262950502238,
+        "validation_f1": 0.9734503429419844,
+        "selected": false,
+        "rank": 3,
+        "train_seconds": 145.68278813362122
+      },
+      {
+        "name": "lightgbm_default",
+        "validation_auc": 0.9970881963654294,
+        "validation_mcc": 0.9475180671423525,
+        "validation_f1": 0.9738192579414633,
+        "selected": false,
+        "rank": 2,
+        "train_seconds": 57.96763348579407
+      },
+      {
+        "name": "logistic_regression_baseline",
+        "validation_auc": 0.8914963000016006,
+        "validation_mcc": 0.7230697144913227,
+        "validation_f1": 0.8676222976931302,
+        "selected": false,
+        "rank": 5,
+        "train_seconds": 665.9819695949554
+      }
+    ],
+    "winner": "xgboost_d6_lr03"
+  },
+  "threshold": {
+    "value": 0.4173818315437171,
+    "objective": "youden_j",
+    "selected_on": "validation",
+    "candidates_considered": 999
+  },
+  "preprocessing_steps": [
+    "raw thrember JSONL record",
+    "malguard.ml.pe_features.flatten_pe_features()",
+    "zero-fill of documented optional keys",
+    "float64 matrix in PE_FEATURE_NAMES order",
+    "no scaling: the selected candidates are tree ensembles and a linear model on unscaled tree-derived features"
+  ],
+  "artifact": {
+    "path": "D:\\MalGuard\\experiments\\exp-012-win32-v03\\exp-012-win32-v03.joblib",
+    "sha256": "2b7faaf7e906d0d998230bfe006fd1d17f9edafb549499e87862502aa6f82292",
+    "model_sha256": "dc6c7f88a4db636ba71d88480d313d43790b29c4ff8c9d6144c196a0d8b2dae5",
+    "model_sha256_excludes": [
+      "trained_at"
+    ],
+    "model_sha256_note": "digest of the artifact payload with wall-clock fields removed. artifact.sha256 is the file on disk and includes trained_at, so it differs on every run even when training is identical.",
+    "format": "joblib (estimator + feature order + schema id + threshold)",
+    "activated": false,
+    "production_model_dir_written": false,
+    "production_model_dir": "D:\\MalGuard\\models"
+  },
+  "environment": {
+    "python": "3.12.0",
+    "platform": "Windows-11-10.0.22631-SP0",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 151 Stepping 5, GenuineIntel",
+    "packages": {
+      "numpy": "2.4.6",
+      "scikit-learn": "1.9.0",
+      "xgboost": "3.3.0",
+      "lightgbm": "4.7.0",
+      "joblib": "1.5.3"
+    }
+  }
+}
