@@ -97,6 +97,15 @@ ELF_RATIONALE = (
     "remains inactive and is not affected by this compatibility record."
 )
 
+WIN64_RATIONALE = (
+    "win64_candidate v0.3.0 was trained and evaluated on official EMBER2024 "
+    "Win64 rows through the 2,568-column EMBER2024 PE Feature Version 3 "
+    "extractor. The contract may only score PE uploads, and only the 'win64' "
+    "subtype is validated; Win32 and .NET uploads stay with their own models. "
+    "The candidate is experimental and inactive, so this record permits routing "
+    "to consider it while activation still gates invocation."
+)
+
 MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {
     "universal": ModelCompatibility(
         target_analyzer="universal",
@@ -115,6 +124,14 @@ MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {
         ),
         schema_version="0.2.0",
         rationale=ELF_RATIONALE,
+    ),
+    "win64": ModelCompatibility(
+        target_analyzer="win64",
+        supported_file_types=(
+            FileType.PE.value,
+        ),
+        schema_version="3.0.0",
+        rationale=WIN64_RATIONALE,
     ),
 }
 

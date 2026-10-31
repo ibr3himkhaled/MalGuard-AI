@@ -172,7 +172,7 @@
 1. **Static Analysis Only** — No sandbox, no execution, no behavioral monitoring
 2. **Win64 PE:** No active ML model (experimental candidate exists but inactive)
 3. **DotNet PE:** No active ML model (experimental candidate exists but inactive)
-4. **ELF:** No active ML model (experimental candidate exists but inactive)
+4. **ELF:** `ember_elf_candidate v0.2.0` is present and marked active in `models/` (sidecar `is_active: true`, artifact SHA-256 `a6005b2f…`). Its end-to-end production path — capability API, authenticated upload → worker → result persistence, and dashboard rendering — has **not** been independently re-verified since activation. It is active-but-not-end-to-end-verified; do not describe it as inactive or as fully proven.
 5. **No Dynamic Analysis:** "Hybrid" and "Auto" modes were never implemented; UI now honestly states "Static Analysis Only"
 5. **Risk Scoring:** Static indicators only for formats without active ML models
 
@@ -247,6 +247,71 @@ The application is:
 - ✅ Supported by reproducible tests (326 passing)
 - ✅ Defensible in academic examination (all limitations documented)
 
-**For Academic Defense:** Present the verified capability matrix and honestly disclose Win64/DotNet/ELF as "experimental candidates not activated for production" with static-only fallback.
+**For Academic Defense:** Present the verified capability matrix and honestly disclose Win64 and DotNet as "experimental candidates not activated for production" with static-only fallback. Present ELF as an activated candidate whose live end-to-end path is only partially re-verified (see DEF-017).
 
-**No further development required before submission.**
+**No further development required before submission** for the items tracked in this register up to M49. The Win64 lifecycle findings below are newer and remain open where stated.
+
+---
+
+## Post-M49 Win64 Lifecycle Findings (2026-10-31)
+
+These entries were raised while taking Win64 detection through the
+dataset → training → routing-preparation lifecycle. They are recorded here
+because each one is a case where the repository could have made a claim that
+was not true.
+
+### DEF-013: ELF v0.2.0 artifact briefly replaced by a non-binding copy — **RESOLVED (restored)**
+
+| Field | Value |
+|-------|-------|
+| **Severity** | Critical |
+| **Component** | Experiment artifact publication |
+| **Files** | `experiments/ember_elf_candidate_v0.2.0.joblib`, `experiments/ember_elf_candidate_v0.2.0.json` |
+| **What happened** | During this mission an untested local write replaced the published ELF joblib with bytes whose digest did not match `provenance.artifact_sha256` in the sidecar. The artifact no longer bound to its own metadata. |
+| **Repair** | The intact artifact was copied from the production copy `models/ember_elf_candidate_v0.2.0.joblib` (SHA-256 `a6005b2f5d9ea0b70271d96bbe5c46e933ce931e73eb7b308aa1c9ebf4ebe546`), and the tracked sidecar was restored byte-for-byte from `HEAD`. Binding was then re-verified: sidecar digest = artifact digest in both copies; `git status` shows the tracked sidecar unmodified. |
+| **Residual risk** | No regression test asserts that *both* published ELF copies remain bound after a repository-wide write. `verify_binding` exists but is not enforced on every access. |
+| **Status** | **RESOLVED — artifact and sidecar restored and re-verified** |
+
+### DEF-014: Raw xgboost booster ignored `best_iteration` — **FIXED before publication**
+
+| Field | Value |
+|-------|-------|
+| **Severity** | High |
+| **Component** | `scripts/training/train_win64_v030.py`, `malguard/ml/ember_pe_model.py` |
+| **What happened** | The first v0.3.0 run trained with early stopping but scored with a bare `booster.predict(dmatrix)`. A raw xgboost `Booster` retains every tree it built and `best_iteration` is only metadata unless `iteration_range=(0, best+1)` is passed. Empirically, assigning `best_iteration` alone changes nothing (max difference 0.0 against the all-trees output), while an explicit `iteration_range` does (max difference 0.247 on the same booster). The run would therefore have reported a model selected at its best round while serving every tree after it. |
+| **Fix** | `EmberPEModel` now stores `best_iteration` and always scores with the pinned `iteration_range`; validation, test and the served artifact all use the same trees. The training record records `best_iteration`, `iterations_used`, and `prediction_iteration_range`. |
+| **Disposition** | The affected run was aborted and discarded (log kept at `experiments/win64_v030/run_attempt1_aborted.log`) rather than re-scored after the fact. Training was restarted with the corrected script. |
+| **Status** | **FIXED; superseded run discarded** |
+
+### DEF-015: Win64 candidate is routable but not yet servable — **OPEN**
+
+| Field | Value |
+|-------|-------|
+| **Severity** | High (release-scope, documented) |
+| **Component** | `malguard/analyzers/pe/analyzer.py` → `InferenceService` |
+| **Gap** | The runtime PE analyzer emits the 231 universal features and the 373-column MalGuard PE contract. It does **not** emit the 2,568-column EMBER2024 PE v3 vector this candidate was fitted on. `malguard/ml/ember_pe_features.py` can build that vector from raw bytes, but nothing in the upload → worker → analyzer path calls it, and no test exercises that path end-to-end. |
+| **Consequence** | With `is_active: false` the candidate is never invoked. Even if it were activated, every Win64 upload would fail the schema check and be withheld — correctly and fail-closed, but not useful. |
+| **What is proven** | Sidecar ↔ artifact binding; registry load and scoring on a correctly shaped vector; compatibility policy (`pe` only); capability validated for `win64` only; `route_pe` selects it for a Win64 detection and refuses Win32/.NET uploads; the deployment gate still refuses because the candidate is inactive. |
+| **What is not proven** | Live end-to-end scoring of a Win64 upload. This register does **not** claim it. |
+| **Status** | **OPEN — activation remains blocked until the analyzer emits the Win64 contract** |
+
+### DEF-016: Compatibility-matrix test still asserts a three-row matrix — **OPEN (stale test)**
+
+| Field | Value |
+|-------|-------|
+| **Severity** | Low |
+| **Component** | `tests/unit/test_ml/test_compatibility_matrix.py` |
+| **Gap** | `test_matrix_covers_every_known_file_type` asserts every row supports exactly `pe/apk/pdf`. That was already untrue for the `elf` row before this mission and is now also untrue for the `win64` row, which supports `pe` only by design. |
+| **Disposition** | Recorded rather than silently "fixed by deletion". The full suite was not run as part of this mission, so no claim is made that the rest of it passes. |
+| **Status** | **OPEN — test needs updating to assert per-row policy, not one global triple** |
+
+### DEF-017: Capability record ignores `experimental_candidate` on the ELF sidecar — **OPEN (observation)**
+
+| Field | Value |
+|-------|-------|
+| **Severity** | Low |
+| **Component** | `malguard/ml/capability.py::ModelCapability.from_sidecar` |
+| **Observation** | The active `models/ember_elf_candidate_v0.2.0.json` records `experimental_candidate: true` but no `experimental` key. `from_sidecar` reads only `experimental`, so the capability record for that model reports `experimental=False` even though its own sidecar calls it an experimental candidate. Verified against the live registry on 2026-10-31. |
+| **Impact** | No scoring or routing effect: `is_active` is true, so the deployment gate permits inference either way. The impact is representational — a reader of the capability API can conclude the artifact is not experimental when the sidecar says it is. |
+| **Disposition** | Recorded, not changed. Fixing it touches a shared capability contract used by every model and would need the full suite, which was out of scope for this mission. |
+| **Status** | **OPEN — representational inconsistency only** |

@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pytest
@@ -553,10 +552,13 @@ class TestRegistryCapabilityDeclaration:
 
     def test_a_sidecar_without_the_field_reads_as_undeclared(self, tmp_path: Path):
         """A pre-Sprint-2 PE model must refuse, not default to permissive."""
+        import hashlib
+
         import joblib
 
         model = _pe_model()
         joblib.dump(model, tmp_path / "legacy_v1.joblib")
+        artifact_digest = hashlib.sha256((tmp_path / "legacy_v1.joblib").read_bytes()).hexdigest()
         (tmp_path / "legacy_v1.json").write_text(
             json.dumps(
                 {
@@ -565,6 +567,7 @@ class TestRegistryCapabilityDeclaration:
                     "model_type": "logistic_regression",
                     "target_analyzer": "pe",
                     "feature_names": list(FEATURE_NAMES),
+                    "provenance": {"artifact_sha256": artifact_digest},
                 }
             ),
             encoding="utf-8",
@@ -695,11 +698,16 @@ class TestEngineSubtypeGate:
 
     def test_a_pe_model_with_no_declaration_refuses_everything(self, tmp_path: Path):
         """The floor case: an unmeasured PE model must answer nothing."""
+        import hashlib
+
         import joblib
 
         from malguard.ml.engine import MLEngine
 
-        joblib.dump(_pe_model(), tmp_path / "undeclared_v1.joblib")
+        artifact = _pe_model()
+        joblib.dump(artifact, tmp_path / "undeclared_v1.joblib")
+        artifact_bytes = (tmp_path / "undeclared_v1.joblib").read_bytes()
+        artifact_digest = hashlib.sha256(artifact_bytes).hexdigest()
         (tmp_path / "undeclared_v1.json").write_text(
             json.dumps(
                 {
@@ -708,6 +716,7 @@ class TestEngineSubtypeGate:
                     "model_type": "logistic_regression",
                     "target_analyzer": "pe",
                     "feature_names": list(FEATURE_NAMES),
+                    "provenance": {"artifact_sha256": artifact_digest},
                 }
             ),
             encoding="utf-8",

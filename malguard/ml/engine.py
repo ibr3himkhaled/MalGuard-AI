@@ -52,6 +52,15 @@ def _registered_schemas() -> tuple[Any, ...]:
         schemas.append(_PE_SCHEMA)
     except Exception:  # pragma: no cover - only on a broken install
         pass
+    # The Win64 contract is a *different* feature schema from the Win32 PE
+    # contract, so it is registered separately rather than replacing it. Both
+    # are matched by exact feature names, and the labels stay distinct.
+    try:
+        from malguard.ml.ember_pe_schema import EMBER_PE_SCHEMA as _EMBER_PE_SCHEMA
+
+        schemas.append(_EMBER_PE_SCHEMA)
+    except Exception:  # pragma: no cover - only on a broken install
+        pass
     return tuple(schemas)
 
 

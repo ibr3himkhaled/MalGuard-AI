@@ -670,8 +670,16 @@ class ModelCapability:
         else:
             kind = "unrecorded"
 
+        # For PE-scoped models (those with PE subtypes), the supported format
+        # is "pe" regardless of the contract label. The contract label
+        # (e.g., "win64") is for schema binding only.
+        if subtypes:
+            supported_format = "pe"
+        else:
+            supported_format = contract
+
         return cls(
-            supported_format=contract,
+            supported_format=supported_format,
             supported_subtypes=subtypes,
             supported_subtypes_state=(
                 EvidenceState.VALIDATED if subtypes else EvidenceState.UNKNOWN

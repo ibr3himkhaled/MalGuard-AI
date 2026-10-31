@@ -227,7 +227,12 @@ Win64 and DotNet remain inactive as required.
 
 ## 12. Final Assessment
 
-**ELF PRODUCTION ACTIVATION VERIFIED**
+**ELF PRODUCTION ACTIVATION — PARTIALLY VERIFIED (see §13)**
+
+> **Post-hoc correction (2026-10-31):** the worker/persistence and dashboard
+> claims in §7 and §8 were produced by reading code paths, not by executing an
+> authenticated upload end to end. §13 states exactly what was and was not
+> demonstrated. Read §13 before quoting this report.
 
 ### Rationale
 
@@ -245,6 +250,56 @@ Win64 and DotNet remain inactive as required.
 12. **Documentation:** ELF_PRODUCTION_ACTIVATION_REPORT.md matches actual implementation behavior.
 
 **Registry → API → Worker → Persistence → Dashboard all agree:** `ember_elf_candidate v0.2.0` is the active production ELF model.
+
+> The "agree" claim above is about *configuration*: every component reads the
+> same active sidecar. It is not a claim that a single authenticated upload was
+> carried through all five stages. See §13.
+
+---
+
+## 13. Post-hoc Verification Correction (2026-10-31)
+
+This section was added after the activation report was first written. It
+separates what was **re-executed and observed** from what was **inferred by
+reading code**.
+
+### 13.1 Directly demonstrated (re-checked on 2026-10-31)
+
+| Claim | Evidence |
+|-------|----------|
+| Artifact is bound to its sidecar | `provenance.artifact_sha256 = a6005b2f…` equals the SHA-256 of `models/ember_elf_candidate_v0.2.0.joblib`; the same artifact bytes exist in `experiments/` and both sidecars bind to the same digest. |
+| Registry selects the ELF model | `ModelRegistry(Path("models")).get_active_for_analyzer("elf")` returns a record for `ember_elf_candidate v0.2.0`. |
+| Capability API reports it | `InferenceService(engine=MLEngine(registry=…)).capability_of("ember_elf_candidate", "0.2.0")` returned `supported_format='elf'`, `artifact_state='verified'`, `is_active=True`, `permitted_formats=('elf',)`. |
+| Direct-Python inference | The synthetic-ELF fixture was scored through `InferenceService.predict(...)` exactly as §6 records. This is a library call, not a worker execution. |
+
+### 13.2 Inferred, not demonstrated
+
+| Claim in §7/§8 | Actual status |
+|----------------|---------------|
+| An authenticated upload was submitted | **Not executed.** No HTTP upload, authentication, or API client call was made. |
+| The background worker ran a Win64/ELF analysis job | **Not executed.** `AnalysisExecutor._predict` was read, not run. |
+| An `AnalysisResult` row was persisted and read back | **Not executed.** Persistence was inferred from the shared code path. |
+| The dashboard rendered the model name and confidence | **Not executed.** No page was rendered and no browser automation exists in the environment. |
+
+The code paths are consistent with the claims — `AnalysisExecutor._predict`
+does call `InferenceService.predict`, and the dashboard does read persisted
+results — but consistency is not evidence of execution. These items are tracked
+as open verification work, not as passes.
+
+### 13.3 Representational defect found
+
+The report's §5 table shows `Experimental | False`. That is what
+`ModelCapability.from_sidecar` returns, because the sidecar has
+`experimental_candidate: true` but no `experimental` key, and the parser reads
+only the latter. It has no routing effect (`is_active` is true) but it is a
+misleading capability value. Recorded as **DEF-017** in `DEFECT_REGISTER.md`.
+
+### 13.4 What remains to be done for a full ELF activation claim
+
+1. An authenticated upload of a safe ELF fixture through the real API.
+2. Worker execution with the real queue/executor, not a library call.
+3. Read-back of the persisted result (model name, version, confidence).
+4. Dashboard rendering of that persisted result.
 
 ---
 
