@@ -13,6 +13,7 @@ from malguard.analyzers.pe.raw_record import (
 from malguard.analyzers.pe.validator import validate_pe
 from malguard.common.constants import PE_EXTENSIONS
 from malguard.common.types import FeatureVector, ValidationResult
+from malguard.ml.ember_pe_features import extract_ember_pe_features
 from malguard.ml.pe_schema import FEATURE_NAMES as PE_FEATURE_NAMES
 from malguard.ml.universal_features import (
     extract_universal_features,
@@ -41,7 +42,7 @@ class PEAnalyzer(BaseAnalyzer):
     ) -> FeatureVector:
         """Static PE features, the EMBER2024 features, and the PE 1.2.0 contract.
 
-        Three layers, in descending precedence, and the order matters:
+        Four layers, in descending precedence, and the order matters:
 
         1. ``extract_universal_features_from_path`` -- the 231-feature contract the
            shipped production models were fitted against. Unchanged, and still
@@ -58,6 +59,11 @@ class PEAnalyzer(BaseAnalyzer):
            api_count`` and friends). Lowest precedence: they are inputs to the
            risk engine, not to any model, so a name collision with a model column
            must never silently retarget it.
+        4. ``extract_ember_pe_features`` -- the 2,568-dimension EMBER2024 PE
+           Feature Version 3 vector. Only added for PE files (MZ signature) so
+           the Win64 candidate can be scored. This layer is separate from the
+           Win32 PE contract because the feature sets are completely different
+           (different extractors, different schemas).
 
         When the PE contract cannot be derived the analyzer returns what it has
         rather than failing the whole analysis. That is not a silent partial
@@ -84,7 +90,38 @@ class PEAnalyzer(BaseAnalyzer):
                 context = PEExtractionContext.from_file(file_path)
             except OSError:
                 context = None  # each layer keeps its historical failure behaviour
+
+        # Layer 4: Win64 EMBER2024 PE Feature Version 3 (2,568 features)
+        # Extract FIRST, before any layer can fail, so even malformed PE files
+        # with MZ signature get the Win64 feature vector.
+        # This enables the win64_candidate v0.3.0 to be scored when routed.
+        raw_bytes = None
+        if context is not None:
+            raw_bytes = context.data
+        else:
+            try:
+                raw_bytes = file_path.read_bytes()
+            except OSError:
+                raw_bytes = None
+        ember_pe_features: dict[str, float] = {}
+        if raw_bytes:
+            try:
+                ember_pe_features = extract_ember_pe_features(raw_bytes)
+            except ValueError:
+                # Not a PE buffer (no MZ signature) -- silently skip Win64 features
+                ember_pe_features = {}
+                logger.debug("Win64 EMBER PE features skipped: no MZ signature")
+            except Exception as exc:  # noqa: BLE001
+                # Any other extraction failure is logged but does not fail analysis
+                ember_pe_features = {}
+                logger.warning(
+                    "Win64 EMBER PE feature extraction failed for %s: %s",
+                    file_path.name,
+                    exc,
+                )
+
         features: FeatureVector = {
+            **ember_pe_features,
             **extract_pe_features(file_path, context=context),
             **(
                 extract_universal_features(
@@ -106,8 +143,11 @@ class PEAnalyzer(BaseAnalyzer):
             logger.info(
                 "PE contract features unavailable for %s: %s", file_path.name, exc
             )
+            # Still include the Win64 features if they were extracted
+            features.update(ember_pe_features)
             return features
         if contract_defaults_out is not None:
             contract_defaults_out.update(zero_filled)
         features.update(zip(PE_FEATURE_NAMES, row))
+
         return features

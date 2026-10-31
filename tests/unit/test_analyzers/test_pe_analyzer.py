@@ -244,7 +244,12 @@ class TestSharedExtractionContext:
         ``PEAnalyzer.extract_features`` did before the context existed. Exact
         equality -- floats included -- is required; every one of these values
         is a deterministic function of the file bytes.
+
+        With the addition of the Win64 EMBER2024 PE v3 features (layer 4),
+        the analyzer now includes 2,568 additional features. This test verifies
+        that the original three layers still match the reference exactly.
         """
+        from malguard.ml.ember_pe_features import EMBER_PE_FEATURE_NAMES
         from malguard.ml.pe_schema import FEATURE_NAMES as PE_FEATURE_NAMES
         from malguard.ml.universal_features import (
             extract_universal_features_from_path,
@@ -259,7 +264,24 @@ class TestSharedExtractionContext:
         reference.update(zip(PE_FEATURE_NAMES, row))
 
         features = PEAnalyzer().extract_features(path)
-        assert features == reference
+
+        # Verify the original three layers match exactly
+        for key, expected_value in reference.items():
+            assert key in features, f"Missing expected key: {key}"
+            assert features[key] == expected_value, (
+                f"Mismatch for {key}: {features[key]} != {expected_value}"
+            )
+
+        # Verify the Win64 EMBER features are present (2,568 features)
+        ember_pe_keys = [k for k in features if k.startswith("ember_pe_")]
+        assert len(ember_pe_keys) == 2568, (
+            f"Expected 2568 ember_pe_ features, got {len(ember_pe_keys)}"
+        )
+
+        # Verify all expected ember_pe feature names are present
+        for name in EMBER_PE_FEATURE_NAMES:
+            assert name in features, f"Missing Win64 feature: {name}"
+
         # and the contract genuinely contributes (the vector is not degenerate)
         assert "cc_RELOCS_STRIPPED" in features
 
@@ -401,7 +423,8 @@ class TestSharedExtractionContext:
         assert features["file_size"] == 0
         assert features["entropy"] == 0.0
         assert "cc_RELOCS_STRIPPED" not in features
-        assert len(features) == 30  # the static layer's default set only
+        # Only the static layer's default set (no Win64 features without MZ signature)
+        assert len(features) == 30
 
     def test_truncated_and_broken_pe_handled_without_invention(
         self, realistic_pe_bytes: bytes, tmp_path: Path
@@ -427,7 +450,19 @@ class TestSharedExtractionContext:
         row, _zero, _raw = extract_pe_contract_features(half_path, PE_CONTRACT_NAMES)
         reference.update(zip(PE_CONTRACT_NAMES, row))
         features = PEAnalyzer().extract_features(half_path)
-        assert features == reference
+
+        # Verify the original three layers match exactly
+        for key, expected_value in reference.items():
+            assert key in features, f"Missing expected key: {key}"
+            assert features[key] == expected_value, (
+                f"Mismatch for {key}: {features[key]} != {expected_value}"
+            )
+
+        # Verify the Win64 EMBER features are present
+        from malguard.ml.ember_pe_features import EMBER_PE_FEATURE_NAMES
+        for name in EMBER_PE_FEATURE_NAMES:
+            assert name in features, f"Missing Win64 feature: {name}"
+
         assert "cc_RELOCS_STRIPPED" in features  # the structure was measurable
 
         stub_path = self._write(tmp_path, "stub.exe", realistic_pe_bytes[:64])
@@ -435,6 +470,9 @@ class TestSharedExtractionContext:
             extract_pe_contract_features(stub_path, PE_CONTRACT_NAMES)
         stub_features = PEAnalyzer().extract_features(stub_path)
         assert "cc_RELOCS_STRIPPED" not in stub_features
+        # The stub has MZ signature, so Win64 EMBER features are extracted
+        ember_pe_keys = [k for k in stub_features if k.startswith("ember_pe_")]
+        assert len(ember_pe_keys) == 2568
 
     def test_unreadable_file_propagates_read_errors_as_before(
         self, large_pe_bytes: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -471,6 +509,7 @@ class TestSharedExtractionContext:
         self, realistic_pe_bytes: bytes, tmp_path: Path
     ) -> None:
         """Two files, two contexts, no stale snapshot from the first."""
+        from malguard.ml.ember_pe_features import EMBER_PE_FEATURE_NAMES
         from malguard.ml.universal_features import extract_universal_features_from_path
 
         file_a = self._write(tmp_path, "a.bin", realistic_pe_bytes)
@@ -490,8 +529,20 @@ class TestSharedExtractionContext:
         analyzer = PEAnalyzer()
         first = analyzer.extract_features(file_a)
         second = analyzer.extract_features(file_b)
-        assert first == reference(file_a)
-        assert second == reference(file_b)
+
+        # Verify the original layers match the reference
+        ref_a = reference(file_a)
+        ref_b = reference(file_b)
+        for key, expected_value in ref_a.items():
+            assert first[key] == expected_value, f"Mismatch for {key} in file_a"
+        for key, expected_value in ref_b.items():
+            assert second[key] == expected_value, f"Mismatch for {key} in file_b"
+
+        # Verify Win64 EMBER features are present in both
+        for name in EMBER_PE_FEATURE_NAMES:
+            assert name in first, f"Missing Win64 feature in file_a: {name}"
+            assert name in second, f"Missing Win64 feature in file_b: {name}"
+
         # byte effects differ, proving no snapshot from A leaked into B
         assert first["entropy"] != second["entropy"]
 
@@ -540,7 +591,16 @@ class TestSharedExtractionContext:
         assert not errors
         for path, want in zip(files, expected):
             got = results.pop(path.name)
-            assert got == want
+
+            # Verify the original layers match the reference
+            for key, expected_value in want.items():
+                assert got[key] == expected_value, f"Mismatch for {key} in {path.name}"
+
+            # Verify Win64 EMBER features are present
+            from malguard.ml.ember_pe_features import EMBER_PE_FEATURE_NAMES
+            for name in EMBER_PE_FEATURE_NAMES:
+                assert name in got, f"Missing Win64 feature in {path.name}: {name}"
+
         assert not results  # every thread delivered exactly its own file's result
 
 
@@ -922,7 +982,8 @@ class TestSharedParsedBinary:
 
         assert len(parse_args) == 1, parse_args
         assert parse_args[0] == (bytes,)  # parsed from the snapshot, not a path
-        assert len(features) == 396 and "cc_RELOCS_STRIPPED" in features
+        # With Win64 EMBER features: 396 (original) + 2568 = 2964
+        assert len(features) == 2964 and "cc_RELOCS_STRIPPED" in features
         assert evidence.status is StructuralStatus.VALIDATED
 
     def test_both_stages_receive_the_identical_binary(
@@ -1239,5 +1300,6 @@ class TestSharedParsedBinary:
         evidence = validate_pe_structure(path, data=context.data)  # no context=
 
         assert evidence.status is StructuralStatus.VALIDATED
-        assert len(features) == 396
+        # With Win64 EMBER features: 396 (original) + 2568 = 2964
+        assert len(features) == 2964
         assert len(parse_calls) == 2  # extraction's shared parse + validator's own
