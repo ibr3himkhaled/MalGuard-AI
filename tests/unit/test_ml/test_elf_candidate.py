@@ -279,12 +279,22 @@ def test_discovery_accepts_candidate_and_no_one_else_claims_elf() -> None:
     elf_models = [m for m in result.models if m.contract == "elf"]
     labels = {m.label for m in result.models}
     assert "elf_malware_candidate v0.1.0" in labels
-    assert len(elf_models) == 1
-    candidate = elf_models[0]
-    cap = candidate.capability()
-    assert cap.is_active is False
-    assert cap.is_experimental is True
-    assert candidate.capability().deployment_status() == "registered - not active"
+    assert "ember_elf_candidate v0.1.0" in labels
+    assert "ember_elf_candidate v0.2.0" in labels
+    assert len(elf_models) == 3
+    # Check the original candidate is inactive
+    for candidate in elf_models:
+        cap = candidate.capability()
+        if candidate.label == "elf_malware_candidate v0.1.0":
+            assert cap.is_active is False
+            assert cap.is_experimental is True
+            assert candidate.capability().deployment_status() == "registered - not active"
+        elif candidate.label == "ember_elf_candidate v0.1.0":
+            # This candidate is in experiments/ but was also copied to production for testing
+            # In experiments it should still be inactive
+            assert cap.is_experimental is True
+        elif candidate.label == "ember_elf_candidate v0.2.0":
+            assert cap.is_experimental is True
 
 
 def test_report_has_all_sections_and_matches_decision() -> None:

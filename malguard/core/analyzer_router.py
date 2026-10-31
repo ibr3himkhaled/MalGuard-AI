@@ -5,7 +5,7 @@ from pathlib import Path
 from malguard.analyzers.apk.analyzer import APKAnalyzer
 from malguard.analyzers.archive.analyzer import ArchiveAnalyzer
 from malguard.analyzers.base import BaseAnalyzer
-from malguard.analyzers.elf.analyzer import ELFAnalyzer
+from malguard.analyzers.elf.combined_analyzer import ELFCombinedAnalyzer
 from malguard.analyzers.legacy_office.analyzer import LegacyOfficeAnalyzer
 from malguard.analyzers.msi.analyzer import MSIAnalyzer
 from malguard.analyzers.odf.analyzer import ODFAnalyzer
@@ -31,7 +31,7 @@ class AnalyzerRouter:
             FileType.LEGACY_OFFICE.value: LegacyOfficeAnalyzer(),
             FileType.RTF.value: RTFAnalyzer(),
             FileType.ODF.value: ODFAnalyzer(),
-            FileType.ELF.value: ELFAnalyzer(),
+            FileType.ELF.value: ELFCombinedAnalyzer(),
             FileType.MSI.value: MSIAnalyzer(),
         }
 

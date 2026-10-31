@@ -52,6 +52,16 @@ class ModelNotFound(MalGuardError):
         self.version = version
 
 
+class ModelIntegrityError(MalGuardError):
+    """Raised when a model artifact fails integrity verification."""
+    def __init__(self, model_name: str, version: str, reason: str) -> None:
+        msg = f"Model integrity verification failed for {model_name} v{version}: {reason}"
+        super().__init__(msg)
+        self.model_name = model_name
+        self.version = version
+        self.reason = reason
+
+
 class DatasetNotFound(MalGuardError):
     def __init__(self, dataset_name: str) -> None:
         super().__init__(f"Dataset not found: {dataset_name}")

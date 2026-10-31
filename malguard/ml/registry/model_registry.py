@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
+import io
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,8 +12,9 @@ import joblib
 
 from config.settings import settings
 from malguard.common.utils.file_utils import safe_ensure_dir
+from malguard.core.exceptions import ModelIntegrityError
 from malguard.ml.pe_subtypes import parse_supported_subtypes
-from malguard.ml.provenance import sha256_file, verify_binding
+from malguard.ml.provenance import sha256_bytes, sha256_file, verify_binding
 
 
 class ModelRegistrationError(RuntimeError):
@@ -463,6 +466,80 @@ class ModelRegistry:
         except (json.JSONDecodeError, OSError):
             return False
 
+    def _verify_artifact_integrity(
+        self, model_path: Path, metadata: dict
+    ) -> tuple[bytes, str]:
+        """Verify the model artifact integrity against its sidecar declaration.
+
+        Returns the verified artifact bytes and the expected digest.
+        Raises ModelIntegrityError if the artifact digest is missing, malformed,
+        or does not match the actual artifact content.
+        """
+        # Resolve the expected sidecar path from the model path
+        sidecar_path = model_path.with_suffix(".json")
+        if not sidecar_path.exists():
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason=f"sidecar missing: {sidecar_path.name}"
+            )
+
+        # Read the artifact bytes ONCE into an immutable snapshot
+        try:
+            artifact_bytes = model_path.read_bytes()
+        except OSError as e:
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason=f"artifact unreadable: {e}"
+            )
+
+        # Calculate SHA-256 over the exact bytes that will be deserialized
+        actual_digest = sha256_bytes(artifact_bytes)
+
+        # Extract the authoritative expected digest from the sidecar metadata
+        expected_digest = (metadata.get("provenance") or {}).get("artifact_sha256")
+
+        # Validate expected digest format
+        if not expected_digest:
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason=f"{sidecar_path.name} has no provenance.artifact_sha256"
+            )
+        if not isinstance(expected_digest, str):
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason=(
+                    f"provenance.artifact_sha256 is not a string: "
+                    f"{type(expected_digest).__name__}"
+                )
+            )
+        if len(expected_digest) != 64:
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason=(
+                    f"provenance.artifact_sha256 has invalid length "
+                    f"{len(expected_digest)} (expected 64)"
+                )
+            )
+        try:
+            int(expected_digest, 16)
+        except ValueError:
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason="provenance.artifact_sha256 contains non-hexadecimal characters"
+            )
+
+        # Constant-time comparison
+        if not hmac.compare_digest(expected_digest.lower(), actual_digest):
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason=(
+                    f"artifact digest mismatch: sidecar records "
+                    f"{expected_digest[:16]}..., artifact is {actual_digest[:16]}..."
+                )
+            )
+
+        return artifact_bytes, actual_digest
+
     def load(self, name: str, version: str = "latest") -> ModelRecord | None:
         cache_key = f"{name}:{version}"
         if cache_key in self._cache:
@@ -476,7 +553,12 @@ class ModelRegistry:
             return None
 
         metadata = self._load_metadata(model_path)
-        raw_model = joblib.load(str(model_path))
+
+        # Verify artifact integrity and get verified bytes before deserialization
+        artifact_bytes, _ = self._verify_artifact_integrity(model_path, metadata)
+
+        # Deserialize from the exact verified bytes (no hash-then-reopen race)
+        raw_model = joblib.load(io.BytesIO(artifact_bytes))
         # The training pipeline saves a payload dict with the estimator under
         # the "estimator" key. The registry must expose the estimator directly
         # so that MLEngine can call .predict() and .predict_proba() on it.

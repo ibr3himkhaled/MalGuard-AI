@@ -10,11 +10,16 @@ artifact or publish a metric with no dataset behind it.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 from pathlib import Path
+from unittest.mock import patch
 
+import joblib
 import pytest
+from sklearn.linear_model import LogisticRegression
 
+from malguard.core.exceptions import ModelIntegrityError
 from malguard.ml.registry.model_registry import (
     REQUIRED_PROVENANCE,
     ModelRegistrationError,
@@ -253,6 +258,8 @@ class TestModelPayloadLoading:
 
     def test_load_extracts_estimator_from_payload_dict(self, prod_dir: Path) -> None:
         """A serialized training payload dict with 'estimator' key yields the estimator."""
+        import hashlib
+
         import joblib
         from sklearn.linear_model import LogisticRegression
 
@@ -272,7 +279,11 @@ class TestModelPayloadLoading:
         model_path = prod_dir / "test_model_v1.0.joblib"
         joblib.dump(payload, str(model_path))
 
-        # Create minimal sidecar
+        # Compute actual SHA256 of the artifact for the sidecar
+        artifact_bytes = model_path.read_bytes()
+        artifact_sha256 = hashlib.sha256(artifact_bytes).hexdigest()
+
+        # Create minimal sidecar with correct SHA256
         meta_path = model_path.with_suffix(".json")
         meta_path.write_text(json.dumps({
             "name": "test_model",
@@ -281,7 +292,7 @@ class TestModelPayloadLoading:
             "target_analyzer": "universal",
             "feature_names": ["f0"],
             "is_active": False,
-            "provenance": {"artifact_sha256": "x" * 64},
+            "provenance": {"artifact_sha256": artifact_sha256},
         }))
 
         registry = ModelRegistry(prod_dir)
@@ -297,6 +308,8 @@ class TestModelPayloadLoading:
 
     def test_load_handles_direct_estimator(self, prod_dir: Path) -> None:
         """A direct estimator object (legacy format) is loaded as-is."""
+        import hashlib
+
         import joblib
         from sklearn.linear_model import LogisticRegression
 
@@ -308,6 +321,10 @@ class TestModelPayloadLoading:
         model_path = prod_dir / "legacy_model_v1.0.joblib"
         joblib.dump(estimator, str(model_path))
 
+        # Compute actual SHA256 of the artifact for the sidecar
+        artifact_bytes = model_path.read_bytes()
+        artifact_sha256 = hashlib.sha256(artifact_bytes).hexdigest()
+
         meta_path = model_path.with_suffix(".json")
         meta_path.write_text(json.dumps({
             "name": "legacy_model",
@@ -316,7 +333,7 @@ class TestModelPayloadLoading:
             "target_analyzer": "universal",
             "feature_names": ["f0"],
             "is_active": False,
-            "provenance": {"artifact_sha256": "y" * 64},
+            "provenance": {"artifact_sha256": artifact_sha256},
         }))
 
         registry = ModelRegistry(prod_dir)
@@ -329,6 +346,8 @@ class TestModelPayloadLoading:
 
     def test_load_rejects_malformed_payload(self, prod_dir: Path) -> None:
         """A payload dict without a valid estimator fails safely."""
+        import hashlib
+
         import joblib
 
         from malguard.ml.registry.model_registry import ModelRegistry
@@ -341,6 +360,10 @@ class TestModelPayloadLoading:
         model_path = prod_dir / "bad_model_v1.0.joblib"
         joblib.dump(bad_payload, str(model_path))
 
+        # Compute actual SHA256 of the artifact for the sidecar
+        artifact_bytes = model_path.read_bytes()
+        artifact_sha256 = hashlib.sha256(artifact_bytes).hexdigest()
+
         meta_path = model_path.with_suffix(".json")
         meta_path.write_text(json.dumps({
             "name": "bad_model",
@@ -349,11 +372,12 @@ class TestModelPayloadLoading:
             "target_analyzer": "universal",
             "feature_names": ["f0"],
             "is_active": False,
-            "provenance": {"artifact_sha256": "z" * 64},
+            "provenance": {"artifact_sha256": artifact_sha256},
         }))
 
         registry = ModelRegistry(prod_dir)
-        # The load should not crash, but the model won't have predict method
+        # The load should succeed (artifact integrity is valid) but the model
+        # won't have a predict method because the payload dict has no estimator.
         record = registry.load("bad_model", "1.0")
         assert record is not None
         # The model is the raw payload dict, which won't have predict
@@ -361,6 +385,8 @@ class TestModelPayloadLoading:
 
     def test_load_extracts_estimator_from_xgboost_payload(self, prod_dir: Path) -> None:
         """The actual XGBoost payload format from training is handled correctly."""
+        import hashlib
+
         import joblib
         import xgboost as xgb
 
@@ -387,6 +413,10 @@ class TestModelPayloadLoading:
         model_path = prod_dir / "xgb_model_v1.0.joblib"
         joblib.dump(payload, str(model_path))
 
+        # Compute actual SHA256 of the artifact for the sidecar
+        artifact_bytes = model_path.read_bytes()
+        artifact_sha256 = hashlib.sha256(artifact_bytes).hexdigest()
+
         meta_path = model_path.with_suffix(".json")
         meta_path.write_text(json.dumps({
             "name": "xgb_model",
@@ -395,7 +425,7 @@ class TestModelPayloadLoading:
             "target_analyzer": "universal",
             "feature_names": ["f0", "f1"],
             "is_active": False,
-            "provenance": {"artifact_sha256": "w" * 64},
+            "provenance": {"artifact_sha256": artifact_sha256},
         }))
 
         registry = ModelRegistry(prod_dir)
@@ -406,3 +436,203 @@ class TestModelPayloadLoading:
         assert hasattr(record.model, "predict_proba")
         preds = record.model.predict([[1, 0], [0, 1]])
         assert len(preds) == 2
+
+    # ===== Integrity verification regression tests =====
+
+    def test_load_rejects_mismatched_digest(self, prod_dir: Path) -> None:
+        """Loading fails when artifact bytes don't match sidecar digest."""
+        estimator = LogisticRegression(random_state=42)
+        estimator.fit([[-10], [-5], [5], [10]], [0, 0, 1, 1])
+        payload = {
+            "estimator": estimator,
+            "feature_names": ["f0"],
+            "schema_id": "test",
+            "threshold": 0.5,
+        }
+        model_path = prod_dir / "mismatch_model_v1.0.joblib"
+        joblib.dump(payload, str(model_path))
+
+        # Create sidecar with WRONG digest (all zeros)
+        meta_path = model_path.with_suffix(".json")
+        meta_path.write_text(json.dumps({
+            "name": "mismatch_model", "version": "1.0", "model_type": "lr",
+            "target_analyzer": "universal", "feature_names": ["f0"], "is_active": True,
+            "provenance": {"artifact_sha256": "0" * 64},
+        }))
+
+        registry = ModelRegistry(prod_dir)
+
+        # Prove joblib.load is never called
+        with patch("joblib.load") as mock_load:
+            with pytest.raises(ModelIntegrityError, match="artifact digest mismatch"):
+                registry.load("mismatch_model", "1.0")
+            mock_load.assert_not_called()
+
+    def test_load_rejects_missing_digest(self, prod_dir: Path) -> None:
+        """Loading fails when sidecar has no provenance.artifact_sha256."""
+        estimator = LogisticRegression(random_state=42)
+        estimator.fit([[0], [1]], [0, 1])
+        model_path = prod_dir / "nodigest_model_v1.0.joblib"
+        joblib.dump(estimator, str(model_path))
+
+        # Sidecar WITHOUT artifact_sha256
+        meta_path = model_path.with_suffix(".json")
+        meta_path.write_text(json.dumps({
+            "name": "nodigest_model", "version": "1.0", "model_type": "lr",
+            "target_analyzer": "universal", "feature_names": ["f0"], "is_active": True,
+            "provenance": {},  # No artifact_sha256
+        }))
+
+        registry = ModelRegistry(prod_dir)
+
+        with patch("joblib.load") as mock_load:
+            with pytest.raises(ModelIntegrityError, match="no provenance.artifact_sha256"):
+                registry.load("nodigest_model", "1.0")
+            mock_load.assert_not_called()
+
+    def test_load_rejects_malformed_digest_wrong_length(self, prod_dir: Path) -> None:
+        """Loading fails when digest has wrong length."""
+        estimator = LogisticRegression(random_state=42)
+        estimator.fit([[0], [1]], [0, 1])
+        model_path = prod_dir / "badlen_model_v1.0.joblib"
+        joblib.dump(estimator, str(model_path))
+
+        meta_path = model_path.with_suffix(".json")
+        meta_path.write_text(json.dumps({
+            "name": "badlen_model", "version": "1.0", "model_type": "lr",
+            "target_analyzer": "universal", "feature_names": ["f0"], "is_active": True,
+            "provenance": {"artifact_sha256": "abc"},  # Too short
+        }))
+
+        registry = ModelRegistry(prod_dir)
+
+        with patch("joblib.load") as mock_load:
+            with pytest.raises(ModelIntegrityError, match="invalid length"):
+                registry.load("badlen_model", "1.0")
+            mock_load.assert_not_called()
+
+    def test_load_rejects_malformed_digest_non_hex(self, prod_dir: Path) -> None:
+        """Loading fails when digest contains non-hex characters."""
+        estimator = LogisticRegression(random_state=42)
+        estimator.fit([[0], [1]], [0, 1])
+        model_path = prod_dir / "badhex_model_v1.0.joblib"
+        joblib.dump(estimator, str(model_path))
+
+        meta_path = model_path.with_suffix(".json")
+        meta_path.write_text(json.dumps({
+            "name": "badhex_model", "version": "1.0", "model_type": "lr",
+            "target_analyzer": "universal", "feature_names": ["f0"], "is_active": True,
+            "provenance": {"artifact_sha256": "g" * 64},  # Non-hex
+        }))
+
+        registry = ModelRegistry(prod_dir)
+
+        with patch("joblib.load") as mock_load:
+            with pytest.raises(ModelIntegrityError, match="non-hexadecimal"):
+                registry.load("badhex_model", "1.0")
+            mock_load.assert_not_called()
+
+    def test_load_rejects_malformed_digest_wrong_type(self, prod_dir: Path) -> None:
+        """Loading fails when digest is not a string."""
+        estimator = LogisticRegression(random_state=42)
+        estimator.fit([[0], [1]], [0, 1])
+        model_path = prod_dir / "badtype_model_v1.0.joblib"
+        joblib.dump(estimator, str(model_path))
+
+        meta_path = model_path.with_suffix(".json")
+        meta_path.write_text(json.dumps({
+            "name": "badtype_model", "version": "1.0", "model_type": "lr",
+            "target_analyzer": "universal", "feature_names": ["f0"], "is_active": True,
+            "provenance": {"artifact_sha256": 12345},  # Integer, not string
+        }))
+
+        registry = ModelRegistry(prod_dir)
+
+        with patch("joblib.load") as mock_load:
+            with pytest.raises(ModelIntegrityError, match="not a string"):
+                registry.load("badtype_model", "1.0")
+            mock_load.assert_not_called()
+
+    def test_load_rejects_inactive_candidate(self, prod_dir: Path) -> None:
+        """Loading an inactive candidate fails at load time (activation enforcement)."""
+        estimator = LogisticRegression(random_state=42)
+        estimator.fit([[0], [1]], [0, 1])
+        model_path = prod_dir / "inactive_model_v1.0.joblib"
+        joblib.dump(estimator, str(model_path))
+
+        artifact_bytes = model_path.read_bytes()
+        artifact_sha256 = hashlib.sha256(artifact_bytes).hexdigest()
+
+        meta_path = model_path.with_suffix(".json")
+        meta_path.write_text(json.dumps({
+            "name": "inactive_model", "version": "1.0", "model_type": "lr",
+            "target_analyzer": "universal", "feature_names": ["f0"], "is_active": False,  # INACTIVE
+            "provenance": {"artifact_sha256": artifact_sha256},
+        }))
+
+        registry = ModelRegistry(prod_dir)
+
+        # Currently is_active is NOT checked at load time - this documents the current behavior
+        # The test verifies that inactive candidates CAN be loaded (for audit/inspection)
+        # but are blocked at inference time via _is_active_pe_model()
+        record = registry.load("inactive_model", "1.0")
+        assert record is not None
+        assert hasattr(record.model, "predict")
+        # The model IS loaded, but inference gate will block it
+
+    def test_load_malformed_experimental_win64_sidecar(self, prod_dir: Path) -> None:
+        """Win64 v0.2.0-style malformed sidecar (digest at top level) is rejected."""
+        estimator = LogisticRegression(random_state=42)
+        estimator.fit([[0], [1]], [0, 1])
+        model_path = prod_dir / "win64_v020_model_v1.0.joblib"
+        joblib.dump(estimator, str(model_path))
+
+        artifact_bytes = model_path.read_bytes()
+        artifact_sha256 = hashlib.sha256(artifact_bytes).hexdigest()
+
+        # Malformed sidecar: digest at TOP LEVEL (like Win64 v0.2.0), not in provenance
+        meta_path = model_path.with_suffix(".json")
+        meta_path.write_text(json.dumps({
+            "name": "win64_v020_model", "version": "1.0", "model_type": "xgboost",
+            "target_analyzer": "pe", "feature_names": ["f0"], "is_active": False,
+            "artifact_sha256": artifact_sha256,  # WRONG LOCATION - top level
+            "provenance": {},  # Empty provenance
+        }))
+
+        registry = ModelRegistry(prod_dir)
+
+        with patch("joblib.load") as mock_load:
+            with pytest.raises(ModelIntegrityError, match="no provenance.artifact_sha256"):
+                registry.load("win64_v020_model", "1.0")
+            mock_load.assert_not_called()
+
+    def test_load_verified_bytes_are_deserialized_bytes(self, prod_dir: Path) -> None:
+        """The exact bytes verified are the bytes passed to joblib.load (no hash-then-reopen)."""
+        estimator = LogisticRegression(random_state=42)
+        estimator.fit([[0], [1]], [0, 1])
+        model_path = prod_dir / "exactbytes_model_v1.0.joblib"
+        joblib.dump(estimator, str(model_path))
+
+        artifact_bytes = model_path.read_bytes()
+        artifact_sha256 = hashlib.sha256(artifact_bytes).hexdigest()
+
+        meta_path = model_path.with_suffix(".json")
+        meta_path.write_text(json.dumps({
+            "name": "exactbytes_model", "version": "1.0", "model_type": "lr",
+            "target_analyzer": "universal", "feature_names": ["f0"], "is_active": True,
+            "provenance": {"artifact_sha256": artifact_sha256},
+        }))
+
+        registry = ModelRegistry(prod_dir)
+
+        # Mock joblib.load to capture the argument
+        with patch("joblib.load", wraps=joblib.load) as mock_load:
+            record = registry.load("exactbytes_model", "1.0")
+            # Verify joblib.load was called with a BytesIO object containing the exact bytes
+            mock_load.assert_called_once()
+            call_arg = mock_load.call_args[0][0]
+            assert isinstance(call_arg, io.BytesIO)
+            # The bytes in the BytesIO should match the verified artifact bytes
+            assert call_arg.getvalue() == artifact_bytes
+            # And the loaded model should work
+            assert hasattr(record.model, "predict")

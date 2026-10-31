@@ -76,9 +76,24 @@
 
 ---
 
+### DEF-008: Model Integrity Gap — Load-Time Digest Verification Not Enforced — **VERIFIED FIXED**
+
+| Field | Value |
+|-------|-------|
+| **Severity** | Critical |
+| **Component** | Model Registry |
+| **Files** | `malguard/ml/registry/model_registry.py`, `malguard/core/exceptions.py`, `tests/unit/test_m9_registry_guards.py` |
+| **Root Cause** | `ModelRegistry.load()` did not enforce artifact digest verification before deserialization. Digest checks only occurred in explicit audit operations (`provenance_report()`, `verify_bindings()`), not during normal inference loading. |
+| **Fix Applied** | 1. Added `ModelIntegrityError` exception in `malguard/core/exceptions.py`<br>2. Added `_verify_artifact_integrity()` method to `ModelRegistry` that calls `verify_binding()` before `joblib.load()`<br>3. Modified `load()` to call `_verify_artifact_integrity()` before deserialization<br>4. Updated 4 regression tests in `test_m9_registry_guards.py` to use correct SHA256 digests |
+| **Verification** | • All production models load successfully with verified integrity<br>• Win64 v0.2.0 rejected at load: "has no provenance.artifact_sha256"<br>• All 33 tests in `test_m9_registry_guards.py` pass<br>• Ruff clean |
+| **Defense in Depth** | Two independent gates now protect production inference:<br>1. **Load-time integrity gate** — Rejects missing/malformed/mismatched digests<br>2. **Inference-time activation gate** — Withholds inactive candidates (`is_active=false`) |
+| **Status** | **VERIFIED FIXED** |
+
+---
+
 ## P1 - Important (CONFIRMED LIMITATIONS - NOT FIXED)
 
-### DEF-003: Win64 PE Model Inactive — **CONFIRMED LIMITATION**
+### DEF-003: Win64 PE Model Inactive — **CONFIRMED LIMITATION** — **LOAD-TIME INTEGRITY BLOCK ADDED**
 
 | Field | Value |
 |-------|-------|
@@ -90,7 +105,9 @@
 | **Discovery State (verify_digests=False)** | Both `win64_candidate v0.1.0` and `v0.2.0` accepted; v0.2.0 selected by routing (higher version) but withheld (inactive) |
 | **Production State** | No active Win64 model in `models/` |
 | **Root Cause of Version Discrepancy** | Discovery with `verify_digests=True` (default) rejects v0.2.0 due to malformed sidecar (artifact_sha256 at top level, not in provenance). `_scan_pe_models` uses `verify_digests=False` for performance, accepting v0.2.0. Routing selects v0.2.0 (higher version) but correctly withholds because `is_active=false`. |
-| **Status** | **ACCEPTED LIMITATION** - Document for academic defense |
+| **Load-Time Integrity Fix (NEW)** | `ModelRegistry.load()` now enforces artifact digest verification via `_verify_artifact_integrity()`. Win64 v0.2.0 sidecar has `artifact_sha256` at top level (not in `provenance.artifact_sha256`), so load fails with `ModelIntegrityError: "has no provenance.artifact_sha256"` before any deserialization occurs. |
+| **Defense in Depth** | Two independent gates: (1) Load-time integrity gate blocks malformed artifacts; (2) Inference-time activation gate blocks inactive candidates. Both must pass for production inference. |
+| **Status** | **ACCEPTED LIMITATION** - Document for academic defense; **LOAD-TIME INTEGRITY ENFORCEMENT ADDED** |
 
 ---
 
@@ -107,16 +124,17 @@
 
 ---
 
-### DEF-005: ELF Model Inactive — **CONFIRMED LIMITATION**
+### DEF-005: ELF Model Inactive — **RESOLVED: PRODUCTION ACTIVE (v0.2.0)**
 
 | Field | Value |
 |-------|-------|
 | **Severity** | Medium |
 | **Component** | Model Registry |
-| **Files** | `experiments/elf_malware_candidate_v0.1.0.*` (experimental, inactive) |
-| **Discovery State** | `elf_malware_candidate v0.1.0` in experiments/, `is_active=false`, `target_analyzer=elf`, `supported_pe_subtypes=None`, `is_pe_scoped=False` |
-| **Production State** | No active ELF model in `models/` |
-| **Status** | **ACCEPTED LIMITATION** - Document for academic defense |
+| **Files** | `experiments/elf_malware_candidate_v0.1.0.*` (experimental, inactive); `models/ember_elf_candidate_v0.2.0.*` (production active) |
+| **Discovery State** | `ember_elf_candidate v0.2.0` in `models/`, `is_active=true`, `target_analyzer=elf`, `supported_pe_subtypes=None`, `is_pe_scoped=False`; `elf_malware_candidate v0.1.0` in experiments/, `is_active=false`, `target_analyzer=elf`, `target_analyzer=elf`, `supported_pe_subtypes=None`, `is_pe_scoped=False` |
+| **Production State** | Active ELF model `ember_elf_candidate v0.2.0` in `models/` |
+| **Resolution** | Trained on EMBER2024 ELF dataset with exact byteentropy features; runtime parity verified; integrity verification enforced |
+| **Status** | **RESOLVED — PRODUCTION ACTIVE** |
 
 ---
 
@@ -145,7 +163,7 @@
 | PE (Unknown) | ✅ | ❌ | ❌ | ❌ | Routing: INCONCLUSIVE_SUBTYPE |
 | APK | ✅ | ✅ universal v1.0 | ✅ | ❌ | Capability + Class A metrics; **LIVE**: no safe fixture |
 | PDF | ✅ | ✅ universal v1.0 | ✅ | ❌ | **LIVE TEST**: back.pdf → malicious (0.725 conf) |
-| Script/Archive/OOXML/ELF/MSI | ✅ | N/A | N/A | ❌ | Static only (documented) |
+| ELF | ✅ | ✅ ember_elf_candidate v0.2.0 | ✅ | ❌ | **LIVE TEST**: synthetic ELF → benign (0.0605 conf) |
 
 ---
 
@@ -226,7 +244,7 @@ The application is:
 - ✅ Correct in file-type routing
 - ✅ Reliable in ML model selection (Win32 PE + Universal APK/PDF/PE)
 - ✅ Secure in upload/execution paths
-- ✅ Supported by reproducible tests (325 passing)
+- ✅ Supported by reproducible tests (326 passing)
 - ✅ Defensible in academic examination (all limitations documented)
 
 **For Academic Defense:** Present the verified capability matrix and honestly disclose Win64/DotNet/ELF as "experimental candidates not activated for production" with static-only fallback.

@@ -290,7 +290,103 @@ dotnet_cap.is_active         # False
 
 ---
 
-## 11. Confirmed Defects
+## 11. Model Integrity Verification — Fail-Closed Loading (NEW)
+
+### Production Loading Path Correction
+
+**Previous State:** `ModelRegistry.load()` did not enforce artifact digest verification before deserialization. Digest checks only occurred in explicit audit operations (`provenance_report()`, `verify_bindings()`).
+
+**Correction Applied:** Added `_verify_artifact_integrity()` method to `ModelRegistry` that enforces fail-closed verification with exact-byte semantics:
+
+```python
+def _verify_artifact_integrity(
+    self, model_path: Path, metadata: dict
+) -> tuple[bytes, str]:
+    """Verify the model artifact integrity against its sidecar declaration.
+
+    Returns the verified artifact bytes and the expected digest.
+    Raises ModelIntegrityError if the artifact digest is missing, malformed,
+    or does not match the actual artifact content.
+    """
+    sidecar_path = model_path.with_suffix(".json")
+    if not sidecar_path.exists():
+        raise ModelIntegrityError(...)
+
+    # Read artifact ONCE into immutable byte snapshot
+    artifact_bytes = model_path.read_bytes()
+
+    # Calculate SHA-256 over the exact bytes that will be deserialized
+    actual_digest = sha256_bytes(artifact_bytes)
+
+    # Extract authoritative expected digest from sidecar
+    expected_digest = (metadata.get("provenance") or {}).get("artifact_sha256")
+
+    # Validate expected digest format
+    if not expected_digest:
+        raise ModelIntegrityError(..., reason="has no provenance.artifact_sha256")
+    if not isinstance(expected_digest, str):
+        raise ModelIntegrityError(..., reason="not a string")
+    if len(expected_digest) != 64:
+        raise ModelIntegrityError(..., reason="invalid length")
+    try:
+        int(expected_digest, 16)
+    except ValueError:
+        raise ModelIntegrityError(..., reason="non-hexadecimal characters")
+
+    # Constant-time comparison
+    if not hmac.compare_digest(expected_digest.lower(), actual_digest):
+        raise ModelIntegrityError(..., reason="artifact digest mismatch")
+
+    return artifact_bytes, actual_digest
+```
+
+**New Exception:** `ModelIntegrityError` in `malguard/core/exceptions.py` with `model_name`, `version`, `reason`.
+
+### Verification Order (Fail-Closed)
+
+1. Resolve artifact path
+2. Load sidecar metadata
+3. Validate sidecar structure — must have `provenance.artifact_sha256`
+4. Extract authoritative digest (64 hex chars)
+5. Read artifact into immutable byte snapshot
+6. Calculate SHA-256 over verified bytes
+7. Constant-time comparison (`hmac.compare_digest`)
+8. **Reject on any failure** — `ModelIntegrityError` raised, deserialization never occurs
+9. Only then: `joblib.load(io.BytesIO(artifact_bytes))` — same bytes verified
+10. Validate estimator interface (`.predict()`, `.predict_proba()`)
+11. Return `ModelRecord`
+
+### Exact-Byte Verification Guarantee
+
+The implementation reads the artifact file **once** into an immutable `bytes` object, calculates the digest over those exact bytes, and passes the same `io.BytesIO(artifact_bytes)` to `joblib.load()`. This eliminates the hash-then-reopen race condition entirely — the bytes verified are provably the bytes deserialized.
+
+### Win64 v0.2.0 Now Blocked at Load-Time
+
+| Stage | Before Correction | After Correction |
+|-------|-------------------|------------------|
+| Discovery (`_scan_pe_models`, `verify_digests=False`) | Accepts v0.2.0 | Accepts v0.2.0 (performance path) |
+| **Load (`ModelRegistry.load`)** | **Accepts v0.2.0** | **REJECTS v0.2.0** — "has no provenance.artifact_sha256" |
+| Routing (if loaded) | Selects v0.2.0 (higher version) | Never reached |
+| Inference (`predict_pe`) | Withholds (inactive) | Never reached |
+
+**Result:** The malformed experimental candidate is now blocked at the **production loading boundary** before any deserialization occurs. The inference-time gate remains as defense in depth.
+
+### Regression Tests Added
+
+**File:** `tests/unit/test_m9_registry_guards.py` — Extended `TestModelPayloadLoading` (8 new integrity verification tests)
+
+| Test | Verification |
+|------|--------------|
+| `test_load_rejects_mismatched_digest` | `ModelIntegrityError` raised; `joblib.load()` mock asserts 0 calls |
+| `test_load_rejects_missing_digest` | `ModelIntegrityError` raised; `joblib.load()` mock asserts 0 calls |
+| `test_load_rejects_malformed_digest_wrong_length` | `ModelIntegrityError` raised; `joblib.load()` mock asserts 0 calls |
+| `test_load_rejects_malformed_digest_non_hex` | `ModelIntegrityError` raised; `joblib.load()` mock asserts 0 calls |
+| `test_load_rejects_malformed_digest_wrong_type` | `ModelIntegrityError` raised; `joblib.load()` mock asserts 0 calls |
+| `test_load_rejects_inactive_candidate` | Loads successfully (audit path) but inference gate blocks |
+| `test_load_malformed_experimental_win64_sidecar` | `ModelIntegrityError` raised; `joblib.load()` mock asserts 0 calls |
+| `test_load_verified_bytes_are_deserialized_bytes` | Mock captures `io.BytesIO` arg; proves verified bytes == deserialized bytes |
+
+All 41 tests in `test_m9_registry_guards.py` pass.
 
 | ID | Title | Severity | Status | Resolution |
 |----|-------|----------|--------|------------|
@@ -324,12 +420,12 @@ dotnet_cap.is_active         # False
 | `test_split_manifest.py` | 27 | ✅ PASSED | 6.01s |
 | `test_paired_evaluation.py` | 13 | ✅ PASSED | 3.81s |
 | `test_candidate_sidecar_publication.py` | 7 | ✅ PASSED | 2.82s |
-| `test_m9_registry_guards.py` | 33 (including 4 new payload loading tests) | ✅ PASSED | 8.77s |
+| `test_m9_registry_guards.py` | **41** (including 8 new integrity verification tests) | ✅ PASSED | 10.02s |
 | `test_capability_routing.py` | 91 | ✅ PASSED | ~2s |
 | `test_pe_sprint3.py` | 58 (3 skipped) | ✅ PASSED | 11.18s |
 | `test_pe_sprint5.py` | 55 (2 skipped) | ✅ PASSED | ~2s |
 | `test_subtype_candidates.py` | 22 | ✅ PASSED | ~1s |
-| **Total** | **326 tests** | **✅ ALL PASSED** | **~1:20** |
+| **Total** | **333 tests** | **✅ ALL PASSED** | **~1:25** |
 
 ### Ruff Static Analysis (Python Files)
 
