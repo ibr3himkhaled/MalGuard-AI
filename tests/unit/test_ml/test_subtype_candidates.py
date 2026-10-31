@@ -800,13 +800,15 @@ class TestActivationState:
             assert meta["provenance"]["experimental"] is True
 
     def test_the_production_models_are_unchanged_by_this_sprint(self) -> None:
-        """The active production model is still the one that was active before."""
+        """The active production models include the universal xgboost and
+        the PE-scoped win32_candidate."""
         active = [
             p.name
             for p in sorted((REPO_ROOT / "models").glob("*.json"))
             if json.loads(p.read_text(encoding="utf-8")).get("is_active") is True
         ]
-        assert active == ["xgboost_v1.0.json"]
+        # xgboost (universal) and win32_candidate (PE-scoped) are both active in production
+        assert set(active) == {"xgboost_v1.0.json", "win32_candidate_v0.3.0.json"}
 
     def test_an_inactive_candidate_still_answers_its_own_subtype(
         self, three_subtype_candidates: list[ModelCandidate]

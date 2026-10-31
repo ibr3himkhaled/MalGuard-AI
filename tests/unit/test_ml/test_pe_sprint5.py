@@ -463,6 +463,14 @@ class TestSidecarDeclaresPeAndWin32:
 # ---------------------------------------------------------------------------
 
 
+def _is_universal_production_model(path: Path) -> bool:
+    """Check if a model sidecar is a universal production model (not PE-scoped)."""
+    if path.name == "win32_candidate_v0.3.0.json":
+        return False  # This is a PE-scoped production model, not universal
+    sidecar = json.loads(path.read_text(encoding="utf-8"))
+    return sidecar.get("target_analyzer") == "universal"
+
+
 class TestProductionSidecarsAreUntouched:
     @pytest.mark.parametrize(
         "path",
@@ -470,6 +478,8 @@ class TestProductionSidecarsAreUntouched:
         ids=lambda p: p.name,
     )
     def test_production_models_gain_no_subtype_claim(self, path: Path) -> None:
+        if not _is_universal_production_model(path):
+            pytest.skip(f"{path.name} is not a universal production model")
         sidecar = json.loads(path.read_text(encoding="utf-8"))
         capability = ModelCapability.from_sidecar(sidecar)
         assert capability.supported_subtypes == (), path.name
@@ -483,6 +493,8 @@ class TestProductionSidecarsAreUntouched:
         ids=lambda p: p.name,
     )
     def test_production_models_still_declare_the_universal_contract(self, path: Path) -> None:
+        if not _is_universal_production_model(path):
+            pytest.skip(f"{path.name} is not a universal production model")
         sidecar = json.loads(path.read_text(encoding="utf-8"))
         capability = ModelCapability.from_sidecar(sidecar)
         assert capability.is_pe_scoped is False, path.name
@@ -535,11 +547,13 @@ class TestRoutingWithTheWin32Capability:
         assert any("never evaluated" in problem for problem in problems)
 
     def test_the_incumbent_alone_still_yields_no_pe_capability(self) -> None:
-        """The three shipped models declare no PE subtype capability, so the
+        """The three shipped universal models declare no PE subtype capability, so the
         router must not start answering for them just because a Win32 model now
         exists elsewhere in the tree."""
         sidecars = [
-            json.loads(p.read_text(encoding="utf-8")) for p in sorted(MODELS_DIR.glob("*.json"))
+            json.loads(p.read_text(encoding="utf-8"))
+            for p in sorted(MODELS_DIR.glob("*.json"))
+            if not p.name.startswith("win32_candidate_")  # win32_candidate is PE-scoped
         ]
         if not sidecars:
             pytest.skip("no production sidecars present")

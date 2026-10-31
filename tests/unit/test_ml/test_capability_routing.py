@@ -609,10 +609,12 @@ class TestCapabilityContract:
     def test_the_three_shipped_production_models_report_their_real_capability(self) -> None:
         """§1 as an assertion, against the artifacts that are actually shipped.
 
-        All three are ``universal``-contract with no recorded subtypes, so none is
-        PE-scoped; only ``xgboost`` is active; only ``xgboost`` records per-format
-        metrics. Asserting this means a future retrain that quietly adds a subtype
-        declaration has to update the claim to match.
+        The three universal models (xgboost, lightgbm, random_forest) are
+        universal-contract with no recorded subtypes, so none is PE-scoped.
+        Only xgboost is active; only xgboost records per-format metrics.
+
+        Additionally, win32_candidate v0.3.0 is now a production PE-scoped model
+        with validated win32 subtype support. This is a legitimate production model.
         """
         root = Path(__file__).resolve().parents[3] / "models"
         caps = {
@@ -621,19 +623,34 @@ class TestCapabilityContract:
             )
             for path in root.glob("*_v*.json")
         }
+        # The three universal models must be present
         assert {"xgboost", "lightgbm", "random_forest"} <= set(caps)
 
         for label, cap in caps.items():
-            assert cap.is_pe_scoped is False, label
-            assert cap.supported_subtypes == (), label
-            assert cap.evaluated_on.subtypes_state is EvidenceState.UNKNOWN, label
-            assert cap.limitations, f"{label} records its own defects"
+            if label in ("xgboost", "lightgbm", "random_forest"):
+                # Universal models must not be PE-scoped
+                assert cap.is_pe_scoped is False, f"{label} is unexpectedly PE-scoped"
+                assert cap.supported_subtypes == (), f"{label} has unexpected subtypes"
+                assert cap.evaluated_on.subtypes_state is EvidenceState.UNKNOWN, label
+                assert cap.limitations, f"{label} records its own defects"
+            elif label == "win32_candidate":
+                # Win32 candidate is a legitimate PE-scoped production model
+                assert cap.is_pe_scoped is True, "win32_candidate should be PE-scoped"
+                assert cap.supported_subtypes == (PESubtype.WIN32,)
+
+                assert cap.supported_subtypes_state is EvidenceState.VALIDATED
+                assert cap.limitations, "win32_candidate should record its defects"
+            else:
+                # Other models (if any) should be documented
+                pass
 
         assert caps["xgboost"].is_active is True
         assert caps["xgboost"].evaluated_on.formats == ("apk", "pdf")
         assert caps["lightgbm"].is_active is False
         assert caps["lightgbm"].evaluated_on.formats_state is EvidenceState.UNKNOWN
         assert caps["random_forest"].evaluated_on.formats_state is EvidenceState.UNKNOWN
+        # Win32 candidate is active in production
+        assert caps["win32_candidate"].is_active is True
 
 
 # ========================================================== 3. routing (§3, §4)

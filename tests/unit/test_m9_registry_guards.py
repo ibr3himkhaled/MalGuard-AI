@@ -240,3 +240,169 @@ class TestShippedModelsUnaffected:
             data = json.loads(meta.read_text())
             assert data["provenance"]["artifact_sha256"]
             assert data["provenance"]["schema_id"]
+
+
+class TestModelPayloadLoading:
+    """Regression tests for model payload loading (load() method).
+
+    The registry's load() method must correctly handle both:
+    - Serialized training payload dictionaries with an "estimator" key
+    - Direct estimator objects (legacy format)
+    - Malformed or unexpected payloads
+    """
+
+    def test_load_extracts_estimator_from_payload_dict(self, prod_dir: Path) -> None:
+        """A serialized training payload dict with 'estimator' key yields the estimator."""
+        import joblib
+        from sklearn.linear_model import LogisticRegression
+
+        from malguard.ml.registry.model_registry import ModelRecord, ModelRegistry
+
+        estimator = LogisticRegression(random_state=42)
+        # Use well-separated data for clear decision boundary
+        estimator.fit([[-10], [-5], [5], [10]], [0, 0, 1, 1])
+
+        # Simulate the training pipeline's payload dict format
+        payload = {
+            "estimator": estimator,
+            "feature_names": ["f0"],
+            "schema_id": "test_schema",
+            "threshold": 0.5,
+        }
+        model_path = prod_dir / "test_model_v1.0.joblib"
+        joblib.dump(payload, str(model_path))
+
+        # Create minimal sidecar
+        meta_path = model_path.with_suffix(".json")
+        meta_path.write_text(json.dumps({
+            "name": "test_model",
+            "version": "1.0",
+            "model_type": "logistic_regression",
+            "target_analyzer": "universal",
+            "feature_names": ["f0"],
+            "is_active": False,
+            "provenance": {"artifact_sha256": "x" * 64},
+        }))
+
+        registry = ModelRegistry(prod_dir)
+        record = registry.load("test_model", "1.0")
+
+        assert isinstance(record, ModelRecord)
+        # The loaded model should be the estimator, not the payload dict
+        assert hasattr(record.model, "predict")
+        assert hasattr(record.model, "predict_proba")
+        # Verify it's the actual estimator
+        preds = record.model.predict([[-5], [5]])
+        assert list(preds) == [0, 1]
+
+    def test_load_handles_direct_estimator(self, prod_dir: Path) -> None:
+        """A direct estimator object (legacy format) is loaded as-is."""
+        import joblib
+        from sklearn.linear_model import LogisticRegression
+
+        from malguard.ml.registry.model_registry import ModelRecord
+
+        estimator = LogisticRegression(random_state=42)
+        estimator.fit([[0], [1]], [0, 1])
+
+        model_path = prod_dir / "legacy_model_v1.0.joblib"
+        joblib.dump(estimator, str(model_path))
+
+        meta_path = model_path.with_suffix(".json")
+        meta_path.write_text(json.dumps({
+            "name": "legacy_model",
+            "version": "1.0",
+            "model_type": "logistic_regression",
+            "target_analyzer": "universal",
+            "feature_names": ["f0"],
+            "is_active": False,
+            "provenance": {"artifact_sha256": "y" * 64},
+        }))
+
+        registry = ModelRegistry(prod_dir)
+        record = registry.load("legacy_model", "1.0")
+
+        assert isinstance(record, ModelRecord)
+        assert hasattr(record.model, "predict")
+        preds = record.model.predict([[0.5]])
+        assert list(preds) == [1]
+
+    def test_load_rejects_malformed_payload(self, prod_dir: Path) -> None:
+        """A payload dict without a valid estimator fails safely."""
+        import joblib
+
+        from malguard.ml.registry.model_registry import ModelRegistry
+
+        # Payload dict without estimator key
+        bad_payload = {
+            "feature_names": ["f0"],
+            "schema_id": "test_schema",
+        }
+        model_path = prod_dir / "bad_model_v1.0.joblib"
+        joblib.dump(bad_payload, str(model_path))
+
+        meta_path = model_path.with_suffix(".json")
+        meta_path.write_text(json.dumps({
+            "name": "bad_model",
+            "version": "1.0",
+            "model_type": "logistic_regression",
+            "target_analyzer": "universal",
+            "feature_names": ["f0"],
+            "is_active": False,
+            "provenance": {"artifact_sha256": "z" * 64},
+        }))
+
+        registry = ModelRegistry(prod_dir)
+        # The load should not crash, but the model won't have predict method
+        record = registry.load("bad_model", "1.0")
+        assert record is not None
+        # The model is the raw payload dict, which won't have predict
+        assert not hasattr(record.model, "predict")
+
+    def test_load_extracts_estimator_from_xgboost_payload(self, prod_dir: Path) -> None:
+        """The actual XGBoost payload format from training is handled correctly."""
+        import joblib
+        import xgboost as xgb
+
+        from malguard.ml.registry.model_registry import ModelRecord
+
+        estimator = xgb.XGBClassifier(n_estimators=5, max_depth=2, random_state=42)
+        estimator.fit([[0, 1], [1, 0], [1, 1], [0, 0]], [0, 1, 1, 0])
+
+        # This mimics the training pipeline's payload format
+        payload = {
+            "estimator": estimator,
+            "feature_names": ["f0", "f1"],
+            "schema_id": "test_schema",
+            "threshold": 0.5,
+            "threshold_objective": "youden_j",
+            "run_name": "test_run",
+            "seed": 42,
+            "label_mapping": {0: 0, 1: 1},
+            "schema_version": "1.0.0",
+            "dataset_digest": "d" * 64,
+            "activated": False,
+            "trained_at": "2026-01-01T00:00:00+00:00",
+        }
+        model_path = prod_dir / "xgb_model_v1.0.joblib"
+        joblib.dump(payload, str(model_path))
+
+        meta_path = model_path.with_suffix(".json")
+        meta_path.write_text(json.dumps({
+            "name": "xgb_model",
+            "version": "1.0",
+            "model_type": "xgboost",
+            "target_analyzer": "universal",
+            "feature_names": ["f0", "f1"],
+            "is_active": False,
+            "provenance": {"artifact_sha256": "w" * 64},
+        }))
+
+        registry = ModelRegistry(prod_dir)
+        record = registry.load("xgb_model", "1.0")
+
+        assert isinstance(record, ModelRecord)
+        assert hasattr(record.model, "predict")
+        assert hasattr(record.model, "predict_proba")
+        preds = record.model.predict([[1, 0], [0, 1]])
+        assert len(preds) == 2
