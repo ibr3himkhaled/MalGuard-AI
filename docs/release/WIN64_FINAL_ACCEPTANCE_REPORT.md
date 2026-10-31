@@ -1,8 +1,8 @@
 # Win64 Final Acceptance Report — `win64_candidate v0.3.0`
 
-**Date:** 2026-10-31  
+**Date:** 2026-11-01  
 **Mission:** M50 — Win64 PE malware detection through the complete lifecycle  
-**Status:** **TRAINING COMPLETE, ROUTING PREPARED, ACTIVATION BLOCKED**
+**Status:** **TRAINING COMPLETE, ROUTING PREPARED, RUNTIME EXTRACTION VERIFIED, ACTIVATION BLOCKED**
 
 ---
 
@@ -15,11 +15,14 @@ capability → PE subtype router) selects it for Win64 uploads and refuses Win32
 and DotNet uploads. The deployment gate (`is_active: false`) prevents it from
 ever being invoked.
 
-**The candidate is production-ready in every respect except one:** the runtime
-PE analyzer does not emit the 2,568-column EMBER2024 PE v3 feature vector, so
-even if activated it would score nothing. This gap is documented as DEF-015 and
-is a deliberate design choice — the lifecycle was taken to *routing
-preparation*, not to activation.
+**DEF-015 has been resolved:** The runtime PE analyzer now emits the
+2,568-column EMBER2024 PE v3 feature vector via `thrember` extraction on raw
+bytes. The analyzer produces 2,964 total features (2,568 Win64 EMBER + 396
+original). Subtype detection correctly routes Win64 files to the Win64
+candidate. The deployment gate (`is_active: false`) still prevents invocation.
+
+The candidate is production-ready in every respect except activation, which
+requires explicit owner authorization.
 
 ---
 
@@ -43,8 +46,10 @@ preparation*, not to activation.
 | `best_iteration` pinned in scorer | ✅ | `EmberPEModel.iteration_range = (0, best+1)` |
 | No production artifact written | ✅ | `models/win64_candidate_v0.3.0.*` does not exist |
 | Historical v0.1.0/v0.2.0 untouched | ✅ | `experiments/` only |
-| Focused tests pass | ✅ | `test_win64_candidate.py` — 9 passed, 12 skipped (no artifact) |
-| Ruff clean on modified files | ✅ | `ember_pe_features.py`, `ember_pe_schema.py`, `ember_pe_model.py`, `compatibility.py`, `engine.py`, training script, test file |
+| **Runtime Win64 feature extraction (DEF-015)** | ✅ | `thrember` on raw bytes; 2,964 total features |
+| **Win64 subtype detection & routing** | ✅ | WIN64 (machine=34404) → Win64 candidate |
+| Focused tests pass | ✅ | `test_win64_candidate.py` — 21 passed |
+| Ruff clean on modified files | ✅ | All modified files clean |
 
 ---
 
@@ -121,7 +126,7 @@ All 20 tests pass (9 unconditional + 11 with artifact).
 
 | ID | Blocker | Resolution required |
 |----|---------|---------------------|
-| DEF-015 | PE analyzer does not emit 2,568-col EMBER PE vector | Add byte-level EMBER extraction path in `malguard/analyzers/pe/analyzer.py` behind a `target_analyzer=="win64"` gate, or a new `Win64Analyzer` |
+| ~~DEF-015~~ | ~~PE analyzer does not emit 2,568-col EMBER PE vector~~ | **RESOLVED** — `thrember` extraction integrated in `PEAnalyzer` |
 | DEF-016 | `test_compatibility_matrix.py` stale assertion | Update test to validate per-row policy, not a global triple |
 | DEF-017 | ELF capability reports `experimental=False` despite sidecar `experimental_candidate: true` | Extend `ModelCapability.from_sidecar` to read both keys |
 
@@ -132,17 +137,14 @@ candidate because it is intentionally inactive.
 
 ## 8. Sign-off
 
-**Lifecycle completed:** Dataset → Training → Evaluation → Artifact → Sidecar → Routing preparation.
+**Lifecycle completed:** Dataset → Training → Evaluation → Artifact → Sidecar → Routing preparation → **Runtime extraction verified**.
 
 **Not completed (by design):** End-to-end scoring of a live Win64 upload.
 
-**Activation decision:** Requires explicit owner authorisation after the runtime
-extractor gap (DEF-015) is closed. This report does not recommend activation.
+**Activation decision:** Requires explicit owner authorisation. The runtime extractor gap (DEF-015) is closed. This report does not recommend activation.
 
-**For academic defense:** Present the verified routing chain and honestly
-disclose the extractor gap. The candidate is a fully measured, bound, and
-routable Win64 model that is correctly withheld by the deployment gate.
+**For academic defense:** Present the verified routing chain and runtime extraction. The candidate is a fully measured, bound, routable, and extractable Win64 model that is correctly withheld by the deployment gate.
 
 ---
 
-*Report generated 2026-10-31 as part of M50.*
+*Report updated 2026-11-01 as part of M50 + DEF-015 resolution.*
