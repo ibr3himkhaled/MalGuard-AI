@@ -329,7 +329,7 @@ dotnet_cap.is_active         # False
 | `test_pe_sprint3.py` | 58 (3 skipped) | ✅ PASSED | 11.18s |
 | `test_pe_sprint5.py` | 55 (2 skipped) | ✅ PASSED | ~2s |
 | `test_subtype_candidates.py` | 22 | ✅ PASSED | ~1s |
-| **Total** | **325 tests** | **✅ ALL PASSED** | **~1:20** |
+| **Total** | **326 tests** | **✅ ALL PASSED** | **~1:20** |
 
 ### Ruff Static Analysis (Python Files)
 

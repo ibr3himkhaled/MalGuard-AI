@@ -175,7 +175,7 @@
 | `test_pe_sprint5.py` | 58 (3 skipped) | ✅ PASSED |
 | `test_pe_sprint3.py` | 58 (3 skipped) | ✅ PASSED |
 | `test_subtype_candidates.py` | 22 | ✅ PASSED |
-| **Total** | **325 tests** | **✅ ALL PASSED** |
+| **Total** | **326 tests** | **✅ ALL PASSED** |
 
 ### Ruff Static Analysis (Python Files)
 
