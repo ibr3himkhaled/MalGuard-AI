@@ -163,6 +163,13 @@ def stubbed_ml(monkeypatch: pytest.MonkeyPatch):
         )
 
     monkeypatch.setattr(executor_module.InferenceService, "predict", _predict)
+    # The pdf routing branch bypasses InferenceService.predict; the stub must
+    # cover it too so these executor-level fixtures stay model-free.
+    monkeypatch.setattr(
+        executor_module.AnalysisExecutor,
+        "_predict_pdf",
+        staticmethod(lambda features, file_name: (_predict(features), None, "predicted")),
+    )
     return _predict
 
 

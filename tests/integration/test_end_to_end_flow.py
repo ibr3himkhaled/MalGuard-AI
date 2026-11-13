@@ -160,7 +160,7 @@ class TestCapabilityAndMLSurface:
         assert result["file_type"] == "script"
         assert result["verdict"] == "inconclusive"
         assert result["ml_prediction"] is None
-        assert "script" in result["ml_error"]
+        assert "model_inactive" in result["ml_error"]
         assert result["is_scored"] is True
 
     def test_apk_scored_by_the_active_production_model(
@@ -188,7 +188,8 @@ class TestCapabilityAndMLSurface:
         assert result["status"] == "completed"
         assert result["file_type"] == "pdf"
         assert result["ml_prediction"] in (0, 1)
-        assert result["model_name"] == "xgboost"
+        # The dedicated pdf family serves PDF since the pdf pipeline split.
+        assert result["model_name"] == "pdf_malware_candidate"
         assert result["ml_confidence"] is not None
         assert result["verdict"] in ("malicious", "benign")
         assert result["is_scored"] is True

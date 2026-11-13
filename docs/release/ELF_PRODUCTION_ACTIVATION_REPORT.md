@@ -101,7 +101,7 @@ No hardcoded ELF availability; derived from the compatibility registry.
 | Model name | ember_elf_candidate |
 | Version | 0.2.0 |
 | Active | True |
-| Experimental | False |
+| Experimental | True |
 | Deployment status | active |
 | Supported formats | ('elf',) |
 

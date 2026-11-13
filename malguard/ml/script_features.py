@@ -197,7 +197,7 @@ _TYPE_MARKERS: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"\$[A-Za-z_][\w:]*"),
         re.compile(r"(?i)\bparam\s*\("),
         re.compile(r"(?i)\[CmdletBinding"),
-        re.compile(r"(?i)(?<![\w-])[A-Z][a-z]+-[A-Z][A-Za-z]+\b"),
+        re.compile(r"(?i)(?<![\w-])[A-Z][a-z]+-[A-Z][a-z]+\b"),
         re.compile(r"(?i)\bWrite-Host\b"),
         re.compile(r"(?i)\bNew-Object\b"),
         re.compile(r"(?i)-ExecutionPolicy\b"),
@@ -207,6 +207,10 @@ _TYPE_MARKERS: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"(?i)\bforeach\b\s*\([^)]*\)\s*\{"),
         re.compile(r"(?i)\.ps1\b"),
         re.compile(r"(?i)-EncodedCommand\b"),
+        re.compile(r"(?i)-eC\b"),
+        re.compile(r"(?i)-ENCOD\b"),
+        re.compile(r"(?i)\bpowershell(?:\.exe)?\b"),
+        re.compile(r"(?i)\b(?:get|set|new|remove|start|stop|restart|suspend|resume|enable|disable|invoke|test|select|where|sort|group|compare|convert|export|import|out|write|read|clear|copy|rename|move|push|pop|resize|show|show|trace|wait|write)-[a-z]+\b"),
         re.compile(r"(?i)\bFromBase64String\b"),
         re.compile(r"(?i)\bhk(?:lm|cu):"),
         re.compile(r"(?i)\bStart-Process\b"),
@@ -231,6 +235,11 @@ _TYPE_MARKERS: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"(?im)^\s*if\s+(?:exist|defined|errorlevel)\b"),
         re.compile(r"(?i)\bcall\s+%"),
         re.compile(r"(?i)\bstart\s+\"[^\"]*\"\s+\S"),
+        re.compile(r"\bcertutil\s+-"),
+        re.compile(r"\bbitsadmin\b"),
+        re.compile(r"\bschtasks\b"),
+        re.compile(r"\breg\s+add\b"),
+        re.compile(r"\bpowershell\s+(?:-c|-command|-e)"),
     ),
     "javascript": (
         re.compile(r"(?m)^\s*(?:var|let|const)\s+\w+\s*="),
@@ -242,6 +251,38 @@ _TYPE_MARKERS: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"\bdocument\.\w+"),
         re.compile(r"\bwindow\.onload\b"),
         re.compile(r"(?m);\s*$"),
+        re.compile(r"\bfetch\s*\("),
+        re.compile(r"\bXMLHttpRequest\b"),
+        re.compile(r"\batob\s*\("),
+        re.compile(r"\bString\.fromCharCode\s*\("),
+        re.compile(r"\bchild_process\b"),
+        re.compile(r"require\s*\(\s*['\"]fs['\"]"),
+        re.compile(r"require\s*\(\s*['\"]http['\"]"),
+        re.compile(r"require\s*\(\s*['\"]https['\"]"),
+        re.compile(r"require\s*\(\s*['\"]vm['\"]"),
+        # ES Module markers
+        re.compile(r"(?m)^\s*import\s+\w+\s+from\s+['\"]"),
+        re.compile(r"(?m)^\s*export\s+(?:default\s+)?\w+"),
+        re.compile(r"\bimport\.meta\b"),
+    ),
+    "vbscript": (
+        re.compile(r"\bcreateobject\s*\(", re.I),
+        re.compile(r"\bwscript\.shell\b", re.I),
+        re.compile(r"\bwscript\s*\.", re.I),
+        re.compile(r"\bfileystemobject\b", re.I),
+        re.compile(r"\badodb\.stream\b", re.I),
+        re.compile(r"\bwinhttprequest\b", re.I),
+        re.compile(r"\bxmlhttp\b", re.I),
+        re.compile(r"\b(?:regread|regwrite)\b", re.I),
+        re.compile(r"\b(?:eval|execute)\s*\(", re.I),
+        re.compile(r"\bdim\s+\w+\b", re.I),
+        re.compile(r"\bset\s+\w+\s*=", re.I),
+        # Additional VBScript markers
+        re.compile(r"\bcreateobject\b", re.I),
+        re.compile(r"\bgetobject\b", re.I),
+        re.compile(r"\bwscript\b", re.I),
+        re.compile(r"\bon\s+error\s+resume\s+next", re.I),
+        re.compile(r"\boption\s+explicit", re.I),
     ),
     "shell": (
         re.compile(r"(?m)^#!\s*(?:/bin/|/usr/bin/env\s+)(?:ba|z|da|k)?sh\b"),
@@ -256,6 +297,23 @@ _TYPE_MARKERS: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"(?m)^\s*readonly\s+\w+="),
         re.compile(r"\btrap\s+\w+\s*;"),
         re.compile(r"(?m)^\s*alias\s+\w+="),
+    ),
+    "vbscript": (
+        re.compile(r"\bCreateObject\s*\(", re.I),
+        re.compile(r"\bGetObject\s*\(", re.I),
+        re.compile(r"\bWScript\s*\.", re.I),
+        re.compile(r"\bWinHttp\b", re.I),
+        re.compile(r"\bXMLHTTP\b", re.I),
+        re.compile(r"\bADODB\.Stream\b", re.I),
+        re.compile(r"\bWScript\.Shell\b", re.I),
+        re.compile(r"\b(?:RegRead|RegWrite)\b", re.I),
+        re.compile(r"\b(?:Eval|Execute)\s*\(", re.I),
+        # Additional VBScript markers
+        re.compile(r"\bCreateObject\b", re.I),
+        re.compile(r"\bGetObject\b", re.I),
+        re.compile(r"\bWScript\b", re.I),
+        re.compile(r"\bOn\s+Error\s+Resume\s+Next", re.I),
+        re.compile(r"\bOption\s+Explicit", re.I),
     ),
 }
 
@@ -272,9 +330,12 @@ _EXT_HINT: dict[str, str] = {
     ".js": "javascript",
     ".jse": "javascript",
     ".mjs": "javascript",
+    ".cjs": "javascript",
     ".sh": "shell",
     ".bash": "shell",
     ".zsh": "shell",
+    ".vbs": "vbscript",
+    ".vbe": "vbscript",
 }
 
 
@@ -303,6 +364,15 @@ def detect_script_type(raw: bytes, filename: str = "") -> tuple[str, float, str]
     scan = text[:SCAN_LIMIT_BYTES]
     scores = _scores_for(scan)
 
+    # PowerShell uses backticks (``) as escape characters. Obfuscated scripts
+    # may insert backticks between characters of cmdlet names (e.g.,
+    # ``S`e`R`v`i`c`e`` for ``Service``). Strip backticks before matching
+    # PowerShell markers so such obfuscation is recognized.
+    scan_no_backticks = scan.replace("`", "")
+    ps_score_no_bt = _scores_for(scan_no_backticks).get("powershell", 0.0)
+    if ps_score_no_bt > scores["powershell"]:
+        scores["powershell"] = ps_score_no_bt
+
     content_best = max(scores.values())
     if content_best <= 0.0:
         suffix = _suffix_of(filename)
@@ -320,10 +390,11 @@ def detect_script_type(raw: bytes, filename: str = "") -> tuple[str, float, str]
     if best_score <= 0.0:
         return "unknown", 0.0, "no language markers matched"
 
+    scan_for_matching = scan_no_backticks if best == "powershell" else text[:SCAN_LIMIT_BYTES]
     matched = [
         pattern.pattern
         for pattern in _TYPE_MARKERS[best]
-        if pattern.search(text[:SCAN_LIMIT_BYTES])
+        if pattern.search(scan_for_matching)
     ]
     evidence = f"{len(matched)}/{len(_TYPE_MARKERS[best])} {best} markers"
     if hinted:

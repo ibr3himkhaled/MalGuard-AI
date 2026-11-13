@@ -18,6 +18,7 @@ from malguard.ml.pe_subtypes import (
     require_supported_subtype,
 )
 from malguard.ml.registry.model_registry import ModelRegistry
+from malguard.monitoring.metrics import record_model_load_failure
 from malguard.ml.schema import (
     FeatureSchemaMismatch,
     check_feature_schema,
@@ -101,7 +102,11 @@ class MLEngine:
         never produces a prediction at all. See
         :meth:`_check_pe_subtype_capability`.
         """
-        model = self._resolve_model(model_name, model_version, target_analyzer)
+        try:
+            model = self._resolve_model(model_name, model_version, target_analyzer)
+        except Exception as exc:  # noqa: BLE001 - model loading failures are recorded
+            record_model_load_failure()
+            raise
         schema = self._schema_for(model)
         required = schema.required_keys if schema else None
         # Schema validation runs FIRST, so a malformed input reports the schema

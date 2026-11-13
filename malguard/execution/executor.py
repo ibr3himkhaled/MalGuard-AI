@@ -50,8 +50,68 @@ from malguard.execution.pool import WorkerPool, analysis_pool
 from malguard.ml.inference import InferenceService, UnsupportedFileType
 from malguard.ml.pe_subtypes import detect_pe_subtype
 from malguard.ml.schema import FeatureSchemaMismatch
+from malguard.monitoring.metrics import (
+    record_analysis_completed,
+    record_analysis_failed,
+    record_analysis_request,
+    record_feature_extraction_duration,
+    record_model_inference_duration,
+    record_prediction_error,
+    record_routing,
+)
 from malguard.risk.engine import risk_engine
 from malguard.risk.explainer import risk_explainer
+
+#: APK static inference through the experimental v0.3.0 candidate.
+#: The ``src`` directory is not a package, so it is added to sys.path lazily
+#: when the APK service is first needed. This keeps the executor importable
+#: without the experimental module on the path.
+_APK_INFERENCE_SERVICE = None
+
+#: Script static inference through the experimental v0.1.0 candidate.
+_SCRIPT_INFERENCE_SERVICE = None
+
+
+def _apk_inference_service():
+    """Lazily build the APK v0.3.0 inference service.
+
+    Kept as a module-level function rather than a constructor argument so the
+    executor can be constructed without pulling in the experimental module for
+    deployments that never scan APKs.
+    """
+    global _APK_INFERENCE_SERVICE
+    if _APK_INFERENCE_SERVICE is None:
+        import sys
+        from pathlib import Path
+
+        _src = str(Path(__file__).resolve().parents[3] / "src")
+        if _src not in sys.path:
+            sys.path.insert(0, _src)
+        from mobile.apk_inference import ApkInferenceService
+
+        _APK_INFERENCE_SERVICE = ApkInferenceService()
+    return _APK_INFERENCE_SERVICE
+
+
+def _script_inference_service():
+    """Lazily build the script v0.1.0 inference service.
+
+    Kept as a module-level function rather than a constructor argument so the
+    executor can be constructed without pulling in the experimental module for
+    deployments that never scan scripts.
+    """
+    global _SCRIPT_INFERENCE_SERVICE
+    if _SCRIPT_INFERENCE_SERVICE is None:
+        import sys
+        from pathlib import Path
+
+        _src = str(Path(__file__).resolve().parents[3] / "src")
+        if _src not in sys.path:
+            sys.path.insert(0, _src)
+        from mobile.script_inference import ScriptInferenceService
+
+        _SCRIPT_INFERENCE_SERVICE = ScriptInferenceService()
+    return _SCRIPT_INFERENCE_SERVICE
 
 logger = get_logger("execution.executor")
 
@@ -181,6 +241,30 @@ class AnalysisExecutor:
         )
         self.inference_service = InferenceService()
 
+    def refresh_models(self) -> None:
+        """Make this API process observe a lifecycle change it just made.
+
+        Inference runs in this process (``self.inference_service``); analysis
+        workers only parse and never hold a model. A second API process still
+        needs the same call or a restart -- see ``InferenceService.refresh``.
+        """
+        try:
+            self.inference_service.refresh()
+            # Increment the generation counter to notify other API processes
+            from malguard.ml.model_refresh import increment_generation
+
+            new_generation = increment_generation()
+            # Record the generation change
+            from malguard.monitoring.metrics import record_refresh_generation_change
+
+            record_refresh_generation_change(new_generation)
+        except Exception:  # noqa: BLE001 - refresh failures shouldn't break the API
+            from malguard.monitoring.metrics import record_registry_refresh_failure
+
+            record_registry_refresh_failure()
+            logger.exception("Model refresh failed")
+            raise
+
     # ------------------------------------------------------------- capacity
 
     @property
@@ -300,9 +384,7 @@ class AnalysisExecutor:
             return self._terminal_failure(job, context, failure.cause, failure.trace)
         except Exception as exc:  # noqa: BLE001 - one job must never kill a thread
             logger.exception("Analysis %s failed", job.analysis_id)
-            return self._terminal_failure(
-                job, context, exc, failure_trace(job.analysis_id, exc)
-            )
+            return self._terminal_failure(job, context, exc, failure_trace(job.analysis_id, exc))
         finally:
             cleanup_upload(Path(job.storage_path))
             self.release()
@@ -355,18 +437,40 @@ class AnalysisExecutor:
                 file_type=job.file_type,
                 file_size=job.file_size,
             )
+            # Record analysis request
+            record_analysis_request(job.file_type)
+            start_time = time.monotonic()
             outcome = self._pool.run_job(job, self._stage_collector(stages))
             self._record_worker_stages(trace, outcome)
             features = self._require_features(outcome, job)
             progress = 3
 
+            # Record feature extraction duration
+            record_feature_extraction_duration(time.monotonic() - start_time)
+            inference_start = time.monotonic()
+
             ml_result, ml_error, ml_outcome = self._predict(
-                features, job.file_type, job.file_name
+                features, job.file_type, job.file_name, job.storage_path
             )
+            inference_duration = time.monotonic() - inference_start
             self._record_ml_outcome(trace, ml_outcome, ml_result, ml_error)
             pe_subtype = self._pe_subtype(features, job.file_type)
             stages.put({"event": "stage", "stage": "ml_prediction"})
             progress = 4
+
+            # Record model inference metrics. A withheld prediction is a policy
+            # outcome and is not an error; an unavailable one is, and is counted
+            # so a model/serving failure is visible instead of silently producing
+            # inconclusive verdicts.
+            if ml_result is not None:
+                record_model_inference_duration(
+                    inference_duration,
+                    ml_result.model_name,
+                    ml_result.model_version,
+                )
+                record_routing(ml_result.model_name)
+            elif ml_outcome == "unavailable":
+                record_prediction_error("inference_unavailable")
 
             risk_result, explanation = self._score(features, ml_result)
             self._record_risk(trace, risk_result)
@@ -393,8 +497,14 @@ class AnalysisExecutor:
         # a completed detection into a failed analysis.
         try:
             evidence = self._build_evidence(
-                job, trace, outcome, ml_outcome, ml_result, ml_error,
-                risk_result, diagnostics,
+                job,
+                trace,
+                outcome,
+                ml_outcome,
+                ml_result,
+                ml_error,
+                risk_result,
+                diagnostics,
             )
         except Exception:  # noqa: BLE001 - metadata, detected, never fatal
             logger.exception(
@@ -405,8 +515,7 @@ class AnalysisExecutor:
             trace.record(
                 TraceStage.ANALYSIS,
                 EventKind.FAILED,
-                "evidence envelope could not be constructed "
-                "(the analysis itself is unaffected)",
+                "evidence envelope could not be constructed (the analysis itself is unaffected)",
             )
 
         trace.record(
@@ -438,12 +547,12 @@ class AnalysisExecutor:
             extraction_provenance=outcome.extraction if outcome else None,
             feature_diagnostics=diagnostics.as_dict() if diagnostics else None,
             analysis_trace=trace.as_dict(),
-            analysis_evidence=(
-                evidence.as_dict() if evidence is not None else None
-            ),
+            analysis_evidence=(evidence.as_dict() if evidence is not None else None),
         )
         self._attach_consistency(analysis_result, job.analysis_id)
         analysis_store.save(job.analysis_id, analysis_result)
+        # Record successful completion metrics
+        record_analysis_completed(time.monotonic() - start_time)
         return {
             "event": "done",
             "status": AnalysisStatus.COMPLETED.value,
@@ -457,6 +566,8 @@ class AnalysisExecutor:
         exc: BaseException,
         trace: DecisionTrace | None = None,
     ) -> AnalysisResult:
+        # Record failure metrics
+        record_analysis_failed(_failure_kind(exc))
         failed = AnalysisResult(
             file_name=context.safe_name,
             file_type=job.file_type,
@@ -481,9 +592,7 @@ class AnalysisExecutor:
         return failed
 
     @staticmethod
-    def _attach_consistency(
-        result: AnalysisResult, analysis_id: str
-    ) -> None:
+    def _attach_consistency(result: AnalysisResult, analysis_id: str) -> None:
         """Attach the M13 WS-B consistency report (in-memory field).
 
         Diagnostics never affect the outcome: a consistency-pass failure is
@@ -525,12 +634,14 @@ class AnalysisExecutor:
             kind,
             outcome.error,
         )
-        raise _WorkerRejection(
-            outcome.error or f"analysis {kind}", worker_error_kind=kind
-        )
+        raise _WorkerRejection(outcome.error or f"analysis {kind}", worker_error_kind=kind)
 
     def _predict(
-        self, features: dict[str, Any], file_type: str, file_name: str
+        self,
+        features: dict[str, Any],
+        file_type: str,
+        file_name: str,
+        storage_path: str | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score the upload, or record why ML declined to.
 
@@ -548,9 +659,26 @@ class AnalysisExecutor:
         per-subtype measurement, so ``pe`` is passed explicitly and
         :class:`~malguard.ml.inference.InferenceService` asks which registered
         model carries a capability record covering the subtype actually detected.
-        Every other file type is untouched.
+        ELF uploads are routed to the dedicated ELF model family. APK uploads
+        are routed to the experimental v0.3.0 APK inference service, which
+        performs its own LAMDA feature extraction via apktool 2.9.3 and scores
+        with the frozen v0.3.0 XGBoost booster. Every other file type uses the
+        universal contract.
         """
-        target = "pe" if file_type == "pe" else "universal"
+        if file_type == "apk":
+            return self._predict_apk(storage_path, file_name)
+        if file_type == "script":
+            return self._predict_script(storage_path, file_name)
+        if file_type == "legacy_office":
+            return self._predict_legacy_office(storage_path, file_name)
+        if file_type == "pdf":
+            return self._predict_pdf(features, file_name)
+        if file_type == "pe":
+            target = "pe"
+        elif file_type == "elf":
+            target = "elf"
+        else:
+            target = "universal"
         try:
             return (
                 self.inference_service.predict(
@@ -571,6 +699,392 @@ class AnalysisExecutor:
             )
             return None, f"{type(exc).__name__}: {exc}", "unavailable"
 
+    def _predict_pdf(
+        self, features: dict[str, Any], file_name: str
+    ) -> tuple[Any, str | None, str]:
+        """Score a PDF upload with the dedicated PDF model family.
+
+        Separate registry identity (``pdf``) from the universal model, which
+        keeps its PE responsibilities only. Features are the already-extracted
+        production PDF feature vector (the analyzer produced the exact
+        231-feature EMBER2024 contract the dedicated model was fitted on), so
+        training and serving features are identical by construction. The
+        active model's frozen validation-selected threshold is read from its
+        own sidecar and applied post-hoc (fail-closed: a model without a
+        usable declared threshold is never served with the estimator's default
+        decision rule). Failures degrade to ``withheld`` / ``unavailable``;
+        they never raise out of the analysis and never silently classify a
+        failing extraction as benign.
+        """
+        try:
+            from malguard.ml.model_refresh import maybe_refresh_on_generation_change
+
+            maybe_refresh_on_generation_change(self.inference_service)
+            # Compatibility gate (raises UnsupportedFileType without a record).
+            self.inference_service.check("pdf", "pdf")
+            engine = self.inference_service.engine
+            record = engine.registry.get_active_for_analyzer("pdf")
+            if record is None:
+                logger.info("no active PDF model; ML withheld for %s", file_name)
+                return None, "no active PDF model registered", "withheld"
+            threshold = self._legacy_threshold(record)
+            if threshold is None:
+                logger.warning(
+                    "active PDF model %s v%s declares no usable threshold; "
+                    "ML withheld for %s",
+                    record.name,
+                    record.version,
+                    file_name,
+                )
+                return (
+                    None,
+                    "active PDF model declares no usable threshold",
+                    "withheld",
+                )
+            result = engine.predict(
+                features,
+                model_name=record.name,
+                model_version=record.version,
+                enforce_pe_subtypes=False,
+            )
+            if result.confidence is None:
+                return None, "PDF model produced no probability", "unavailable"
+            # Apply the frozen validation-selected threshold, unchanged.
+            result.prediction = int(result.confidence >= threshold)
+            result.threshold = threshold
+            logger.info(
+                "PDF model %s v%s scored %s: probability=%.4f threshold=%.4f "
+                "prediction=%s",
+                record.name,
+                record.version,
+                file_name,
+                result.confidence,
+                threshold,
+                result.prediction,
+            )
+            return result, None, "predicted"
+        except (UnsupportedFileType, FeatureSchemaMismatch) as exc:
+            logger.info(
+                "ML prediction withheld for %s (pdf): %s", file_name, exc
+            )
+            return None, str(exc), "withheld"
+        except Exception as exc:  # noqa: BLE001 - reported as an inconclusive run
+            logger.warning(
+                "ML prediction unavailable for %s (pdf): %s",
+                file_name,
+                f"{type(exc).__name__}: {exc}",
+            )
+            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+
+    def _predict_apk(
+        self, storage_path: str | None, file_name: str
+    ) -> tuple[Any, str | None, str]:
+        """Score an APK upload with the experimental v0.3.0 APK inference service.
+
+        The APK service performs its own LAMDA feature extraction via apktool
+        2.9.3, so the worker's extracted features are not used for ML inference.
+        The storage path is required; without it the APK cannot be scored.
+        """
+        if not storage_path:
+            logger.warning("APK analysis has no storage path: %s", file_name)
+            return None, "no storage path for APK analysis", "unavailable"
+        try:
+            service = _apk_inference_service()
+            result = service.analyze(Path(storage_path))
+        except Exception as exc:  # noqa: BLE001 - service failure is reported
+            logger.warning(
+                "APK inference service unavailable for %s: %s", file_name, exc
+            )
+            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+
+        if result.status == "completed" and result.prediction != "Inconclusive":
+            from malguard.common.types import MLResult
+
+            ml_result = MLResult(
+                prediction=1 if result.prediction == "Suspicious" else 0,
+                confidence=result.probability,
+                model_name=result.model,
+                model_version=result.model_version,
+                feature_importance={},
+                feature_importance_kind="unknown",
+                feature_importance_scope="global",
+                local_explanation=None,
+                feature_schema_id="apk_lamda_v030",
+                schema_id="apk_lamda_v030",
+                active_features=result.active_features,
+                feature_count=result.feature_count,
+            )
+            logger.info(
+                "APK v0.3.0 scored %s: probability=%.4f threshold=%.4f prediction=%s",
+                file_name,
+                result.probability,
+                result.threshold,
+                result.prediction,
+            )
+            return ml_result, None, "predicted"
+
+        # Inconclusive (e.g. zero active features) or failed.
+        ml_error = result.error or result.ml_error or "APK analysis produced no verdict"
+        outcome = "withheld" if result.status == "completed" else "unavailable"
+        logger.info("APK v0.3.0 withheld for %s: %s", file_name, ml_error)
+        return None, ml_error, outcome
+
+    def _predict_script(
+        self, storage_path: str | None, file_name: str
+    ) -> tuple[Any, str | None, str]:
+        """Score a script upload with the experimental v0.1.0 script inference service.
+
+        The script service performs its own static feature extraction from the
+        raw bytes, so the worker's extracted features are not used for ML
+        inference. The storage path is required; without it the script cannot
+        be scored.
+        """
+        if not storage_path:
+            logger.warning("Script analysis has no storage path: %s", file_name)
+            return None, "no storage path for script analysis", "unavailable"
+        try:
+            service = _script_inference_service()
+            result = service.analyze(Path(storage_path))
+        except Exception as exc:  # noqa: BLE001 - service failure is reported
+            logger.warning(
+                "Script inference service unavailable for %s: %s", file_name, exc
+            )
+            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+
+        if result.status == "completed" and result.prediction != "Inconclusive":
+            from malguard.common.types import MLResult
+
+            ml_result = MLResult(
+                prediction=1 if result.prediction == "Suspicious" else 0,
+                confidence=result.probability,
+                model_name=result.model,
+                model_version=result.model_version,
+                feature_importance={},
+                feature_importance_kind="unknown",
+                feature_importance_scope="global",
+                local_explanation=None,
+                feature_schema_id="script_static_v0.1.0",
+                schema_id="script_static_v0.1.0",
+                active_features=result.active_features,
+                feature_count=result.feature_count,
+                detected_language=result.detected_language,
+                language_eligible=result.language_eligible,
+            )
+            logger.info(
+                "Script v0.1.0 scored %s: probability=%.4f threshold=%.4f prediction=%s language=%s",
+                file_name,
+                result.probability,
+                result.threshold,
+                result.prediction,
+                result.detected_language,
+            )
+            return ml_result, None, "predicted"
+
+        # Inconclusive or failed.
+        ml_error = result.error or result.ml_error or "Script analysis produced no verdict"
+        outcome = "withheld" if result.status == "completed" else "unavailable"
+        logger.info("Script v0.1.0 withheld for %s: %s", file_name, ml_error)
+        return None, ml_error, outcome
+
+    def _predict_legacy_office(
+        self, storage_path: str | None, file_name: str
+    ) -> tuple[Any, str | None, str]:
+        """Score a legacy Excel (.xls) upload with the active legacy-office model.
+
+        The active model is resolved through the production model registry and
+        loaded by its existing loading mechanism (hash-verified sidecar-bound
+        artifact). Features come from the existing static document-malware
+        extractor (``malguard.ml.document_malware_features``), producing exactly
+        the canonical 88 measured keys of the document_malware schema
+        (21ea8c11811f05a1) in canonical order. The model's frozen
+        validation-selected threshold is read from its own sidecar and applied
+        unchanged; it is never modified here.
+
+        The active model is resolved through the production model registry and
+        loaded by its existing loading mechanism (hash-verified sidecar-bound
+        artifact). Features come from the existing static document-malware
+        extractor (``malguard.ml.document_malware_features``), producing exactly
+        the canonical 88 measured keys of the document_malware schema
+        (21ea8c11811f05a1) in canonical order. The model's frozen
+        validation-selected threshold is read from its own sidecar and applied
+        unchanged; it is never modified here.
+
+        Only ``.xls`` uploads are scored by the Excel model. ``.doc`` uploads
+        are routed to the separate legacy Word model (``legacy_word`` analyzer),
+        and ``.ppt`` is withheld (static analysis only), so no format can ever
+        be routed to the wrong legacy model by extension confusion.
+        Inference failures degrade to ``unavailable`` / ``withheld`` outcomes;
+        they never raise out of the analysis.
+        """
+        suffix = Path(file_name or "").suffix.lower()
+        if suffix == ".doc":
+            return self._predict_legacy_word(storage_path, file_name)
+        if suffix != ".xls":
+            # Extension-level gate: the approved Excel model is .xls-only.
+            # .ppt and anything else remains static-only and must never reach
+            # either legacy model.
+            logger.info(
+                "Legacy-office ML withheld for %s: extension %r is outside the "
+                "legacy Excel model's validated population (.xls only)",
+                file_name,
+                suffix,
+            )
+            return (
+                None,
+                "legacy Excel model scores .xls files only; "
+                f"{suffix or 'extensionless'} files are statically analysed only",
+                "withheld",
+            )
+        return self._score_legacy_document(
+            storage_path, file_name, ".xls", "legacy_office", "legacy Excel"
+        )
+
+    def _predict_legacy_word(
+        self, storage_path: str | None, file_name: str
+    ) -> tuple[Any, str | None, str]:
+        """Score a legacy Word (.doc) upload with the active legacy-word model.
+
+        Separate registry identity (``legacy_word``) from the legacy Excel
+        model (``legacy_office``): the two coexist independently and neither
+        activation replaces the other. The serving gate is extension-strict:
+        ``.doc`` only. The benign training population of the Word model is
+        exclusively legacy .doc (OLE CFB), so ``.docx``/``.docm`` uploads are
+        outside the validated population and stay on their existing
+        static-analysis paths.
+        """
+        suffix = Path(file_name or "").suffix.lower()
+        if suffix != ".doc":
+            logger.info(
+                "Legacy-word ML withheld for %s: extension %r is outside the "
+                "legacy Word model's validated population (.doc only)",
+                file_name,
+                suffix,
+            )
+            return (
+                None,
+                "legacy Word model scores .doc files only; "
+                f"{suffix or 'extensionless'} files are statically analysed only",
+                "withheld",
+            )
+        return self._score_legacy_document(
+            storage_path, file_name, ".doc", "legacy_word", "legacy Word"
+        )
+
+    def _score_legacy_document(
+        self,
+        storage_path: str | None,
+        file_name: str,
+        allowed_ext: str,
+        target_analyzer: str,
+        label: str,
+    ) -> tuple[Any, str | None, str]:
+        """Shared legacy-document scoring core (Excel and Word models).
+
+        Compatibility gate -> 88-feature static extraction -> active model
+        resolved through the production registry for ``target_analyzer`` ->
+        fail-closed sidecar threshold -> engine inference -> frozen threshold
+        applied post-hoc. Failures degrade to ``withheld`` / ``unavailable``.
+        """
+        if not storage_path:
+            logger.warning("Legacy-document analysis has no storage path: %s", file_name)
+            return None, f"no storage path for {label.lower()} analysis", "unavailable"
+        try:
+            from malguard.ml.model_refresh import maybe_refresh_on_generation_change
+
+            maybe_refresh_on_generation_change(self.inference_service)
+            # Compatibility gate (raises UnsupportedFileType without a record).
+            self.inference_service.check("legacy_office", target_analyzer)
+            from malguard.ml.document_malware_features import (
+                extract_document_malware_features,
+            )
+
+            features = extract_document_malware_features(
+                Path(storage_path).read_bytes()
+            )
+            engine = self.inference_service.engine
+            record = engine.registry.get_active_for_analyzer(target_analyzer)
+            if record is None:
+                logger.info("no active %s model; ML withheld for %s", label, file_name)
+                return None, f"no active {label.lower()} model registered", "withheld"
+            threshold = self._legacy_threshold(record)
+            if threshold is None:
+                # Fail closed: a model without a usable declared threshold must
+                # not fall back to the estimator's default decision rule.
+                logger.warning(
+                    "active %s model %s v%s declares no usable threshold; "
+                    "ML withheld for %s",
+                    label,
+                    record.name,
+                    record.version,
+                    file_name,
+                )
+                return (
+                    None,
+                    f"active {label.lower()} model declares no usable threshold",
+                    "withheld",
+                )
+            result = engine.predict(
+                features,
+                model_name=record.name,
+                model_version=record.version,
+                enforce_pe_subtypes=False,
+            )
+            if result.confidence is None:
+                return None, f"{label} model produced no probability", "unavailable"
+            # Apply the frozen validation-selected threshold, unchanged.
+            result.prediction = int(result.confidence >= threshold)
+            result.threshold = threshold
+            logger.info(
+                "%s model %s v%s scored %s: probability=%.4f "
+                "threshold=%.4f prediction=%s",
+                label,
+                record.name,
+                record.version,
+                file_name,
+                result.confidence,
+                threshold,
+                result.prediction,
+            )
+            return result, None, "predicted"
+        except (UnsupportedFileType, FeatureSchemaMismatch) as exc:
+            logger.info(
+                "ML prediction withheld for %s (%s): %s",
+                file_name,
+                target_analyzer,
+                exc,
+            )
+            return None, str(exc), "withheld"
+        except Exception as exc:  # noqa: BLE001 - reported as an inconclusive run
+            logger.warning(
+                "ML prediction unavailable for %s (%s): %s",
+                file_name,
+                target_analyzer,
+                f"{type(exc).__name__}: {exc}",
+            )
+            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+
+    @staticmethod
+    def _legacy_threshold(record) -> float | None:
+        """The frozen threshold declared by the active legacy document model.
+
+        Read from the model's own sidecar in the production registry (the same
+        file the registry integrity-verified the artifact against), so the
+        decision rule lives with the model it belongs to and is never hardcoded
+        or adjusted at serving time.
+        """
+        import json as _json
+
+        try:
+            sidecar = Path(record.file_path).with_suffix(".json")
+            meta = _json.loads(sidecar.read_text(encoding="utf-8-sig"))
+            threshold = meta.get("threshold")
+            if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
+                return None
+            value = float(threshold)
+            return value if 0.0 <= value <= 1.0 else None
+        except Exception:  # noqa: BLE001 - fail closed on any sidecar problem
+            return None
+
     @staticmethod
     def _pe_subtype(features: dict[str, Any], file_type: str) -> str | None:
         """The PE subtype of this upload, or ``None`` if it is not a PE.
@@ -587,8 +1101,7 @@ class AnalysisExecutor:
         try:
             return detect_pe_subtype(features).subtype.value
         except Exception:  # noqa: BLE001 - a naming failure must not fail the job
-            logger.debug("PE subtype detection failed for this upload",
-                         exc_info=True)
+            logger.debug("PE subtype detection failed for this upload", exc_info=True)
             return None
 
     @staticmethod
@@ -651,11 +1164,7 @@ class AnalysisExecutor:
             )
         elif extraction.get("status") is not None:
             status = str(extraction.get("status"))
-            kind = (
-                EventKind.FAILED
-                if status == "failed"
-                else EventKind.COMPLETED
-            )
+            kind = EventKind.FAILED if status == "failed" else EventKind.COMPLETED
             detail = {"extraction_status": status}
             error = extraction.get("extraction_error")
             if error:

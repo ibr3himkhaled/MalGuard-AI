@@ -13,8 +13,8 @@ Answer, verified live against the shipped registry and pinned here:
   then extraction (which fabricates), then the PE subtype gate: garbage
   features have no ``dd_15_size``, so the subtype is UNKNOWN and
   :class:`PESubtypeIndeterminate` refuses. A parseable win32-shaped PE does
-  detect, but its only candidate is inactive, so
-  :class:`ExperimentalCandidateInactive` refuses. Both refusals subclass
+  detect and now routes to the *active* ``win32_candidate v0.3.0``, so it is
+  scored -- characterised below. Subtype refusals subclass
   ``UnsupportedFileType``, so the executor's established handling turns them
   into ``inconclusive`` verdicts with ``ml_error`` -- never benign, and never
   a prediction from fabricated features.
@@ -140,15 +140,20 @@ def test_extraction_fabricates_but_routing_refuses_garbage_pseudope(
     assert excinfo.value.decision.outcome is RoutingOutcome.INCONCLUSIVE_SUBTYPE
 
 
-def test_a_parseable_win32_pseudope_hits_the_deployment_gate_never_a_verdict(
+def test_a_parseable_win32_pseudope_reaches_the_active_win32_model(
     pe_features_from, service: InferenceService
 ) -> None:
     """The tracked truncated-but-parseable fixture detects as win32 (is_pe=1.0,
-    machine 332). Routing *selects* its model -- ``PREDICT`` with the label
-    ``win32_candidate v0.1.0`` -- because selection is a capability decision;
-    the deployment gate then refuses the invocation because that candidate is
-    inactive. Selection and deployment are deliberately separate decisions,
-    and both are pinned."""
+    machine 332). Routing *selects* ``win32_candidate v0.3.0`` because selection
+    is a capability decision.
+
+    Since v0.3.0 is the *active* Win32 model, the deployment gate now permits the
+    invocation, so a fabricated vector from a truncated PE is scored (currently
+    Likely Benign, confidence ~0.16). This is pinned deliberately: garbage with no
+    data directories is still refused at the subtype gate by the previous test,
+    but a structurally valid header is enough to reach the model. Selection and
+    deployment remain separate decisions, and both are characterised here.
+    """
     features = pe_features_from("bytes_pe_truncated_300.bin")
     assert features.get("is_pe") == 1.0
     detection = detect_pe_subtype(features)
@@ -156,12 +161,12 @@ def test_a_parseable_win32_pseudope_hits_the_deployment_gate_never_a_verdict(
 
     decision = route_pe(features, service.pe_models())
     assert decision.outcome is RoutingOutcome.PREDICT
-    assert decision.model_label == "win32_candidate v0.1.0"
+    assert decision.model_label == "win32_candidate v0.3.0"
 
-    with pytest.raises(ExperimentalCandidateInactive) as excinfo:
-        service.predict(features, file_type="pe", target_analyzer="pe")
-    assert isinstance(excinfo.value, UnsupportedFileType)
-    assert "win32_candidate v0.1.0" in str(excinfo.value)
+    result = service.predict(features, file_type="pe", target_analyzer="pe")
+    assert result.model_name == "win32_candidate"
+    assert result.model_version == "0.3.0"
+    assert 0.0 <= float(result.confidence) <= 1.0
 
 
 def test_the_history_fallback_needs_an_empty_pe_registry_and_this_one_is_not(
@@ -181,21 +186,23 @@ def test_the_history_fallback_needs_an_empty_pe_registry_and_this_one_is_not(
 # ------------------------ the adjacent universal-target gap (characterized)
 
 
-def test_the_universal_target_accepts_and_scores_a_fabricated_pdf_vector(
+def test_the_universal_target_refuses_a_fabricated_pdf_vector_and_the_pdf_target_scores_it(
     tmp_path: Path,
 ) -> None:
     """Characterized boundary, deliberately not fixed this sprint.
 
     A ``%PDF``-magic upload with a garbage body is accepted by detection (a
     documented strong-signature policy), fabricates a 193/231 key universal
-    vector (is_pe=0.0), passes the universal contract's required keys, and the
-    shipped active universal model returns a prediction for it. No vector-level
+    vector (is_pe=0.0), passes the contract's required keys, and the active
+    model of the target family returns a prediction for it. No vector-level
     separation exists between "thrember processed real pdf bytes" and "thrember
     processed a garbage claim": the 38 absent keys are identical for both
     because non-PE rows legitimately carry them empty. Any gate there would
-    change verdicts for the population the universal model serves, so the
-    recommendation is measurement-first (see
-    docs/ml/UNIVERSAL_PE_ROUTING_VALIDATION.md), not this test changing.
+    change verdicts for the population the pdf model serves, so the
+    recommendation is measurement-first, not this test changing.
+
+    Since the dedicated ``pdf`` family split, the universal target refuses the
+    type outright; the fabrication boundary lives with the pdf target now.
     """
     blob = b"%PDF-1.7\n" + b"garbage body, definitely not a document \x00\x01\x02 " * 16
     detector_result = file_type_detector.detect_from_bytes(blob, "red.pdf")
@@ -207,13 +214,15 @@ def test_the_universal_target_accepts_and_scores_a_fabricated_pdf_vector(
     report = check_feature_schema(
         features,
         list(UNIVERSAL_SCHEMA.feature_names),
-        model_label="universal v1.0",
+        model_label="pdf_malware_candidate v0.3.0",
         required_names=UNIVERSAL_SCHEMA.required_keys,
     )
     assert report.compatible, f"assumed fabrication acceptance: {report.describe()}"
     assert features.get("is_pe") == 0.0
 
     service = InferenceService()
-    result = service.predict(features, file_type="pdf", target_analyzer="universal")
-    assert result.model_name == "xgboost"
+    with pytest.raises(UnsupportedFileType):
+        service.predict(features, file_type="pdf", target_analyzer="universal")
+    result = service.predict(features, file_type="pdf", target_analyzer="pdf")
+    assert result.model_name == "pdf_malware_candidate"
     assert result.prediction in (0, 1)

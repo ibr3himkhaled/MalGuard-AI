@@ -62,6 +62,9 @@ services:
       MALGUARD_QUARANTINE_DIR: /srv/data/quarantine
       MALGUARD_REPORT_DIR: /srv/data/reports
       MALGUARD_MODEL_DIR: /srv/models
+      # Experimental candidates are discovered, never served from here. The value
+      # must match the read-only mount below; see resolve_experimental_root.
+      MALGUARD_EXPERIMENTAL_MODEL_DIR: /srv/experiments
       MALGUARD_DATASET_DIR: /srv/datasets
       MALGUARD_LOG_FILE: /srv/data/logs/malguard.log
 
@@ -116,6 +119,12 @@ services:
       # the artefact it is being scored against. The host path is overridable so
       # a deployment does not have to keep the models inside the source tree.
       - ${MALGUARD_MODEL_HOST_DIR:-./models}:/srv/models:ro
+
+      # Experimental candidates, read-only. This mount makes the exact reviewed
+      # candidate discoverable by the deployment service without copying it into
+      # /srv/models (which would make it servable). It is not writable: staging
+      # and activation are separate reviewed steps and neither is automatic.
+      - ${MALGUARD_EXPERIMENTAL_HOST_DIR:-./experiments}:/srv/experiments:ro
 
     # The application only needs the port. Cap the rest: an analysis is
     # CPU-bound and a container that can see 64 cores will starve the database

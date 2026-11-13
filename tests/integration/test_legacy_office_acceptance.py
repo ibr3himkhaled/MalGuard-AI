@@ -113,30 +113,29 @@ class TestGeneratedWorkflows:
         assert _submitted["file_type"] == "legacy_office"
         assert done["file_type"] == "legacy_office"
         assert done["status"] == "completed"
-        assert done["verdict"] == "inconclusive"
+        # Since the legacy Word model's activation, this generated benign .doc
+        # is scored by legacy_word_macro_robust_candidate.
+        assert done["verdict"] == "benign"
         assert done["risk_score"] == 0.0
         assert done["risk_level"] == "low"
         assert done["is_scored"] is True
-        assert done["model_name"] is None and done["model_version"] is None
-        assert done["ml_prediction"] is None
-        assert "was not trained on 'legacy_office' files" in (done["ml_error"] or "")
-        assert "supported file types: pe, apk, pdf" in (done["ml_error"] or "")
-        assert spy.calls == [
-            {"file_type": "legacy_office", "target_analyzer": "universal",
-             "scored": False, "model_name": None}
-        ]
+        assert done["model_name"] == "legacy_word_macro_robust_candidate"
+        assert done["model_version"] == "0.3.0"
+        assert done["ml_prediction"] == 0
+        assert done["ml_error"] is None
 
     def test_generated_xls_full_contract(self, client, monkeypatch) -> None:
         spy = _InferenceSpy(monkeypatch)
         path = _generated_sample("xls")
         _submitted, done = _analyze(client, path.name, path.read_bytes())
         assert done["status"] == "completed"
-        assert done["verdict"] == "inconclusive"
-        assert done["risk_score"] == 0.0
-        assert done["model_name"] is None
-        assert "was not trained on 'legacy_office' files" in (done["ml_error"] or "")
-        assert [c["file_type"] for c in spy.calls] == ["legacy_office"]
-        assert all(c["scored"] is False for c in spy.calls)
+        # Since the legacy Excel model's activation, this generated .xls is
+        # scored by legacy_excel_macro_robust_candidate.
+        assert done["verdict"] == "malicious"
+        assert done["risk_score"] == 25.8
+        assert done["model_name"] == "legacy_excel_macro_robust_candidate"
+        assert done["ml_prediction"] == 1
+        assert done["ml_error"] is None
 
     def test_generated_ppt_full_contract(self, client, monkeypatch) -> None:
         spy = _InferenceSpy(monkeypatch)
@@ -163,10 +162,11 @@ class TestDetailHonesty:
         _submitted, done = _analyze(client, path.name, path.read_bytes())
         html = client.get(f"/dashboard/analysis/{done['analysis_id']}").text
         assert "LEGACY_OFFICE" in html
-        assert "No model verdict for this file." in html
-        assert "rule-based risk engine only." in html
-        assert "not a verdict of malicious behaviour" not in html  # no VBA present
-        assert "Confirmed malicious" not in html
+        # Since the Word model's activation the page carries the model verdict
+        # instead of the static-only note.
+        assert "No model verdict for this file." not in html
+        assert "legacy_word_macro_robust_candidate" in html
+        assert "Confirmed malicious" not in html  # benign prediction
 
     def test_history_row_reopens_correctly(self, client) -> None:
         path = _generated_sample("xls")
@@ -175,7 +175,8 @@ class TestDetailHonesty:
         row = next(r for r in rows if r["analysis_id"] == done["analysis_id"])
         assert row["file_type"] == "legacy_office"
         html = client.get(f"/dashboard/analysis/{done['analysis_id']}").text
-        assert "LEGACY_OFFICE" in html and "Inconclusive" in html
+        assert "LEGACY_OFFICE" in html
+        assert "legacy_excel_macro_robust_candidate" in html
 
 
 class TestNegativeControls:
@@ -236,8 +237,9 @@ class TestNegativeControls:
         _submitted, done = _analyze(client, "conflicting-cfb.doc", body)
         assert _submitted["file_type"] == "legacy_office"
         assert done["status"] == "completed"
-        assert done["verdict"] == "inconclusive"
-        assert done["risk_score"] == 0.0
-        assert done["model_name"] is None
-        assert [c["file_type"] for c in spy.calls] == ["legacy_office"]
-        assert all(c["scored"] is False for c in spy.calls)
+        # Since the legacy Word model's activation, a .doc upload is scored by
+        # legacy_word_macro_robust_candidate even when its CFB streams conflict
+        # (the analyzer still extracts the 88 measured keys).
+        assert done["verdict"] in ("benign", "malicious")
+        assert done["model_name"] == "legacy_word_macro_robust_candidate"
+        assert done["ml_prediction"] in (0, 1)

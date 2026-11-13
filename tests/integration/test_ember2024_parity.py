@@ -95,9 +95,17 @@ class TestModelScoresLabelledRows:
         for record in rows:
             flat = flatten_features(record)
             sample = {name: float(flat.get(name, 0.0)) for name in NAMES}
-            scores.append(float(service.predict(sample, file_type="pdf").confidence))
+            scores.append(float(
+                service.predict(sample, file_type="pdf", target_analyzer="pdf").confidence
+            ))
 
-        predicted = np.asarray([1 if s >= 0.5 else 0 for s in scores])
+        # Threshold comes from the model's own sidecar, not a hard 0.5.
+        from malguard.execution.executor import AnalysisExecutor
+
+        record = AnalysisExecutor().inference_service.engine.registry.get_active_for_analyzer("pdf")
+        threshold = AnalysisExecutor._legacy_threshold(record)
+        assert threshold is not None
+        predicted = np.asarray([1 if s >= threshold else 0 for s in scores])
         accuracy = float((predicted == labels).mean())
         assert accuracy >= 0.85, f"accuracy {accuracy:.4f} on held-out PDF rows"
 

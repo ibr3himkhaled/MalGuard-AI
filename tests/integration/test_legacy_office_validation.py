@@ -57,9 +57,13 @@ class TestWorkflowRouting:
         assert submitted["file_type"] == "legacy_office"
         assert done["file_type"] == "legacy_office"
         assert done["status"] == "completed"
-        assert done["verdict"] == "inconclusive"
+        # Since the legacy Word model's activation, a plain synthetic .doc is
+        # scored by legacy_word_macro_robust_candidate (benign here).
+        assert done["verdict"] == "benign"
         assert done["risk_score"] == 0.0
         assert done["risk_level"] == "low"
+        assert done["model_name"] == "legacy_word_macro_robust_candidate"
+        assert done["ml_prediction"] == 0
 
     def test_valid_xls_and_ppt_are_detected_and_analysed(self, client) -> None:
         for name, subtype in (("sheet.xls", "xls"), ("deck.ppt", "ppt")):
@@ -112,34 +116,44 @@ class TestMlWithholdingAndHonesty:
         submitted, done = _analyze(client, "macros.doc", data)
         assert submitted["file_type"] == "legacy_office"
         assert done["status"] == "completed"
-        assert done["risk_score"] == 12.0
-        assert done["risk_level"] == "low"
+        # Since the legacy Word model's activation, this macro-bearing
+        # synthetic .doc is scored by legacy_word_macro_robust_candidate and
+        # its bounded model signal joins the static VBA factor.
+        assert done["risk_score"] == 41.9
+        assert done["risk_level"] == "medium"
         assert done["is_scored"] is True
         assert done["risk_score_basis"] == (
-            "static analysis indicators only; no model prediction was available"
+            "static analysis indicators plus one bounded model signal"
         )
-        assert done["verdict"] == "inconclusive"
-        assert done["is_malicious"] is None
+        assert done["verdict"] == "malicious"
+        assert done["is_malicious"] is True
         breakdown = done["breakdown"]
-        assert len(breakdown) == 1
-        finding = breakdown[0]
-        assert finding["factor_name"] == "Office Macro Project (VBA)"
-        assert finding["contribution"] == 12.0
+        assert len(breakdown) == 2
+        finding = next(
+            f for f in breakdown
+            if f["factor_name"] == "Office Macro Project (VBA)"
+        )
         assert "not a verdict of malicious behaviour" in finding["description"]
-        # ML withholding, stated rather than hidden.
-        assert done["ml_prediction"] is None
-        assert done["model_name"] is None
-        assert "was not trained on 'legacy_office' files" in (done["ml_error"] or "")
+        # ML scoring, stated plainly.
+        assert done["ml_prediction"] == 1
+        assert done["model_name"] == "legacy_word_macro_robust_candidate"
+        assert done["ml_error"] is None
 
     def test_embedded_object_fixture_scores_the_embedded_factor(self, client) -> None:
         data = build_legacy_office_cfb_fixture("xls", embedded=True)
         _submitted, done = _analyze(client, "booklet.xls", data)
         assert done["status"] == "completed"
+        # Since the legacy Excel model's activation, the bounded model signal
+        # joins the static embedded-object factor.
         contributions = {
             f["factor_name"]: f["contribution"] for f in done["breakdown"]
         }
-        assert contributions == {"Embedded Objects": 6.0}
-        assert done["risk_score"] == 6.0
+        assert contributions == {
+            "Model prediction (malicious)": 0.4,
+            "Embedded Objects": 6.0,
+        }
+        assert done["risk_score"] == 6.4
+        assert done["model_name"] == "legacy_excel_macro_robust_candidate"
 
     def test_detail_page_states_static_only_and_not_a_verdict(self, client) -> None:
         data = build_legacy_office_cfb_fixture("doc", vba=True)
@@ -162,13 +176,13 @@ class TestMlWithholdingAndHonesty:
         assert {"legacy_office", "ooxml"} & typed == {"legacy_office"}
         assert first["analysis_id"] and second["analysis_id"]
 
-    def test_inactive_document_candidates_are_not_invoked(self, client) -> None:
-        """No legacy Office model exists; the active model must not score."""
+    def test_ppt_is_not_scored_by_the_legacy_models(self, client) -> None:
+        """No legacy model scores .ppt: the extension gate withholds ML."""
         data = build_legacy_office_cfb_fixture("ppt")
         _submitted, done = _analyze(client, "deck.ppt", data)
-        assert done["model_name"] is None          # no model, active or not
+        assert done["model_name"] is None          # no model invoked
         assert done["model_version"] is None
         assert done["ml_prediction"] is None
-        assert "was not trained on 'legacy_office' files" in (done["ml_error"] or "")
-        # The inference refusal mentions the same supported set as production.
-        assert "supported file types: pe, apk, pdf" in (done["ml_error"] or "")
+        # The extension gate states its scope rather than hiding the refusal.
+        assert "scores .xls files only" in (done["ml_error"] or "")
+        assert ".ppt files are statically analysed only" in (done["ml_error"] or "")

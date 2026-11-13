@@ -212,6 +212,13 @@ class _PredictRecorder:
 def recording_ml(monkeypatch: pytest.MonkeyPatch) -> _PredictRecorder:
     recorder = _PredictRecorder()
     monkeypatch.setattr(executor_module.InferenceService, "predict", recorder)
+    # The pdf routing branch bypasses InferenceService.predict; the recorder
+    # must cover it too so the parity matrix sees the same seam either way.
+    monkeypatch.setattr(
+        executor_module.AnalysisExecutor,
+        "_predict_pdf",
+        staticmethod(lambda features, file_name: (recorder(features), None, "predicted")),
+    )
     return recorder
 
 

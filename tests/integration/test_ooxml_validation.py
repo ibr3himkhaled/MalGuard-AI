@@ -286,7 +286,8 @@ class TestRealFileRegression:
         assert submitted["file_type"] == "pdf"
         assert done["status"] == "completed"
         assert done["ml_prediction"] is not None
-        assert done["model_name"] == "xgboost"
+        # The dedicated pdf family serves PDF since the pdf pipeline split.
+        assert done["model_name"] == "pdf_malware_candidate"
         assert done["is_scored"] is True
 
     def test_real_apk_keeps_production_inference(self, client) -> None:

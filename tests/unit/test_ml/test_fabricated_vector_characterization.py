@@ -164,7 +164,7 @@ def scored(tmp_path: Path, service: InferenceService):
             "validate": analyzer.validate(path),
             "features": features,
             "predict": service.predict(
-                features, file_type=detect.file_type, target_analyzer="universal"
+                features, file_type=detect.file_type, target_analyzer=detect.file_type
             ),
         }
 
@@ -226,7 +226,7 @@ def test_every_pdf_signature_claim_reaches_inference(
     assert outcome["validate"].valid
     features = outcome["features"]
     required, optional = _universal_state(features)
-    assert (required, optional) == (55, 138)
+    assert (required, optional) == (55, 176)
     report = check_feature_schema(
         features,
         list(FLATTENED_UNIVERSAL),
@@ -242,7 +242,7 @@ def test_the_static_layer_sees_structural_emptiness_the_contract_hides(
 ) -> None:
     """The measurable structural facts live in the *static* layer, and only
     for PDF: the fabricated four cases all produce vectors of identical
-    contract shape (193 universal keys) while the static layer separates
+    contract shape (231 universal keys) while the static layer separates
     'no objects at all' from 'a parseable document'."""
     signature_only = PDFAnalyzer().extract_features(_write(tmp_path, b"%PDF-1.7", "a.pdf"))
     valid = PDFAnalyzer().extract_features(_write(tmp_path, minimal_valid_pdf(), "b.pdf"))
@@ -252,7 +252,7 @@ def test_the_static_layer_sees_structural_emptiness_the_contract_hides(
     # consumes: schema shape cannot carry the distinction the static layer sees.
     required_only = {k for k in signature_only if k in FLATTENED_UNIVERSAL}
     required_valid = {k for k in valid if k in FLATTENED_UNIVERSAL}
-    assert len(required_only) == len(required_valid) == 193
+    assert len(required_only) == len(required_valid) == len(FLATTENED_UNIVERSAL) == 231
 
 
 def test_apk_confirmation_checks_entry_presence_not_manifest_meaning(
@@ -299,9 +299,13 @@ def test_a_structurally_confirmed_out_of_scope_family_is_refused_before_inferenc
     """Control: an OOXML package is *structurally confirmed* (content types +
     family root), yet the universal compatibility record refuses the type --
     which is exactly what keeps this family out of the fabricated-vector
-    path. Declared scope of the active universal model: pdf, apk and pe."""
+    path. Declared scope of the universal model is pe (pdf moved to its own
+    dedicated family); APK is served
+    by its own contract and is equally outside this one."""
     record = get_compatibility("universal")
-    assert set(record.supported_file_types) == {"pdf", "apk", "pe"}
+    assert set(record.supported_file_types) == {"pe"}
+    assert not record.supports("apk")
+    assert set(get_compatibility("apk").supported_file_types) == {"apk"}
     assert not record.supports("ooxml")
     path = _write(tmp_path, ooxxml_confirmed_package(), "doc.docx")
     from malguard.analyzers.ooxml.analyzer import OOXMLAnalyzer

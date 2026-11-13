@@ -192,6 +192,36 @@ def universal_capability(name: str = "universal_fixture", version: str = "1.0",
     )
 
 
+def apk_capability(name: str = "apk_fixture", version: str = "1.0",
+                   is_active: bool = False, metrics: dict | None = None,
+                   defects: list[str] | None = None) -> ModelCapability:
+    """An ``apk``-contract capability.
+
+    APK uploads are served exclusively by this contract: the universal models keep
+    their PE/PDF population and must never be handed an APK.
+    """
+    return ModelCapability.from_sidecar(
+        sidecar(
+            name=name, version=version, contract="apk", is_active=is_active,
+            metrics=metrics, defects=defects,
+        ),
+        artifact_state="verified",
+    )
+
+
+def pdf_capability(name: str = "pdf_fixture", version: str = "1.0",
+                   is_active: bool = False, metrics: dict | None = None,
+                   defects: list[str] | None = None) -> ModelCapability:
+    """A ``pdf``-contract capability (the dedicated PDF family)."""
+    return ModelCapability.from_sidecar(
+        sidecar(
+            name=name, version=version, contract="pdf", is_active=is_active,
+            metrics=metrics, defects=defects,
+        ),
+        artifact_state="verified",
+    )
+
+
 # =========================================================== 1. discovery (§8)
 
 
@@ -487,29 +517,40 @@ class TestCapabilityContract:
     def test_per_format_evaluation_is_read_from_structured_metrics(self) -> None:
         """A per-format metric key is a measurement; a prose sentence is not.
 
-        ``xgboost v1.0`` is the only shipped artifact that records these, and it
-        records real ones. The other two record a single pooled number and say in
-        prose that "per-format reproduction covers pdf and apk only" -- a sentence
-        about what the *harness* supports, which says nothing about which model it
-        scored. Parsing it would have credited all three models with an evaluation
-        only one of them has.
+        ``xgboost v1.0`` records real per-format numbers. Since APK moved to its own
+        contract and PDF moved to the dedicated ``pdf`` family, a ``pdf_test_auc_roc``
+        key on a universal model is a historical measurement *outside* the population
+        the contract may now serve, so it is reported as a metric but never as a PDF
+        capability.
         """
         cap = universal_capability(metrics={
             "test_auc_roc": {"value": 0.99, "evidence_class": "C"},
             "pdf_test_auc_roc": {"value": 0.98, "evidence_class": "A"},
             "apk_test_auc_roc": {"value": 0.95, "evidence_class": "A"},
         })
-        assert cap.evaluated_on.formats == ("apk", "pdf")
+        # Neither pdf nor apk is in the served population any more.
+        assert cap.evaluated_on.formats == ()
+        assert cap.evaluated_on.formats_state is EvidenceState.UNKNOWN
+        assert not any(f in ("pe", "apk", "pdf") for f, _m, _c in cap.per_format_metrics)
+        # The APK and PDF metrics are recorded, but those formats are no longer served.
+        assert "apk" not in cap.supported_for_inference.formats
+        assert "pdf" not in cap.supported_for_inference.formats
+
+    def test_a_pdf_contract_reports_pdf_evaluation(self) -> None:
+        cap = pdf_capability(metrics={
+            "pdf_test_auc_roc": {"value": 0.98, "evidence_class": "A"},
+        })
+        assert cap.evaluated_on.formats == ("pdf",)
         assert cap.evaluated_on.formats_state is EvidenceState.VALIDATED
         assert ("pdf", "auc_roc", "A") in cap.per_format_metrics
-        # A pooled metric is not a per-format one.
-        assert not any(f == "pe" for f, _m, _c in cap.per_format_metrics)
 
     def test_a_model_with_no_per_format_metric_reports_unknown_not_all(self) -> None:
         cap = universal_capability(metrics={"test_auc_roc": {"value": 0.99}})
         assert cap.evaluated_on.formats == ()
         assert cap.evaluated_on.formats_state is EvidenceState.UNKNOWN
-        assert "apk" in cap.supported_for_inference.formats
+        assert "pe" in cap.supported_for_inference.formats
+        assert "pdf" not in cap.supported_for_inference.formats
+        assert "apk" not in cap.supported_for_inference.formats
         assert "no per-format or per-subtype measurement" in cap.coverage_scope()
 
     def test_a_universal_contract_never_grants_pe_subtype_coverage(self) -> None:
@@ -536,10 +577,11 @@ class TestCapabilityContract:
 
     def test_apk_and_pdf_use_format_level_capability(self) -> None:
         """No one-member subtype taxonomy for formats that have no subtypes."""
-        cap = universal_capability()
-        assert cap.can_score_format("apk") is True
-        assert cap.can_score_format("pdf") is True
-        assert cap.is_pe_scoped is False
+        assert apk_capability().can_score_format("apk") is True
+        # pdf moved to its own contract; the universal record is PE-only now.
+        assert universal_capability().can_score_format("pdf") is False
+        assert apk_capability().is_pe_scoped is False
+        assert universal_capability().can_score_format("apk") is False
 
     def test_an_unlabelled_contract_serves_nothing(self) -> None:
         """A contract nobody characterised is not a contract that may serve anything."""
@@ -645,7 +687,8 @@ class TestCapabilityContract:
                 pass
 
         assert caps["xgboost"].is_active is True
-        assert caps["xgboost"].evaluated_on.formats == ("apk", "pdf")
+        # APK and PDF have their own contracts; the universal population is PE only.
+        assert caps["xgboost"].evaluated_on.formats == ()
         assert caps["lightgbm"].is_active is False
         assert caps["lightgbm"].evaluated_on.formats_state is EvidenceState.UNKNOWN
         assert caps["random_forest"].evaluated_on.formats_state is EvidenceState.UNKNOWN
@@ -757,19 +800,27 @@ class TestFormatAndSubtypeRouting:
         """DoD #5: these must keep working.
 
         They have no meaningful subtype, so the format-level claim is the whole
-        claim. Refusing them would be refusing the two formats the reproduction
-        harness actually covers.
+        claim. APK is served only by the ``apk`` contract; PDF moved to the
+        dedicated ``pdf`` family.
         """
-        decision = route(fmt, [candidate(universal_capability(name="uni"))])
+        cap = (apk_capability(name="uni") if fmt == "apk"
+               else pdf_capability(name="uni"))
+        decision = route(fmt, [candidate(cap)])
         assert decision.outcome is RoutingOutcome.PREDICT
         assert decision.model_label == "uni v1.0"
         assert decision.subtype is None
 
+    def test_pdf_no_longer_routes_through_the_universal_contract(self) -> None:
+        cap = universal_capability(name="uni", metrics={
+            "pdf_test_auc_roc": {"value": 0.98, "evidence_class": "A"}})
+        decision = route("pdf", [candidate(cap)])
+        assert decision.outcome is RoutingOutcome.UNSUPPORTED_FORMAT
+
     def test_apk_prefers_the_model_measured_on_apk(self) -> None:
         """Measured beats permitted, for the same file type."""
-        measured = universal_capability(name="measured", metrics={
+        measured = apk_capability(name="measured", metrics={
             "apk_test_auc_roc": {"value": 0.95, "evidence_class": "A"}})
-        unmeasured = universal_capability(name="unmeasured")
+        unmeasured = apk_capability(name="unmeasured")
         decision = route("apk", [candidate(unmeasured), candidate(measured)])
         assert decision.model_label == "measured v1.0"
         assert set(decision.eligible) == {"measured v1.0", "unmeasured v1.0"}
@@ -777,12 +828,12 @@ class TestFormatAndSubtypeRouting:
     def test_an_active_model_wins_over_an_inactive_one(self) -> None:
         """The operator's activation decision outranks a version number.
 
-        This is what makes the three production models -- two of them inactive --
-        resolve to the one serving traffic, which is the behaviour APK/PDF routing
-        depended on before this router existed.
+        This is what makes the APK contract resolve to the one model serving
+        traffic -- apk_candidate v0.3.0 is active while the earlier candidates are
+        not.
         """
-        active = universal_capability(name="serving", is_active=True)
-        inactive = universal_capability(name="shadow", is_active=False)
+        active = apk_capability(name="serving", is_active=True)
+        inactive = apk_capability(name="shadow", is_active=False)
         decision = route("apk", [candidate(inactive), candidate(active)])
         assert decision.model_label == "serving v1.0"
 
@@ -1016,7 +1067,7 @@ class TestSharedCapabilityPresentation:
         produces exactly the sentence the brief forbids, so the contract is rendered
         as the formats it covers instead.
         """
-        cap = universal_capability(name="xgboost", metrics={
+        cap = pdf_capability(name="xgboost", metrics={
             "pdf_test_auc_roc": {"value": 0.98, "evidence_class": "A"}})
         view = capability_view(cap)
 
@@ -1066,20 +1117,24 @@ class TestSharedCapabilityPresentation:
     def test_evaluation_coverage_reports_the_evidence_class(self) -> None:
         """A per-format number without its evidence class is a number of unknown
         standing."""
-        cap = universal_capability(metrics={
+        pdf = pdf_capability(metrics={
             "pdf_test_auc_roc": {"value": 0.98, "evidence_class": "A"},
+        })
+        apk = apk_capability(metrics={
             "apk_test_auc_roc": {"value": 0.95, "evidence_class": "C"},
         })
-        view = capability_view(cap)
-        assert ("PDF auc roc", "A") in view.evaluation_coverage
-        assert ("APK auc roc", "C") in view.evaluation_coverage
+        assert ("PDF auc roc", "A") in capability_view(pdf).evaluation_coverage
+        assert ("APK auc roc", "C") in capability_view(apk).evaluation_coverage
 
     def test_derived_formats_are_distinguished_from_recorded_ones(self) -> None:
-        """"APK, PDF, PE" and "nobody wrote that list down" look identical otherwise."""
+        """"PDF, PE" and "nobody wrote that list down" look identical otherwise."""
         cap = universal_capability()
         view = capability_view(cap)
         assert "named by the feature contract" in view.trained_formats
-        assert "APK, PDF, PE" == view.supported_formats
+        # The universal record is PE-only since the dedicated pdf family split.
+        assert "PE" == view.supported_formats
+        assert "APK" not in view.supported_formats
+        assert "PDF" not in view.supported_formats
 
 
 class TestDashboardShowsRealCapability:
@@ -1317,7 +1372,7 @@ class TestReportShowsRealCapability:
 
     def test_the_report_never_claims_a_universal_model(self) -> None:
         class Scored:
-            file_type = "pdf"
+            file_type = "pe"
             pe_subtype = None
             error = None
 
@@ -1331,7 +1386,7 @@ class TestReportShowsRealCapability:
         # The only permitted mention is the quoted script name inside a limitation.
         assert "universal model" not in text.lower()
         assert "universally" not in text.lower()
-        assert "PDF" in text  # what it actually covers, said positively
+        assert "PE" in text  # what it actually covers, said positively
 
     def test_the_report_includes_known_limitations(self) -> None:
         class Scored:
@@ -1356,8 +1411,8 @@ class TestReportShowsRealCapability:
             error = None
 
             class _ML:
-                model_name = "xgboost"
-                model_version = "1.0"
+                model_name = "pdf_malware_candidate"
+                model_version = "0.3.0"
 
             ml_result = _ML()
 

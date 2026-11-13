@@ -1,7 +1,7 @@
 {
-  "data_dir": "C:\\Users\\Ibrahim\\AppData\\Local\\Temp\\mg-workflows-01d_jm8u",
+  "data_dir": "D:\\MalGuard\\test_gui_data\\run-20261109T133026",
   "base": "http://127.0.0.1:8821",
-  "scale": 10000,
+  "scale": 0,
   "console_errors": [
     "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
     "Failed to load resource: the server responded with a status of 404 (Not Found)",
@@ -19,70 +19,70 @@
     },
     "sample_ids": [
       [
-        "seed-0000-192e64a1",
+        "seed-0000-2588cf61",
         "browser-admin"
       ],
       [
-        "seed-0001-90a714af",
+        "seed-0001-eff93477",
         "browser-analyst"
       ],
       [
-        "seed-0002-954c2cf9",
+        "seed-0002-ea5aab7a",
         "browser-analyst"
       ],
       [
-        "seed-0003-bf666901",
+        "seed-0003-7b8ffc96",
         "browser-admin"
       ],
       [
-        "seed-0004-19d78310",
+        "seed-0004-b5495aea",
         "browser-analyst"
       ],
       [
-        "seed-0005-74c60356",
+        "seed-0005-029e96a1",
         "browser-analyst"
       ]
     ],
     "edge_states": {
-      "unscored": "seed-0014-d206cef8",
-      "failed": "seed-0049-e938c5ae"
+      "unscored": "seed-0014-3a388688",
+      "failed": "seed-0049-39d09ad9"
     },
     "owned_by": {
       "browser-admin": [
-        "seed-0000-192e64a1",
-        "seed-0003-bf666901",
-        "seed-0006-cd967363"
+        "seed-0000-2588cf61",
+        "seed-0003-7b8ffc96",
+        "seed-0006-1c795fe8"
       ],
       "browser-analyst": [
-        "seed-0001-90a714af",
-        "seed-0002-954c2cf9",
-        "seed-0004-19d78310"
+        "seed-0001-eff93477",
+        "seed-0002-ea5aab7a",
+        "seed-0004-b5495aea"
       ]
     },
     "owned_counts": {
       "browser-admin": 20,
       "browser-analyst": 40
     },
-    "newest": "seed-0059-ee574c9b",
-    "oldest": "seed-0000-192e64a1",
+    "newest": "seed-0059-7f035dc8",
+    "oldest": "seed-0000-2588cf61",
     "total": 60
   },
-  "total_rows": 10060,
+  "total_rows": 60,
   "health": {
     "status": "alive"
   },
   "successful_upload": {
     "reached_detail": true,
-    "analysis_id": "e699e5d8-7be5-4a6f-a5f8-e166b392b84d",
+    "analysis_id": "ba207caf-1e6c-4ef4-83d6-128559b215b8",
     "chosen_file": "workflow_clean.exe",
-    "verdict": "Benign",
-    "body_excerpt": "MalGuard AI\nDashboard\nUpload\nReports\nModels\nAbout\nv0.1.0\nB\nbrowser-admin\nADMIN\nAnalysis Detail\n\nDetection outcome, risk factors and model attribution for this file\n\nFile: workflow_clean.exe\n|\nVerdict: Benign\n|\nModel score: 17.6%\n|\nModel: xgboost v1.0\n|\nStatus: Completed\n|\nDate: 2026-09-29\nWhy this prediction \u2014 per-prediction SHAP\n\nSigned contributions that reconstruct this prediction only, in log-odds units, measured against a zero-feature reference row. Positive values push the model toward \u201cmalicious\u201d and negative values push it away. These are model attributions, not a measure of threat severity, and they describe this file alone.\n\nunique_str_count\n-1.0573\nmachine\n-0.7600\nentropy\n-0.7432\nsubsystem\n-0.7162\ndd_3_size\n+0.4740\nhist_47\n-0.3961\navg_string_length\n+0.3773\ndd_2_virtual\n-0.3487\nnum_strings\n+0.2518\nchecksum\n+0.2250\nhist_max\n+0.2155\nstr_process\n-0.2140\nsec_0_size\n+0.2084\nsection_align\n-0.1786\ndd_6_size\n+0.1746\n\nBase value 0.0001 plus -1.5460 from all features equals -1.5459, the model\u2019s own output for this file (additivity verified, error 3.13e-07). 207 further contributing feature(s) are not listed individually.\n\nGlobal feature importance \u2014 model-wide, impurity-based\n\nA single ranking for the whole model, reported by xgboost v1.0. These are the impurity-based gains assigned to each feature during training. The same values apply to every file this model scores, so they show which features the model leans on \u2014 not why this file was scored. They are unsigned, they carry"
+    "verdict": "Inconclusive",
+    "body_excerpt": "MalGuard AI\nDashboard\nUpload\nReports\nModels\nAbout\nv0.1.0\nB\nbrowser-admin\nADMIN\nAnalysis Detail\n\nDetection outcome, risk factors and model attribution for this file\n\nFile: workflow_clean.exe\n|\nVerdict: Inconclusive\n|\nModel: none\n|\nFormat: PE\n|\nPE subtype: Unknown\n|\nStatus: Completed\n|\nDate: 2026-11-09\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict for this file. ML classification is not currently validated for this PE subtype. The PE subtype of this file could not be determined ('dd_15_size' is absent, so managed code can be neither confirmed nor ruled out; refusing to classify on machine type alone), so no registered model can be shown to cover it. The risk score below comes from the rule-based risk engine only.\n\nML classification is not currently validated for this format/subtype. Detected: PE, subtype malformed / undetermined. No registered model has been validated on PE subtype Unknown. The findings and risk score shown here come from static analysis and hold regardless.\n\nWhy this prediction \u2014 per-prediction SHAP\n\nNo per-prediction explanation is available for this file.\n\nNo verified local explanation was produced for this prediction.\n\nno ML result was produced for this analysis, so there is no model to explain. Nothing is shown in place of a missing explanation.\n\nGlobal feature importance \u2014 model-wide, unknown-based\n\nNo global feature importance is available.\n\nno ML result was produced for this analysis, so there is no model t"
   },
   "checks": [
     {
       "name": "an upload submitted through the real form reaches a result page",
       "ok": true,
-      "detail": "navigated to the result for e699e5d8-7be5-4a6f-a5f8-e166b392b84d"
+      "detail": "navigated to the result for ba207caf-1e6c-4ef4-83d6-128559b215b8"
     },
     {
       "name": "the browser reports the file it was given",
@@ -91,33 +91,18 @@
     },
     {
       "name": "a completed analysis asserts a verdict",
-      "ok": true,
-      "detail": "verdict rendered as 'Benign'"
+      "ok": false,
+      "detail": "verdict rendered as 'Inconclusive'"
     },
     {
       "name": "a completed analysis is not left 'inconclusive'",
-      "ok": true,
-      "detail": "verdict rendered as 'Benign'"
+      "ok": false,
+      "detail": "verdict rendered as 'Inconclusive'"
     },
     {
       "name": "a completed analysis shows no failure notice",
       "ok": true,
       "detail": "no failure notice on a completed analysis"
-    },
-    {
-      "name": "a completed analysis: every data bar has a width rule",
-      "ok": true,
-      "detail": "30 of 30 bars matched a declared width rule"
-    },
-    {
-      "name": "a completed analysis: data bars honour their declared width",
-      "ok": true,
-      "detail": "worst drift 0.02px between declared share and painted width"
-    },
-    {
-      "name": "a completed analysis: bar widths are proportional, not all-or-nothing",
-      "ok": true,
-      "detail": "declared shares [3.0, 3.0, 3.0, 3.0, 4.0, 5.0]"
     },
     {
       "name": "a scored-nothing analysis is inconclusive",
@@ -187,7 +172,7 @@
     {
       "name": "the history states how many rows the query matched",
       "ok": true,
-      "detail": "page reports 10061 total"
+      "detail": "page reports 61 total"
     },
     {
       "name": "the paginated history renders rows",
@@ -197,52 +182,52 @@
     {
       "name": "the history has pager links",
       "ok": true,
-      "detail": "9 page links rendered"
+      "detail": "5 page links rendered"
     },
     {
       "name": "the malicious filter is consistent with what it renders",
       "ok": true,
-      "detail": "25 rows of 2527, badges ['malicious']"
+      "detail": "25 rows of 27, badges ['malicious']"
     },
     {
       "name": "the malicious filter reports a different total than no filter",
       "ok": true,
-      "detail": "unfiltered 10061 vs malicious 2527"
+      "detail": "unfiltered 61 vs malicious 27"
     },
     {
       "name": "the benign filter is consistent with what it renders",
       "ok": true,
-      "detail": "25 rows of 2528, badges ['benign']"
+      "detail": "25 rows of 27, badges ['benign']"
     },
     {
       "name": "the benign filter reports a different total than no filter",
       "ok": true,
-      "detail": "unfiltered 10061 vs benign 2528"
+      "detail": "unfiltered 61 vs benign 27"
     },
     {
       "name": "the inconclusive filter is consistent with what it renders",
       "ok": true,
-      "detail": "25 rows of 2504, badges ['inconclusive']"
+      "detail": "5 rows of 5, badges ['inconclusive']"
     },
     {
       "name": "the inconclusive filter reports a different total than no filter",
       "ok": true,
-      "detail": "unfiltered 10061 vs inconclusive 2504"
+      "detail": "unfiltered 61 vs inconclusive 5"
     },
     {
       "name": "the failed filter is consistent with what it renders",
       "ok": true,
-      "detail": "25 rows of 2502, badges ['failed']"
+      "detail": "2 rows of 2, badges ['failed']"
     },
     {
       "name": "the failed filter reports a different total than no filter",
       "ok": true,
-      "detail": "unfiltered 10061 vs failed 2502"
+      "detail": "unfiltered 61 vs failed 2"
     },
     {
       "name": "the four verdict totals add up to the unfiltered total",
       "ok": true,
-      "detail": "malicious+benign+inconclusive+failed = 10061, unfiltered = 10061"
+      "detail": "malicious+benign+inconclusive+failed = 61, unfiltered = 61"
     },
     {
       "name": "a combined verdict+file_type filter stays consistent",
@@ -252,12 +237,12 @@
     {
       "name": "a deep page renders rows",
       "ok": true,
-      "detail": "page 398 of ~403 rendered 25 rows"
+      "detail": "page 2 of ~3 rendered 25 rows"
     },
     {
       "name": "a page past the end is not an error",
       "ok": true,
-      "detail": "status 200 for page=903"
+      "detail": "status 200 for page=503"
     },
     {
       "name": "a page past the end lands on history, not an empty table",
@@ -327,17 +312,17 @@
     {
       "name": "both role-scoped sessions render their own history",
       "ok": true,
-      "detail": "admin 25 rows of 10061, analyst 25 rows of 40"
+      "detail": "admin 25 rows of 61, analyst 25 rows of 40"
     },
     {
       "name": "the admin's total is the whole table",
       "ok": true,
-      "detail": "admin total 10061; expected 10061 (60 fixture + 10000 scaled + 1 this run's upload)"
+      "detail": "admin total 61; expected 61 (60 fixture + 0 scaled + 1 this run's upload)"
     },
     {
       "name": "the analyst's total is smaller than the admin's",
       "ok": true,
-      "detail": "analyst total 40 < admin total 10061"
+      "detail": "analyst total 40 < admin total 61"
     },
     {
       "name": "the analyst's total matches the rows it owns",
@@ -356,213 +341,33 @@
     }
   ],
   "bar_widths": {
-    "a completed analysis": [
-      {
-        "rule": "mg-contrib-1",
-        "track": 456.66,
-        "painted": 228.33
-      },
-      {
-        "rule": "mg-contrib-2",
-        "track": 456.66,
-        "painted": 164.11
-      },
-      {
-        "rule": "mg-contrib-3",
-        "track": 456.66,
-        "painted": 160.5
-      },
-      {
-        "rule": "mg-contrib-4",
-        "track": 456.66,
-        "painted": 154.66
-      },
-      {
-        "rule": "mg-contrib-5",
-        "track": 456.66,
-        "painted": 102.38
-      },
-      {
-        "rule": "mg-contrib-6",
-        "track": 456.66,
-        "painted": 85.53
-      },
-      {
-        "rule": "mg-contrib-7",
-        "track": 456.66,
-        "painted": 81.45
-      },
-      {
-        "rule": "mg-contrib-8",
-        "track": 456.66,
-        "painted": 75.3
-      },
-      {
-        "rule": "mg-contrib-9",
-        "track": 456.66,
-        "painted": 54.38
-      },
-      {
-        "rule": "mg-contrib-10",
-        "track": 456.66,
-        "painted": 48.58
-      },
-      {
-        "rule": "mg-contrib-11",
-        "track": 456.66,
-        "painted": 46.53
-      },
-      {
-        "rule": "mg-contrib-12",
-        "track": 456.66,
-        "painted": 46.2
-      },
-      {
-        "rule": "mg-contrib-13",
-        "track": 456.66,
-        "painted": 45.02
-      },
-      {
-        "rule": "mg-contrib-14",
-        "track": 456.66,
-        "painted": 38.58
-      },
-      {
-        "rule": "mg-contrib-15",
-        "track": 456.66,
-        "painted": 37.72
-      },
-      {
-        "rule": "mg-imp-1",
-        "track": 504.66,
-        "painted": 504.66
-      },
-      {
-        "rule": "mg-imp-2",
-        "track": 504.66,
-        "painted": 65.59
-      },
-      {
-        "rule": "mg-imp-3",
-        "track": 504.66,
-        "painted": 45.41
-      },
-      {
-        "rule": "mg-imp-4",
-        "track": 504.66,
-        "painted": 40.36
-      },
-      {
-        "rule": "mg-imp-5",
-        "track": 504.66,
-        "painted": 40.36
-      },
-      {
-        "rule": "mg-imp-6",
-        "track": 504.66,
-        "painted": 35.31
-      },
-      {
-        "rule": "mg-imp-7",
-        "track": 504.66,
-        "painted": 30.27
-      },
-      {
-        "rule": "mg-imp-8",
-        "track": 504.66,
-        "painted": 25.22
-      },
-      {
-        "rule": "mg-imp-9",
-        "track": 504.66,
-        "painted": 25.22
-      },
-      {
-        "rule": "mg-imp-10",
-        "track": 504.66,
-        "painted": 25.22
-      },
-      {
-        "rule": "mg-imp-11",
-        "track": 504.66,
-        "painted": 20.17
-      },
-      {
-        "rule": "mg-imp-12",
-        "track": 504.66,
-        "painted": 15.13
-      },
-      {
-        "rule": "mg-imp-13",
-        "track": 504.66,
-        "painted": 15.13
-      },
-      {
-        "rule": "mg-imp-14",
-        "track": 504.66,
-        "painted": 15.13
-      },
-      {
-        "rule": "mg-imp-15",
-        "track": 504.66,
-        "painted": 15.13
-      }
-    ]
+    "a completed analysis": []
   },
-  "bar_drift_px": {
-    "a completed analysis": 0.02
-  },
-  "bar_shares": {
-    "a completed analysis": {
-      "mg-contrib": [
-        8.26,
-        8.45,
-        9.86,
-        10.12,
-        10.19,
-        10.64,
-        11.91,
-        16.49,
-        17.84,
-        18.73,
-        22.42,
-        33.87,
-        35.15,
-        35.94,
-        50.0
-      ],
-      "mg-imp": [
-        3.0,
-        4.0,
-        5.0,
-        6.0,
-        7.0,
-        8.0,
-        9.0,
-        13.0,
-        100.0
-      ]
+  "notes": [
+    {
+      "name": "a completed analysis: data bars",
+      "detail": "this result page rendered no width-classed bars, so there is nothing to measure"
     }
-  },
+  ],
   "unscored_presentation": {
-    "analysis_id": "seed-0014-d206cef8",
+    "analysis_id": "seed-0014-3a388688",
     "verdict": "Inconclusive",
-    "body_excerpt": "MalGuard AI\nDashboard\nUpload\nReports\nModels\nAbout\nv0.1.0\nB\nbrowser-admin\nADMIN\nAnalysis Detail\n\nDetection outcome, risk factors and model attribution for this file\n\nFile: sample_014.pdf\n|\nVerdict: Inconclusive\n|\nStatus: Completed\n|\nDate: 2026-09-29\n\nNo model verdict for this file. Machine-learning inference was not performed, so no malware probability is reported. No risk score was produced either, so this file has no score at all.\n\nWhy this prediction \u2014 per-prediction SHAP\n\nNo per-prediction explanation is available for this file.\n\nNo verified local explanation was produced for this prediction.\n\nNothing is shown in place of a missing explanation.\n\nGlobal feature importance \u2014 model-wide, unknown-based\n\nNo global feature importance is available.\n\nThe model that scored this file does not expose a feature-importance ranking.\n\nRisk Factors Breakdown\n\nScore basis: static analysis indicators and model signal. Observed findings are properties read out of the file; model output is a probabilistic prediction, not a confirmed behaviour. Model confidence is reported separately and is not a severity.\n\nNo risk score was produced for this file.\n\nA risk score is only reported when properties were actually extracted and scored. A missing score is not a low score.\n\nFile Metadata & Analysis\nFile Information\nName\nsample_014.pdf\nType\nDOCUMENT\nSize\n3187672 bytes\nSHA256\n04d539800b7fecee...\n\u00a9 2026 MalGuard AI. All rights reserved.\nModel xgboost v1.0 \u00b7\nno independently reproduced accuracy\n22 file ty"
+    "body_excerpt": "MalGuard AI\nDashboard\nUpload\nReports\nModels\nAbout\nv0.1.0\nB\nbrowser-admin\nADMIN\nAnalysis Detail\n\nDetection outcome, risk factors and model attribution for this file\n\nFile: sample_014.pdf\n|\nVerdict: Inconclusive\n|\nModel: none\n|\nFormat: DOCUMENT\n|\nStatus: Completed\n|\nDate: 2026-11-08\n\nModel capability: No model capability record is available for this model.\n\nNo model verdict for this file. Machine-learning inference was not performed, so no malware probability is reported. No risk score was produced either, so this file has no score at all.\n\nML classification is not currently validated for this format/subtype. Detected: DOCUMENT. The findings shown here come from static analysis and hold regardless.\n\nWhy this prediction \u2014 per-prediction SHAP\n\nNo per-prediction explanation is available for this file.\n\nNo verified local explanation was produced for this prediction.\n\nno ML result was produced for this analysis, so there is no model to explain. Nothing is shown in place of a missing explanation.\n\nGlobal feature importance \u2014 model-wide, unknown-based\n\nNo global feature importance is available.\n\nno ML result was produced for this analysis, so there is no model to explain.\n\nThis is not a finding that the model has no influential features. It means the question could not be answered for this model, so nothing is asserted about it.\n\nRisk Factors Breakdown\n\nScore basis: static analysis indicators and model signal. Observed findings are properties read out of the file; model output is a pr"
   },
   "failed_presentation": {
-    "analysis_id": "seed-0049-e938c5ae",
+    "analysis_id": "seed-0049-39d09ad9",
     "verdict": "Failed",
-    "body_excerpt": "MalGuard AI\nDashboard\nUpload\nReports\nModels\nAbout\nv0.1.0\nB\nbrowser-admin\nADMIN\nAnalysis Detail\n\nDetection outcome, risk factors and model attribution for this file\n\nFile: sample_049.exe\n|\nVerdict: Failed\n|\nStatus: Failed\n|\nDate: 2026-09-29\n\nAnalysis failed. analysis engine error: unsupported container This is not a clean result.\n\nWhy this prediction \u2014 per-prediction SHAP\n\nNo per-prediction explanation is available for this file.\n\nNo verified local explanation was produced for this prediction.\n\nNothing is shown in place of a missing explanation.\n\nGlobal feature importance \u2014 model-wide, unknown-based\n\nNo global feature importance is available.\n\nThe model that scored this file does not expose a feature-importance ranking.\n\nRisk Factors Breakdown\n\nScore basis: static analysis indicators and model signal. Observed findings are properties read out of the file; model output is a probabilistic prediction, not a confirmed behaviour. Model confidence is reported separately and is not a severity.\n\nNo risk score was produced for this file.\n\nA risk score is only reported when properties were actually extracted and scored. A missing score is not a low score.\n\nFile Metadata & Analysis\nFile Information\nName\nsample_049.exe\nType\nPE\nSize\n3945623 bytes\nSHA256\nffdfe70a3d17b36a...\n\nanalysis engine error: unsupported container\n\n\u00a9 2026 MalGuard AI. All rights reserved.\nModel xgboost v1.0 \u00b7\nno independently reproduced accuracy\n22 file types"
+    "body_excerpt": "MalGuard AI\nDashboard\nUpload\nReports\nModels\nAbout\nv0.1.0\nB\nbrowser-admin\nADMIN\nAnalysis Detail\n\nDetection outcome, risk factors and model attribution for this file\n\nFile: sample_049.exe\n|\nVerdict: Failed\n|\nModel: none\n|\nFormat: PE\n|\nPE subtype: Not determined\n|\nStatus: Failed\n|\nDate: 2026-11-09\n\nModel capability: No model capability record is available for this model.\n\nAnalysis failed. analysis engine error: unsupported container This is not a clean result.\n\nWhy this prediction \u2014 per-prediction SHAP\n\nNo per-prediction explanation is available for this file.\n\nNo verified local explanation was produced for this prediction.\n\nno ML result was produced for this analysis, so there is no model to explain. Nothing is shown in place of a missing explanation.\n\nGlobal feature importance \u2014 model-wide, unknown-based\n\nNo global feature importance is available.\n\nno ML result was produced for this analysis, so there is no model to explain.\n\nThis is not a finding that the model has no influential features. It means the question could not be answered for this model, so nothing is asserted about it.\n\nRisk Factors Breakdown\n\nScore basis: static analysis indicators and model signal. Observed findings are properties read out of the file; model output is a probabilistic prediction, not a confirmed behaviour. Model confidence is reported separately and is not a severity.\n\nNo risk score was produced for this file.\n\nA risk score is only reported when properties were actually extracted and scored. A mi"
   },
   "pending_recovery": {
     "prompts": [
       "An analysis (workflow-pending-demo) was still running when this page was reloaded.\n\nFollow its progress again?"
     ],
-    "body_excerpt": "MalGuard AI\nDashboard\nUpload\nReports\nModels\nAbout\nv0.1.0\nB\nbrowser-admin\nADMIN\nUpload File\n\nSubmit a file for static analysis and risk scoring\n\nDrag & drop your file here\n\nor click to browse\n\nChoose a file to analyse\nAnalyze File\nSupported Formats\n.7z\n.apk\n.bat\n.cmd\n.com\n.cpl\n.dll\n.exe\n.gz\n.js\n.jse\n.msi\n.ocx\n.pdf\n.ps1\n.rar\n.scr\n.sys\n.tar\n.vbs\n.wsf\n.zip\n\nMax size: 200 MB. Uploaded samples are deleted as soon as the analysis finishes; analysis metadata is retained in history.\n\nSession expired\nSign in again to follow this analysis. It is still running on the server.\nOpen the analysis resultSign i"
+    "body_excerpt": "MalGuard AI\nDashboard\nUpload\nReports\nModels\nAbout\nv0.1.0\nB\nbrowser-admin\nADMIN\nUpload File\n\nSubmit a file for static analysis and risk scoring\n\nDrag & drop your file here\n\nor click to browse\n\nChoose a file to analyse\nAnalyze File\nSupported File Types\n\nWINDOWS\n\n.exe\n.dll\n.sys\n.scr\n.cpl\n.ocx\n.com\n\nSCRIPTS\n\n.ps1\n.bat\n.cmd\n.js\n.jse\n.vbs\n.wsf\n\nDOCUMENTS\n\n.pdf\n\nOFFICE DOCUMENTS (STATIC ANALYSIS)\n\n.docx\n.docm\n.xlsx\n.xlsm\n.pptx\n.pptm\n\nLEGACY OFFICE (STATIC ANALYSIS)\n\n.doc\n.xls\n.ppt\n\nRICH TEXT (STATIC ANALYSIS)\n\n.rtf\n\nOPENDOCUMENT (STATIC ANALYSIS)\n\n.odt\n.ods\n.odp\n\nLINUX ELF (STATIC ANALYSIS)\n\n.elf\n.so"
   },
   "history_unfiltered": {
     "rows": 25,
-    "reported_total": 10061
+    "reported_total": 61
   },
   "history_pager": [
     {
@@ -582,38 +387,22 @@
       "href": "/dashboard/history?verdict=None&file_type=None&date_from=None&date_to=None&search=None&page_size=25&page=3"
     },
     {
-      "text": "4",
-      "href": "/dashboard/history?verdict=None&file_type=None&date_from=None&date_to=None&search=None&page_size=25&page=4"
-    },
-    {
-      "text": "5",
-      "href": "/dashboard/history?verdict=None&file_type=None&date_from=None&date_to=None&search=None&page_size=25&page=5"
-    },
-    {
-      "text": "6",
-      "href": "/dashboard/history?verdict=None&file_type=None&date_from=None&date_to=None&search=None&page_size=25&page=6"
-    },
-    {
-      "text": "7",
-      "href": "/dashboard/history?verdict=None&file_type=None&date_from=None&date_to=None&search=None&page_size=25&page=7"
-    },
-    {
       "text": "Next",
       "href": "/dashboard/history?verdict=None&file_type=None&date_from=None&date_to=None&search=None&page_size=25&page=2"
     }
   ],
   "history_filter_totals": {
-    "": 10061,
-    "malicious": 2527,
-    "benign": 2528,
-    "inconclusive": 2504,
-    "failed": 2502
+    "": 61,
+    "malicious": 27,
+    "benign": 27,
+    "inconclusive": 5,
+    "failed": 2
   },
   "history_deep_page": {
-    "requested_page": 398,
-    "expected_page_count": 403,
+    "requested_page": 2,
+    "expected_page_count": 3,
     "rows": 25,
-    "total_rows_estimate": 10060
+    "total_rows_estimate": 60
   },
   "auth_expiry": {
     "status": 200,
@@ -623,7 +412,7 @@
   },
   "role_scoped_sessions": {
     "admin_rows": 25,
-    "admin_total": 10061,
+    "admin_total": 61,
     "analyst_rows": 25,
     "analyst_total": 40,
     "fixture_owned_counts": {
@@ -632,12 +421,12 @@
     }
   },
   "summary": {
-    "result": "PASS",
-    "total": 55,
-    "passed": 55,
-    "failed": 0,
-    "total_rows": 10060,
-    "scale": 10000,
+    "result": "FAIL",
+    "total": 52,
+    "passed": 50,
+    "failed": 2,
+    "total_rows": 60,
+    "scale": 0,
     "external_requests": 0,
     "page_errors": [],
     "console_errors": [

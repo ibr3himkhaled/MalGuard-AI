@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi.testclient import TestClient
 
 from malguard.ml.compatibility import (
@@ -9,18 +11,154 @@ from malguard.ml.compatibility import (
     get_compatibility,
     is_supported,
 )
-from tests.conftest import requires_models  # noqa: E402
 
-#: This module asserts properties of the shipped deployment, not of the
-#: source. The guard skips it where those artefacts are absent -- a clean
-#: checkout and every CI runner -- and asserts normally where they exist.
-pytestmark = requires_models
+#: Expected compatibility policy per target analyzer.
+#: This is the authoritative source derived from MODEL_COMPATIBILITY.
+EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
+    "universal": {
+        "supported_file_types": ("pe",),
+        "unsupported_file_types": (
+            "pdf",
+            "apk",
+            "script",
+            "archive",
+            "unknown",
+            "ooxml",
+            "legacy_office",
+            "rtf",
+            "odf",
+            "elf",
+            "msi",
+        ),
+        "schema_version": "1.0.0",
+    },
+    "pdf": {
+        "supported_file_types": ("pdf",),
+        "unsupported_file_types": (
+            "pe",
+            "apk",
+            "script",
+            "archive",
+            "unknown",
+            "ooxml",
+            "legacy_office",
+            "rtf",
+            "odf",
+            "elf",
+            "msi",
+        ),
+        "schema_version": "1.0.0",
+    },
+    "apk": {
+        "supported_file_types": ("apk",),
+        "unsupported_file_types": (
+            "pe",
+            "pdf",
+            "script",
+            "archive",
+            "unknown",
+            "ooxml",
+            "legacy_office",
+            "rtf",
+            "odf",
+            "elf",
+            "msi",
+        ),
+        "schema_version": "1.0.0",
+    },
+    "elf": {
+        "supported_file_types": ("elf",),
+        "unsupported_file_types": (
+            "pe",
+            "apk",
+            "pdf",
+            "script",
+            "archive",
+            "ooxml",
+            "legacy_office",
+            "rtf",
+            "odf",
+            "msi",
+            "unknown",
+        ),
+        "schema_version": "0.2.0",
+    },
+    "win64": {
+        "supported_file_types": ("pe",),
+        "unsupported_file_types": (
+            "apk",
+            "pdf",
+            "script",
+            "archive",
+            "ooxml",
+            "legacy_office",
+            "rtf",
+            "odf",
+            "elf",
+            "msi",
+            "unknown",
+        ),
+        "schema_version": "3.0.0",
+    },
+    "script": {
+        "supported_file_types": ("script",),
+        "unsupported_file_types": (
+            "pe",
+            "apk",
+            "pdf",
+            "archive",
+            "ooxml",
+            "legacy_office",
+            "rtf",
+            "odf",
+            "elf",
+            "msi",
+            "unknown",
+        ),
+        "schema_version": "0.1.0",
+    },
+    "legacy_office": {
+        "supported_file_types": ("legacy_office",),
+        "unsupported_file_types": (
+            "pe",
+            "apk",
+            "pdf",
+            "script",
+            "archive",
+            "ooxml",
+            "rtf",
+            "odf",
+            "elf",
+            "msi",
+            "unknown",
+        ),
+        "schema_version": "0.1.0",
+    },
+    "legacy_word": {
+        "supported_file_types": ("legacy_office",),
+        "unsupported_file_types": (
+            "pe",
+            "apk",
+            "pdf",
+            "script",
+            "archive",
+            "ooxml",
+            "rtf",
+            "odf",
+            "elf",
+            "msi",
+            "unknown",
+        ),
+        "schema_version": "0.1.0",
+    },
+}
 
-SUPPORTED = ("pe", "apk", "pdf")
-#: Refused since the migration sprint. ``legacy_office`` (and ``ooxml``,
-#: ``rtf``, ``odf``, ``elf`` and ``msi``) were never part of the training
-#: population: they are refused by the matrix, never silently unsupported.
+#: Legacy SUPPORTED/UNSUPPORTED kept for universal-specific tests.
+#: PDF moved to the dedicated `pdf` family in the PDF pipeline separation task.
+SUPPORTED = ("pe",)
 UNSUPPORTED = (
+    "pdf",
+    "apk",
     "script",
     "archive",
     "unknown",
@@ -31,6 +169,14 @@ UNSUPPORTED = (
     "elf",
     "msi",
 )
+
+
+def _ensure_all_models_have_expected_entries() -> None:
+    """Ensure every registered compatibility record has an expected entry."""
+    for target in MODEL_COMPATIBILITY:
+        assert target in EXPECTED_COMPATIBILITY, f"Missing expected compatibility for {target}"
+    for target in EXPECTED_COMPATIBILITY:
+        assert target in MODEL_COMPATIBILITY, f"Unexpected expected compatibility for {target}"
 
 
 class TestCompatibilityMatrix:
@@ -48,14 +194,22 @@ class TestCompatibilityMatrix:
             assert is_supported("universal", file_type), file_type
 
     def test_matrix_covers_every_known_file_type(self) -> None:
+        """Every registered compatibility record must cover all known file types
+        with an explicit supported/unsupported verdict."""
         for row in compatibility_matrix():
             assert set(row["file_types"]) == set(KNOWN_FILE_TYPES)
-            assert row["supported_file_types"] == list(SUPPORTED)
-            assert set(row["unsupported_file_types"]) == set(UNSUPPORTED)
+            target = row["target_analyzer"]
+            expected = EXPECTED_COMPATIBILITY[target]
+            assert row["supported_file_types"] == list(expected["supported_file_types"]), target
+            assert set(row["unsupported_file_types"]) == set(
+                expected["unsupported_file_types"]
+            ), target
 
     def test_matrix_records_the_schema_version(self) -> None:
         for row in compatibility_matrix():
-            assert row["schema_version"]
+            target = row["target_analyzer"]
+            expected = EXPECTED_COMPATIBILITY[target]
+            assert row["schema_version"] == expected["schema_version"], target
 
     def test_unknown_model_family_is_not_routable(self) -> None:
         assert get_compatibility("does-not-exist") is None
@@ -73,11 +227,19 @@ class TestCompatibilityEndpoint:
         matrix = response.json()["matrix"]
         universal = next(row for row in matrix if row["target_analyzer"] == "universal")
         assert universal["file_types"]["pe"] == "supported"
-        assert universal["file_types"]["apk"] == "supported"
-        assert universal["file_types"]["pdf"] == "supported"
+        assert universal["file_types"]["apk"] == "unsupported"
+        # PDF moved to the dedicated `pdf` family (PDF pipeline separation).
+        assert universal["file_types"]["pdf"] == "unsupported"
+        pdf = next(row for row in matrix if row["target_analyzer"] == "pdf")
+        assert pdf["file_types"]["pdf"] == "supported"
+        assert pdf["file_types"]["pe"] == "unsupported"
         assert universal["file_types"]["script"] == "unsupported"
         assert universal["file_types"]["archive"] == "unsupported"
         assert universal["file_types"]["unknown"] == "unsupported"
+        apk = next(row for row in matrix if row["target_analyzer"] == "apk")
+        assert apk["file_types"]["apk"] == "supported"
+        assert apk["file_types"]["pe"] == "unsupported"
+        assert apk["file_types"]["pdf"] == "unsupported"
 
     def test_dashboard_models_page_shows_the_matrix(self, client: TestClient) -> None:
         html = client.get("/dashboard/models").text

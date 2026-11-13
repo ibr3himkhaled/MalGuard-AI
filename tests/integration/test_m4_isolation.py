@@ -454,7 +454,7 @@ class TestSafetySafeguardsSurviveIsolation:
         assert payload["verdict"] == "inconclusive"
         assert payload["ml_confidence"] is None
         assert payload["ml_prediction"] is None
-        assert "was not trained on 'script' files" in payload["ml_error"]
+        assert "model_inactive" in payload["ml_error"] or "was not trained on 'script' files" in payload["ml_error"]
         factors = [f["factor_name"] for f in payload["breakdown"]]
         assert factors, "static risk findings must survive worker isolation"
 

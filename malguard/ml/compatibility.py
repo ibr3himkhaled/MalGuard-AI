@@ -73,19 +73,38 @@ class ModelCompatibility:
 
 
 UNIVERSAL_RATIONALE = (
-    "train_universal.py read EMBER2024 Win32/Win64/.NET, APK, PDF and ELF rows "
-    "through the byte-level thrember extractor, so pe, apk and pdf map onto that "
-    "population. `script` was never part of the training set, and an archive is "
-    "not an ELF, so neither may be scored. `ooxml` packages, `legacy_office` "
+    "train_universal.py read EMBER2024 Win32/Win64/.NET and PDF rows through "
+    "the byte-level thrember extractor, so pe and pdf map onto that population. "
+    "PDF uploads are now served exclusively by the dedicated `pdf` contract "
+    "(the dedicated PDF model family integrated in the PDF pipeline separation "
+    "task) and are therefore no longer routed here; this record keeps PE "
+    "coverage, which remains unchanged. APK uploads are served exclusively by "
+    "the dedicated `apk` contract (apk_candidate v0.3.0) and are therefore "
+    "refused here. `script` was never part of the training set, and an archive "
+    "is not an ELF, so neither may be scored. `ooxml` packages, `legacy_office` "
     "compound files, `rtf` documents and `odf` packages are analysed statically "
-    "only: no Office, RTF or ODF model is trained, registered or active, and "
-    "the document candidates stay experimental and inactive. `elf` uploads are "
-    "analysed statically only as well: the experimental ELF candidate "
-    "(elf_malware_candidate) stays inactive and no ELF model is registered or "
-    "active, so a structural verdict must never be mistaken for the ELF "
-    "candidate's output. `msi` packages join the static-only families the same "
-    "way: no MSI model is trained, registered or active, so an MSI database "
-    "inspection never produces a model verdict."
+    "only: no Office, RTF or ODF model handles those families here. `elf` "
+    "uploads are served by the dedicated ELF model family. `msi` packages join "
+    "the static-only families the same way: no MSI model is trained, registered "
+    "or active, so an MSI database inspection never produces a model verdict."
+)
+
+PDF_RATIONALE = (
+    "The dedicated PDF model family was trained on the integrated, "
+    "leakage-safe PDF-only dataset: EMBER2024 PDF rows (temporal split, "
+    "weeks 1-46 train / 47-52 validation / test weeks 1-6, external holdout "
+    "weeks 7-12) plus the CIC-Trap4Phish 2025 PDF-only subset (stratified "
+    "70/15/15 by unique SHA-256, seed 20261113), SHA-256 deduplicated with "
+    "conflicting-label hashes excluded, never relabelled. Features are the "
+    "production 231-feature EMBER2024 (thrember) contract (universal schema "
+    "1.0.0, id d0382dd831d6348a) produced by the same extraction path used at "
+    "PDF inference time, so training and serving features are identical. The "
+    "contract only scores PDF uploads; PE, APK and every other family keep "
+    "their own records. CIC labels are benchmark/directory-derived (CC BY-NC "
+    "4.0, non-commercial) and EMBER labels are provider-derived; neither is "
+    "AV-confirmed ground truth, so metrics are not real-world generalization "
+    "claims. The frozen threshold recorded in the model sidecar is applied "
+    "post-hoc at serving time."
 )
 
 ELF_RATIONALE = (
@@ -106,16 +125,82 @@ WIN64_RATIONALE = (
     "to consider it while activation still gates invocation."
 )
 
+APK_RATIONALE = (
+    "apk_candidate v0.3.0 was trained and evaluated on LAMDA Android malware dataset "
+    "through the official LAMDA-compatible apktool feature extractor (4,561 binary features). "
+    "The contract only scores APK uploads. The candidate is experimental and active, "
+    "so this record permits routing to consider it for APK files while "
+    "activation gates invocation."
+)
+
+SCRIPT_RATIONALE = (
+    "script_candidate v0.1.0 was trained and evaluated on the "
+    "wwe123/Benign_and_malicious_PowerShell_scripts corpus (30,595 rows, "
+    "26,242 after deduplication and label-conflict exclusion) through the "
+    "malguard.ml.script_features static lexical extractor (55 features). "
+    "The contract only scores script uploads (.ps1, .psm1, .psd1, .py, "
+    ".js, .mjs, .cjs, .bat, .cmd, .vbs, .vbe). The candidate is experimental "
+    "and inactive, so this record permits routing to consider it for script "
+    "files while activation gates invocation. Only PowerShell has training "
+    "coverage; other script languages are detected by the static analyzer "
+    "but receive no ML verdict from this candidate."
+)
+
+LEGACY_OFFICE_RATIONALE = (
+    "legacy_excel_macro_robust_candidate v0.3.0 was trained and validated on "
+    "Govdocs1 legacy Excel (.xls, OLE CFB) data through the static "
+    "document-malware extractor (document_malware schema 0.1.0, id "
+    "21ea8c11811f05a1; the artifact consumes FEATURE_NAMES[:88]). The contract "
+    "may only score legacy_office uploads, and only the .xls extension is "
+    "routed to it: .doc and .ppt are .xls-model out-of-population formats and "
+    "are refused by the routing branch, staying statically analysed only. "
+    "Validation selection used validation data only (validation MCC 0.9846); "
+    "the macro holdout evaluation (141/4,218 = 3.34%) was measured against "
+    "provisional benign-candidate labels, not independently confirmed benign "
+    "ground truth. Legacy Word AI remains inactive and is unaffected."
+)
+
+LEGACY_WORD_RATIONALE = (
+    "legacy_word_macro_robust_candidate v0.3.0 was trained and validated on "
+    "Govdocs1/CIC legacy Word data through the static document-malware "
+    "extractor (document_malware schema 0.1.0, id 21ea8c11811f05a1; the "
+    "artifact consumes FEATURE_NAMES[:88]). The model's benign training "
+    "population is exclusively legacy .doc (OLE CFB), so the contract may only "
+    "score legacy_office uploads, and only the .doc extension is routed to it: "
+    ".docx/.docm are outside the validated benign population and stay on their "
+    "existing static-analysis paths. Validation selection used validation data "
+    "only (validation MCC 1.0); test data had already been inspected during "
+    "repair_v2, so test metrics are not blind external validation, and the "
+    "benign macro-bearing Word population is limited. Word macro robustness "
+    "and broad real-world generalization are not established. The legacy "
+    "Excel model (legacy_excel_macro_robust_candidate v0.3.0, analyzer "
+    "'legacy_office') remains active and is a separate registry identity."
+)
+
 MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {
     "universal": ModelCompatibility(
         target_analyzer="universal",
         supported_file_types=(
             FileType.PE.value,
-            FileType.APK.value,
-            FileType.PDF.value,
         ),
         schema_version=SCHEMA_VERSION,
         rationale=UNIVERSAL_RATIONALE,
+    ),
+    "pdf": ModelCompatibility(
+        target_analyzer="pdf",
+        supported_file_types=(
+            FileType.PDF.value,
+        ),
+        schema_version=SCHEMA_VERSION,
+        rationale=PDF_RATIONALE,
+    ),
+    "apk": ModelCompatibility(
+        target_analyzer="apk",
+        supported_file_types=(
+            FileType.APK.value,
+        ),
+        schema_version="1.0.0",
+        rationale=APK_RATIONALE,
     ),
     "elf": ModelCompatibility(
         target_analyzer="elf",
@@ -132,6 +217,30 @@ MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {
         ),
         schema_version="3.0.0",
         rationale=WIN64_RATIONALE,
+    ),
+    "script": ModelCompatibility(
+        target_analyzer="script",
+        supported_file_types=(
+            FileType.SCRIPT.value,
+        ),
+        schema_version="0.1.0",
+        rationale=SCRIPT_RATIONALE,
+    ),
+    "legacy_office": ModelCompatibility(
+        target_analyzer="legacy_office",
+        supported_file_types=(
+            FileType.LEGACY_OFFICE.value,
+        ),
+        schema_version="0.1.0",
+        rationale=LEGACY_OFFICE_RATIONALE,
+    ),
+    "legacy_word": ModelCompatibility(
+        target_analyzer="legacy_word",
+        supported_file_types=(
+            FileType.LEGACY_OFFICE.value,
+        ),
+        schema_version="0.1.0",
+        rationale=LEGACY_WORD_RATIONALE,
     ),
 }
 

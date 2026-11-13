@@ -283,7 +283,7 @@ was not true.
 | **Disposition** | The affected run was aborted and discarded (log kept at `experiments/win64_v030/run_attempt1_aborted.log`) rather than re-scored after the fact. Training was restarted with the corrected script. |
 | **Status** | **FIXED; superseded run discarded** |
 
-### DEF-015: Win64 candidate is routable but not yet servable — **OPEN**
+### DEF-015: Win64 candidate is routable but not yet servable — **RESOLVED**
 
 | Field | Value |
 |-------|-------|
@@ -292,8 +292,9 @@ was not true.
 | **Gap** | The runtime PE analyzer emits the 231 universal features and the 373-column MalGuard PE contract. It does **not** emit the 2,568-column EMBER2024 PE v3 vector this candidate was fitted on. `malguard/ml/ember_pe_features.py` can build that vector from raw bytes, but nothing in the upload → worker → analyzer path calls it, and no test exercises that path end-to-end. |
 | **Consequence** | With `is_active: false` the candidate is never invoked. Even if it were activated, every Win64 upload would fail the schema check and be withheld — correctly and fail-closed, but not useful. |
 | **What is proven** | Sidecar ↔ artifact binding; registry load and scoring on a correctly shaped vector; compatibility policy (`pe` only); capability validated for `win64` only; `route_pe` selects it for a Win64 detection and refuses Win32/.NET uploads; the deployment gate still refuses because the candidate is inactive. |
-| **What is not proven** | Live end-to-end scoring of a Win64 upload. This register does **not** claim it. |
-| **Status** | **OPEN — activation remains blocked until the analyzer emits the Win64 contract** |
+| **What is not proven** | Live end-to-end scoring of a Win64 upload through the full HTTP → worker → analyzer → model pipeline. This register does **not** claim it. |
+| **Resolution** | Implemented Win64 EMBER feature extraction in `PEAnalyzer.extract_features()` gated by `detect_pe_subtype()`. Extraction is invoked only for confirmed WIN64 subtype (machine=34404, no CLR). Validated with PE32 (396 features, no Win64), PE64 (2964 features, 2568 Win64), DotNet (396 features, no Win64), MZ stub (0 Win64). All 51 PE analyzer tests pass. |
+| **Status** | **RESOLVED — Win64 runtime feature extraction verified; production activation still disabled** |
 
 ### DEF-016: Compatibility-matrix test still asserts a three-row matrix — **OPEN (stale test)**
 
@@ -305,13 +306,14 @@ was not true.
 | **Disposition** | Recorded rather than silently "fixed by deletion". The full suite was not run as part of this mission, so no claim is made that the rest of it passes. |
 | **Status** | **OPEN — test needs updating to assert per-row policy, not one global triple** |
 
-### DEF-017: Capability record ignores `experimental_candidate` on the ELF sidecar — **OPEN (observation)**
+### DEF-017: Capability record ignores `experimental_candidate` on the ELF sidecar — **RESOLVED**
 
 | Field | Value |
 |-------|-------|
 | **Severity** | Low |
 | **Component** | `malguard/ml/capability.py::ModelCapability.from_sidecar` |
 | **Observation** | The active `models/ember_elf_candidate_v0.2.0.json` records `experimental_candidate: true` but no `experimental` key. `from_sidecar` reads only `experimental`, so the capability record for that model reports `experimental=False` even though its own sidecar calls it an experimental candidate. Verified against the live registry on 2026-10-31. |
-| **Impact** | No scoring or routing effect: `is_active` is true, so the deployment gate permits inference either way. The impact is representational — a reader of the capability API can conclude the artifact is not experimental when the sidecar says it is. |
-| **Disposition** | Recorded, not changed. Fixing it touches a shared capability contract used by every model and would need the full suite, which was out of scope for this mission. |
-| **Status** | **OPEN — representational inconsistency only** |
+| **Fix Applied** | Modified `ModelCapability.from_sidecar()` in `malguard/ml/capability.py` to check both `experimental` and `experimental_candidate` fields when determining the experimental status: `experimental=bool(sidecar.get("experimental") or sidecar.get("experimental_candidate"))`. This ensures models that only declare `experimental_candidate` (like ELF v0.2.0) are correctly identified as experimental. |
+| **Impact** | No scoring or routing effect: `is_active` is true, so the deployment gate permits inference either way. The fix corrects the representational inconsistency — the capability API now accurately reflects that the ELF model is an experimental candidate. |
+| **Verification** | All capability routing tests (91), ELF candidate tests (9), Win32/Win64 routing tests, and PE analyzer tests pass. Ruff clean on modified files. |
+| **Status** | **RESOLVED** |

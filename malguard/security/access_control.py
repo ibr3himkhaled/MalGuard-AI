@@ -222,6 +222,43 @@ POLICY: tuple[Rule, ...] = (
     ),
     # -- admin: changes the system's verdict-producing behaviour ---------
     _rule("POST", "/api/v1/models/activate", "admin", "admin", "switch active model"),
+    _rule(
+        "POST",
+        "/api/v1/models/activate-exact",
+        "admin",
+        "admin",
+        "activate one exact model identity",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/models/deactivate-exact",
+        "admin",
+        "admin",
+        "deactivate one exact model identity",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/models/deactivate-subtype",
+        "admin",
+        "admin",
+        "deactivate one PE subtype without touching siblings",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/models/refresh",
+        "admin",
+        "admin",
+        "re-read lifecycle state in this API process",
+    ),
+    # Admin-only: candidate inspection re-hashes an experimental artifact and
+    # exposes its path/identity. Read-only, but not an anonymous inventory.
+    _rule(
+        "GET",
+        "/api/v1/models/candidates/{name}/{version}",
+        "admin",
+        "admin",
+        "inspect an exact experimental candidate",
+    ),
     # -- authenticated: dashboard pages ----------------------------------
     _rule("GET", "/dashboard", "authenticated", "default", "dashboard"),
     _rule("GET", "/dashboard/upload", "authenticated", "default", "upload page"),

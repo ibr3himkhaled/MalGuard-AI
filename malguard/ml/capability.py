@@ -38,6 +38,7 @@ capability from the contract, from the model's family, or from its existence.
 Inventing a plausible value for a 2024-era artifact is how a historical model
 acquires a claim nobody measured, and the resulting file would look identical to
 one built from real evidence.
+
 """
 
 from __future__ import annotations
@@ -204,6 +205,90 @@ def _format_list(
         items = list(raw)
     return tuple(sorted({str(i).strip().lower() for i in items if str(i).strip()}))
 
+
+class InvalidActivationMetadata(ValueError):
+    """Raised when activation metadata is invalid or malformed."""
+
+    def __init__(self, field: str, value: Any, reason: str) -> None:
+        self.field = field
+        self.value = value
+        self.reason = reason
+        super().__init__(
+            f"Invalid activation metadata for field '{field}': {reason} "
+            f"(got {type(value).__name__} = {value!r})"
+        )
+
+
+def parse_is_active(sidecar: Mapping[str, Any]) -> bool:
+    """Parse the activation flag from sidecar metadata with strict boolean validation.
+
+    Only actual JSON boolean values are accepted. Missing field defaults to False
+    (fail-closed). Explicit null, strings, numbers, arrays, and objects are
+    rejected to prevent silent coercion bugs (e.g., bool("false") == True).
+
+    Args:
+        sidecar: The model sidecar metadata mapping.
+
+    Returns:
+        True if the model is explicitly active, False otherwise.
+
+    Raises:
+        InvalidActivationMetadata: If the activation field is present but invalid.
+    """
+    value = sidecar.get("is_active")
+
+    # Missing field: fail-closed default to inactive
+    if "is_active" not in sidecar:
+        return False
+
+    # Explicit null is invalid metadata
+    if value is None:
+        raise InvalidActivationMetadata(
+            "is_active", None,
+            "explicit null is not a valid activation state; use true or false"
+        )
+
+    # Strict boolean check: only actual bool instances are valid
+    if not isinstance(value, bool):
+        raise InvalidActivationMetadata(
+            "is_active", value,
+            f"must be a JSON boolean (true/false), not {type(value).__name__}"
+        )
+
+    return value
+
+
+def _normalize_experimental_flag(sidecar: Mapping[str, Any]) -> bool:
+    """Normalize the experimental flag from sidecar metadata.
+
+    Reads both "experimental" and "experimental_candidate" fields.
+    Both fields must be actual boolean values; strings, numbers, or other types
+    are rejected to avoid silent coercion bugs (e.g., bool("false") == True).
+    If both fields are present and disagree, a ValueError is raised.
+
+    Args:
+        sidecar: The model sidecar metadata mapping.
+
+    Returns:
+        True if the model is experimental, False otherwise.
+    """
+    exp_val = sidecar.get("experimental")
+    exp_cand_val = sidecar.get("experimental_candidate")
+    has_exp = isinstance(exp_val, bool)
+    has_cand = isinstance(exp_cand_val, bool)
+    if has_exp and has_cand:
+        if exp_val != exp_cand_val:
+            raise ValueError(
+                f"Conflicting experimental metadata: "
+                f"experimental={exp_val}, experimental_candidate={exp_cand_val}"
+            )
+        return exp_val
+    elif has_exp:
+        return exp_val
+    elif has_cand:
+        return exp_cand_val
+    else:
+        return False
 
 
 @dataclass(frozen=True)
@@ -712,8 +797,14 @@ class ModelCapability:
             dataset_identity=prov.get("dataset") or prov.get("dataset_manifest"),
             artifact_sha256=prov.get("artifact_sha256"),
             artifact_state=artifact_state,
-            is_active=bool(sidecar.get("is_active")),
-            experimental=bool(sidecar.get("experimental")),
+            is_active=parse_is_active(sidecar),
+            # Check both "experimental" and "experimental_candidate" fields.
+            # Some sidecars (e.g., ELF v0.2.0) only have "experimental_candidate".
+            # Both fields must be actual boolean values; strings, numbers, or
+            # other types are rejected to avoid silent coercion bugs (e.g.,
+            # bool("false") == True in Python). If both fields are present and
+            # disagree, treat the metadata as invalid and raise an error.
+            experimental=_normalize_experimental_flag(sidecar),
             limitations=tuple(str(d) for d in (prov.get("defects") or ())),
             evaluation_subtypes=evaluated,
             evaluation_subtypes_state=(
@@ -833,3 +924,16 @@ class ModelCapability:
         if not self.is_active:
             return "registered - not active"
         return "active (flagged experimental)"
+
+
+__all__ = [
+    "CapabilityAxis",
+    "EvidenceState",
+    "EvaluationProvenance",
+    "ModelCapability",
+    "AXIS_TRAINED",
+    "AXIS_EVALUATED",
+    "AXIS_SUPPORTED",
+    "UNKNOWN_PROVENANCE",
+    "UNKNOWN_AXIS",
+]

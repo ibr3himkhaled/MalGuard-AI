@@ -78,6 +78,19 @@ class Settings(BaseSettings):
     upload_dir: str = "./uploads"
     quarantine_dir: str = "./quarantine"
     model_dir: str = "./models"
+    #: Explicit root for experimental candidates. Empty means the historical
+    #: ``<model_dir>/../experiments``. In a container this is mounted read-only;
+    #: it is an operator setting, never a request parameter. See
+    #: ``resolve_experimental_root`` -- candidates are discovered there, never
+    #: copied into the production directory by discovery.
+    experimental_model_dir: str = ""
+    #: Cross-process model refresh generation counter file. Empty means
+    #: ``<model_dir>/model_refresh.gen``. Used for multi-process refresh
+    #: coordination without external brokers.
+    refresh_generation_file: str = ""
+    #: Minimum seconds between generation counter file checks.
+    #: Prevents excessive I/O when polling for cross-process refresh.
+    refresh_poll_interval_seconds: float = 5.0
     dataset_dir: str = "./datasets"
     report_dir: str = "./reports"
     data_dir: str = "./data"
@@ -173,6 +186,19 @@ class Settings(BaseSettings):
     @property
     def model_path(self) -> Path:
         return Path(self.model_dir)
+
+    @property
+    def experimental_model_path(self) -> Path:
+        """Configured experimental root, or the ``experiments`` sibling.
+
+        Kept as a property rather than baked into a constant so a deployment can
+        point a read-only mount at the candidates without moving files into the
+        directory the inference service reads.
+        """
+        raw = self.experimental_model_dir.strip()
+        if raw:
+            return Path(raw).expanduser()
+        return self.model_path.parent / "experiments"
 
     @property
     def dataset_path(self) -> Path:

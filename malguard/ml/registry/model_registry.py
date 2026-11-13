@@ -4,6 +4,10 @@ import hashlib
 import hmac
 import io
 import json
+import os
+import re
+import tempfile
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
@@ -13,6 +17,7 @@ import joblib
 from config.settings import settings
 from malguard.common.utils.file_utils import safe_ensure_dir
 from malguard.core.exceptions import ModelIntegrityError
+from malguard.ml.capability import InvalidActivationMetadata, parse_is_active
 from malguard.ml.pe_subtypes import parse_supported_subtypes
 from malguard.ml.provenance import sha256_bytes, sha256_file, verify_binding
 
@@ -38,6 +43,235 @@ REQUIRED_PROVENANCE = (
 #: experiment output out of the directory the inference service reads from.
 PRODUCTION_DIRNAME = "models"
 EXPERIMENT_DIRNAME = "experiments"
+
+#: A model name or version becomes part of a filename. Reject anything that is not
+#: a plain identifier so a request cannot walk out of the registry directory with
+#: ``../`` or a path separator. This is a boundary check, not an identity check.
+_SAFE_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+#: Values that may be requested as a PE subtype. Kept here rather than importing
+#: the taxonomy so this module's identity checks stay independent of routing.
+_MAX_SUBTYPE_LEN = 64
+
+
+class ModelLifecycleError(RuntimeError):
+    """A lifecycle operation was refused or could not be verified.
+
+    ``code`` and ``http_status`` exist so the API can map a refusal to an honest
+    status without parsing a message. ``identity`` is the request that failed, not
+    a claim about what changed: by the time this is raised no successful transition
+    is being reported.
+    """
+
+    code = "model_lifecycle_error"
+    http_status = 400
+
+    def __init__(self, detail: str, *, identity: "ModelIdentity | None" = None) -> None:
+        super().__init__(detail)
+        self.detail = detail
+        self.identity = identity
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "code": self.code,
+            "detail": self.detail,
+            "identity": self.identity.as_dict() if self.identity else None,
+        }
+
+
+class ModelPathError(ModelLifecycleError):
+    code = "unsafe_model_path"
+    http_status = 400
+
+
+class ModelNotFoundError(ModelLifecycleError):
+    code = "model_not_found"
+    http_status = 404
+
+
+class ModelIdentityMismatchError(ModelLifecycleError):
+    code = "model_identity_mismatch"
+    http_status = 409
+
+
+class ModelIntegrityVerificationError(ModelLifecycleError):
+    code = "model_integrity_failed"
+    http_status = 422
+
+
+class ModelDeactivationAmbiguousError(ModelLifecycleError):
+    code = "ambiguous_deactivation"
+    http_status = 409
+
+
+class ModelPersistenceError(ModelLifecycleError):
+    code = "model_persistence_failed"
+    http_status = 500
+
+
+@dataclass(frozen=True)
+class ModelIdentity:
+    """The exact model a lifecycle operation is allowed to touch.
+
+    Every field except ``name``/``version``/``target_analyzer`` is optional so the
+    caller can assert exactly as much identity as it has evidence for. When a field
+    *is* supplied it must agree with the sidecar and the artifact; a disagreement is
+    a refusal, never a silent fallback to another version.
+    """
+
+    name: str
+    version: str
+    target_analyzer: str | None = None
+    artifact_sha256: str | None = None
+    sidecar_sha256: str | None = None
+    schema_id: str | None = None
+    contract_schema_id: str | None = None
+    feature_count: int | None = None
+    supported_pe_subtypes: tuple[str, ...] = ()
+
+    def normalised(self) -> "ModelIdentity":
+        return ModelIdentity(
+            name=self.name.strip(),
+            version=self.version.strip(),
+            target_analyzer=(
+                self.target_analyzer.strip().lower()
+                if self.target_analyzer is not None
+                else None
+            ),
+            artifact_sha256=(
+                self.artifact_sha256.strip().lower()
+                if self.artifact_sha256 is not None
+                else None
+            ),
+            sidecar_sha256=(
+                self.sidecar_sha256.strip().lower()
+                if self.sidecar_sha256 is not None
+                else None
+            ),
+            schema_id=self.schema_id.strip() if self.schema_id is not None else None,
+            contract_schema_id=(
+                self.contract_schema_id.strip()
+                if self.contract_schema_id is not None
+                else None
+            ),
+            feature_count=self.feature_count,
+            supported_pe_subtypes=tuple(
+                sorted({s.strip().lower() for s in self.supported_pe_subtypes if s.strip()})
+            ),
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "version": self.version,
+            "target_analyzer": self.target_analyzer,
+            "artifact_sha256": self.artifact_sha256,
+            "sidecar_sha256": self.sidecar_sha256,
+            "schema_id": self.schema_id,
+            "contract_schema_id": self.contract_schema_id,
+            "feature_count": self.feature_count,
+            "supported_pe_subtypes": list(self.supported_pe_subtypes),
+        }
+
+
+@dataclass(frozen=True)
+class ModelLifecycleResult:
+    """What actually happened, after reading the persisted state back."""
+
+    action: str
+    status: str
+    identity: ModelIdentity
+    active: bool
+    verified: bool
+    changed: tuple[str, ...] = field(default_factory=tuple)
+    detail: str = ""
+    sidecar_path: str | None = None
+    previous_active: bool | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.verified and self.status in {
+            "activated",
+            "already_active",
+            "deactivated",
+            "already_inactive",
+            "staged",
+            "already_staged",
+        }
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "action": self.action,
+            "status": self.status,
+            "ok": self.ok,
+            "identity": self.identity.as_dict(),
+            "active": self.active,
+            "previous_active": self.previous_active,
+            "verified": self.verified,
+            "changed": list(self.changed),
+            "detail": self.detail,
+            "sidecar_path": self.sidecar_path,
+        }
+
+
+def _safe_identifier(value: Any, field_name: str) -> str:
+    text = str(value or "").strip()
+    if (
+        not text
+        or not _SAFE_IDENTIFIER.match(text)
+        or ".." in text
+        or "/" in text
+        or "\\" in text
+    ):
+        raise ModelPathError(
+            f"{field_name} {value!r} is not a safe model identifier; expected a "
+            "name or version containing only letters, digits, '.', '_' or '-'"
+        )
+    return text
+
+
+def _normalise_subtype(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    if (
+        not text
+        or len(text) > _MAX_SUBTYPE_LEN
+        or not _SAFE_IDENTIFIER.match(text)
+    ):
+        raise ModelIdentityMismatchError(
+            f"PE subtype {value!r} is not a plain identifier"
+        )
+    return text
+
+
+def _sidecar_digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    """Replace ``path`` atomically with ``payload``.
+
+    The temporary file is created in the same directory so ``os.replace`` is a
+    rename rather than a cross-device copy. ``fsync`` before the replace means a
+    crash leaves the old *or* the new file, never a half-written one. Windows has no
+    directory fsync; that residual limitation is documented in the remediation
+    report rather than silently assumed away.
+    """
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent)
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(payload, indent=2))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        raise
 
 
 class ModelRecord:
@@ -132,9 +366,14 @@ class ModelRegistry:
         model_dir: Path | None = None,
         *,
         production: bool | None = None,
+        create: bool = True,
     ) -> None:
         self.model_dir = model_dir or settings.model_path
-        safe_ensure_dir(self.model_dir)
+        #: ``create=False`` is for read-only roots (the experimental mount). A
+        #: missing root must become a precise availability error at the call site,
+        #: not a failed ``mkdir`` during service construction.
+        if create:
+            safe_ensure_dir(self.model_dir)
         self._cache: dict[str, ModelRecord] = {}
         #: Whether this registry writes where the inference service reads. When
         #: None, inferred from the directory name - which is a guess, so callers
@@ -149,6 +388,17 @@ class ModelRegistry:
             return self.model_dir.resolve().name.lower() == PRODUCTION_DIRNAME
         except OSError:  # pragma: no cover - unresolvable path
             return False
+
+    def refresh(self) -> None:
+        """Drop this registry's loaded-model cache.
+
+        Only the *loaded records* are cached here; capability and activation are
+        read from the sidecars on every scan. Clearing this is therefore necessary
+        but not sufficient to make a running ``InferenceService`` observe a
+        lifecycle change -- :meth:`InferenceService.refresh` clears the routing
+        snapshot too. Both are documented as a pair.
+        """
+        self._cache.clear()
 
     def validate_registration(
         self,
@@ -462,8 +712,9 @@ class ModelRegistry:
         if not meta_path.exists():
             return False
         try:
-            return bool(json.loads(meta_path.read_text()).get("is_active"))
-        except (json.JSONDecodeError, OSError):
+            sidecar = json.loads(meta_path.read_text())
+            return parse_is_active(sidecar)
+        except (json.JSONDecodeError, OSError, InvalidActivationMetadata):
             return False
 
     def _verify_artifact_integrity(
@@ -640,64 +891,892 @@ class ModelRegistry:
                 )
         return None
 
-    def activate(self, name: str, version: str, target_analyzer: str) -> bool:
-        """Activate a model for a target analyzer.
+    # ------------------------------------------------------- identity helpers
 
-        For universal analyzers, only one model may be active at a time.
-        For PE analyzers, multiple models may be active simultaneously,
-        one per supported subtype. Activation deactivates only models
-        whose declared subtypes overlap with the model being activated.
+    def _model_paths(self, identity: ModelIdentity) -> tuple[Path, Path]:
+        """Resolve one exact ``name``/``version`` pair inside this registry."""
+        name = _safe_identifier(identity.name, "model name")
+        version = _safe_identifier(identity.version, "model version")
+        try:
+            root = self.model_dir.resolve()
+        except OSError as exc:  # pragma: no cover - unresolvable root
+            raise ModelPathError(f"model directory is unresolvable: {exc}") from exc
+        sidecar = self.model_dir / f"{name}_v{version}.json"
+        artifact = self.model_dir / f"{name}_v{version}.joblib"
+        for path, role in ((sidecar, "sidecar"), (artifact, "artifact")):
+            try:
+                resolved = path.resolve(strict=False)
+            except OSError as exc:
+                raise ModelPathError(f"{role} path is unresolvable: {exc}") from exc
+            # A symlink planted in the model directory must not make the
+            # operation act on a file outside it. Fail closed rather than follow.
+            if resolved.parent != root:
+                raise ModelPathError(
+                    f"{role} for {name} v{version} resolves outside {root}"
+                )
+        return sidecar, artifact
+
+    def _read_model_sidecar(
+        self, identity: ModelIdentity
+    ) -> tuple[Path, Path, dict[str, Any]]:
+        sidecar_path, artifact_path = self._model_paths(identity)
+        if not sidecar_path.is_file():
+            raise ModelNotFoundError(
+                f"{identity.name} v{identity.version} has no sidecar in "
+                f"{self.model_dir}",
+                identity=identity,
+            )
+        try:
+            meta = json.loads(sidecar_path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ModelIntegrityVerificationError(
+                f"{sidecar_path.name} is unreadable or not valid JSON: {exc}",
+                identity=identity,
+            ) from exc
+        if not isinstance(meta, dict):
+            raise ModelIntegrityVerificationError(
+                f"{sidecar_path.name} is not a JSON object", identity=identity
+            )
+        if not artifact_path.is_file():
+            raise ModelIntegrityVerificationError(
+                f"{artifact_path.name} does not exist beside its sidecar",
+                identity=identity,
+            )
+        return sidecar_path, artifact_path, meta
+
+    def _declared_subtypes(self, meta: dict[str, Any]) -> tuple[str, ...]:
+        try:
+            parsed = parse_supported_subtypes(meta.get("supported_pe_subtypes"))
+        except (ValueError, TypeError) as exc:
+            raise ModelIntegrityVerificationError(
+                f"supported_pe_subtypes is invalid: {exc}"
+            ) from exc
+        return tuple(sorted(subtype.value for subtype in parsed))
+
+    def _identity_mismatches(
+        self,
+        requested: ModelIdentity,
+        sidecar_path: Path,
+        artifact_path: Path,
+        meta: dict[str, Any],
+    ) -> list[str]:
+        """Every way ``meta``/``artifact`` disagrees with ``requested``.
+
+        Empty means the exact identity was proved. The artifact is always hashed,
+        even when the caller did not supply a digest: the binding recorded in the
+        sidecar is what makes the sidecar a statement about *this* file.
         """
-        target_path = self.model_dir / f"{name}_v{version}.json"
-        if not target_path.exists():
-            return False
+        req = requested.normalised()
+        mismatches: list[str] = []
 
-        target_meta = json.loads(target_path.read_text())
-        target_subtypes = set(target_meta.get("supported_pe_subtypes") or [])
+        if str(meta.get("name") or "") != req.name:
+            mismatches.append(
+                f"name: requested {req.name!r}, sidecar declares "
+                f"{meta.get('name')!r}"
+            )
+        if str(meta.get("version") or "") != req.version:
+            mismatches.append(
+                f"version: requested {req.version!r}, sidecar declares "
+                f"{meta.get('version')!r}"
+            )
 
-        # For non-PE analyzers, enforce single active model (legacy behavior)
-        if target_analyzer != "pe" or not target_subtypes:
-            for meta_path in self.model_dir.glob("*.json"):
-                metadata = json.loads(meta_path.read_text())
-                if metadata.get("target_analyzer") == target_analyzer:
-                    metadata["is_active"] = (meta_path == target_path)
-                    meta_path.write_text(json.dumps(metadata, indent=2))
-            self._cache.clear()
-            return True
+        declared_analyzer = str(meta.get("target_analyzer") or "").strip().lower()
+        if req.target_analyzer is not None and declared_analyzer != req.target_analyzer:
+            mismatches.append(
+                f"target_analyzer: requested {req.target_analyzer!r}, sidecar "
+                f"declares {declared_analyzer!r}"
+            )
 
-        # For PE analyzer with subtypes: deactivate only overlapping subtypes
-        for meta_path in self.model_dir.glob("*.json"):
-            metadata = json.loads(meta_path.read_text())
-            if metadata.get("target_analyzer") != target_analyzer:
-                continue
-            existing_subtypes = set(metadata.get("supported_pe_subtypes") or [])
-            # Deactivate if this model shares any subtype with the target
-            if existing_subtypes & target_subtypes:
-                metadata["is_active"] = (meta_path == target_path)
-                meta_path.write_text(json.dumps(metadata, indent=2))
+        provenance = meta.get("provenance")
+        if not isinstance(provenance, dict):
+            provenance = {}
+        recorded_digest = provenance.get("artifact_sha256")
+        actual_digest = sha256_file(artifact_path)
+        if not recorded_digest:
+            mismatches.append(
+                "sidecar records no provenance.artifact_sha256, so it is not "
+                "bound to the artifact beside it"
+            )
+        elif str(recorded_digest).strip().lower() != actual_digest:
+            mismatches.append(
+                f"artifact digest: sidecar records {str(recorded_digest)[:16]}..., "
+                f"artifact is {actual_digest[:16]}..."
+            )
+        if req.artifact_sha256 is not None and req.artifact_sha256 != actual_digest:
+            mismatches.append(
+                f"artifact digest: requested {req.artifact_sha256[:16]}..., "
+                f"artifact is {actual_digest[:16]}..."
+            )
 
-        self._cache.clear()
-        return True
+        if req.sidecar_sha256 is not None:
+            actual_sidecar = _sidecar_digest(sidecar_path)
+            if req.sidecar_sha256 != actual_sidecar:
+                mismatches.append(
+                    f"sidecar digest: requested {req.sidecar_sha256[:16]}..., "
+                    f"sidecar is {actual_sidecar[:16]}..."
+                )
 
-    def deactivate_all(self, target_analyzer: str) -> None:
-        for meta_path in self.model_dir.glob("*.json"):
-            metadata = json.loads(meta_path.read_text())
+        feature_names = meta.get("feature_names")
+        if not isinstance(feature_names, list):
+            mismatches.append("feature_names is not a list")
+        else:
+            feature_count = len(feature_names)
+            recorded_count = provenance.get("n_features")
+            if isinstance(recorded_count, int) and recorded_count != feature_count:
+                mismatches.append(
+                    f"feature count: provenance records {recorded_count}, "
+                    f"feature_names has {feature_count}"
+                )
             if (
-                metadata.get("target_analyzer") == target_analyzer
-                and metadata.get("is_active")
+                req.feature_count is not None
+                and req.feature_count != feature_count
             ):
-                metadata["is_active"] = False
-                meta_path.write_text(json.dumps(metadata, indent=2))
+                mismatches.append(
+                    f"feature count: requested {req.feature_count}, "
+                    f"model has {feature_count}"
+                )
+
+        if req.schema_id is not None:
+            recorded_schema = provenance.get("schema_id")
+            if str(recorded_schema or "") != req.schema_id:
+                mismatches.append(
+                    f"schema id: requested {req.schema_id!r}, sidecar records "
+                    f"{recorded_schema!r}"
+                )
+
+        if req.contract_schema_id is not None:
+            recorded_contract = provenance.get("contract_schema_id") or meta.get(
+                "contract_schema_id"
+            )
+            if str(recorded_contract or "") != req.contract_schema_id:
+                mismatches.append(
+                    f"contract schema id: requested {req.contract_schema_id!r}, "
+                    f"sidecar records {recorded_contract!r}"
+                )
+
+        if req.supported_pe_subtypes:
+            declared = set(self._declared_subtypes(meta))
+            if declared != set(req.supported_pe_subtypes):
+                mismatches.append(
+                    f"supported subtypes: requested "
+                    f"{sorted(req.supported_pe_subtypes)}, sidecar declares "
+                    f"{sorted(declared)}"
+                )
+
+        return mismatches
+
+    def _iter_model_sidecars(self):
+        """Yield ``(path, metadata)`` for sidecars, skipping non-model JSON."""
+        from malguard.ml.discovery import is_sidecar_name
+
+        for meta_path in sorted(self.model_dir.glob("*.json")):
+            if not is_sidecar_name(meta_path):
+                continue
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if isinstance(meta, dict):
+                yield meta_path, meta
+
+    def _persist_is_active(
+        self,
+        sidecar_path: Path,
+        *,
+        identity: ModelIdentity,
+        desired: bool,
+    ) -> dict[str, Any]:
+        """Change only the top-level ``is_active`` field, then prove it stuck.
+
+        The write is a same-directory ``os.replace`` (see
+        :func:`_atomic_write_json`). Everything else in the sidecar -- including
+        nested legacy activation metadata and the ``experimental`` flags -- is
+        compared before and after; a changed unrelated field is reported as a
+        persistence failure rather than accepted as a side effect.
+        """
+        try:
+            original = json.loads(sidecar_path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ModelPersistenceError(
+                f"cannot read {sidecar_path.name} before writing: {exc}",
+                identity=identity,
+            ) from exc
+        if not isinstance(original, dict):
+            raise ModelPersistenceError(
+                f"{sidecar_path.name} is not a JSON object", identity=identity
+            )
+        if (
+            str(original.get("name") or "") != identity.name.strip()
+            or str(original.get("version") or "") != identity.version.strip()
+        ):
+            raise ModelIdentityMismatchError(
+                f"{sidecar_path.name} no longer describes "
+                f"{identity.name} v{identity.version}",
+                identity=identity,
+            )
+
+        updated = dict(original)
+        updated["is_active"] = bool(desired)
+        try:
+            _atomic_write_json(sidecar_path, updated)
+        except OSError as exc:
+            raise ModelPersistenceError(
+                f"cannot persist is_active={desired} to {sidecar_path.name}: {exc}",
+                identity=identity,
+            ) from exc
+
+        try:
+            persisted = json.loads(sidecar_path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ModelPersistenceError(
+                f"read-back of {sidecar_path.name} failed: {exc}",
+                identity=identity,
+            ) from exc
+        if not isinstance(persisted, dict):
+            raise ModelPersistenceError(
+                f"read-back of {sidecar_path.name} is not a JSON object",
+                identity=identity,
+            )
+        if set(persisted) != set(original):
+            raise ModelPersistenceError(
+                f"read-back of {sidecar_path.name} changed the sidecar's field set",
+                identity=identity,
+            )
+        for key, value in original.items():
+            if key == "is_active":
+                continue
+            if persisted.get(key) != value:
+                raise ModelPersistenceError(
+                    f"read-back of {sidecar_path.name} changed unrelated field "
+                    f"{key!r}",
+                    identity=identity,
+                )
+        try:
+            observed = parse_is_active(persisted)
+        except InvalidActivationMetadata as exc:
+            raise ModelIntegrityVerificationError(
+                f"{sidecar_path.name} has invalid activation metadata after "
+                f"writing: {exc}",
+                identity=identity,
+            ) from exc
+        if observed != bool(desired):
+            raise ModelPersistenceError(
+                f"read-back of {sidecar_path.name} shows is_active={observed}, "
+                f"expected {bool(desired)}",
+                identity=identity,
+            )
+        return persisted
+
+    # ------------------------------------------------------------- lifecycle
+
+    def inspect_exact(self, identity: ModelIdentity) -> dict[str, Any]:
+        """Read-only inspection of one exact candidate. Never writes."""
+        req = identity.normalised()
+        sidecar_path, artifact_path, meta = self._read_model_sidecar(req)
+        mismatches = self._identity_mismatches(req, sidecar_path, artifact_path, meta)
+        provenance = meta.get("provenance")
+        if not isinstance(provenance, dict):
+            provenance = {}
+        try:
+            is_active = parse_is_active(meta)
+        except InvalidActivationMetadata as exc:
+            is_active = None
+            mismatches.append(f"activation metadata invalid: {exc}")
+        try:
+            declared_subtypes = list(self._declared_subtypes(meta))
+        except ModelIntegrityVerificationError as exc:
+            declared_subtypes = []
+            mismatches.append(exc.detail)
+        return {
+            "found": True,
+            "registry_root": str(self.model_dir),
+            "registry_kind": (
+                "production" if self.is_production_dir() else "experimental"
+            ),
+            "sidecar_path": str(sidecar_path),
+            "artifact_path": str(artifact_path),
+            "requested": req.as_dict(),
+            "identity": ModelIdentity(
+                name=str(meta.get("name") or ""),
+                version=str(meta.get("version") or ""),
+                target_analyzer=str(meta.get("target_analyzer") or ""),
+                artifact_sha256=sha256_file(artifact_path),
+                sidecar_sha256=_sidecar_digest(sidecar_path),
+                schema_id=provenance.get("schema_id"),
+                contract_schema_id=(
+                    provenance.get("contract_schema_id")
+                    or meta.get("contract_schema_id")
+                ),
+                feature_count=len(meta.get("feature_names") or []),
+                supported_pe_subtypes=tuple(declared_subtypes),
+            ).as_dict(),
+            "identity_matches": not mismatches,
+            "mismatches": mismatches,
+            "experimental": bool(meta.get("experimental")),
+            "experimental_candidate": bool(meta.get("experimental_candidate")),
+            "is_active": is_active,
+            "feature_count": len(meta.get("feature_names") or []),
+            "schema_id": provenance.get("schema_id"),
+            "contract_schema_id": (
+                provenance.get("contract_schema_id") or meta.get("contract_schema_id")
+            ),
+            "artifact_bound": bool(provenance.get("artifact_sha256"))
+            and str(provenance.get("artifact_sha256")).lower()
+            == sha256_file(artifact_path),
+            "eligible": not mismatches,
+        }
+
+    def activate_exact(self, identity: ModelIdentity) -> ModelLifecycleResult:
+        """Activate one exact model, or refuse with a typed reason.
+
+        Success means all of: the exact name/version existed, the requested
+        analyzer matched, the artifact binding verified, the target's own sidecar
+        was read back with ``is_active=true``, and every overlapping model that had
+        to be stood down was read back with ``is_active=false``.
+        """
+        req = identity.normalised()
+        if not req.target_analyzer:
+            raise ModelIdentityMismatchError(
+                "target_analyzer is required for activation; an activation "
+                "without one cannot decide which models overlap",
+                identity=req,
+            )
+        sidecar_path, artifact_path, meta = self._read_model_sidecar(req)
+        mismatches = self._identity_mismatches(req, sidecar_path, artifact_path, meta)
+        if mismatches:
+            raise ModelIdentityMismatchError(
+                f"refusing to activate {req.name} v{req.version}: "
+                + "; ".join(mismatches),
+                identity=req,
+            )
+
+        target_subtypes = set(self._declared_subtypes(meta))
+        if req.target_analyzer == "pe" and not target_subtypes:
+            raise ModelIntegrityVerificationError(
+                f"{req.name} v{req.version} is pe-scoped but declares no PE "
+                "subtypes; activating it would let it answer every PE upload",
+                identity=req,
+            )
+        try:
+            previous_active = parse_is_active(meta)
+        except InvalidActivationMetadata as exc:
+            raise ModelIntegrityVerificationError(
+                f"{sidecar_path.name} has invalid activation metadata: {exc}",
+                identity=req,
+            ) from exc
+
+        changed: list[str] = []
+        for other_path, other in self._iter_model_sidecars():
+            if other_path == sidecar_path:
+                continue
+            label = f"{other.get('name')} v{other.get('version')}"
+            if target_subtypes:
+                other_subtypes = set(self._declared_subtypes(other))
+                if not (other_subtypes & target_subtypes):
+                    continue
+            elif (
+                str(other.get("target_analyzer") or "").strip().lower()
+                != req.target_analyzer
+            ):
+                continue
+            try:
+                other_active = parse_is_active(other)
+            except InvalidActivationMetadata as exc:
+                raise ModelIntegrityVerificationError(
+                    f"cannot stand down overlapping model {label}: its activation "
+                    f"metadata is invalid ({exc})",
+                    identity=req,
+                ) from exc
+            if other_active:
+                self._persist_is_active(
+                    other_path,
+                    identity=ModelIdentity(
+                        name=str(other.get("name") or ""),
+                        version=str(other.get("version") or ""),
+                    ),
+                    desired=False,
+                )
+                changed.append(label)
+
+        if not previous_active:
+            self._persist_is_active(sidecar_path, identity=req, desired=True)
+            changed.append(f"{req.name} v{req.version}")
+
+        # Independent read-back of the requested model's persisted state.
+        try:
+            persisted = json.loads(sidecar_path.read_text(encoding="utf-8-sig"))
+            active = parse_is_active(persisted)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError,
+                InvalidActivationMetadata) as exc:
+            raise ModelPersistenceError(
+                f"activation of {req.name} v{req.version} could not be verified: "
+                f"{exc}",
+                identity=req,
+            ) from exc
+        if not active:
+            raise ModelPersistenceError(
+                f"activation of {req.name} v{req.version} did not persist",
+                identity=req,
+            )
+
         self._cache.clear()
+        return ModelLifecycleResult(
+            action="activate_exact",
+            status="already_active" if previous_active else "activated",
+            identity=req,
+            active=True,
+            verified=True,
+            changed=tuple(changed),
+            sidecar_path=str(sidecar_path),
+            previous_active=previous_active,
+        )
+
+    def deactivate_exact(self, identity: ModelIdentity) -> ModelLifecycleResult:
+        """Deactivate exactly one model. Never touches a sibling."""
+        req = identity.normalised()
+        sidecar_path, artifact_path, meta = self._read_model_sidecar(req)
+        mismatches = self._identity_mismatches(req, sidecar_path, artifact_path, meta)
+        if mismatches:
+            raise ModelIdentityMismatchError(
+                f"refusing to deactivate {req.name} v{req.version}: "
+                + "; ".join(mismatches),
+                identity=req,
+            )
+        try:
+            previous_active = parse_is_active(meta)
+        except InvalidActivationMetadata as exc:
+            raise ModelIntegrityVerificationError(
+                f"{sidecar_path.name} has invalid activation metadata: {exc}",
+                identity=req,
+            ) from exc
+
+        if previous_active:
+            self._persist_is_active(sidecar_path, identity=req, desired=False)
+        else:
+            # Idempotent request: do not rewrite a sidecar that is already in the
+            # desired state, but still prove the state by reading it back.
+            try:
+                persisted = json.loads(sidecar_path.read_text(encoding="utf-8-sig"))
+                observed = parse_is_active(persisted)
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError,
+                    InvalidActivationMetadata) as exc:
+                raise ModelPersistenceError(
+                    f"could not verify {req.name} v{req.version} is inactive: {exc}",
+                    identity=req,
+                ) from exc
+            if observed:
+                raise ModelPersistenceError(
+                    f"{req.name} v{req.version} was expected inactive but reads "
+                    "active",
+                    identity=req,
+                )
+
+        self._cache.clear()
+        return ModelLifecycleResult(
+            action="deactivate_exact",
+            status="deactivated" if previous_active else "already_inactive",
+            identity=req,
+            active=False,
+            verified=True,
+            changed=(f"{req.name} v{req.version}",) if previous_active else (),
+            sidecar_path=str(sidecar_path),
+            previous_active=previous_active,
+        )
+
+    def deactivate_subtype(self, subtype: str) -> ModelLifecycleResult:
+        """Deactivate every model whose metadata explicitly declares ``subtype``.
+
+        This is the WIN64-safe rollback path. It deliberately does *not* infer a
+        subtype from a filename or from ``target_analyzer``: a legacy model is
+        included only because its own ``supported_pe_subtypes`` says ``win64``.
+        Models with missing or unparseable subtype metadata are skipped, never
+        treated as Win64.
+        """
+        wanted = _normalise_subtype(subtype)
+        matched: list[tuple[Path, str, bool]] = []
+        changed: list[str] = []
+        skipped: list[str] = []
+
+        # Read and validate every matched sidecar before writing any of them. A
+        # malformed activation declaration in the second model must not leave the
+        # first already deactivated: the operator asked for one rollback, not a
+        # partial one with a raised exception.
+        for meta_path, meta in self._iter_model_sidecars():
+            try:
+                declared = set(self._declared_subtypes(meta))
+            except ModelIntegrityVerificationError:
+                skipped.append(meta_path.name)
+                continue
+            if wanted not in declared:
+                continue
+            label = f"{meta.get('name')} v{meta.get('version')}"
+            try:
+                active = parse_is_active(meta)
+            except InvalidActivationMetadata as exc:
+                raise ModelIntegrityVerificationError(
+                    f"cannot deactivate {label} for subtype {wanted!r}: invalid "
+                    f"activation metadata ({exc})"
+                ) from exc
+            matched.append((meta_path, label, active))
+
+        if not matched:
+            raise ModelNotFoundError(
+                f"no model in {self.model_dir} declares PE subtype {wanted!r}; "
+                "nothing was deactivated"
+            )
+
+        for meta_path, label, active in matched:
+            if not active:
+                continue
+            meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
+            self._persist_is_active(
+                meta_path,
+                identity=ModelIdentity(
+                    name=str(meta.get("name") or ""),
+                    version=str(meta.get("version") or ""),
+                ),
+                desired=False,
+            )
+            changed.append(label)
+
+        # Verify every matched model, not just the ones we wrote.
+        still_active: list[str] = []
+        for meta_path, meta in self._iter_model_sidecars():
+            try:
+                declared = set(self._declared_subtypes(meta))
+            except ModelIntegrityVerificationError:
+                continue
+            if wanted not in declared:
+                continue
+            try:
+                if parse_is_active(meta):
+                    still_active.append(f"{meta.get('name')} v{meta.get('version')}")
+            except InvalidActivationMetadata:
+                still_active.append(f"{meta.get('name')} v{meta.get('version')}")
+        if still_active:
+            raise ModelPersistenceError(
+                f"deactivation of subtype {wanted!r} did not persist for "
+                f"{sorted(still_active)}"
+            )
+
+        self._cache.clear()
+        detail = (
+            f"skipped {len(skipped)} sidecar(s) with invalid subtype metadata"
+            if skipped
+            else ""
+        )
+        return ModelLifecycleResult(
+            action="deactivate_subtype",
+            status="deactivated" if changed else "already_inactive",
+            identity=ModelIdentity(
+                name="*",
+                version="*",
+                supported_pe_subtypes=(wanted,),
+            ),
+            active=False,
+            verified=True,
+            changed=tuple(changed),
+            detail=detail,
+        )
+
+    def stage_exact(
+        self,
+        identity: ModelIdentity,
+        destination_dir: Path,
+        *,
+        allow_production: bool = False,
+    ) -> ModelLifecycleResult:
+        """Copy one verified candidate into an isolated destination, inactive.
+
+        Staging is not activation: the destination sidecar is forced to
+        ``is_active=false`` and every ``experimental`` flag is preserved. The
+        source candidate is never modified. Writing into the live production
+        directory is refused unless the caller opts in explicitly.
+        """
+        req = identity.normalised()
+        source_sidecar, source_artifact, meta = self._read_model_sidecar(req)
+        mismatches = self._identity_mismatches(
+            req, source_sidecar, source_artifact, meta
+        )
+        if mismatches:
+            raise ModelIdentityMismatchError(
+                f"refusing to stage {req.name} v{req.version}: "
+                + "; ".join(mismatches),
+                identity=req,
+            )
+
+        destination_dir = Path(destination_dir)
+        if not allow_production:
+            try:
+                production = destination_dir.resolve() == settings.model_path.resolve()
+            except OSError:  # pragma: no cover - unresolvable path
+                production = False
+            if production or destination_dir.name.lower() == PRODUCTION_DIRNAME:
+                raise ModelPathError(
+                    "refusing to stage into the production model directory; "
+                    "staging and activation are separate reviewed steps"
+                )
+
+        safe_ensure_dir(destination_dir)
+        destination_sidecar = destination_dir / source_sidecar.name
+        destination_artifact = destination_dir / source_artifact.name
+        try:
+            root = destination_dir.resolve()
+        except OSError as exc:  # pragma: no cover - unresolvable destination
+            raise ModelPathError(f"staging directory is unresolvable: {exc}") from exc
+        for path in (destination_sidecar, destination_artifact):
+            if path.resolve(strict=False).parent != root:
+                raise ModelPathError(f"staging destination for {path.name} escapes {root}")
+
+        if destination_sidecar.exists() or destination_artifact.exists():
+            if destination_sidecar.exists() and destination_artifact.exists():
+                try:
+                    existing = json.loads(
+                        destination_sidecar.read_text(encoding="utf-8-sig")
+                    )
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                    existing = {}
+                same_artifact = (
+                    sha256_file(destination_artifact)
+                    == sha256_file(source_artifact)
+                )
+                same_identity = (
+                    str(existing.get("name") or "") == req.name
+                    and str(existing.get("version") or "") == req.version
+                )
+                if same_artifact and same_identity:
+                    self._persist_is_active(
+                        destination_sidecar, identity=req, desired=False
+                    )
+                    return ModelLifecycleResult(
+                        action="stage_exact",
+                        status="already_staged",
+                        identity=req,
+                        active=False,
+                        verified=True,
+                        sidecar_path=str(destination_sidecar),
+                        previous_active=None,
+                    )
+            raise ModelIdentityMismatchError(
+                f"refusing to overwrite existing different model at "
+                f"{destination_sidecar} / {destination_artifact}",
+                identity=req,
+            )
+
+        # Copy the artifact bytes atomically, then prove the copy is identical.
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{destination_artifact.name}.",
+            suffix=".tmp",
+            dir=str(destination_dir),
+        )
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as out, source_artifact.open("rb") as src:
+                while True:
+                    chunk = src.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(tmp_path, destination_artifact)
+        except BaseException:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+            raise
+        if (
+            sha256_file(destination_artifact)
+            != sha256_file(source_artifact)
+        ):
+            raise ModelPersistenceError(
+                f"staged artifact at {destination_artifact} does not match its "
+                "source digest",
+                identity=req,
+            )
+
+        staged_meta = dict(meta)
+        staged_meta["is_active"] = False
+        _atomic_write_json(destination_sidecar, staged_meta)
+
+        staged_registry = ModelRegistry(
+            destination_dir, production=False, create=False
+        )
+        inspection = staged_registry.inspect_exact(
+            ModelIdentity(
+                name=req.name,
+                version=req.version,
+                target_analyzer=req.target_analyzer,
+                artifact_sha256=req.artifact_sha256,
+                sidecar_sha256=None,
+                schema_id=req.schema_id,
+                contract_schema_id=req.contract_schema_id,
+                feature_count=req.feature_count,
+                supported_pe_subtypes=req.supported_pe_subtypes,
+            )
+        )
+        if not inspection["identity_matches"] or inspection["is_active"] is not False:
+            raise ModelPersistenceError(
+                f"staged candidate at {destination_dir} failed verification: "
+                f"{inspection['mismatches']}",
+                identity=req,
+            )
+
+        self._cache.clear()
+        return ModelLifecycleResult(
+            action="stage_exact",
+            status="staged",
+            identity=req,
+            active=False,
+            verified=True,
+            changed=(f"{req.name} v{req.version}",),
+            sidecar_path=str(destination_sidecar),
+            previous_active=False,
+        )
+
+    def activate(self, name: str, version: str, target_analyzer: str) -> bool:
+        """Backwards-compatible Boolean activation.
+
+        ``True`` means :meth:`activate_exact` verified the requested persisted
+        state. It is never returned merely because a sidecar exists, and a
+        mismatched analyzer/hash now returns ``False`` instead of silently doing
+        nothing and claiming success. Callers that need to distinguish
+        "not found" from "identity mismatch" or a persistence failure must call
+        :meth:`activate_exact`, which raises a typed error.
+        """
+        try:
+            result = self.activate_exact(
+                ModelIdentity(
+                    name=name,
+                    version=version,
+                    target_analyzer=target_analyzer,
+                )
+            )
+        except ModelLifecycleError:
+            return False
+        return result.ok
+
+    def deactivate_all(self, target_analyzer: str) -> tuple[str, ...]:
+        """Deactivate models for one analyzer, refusing an ambiguous PE scope.
+
+        ``deactivate_all("pe")`` used to disable every PE model, including Win32
+        production, even when the caller only meant to roll back Win64. It now
+        fails closed when the registry's PE models span more than one declared
+        subtype; use :meth:`deactivate_subtype` or :meth:`deactivate_exact`.
+        Returns the labels whose persisted state was verified inactive.
+        """
+        target = str(target_analyzer or "").strip().lower()
+        if not target:
+            raise ModelIdentityMismatchError("target_analyzer is required")
+
+        matching: list[tuple[Path, dict[str, Any]]] = []
+        for meta_path, meta in self._iter_model_sidecars():
+            if str(meta.get("target_analyzer") or "").strip().lower() == target:
+                matching.append((meta_path, meta))
+        if not matching:
+            raise ModelNotFoundError(
+                f"no model in {self.model_dir} targets analyzer {target!r}; "
+                "nothing was deactivated"
+            )
+
+        if target == "pe":
+            union: set[str] = set()
+            undeclared: list[str] = []
+            multi: list[str] = []
+            for _meta_path, meta in matching:
+                label = f"{meta.get('name')} v{meta.get('version')}"
+                declared = set(self._declared_subtypes(meta))
+                if not declared:
+                    undeclared.append(label)
+                if len(declared) > 1:
+                    multi.append(label)
+                union |= declared
+            if undeclared:
+                raise ModelDeactivationAmbiguousError(
+                    "pe analyzer includes model(s) with no explicit subtype "
+                    f"declaration ({sorted(undeclared)}); refine to "
+                    "deactivate_exact or deactivate_subtype"
+                )
+            if multi or len(union) > 1:
+                raise ModelDeactivationAmbiguousError(
+                    f"pe analyzer spans subtypes {sorted(union)}"
+                    + (f" and model(s) {sorted(multi)} declare more than one" if multi else "")
+                    + "; refusing a broad deactivation. Use deactivate_subtype "
+                    "with an explicit subtype, or deactivate_exact."
+                )
+
+        # Validate every matched sidecar before writing any of them, so a malformed
+        # declaration cannot leave a partially deactivated analyzer scope.
+        states: list[tuple[Path, str, bool]] = []
+        for meta_path, meta in matching:
+            label = f"{meta.get('name')} v{meta.get('version')}"
+            try:
+                active = parse_is_active(meta)
+            except InvalidActivationMetadata as exc:
+                raise ModelIntegrityVerificationError(
+                    f"cannot deactivate {label}: invalid activation metadata "
+                    f"({exc})"
+                ) from exc
+            states.append((meta_path, label, active))
+
+        changed: list[str] = []
+        for meta_path, label, active in states:
+            if not active:
+                continue
+            meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
+            self._persist_is_active(
+                meta_path,
+                identity=ModelIdentity(
+                    name=str(meta.get("name") or ""),
+                    version=str(meta.get("version") or ""),
+                ),
+                desired=False,
+            )
+            changed.append(label)
+
+        # Verify the entire analyzer scope is inactive, not only what we wrote.
+        still_active: list[str] = []
+        for meta_path, _meta in matching:
+            try:
+                persisted = json.loads(meta_path.read_text(encoding="utf-8-sig"))
+                if parse_is_active(persisted):
+                    still_active.append(
+                        f"{persisted.get('name')} v{persisted.get('version')}"
+                    )
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError,
+                    InvalidActivationMetadata):
+                still_active.append(meta_path.name)
+        if still_active:
+            raise ModelPersistenceError(
+                f"deactivation of analyzer {target!r} did not persist for "
+                f"{sorted(still_active)}"
+            )
+
+        self._cache.clear()
+        return tuple(changed)
 
     def get_active_name(self, target_analyzer: str) -> str | None:
-        for meta_path in self.model_dir.glob("*.json"):
-            metadata = json.loads(meta_path.read_text())
-            if (
-                metadata.get("target_analyzer") == target_analyzer
-                and metadata.get("is_active")
-            ):
-                return metadata.get("name")
+        """Name of the active model for ``target_analyzer``, parsed strictly.
+
+        ``metadata.get("is_active")`` is truthy for the string ``"false"``. The
+        routing gate uses :func:`parse_is_active`; this lookup now does too, so a
+        malformed declaration cannot make an inventory endpoint report a model as
+        active while routing refuses to score it. Invalid or missing metadata is
+        inactive, not an error: the audit/discovery path is where the reason is
+        reported.
+        """
+        target = str(target_analyzer or "").strip().lower()
+        if not target:
+            return None
+        for _meta_path, meta in self._iter_model_sidecars():
+            if str(meta.get("target_analyzer") or "").strip().lower() != target:
+                continue
+            try:
+                if parse_is_active(meta):
+                    return meta.get("name")
+            except InvalidActivationMetadata:
+                continue
         return None
 
     def list_models(self, target_analyzer: str | None = None) -> list[dict[str, Any]]:
@@ -724,3 +1803,57 @@ class ModelRegistry:
         if meta_path.exists():
             return json.loads(meta_path.read_text())
         return {}
+
+
+def resolve_experimental_root(
+    production_model_dir: Path | None = None,
+    *,
+    configured: str | None = None,
+) -> Path:
+    """Where experimental candidates live, without allowing an arbitrary scan.
+
+    Precedence is explicit configuration (``MALGUARD_EXPERIMENTAL_MODEL_DIR``)
+    then the historical ``<model_dir>/../experiments``. A relative configured path
+    is interpreted the same way ``MALGUARD_MODEL_DIR`` is -- relative to the
+    process working directory -- so a deployment and a local run agree. This is an
+    operator setting, never a request parameter; callers cannot pass a path here.
+    """
+    raw = configured if configured is not None else settings.experimental_model_dir
+    text = str(raw or "").strip()
+    base = Path(production_model_dir or settings.model_path)
+    #: The directory that contains the production model directory is the
+    #: deployment root. The experimental root must stay inside it. Resolve
+    #: before comparing so ``..`` segments and Windows junctions/symlinks are
+    #: normalised away; the check is on the final target, not the spelling.
+    permitted_root = base.parent.resolve()
+    if text:
+        candidate = Path(text).expanduser()
+        if not candidate.is_absolute():
+            candidate = Path.cwd() / candidate
+        resolved = candidate.resolve()
+        if resolved == permitted_root or permitted_root not in resolved.parents:
+            raise ValueError(
+                "experimental model directory must stay inside the deployment "
+                f"root {str(permitted_root)!r}; refused {str(resolved)!r}"
+            )
+        return resolved
+    return (permitted_root / EXPERIMENT_DIRNAME).resolve()
+
+
+def experimental_registry(
+    production_model_dir: Path | None = None,
+    *,
+    configured: str | None = None,
+) -> ModelRegistry:
+    """A **read-only** view of the experimental root.
+
+    ``create=False`` is important in a container: if the mount is missing the
+    caller gets a precise availability error at the operation, rather than the
+    service failing to start (or, worse, creating an empty directory on a writable
+    layer and reporting "no candidates found").
+    """
+    return ModelRegistry(
+        resolve_experimental_root(production_model_dir, configured=configured),
+        production=False,
+        create=False,
+    )

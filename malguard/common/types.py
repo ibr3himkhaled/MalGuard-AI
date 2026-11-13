@@ -56,7 +56,7 @@ class ValidationResult:
 @dataclass
 class MLResult:
     prediction: int
-    confidence: float
+    confidence: float | None
     model_name: str
     model_version: str
     #: Model-level importance ranking. This is *global*: one ranking per model
@@ -67,6 +67,11 @@ class MLResult:
     feature_importance: dict[str, float] = field(default_factory=dict)
     feature_importance_kind: str = "unknown"
     feature_importance_scope: str = SCOPE_GLOBAL
+    #: Number of active (non-zero) features in the input vector, when the
+    #: extractor reports it. None when not applicable.
+    active_features: int | None = None
+    #: Total feature count of the model's input contract, when known.
+    feature_count: int | None = None
     #: Verified per-prediction explanation, or an explicit refusal carrying a
     #: reason. Never fabricated, never silently absent.
     local_explanation: LocalExplanation | None = None
@@ -77,6 +82,18 @@ class MLResult:
     #: prediction was made under (milestone M3). Reordering or renaming
     #: features changes this value.
     schema_id: str = ""
+    #: Detected script language from content-based identification. Only set for
+    #: script file types; None for other formats.
+    detected_language: str | None = None
+    #: Whether the detected language was eligible for AI inference by the
+    #: serving model. False when the language is unsupported, unknown, or
+    #: ambiguous and the model was correctly not invoked.
+    language_eligible: bool = False
+    #: Frozen classification threshold actually applied to ``confidence`` to
+    #: derive ``prediction``, when the serving path applies one explicitly
+    #: (legacy Excel macro-robust model). None when the model's own decision
+    #: rule produced the prediction.
+    threshold: float | None = None
 
     @property
     def has_local_explanation(self) -> bool:

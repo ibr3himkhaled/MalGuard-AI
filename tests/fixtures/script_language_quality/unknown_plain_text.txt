@@ -1,0 +1,3 @@
+This is not a script at all.
+Just some plain text content.
+With no programming language constructs.

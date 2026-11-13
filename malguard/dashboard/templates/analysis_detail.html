@@ -44,6 +44,24 @@
             <span class="text-surface-300">|</span>
             <span class="text-surface-600">Date: <strong class="text-surface-900">{{ result.created_at[:10] if result.created_at else 'N/A' }}</strong></span>
         </div>
+        {% if result.ml_result and result.ml_result.model_name == 'apk_candidate_v0.3.0' %}
+        <div class="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-3">
+            <p class="text-sm text-amber-800">
+                <strong>Experimental static malware assessment.</strong> This result is not a definitive malware verdict.
+                Independent validation against a representative corpus of real-world Android malware has not been completed;
+                its malware detection recall is unknown. Probability is not certainty.
+            </p>
+        </div>
+        {% endif %}
+        {% if result.ml_result and result.ml_result.model_name == 'script_candidate_v0.1.0' %}
+        <div class="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-3">
+            <p class="text-sm text-amber-800">
+                <strong>Experimental static script malware assessment.</strong> Results are not a definitive malware verdict
+                and may produce false positives or false negatives. Detection performance varies by script language and
+                available validation data.
+            </p>
+        </div>
+        {% endif %}
         {# Capability, read from the scoring model's own sidecar through the shared
            capability_view renderer -- the same one the PDF report uses. The three axes
            are rendered as three rows because "trained on", "measured on" and "may be
@@ -309,6 +327,21 @@
                             <div class="flex justify-between"><span class="text-surface-500">Type</span><span class="text-surface-900 font-medium uppercase">{{ result.file_type }}</span></div>
                             <div class="flex justify-between"><span class="text-surface-500">Size</span><span class="text-surface-900 font-medium">{{ result.file_size }} bytes</span></div>
                             <div class="flex justify-between"><span class="text-surface-500">SHA256</span><span class="text-surface-900 font-medium font-mono text-xs">{{ result.sha256[:16] }}...</span></div>
+                            {% if result.ml_result and result.ml_result.active_features is not none %}
+                            <div class="flex justify-between"><span class="text-surface-500">Active features</span><span class="text-surface-900 font-medium">{{ result.ml_result.active_features }} / {{ result.ml_result.feature_count }}</span></div>
+                            {% endif %}
+                            {% if result.ml_result and result.ml_result.model_name == 'apk_candidate_v0.3.0' %}
+                            <div class="flex justify-between"><span class="text-surface-500">Model status</span><span class="text-amber-700 font-medium">Experimental &middot; Inactive</span></div>
+                            {% endif %}
+                            {% if result.ml_result and result.ml_result.model_name == 'script_candidate_v0.1.0' %}
+                            <div class="flex justify-between"><span class="text-surface-500">Model status</span><span class="text-amber-700 font-medium">Experimental &middot; Inactive</span></div>
+                            {% if result.ml_result.detected_language is not none %}
+                            <div class="flex justify-between"><span class="text-surface-500">Detected language</span><span class="text-surface-900 font-medium">{{ result.ml_result.detected_language }}</span></div>
+                            {% endif %}
+                            {% if result.ml_result.language_eligible is not none %}
+                            <div class="flex justify-between"><span class="text-surface-500">AI eligible</span><span class="{% if result.ml_result.language_eligible %}text-green-600{% else %}text-amber-600{% endif %} font-medium">{% if result.ml_result.language_eligible %}Yes{% else %}No{% endif %}</span></div>
+                            {% endif %}
+                            {% endif %}
                         </div>
                     </div>
                     {% if result.feature_importance %}
@@ -324,7 +357,6 @@
                             </div>
                             {% endif %}
                             {% endfor %}
-                        </div>
                     </div>
                     {% endif %}
                     {% if result.ml_error %}
@@ -336,6 +368,45 @@
                     {% if result.error %}
                     <div class="bg-red-50 border border-red-200 rounded-lg p-3">
                         <p class="text-sm text-red-700">{{ result.error }}</p>
+                    </div>
+                    {% endif %}
+                    {% if result.ml_result and result.ml_result.model_name == 'script_candidate_v0.1.0' and result.ml_result.heuristic_findings %}
+                    <div class="mt-4 border border-surface-200 rounded-lg p-3">
+                        <div class="flex items-center gap-2 mb-3">
+                            <h4 class="text-sm font-semibold text-surface-900">Static Heuristic Assessment</h4>
+                            <span class="text-xs px-2 py-0.5 rounded
+                                {% if result.ml_result.heuristic_high_risk %}bg-red-50 text-red-600 border border-red-100
+                                {% elif result.ml_result.heuristic_severity == 'medium' %}bg-amber-50 text-amber-600 border border-amber-100
+                                {% else %}bg-surface-50 text-surface-600 border border-surface-200{% endif %}">
+                                {{ result.ml_result.heuristic_severity|title }}
+                            </span>
+                            <span class="text-xs text-surface-500">Score: {{ '%.2f'|format(result.ml_result.heuristic_score) }}</span>
+                        </div>
+                        <p class="text-xs text-surface-500 mb-2">
+                            Heuristic static indicators detected across {{ result.ml_result.heuristic_findings|length }} rule(s).
+                            Categories: {{ result.ml_result.heuristic_categories|join(', ') | default('none') }}.
+                        </p>
+                        <div class="bg-surface-50 rounded-lg p-2 text-xs space-y-1">
+                            {% for finding in result.ml_result.heuristic_findings %}
+                            <div class="flex gap-2">
+                                <span class="text-[10px] uppercase tracking-wide px-1 py-0.5 rounded
+                                    {% if f.severity == 'high' %}bg-red-50 text-red-600 border border-red-100
+                                    {% elif f.severity == 'medium' %}bg-amber-50 text-amber-600 border border-amber-100
+                                    {% else %}bg-surface-100 text-surface-600 border border-surface-200{% endif %}">
+                                    {{ f.severity|title }}
+                                </span>
+                                <span class="text-[10px] text-surface-500 font-mono">{{ f.evidence_category }}</span>
+                                <span class="flex-1 text-[10px] text-surface-700">{{ f.explanation }}</span>
+                                {% if f.snippet %}
+                                <span class="text-[10px] text-surface-400 font-mono truncate max-w-[120px]" title="{{ f.snippet }}">{{ f.snippet }}</span>
+                                {% endif %}
+                            </div>
+                            {% endfor %}
+                        </div>
+                        <p class="text-xs text-surface-500 mt-1">
+                            Heuristic findings are rule-based static indicators, not AI predictions.
+                            They are shown alongside AI results for context and should be evaluated independently.
+                        </p>
                     </div>
                     {% endif %}
                 </div>

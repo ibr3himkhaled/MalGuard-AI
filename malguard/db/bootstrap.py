@@ -158,10 +158,12 @@ def recover_interrupted() -> list[str]:
 
     recovered = analysis_store.recover_interrupted()
     if recovered:
+        count = len(recovered)
+        ids = ", ".join(recovered[:10]) + ("..." if len(recovered) > 10 else "")
         logger.warning(
-            "closed %d unfinished analysis job(s) as interrupted: %s",
-            len(recovered),
-            ", ".join(recovered[:10]) + ("..." if len(recovered) > 10 else ""),
+            "closed %s unfinished analysis job(s) as interrupted: %s",
+            count,
+            ids,
         )
     return recovered
 

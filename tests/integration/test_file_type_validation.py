@@ -180,8 +180,10 @@ class TestInferenceGate:
         assert recorded == [], "the model must never be reached for an archive"
 
     def test_active_universal_model_still_supports_apk_and_pdf(self) -> None:
-        # A route-level assertion: the compatibility contract is unchanged, so
+        # A route-level assertion: the compatibility contracts are unchanged, so
         # the compatible production paths remain eligible without a model run.
+        # Universal is PE-only; pdf is served by its own dedicated family.
         service = InferenceService()
-        for fmt in ("apk", "pdf", "pe"):
-            assert service.check(fmt).supports(fmt) is True
+        assert service.check("pe", target_analyzer="universal").supports("pe") is True
+        assert service.check("apk", target_analyzer="apk").supports("apk") is True
+        assert service.check("pdf", target_analyzer="pdf").supports("pdf") is True

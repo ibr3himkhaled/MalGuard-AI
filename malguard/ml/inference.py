@@ -60,8 +60,10 @@ from pathlib import Path
 
 from malguard.common.types import MLResult
 from malguard.core.exceptions import ModelNotFound
+from malguard.ml.capability import InvalidActivationMetadata, parse_is_active
 from malguard.ml.compatibility import FileFormat, ModelCompatibility, get_compatibility
 from malguard.ml.engine import MLEngine
+from malguard.ml.model_refresh import maybe_refresh_on_generation_change
 from malguard.ml.pe_routing import (
     RoutingDecision,
     RoutingOutcome,
@@ -78,9 +80,7 @@ PE_SUBTYPE_NOT_VALIDATED = "ML classification is not currently validated for thi
 #: The keys :meth:`ModelRegistry.register` writes. A JSON file in a model
 #: directory that lacks all of them is some other record that happens to be
 #: stored there, not a model.
-_SIDECAR_KEYS = frozenset(
-    {"name", "version", "model_type", "target_analyzer", "feature_names"}
-)
+_SIDECAR_KEYS = frozenset({"name", "version", "model_type", "target_analyzer", "feature_names"})
 
 
 class UnsupportedFileType(ValueError):
@@ -102,9 +102,10 @@ class PESubtypeNotValidated(UnsupportedFileType):
 
     def __init__(self, decision: RoutingDecision) -> None:
         self.decision = decision
-        headline = decision.reasons[0] if decision.reasons else (
-            "no model in the registry declares a validated capability for this "
-            "PE subtype"
+        headline = (
+            decision.reasons[0]
+            if decision.reasons
+            else ("no model in the registry declares a validated capability for this PE subtype")
         )
         super().__init__(
             f"{PE_SUBTYPE_NOT_VALIDATED} Detected PE subtype "
@@ -202,6 +203,57 @@ class InferenceService:
             self._pe_models = _scan_pe_models(self.engine, self._experimental_engine)
         return self._pe_models
 
+    def refresh(self) -> None:
+        """Re-read models after a lifecycle change in this process.
+
+        This clears the routing snapshot *and* both registries' loaded-record
+        caches. It does not make a separate worker process observe the change:
+        inference runs in the API process (the parse workers never score), but a
+        deployment with more than one API process still needs every process
+        refreshed or restarted. That limitation is documented rather than hidden
+        behind a success message.
+        """
+        self._pe_models = None
+        self.engine.registry.refresh()
+        self._invalidate_experimental()
+
+    def _invalidate_experimental(self) -> None:
+        """Drop cached experimental records without discarding an injected engine.
+
+        The experimental engine is normally built lazily from the configured
+        root, so clearing it is enough. But a caller may have injected a specific
+        engine/registry -- that is how a deployment with a distinct experimental
+        mount, and the isolated active-prediction evidence, point the service at
+        a directory other than the default. Rebuilding unconditionally replaced
+        that injected registry with a fresh object and silently discarded it, so
+        a lifecycle refresh could stop the service from reading the very
+        directory it had been told to use.
+
+        Keeping the injected engine when its root still matches the derived root
+        and clearing its loaded-record cache in place preserves both properties:
+        a refresh still observes changed sidecars, and the object identity the
+        caller supplied survives. A genuinely changed root still rebuilds.
+        """
+        if self._experimental_engine is None:
+            return
+        try:
+            expected = _experimental_registry(self.engine).model_dir
+        except Exception:  # noqa: BLE001 - unreadable/refused root
+            # The configured root cannot be derived (for example it resolves
+            # outside the deployment root). Rebuild lazily so the failure is
+            # reported at the call site rather than masked by a stale registry.
+            self._experimental_engine = None
+            return
+        current = self._experimental_engine.registry.model_dir
+        try:
+            same_root = Path(current).resolve() == Path(expected).resolve()
+        except OSError:  # pragma: no cover - unresolvable path
+            same_root = False
+        if not same_root:
+            self._experimental_engine = None
+            return
+        self._experimental_engine.registry.refresh()
+
     def _experimental(self) -> MLEngine:
         if self._experimental_engine is None:
             self._experimental_engine = MLEngine(registry=_experimental_registry(self.engine))
@@ -229,6 +281,8 @@ class InferenceService:
         answer this subtype, while this service refuses to let it score until it
         has been explicitly activated (:class:`ExperimentalCandidateInactive`).
         """
+        # Check for cross-process model refresh before routing
+        maybe_refresh_on_generation_change(self)
         decision = route_pe(features, self.pe_models())
         if decision.outcome is RoutingOutcome.PREDICT:
             if not self._is_active_pe_model(decision.model_label):
@@ -274,9 +328,7 @@ class InferenceService:
         name, _, version = label.partition(" v")
         engine = self._engine_holding(name, version)
         if decision.detection.reason:
-            logger.info(
-                "PE subtype %s: %s", decision.subtype.value, decision.detection.reason
-            )
+            logger.info("PE subtype %s: %s", decision.subtype.value, decision.detection.reason)
         for reason in decision.reasons:
             logger.info("PE routing note (%s): %s", decision.subtype.value, reason)
         return engine.predict(features, model_name=name, model_version=version)
@@ -316,6 +368,8 @@ class InferenceService:
         whereas the historical production path resolves ``universal`` and is left
         exactly as it was.
         """
+        # Check for cross-process model refresh before predicting
+        maybe_refresh_on_generation_change(self)
         if target_analyzer == "pe":
             return self.predict_pe(features)
         self.check(file_type, target_analyzer)
@@ -362,15 +416,17 @@ class InferenceService:
 
 
 def _experimental_registry(engine: MLEngine):
-    """A registry rooted at ``experiments/``, next to the production directory.
+    """A registry rooted at the configured experimental directory.
 
     Kept separate from the production registry rather than merged into it: the
     inference service reads one directory, and an experimental artifact that
-    landed there would become servable by accident.
+    landed there would become servable by accident. ``create=False`` so a missing
+    read-only mount is a precise availability error, not an empty directory
+    invented on the container's writable layer.
     """
-    from malguard.ml.registry.model_registry import ModelRegistry
+    from malguard.ml.registry.model_registry import experimental_registry
 
-    return ModelRegistry(engine.registry.model_dir.parent / "experiments")
+    return experimental_registry(engine.registry.model_dir)
 
 
 def _scan_pe_models(
@@ -411,8 +467,7 @@ def _scan_pe_models(
         experimental_dir = _experimental_registry(engine).model_dir
     except Exception:  # pragma: no cover - unreadable experiments dir
         logger.warning(
-            "experimental model directory unreadable; PE routing will see "
-            "production models only",
+            "experimental model directory unreadable; PE routing will see production models only",
             exc_info=True,
         )
     else:
@@ -432,13 +487,24 @@ def _scan_pe_models(
         for path, reason, detail in result.rejected:
             logger.info(
                 "model sidecar %s not eligible for routing: %s (%s)",
-                path.name, reason, detail,
+                path.name,
+                reason,
+                detail,
             )
 
     registry_kind = {m.label: kinds.get(m.path.parent, m.directory_kind) for m in result.models}
-    is_active = {
-        m.label: bool(m.sidecar.get("is_active")) for m in result.models
-    }
+    is_active: dict[str, bool] = {}
+    for model in result.models:
+        try:
+            # Strict Boolean: "false" is not False, and an invalid declaration
+            # must fail closed rather than become truthy via bool("false").
+            is_active[model.label] = parse_is_active(model.sidecar)
+        except InvalidActivationMetadata:
+            logger.warning(
+                "model sidecar %s has invalid activation metadata; treating it as inactive",
+                model.path.name,
+            )
+            is_active[model.label] = False
     return [
         (m.label, _candidate_capability(m, registry_kind[m.label], is_active[m.label]))
         for m in result.models
@@ -480,9 +546,7 @@ def routing_candidates(engine: MLEngine, experimental_engine: MLEngine | None = 
             ModelCandidate(
                 label=label,
                 capability=capability,
-                registry_kind=(
-                    "production" if not capability.is_experimental else "experimental"
-                ),
+                registry_kind=("production" if not capability.is_experimental else "experimental"),
                 is_active=bool(getattr(capability, "is_active", False)),
             )
         )

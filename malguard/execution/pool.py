@@ -272,7 +272,10 @@ class WorkerPool:
     def _spawn(self) -> _Worker:
         env = os.environ.copy()
         existing = env.get("PYTHONPATH")
-        env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing if existing else "")
+        repo_root = str(REPO_ROOT)
+        src_root = str(REPO_ROOT / "src")
+        new_path = os.pathsep.join([repo_root, src_root] + ([existing] if existing else []))
+        env["PYTHONPATH"] = new_path
         env["PYTHONUNBUFFERED"] = "1"
 
         # Popen[bytes] rather than bare Popen: the unparameterised form defaults

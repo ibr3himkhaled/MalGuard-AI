@@ -103,6 +103,32 @@ def _universal_capability(
     )
 
 
+def _family_capability(
+    contract: str,
+    *,
+    name: str | None = None, version: str = "1.0", is_active: bool = True
+) -> ModelCapability:
+    """A single-format family capability; formats come from the compatibility policy."""
+    return ModelCapability.from_sidecar(
+        {
+            "name": name or f"{contract}_fixture",
+            "version": version,
+            "model_type": "xgboost",
+            "target_analyzer": contract,
+            "feature_names": ["f0", "f1", "f2"],
+            "is_active": is_active,
+            "metrics": {},
+            "provenance": {
+                "artifact_sha256": "unused",
+                "split_description": "not recorded",
+                "worst_evidence_class": "D",
+                "defects": [],
+            },
+        },
+        artifact_state="verified",
+    )
+
+
 def _document_capability(
     *, name: str = "document_malware_candidate", version: str = "0.1.0"
 ) -> ModelCapability:
@@ -128,7 +154,28 @@ class TestPureRoutingMatrix:
     def test_a_known_type_with_an_active_production_capability_is_the_production_route(
         self,
     ) -> None:
-        """A: known type + active production capability -> PREDICT on production."""
+        """A: known type + active production capability -> PREDICT on production.
+
+        APK and pdf moved to their own dedicated contracts; the universal
+        target is PE-only and, without a subtype claim, is not a PE route
+        either — so the production routes are the family contracts.
+        """
+        for contract in ("apk", "pdf"):
+            candidate = _candidate(
+                _family_capability(contract, is_active=True),
+                label=f"{contract}_candidate v1.0",
+                kind="production",
+            )
+            decision = route(contract, [candidate])
+            assert decision.outcome.value == "predict"
+            assert decision.may_predict is True
+            assert decision.candidate is not None
+            assert decision.candidate.is_active is True
+            assert decision.candidate.registry_kind == "production"
+            assert decision.model_label == f"{contract}_candidate v1.0"
+
+    def test_a_universal_candidate_is_not_the_apk_or_pdf_route_any_more(self) -> None:
+        """The universal contract's served population is PE only."""
         candidate = _candidate(
             _universal_capability(is_active=True),
             label=f"{UNIVERSAL_MODEL} v1.0",
@@ -136,12 +183,7 @@ class TestPureRoutingMatrix:
         )
         for fmt in ("apk", "pdf"):
             decision = route(fmt, [candidate])
-            assert decision.outcome.value == "predict"
-            assert decision.may_predict is True
-            assert decision.candidate is not None
-            assert decision.candidate.is_active is True
-            assert decision.candidate.registry_kind == "production"
-            assert decision.model_label == f"{UNIVERSAL_MODEL} v1.0"
+            assert decision.outcome.value == "unsupported_format"
 
     def test_c_a_known_type_with_an_incompatible_model_is_rejected(self) -> None:
         """C: a PE-scoped model may not answer an APK; the route refuses."""
@@ -275,29 +317,39 @@ class TestDeploymentGate:
         """The refusal is the exception the executor maps to ml_error / no score."""
         assert issubclass(ExperimentalCandidateInactive, UnsupportedFileType)
 
-    def test_a2_an_active_production_model_still_scores_apk_and_pdf(
+    def test_a2_an_active_universal_model_refuses_apk_and_pdf_at_the_gate(
         self, deployment
     ) -> None:
-        """A: the active universal production model remains the APK/PDF route."""
+        """A: APK and pdf moved to their own dedicated families; the active
+        universal production model refuses both before any model call."""
         models, experiments, _ = deployment
         service = _service_for(models, experiments)
         for fmt in ("apk", "pdf"):
-            result = service.predict(_universal_vector(), file_type=fmt)
-            assert result.model_name == UNIVERSAL_MODEL
-            assert result.prediction in (0, 1)
+            with pytest.raises(UnsupportedFileType):
+                service.predict(_universal_vector(), file_type=fmt)
 
-    def test_i_a_schema_mismatch_is_rejected_before_any_model_call(
-        self, deployment, monkeypatch
+    def test_a3_schema_mismatch_is_rejected_before_any_model_call(
+        self, deployment
     ) -> None:
-        """I: a vector missing a required key never reaches ``predict``."""
-        models, _experiments, _ = deployment
-        service = _service_for(models, _experiments)
+        """I: a vector missing a required key never reaches ``predict``.
+
+        Pinned on a pdf-family deployment stub, the format the pdf pipeline
+        mission dedicated its own contract to."""
+        models, experiments = deployment[0], deployment[1]
+        registry = ModelRegistry(models)
+        registry.register(
+            _fit_stub(list(UNIVERSAL_NAMES)),
+            "pdf_test_model", "1.0", "lightgbm", "pdf", list(UNIVERSAL_NAMES),
+            {"roc_auc": 0.9}, activate=False, require_full_provenance=False,
+        )
+        registry.activate("pdf_test_model", "1.0", "pdf")
+        service = _service_for(models, experiments)
         missing = next(iter(required_feature_keys()))
         vector = _universal_vector()
         vector.pop(missing, None)
 
         with pytest.raises(FeatureSchemaMismatch):
-            service.predict(vector, file_type="apk")
+            service.predict(vector, file_type="pdf", target_analyzer="pdf")
 
     def test_d_an_unknown_file_type_runs_no_ml(self) -> None:
         """D: an unknown type is refused before anything is scored."""
@@ -361,10 +413,10 @@ class TestEndToEndSafeFallbacks:
         assert "was not trained on 'archive' files" in payload["ml_error"]
 
     @requires_models
-    def test_b3_a_pe_upload_is_withheld_by_the_deployment_gate(
+    def test_b3_a_pe_upload_uses_active_win32_production_model(
         self, client: TestClient, realistic_pe_bytes: bytes
     ) -> None:
-        """B: the shipped Win32 candidate is inactive, so a real PE is withheld."""
+        """B: the active Win32 production model is invoked for a PE upload."""
         created = client.post(
             "/api/v1/analyze/upload",
             files={
@@ -376,12 +428,14 @@ class TestEndToEndSafeFallbacks:
 
         assert payload["file_type"] == "pe"
         assert payload["pe_subtype"] == "win32"
-        assert payload["verdict"] == "inconclusive"
-        assert payload["ml_prediction"] is None
-        assert payload["ml_confidence"] is None
-        assert payload["model_name"] is None
-        assert payload["ml_error"] is not None
-        assert "withheld" in payload["ml_error"]
+        # The active Win32 production model should produce a prediction
+        assert payload["verdict"] in ("malicious", "benign")
+        assert payload["ml_prediction"] is not None
+        assert payload["ml_confidence"] is not None
+        assert 0.0 <= payload["ml_confidence"] <= 1.0
+        assert payload["model_name"] == "win32_candidate"
+        assert payload["model_version"] == "0.3.0"
+        assert payload["ml_error"] is None
 
     def test_j2_a_malformed_pe_never_produces_a_model_verdict(
         self, client: TestClient

@@ -180,3 +180,19 @@ blob-report/
 # or discovery rejects the model it describes. ~343 KB, reproducible from the
 # seed and configuration recorded in `experiments/elf_malware_foundation.json`.
 !/experiments/elf_malware_candidate_*.joblib
+
+# CIC-Trap4Phish 2025 dataset integration (experiments/cic_trap4phish_2025/)
+#
+# The experiment directory holds large generated binaries and dataset-derived
+# row-level data that must never enter Git: feature matrices (npz), the full
+# dataset manifest (every original dataset path), model joblibs, and the
+# training/evaluation CSVs. None of it contains sample content, but the
+# manifest enumerates the original malicious corpus layout, and the binaries
+# are reproducible from the recorded seeds and scripts. Reports and
+# reproducibility metadata stay tracked via the *.json / *.md negations above.
+/experiments/cic_trap4phish_2025/manifest/*.csv
+/experiments/cic_trap4phish_2025/features/*.npz
+/experiments/cic_trap4phish_2025/features/*.csv
+/experiments/cic_trap4phish_2025/model/**/*.joblib
+/experiments/cic_trap4phish_2025/training/*.csv
+/experiments/cic_trap4phish_2025/evaluation/*.csv

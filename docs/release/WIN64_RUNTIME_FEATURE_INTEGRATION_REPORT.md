@@ -139,9 +139,9 @@ Total: 2,568
 
 | Fixture | Type | Machine | CLR | Subtype | Win64 Features |
 |---------|------|---------|-----|---------|----------------|
-| Minimal PE32 (I386) | Win32 | 332.0 | 0.0 | WIN32 | 2,568 ✓ |
+| Minimal PE32 (I386) | Win32 | 332.0 | 0.0 | WIN32 | 0 ✓ |
 | Minimal PE32+ (AMD64) | Win64 | 34404.0 | 0.0 | WIN64 | 2,568 ✓ |
-| 64-byte stub (MZ only) | Malformed | N/A | N/A | UNKNOWN | 2,568 ✓ |
+| 64-byte stub (MZ only) | Malformed | N/A | N/A | UNKNOWN | 0 ✓ |
 | Missing file | N/A | N/A | N/A | N/A | 0 (graceful) |
 | Non-PE (ELF/PDF) | N/A | N/A | N/A | N/A | 0 (rejected by MZ gate) |
 
@@ -164,7 +164,7 @@ Total: 2,568
 |----------|----------|
 | Missing file | Returns 30 static defaults (no Win64 features) |
 | Non-PE buffer | Skips Win64 features (MZ gate) |
-| Malformed PE (stub) | Extracts Win64 features, logs LIEF warning |
+| Malformed PE (stub) | No Win64 features (no PE contract features), logs LIEF warning |
 | thrember exception | Logs warning, continues with other layers |
 | Missing MZ signature | Silent skip (debug log only) |
 

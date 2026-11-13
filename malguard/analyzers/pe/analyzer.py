@@ -15,6 +15,7 @@ from malguard.common.constants import PE_EXTENSIONS
 from malguard.common.types import FeatureVector, ValidationResult
 from malguard.ml.ember_pe_features import extract_ember_pe_features
 from malguard.ml.pe_schema import FEATURE_NAMES as PE_FEATURE_NAMES
+from malguard.ml.pe_subtypes import PESubtype, detect_pe_subtype
 from malguard.ml.universal_features import (
     extract_universal_features,
     extract_universal_features_from_path,
@@ -60,10 +61,9 @@ class PEAnalyzer(BaseAnalyzer):
            risk engine, not to any model, so a name collision with a model column
            must never silently retarget it.
         4. ``extract_ember_pe_features`` -- the 2,568-dimension EMBER2024 PE
-           Feature Version 3 vector. Only added for PE files (MZ signature) so
-           the Win64 candidate can be scored. This layer is separate from the
-           Win32 PE contract because the feature sets are completely different
-           (different extractors, different schemas).
+           Feature Version 3 vector. **Only added for confirmed WIN64 subtype.**
+           This layer is separate from the Win32 PE contract because the feature
+           sets are completely different (different extractors, different schemas).
 
         When the PE contract cannot be derived the analyzer returns what it has
         rather than failing the whole analysis. That is not a silent partial
@@ -91,63 +91,86 @@ class PEAnalyzer(BaseAnalyzer):
             except OSError:
                 context = None  # each layer keeps its historical failure behaviour
 
-        # Layer 4: Win64 EMBER2024 PE Feature Version 3 (2,568 features)
-        # Extract FIRST, before any layer can fail, so even malformed PE files
-        # with MZ signature get the Win64 feature vector.
-        # This enables the win64_candidate v0.3.0 to be scored when routed.
-        raw_bytes = None
-        if context is not None:
-            raw_bytes = context.data
-        else:
-            try:
-                raw_bytes = file_path.read_bytes()
-            except OSError:
-                raw_bytes = None
+        # Layer 2: PE contract features (373 features) -- extracted FIRST for subtype detection
+        # This provides the 'machine' and 'dd_15_size' features needed for WIN64 detection.
+        pe_contract_features: dict[str, float] = {}
         ember_pe_features: dict[str, float] = {}
-        if raw_bytes:
-            try:
-                ember_pe_features = extract_ember_pe_features(raw_bytes)
-            except ValueError:
-                # Not a PE buffer (no MZ signature) -- silently skip Win64 features
-                ember_pe_features = {}
-                logger.debug("Win64 EMBER PE features skipped: no MZ signature")
-            except Exception as exc:  # noqa: BLE001
-                # Any other extraction failure is logged but does not fail analysis
-                ember_pe_features = {}
-                logger.warning(
-                    "Win64 EMBER PE feature extraction failed for %s: %s",
-                    file_path.name,
-                    exc,
-                )
-
-        features: FeatureVector = {
-            **ember_pe_features,
-            **extract_pe_features(file_path, context=context),
-            **(
-                extract_universal_features(
-                    context.data, defaults_out=defaults_out, context=context
-                )
-                if context is not None
-                else extract_universal_features_from_path(
-                    file_path, defaults_out=defaults_out
-                )
-            ),
-        }
         try:
             row, zero_filled, _raw = extract_pe_contract_features(
                 file_path,
                 PE_FEATURE_NAMES,
                 context=context,
             )
+            pe_contract_features = dict(zip(PE_FEATURE_NAMES, row))
+            if contract_defaults_out is not None:
+                contract_defaults_out.update(zero_filled)
         except PEFeatureExtractionError as exc:
             logger.info(
                 "PE contract features unavailable for %s: %s", file_path.name, exc
             )
-            # Still include the Win64 features if they were extracted
-            features.update(ember_pe_features)
-            return features
-        if contract_defaults_out is not None:
-            contract_defaults_out.update(zero_filled)
-        features.update(zip(PE_FEATURE_NAMES, row))
+            # PE contract features unavailable -- cannot determine subtype,
+            # so Win64 EMBER features are not extracted.
+            pe_contract_features = {}
+
+        # Subtype detection using PE contract features (machine + dd_15_size)
+        if pe_contract_features:
+            detection = detect_pe_subtype(pe_contract_features)
+        else:
+            # Cannot determine subtype without PE contract features
+            detection = None
+
+        # Layer 4: Win64 EMBER2024 PE Feature Version 3 (2,568 features)
+        # ONLY extracted for confirmed WIN64 subtype.
+        if detection is not None and detection.subtype is PESubtype.WIN64:
+            raw_bytes = context.data if context is not None else None
+            if raw_bytes is None:
+                try:
+                    raw_bytes = file_path.read_bytes()
+                except OSError:
+                    raw_bytes = None
+            if raw_bytes:
+                try:
+                    ember_pe_features = extract_ember_pe_features(raw_bytes)
+                except ValueError:
+                    # Not a PE buffer (no MZ signature) -- silently skip Win64 features
+                    ember_pe_features = {}
+                    logger.debug("Win64 EMBER PE features skipped: no MZ signature")
+                except Exception as exc:  # noqa: BLE001
+                    # Any other extraction failure is logged but does not fail analysis
+                    ember_pe_features = {}
+                    logger.warning(
+                        "Win64 EMBER PE feature extraction failed for %s: %s",
+                        file_path.name,
+                        exc,
+                    )
+            else:
+                ember_pe_features = {}
+        else:
+            ember_pe_features = {}
+
+        # Layer 1: Universal features (231 features)
+        universal_features: FeatureVector = (
+            extract_universal_features(
+                context.data, defaults_out=defaults_out, context=context
+            )
+            if context is not None
+            else extract_universal_features_from_path(
+                file_path, defaults_out=defaults_out
+            )
+        )
+
+        # Layer 3: Static analyzer indicators (30 features)
+        static_features = extract_pe_features(file_path, context=context)
+
+        # Merge all layers in precedence order (highest first):
+        # 1. Win64 EMBER features (highest precedence for WIN64)
+        # 2. PE contract features (overwrites universal for shared names)
+        # 3. Universal features
+        # 4. Static analyzer indicators (lowest precedence)
+        features: FeatureVector = {}
+        features.update(universal_features)
+        features.update(pe_contract_features)
+        features.update(static_features)
+        features.update(ember_pe_features)  # Win64 features last = highest precedence
 
         return features

@@ -5,10 +5,17 @@ import hashlib
 import io
 import os
 import struct
+import sys
 import time
 import zipfile
 from pathlib import Path
 from typing import Any, Generator
+
+# Add src directory to Python path for module imports
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SRC_ROOT = REPO_ROOT / "src"
+if str(SRC_ROOT) not in sys.path:
+    sys.path.insert(0, str(SRC_ROOT))
 
 import pytest
 from fastapi.testclient import TestClient

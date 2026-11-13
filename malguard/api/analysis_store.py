@@ -351,10 +351,12 @@ class AnalysisStore:
                 )
                 closed.append(row.external_id)
         if closed:
+            count = len(closed)
+            ids = ", ".join(closed[:10]) + ("..." if len(closed) > 10 else "")
             logger.warning(
-                "closed %d unfinished analysis job(s) as interrupted: %s",
-                len(closed),
-                ", ".join(closed[:10]) + ("..." if len(closed) > 10 else ""),
+                "closed %s unfinished analysis job(s) as interrupted: %s",
+                count,
+                ids,
             )
         return closed
 

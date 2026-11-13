@@ -532,14 +532,23 @@ class TestWin32Routing:
 
 class TestNonPeRoutingIsUnchanged:
     @pytest.mark.parametrize("file_type", ["apk", "pdf"])
-    def test_other_formats_still_use_the_universal_contract(
+    def test_other_formats_use_their_own_contracts_not_the_universal_one(
         self, service: InferenceService, file_type: str
     ) -> None:
+        """APK and pdf each moved to their own dedicated family; the universal
+        target refuses them and the family target answers."""
         vector = {name: 0.0 for name in UNIVERSAL_NAMES}
         vector["machine"] = MACHINE_AMD64
         vector["dd_15_size"] = 0.0
-        result = service.predict(vector, file_type=file_type)
-        assert result.model_name == UNIVERSAL_MODEL
+        with pytest.raises(UnsupportedFileType):
+            service.predict(vector, file_type=file_type)
+        # This module's service fixture carries an isolated registry without
+        # the dedicated family models, so the family target has nothing active
+        # here -- the point is that the universal model is never the answer.
+        from malguard.core.exceptions import ModelNotFound
+
+        with pytest.raises(ModelNotFound):
+            service.predict(vector, file_type=file_type, target_analyzer=file_type)
 
 
 class TestNoPeCapabilityFallsBack:
@@ -985,7 +994,9 @@ class TestCapabilityLabel:
         # test's original point and it still holds.
         assert "not validated" in label.lower() or "no per-format" in label.lower()
         # ... and what it *can* serve is said explicitly rather than implied.
-        assert "APK" in label and "PDF" in label
+        # Universal is PE-only since the dedicated pdf family split.
+        assert "PE" in label
+        assert "APK" not in label and "PDF" not in label
 
     def test_a_win32_model_names_the_subtype_it_is_validated_on(
         self, deployment

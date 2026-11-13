@@ -27,11 +27,43 @@ class _RejectingEngine:
 
 
 class TestRouting:
-    @pytest.mark.parametrize("file_type", ["pe", "apk", "pdf"])
+    @pytest.mark.parametrize("file_type", ["pe"])
     def test_training_population_is_scored(self, file_type: str) -> None:
         engine = _RecordingEngine()
         result = InferenceService(engine=engine).predict({}, file_type=file_type)
 
+        assert result.prediction == 1
+        assert len(engine.calls) == 1
+
+    def test_pdf_is_scored_only_by_its_own_contract(self) -> None:
+        """PDF moved out of the universal population to the dedicated ``pdf``
+        family; the universal target must refuse it, and the pdf target must
+        score it."""
+        engine = _RecordingEngine()
+        service = InferenceService(engine=engine)
+
+        with pytest.raises(UnsupportedFileType) as excinfo:
+            service.predict({}, file_type="pdf")
+        assert "was not trained on" in str(excinfo.value)
+        assert engine.calls == []
+
+        result = service.predict({}, file_type="pdf", target_analyzer="pdf")
+        assert result.prediction == 1
+        assert len(engine.calls) == 1
+
+    def test_apk_is_scored_only_by_its_own_contract(self) -> None:
+        """APK moved out of the universal population to the dedicated ``apk``
+        contract; the universal target must refuse it, and the apk target must
+        score it."""
+        engine = _RecordingEngine()
+        service = InferenceService(engine=engine)
+
+        with pytest.raises(UnsupportedFileType) as excinfo:
+            service.predict({}, file_type="apk")
+        assert "was not trained on" in str(excinfo.value)
+        assert engine.calls == []
+
+        result = service.predict({}, file_type="apk", target_analyzer="apk")
         assert result.prediction == 1
         assert len(engine.calls) == 1
 
@@ -48,7 +80,7 @@ class TestRouting:
         message = str(excinfo.value)
         assert "was not trained on" in message
         assert file_type in message
-        assert "pe, apk, pdf" in message
+        assert "pe" in message
 
     def test_unknown_model_family_is_refused(self) -> None:
         engine = _RecordingEngine()
@@ -67,8 +99,10 @@ class TestRouting:
 
 class TestCheck:
     def test_check_returns_the_compatibility_record(self) -> None:
-        record = InferenceService(engine=_RecordingEngine()).check("pe")
-        assert record.supported_file_types == ("pe", "apk", "pdf")
+        service = InferenceService(engine=_RecordingEngine())
+        assert service.check("pe").supported_file_types == ("pe",)
+        assert service.check("apk", "apk").supported_file_types == ("apk",)
+        assert service.check("pdf", "pdf").supported_file_types == ("pdf",)
 
     def test_check_refuses_script(self) -> None:
         with pytest.raises(UnsupportedFileType):

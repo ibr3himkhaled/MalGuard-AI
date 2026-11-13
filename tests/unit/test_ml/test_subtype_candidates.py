@@ -764,13 +764,15 @@ class TestUnsupportedSubtypeRouting:
         assert decision.outcome is not RoutingOutcome.PREDICT
         assert decision.candidate is None
 
-    def test_apk_and_pdf_are_unaffected_by_the_pe_subtype_candidates(
+    def test_apk_and_pdf_route_through_their_own_contracts(
         self, three_subtype_candidates: list[ModelCandidate]
     ) -> None:
+        """APK and pdf moved to their own dedicated families; the PE subtype
+        candidates and the universal xgboost (PE-only) never answer them."""
         for file_type in ("apk", "pdf"):
             decision = route(file_type, three_subtype_candidates)
-            assert decision.outcome is RoutingOutcome.PREDICT
-            assert decision.candidate.label == "xgboost v1.0"
+            assert decision.outcome is RoutingOutcome.UNSUPPORTED_FORMAT
+            assert decision.candidate is None
 
 
 # ========================================= 4. activation state (§8, §11)
@@ -807,8 +809,19 @@ class TestActivationState:
             for p in sorted((REPO_ROOT / "models").glob("*.json"))
             if json.loads(p.read_text(encoding="utf-8")).get("is_active") is True
         ]
-        # xgboost (universal) and win32_candidate (PE-scoped) are both active in production
-        assert set(active) == {"xgboost_v1.0.json", "win32_candidate_v0.3.0.json"}
+        # The active production set as measured on this checkout: the universal
+        # xgboost, the PE-scoped win32_candidate, the win64 candidate, the
+        # ELF candidate, the legacy Office pair, and the dedicated
+        # pdf_malware_candidate from the pdf pipeline mission.
+        assert set(active) == {
+            "xgboost_v1.0.json",
+            "win32_candidate_v0.3.0.json",
+            "win64_candidate_v0.3.0.json",
+            "ember_elf_candidate_v0.2.0.json",
+            "legacy_excel_macro_robust_candidate_v0.3.0.json",
+            "legacy_word_macro_robust_candidate_v0.3.0.json",
+            "pdf_malware_candidate_v0.3.0.json",
+        }
 
     def test_an_inactive_candidate_still_answers_its_own_subtype(
         self, three_subtype_candidates: list[ModelCandidate]
