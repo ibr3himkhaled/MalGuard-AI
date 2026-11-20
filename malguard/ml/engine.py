@@ -62,7 +62,68 @@ def _registered_schemas() -> tuple[Any, ...]:
         schemas.append(_EMBER_PE_SCHEMA)
     except Exception:  # pragma: no cover - only on a broken install
         pass
+    # The managed-.NET hybrid contract (Candidate C2, 469 features) is likewise
+    # a distinct feature schema: 373 PE contract names followed by the 96-feature
+    # dotnet_metadata_v1 block, in exactly the order the frozen artifact was
+    # trained and externally evaluated against. Matched by exact feature names
+    # like every other registered contract; a registration failure degrades to
+    # "not registered" rather than taking the engine down.
+    try:
+        from malguard.ml.dotnet_hybrid_schema import DOTNET_HYBRID_SCHEMA as _DOTNET_HYBRID
+
+        schemas.append(_DOTNET_HYBRID)
+    except Exception:  # pragma: no cover - only on a broken install
+        pass
+    # The four dedicated Word/Excel OOXML contracts. Each has its own name
+    # namespace and target analyzer; registering them together does not merge
+    # them, because binding is by exact ordered feature names.
+    try:
+        from malguard.ml.ooxml_document_schema import (
+            OOXML_DOCUMENT_SCHEMAS as _OOXML_DOCUMENT_SCHEMAS,
+        )
+
+        schemas.extend(_OOXML_DOCUMENT_SCHEMAS)
+    except Exception:  # pragma: no cover - only on a broken install
+        pass
+    # The dedicated MSI contract. MSI is a Windows Installer database, not a
+    # PE executable; its schema is independent of PE and Office contracts.
+    try:
+        from malguard.ml.msi_document_schema import MSI_SCHEMAS as _MSI_SCHEMAS
+
+        schemas.extend(_MSI_SCHEMAS)
+    except Exception:  # pragma: no cover - only on a broken install
+        pass
+    # The five dedicated archive-format contracts. Each archive format is a
+    # distinct population (ZIP, RAR, 7Z, TAR, GZIP) and gets its own schema
+    # bound to its own candidate model; none share a model with another.
+    try:
+        from malguard.ml.archive_schemas import ARCHIVE_SCHEMAS as _ARCHIVE_SCHEMAS
+
+        schemas.extend(_ARCHIVE_SCHEMAS)
+    except Exception:  # pragma: no cover - only on a broken install
+        pass
     return tuple(schemas)
+
+
+def _explicitly_compatible(model, schema) -> bool:
+    """Whether ``schema`` explicitly declares ``model`` as a compatible model.
+
+    Entries are ``"name"`` or ``"name:version"``; a versioned entry binds to
+    that exact version, a bare name to any version of that model. Used only by
+    :meth:`MLEngine._schema_for` to let a PE-scoped model bind to its own
+    distinct registered contract instead of the shared ``pe`` contract.
+    """
+    model_name = str(getattr(model, "name", "") or "")
+    model_version = str(getattr(model, "version", "") or "")
+    if not model_name:
+        return False
+    for entry in schema.compatible_models or ():
+        name, _, version = str(entry).partition(":")
+        if name != model_name:
+            continue
+        if not version or version == model_version:
+            return True
+    return False
 
 
 class MLEngine:
@@ -221,6 +282,17 @@ class MLEngine:
         if claiming:
             contract = claiming[0]
             if not contract.describes(names):
+                # A PE-scoped model bound to its own distinct contract (the
+                # managed-.NET hybrid) declares ``target_analyzer='pe'``
+                # because that is what subtype routing requires, while its
+                # feature contract is a separately registered schema rather
+                # than the shared ``pe`` contract. Allow that binding only
+                # when the matched schema *explicitly* names this model in
+                # its ``compatible_models`` declaration; nothing implicit, so
+                # a PE model whose names drifted from the ``pe`` contract is
+                # still refused exactly as before.
+                if by_names is not None and _explicitly_compatible(model, by_names):
+                    return by_names
                 other = by_names
                 detail = (
                     f"; its names do match registered schema "

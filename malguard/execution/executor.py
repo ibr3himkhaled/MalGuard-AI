@@ -93,6 +93,30 @@ def _apk_inference_service():
     return _APK_INFERENCE_SERVICE
 
 
+def _is_presentationml_package(raw: bytes) -> bool:
+    """Whether raw bytes are an OPC package that is actually a PowerPoint deck.
+
+    In-memory and bytes-only: the ``ooxml`` analyzer serves Word, Excel and
+    PowerPoint packages alike, so the PowerPoint branch sniffs the package
+    itself instead of trusting an extension. ``False`` for anything unreadable.
+    """
+    if not raw.startswith(b"PK\x03\x04"):
+        return False
+    import io
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            names = zf.namelist()
+            if "[Content_Types].xml" in names:
+                content_types = zf.read("[Content_Types].xml")
+                if b"presentationml" in content_types:
+                    return True
+            return any(n.startswith("ppt/") for n in names)
+    except Exception:  # noqa: BLE001 - unreadable packages are withheld, not scored
+        return False
+
+
 def _script_inference_service():
     """Lazily build the script v0.1.0 inference service.
 
@@ -114,6 +138,12 @@ def _script_inference_service():
     return _SCRIPT_INFERENCE_SERVICE
 
 logger = get_logger("execution.executor")
+
+#: Legacy PowerPoint family extensions routed to the dedicated ppt model.
+#: (.ppt presentations, .pps shows, .ppa/.ppam add-ins, .pot templates)
+_LEGACY_PPT_SUFFIXES = frozenset(
+    {".ppt", ".pps", ".ppa", ".ppam", ".pot"}
+)
 
 #: Hard upper bound on relay threads. Real analysis concurrency is governed by
 #: :meth:`AnalysisExecutor.reserve`, which is capped by
@@ -671,6 +701,12 @@ class AnalysisExecutor:
             return self._predict_script(storage_path, file_name)
         if file_type == "legacy_office":
             return self._predict_legacy_office(storage_path, file_name)
+        if file_type == "ooxml":
+            return self._predict_ooxml_document(storage_path, file_name)
+        if file_type == "msi":
+            return self._predict_msi(storage_path, file_name)
+        if file_type == "archive":
+            return self._predict_archive(storage_path, file_name)
         if file_type == "pdf":
             return self._predict_pdf(features, file_name)
         if file_type == "pe":
@@ -889,54 +925,52 @@ class AnalysisExecutor:
     def _predict_legacy_office(
         self, storage_path: str | None, file_name: str
     ) -> tuple[Any, str | None, str]:
-        """Score a legacy Excel (.xls) upload with the active legacy-office model.
+        """Route a legacy Office upload to its dedicated model, or withhold.
 
-        The active model is resolved through the production model registry and
-        loaded by its existing loading mechanism (hash-verified sidecar-bound
-        artifact). Features come from the existing static document-malware
-        extractor (``malguard.ml.document_malware_features``), producing exactly
-        the canonical 88 measured keys of the document_malware schema
-        (21ea8c11811f05a1) in canonical order. The model's frozen
-        validation-selected threshold is read from its own sidecar and applied
-        unchanged; it is never modified here.
+        Each supported legacy family is served by its own registered model:
+        ``.xls`` uploads are scored by the active Excel model
+        (``legacy_office``), ``.doc`` uploads by the separate legacy Word model
+        (``legacy_word``), and the ``.ppt`` family (``.ppt``/``.pps``/``.ppa``
+        /``.ppam``/``.pot``, the ``_LEGACY_PPT_SUFFIXES`` gate) by the
+        dedicated PowerPoint model (``legacy_powerpoint``). Every serving
+        gate is extension-strict, so no format can ever be routed to the
+        wrong legacy model by extension confusion.
 
-        The active model is resolved through the production model registry and
-        loaded by its existing loading mechanism (hash-verified sidecar-bound
-        artifact). Features come from the existing static document-malware
-        extractor (``malguard.ml.document_malware_features``), producing exactly
-        the canonical 88 measured keys of the document_malware schema
-        (21ea8c11811f05a1) in canonical order. The model's frozen
-        validation-selected threshold is read from its own sidecar and applied
-        unchanged; it is never modified here.
+        Each active model is resolved through the production model registry
+        and loaded by its existing loading mechanism (hash-verified
+        sidecar-bound artifact). Features come from the existing static
+        document-malware extractor (``malguard.ml.document_malware_features``),
+        producing exactly the canonical 88 measured keys of the
+        document_malware schema (21ea8c11811f05a1) in canonical order. The
+        model's frozen validation-selected threshold is read from its own
+        sidecar and applied unchanged; it is never modified here.
 
-        Only ``.xls`` uploads are scored by the Excel model. ``.doc`` uploads
-        are routed to the separate legacy Word model (``legacy_word`` analyzer),
-        and ``.ppt`` is withheld (static analysis only), so no format can ever
-        be routed to the wrong legacy model by extension confusion.
         Inference failures degrade to ``unavailable`` / ``withheld`` outcomes;
         they never raise out of the analysis.
         """
         suffix = Path(file_name or "").suffix.lower()
         if suffix == ".doc":
             return self._predict_legacy_word(storage_path, file_name)
-        if suffix != ".xls":
-            # Extension-level gate: the approved Excel model is .xls-only.
-            # .ppt and anything else remains static-only and must never reach
-            # either legacy model.
-            logger.info(
-                "Legacy-office ML withheld for %s: extension %r is outside the "
-                "legacy Excel model's validated population (.xls only)",
-                file_name,
-                suffix,
+        if suffix == ".xls":
+            return self._score_legacy_document(
+                storage_path, file_name, ".xls", "legacy_office", "legacy Excel"
             )
-            return (
-                None,
-                "legacy Excel model scores .xls files only; "
-                f"{suffix or 'extensionless'} files are statically analysed only",
-                "withheld",
-            )
-        return self._score_legacy_document(
-            storage_path, file_name, ".xls", "legacy_office", "legacy Excel"
+        if suffix in _LEGACY_PPT_SUFFIXES:
+            return self._predict_legacy_ppt(storage_path, file_name)
+        # Extension-level gate: the approved Excel model is .xls-only.
+        # Anything else (and .ppt-family failures inside the dedicated branch)
+        # remains static-only and must never reach either legacy model.
+        logger.info(
+            "Legacy-office ML withheld for %s: extension %r is outside the "
+            "legacy Office models' validated populations",
+            file_name,
+            suffix,
+        )
+        return (
+            None,
+            "legacy Office models score .xls/.doc/.ppt-family files only; "
+            f"{suffix or 'extensionless'} files are statically analysed only",
+            "withheld",
         )
 
     def _predict_legacy_word(
@@ -1062,6 +1096,678 @@ class AnalysisExecutor:
                 f"{type(exc).__name__}: {exc}",
             )
             return None, f"{type(exc).__name__}: {exc}", "unavailable"
+
+    def _predict_legacy_ppt(
+        self, storage_path: str | None, file_name: str
+    ) -> tuple[Any, str | None, str]:
+        """Score a legacy PowerPoint (.ppt family) upload with the ppt model.
+
+        Dedicated registry identity (``legacy_powerpoint`` target analyzer),
+        separate from the legacy Excel and Word models. Features come from the
+        dedicated static PowerPoint extractor
+        (``malguard.ml.powerpoint_features.extract_ppt_features``, PPT schema
+        0.1.0 / d0d9715316cf790d), producing exactly the 45 measured keys in
+        canonical order. The model's frozen validation-selected threshold is
+        read from its own sidecar and applied unchanged. Failures degrade to
+        ``withheld`` / ``unavailable`` and never raise out of the analysis.
+        """
+        if not storage_path:
+            logger.warning("Legacy-PowerPoint analysis has no storage path: %s", file_name)
+            return None, "no storage path for legacy PowerPoint analysis", "unavailable"
+        try:
+            from malguard.ml.model_refresh import maybe_refresh_on_generation_change
+
+            maybe_refresh_on_generation_change(self.inference_service)
+            # Compatibility gate (raises UnsupportedFileType without a record).
+            self.inference_service.check("legacy_office", "legacy_powerpoint")
+            from malguard.ml.powerpoint_features import extract_ppt_features
+
+            features = extract_ppt_features(Path(storage_path).read_bytes())
+            engine = self.inference_service.engine
+            record = engine.registry.get_active_for_analyzer("legacy_powerpoint")
+            if record is None:
+                logger.info("no active legacy PowerPoint model; ML withheld for %s", file_name)
+                return None, "no active legacy PowerPoint model registered", "withheld"
+            threshold = self._legacy_threshold(record)
+            if threshold is None:
+                logger.warning(
+                    "active legacy PowerPoint model %s v%s declares no usable "
+                    "threshold; ML withheld for %s",
+                    record.name, record.version, file_name,
+                )
+                return (
+                    None,
+                    "active legacy PowerPoint model declares no usable threshold",
+                    "withheld",
+                )
+            result = engine.predict(
+                features,
+                model_name=record.name,
+                model_version=record.version,
+                enforce_pe_subtypes=False,
+            )
+            if result.confidence is None:
+                return None, "legacy PowerPoint model produced no probability", "unavailable"
+            result.prediction = int(result.confidence >= threshold)
+            result.threshold = threshold
+            logger.info(
+                "Legacy PowerPoint model %s v%s scored %s: probability=%.4f "
+                "threshold=%.4f prediction=%s",
+                record.name, record.version, file_name,
+                result.confidence, threshold, result.prediction,
+            )
+            return result, None, "predicted"
+        except (UnsupportedFileType, FeatureSchemaMismatch) as exc:
+            logger.info("ML prediction withheld for %s (legacy_powerpoint): %s", file_name, exc)
+            return None, str(exc), "withheld"
+        except Exception as exc:  # noqa: BLE001 - reported as an inconclusive run
+            logger.warning(
+                "ML prediction unavailable for %s (legacy_powerpoint): %s",
+                file_name,
+                f"{type(exc).__name__}: {exc}",
+            )
+            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+
+    def _predict_ooxml_document(
+        self, storage_path: str | None, file_name: str
+    ) -> tuple[Any, str | None, str]:
+        """Route one OOXML package to exactly one dedicated contract.
+
+        Identification is structural, not nominal. The package's own
+        ``[Content_Types].xml`` and part layout decide whether it is
+        WordprocessingML or SpreadsheetML, macro-free or macro-enabled; the
+        upload's filename is never consulted. PresentationML is delegated to the
+        unchanged PowerPoint branch first, so ``pptx_candidate v0.6.0`` keeps its
+        exact serving behaviour.
+
+        A package that is unreadable, declares no canonical main part, or
+        resolves to no supported Word/Excel subtype is withheld with a stated
+        reason. It is never handed to the nearest model by extension, never
+        handed to a legacy CFB model, and never handed to a shared Office model
+        (there is no longer one to hand it to).
+        """
+        if not storage_path:
+            logger.warning("OOXML analysis has no storage path: %s", file_name)
+            return None, "no storage path for OOXML analysis", "unavailable"
+        try:
+            from pathlib import Path as _Path
+            from malguard.analyzers.ooxml.package import inspect_package
+            from malguard.ml.ooxml_document_features import features_from_summary
+            from malguard.ml.ooxml_document_schema import TARGET_BY_SUBTYPE
+
+            path = _Path(storage_path)
+            # PresentationML keeps its existing, separately tested serving
+            # branch. The content-type/part sniff is bytes-only and identical to
+            # the pre-mission behaviour.
+            raw = path.read_bytes()
+            if _is_presentationml_package(raw):
+                return self._predict_pptx_ooxml(storage_path, file_name)
+
+            summary = inspect_package(path)
+            subtype = (summary.subtype or "").strip().lower()
+            if not summary.package_readable:
+                logger.info(
+                    "OOXML ML withheld for %s: package is not readable as an OPC "
+                    "archive",
+                    file_name,
+                )
+                return None, "OOXML package is not readable as an OPC archive", "withheld"
+            if not summary.has_content_types or not summary.content_types_readable:
+                logger.info(
+                    "OOXML ML withheld for %s: package has no readable "
+                    "[Content_Types].xml",
+                    file_name,
+                )
+                return (
+                    None,
+                    "OOXML package has no readable [Content_Types].xml",
+                    "withheld",
+                )
+            if subtype not in TARGET_BY_SUBTYPE:
+                logger.info(
+                    "OOXML ML withheld for %s: structural subtype %r has no "
+                    "dedicated Word/Excel contract",
+                    file_name,
+                    summary.subtype,
+                )
+                return (
+                    None,
+                    f"OOXML structural subtype {summary.subtype or 'undetermined'!r} "
+                    "has no dedicated Word/Excel model",
+                    "withheld",
+                )
+            if not summary.root_part_present:
+                logger.info(
+                    "OOXML ML withheld for %s: package does not contain its "
+                    "canonical %s main part",
+                    file_name,
+                    subtype,
+                )
+                return (
+                    None,
+                    f"OOXML package does not contain its canonical {subtype} main part",
+                    "withheld",
+                )
+
+            target = TARGET_BY_SUBTYPE[subtype]
+            features = features_from_summary(summary, subtype)
+            from malguard.ml.model_refresh import maybe_refresh_on_generation_change
+
+            maybe_refresh_on_generation_change(self.inference_service)
+            # The routing decision is the compatibility + structural-subtype
+            # gate. It may select only the dedicated contract for this subtype.
+            decision = self.inference_service.route(
+                features, file_type="ooxml", structural_subtype=subtype
+            )
+            if not decision.may_predict:
+                reason = decision.headline or (
+                    f"no eligible {subtype} OOXML model for this package"
+                )
+                logger.info(
+                    "OOXML ML withheld for %s (structural_subtype=%s): %s",
+                    file_name,
+                    subtype,
+                    reason,
+                )
+                return None, reason, "withheld"
+            contract = decision.candidate.capability.supported_format
+            if contract != target:
+                logger.warning(
+                    "OOXML routing selected %s for %s, but the dedicated contract "
+                    "is %s; withholding",
+                    contract,
+                    subtype,
+                    target,
+                )
+                return (
+                    None,
+                    f"OOXML routing selected the wrong contract ({contract}) for "
+                    f"{subtype}",
+                    "withheld",
+                )
+            self.inference_service.check("ooxml", target)
+
+            engine = self.inference_service.engine
+            record = engine.registry.get_active_for_analyzer(target)
+            if record is None:
+                logger.info("no active %s model; ML withheld for %s", target, file_name)
+                return None, f"no active {target} model registered", "withheld"
+            if (
+                record.name != decision.candidate.name
+                or record.version != decision.candidate.version
+            ):
+                logger.warning(
+                    "OOXML routing selected %s v%s but the active %s model is %s "
+                    "v%s; withholding",
+                    decision.candidate.name,
+                    decision.candidate.version,
+                    target,
+                    record.name,
+                    record.version,
+                )
+                return (
+                    None,
+                    "OOXML routing and the active registry record disagree",
+                    "withheld",
+                )
+            threshold = self._legacy_threshold(record)
+            if threshold is None:
+                logger.warning(
+                    "active %s model %s v%s declares no usable threshold; ML "
+                    "withheld for %s",
+                    target,
+                    record.name,
+                    record.version,
+                    file_name,
+                )
+                return (
+                    None,
+                    f"active {target} model declares no usable threshold",
+                    "withheld",
+                )
+            result = engine.predict(
+                features,
+                model_name=record.name,
+                model_version=record.version,
+                enforce_pe_subtypes=False,
+            )
+            if result.confidence is None:
+                return None, f"{target} model produced no probability", "unavailable"
+            would = int(result.confidence >= threshold)
+            if self._report_only_flag(record):
+                result.report_only = True
+                result.shadow_prediction = would
+                result.prediction = 0
+                result.threshold = threshold
+                logger.info(
+                    "%s model %s v%s (report-only, structural_subtype=%s) scored "
+                    "%s: probability=%.4f threshold=%.4f would-be=%s "
+                    "(shadow mode: not enforced)",
+                    target,
+                    record.name,
+                    record.version,
+                    subtype,
+                    file_name,
+                    result.confidence,
+                    threshold,
+                    "malicious" if would else "benign",
+                )
+                return result, None, "predicted"
+            result.prediction = would
+            result.threshold = threshold
+            logger.info(
+                "%s model %s v%s scored %s (structural_subtype=%s): "
+                "probability=%.4f threshold=%.4f prediction=%s",
+                target,
+                record.name,
+                record.version,
+                file_name,
+                subtype,
+                result.confidence,
+                threshold,
+                result.prediction,
+            )
+            return result, None, "predicted"
+        except (UnsupportedFileType, FeatureSchemaMismatch) as exc:
+            logger.info(
+                "ML prediction withheld for %s (ooxml structural subtype): %s",
+                file_name,
+                exc,
+            )
+            return None, str(exc), "withheld"
+        except Exception as exc:  # noqa: BLE001 - reported as an inconclusive run
+            logger.warning(
+                "ML prediction unavailable for %s (ooxml structural subtype): %s",
+                file_name,
+                f"{type(exc).__name__}: {exc}",
+            )
+            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+
+    def _predict_msi(
+        self, storage_path: str | None, file_name: str
+    ) -> tuple[Any, str | None, str]:
+        """Score an MSI upload with the dedicated msi_candidate.
+
+        The executor first confirms the package is a genuine MSI database
+        through the MSI analyzer (structural identification, never the
+        extension alone), then extracts MSI ML features and routes to the
+        dedicated ``msi`` target analyzer. Only ``msi_candidate`` may answer;
+        PE, legacy Office and every other format stay with their own routes.
+
+        The candidate is active in report-only mode: the score and would-be
+        verdict are recorded, nothing is enforced.
+        """
+        if not storage_path:
+            logger.warning("MSI analysis has no storage path: %s", file_name)
+            return None, "no storage path for MSI analysis", "unavailable"
+        try:
+            from pathlib import Path as _Path
+            from malguard.analyzers.msi.package import inspect_msi_file
+            from malguard.ml.msi_document_features import extract_msi_ml_features
+            from malguard.ml.msi_document_schema import MSI_SCHEMA
+
+            path = _Path(storage_path)
+            # Structural identification: confirm the package is a genuine MSI
+            # database. The extension alone is never sufficient.
+            summary = inspect_msi_file(path)
+            if not summary.inventory_readable:
+                logger.info(
+                    "MSI ML withheld for %s: package is not readable as a CFB "
+                    "archive", file_name
+                )
+                return None, "MSI package is not readable as a CFB archive", "withheld"
+            if not summary.confirmed:
+                logger.info(
+                    "MSI ML withheld for %s: no MSI database evidence "
+                    "(structural identification failed)", file_name
+                )
+                return (
+                    None,
+                    "MSI package has no MSI database evidence",
+                    "withheld",
+                )
+
+            features = extract_msi_ml_features(path)
+            from malguard.ml.model_refresh import maybe_refresh_on_generation_change
+
+            maybe_refresh_on_generation_change(self.inference_service)
+            # Compatibility gate: only the msi contract may score MSI files.
+            self.inference_service.check("msi", "msi")
+
+            engine = self.inference_service.engine
+            record = engine.registry.get_active_for_analyzer("msi")
+            if record is None:
+                logger.info("no active MSI model; ML withheld for %s", file_name)
+                return None, "no active MSI model registered", "withheld"
+            threshold = self._legacy_threshold(record)
+            if threshold is None:
+                logger.warning(
+                    "active MSI model %s v%s declares no usable threshold; "
+                    "ML withheld for %s",
+                    record.name, record.version, file_name,
+                )
+                return (
+                    None,
+                    "active MSI model declares no usable threshold",
+                    "withheld",
+                )
+            result = engine.predict(
+                features,
+                model_name=record.name,
+                model_version=record.version,
+                enforce_pe_subtypes=False,
+            )
+            if result.confidence is None:
+                return None, "MSI model produced no probability", "unavailable"
+            would = int(result.confidence >= threshold)
+            if self._report_only_flag(record):
+                result.report_only = True
+                result.shadow_prediction = would
+                result.prediction = 0
+                result.threshold = threshold
+                logger.info(
+                    "MSI model %s v%s (report-only) scored %s: "
+                    "probability=%.4f threshold=%.4f would-be=%s "
+                    "(shadow mode: not enforced)",
+                    record.name, record.version, file_name,
+                    result.confidence, threshold,
+                    "malicious" if would else "benign",
+                )
+                return result, None, "predicted"
+            result.prediction = would
+            result.threshold = threshold
+            logger.info(
+                "MSI model %s v%s scored %s: probability=%.4f "
+                "threshold=%.4f prediction=%s",
+                record.name, record.version, file_name,
+                result.confidence, threshold, result.prediction,
+            )
+            return result, None, "predicted"
+        except (UnsupportedFileType, FeatureSchemaMismatch) as exc:
+            logger.info("ML prediction withheld for %s (msi): %s", file_name, exc)
+            return None, str(exc), "withheld"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "ML prediction unavailable for %s (msi): %s",
+                file_name, f"{type(exc).__name__}: {exc}",
+            )
+            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+
+    def _identify_archive_format(self, path: Path) -> str | None:
+        """Identify archive format by magic bytes, never extension alone.
+
+        Returns one of "zip", "rar", "7z", "tar", "gzip" or None when the
+        file is not a recognizable archive.
+        """
+        try:
+            with open(path, "rb") as f:
+                header = f.read(262)
+        except OSError:
+            return None
+        if len(header) < 4:
+            return None
+        if header[:4] in (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"):
+            return "zip"
+        if header[:6] == b"Rar!\x1a\x07":
+            return "rar"
+        if header[:6] == b"7z\xBC\xAF\x27\x1C":
+            return "sevenzip"
+        if header[:2] == b"\x1f\x8b":
+            return "gzip"
+        if header[257:262] == b"ustar":
+            return "tar"
+        return None
+
+    def _predict_archive(
+        self, storage_path: str | None, file_name: str
+    ) -> tuple[Any, str | None, str]:
+        """Score an archive upload with the dedicated format-specific candidate.
+
+        The executor first confirms the file's structural format through magic
+        bytes (never the extension alone), then extracts format-specific ML
+        features and routes to the dedicated target analyzer. Only the
+        matching candidate may answer; ZIP never routes to the RAR candidate,
+        TAR never routes to the GZIP candidate, etc.
+
+        A `.tar.gz` upload is routed once to GZIP (the outer container); its
+        inner TAR metadata may be used as GZIP features but the file is never
+        passed through both model routes.
+
+        Every archive candidate is active in report-only mode: scores and
+        shadow verdicts are recorded, nothing is enforced.
+        """
+        if not storage_path:
+            logger.warning("Archive analysis has no storage path: %s", file_name)
+            return None, "no storage path for archive analysis", "unavailable"
+        fmt = None
+        try:
+            from pathlib import Path as _Path
+            from malguard.ml.archive_zip_features import extract_zip_features
+            from malguard.ml.archive_rar_features import extract_rar_features
+            from malguard.ml.archive_7z_features import extract_sevenzip_features
+            from malguard.ml.archive_tar_features import extract_tar_features
+            from malguard.ml.archive_gzip_features import extract_gzip_features
+            from malguard.ml.archive_schemas import TARGET_BY_FORMAT
+
+            path = _Path(storage_path)
+            fmt = self._identify_archive_format(path)
+            if fmt is None:
+                logger.info(
+                    "Archive ML withheld for %s: no recognizable archive structure", file_name
+                )
+                return None, "no recognizable archive structure", "withheld"
+
+            target = TARGET_BY_FORMAT[fmt]
+
+            # Extract format-specific features.
+            if fmt == "zip":
+                features = extract_zip_features(path)
+            elif fmt == "rar":
+                features = extract_rar_features(path)
+            elif fmt == "sevenzip":
+                features = extract_sevenzip_features(path)
+            elif fmt == "tar":
+                features = extract_tar_features(path)
+            elif fmt == "gzip":
+                features = extract_gzip_features(path)
+            else:  # pragma: no cover - unreachable given TARGET_BY_FORMAT keys
+                return None, "unsupported archive format: " + fmt, "withheld"
+
+            if not features.get(fmt + "_archive_readable", 0.0):
+                logger.info(
+                    "Archive ML withheld for %s: %s structure not readable", file_name, fmt
+                )
+                return None, fmt + " archive structure not readable", "withheld"
+
+            from malguard.ml.model_refresh import maybe_refresh_on_generation_change
+
+            maybe_refresh_on_generation_change(self.inference_service)
+            # Compatibility gate: only the matching archive contract may score.
+            self.inference_service.check("archive", target)
+
+            engine = self.inference_service.engine
+            record = engine.registry.get_active_for_analyzer(target)
+            if record is None:
+                logger.info(
+                    "no active %s model; ML withheld for %s", target, file_name
+                )
+                return None, "no active %s model registered" % target, "withheld"
+            threshold = self._legacy_threshold(record)
+            if threshold is None:
+                logger.warning(
+                    "active %s model %s v%s declares no usable threshold; "
+                    "ML withheld for %s",
+                    target, record.name, record.version, file_name,
+                )
+                return (
+                    None,
+                    "active %s model declares no usable threshold" % target,
+                    "withheld",
+                )
+            result = engine.predict(
+                features,
+                model_name=record.name,
+                model_version=record.version,
+                enforce_pe_subtypes=False,
+            )
+            if result.confidence is None:
+                return None, "%s model produced no probability" % fmt, "unavailable"
+            would = int(result.confidence >= threshold)
+            if self._report_only_flag(record):
+                result.report_only = True
+                result.shadow_prediction = would
+                result.prediction = 0
+                result.threshold = threshold
+                logger.info(
+                    "%s model %s v%s (report-only) scored %s: "
+                    "probability=%.4f threshold=%.4f would-be=%s "
+                    "(shadow mode: not enforced)",
+                    fmt, record.name, record.version, file_name,
+                    result.confidence, threshold,
+                    "malicious" if would else "benign",
+                )
+                return result, None, "predicted"
+            result.prediction = would
+            result.threshold = threshold
+            logger.info(
+                "%s model %s v%s scored %s: probability=%.4f "
+                "threshold=%.4f prediction=%s",
+                fmt, record.name, record.version, file_name,
+                result.confidence, threshold, result.prediction,
+            )
+            return result, None, "predicted"
+        except (UnsupportedFileType, FeatureSchemaMismatch) as exc:
+            logger.info("ML prediction withheld for %s (archive %s): %s", file_name, fmt, exc)
+            return None, str(exc), "withheld"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "ML prediction unavailable for %s (archive %s): %s",
+                file_name, fmt, f"{type(exc).__name__}: {exc}",
+            )
+            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+
+    def _predict_pptx_ooxml(
+        self, storage_path: str | None, file_name: str
+    ) -> tuple[Any, str | None, str]:
+        """Score OOXML uploads that are actually PowerPoint packages.
+
+        The ``ooxml`` analyzer covers word/xl/presentation packages alike, so
+        the branch first sniffs the package structure itself (in-memory,
+        bytes-only): only packages whose ``[Content_Types].xml`` or parts
+        declare PresentationML are scored by the dedicated pptx model
+        (``powerpoint_ooxml`` target analyzer). Word and Excel OOXML packages
+        are withheld exactly as before this branch existed. Features come from
+        ``malguard.ml.powerpoint_features.extract_pptx_features`` (PPTX schema
+        0.2.0 / 88111e69cad47b76, 62 keys in canonical order); the frozen
+        validation-selected threshold and the report-only declaration both come
+        from the model's own sidecar.
+        Failures degrade to ``withheld`` / ``unavailable``.
+        """
+        if not storage_path:
+            logger.warning("OOXML analysis has no storage path: %s", file_name)
+            return None, "no storage path for OOXML analysis", "unavailable"
+        try:
+            if not _is_presentationml_package(Path(storage_path).read_bytes()):
+                logger.info(
+                    "OOXML ML withheld for %s: package is not PresentationML "
+                    "(Word/Excel packages stay outside the PowerPoint model's "
+                    "validated population)",
+                    file_name,
+                )
+                return (
+                    None,
+                    "PowerPoint OOXML model scores PresentationML packages only",
+                    "withheld",
+                )
+            from malguard.ml.model_refresh import maybe_refresh_on_generation_change
+
+            maybe_refresh_on_generation_change(self.inference_service)
+            # Compatibility gate (raises UnsupportedFileType without a record).
+            self.inference_service.check("ooxml", "powerpoint_ooxml")
+            from malguard.ml.powerpoint_features import extract_pptx_features
+
+            features = extract_pptx_features(Path(storage_path).read_bytes())
+            engine = self.inference_service.engine
+            record = engine.registry.get_active_for_analyzer("powerpoint_ooxml")
+            if record is None:
+                logger.info("no active PowerPoint OOXML model; ML withheld for %s", file_name)
+                return None, "no active PowerPoint OOXML model registered", "withheld"
+            threshold = self._legacy_threshold(record)
+            if threshold is None:
+                logger.warning(
+                    "active PowerPoint OOXML model %s v%s declares no usable "
+                    "threshold; ML withheld for %s",
+                    record.name, record.version, file_name,
+                )
+                return (
+                    None,
+                    "active PowerPoint OOXML model declares no usable threshold",
+                    "withheld",
+                )
+            result = engine.predict(
+                features,
+                model_name=record.name,
+                model_version=record.version,
+                enforce_pe_subtypes=False,
+            )
+            if result.confidence is None:
+                return None, "PowerPoint OOXML model produced no probability", "unavailable"
+            would = int(result.confidence >= threshold)
+            if self._report_only_flag(record):
+                # Shadow (report-only) mode: the score and would-be verdict are
+                # recorded for real-traffic evidence, but nothing is enforced.
+                # ``prediction`` stays 0 so downstream consumers never act on a
+                # verdict whose validation is not yet complete.
+                result.report_only = True
+                result.shadow_prediction = would
+                result.prediction = 0
+                result.threshold = threshold
+                logger.info(
+                    "PowerPoint OOXML model %s v%s (report-only) scored %s: "
+                    "probability=%.4f threshold=%.4f would-be=%s "
+                    "(shadow mode: not enforced)",
+                    record.name, record.version, file_name,
+                    result.confidence, threshold,
+                    "malicious" if would else "benign",
+                )
+                return result, None, "predicted"
+            result.prediction = would
+            result.threshold = threshold
+            logger.info(
+                "PowerPoint OOXML model %s v%s scored %s: probability=%.4f "
+                "threshold=%.4f prediction=%s",
+                record.name, record.version, file_name,
+                result.confidence, threshold, result.prediction,
+            )
+            return result, None, "predicted"
+        except (UnsupportedFileType, FeatureSchemaMismatch) as exc:
+            logger.info("ML prediction withheld for %s (powerpoint_ooxml): %s", file_name, exc)
+            return None, str(exc), "withheld"
+        except Exception as exc:  # noqa: BLE001 - reported as an inconclusive run
+            logger.warning(
+                "ML prediction unavailable for %s (powerpoint_ooxml): %s",
+                file_name,
+                f"{type(exc).__name__}: {exc}",
+            )
+            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+
+    @staticmethod
+    def _report_only_flag(record) -> bool:
+        """Whether the active model is declared shadow (report-only).
+
+        Read from the model's own sidecar (fail-closed to ``False`` -- a model
+        without a declaration enforces its verdict, exactly as before shadow
+        mode existed). Declared in the same file as the frozen threshold so the
+        enforcement decision lives with the model it belongs to.
+        """
+        import json as _json
+
+        try:
+            sidecar = Path(record.file_path).with_suffix(".json")
+            meta = _json.loads(sidecar.read_text(encoding="utf-8-sig"))
+            return meta.get("report_only") is True
+        except Exception:  # noqa: BLE001 - fail closed
+            return False
 
     @staticmethod
     def _legacy_threshold(record) -> float | None:

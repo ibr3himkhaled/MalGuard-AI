@@ -77,8 +77,12 @@ UNIVERSAL_RATIONALE = (
     "the byte-level thrember extractor, so pe and pdf map onto that population. "
     "PDF uploads are now served exclusively by the dedicated `pdf` contract "
     "(the dedicated PDF model family integrated in the PDF pipeline separation "
-    "task) and are therefore no longer routed here; this record keeps PE "
-    "coverage, which remains unchanged. APK uploads are served exclusively by "
+    "task) and are therefore no longer routed here. PE uploads are served "
+    "exclusively by the dedicated per-subtype model family (win32_candidate "
+    "v0.3.0, win64_candidate v0.3.0, and the dedicated .NET candidate), so this "
+    "record no longer declares pe coverage: a pooled six-format figure is not a "
+    "per-subtype measurement, and PE routing is subtype-gated in "
+    "malguard.ml.pe_routing. APK uploads are served exclusively by "
     "the dedicated `apk` contract (apk_candidate v0.3.0) and are therefore "
     "refused here. `script` was never part of the training set, and an archive "
     "is not an ELF, so neither may be scored. `ooxml` packages, `legacy_office` "
@@ -108,7 +112,7 @@ PDF_RATIONALE = (
 )
 
 ELF_RATIONALE = (
-    "ember_elf_candidate trained on EMBER2024 ELF rows through the official "
+    "elf_candidate (formerly ember_elf_candidate) trained on EMBER2024 ELF rows through the official "
     "EMBER2024 feature extractor (general, histogram, byteentropy, strings). "
     "Only ELF files are supported. Other formats (pe, apk, pdf, script, archive, "
     "ooxml, legacy_office, rtf, odf, msi, unknown) are not supported by this "
@@ -134,7 +138,7 @@ APK_RATIONALE = (
 )
 
 SCRIPT_RATIONALE = (
-    "script_candidate v0.1.0 was trained and evaluated on the "
+    "powershell_candidate v0.1.0 (formerly script_candidate) was trained and evaluated on the "
     "wwe123/Benign_and_malicious_PowerShell_scripts corpus (30,595 rows, "
     "26,242 after deduplication and label-conflict exclusion) through the "
     "malguard.ml.script_features static lexical extractor (55 features). "
@@ -147,7 +151,7 @@ SCRIPT_RATIONALE = (
 )
 
 LEGACY_OFFICE_RATIONALE = (
-    "legacy_excel_macro_robust_candidate v0.3.0 was trained and validated on "
+    "excel_candidate v0.3.0 (formerly legacy_excel_macro_robust_candidate) was trained and validated on "
     "Govdocs1 legacy Excel (.xls, OLE CFB) data through the static "
     "document-malware extractor (document_malware schema 0.1.0, id "
     "21ea8c11811f05a1; the artifact consumes FEATURE_NAMES[:88]). The contract "
@@ -161,7 +165,7 @@ LEGACY_OFFICE_RATIONALE = (
 )
 
 LEGACY_WORD_RATIONALE = (
-    "legacy_word_macro_robust_candidate v0.3.0 was trained and validated on "
+    "word_candidate v0.3.0 (formerly legacy_word_macro_robust_candidate) was trained and validated on "
     "Govdocs1/CIC legacy Word data through the static document-malware "
     "extractor (document_malware schema 0.1.0, id 21ea8c11811f05a1; the "
     "artifact consumes FEATURE_NAMES[:88]). The model's benign training "
@@ -173,16 +177,152 @@ LEGACY_WORD_RATIONALE = (
     "repair_v2, so test metrics are not blind external validation, and the "
     "benign macro-bearing Word population is limited. Word macro robustness "
     "and broad real-world generalization are not established. The legacy "
-    "Excel model (legacy_excel_macro_robust_candidate v0.3.0, analyzer "
+    "Excel model (excel_candidate v0.3.0, analyzer "
     "'legacy_office') remains active and is a separate registry identity."
 )
+
+LEGACY_POWERPOINT_RATIONALE = (
+    "ppt_candidate v0.1.0 was trained and evaluated on the consolidated "
+    "PowerPoint corpus (MalwareBazaar confirmed-malware .ppt/.pps/.ppa "
+    "samples, DikeDataset OLE PowerPoint-classified samples, LC Labs dot-gov "
+    "public-domain benign .ppt) through the dedicated static PowerPoint "
+    "extractor (PPT schema 0.1.0, id d0d9715316cf790d, 45 features). The "
+    "contract may only score legacy_office uploads, and only the .ppt family "
+    "extensions (.ppt/.pps/.ppa/.ppam/.pot) are routed to it: .xls and .doc "
+    "stay with their own legacy models. Threshold and validation metrics were "
+    "selected on validation data only; the held-out test split was read once. "
+    "OOXML PowerPoint is a separate contract (powerpoint_ooxml)."
+)
+
+POWERPOINT_OOXML_RATIONALE = (
+    "pptx_candidate v0.1.0 was trained and evaluated on the consolidated "
+    "PowerPoint corpus (MalwareBazaar confirmed-malware .pptx samples, "
+    "Zenodo10K CC BY 4.0 benign presentations, LC Labs dot-gov benign .pptx) "
+    "through the dedicated static PowerPoint OOXML extractor (PPTX schema "
+    "0.1.0, id 7edb422edbc004b5, 54 features). The contract may only score "
+    "ooxml uploads whose package itself declares PresentationML; Word and "
+    "Excel OOXML packages have their own dedicated contracts (docx_ooxml, "
+    "docm_ooxml, xlsx_ooxml, xlsm_ooxml) and are never scored here. Threshold "
+    "and validation metrics were selected on validation data only; the "
+    "held-out test split was read once. Legacy OLE PowerPoint is a separate "
+    "contract (legacy_powerpoint)."
+)
+
+DOCX_OOXML_RATIONALE = (
+    "docx_candidate v0.1.0 was trained on the local dedicated DOCX corpus "
+    "(11,276 benign / 56 high-confidence malicious structurally-DOCX packages) "
+    "through a 43-feature WordprocessingML contract whose names are prefixed "
+    "docx_. Only packages whose own [Content_Types].xml and part layout resolve "
+    "to a macro-free WordprocessingML main part are scored; the .docx extension "
+    "alone never selects this contract. Legacy .doc files stay on the "
+    "legacy_word route, and DOCM/XLSX/XLSM/PPTX packages are refused before a "
+    "vector is built. Weak-support activation policy: report-only until the "
+    "held-out benign/malicious evidence floors are met."
+)
+
+DOCM_OOXML_RATIONALE = (
+    "docm_candidate v0.1.0 was trained on the local dedicated DOCM corpus "
+    "(3 benign / 326 high-confidence malicious macro-enabled Word packages) "
+    "through a 43-feature WordprocessingML contract whose names are prefixed "
+    "docm_. Only packages whose structure declares macro-enabled "
+    "WordprocessingML are scored; a .docm extension on a macro-free package is "
+    "routed to the DOCX contract by structure, not by extension. The benign "
+    "support is too small to estimate false positives, so the candidate is "
+    "active in report-only mode: scores and would-be verdicts are recorded, "
+    "nothing is enforced."
+)
+
+XLSX_OOXML_RATIONALE = (
+    "xlsx_candidate v0.1.0 was trained on the local dedicated XLSX corpus "
+    "(11,349 benign / 266 high-confidence malicious structurally-XLSX "
+    "workbooks) through a 44-feature SpreadsheetML contract whose names are "
+    "prefixed xlsx_. Only macro-free SpreadsheetML packages are scored; "
+    "macro-bearing or XLM-macro-sheet workbooks are routed to the XLSM "
+    "contract by structure. Legacy .xls files stay on the legacy_office route."
+)
+
+XLSM_OOXML_RATIONALE = (
+    "xlsm_candidate v0.1.0 was trained on the local dedicated XLSM corpus "
+    "(20 benign / 489 high-confidence malicious macro-enabled workbooks) "
+    "through a 44-feature SpreadsheetML contract whose names are prefixed "
+    "xlsm_. Both VBA projects and XLM macro sheets count as macro evidence, so "
+    "an XLM-only .xlsx-named workbook is routed here rather than to XLSX. The "
+    "benign support is too small to estimate false positives, so the candidate "
+    "is active in report-only mode: scores and would-be verdicts are recorded, "
+    "nothing is enforced."
+)
+
+MSI_RATIONALE = (
+    "msi_candidate v0.1.0 was trained on a local dedicated MSI corpus "
+    "through a dedicated Windows Installer database feature contract whose "
+    "names are prefixed msi_. The contract may only score msi uploads whose "
+    "package structure is confirmed as a genuine MSI database by the MSI "
+    "analyzer (malguard.analyzers.msi). The .msi extension alone never "
+    "selects this contract; PE, legacy Office and every other format stay "
+    "with their own routes. The candidate is active in report-only mode: "
+    "scores and shadow verdicts are recorded, nothing is enforced."
+)
+
+# ---------------------------------------------------------------------------
+# Archive-format rationale strings. Each archive format is a distinct
+# population with its own dedicated candidate, schema, and serving route.
+# No generic archive_candidate exists; no model is shared between formats.
+# ---------------------------------------------------------------------------
+ZIP_RATIONALE = (
+    "zip_candidate is a dedicated ZIP-format ML candidate scored through the "
+    "zip_* feature contract. Structural identification uses PK magic bytes, "
+    "never the extension alone. Central-directory metadata is read in a "
+    "bounded walk; member contents are never extracted and nothing is "
+    "executed. The candidate is active in report-only mode: scores and "
+    "shadow verdicts are recorded, nothing is enforced."
+)
+
+RAR_RATIONALE = (
+    "rar_candidate is a dedicated RAR-format ML candidate scored through the "
+    "rar_* feature contract. Structural identification uses Rar! magic bytes, "
+    "never the extension alone. Header metadata is read in a bounded walk; "
+    "member contents are never extracted and nothing is executed. The "
+    "candidate is active in report-only mode: scores and shadow verdicts are "
+    "recorded, nothing is enforced."
+)
+
+SEVENZIP_RATIONALE = (
+    "sevenzip_candidate is a dedicated 7-Zip-format ML candidate scored "
+    "through the sevenzip_* feature contract. Structural identification uses "
+    "7z magic bytes, never the extension alone. Header metadata is read in a "
+    "bounded walk; member contents are never extracted and nothing is "
+    "executed. The candidate is active in report-only mode: scores and "
+    "shadow verdicts are recorded, nothing is enforced."
+)
+
+TAR_RATIONALE = (
+    "tar_candidate is a dedicated TAR-format ML candidate scored through the "
+    "tar_* feature contract. Structural identification uses the ustar magic "
+    "at offset 257, never the extension alone. Header metadata is read in a "
+    "bounded walk; member contents are never extracted and nothing is "
+    "executed. The candidate is active in report-only mode: scores and "
+    "shadow verdicts are recorded, nothing is enforced."
+)
+
+GZIP_RATIONALE = (
+    "gzip_candidate is a dedicated GZIP-format ML candidate scored through "
+    "the gzip_* feature contract. Structural identification uses the 1f 8b "
+    "magic bytes, never the extension alone. Header flags, CRC32 and ISIZE "
+    "are read in a bounded walk; the inner stream is only peeked at to detect "
+    "whether it is a TAR (.tar.gz outer container). Nothing is extracted or "
+    "executed. The candidate is active in report-only mode: scores and shadow "
+    "verdicts are recorded, nothing is enforced."
+)
+
 
 MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {
     "universal": ModelCompatibility(
         target_analyzer="universal",
-        supported_file_types=(
-            FileType.PE.value,
-        ),
+        # Retired from PE production (PE model separation task): PE is answered
+        # by the dedicated per-subtype model family, so this record declares no
+        # supported file types. The record itself is kept so the compatibility
+        # matrix still covers the universal contract honestly.
+        supported_file_types=(),
         schema_version=SCHEMA_VERSION,
         rationale=UNIVERSAL_RATIONALE,
     ),
@@ -241,6 +381,107 @@ MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {
         ),
         schema_version="0.1.0",
         rationale=LEGACY_WORD_RATIONALE,
+    ),
+    "legacy_powerpoint": ModelCompatibility(
+        target_analyzer="legacy_powerpoint",
+        supported_file_types=(
+            FileType.LEGACY_OFFICE.value,
+        ),
+        schema_version="0.1.0",
+        rationale=LEGACY_POWERPOINT_RATIONALE,
+    ),
+    "powerpoint_ooxml": ModelCompatibility(
+        target_analyzer="powerpoint_ooxml",
+        supported_file_types=(
+            FileType.OOXML.value,
+        ),
+        schema_version="0.1.0",
+        rationale=POWERPOINT_OOXML_RATIONALE,
+    ),
+    # Dedicated Word/Excel OOXML contracts. Each may be handed only ``ooxml``
+    # uploads, and the executor further narrows the request to the package's
+    # structural subtype before any of them is called. The compatibility record
+    # is a format-level permission, not permission for every OOXML subtype: the
+    # subtype decision is enforced in the routing layer and in the executor.
+    "docx_ooxml": ModelCompatibility(
+        target_analyzer="docx_ooxml",
+        supported_file_types=(
+            FileType.OOXML.value,
+        ),
+        schema_version="0.1.0",
+        rationale=DOCX_OOXML_RATIONALE,
+    ),
+    "docm_ooxml": ModelCompatibility(
+        target_analyzer="docm_ooxml",
+        supported_file_types=(
+            FileType.OOXML.value,
+        ),
+        schema_version="0.1.0",
+        rationale=DOCM_OOXML_RATIONALE,
+    ),
+    "xlsx_ooxml": ModelCompatibility(
+        target_analyzer="xlsx_ooxml",
+        supported_file_types=(
+            FileType.OOXML.value,
+        ),
+        schema_version="0.1.0",
+        rationale=XLSX_OOXML_RATIONALE,
+    ),
+    "xlsm_ooxml": ModelCompatibility(
+        target_analyzer="xlsm_ooxml",
+        supported_file_types=(
+            FileType.OOXML.value,
+        ),
+        schema_version="0.1.0",
+        rationale=XLSM_OOXML_RATIONALE,
+    ),
+    "msi": ModelCompatibility(
+        target_analyzer="msi",
+        supported_file_types=(
+            FileType.MSI.value,
+        ),
+        schema_version="1.0.0",
+        rationale=MSI_RATIONALE,
+    ),
+    "zip": ModelCompatibility(
+        target_analyzer="zip",
+        supported_file_types=(
+            FileType.ARCHIVE.value,
+        ),
+        schema_version="1.0.0",
+        rationale=ZIP_RATIONALE,
+    ),
+    "rar": ModelCompatibility(
+        target_analyzer="rar",
+        supported_file_types=(
+            FileType.ARCHIVE.value,
+        ),
+        schema_version="1.0.0",
+        rationale=RAR_RATIONALE,
+    ),
+    "sevenzip": ModelCompatibility(
+        target_analyzer="sevenzip",
+        supported_file_types=(
+            FileType.ARCHIVE.value,
+        ),
+        schema_version="1.0.0",
+        rationale=SEVENZIP_RATIONALE,
+    ),
+    "tar": ModelCompatibility(
+        target_analyzer="tar",
+        supported_file_types=(
+            FileType.ARCHIVE.value,
+        ),
+        schema_version="1.0.0",
+        rationale=TAR_RATIONALE,
+    ),
+    "gzip": ModelCompatibility(
+        target_analyzer="gzip",
+        supported_file_types=(
+            FileType.ARCHIVE.value,
+        ),
+        schema_version="1.0.0",
+        rationale=GZIP_RATIONALE,
     ),
 }
 

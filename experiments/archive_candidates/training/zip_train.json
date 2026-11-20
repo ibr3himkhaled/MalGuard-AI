@@ -1,0 +1,110 @@
+{
+  "artifact_path": "D:\\MalGuard\\models\\zip_candidate_v0.1.0.joblib",
+  "artifact_sha256": "527b9f62556d8b224c74cb8119725f82021e4649ae0f47dd45ca51ef4730ce45",
+  "best_model": "logistic_C10.0",
+  "candidate_name": "zip_candidate",
+  "cv_results": {
+    "logistic_C0.1": {
+      "average_precision": 0.962765652133784,
+      "false_positive_rate": 0.3,
+      "mcc": 0.4726056097271475,
+      "recall": 0.8838827838827841,
+      "roc_auc": 0.8333333333333335
+    },
+    "logistic_C1.0": {
+      "average_precision": 0.9630264231088407,
+      "false_positive_rate": 0.3,
+      "mcc": 0.5940532595535761,
+      "recall": 0.9564102564102565,
+      "roc_auc": 0.8380952380952381
+    },
+    "logistic_C10.0": {
+      "average_precision": 0.9648439706406738,
+      "false_positive_rate": 0.3,
+      "mcc": 0.7086083625387914,
+      "recall": 0.9857142857142858,
+      "roc_auc": 0.8595238095238095
+    },
+    "xgboost_shallow": {
+      "average_precision": 0.9083333333333334,
+      "false_positive_rate": 1.0,
+      "mcc": 0.0,
+      "recall": 1.0,
+      "roc_auc": 0.5
+    }
+  },
+  "generated_at": "2026-11-19T21:32:53Z",
+  "n_benign": 10,
+  "n_malicious": 100,
+  "n_total": 110,
+  "schema_id": "9e396cba37688728",
+  "sidecar_path": "D:\\MalGuard\\models\\zip_candidate_v0.1.0.json",
+  "sidecar_sha256": "f994be97b809321403de3eeabb35ace02cecd06f2533e30cbef35b6c112b967c",
+  "split": {
+    "test": {
+      "benign": 2,
+      "malicious": 15,
+      "total": 17
+    },
+    "train": {
+      "benign": 7,
+      "malicious": 69,
+      "total": 76
+    },
+    "validation": {
+      "benign": 1,
+      "malicious": 16,
+      "total": 17
+    }
+  },
+  "target_analyzer": "zip",
+  "test_metrics": {
+    "average_precision": 1.0,
+    "benign_count": 2,
+    "confusion_matrix": [
+      [
+        2,
+        0
+      ],
+      [
+        0,
+        15
+      ]
+    ],
+    "false_positive_rate": 0.0,
+    "malicious_count": 15,
+    "mcc": 1.0,
+    "recall": 1.0,
+    "roc_auc": 1.0,
+    "sample_count": 17,
+    "threshold": 0.6778
+  },
+  "threshold": 0.6778,
+  "threshold_selection": {
+    "fpr_cap": 0.1111111111111111,
+    "fpr_cap_met": true,
+    "method": "validation MCC maximisation subject to FPR <= 1/9",
+    "selected": {
+      "average_precision": 1.0,
+      "benign_count": 1,
+      "confusion_matrix": [
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          16
+        ]
+      ],
+      "false_positive_rate": 0.0,
+      "malicious_count": 16,
+      "mcc": 1.0,
+      "recall": 1.0,
+      "roc_auc": 1.0,
+      "sample_count": 17,
+      "threshold": 0.6778
+    }
+  },
+  "version": "0.1.0"
+}

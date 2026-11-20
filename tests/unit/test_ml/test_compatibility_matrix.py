@@ -16,8 +16,9 @@ from malguard.ml.compatibility import (
 #: This is the authoritative source derived from MODEL_COMPATIBILITY.
 EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
     "universal": {
-        "supported_file_types": ("pe",),
+        "supported_file_types": (),
         "unsupported_file_types": (
+            "pe",
             "pdf",
             "apk",
             "script",
@@ -151,12 +152,116 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
         ),
         "schema_version": "0.1.0",
     },
+    "legacy_powerpoint": {
+        "supported_file_types": ("legacy_office",),
+        "unsupported_file_types": (
+            "pe",
+            "apk",
+            "pdf",
+            "script",
+            "archive",
+            "ooxml",
+            "rtf",
+            "odf",
+            "elf",
+            "msi",
+            "unknown",
+        ),
+        "schema_version": "0.1.0",
+    },
+    "powerpoint_ooxml": {
+        "supported_file_types": ("ooxml",),
+        "unsupported_file_types": (
+            "pe",
+            "apk",
+            "pdf",
+            "script",
+            "archive",
+            "legacy_office",
+            "rtf",
+            "odf",
+            "elf",
+            "msi",
+            "unknown",
+        ),
+        "schema_version": "0.1.0",
+    },
+    # Dedicated MSI route: the analyzer answers only genuine MSI packages and
+    # declares no PE or Legacy Office coverage.
+    "msi": {
+        "supported_file_types": ("msi",),
+        "unsupported_file_types": (
+            "pe",
+            "apk",
+            "pdf",
+            "script",
+            "archive",
+            "ooxml",
+            "legacy_office",
+            "rtf",
+            "odf",
+            "elf",
+            "unknown",
+        ),
+        "schema_version": "1.0.0",
+    },
+    # Dedicated Word/Excel OOXML contracts. Each is permitted the ``ooxml``
+    # container but is narrowed to one structural subtype by the routing layer
+    # and the executor; the compatibility matrix is a policy record, not a claim
+    # that any of them may answer the whole container.
+    **{
+        name: {
+            "supported_file_types": ("ooxml",),
+            "unsupported_file_types": (
+                "pe",
+                "apk",
+                "pdf",
+                "script",
+                "archive",
+                "legacy_office",
+                "rtf",
+                "odf",
+                "elf",
+                "msi",
+                "unknown",
+            ),
+            "schema_version": "0.1.0",
+        }
+        for name in ("docx_ooxml", "docm_ooxml", "xlsx_ooxml", "xlsm_ooxml")
+    },
+    # Dedicated archive-format contracts. Each archive format is a distinct
+    # population with its own dedicated candidate, schema, and serving route.
+    # Each supports only the ``archive`` file type.
+    **{
+        name: {
+            "supported_file_types": ("archive",),
+            "unsupported_file_types": (
+                "pe",
+                "apk",
+                "pdf",
+                "script",
+                "unknown",
+                "ooxml",
+                "legacy_office",
+                "rtf",
+                "odf",
+                "elf",
+                "msi",
+            ),
+            "schema_version": "1.0.0",
+        }
+        for name in ("zip", "rar", "sevenzip", "tar", "gzip")
+    },
 }
 
 #: Legacy SUPPORTED/UNSUPPORTED kept for universal-specific tests.
-#: PDF moved to the dedicated `pdf` family in the PDF pipeline separation task.
-SUPPORTED = ("pe",)
+#: PDF moved to the dedicated `pdf` family in the PDF pipeline separation task,
+#: and PE moved to the dedicated per-subtype family in the PE model separation
+#: task (win32/win64/dotnet candidates). The universal contract now supports
+#: nothing: it is retired from production scoring entirely.
+SUPPORTED: tuple[str, ...] = ()
 UNSUPPORTED = (
+    "pe",
     "pdf",
     "apk",
     "script",
@@ -226,7 +331,9 @@ class TestCompatibilityEndpoint:
         assert response.status_code == 200
         matrix = response.json()["matrix"]
         universal = next(row for row in matrix if row["target_analyzer"] == "universal")
-        assert universal["file_types"]["pe"] == "supported"
+        # PE model separation task: universal no longer declares pe coverage;
+        # PE is answered by the dedicated per-subtype model family.
+        assert universal["file_types"]["pe"] == "unsupported"
         assert universal["file_types"]["apk"] == "unsupported"
         # PDF moved to the dedicated `pdf` family (PDF pipeline separation).
         assert universal["file_types"]["pdf"] == "unsupported"
