@@ -67,14 +67,15 @@ FIXTURES = {
 }
 
 EXPECT = {
-    "normal_xls": ("legacy_excel_macro_robust_candidate", "legacy_office", (0, 1)),
-    "malicious_xls": ("legacy_excel_macro_robust_candidate", "legacy_office", (1,)),
-    "normal_doc": ("legacy_word_macro_robust_candidate", "legacy_office", (0, 1)),
-    "malicious_doc": ("legacy_word_macro_robust_candidate", "legacy_office", (1,)),
-    "docx": (None, "ooxml", None),
-    "xlsx_valid": (None, "ooxml", None),
-    "pptx": (None, "ooxml", None),
-    "ppt_legacy": (None, "legacy_office", None),
+    "normal_xls": ("excel_candidate", "legacy_office", (0, 1)),
+    "malicious_xls": ("excel_candidate", "legacy_office", (1,)),
+    "normal_doc": ("word_candidate", "legacy_office", (0, 1)),
+    "malicious_doc": ("word_candidate", "legacy_office", (1,)),
+    # Dedicated OOXML candidates (2026-11-18): structure selects the model.
+    "docx": ("docx_candidate", "ooxml", (0,)),
+    "xlsx_valid": ("xlsx_candidate", "ooxml", (0, 1)),
+    "pptx": ("pptx_candidate", "ooxml", (0, 1)),
+    "ppt_legacy": ("ppt_candidate", "legacy_office", (0, 1)),
 }
 
 
@@ -142,8 +143,8 @@ def test_office_end_to_end(client: TestClient, key: str) -> None:
 def test_dashboard_lists_both_office_models_active(client: TestClient) -> None:
     assert client.get("/dashboard/models").status_code == 200
     for analyzer, name in (
-        ("legacy_office", "legacy_excel_macro_robust_candidate"),
-        ("legacy_word", "legacy_word_macro_robust_candidate"),
+        ("legacy_office", "excel_candidate"),
+        ("legacy_word", "word_candidate"),
     ):
         r = client.get(f"/api/v1/models/{analyzer}")
         assert r.status_code == 200

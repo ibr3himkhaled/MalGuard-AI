@@ -214,7 +214,7 @@ def test_the_universal_target_refuses_a_fabricated_pdf_vector_and_the_pdf_target
     report = check_feature_schema(
         features,
         list(UNIVERSAL_SCHEMA.feature_names),
-        model_label="pdf_malware_candidate v0.3.0",
+        model_label="pdf_candidate v0.3.0",
         required_names=UNIVERSAL_SCHEMA.required_keys,
     )
     assert report.compatible, f"assumed fabrication acceptance: {report.describe()}"
@@ -224,5 +224,5 @@ def test_the_universal_target_refuses_a_fabricated_pdf_vector_and_the_pdf_target
     with pytest.raises(UnsupportedFileType):
         service.predict(features, file_type="pdf", target_analyzer="universal")
     result = service.predict(features, file_type="pdf", target_analyzer="pdf")
-    assert result.model_name == "pdf_malware_candidate"
+    assert result.model_name == "pdf_candidate"
     assert result.prediction in (0, 1)

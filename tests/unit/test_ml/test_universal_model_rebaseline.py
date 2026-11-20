@@ -294,7 +294,12 @@ def test_production_artifact_bytes_are_untouched() -> None:
     before = rb._sha256_file(joblib_path)
     sidecar_before = rb._sha256_file(sidecar_path)
     sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
-    assert sidecar["is_active"] is True
+    # The universal model is retired from production (PE model separation
+    # task): the sidecar is deactivated, its artifact bytes are untouched,
+    # and the pre-retirement sidecar is backed up under
+    # experiments/pe_separation_2026-11-13/universal_retirement/backup/.
+    assert sidecar["is_active"] is False
+    assert sidecar.get("retirement", {}).get("pe_production_retired") is True
     assert before == sidecar["provenance"]["artifact_sha256"]
     # The read pattern the rebaseline uses (hash -> parse -> hash) is read-only.
     assert rb._sha256_file(joblib_path) == before

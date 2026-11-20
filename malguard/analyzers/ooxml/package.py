@@ -14,6 +14,7 @@ ActiveX parts are counted, never opened.
 
 from __future__ import annotations
 
+import hashlib
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -80,6 +81,54 @@ class PackageSummary:
     xml_parse_warnings: int = 0
     limits_truncated: bool = False
     truncated_reason: str | None = None
+    #: Raw on-disk byte size. Kept beside the ZIP measurements so a feature
+    #: contract can compare declared uncompressed size with the container size
+    #: without a second stat call (and without the caller having to hand the
+    #: package path back to the extractor).
+    raw_size: int = 0
+    #: Format-specific part counters. These are name-level observations from the
+    #: same bounded central-directory walk; no additional member is opened.
+    #: They exist so a dedicated DOCX/DOCM/XLSX/XLSM contract can carry
+    #: format-relevant structure instead of pretending every OOXML package is
+    #: interchangeable.
+    word_part_count: int = 0
+    xl_part_count: int = 0
+    ppt_part_count: int = 0
+    vba_project_part_count: int = 0
+    vba_data_part_count: int = 0
+    macrosheet_part_count: int = 0
+    external_link_part_count: int = 0
+    worksheet_part_count: int = 0
+    chartsheet_part_count: int = 0
+    pivot_part_count: int = 0
+    media_part_count: int = 0
+    theme_part_count: int = 0
+    comments_part_count: int = 0
+    header_footer_part_count: int = 0
+    custom_xml_part_count: int = 0
+    shared_strings_present: bool = False
+    calc_chain_present: bool = False
+    word_styles_present: bool = False
+    word_settings_present: bool = False
+    word_font_table_present: bool = False
+    word_numbering_present: bool = False
+    word_footnotes_present: bool = False
+    word_endnotes_present: bool = False
+    core_props_present: bool = False
+    app_props_present: bool = False
+    #: True when the package's own ``[Content_Types].xml`` declares a
+    #: macro-enabled main part (``macroEnabled``). This is declaration evidence,
+    #: not proof that a VBA payload is stored: the counters above remain the
+    #: structural measurement.
+    macro_enabled_content_type: bool = False
+    #: True when the canonical main part for the decided family exists
+    #: (``word/document.xml``, ``xl/workbook.xml`` or ``ppt/presentation.xml``).
+    root_part_present: bool = False
+    #: Order-independent digest of the central-directory layout, with each
+    #: member's uncompressed size rounded to 4 KiB. Used by the training
+    #: pipeline to keep near-identical package families in one split; it is not
+    #: a model feature and never influences a verdict.
+    structure_digest: str = ""
 
 
 def inspect_package(file_path: Path) -> PackageSummary:
@@ -94,6 +143,7 @@ def inspect_package(file_path: Path) -> PackageSummary:
         raw_size = file_path.stat().st_size
     except OSError:
         raw_size = 0
+    summary.raw_size = raw_size
     budget = ArchiveBudget(raw_size)
 
     try:
@@ -137,12 +187,65 @@ def inspect_package(file_path: Path) -> PackageSummary:
             if _macro_name(lower):
                 summary.macro_part_count += 1
                 summary.vba_part_names.append(name)
+                if "vbadata" in lower:
+                    summary.vba_data_part_count += 1
+                else:
+                    summary.vba_project_part_count += 1
             if any(marker in lower for marker in _EMBEDDING_MARKERS):
                 summary.embedded_objects += 1
             if _ACTIVE_X_MARKER in lower:
                 summary.active_x_count += 1
             if _member_suffix(lower) in SUSPICIOUS_ARCHIVE_EXTS:
                 summary.executable_members += 1
+
+            # Format-specific part counters. Every test is a name-prefix test on
+            # the central directory; no part is opened for these counts.
+            if lower.startswith("word/"):
+                summary.word_part_count += 1
+            elif lower.startswith("xl/"):
+                summary.xl_part_count += 1
+                if lower.startswith("xl/macrosheets/"):
+                    summary.macrosheet_part_count += 1
+                elif lower.startswith("xl/externallinks/"):
+                    summary.external_link_part_count += 1
+                elif lower.startswith("xl/worksheets/"):
+                    summary.worksheet_part_count += 1
+                elif lower.startswith("xl/chartsheets/"):
+                    summary.chartsheet_part_count += 1
+                elif lower.startswith("xl/pivotcache/"):
+                    summary.pivot_part_count += 1
+            elif lower.startswith("ppt/"):
+                summary.ppt_part_count += 1
+            if lower.startswith("word/media/") or lower.startswith("xl/media/") or lower.startswith("ppt/media/"):
+                summary.media_part_count += 1
+            if "/theme/" in lower:
+                summary.theme_part_count += 1
+            if lower.startswith("word/comments") or lower.startswith("xl/comments"):
+                summary.comments_part_count += 1
+            if lower.startswith("word/header") or lower.startswith("word/footer"):
+                summary.header_footer_part_count += 1
+            if lower.startswith("customxml/"):
+                summary.custom_xml_part_count += 1
+            if lower == "word/styles.xml":
+                summary.word_styles_present = True
+            elif lower == "word/settings.xml":
+                summary.word_settings_present = True
+            elif lower == "word/fonttable.xml":
+                summary.word_font_table_present = True
+            elif lower == "word/numbering.xml":
+                summary.word_numbering_present = True
+            elif lower == "word/footnotes.xml":
+                summary.word_footnotes_present = True
+            elif lower == "word/endnotes.xml":
+                summary.word_endnotes_present = True
+            if lower.endswith("sharedstrings.xml"):
+                summary.shared_strings_present = True
+            if lower.endswith("calcchain.xml"):
+                summary.calc_chain_present = True
+            if lower == "docprops/core.xml":
+                summary.core_props_present = True
+            if lower == "docprops/app.xml":
+                summary.app_props_present = True
 
             if lower.endswith(".rels"):
                 _account_relationships(archive, info, summary, budget)
@@ -151,9 +254,24 @@ def inspect_package(file_path: Path) -> PackageSummary:
     summary.truncated_reason = budget.reason
     summary.unsafe_paths += budget.unsafe_paths
     summary.has_vba_project = bool(summary.vba_part_names)
+    summary.structure_digest = _structure_digest(info_map)
 
     _decide_family(summary, {name.lower() for name in info_map})
     return summary
+
+
+def _structure_digest(info_map: dict[str, zipfile.ZipInfo]) -> str:
+    """Hash the package's member layout without reading member contents.
+
+    Sizes are bucketed at 4 KiB so two files produced by the same generator from
+    differently-sized inputs can still share a layout family. This value is
+    training provenance only; it is deliberately not part of any model vector.
+    """
+    lines = sorted(
+        f"{(name or '').lower()}\t{int(info.file_size) // 4096}"
+        for name, info in info_map.items()
+    )
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
 
 def _read_member(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
@@ -255,6 +373,7 @@ def _decide_family(summary: PackageSummary, lowered_names: set[str]) -> None:
     for family, root_part in _FAMILY_ROOT_PARTS.items():
         if root_part in lowered_names:
             summary.family = family
+            summary.root_part_present = True
             break
     if summary.family is None:
         for family in _FAMILY_ROOT_PARTS:
@@ -272,11 +391,16 @@ def _decide_family(summary: PackageSummary, lowered_names: set[str]) -> None:
         return
 
     macro_declared = "macroenabled" in summary.content_types_text.lower()
-    macro_evidenced = summary.has_vba_project or macro_declared
+    summary.macro_enabled_content_type = macro_declared
+    # XLM macro sheets are macro state too. They are not a VBA project, so a
+    # subtype decision based on ``has_vba_project`` alone would label an
+    # XLM-only workbook macro-free and route it to the wrong candidate.
+    xlm_evidenced = summary.macrosheet_part_count > 0
+    macro_evidenced = summary.has_vba_project or macro_declared or xlm_evidenced
     base = _FAMILY_BASE[summary.family]
     if summary.content_types_readable:
         summary.subtype = f"{base}m" if macro_evidenced else f"{base}x"
-    elif summary.has_vba_project:
+    elif summary.has_vba_project or xlm_evidenced:
         # Unreadable declaration, but a VBA part is structural evidence.
         summary.subtype = f"{base}m"
     else:

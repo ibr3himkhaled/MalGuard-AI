@@ -93,7 +93,10 @@ class CapabilityRegistry:
                 dynamic_environment=None,
                 dynamic_limitations="No Windows sandbox integration implemented",
                 has_ai_static=True,
-                ai_static_model="xgboost v1.0 (universal) + PE-subtype candidates (experimental)",
+                ai_static_model=(
+                    "win32_candidate v0.3.0 (Win32) + win64_candidate v0.3.0 (Win64) "
+                    "+ dotnet_candidate v0.1.0 (.NET, experimental, inactive)"
+                ),
                 ai_static_evidence_class="A (Win32), A (Win64), A (Dot_Net) per rebaseline",
                 has_ai_dynamic=False,
                 ai_dynamic_model=None,
@@ -101,7 +104,11 @@ class CapabilityRegistry:
                 hybrid_notes="Dynamic analysis unavailable; hybrid not possible",
                 operational=True,
                 notes=("PE analysis fully operational; ML routing by subtype",
-                       "Active model: xgboost v1.0 (universal)"),
+                       "Win32: win32_candidate v0.3.0 (active)",
+                       "Win64: win64_candidate v0.3.0 (active)",
+                       ".NET: dotnet_candidate v0.1.0 (validated, activation-gated)",
+                       "Subtype routing gate: ExperimentalCandidateInactive / "
+                       "PESubtypeNotValidated / PESubtypeIndeterminate"),
             ),
             AnalysisCapability(
                 file_type=FileType.APK.value,

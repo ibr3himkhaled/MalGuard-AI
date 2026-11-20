@@ -212,7 +212,7 @@ def test_existing_candidate_unchanged() -> None:
 
     sidecar = json.loads(
         (
-            ROOT / "experiments" / "exp-009-script-model" / "script_candidate.sidecar.json"
+            ROOT / "experiments" / "exp-009-script-model" / "powershell_candidate_v0.1.0.sidecar.json"
         ).read_text(encoding="utf-8")
     )
     assert sidecar["version"] == "0.1.0"

@@ -86,7 +86,7 @@ def test_metrics_are_process_scoped_and_not_shared(tmp_path: Path) -> None:
         worker_b.ask("record_request", file_type="pdf")
         worker_b.ask("record_request", file_type="pdf")
         worker_b.ask("record_request", file_type="pdf")
-        worker_b.ask("record_routing", model_family="ember_elf_candidate")
+        worker_b.ask("record_routing", model_family="elf_candidate")
 
         snapshot_a = worker_a.ask("snapshot")["snapshot"]
         snapshot_b = worker_b.ask("snapshot")["snapshot"]

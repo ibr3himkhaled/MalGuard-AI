@@ -75,7 +75,7 @@ def test_failure_counters_distinguish_load_prediction_and_refresh() -> None:
 def test_routing_counts_are_family_based_and_do_not_collide() -> None:
     metrics.record_routing("win64_candidate")
     metrics.record_routing("win32_candidate")
-    metrics.record_routing("ember_elf_candidate")
+    metrics.record_routing("elf_candidate")
     metrics.record_routing("xgboost_v1.0")
     metrics.record_routing("dotnet_candidate")
     metrics.record_routing("unknown")

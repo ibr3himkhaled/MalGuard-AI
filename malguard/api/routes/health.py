@@ -17,14 +17,32 @@ SERVICE_VERSION = "0.1.0"
 
 
 def _check_model() -> dict:
+    """Report the active production model inventory, without naming any single
+    contract as load-bearing.
+
+    The check used to assert that ``target_analyzer='universal'`` had an active
+    model. The universal model is retired from PE production and deactivated,
+    and no single contract is privileged any more: a deployment is model-healthy
+    when its registry holds at least one active model, and the payload names
+    every active model so an operator can see what is actually serving.
+    """
     try:
         registry = ModelRegistry()
-        active = registry.get_active_name("universal")
+        active = [
+            (record.get("name"), record.get("version"), record.get("target_analyzer"))
+            for record in registry.list_models()
+            if record.get("is_active")
+        ]
     except Exception as exc:
         return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
-    if active is None:
-        return {"ok": False, "detail": "no active model registered for target_analyzer='universal'"}
-    return {"ok": True, "active_model": active, "target_analyzer": "universal"}
+    if not active:
+        return {"ok": False, "detail": "no active model registered in the production registry"}
+    return {
+        "ok": True,
+        "active_model": f"{active[0][0]} v{active[0][1]}",
+        "active_models": [f"{name} v{version}" for name, version, _ in sorted(active)],
+        "active_count": len(active),
+    }
 
 
 def _check_storage(upload_dir: Path) -> dict:

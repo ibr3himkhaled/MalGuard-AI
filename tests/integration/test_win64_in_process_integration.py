@@ -715,7 +715,7 @@ class TestELFProductionRoute:
         self.win64_spy.install()
         self.win64_spy.prove_spy_works()
 
-        self.elf_spy = ModelPredictionSpy("ember_elf_candidate", "0.2.0", "production")
+        self.elf_spy = ModelPredictionSpy("elf_candidate", "0.2.0", "production")
         self.elf_spy.install()
 
         yield
@@ -737,10 +737,10 @@ class TestELFProductionRoute:
         # ELF production model SHOULD be invoked
         if result["ml_confidence"] is not None:
             self.elf_spy.assert_called()
-            assert result["model_name"] == "ember_elf_candidate"
+            assert result["model_name"] == "elf_candidate"
         else:
             # If withheld for some reason, it should be ELF candidate
-            assert "ember_elf_candidate" in result.get("ml_error", "").lower()
+            assert "elf_candidate" in result.get("ml_error", "").lower()
 
     def test_win64_features_not_extracted_for_elf(self, client: TestClient):
         """Verify Win64 PE features are NOT extracted for ELF input."""
@@ -926,7 +926,7 @@ class TestDEF017CapabilitySemantics:
         """ELF production: is_active=true, experimental_candidate=true -> is_experimental=true."""
         import json
 
-        with open("models/ember_elf_candidate_v0.2.0.json", "r", encoding="utf-8-sig") as f:
+        with open("models/elf_candidate_v0.2.0.json", "r", encoding="utf-8-sig") as f:
             sidecar = json.load(f)
 
         cap = ModelCapability.from_sidecar(sidecar)
@@ -938,15 +938,26 @@ class TestDEF017CapabilitySemantics:
         assert sidecar.get("experimental_candidate") is True
 
     def test_universal_models_not_experimental(self):
-        """Universal models should not be experimental."""
+        """Universal models declare no experimental candidate.
+
+        The xgboost universal model is retired from production (PE model
+        separation task): its sidecar is inactive, and it never declared
+        itself an experimental candidate. The capability view derives
+        "experimental" from inactivity for deployment gating, but the sidecar
+        record itself must carry no activation/experiment claim.
+        """
         import json
 
         for model_file in ["models/xgboost_v1.0.json", "models/lightgbm_v1.0.json"]:
             with open(model_file, "r", encoding="utf-8-sig") as f:
                 sidecar = json.load(f)
-            cap = ModelCapability.from_sidecar(sidecar)
-            # These may have experimental: false or missing
-            assert cap.is_experimental is False or cap.experimental is False
+            assert not sidecar.get("experimental_candidate"), model_file
+
+        with open("models/xgboost_v1.0.json", "r", encoding="utf-8-sig") as f:
+            sidecar = json.load(f)
+        cap = ModelCapability.from_sidecar(sidecar)
+        # Retired: the universal model must not be active in production.
+        assert cap.is_active is False
 
     def test_capability_serialization_preserves_flags(self):
         """to_dict() must preserve is_active and experimental independently."""
@@ -997,7 +1008,7 @@ class TestArtifactIntegrity:
     def test_elf_artifact_unchanged(self):
         import hashlib
 
-        with open("models/ember_elf_candidate_v0.2.0.joblib", "rb") as f:
+        with open("models/elf_candidate_v0.2.0.joblib", "rb") as f:
             sha = hashlib.sha256(f.read()).hexdigest()
         expected = "a6005b2f5d9ea0b70271d96bbe5c46e933ce931e73eb7b308aa1c9ebf4ebe546"
         assert sha == expected, f"ELF artifact modified: {sha} != {expected}"
@@ -1074,7 +1085,7 @@ def test_integration_coverage_summary():
         ),
         "Win64 prediction boundary": "SPIED - predict()/predict_proba() call count asserted == 0",
         "Win32 production inference": "SPY VERIFIED - Routing selects win32_candidate v0.3.0",
-        "ELF production inference": "SPY VERIFIED - Routing selects ember_elf_candidate v0.2.0",
+        "ELF production inference": "SPY VERIFIED - Routing selects elf_candidate v0.2.0",
         "Result persistence": "EXERCISED - Real analysis_store.save()",
         "API response": "EXERCISED - Real build_analysis_response()",
     }

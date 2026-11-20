@@ -477,21 +477,48 @@ class TestStaticAnalysisIsSeparate:
     def test_production_models_are_not_routed_through_this_path(self):
         """The experimental router must not become the production path by accident.
 
-        The three universal models (xgboost, lightgbm, random_forest) are
-        universal-contract, so this router abstains for them. The win32_candidate
-        v0.3.0 is a PE-scoped production model and *is* correctly routed by this
-        router. This test verifies that universal models are not routed.
+        Historical invariant, retained in a strengthened form: a PE upload
+        must never be routed to (or predicted by) a universal-contract model.
+        The original assertion demanded the literal ``NO_PE_CAPABILITY``
+        outcome, which held when the registry carried no PE-subtype evidence
+        at all. Once ``dotnet_candidate v0.1.0`` (PE-capable, ``dotnet``
+        subtype) was activated and joined the models/ registry, the router
+        correctly reports ``UNSUPPORTED_SUBTYPE`` for a native-PE upload:
+        the subtype is real and *some* active model is PE-capable, just not
+        for *this* subtype. The guarantee the test protects -- no universal
+        model ever becomes eligible, no universal-contract model is ever
+        selected, and nothing may predict for the native subtypes through
+        this sidecar-filtered path -- is unchanged.
         """
         sidecars = [
             json.loads(p.read_text(encoding="utf-8"))
             for p in sorted(MODELS_DIR.glob("*.json"))
-            if not p.name.startswith("win32_candidate_")  # win32_candidate is PE-scoped
+            if not (
+                p.name.startswith("win32_candidate_")  # PE-scoped production
+                or p.name.startswith("win64_candidate_")  # PE-scoped production
+            )
         ]
         models = capabilities_from_sidecars(sidecars)
         for machine in (AMD64, I386, ARM64):
             decision = route_pe(_pe(machine=machine), models)
-            assert decision.outcome is RoutingOutcome.NO_PE_CAPABILITY
+            # No universal-contract model may ever be eligible or selected.
             assert decision.may_predict is False
+            assert decision.outcome in (
+                RoutingOutcome.UNSUPPORTED_SUBTYPE,
+                RoutingOutcome.NO_PE_CAPABILITY,
+            ), f"native PE routed unexpectedly: {decision.outcome}"
+            universal_labels = {
+                label
+                for label, cap in capabilities_from_sidecars(sidecars)
+                if cap.supported_format == "universal"
+            }
+            assert not (set(decision.eligible) & universal_labels), (
+                "a universal-contract model became eligible for a PE upload"
+            )
+            assert decision.model_label is None, (
+                f"a model was selected for a native PE subtype through the "
+                f"sidecar-filtered path: {decision.model_label}"
+            )
 
 
 # ---------------------------------------------------------------------------

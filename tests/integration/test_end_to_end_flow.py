@@ -189,7 +189,7 @@ class TestCapabilityAndMLSurface:
         assert result["file_type"] == "pdf"
         assert result["ml_prediction"] in (0, 1)
         # The dedicated pdf family serves PDF since the pdf pipeline split.
-        assert result["model_name"] == "pdf_malware_candidate"
+        assert result["model_name"] == "pdf_candidate"
         assert result["ml_confidence"] is not None
         assert result["verdict"] in ("malicious", "benign")
         assert result["is_scored"] is True

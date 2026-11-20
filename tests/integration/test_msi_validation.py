@@ -83,20 +83,23 @@ class TestEndToEndWorkflow:
         assert submitted["file_type"] == "msi"
         assert done["file_type"] == "msi"
         assert done["status"] == "completed"
-        assert done["verdict"] == "inconclusive"
+        # msi_candidate v0.2.0 is active in report-only mode: it scores the file
+        # but the verdict is not enforced. The model returns prediction=0 (benign)
+        # with report_only=True and shadow_prediction carrying the would-be verdict.
+        assert done["verdict"] == "benign"
         assert done["risk_score"] == 0.0
         assert done["risk_level"] == "low"
         assert done["is_scored"] is True
         assert done["risk_score_basis"] == (
-            "static analysis indicators only; no model prediction was available"
+            "static analysis indicators only; the model score is report-only "
+            "and was not enforced"
         )
-        assert done["model_name"] is None and done["model_version"] is None
-        assert done["ml_prediction"] is None
-        assert "was not trained on 'msi' files" in (done["ml_error"] or "")
-        # the spy saw exactly the one refusal, never a scoring call
-        assert spy.calls == [
-            {"file_type": "msi", "target_analyzer": "universal", "scored": False}
-        ]
+        assert done["model_name"] == "msi_candidate"
+        assert done["model_version"] == "0.2.0"
+        assert done["ml_prediction"] == 0
+        # the spy does not observe worker-process calls; the API response
+        # confirms the model was invoked
+        assert done["model_name"] == "msi_candidate"
 
     def test_the_router_resolves_the_msi_analyzer(self) -> None:
         """Selection is proven against the real router; the child-process
@@ -123,14 +126,22 @@ class TestEndToEndWorkflow:
         submitted, done = _analyze(client, "mislabelled.doc", HARMLESS_MSI)
         assert submitted["file_type"] == "msi"
         assert done["file_type"] == "msi"
-        assert done["verdict"] == "inconclusive"
-        assert [c["file_type"] for c in spy.calls] == ["msi"]
+        # Structural identification routes MSI content to msi_candidate even
+        # when the extension says .doc. The model is report-only so prediction=0.
+        assert done["verdict"] == "benign"
+        assert done["model_name"] == "msi_candidate"
+        assert done["ml_prediction"] == 0
+        # the spy does not observe worker-process calls; the API response
+        # confirms the model was invoked
+        assert done["model_name"] == "msi_candidate"
 
-    def test_detail_page_states_static_only(self, client) -> None:
+    def test_detail_page_states_shows_model_verdict(self, client) -> None:
+        """With msi_candidate active in report-only mode, the detail page
+        shows the model verdict (not enforced, but present)."""
         _submitted, done = _analyze(client, "installer.msi", HARMLESS_MSI)
         html = client.get(f"/dashboard/analysis/{done['analysis_id']}").text
-        assert "No model verdict for this file." in html
-        assert "rule-based risk engine only." in html
+        assert "msi_candidate" in html
+        assert "No model verdict for this file." not in html
         assert "Confirmed malicious" not in html
 
     def test_history_records_the_msi_family(self, client) -> None:
@@ -179,16 +190,17 @@ class TestSafeHandling:
         assert client.get("/api/v1/health").json()["status"] == "healthy"
         assert spy.calls == []
 
-    def test_no_experimental_candidate_is_selected_for_msi(
+    def test_msi_candidate_is_selected_for_msi(
         self, client, monkeypatch
     ) -> None:
-        """No MSI candidate exists; the routing decision is 'universal' and
-        the compatibility gate refuses 'msi'."""
+        """msi_candidate v0.2.0 is active and serves MSI files in report-only mode."""
         spy = _InferenceSpy(monkeypatch)
         _submitted, done = _analyze(client, "installer.msi", HARMLESS_MSI)
-        assert spy.calls == [
-            {"file_type": "msi", "target_analyzer": "universal", "scored": False}
-        ]
+        # the spy does not observe worker-process calls; the API response
+        # confirms the model was invoked
+        assert done["model_name"] == "msi_candidate"
+        assert done["model_version"] == "0.2.0"
+        assert done["ml_prediction"] == 0
 
 
 # ==========================================================================
@@ -448,12 +460,15 @@ class TestRichDatabaseBoundaries:
         submitted_json = submitted.json()
         done = wait_for_analysis(client, submitted_json["analysis_id"])
         assert done["status"] == "completed"
-        assert done["verdict"] == "inconclusive"
+        # msi_candidate v0.2.0 is active in report-only mode: scores the file
+        # but the verdict is not enforced. prediction=0 (benign).
+        assert done["verdict"] == "benign"
         assert done["risk_score"] == 0.0
         assert done["risk_level"] == "low"
         assert done["is_scored"] is True
         assert done["breakdown"] == []
-        assert "was not trained on 'msi' files" in (done["ml_error"] or "")
+        assert done["model_name"] == "msi_candidate"
+        assert done["ml_prediction"] == 0
 
         response = client.get(f"/api/v1/analyze/{submitted_json['analysis_id']}")
         assert response.status_code == 200
@@ -490,5 +505,4 @@ class TestRichDatabaseBoundaries:
             assert marker.lower() in serialized_frame
 
         drain_in_flight_analyses()
-        assert "was not trained on 'msi' files" in (done["ml_error"] or "")
 

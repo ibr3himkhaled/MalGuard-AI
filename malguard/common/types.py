@@ -94,6 +94,13 @@ class MLResult:
     #: (legacy Excel macro-robust model). None when the model's own decision
     #: rule produced the prediction.
     threshold: float | None = None
+    #: Shadow (report-only) serving mode. ``True`` when the model was scored
+    #: and its verdict was recorded but deliberately NOT enforced: the stored
+    #: ``prediction`` is 0 (benign) while :attr:`shadow_prediction` carries the
+    #: verdict the model would have made. Gathers real-traffic evidence (FPR,
+    #: recall) without acting on a model whose validation is not yet complete.
+    report_only: bool = False
+    shadow_prediction: int | None = None
 
     @property
     def has_local_explanation(self) -> bool:

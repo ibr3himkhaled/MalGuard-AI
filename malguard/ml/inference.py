@@ -17,7 +17,9 @@ production models say so themselves -- their own ``split_description`` records a
 pooled six-format number and per-format reproduction for pdf and apk only. So a
 ``pe`` upload used to be answered by the active universal model purely because
 its ``target_analyzer`` label happened to cover the format, with no evidence
-anywhere that PE was measured.
+anywhere that PE was measured. That path is retired: no PE subtype routes to the
+universal model any more, and the universal compatibility record no longer
+declares ``pe``.
 
 Now that a PE model exists, the honest question is per-subtype. This service
 asks :func:`malguard.ml.pe_routing.route_pe` which registered model, if any,
@@ -33,10 +35,11 @@ carries a capability record that covers the subtype actually detected, and then:
     Refuse, saying the subtype could not be determined. A score here would be
     an unmeasured extrapolation presented as a validated prediction.
 ``NO_PE_CAPABILITY``
-    No registered model claims PE at all. Fall through to the historical
-    universal path, unchanged. Withholding a score when the repository holds no
-    evidence either way would be an invention too, and it would silently
-    withdraw the capability the shipped models have always had.
+    No registered model carries a PE capability record at all. Refuse. The
+    historical fallback -- scoring PE with the active universal model, whose
+    ``target_analyzer`` label happened to cover the format without any per-format
+    measurement -- is retired; the refusal names the coverage gap instead of
+    inventing a probability no evidence supports.
 
 Static analysis is unaffected in every one of those cases. A refusal here
 removes one input from the risk engine; it does not remove a finding.
@@ -69,6 +72,7 @@ from malguard.ml.pe_routing import (
     RoutingOutcome,
     route_pe,
 )
+from malguard.ml.schema import FeatureSchemaMismatch
 
 logger = logging.getLogger(__name__)
 
@@ -295,15 +299,14 @@ class InferenceService:
         if decision.outcome is RoutingOutcome.INCONCLUSIVE_SUBTYPE:
             self._log_decision(decision)
             raise PESubtypeIndeterminate(decision)
-        # NO_PE_CAPABILITY: nothing in the registry claims PE. Historical
-        # universal behaviour stands, and the decision is logged because it means
-        # every PE upload is being answered by a model that never measured PE.
-        logger.warning(
-            "no registered model carries a PE capability record; scoring PE with "
-            "the active universal model (%s)",
-            self.engine.registry.get_active_name("universal"),
-        )
-        return self.engine.predict(features, target_analyzer="universal")
+        # NO_PE_CAPABILITY: nothing in the registry carries a PE capability
+        # record, so no model -- and never a fallback -- may answer. The
+        # historical behaviour of scoring PE with the active universal model is
+        # retired: ``target_analyzer="universal"`` is a feature-contract label,
+        # not a PE measurement, and PE routing is subtype-gated everywhere.
+        # Refuse honestly; the static analyzer's findings stand unchanged.
+        self._log_decision(decision)
+        raise PESubtypeNotValidated(decision)
 
     def _log_decision(self, decision: RoutingDecision) -> None:
         """The full audit trail for a refusal, at a level the UI will not show."""
@@ -331,7 +334,92 @@ class InferenceService:
             logger.info("PE subtype %s: %s", decision.subtype.value, decision.detection.reason)
         for reason in decision.reasons:
             logger.info("PE routing note (%s): %s", decision.subtype.value, reason)
-        return engine.predict(features, model_name=name, model_version=version)
+        # Schema validation BEFORE model execution, here at the routing layer
+        # as well as inside the engine. A PE subtype can be detected correctly
+        # (e.g. managed .NET) while its dedicated feature block was withheld by
+        # fail-closed extraction (unparseable CLR metadata, failed raw PE
+        # record). In that case the merged vector is the generic PE contract,
+        # and handing it to the subtype model would be an unmeasured
+        # extrapolation. Refuse here, before any model call, with the routing
+        # context attached so the refusal explains *why* the vector is short
+        # instead of dumping a bare key list. Static analysis is unaffected.
+        compatibility = engine.check_compatibility(
+            features, model_name=name, model_version=version
+        )
+        if not compatibility.compatible:
+            logger.info(
+                "PE routing selected %s for subtype %s, but the extracted "
+                "features do not satisfy its schema; refusing before "
+                "inference (subtype-specific feature block withheld by "
+                "fail-closed extraction); static analysis stands",
+                label,
+                decision.subtype.value,
+            )
+            raise FeatureSchemaMismatch(
+                f"PE routing selected {label} for subtype '{decision.subtype.value}', "
+                "but the extracted feature vector does not satisfy that model's "
+                f"schema contract: {compatibility.describe()}"
+            )
+        result = engine.predict(features, model_name=name, model_version=version)
+        return self._apply_sidecar_threshold(engine, name, version, result)
+
+    @staticmethod
+    def _apply_sidecar_threshold(
+        engine: MLEngine, name: str, version: str, result: MLResult
+    ) -> MLResult:
+        """Apply a model's frozen sidecar threshold when it declares one.
+
+        Some frozen artifacts were trained without the threshold baked into
+        the estimator (a plain LightGBM/XGBoost wrapper scores at the library
+        default 0.5). For those models the decision rule lives in the sidecar
+        and is applied here, post-hoc, exactly like the legacy-document path
+        applies its ``_legacy_threshold``: read from the integrity-verified
+        sidecar, never adjusted, never guessed.
+
+        The application is gated on an explicit sidecar marker,
+        ``provenance.threshold_application == "post_hoc_sidecar"``, so models
+        that self-apply their threshold (Win64's :class:`EmberPEModel`) and
+        models registered before this convention existed are untouched.
+        Fail-closed: any sidecar/provenance problem leaves the model
+        un-applied rather than half-applied — but for a marker model a bad
+        threshold value must never silently fall back to the estimator's
+        default, so a marker present with an invalid threshold withholds
+        scoring by raising.
+
+        Called only from :meth:`_score_with`, i.e. the PE scoring path; other
+        consumers are unchanged.
+        """
+        record = engine.registry.load(name, version)
+        if record is None:
+            return result
+        provenance = record.provenance if isinstance(record.provenance, dict) else {}
+        marker = provenance.get("threshold_application")
+        if marker != "post_hoc_sidecar":
+            return result
+        threshold = provenance.get("threshold")
+        if (
+            isinstance(threshold, bool)
+            or not isinstance(threshold, (int, float))
+            or not 0.0 <= float(threshold) <= 1.0
+        ):
+            raise ExperimentalCandidateInactive(
+                f"{name} v{version}: post-hoc sidecar threshold is present "
+                "but invalid; refusing to score with the estimator default"
+            )
+        value = float(threshold)
+        confidence = float(result.confidence)
+        result.threshold = value
+        result.prediction = int(confidence >= value)
+        logger.info(
+            "Post-hoc sidecar threshold applied for %s v%s: P=%.6f vs "
+            "threshold=%.6f -> prediction=%d",
+            name,
+            version,
+            confidence,
+            value,
+            result.prediction,
+        )
+        return result
 
     def _engine_holding(self, name: str, version: str) -> MLEngine:
         """Which registry actually holds ``name vversion``.
@@ -377,7 +465,13 @@ class InferenceService:
 
     # ------------------------------------------------------- the one decision
 
-    def route(self, features: dict[str, float | int | str | bool], *, file_type: str):
+    def route(
+        self,
+        features: dict[str, float | int | str | bool],
+        *,
+        file_type: str,
+        structural_subtype: str | None = None,
+    ):
         """The single routing decision for any file type.
 
         Every ML request goes through here -- PE, APK, PDF and everything else --
@@ -386,9 +480,15 @@ class InferenceService:
         two entry points; both are projections of the decision this method makes,
         not separate decisions that happen to agree.
 
+        ``structural_subtype`` is required for ``ooxml`` requests when more than
+        one Word/Excel contract is registered: the container label alone cannot
+        select one, and letting the router pick by version would reintroduce a
+        shared Office model through the back door. PresentationML continues to
+        use its own executor branch and is not routed here.
+
         Returned as the central :class:`~malguard.ml.routing.RoutingDecision`
-        rather than the PE projection, because a non-PE decision has no subtype and
-        the PE projection would have to invent one to hold it.
+        rather than the PE projection, because a non-PE decision has no PE subtype
+        and the PE projection would have to invent one to hold it.
         """
         from malguard.ml.routing import route
 
@@ -397,6 +497,7 @@ class InferenceService:
             FileFormat.PE.value if file_type == "pe" else file_type,
             candidates,
             features=features if file_type == "pe" else None,
+            structural_subtype=structural_subtype if file_type == "ooxml" else None,
         )
 
     def capability_of(self, name: str, version: str):

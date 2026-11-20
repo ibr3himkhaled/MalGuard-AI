@@ -120,7 +120,7 @@ def build_isolated_deployment(tmp_path: Path) -> dict[str, object]:
     )
     elf = register_synthetic(
         production,
-        name="ember_elf_candidate",
+        name="elf_candidate",
         version="0.2.0",
         target_analyzer="elf",
         feature_count=2381,

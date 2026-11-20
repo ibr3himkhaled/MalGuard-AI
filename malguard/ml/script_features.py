@@ -265,25 +265,6 @@ _TYPE_MARKERS: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"(?m)^\s*export\s+(?:default\s+)?\w+"),
         re.compile(r"\bimport\.meta\b"),
     ),
-    "vbscript": (
-        re.compile(r"\bcreateobject\s*\(", re.I),
-        re.compile(r"\bwscript\.shell\b", re.I),
-        re.compile(r"\bwscript\s*\.", re.I),
-        re.compile(r"\bfileystemobject\b", re.I),
-        re.compile(r"\badodb\.stream\b", re.I),
-        re.compile(r"\bwinhttprequest\b", re.I),
-        re.compile(r"\bxmlhttp\b", re.I),
-        re.compile(r"\b(?:regread|regwrite)\b", re.I),
-        re.compile(r"\b(?:eval|execute)\s*\(", re.I),
-        re.compile(r"\bdim\s+\w+\b", re.I),
-        re.compile(r"\bset\s+\w+\s*=", re.I),
-        # Additional VBScript markers
-        re.compile(r"\bcreateobject\b", re.I),
-        re.compile(r"\bgetobject\b", re.I),
-        re.compile(r"\bwscript\b", re.I),
-        re.compile(r"\bon\s+error\s+resume\s+next", re.I),
-        re.compile(r"\boption\s+explicit", re.I),
-    ),
     "shell": (
         re.compile(r"(?m)^#!\s*(?:/bin/|/usr/bin/env\s+)(?:ba|z|da|k)?sh\b"),
         re.compile(r"(?m)^\s*(?:if|while|for)\s+\[\[?\s"),
@@ -298,24 +279,45 @@ _TYPE_MARKERS: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"\btrap\s+\w+\s*;"),
         re.compile(r"(?m)^\s*alias\s+\w+="),
     ),
-    "vbscript": (
-        re.compile(r"\bCreateObject\s*\(", re.I),
-        re.compile(r"\bGetObject\s*\(", re.I),
-        re.compile(r"\bWScript\s*\.", re.I),
-        re.compile(r"\bWinHttp\b", re.I),
-        re.compile(r"\bXMLHTTP\b", re.I),
-        re.compile(r"\bADODB\.Stream\b", re.I),
-        re.compile(r"\bWScript\.Shell\b", re.I),
-        re.compile(r"\b(?:RegRead|RegWrite)\b", re.I),
-        re.compile(r"\b(?:Eval|Execute)\s*\(", re.I),
-        # Additional VBScript markers
-        re.compile(r"\bCreateObject\b", re.I),
-        re.compile(r"\bGetObject\b", re.I),
-        re.compile(r"\bWScript\b", re.I),
-        re.compile(r"\bOn\s+Error\s+Resume\s+Next", re.I),
-        re.compile(r"\bOption\s+Explicit", re.I),
-    ),
 }
+
+# P3 (2026-11-17) bookkeeping fix: the two ``vbscript`` entries that used to
+# follow this dict were a duplicate dictionary key -- the second literal
+# silently overwrote the first at module load, so the effective marker set
+# was whichever block happened to be last. The two lists are now merged
+# (deduplicated) below. This key is not consumed by ``extract_script_features``
+# (there is no ``detect_vbscript_score`` feature), so model feature vectors
+# are unaffected.
+_VBSCRIPT_MARKER_PATTERNS = [
+    r"\bCreateObject\s*\(",
+    r"\bGetObject\s*\(",
+    r"\bWScript\s*\.",
+    r"\bWScript\.Shell\b",
+    r"\bADODB\.Stream\b",
+    r"\bWinHttpRequest\b",
+    r"\bWinHttp\b",
+    r"\bXMLHTTP\b",
+    r"\bxmlhttp\b",
+    r"\b(?:RegRead|RegWrite|regread|regwrite)\b",
+    r"\b(?:Eval|Execute|eval|execute)\s*\(",
+    r"\bfileystemobject\b",
+    r"\bFileSystemObject\b",
+    r"\bdim\s+\w+\b",
+    r"\bset\s+\w+\s*=",
+    r"\bOn\s+Error\s+Resume\s+Next\b",
+    r"\bon\s+error\s+resume\s+next\b",
+    r"\bOption\s+Explicit\b",
+    r"\boption\s+explicit\b",
+]
+_seen: set[str] = set()
+_vbscript_markers: list[re.Pattern[str]] = []
+for _pattern in _VBSCRIPT_MARKER_PATTERNS:
+    _key = _pattern.lower().replace(" ", "")
+    if _key not in _seen:
+        _seen.add(_key)
+        _vbscript_markers.append(re.compile(_pattern, re.I))
+_TYPE_MARKERS["vbscript"] = tuple(_vbscript_markers)
+del _seen, _vbscript_markers, _pattern, _key, _VBSCRIPT_MARKER_PATTERNS
 
 #: How much an extension may move the score. Content is the signal; the name is
 #: a hint, so it can only contribute rather than decide.
@@ -347,6 +349,29 @@ def _scores_for(text: str) -> dict[str, float]:
     return scores
 
 
+#: The generic verb-noun PowerShell markers. They are *kept* in
+#: :data:`_TYPE_MARKERS` (``extract_script_features`` consumes the full set
+#: for the frozen model's ``detect_powershell_score`` feature, so the feature
+#: values must not drift), but :func:`detect_script_type` refuses to report
+#: PowerShell when the ONLY PowerShell evidence is a generic verb-noun shape:
+#: hyphenated prose such as ``set-up``/``start-work`` would otherwise become
+#: PowerShell-eligible in a ``.ps1`` file on two accidental matches. Both
+#: generic markers count as generic: the PascalCase-shaped one is compiled
+#: case-insensitively, so ``set-up`` matches it just as it matches
+#: ``Set-Item``. At least one *specific* PowerShell indicator (a variable,
+#: ``param(``, ``[CmdletBinding``, an explicit cmdlet, ``#requires`` ...)
+#: is required for a detection.
+_GENERIC_PS_FRAGMENTS = (
+    "[A-Z][a-z]+-[A-Z][a-z]+",
+    "(?:get|set|new|remove|start|stop|restart|suspend|resume|enable|disable|invoke|test|select|where|sort|group|compare|convert|export|import|out|write|read|clear|copy|rename|move|push|pop|resize|show|show|trace|wait|write)-[a-z]+",
+)
+_PS_CORE_MARKERS: tuple[re.Pattern[str], ...] = tuple(
+    marker
+    for marker in _TYPE_MARKERS["powershell"]
+    if not any(fragment in marker.pattern for fragment in _GENERIC_PS_FRAGMENTS)
+)
+
+
 def detect_script_type(raw: bytes, filename: str = "") -> tuple[str, float, str]:
     """Classify a script from its bytes, not from its name.
 
@@ -369,9 +394,21 @@ def detect_script_type(raw: bytes, filename: str = "") -> tuple[str, float, str]
     # ``S`e`R`v`i`c`e`` for ``Service``). Strip backticks before matching
     # PowerShell markers so such obfuscation is recognized.
     scan_no_backticks = scan.replace("`", "")
+    ps_plain = scores["powershell"]
     ps_score_no_bt = _scores_for(scan_no_backticks).get("powershell", 0.0)
-    if ps_score_no_bt > scores["powershell"]:
-        scores["powershell"] = ps_score_no_bt
+    # The text whose PowerShell evidence is strongest is the one the
+    # specific-indicator check below must agree with.
+    ps_text = scan_no_backticks if ps_score_no_bt > ps_plain else scan
+    scores["powershell"] = max(ps_plain, ps_score_no_bt)
+
+    # Generic-only PowerShell evidence is not detection (P3, 2026-11-17).
+    # If the only matched PowerShell marker is the generic verb-noun
+    # pattern, the "evidence" is indistinguishable from ordinary hyphenated
+    # prose; require at least one specific indicator for a PowerShell score.
+    if scores["powershell"] > 0.0 and not any(
+        marker.search(ps_text) for marker in _PS_CORE_MARKERS
+    ):
+        scores["powershell"] = 0.0
 
     content_best = max(scores.values())
     if content_best <= 0.0:
@@ -382,8 +419,20 @@ def detect_script_type(raw: bytes, filename: str = "") -> tuple[str, float, str]
 
     suffix = _suffix_of(filename)
     hinted = _EXT_HINT.get(suffix)
+    # The extension is a tie-breaker between languages the CONTENT supports,
+    # never a vote that overrides content evidence (P3 fix, 2026-11-17).
+    # The previous code applied the hint unconditionally, so a file named
+    # ``*.ps1`` whose content was actually Batch or JavaScript could be
+    # reported as PowerShell on the strength of +0.1 alone -- e.g. batch
+    # content scored 0.077 vs PowerShell 0.0 -> hinted 0.1 -> "powershell".
+    # The hint is now applied only when the hinted language already has
+    # content evidence AND is at least tied for the content-best score; a
+    # language with zero content markers can never be lifted into first
+    # place by its name.
     if hinted and hinted in scores:
-        scores[hinted] = min(1.0, scores[hinted] + 0.1)
+        hinted_score = scores[hinted]
+        if hinted_score > 0.0 and hinted_score >= content_best:
+            scores[hinted] = min(1.0, hinted_score + 0.1)
 
     best = max(scores, key=lambda key: scores[key])
     best_score = scores[best]
@@ -397,9 +446,9 @@ def detect_script_type(raw: bytes, filename: str = "") -> tuple[str, float, str]
         if pattern.search(scan_for_matching)
     ]
     evidence = f"{len(matched)}/{len(_TYPE_MARKERS[best])} {best} markers"
-    if hinted:
-        evidence += f"; extension hint {suffix} -> {hinted}"
-    return best, round(best_score, 6), evidence
+    if best == hinted and scores[best] > content_best:
+        evidence += f"; extension hint {suffix} broke a content tie"
+    return best, round(scores[best], 6), evidence
 
 
 def _suffix_of(filename: str) -> str:

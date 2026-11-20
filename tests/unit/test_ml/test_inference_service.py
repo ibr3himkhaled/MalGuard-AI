@@ -27,13 +27,26 @@ class _RejectingEngine:
 
 
 class TestRouting:
-    @pytest.mark.parametrize("file_type", ["pe"])
+    @pytest.mark.parametrize("file_type", ["pdf", "apk"])
     def test_training_population_is_scored(self, file_type: str) -> None:
         engine = _RecordingEngine()
-        result = InferenceService(engine=engine).predict({}, file_type=file_type)
+        result = InferenceService(engine=engine).predict(
+            {}, file_type=file_type, target_analyzer=file_type
+        )
 
         assert result.prediction == 1
         assert len(engine.calls) == 1
+
+    def test_pe_default_target_is_refused_after_universal_retirement(self) -> None:
+        """PE is no longer part of any contract's served population. The retired
+        default path (file_type='pe', target_analyzer='universal') must refuse
+        before inference; PE scoring goes through the explicit subtype-aware
+        ``target_analyzer='pe'`` path."""
+        engine = _RecordingEngine()
+        with pytest.raises(UnsupportedFileType) as excinfo:
+            InferenceService(engine=engine).predict({}, file_type="pe")
+        assert engine.calls == [], "the model must never be reached"
+        assert "was not trained on" in str(excinfo.value)
 
     def test_pdf_is_scored_only_by_its_own_contract(self) -> None:
         """PDF moved out of the universal population to the dedicated ``pdf``
@@ -94,13 +107,18 @@ class TestRouting:
 
     def test_schema_failures_propagate_unchanged(self) -> None:
         with pytest.raises(FeatureSchemaMismatch):
-            InferenceService(engine=_RejectingEngine()).predict({}, file_type="pe")
+            InferenceService(engine=_RejectingEngine()).predict(
+                {}, file_type="pdf", target_analyzer="pdf"
+            )
 
 
 class TestCheck:
     def test_check_returns_the_compatibility_record(self) -> None:
         service = InferenceService(engine=_RecordingEngine())
-        assert service.check("pe").supported_file_types == ("pe",)
+        # Universal is retired from production scoring: the PE request through
+        # the retired default target is refused before any record is returned.
+        with pytest.raises(UnsupportedFileType):
+            service.check("pe")
         assert service.check("apk", "apk").supported_file_types == ("apk",)
         assert service.check("pdf", "pdf").supported_file_types == ("pdf",)
 

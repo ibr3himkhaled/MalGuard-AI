@@ -286,10 +286,13 @@ def _headline(capability: ModelCapability | None) -> str:
         return f"Validated on PE subtype: {declared}"
     formats = capability.supported_for_inference.formats
     if not formats:
-        contract = capability.supported_format or "unlabelled"
+        # An empty format list is a retirement statement (PE model separation
+        # task: the universal model no longer scores anything). Say that, and
+        # describe the contract the way :func:`contract_description` does, so
+        # the pooled-corpus label never reads as a coverage claim.
         return (
             "No validated format capability recorded "
-            f"(contract: {contract})"
+            f"({contract_description(capability.supported_format, ())})"
         )
     evaluated = capability.evaluated_on.formats
     served = ", ".join(_format_label(f) for f in formats)

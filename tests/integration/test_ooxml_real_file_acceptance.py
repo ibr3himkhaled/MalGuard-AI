@@ -74,46 +74,59 @@ def _generate_pptx(tmp_path) -> bytes:
     return path.read_bytes()
 
 
-class TestGeneratedDocumentsStaticHeuristic:
-    """GEN: the generator-built standard documents, end to end."""
+class TestGeneratedDocumentsDedicatedInference:
+    """GEN: the generator-built standard documents, end to end.
 
-    def test_generated_docx_completes_static_only(self, client: TestClient, tmp_path) -> None:
+    Since the dedicated Office candidates were activated, a generated document
+    is scored by the one model registered for its structural subtype. DOCX and
+    PPTX are scored, not withheld. DOCX is report-only (its held-out benign and
+    malicious support are below the enforcement floor), so its stored prediction
+    is 0 with the would-be verdict carried in the shadow field; the API exposes
+    the scoring model and the score regardless.
+    """
+
+    def test_generated_docx_uses_the_dedicated_docx_candidate(
+        self, client: TestClient, tmp_path
+    ) -> None:
         data = _generate_docx(tmp_path)
         submitted, done = _upload_and_wait(client, "mg-intro.docx", data)
         assert submitted["file_type"] == "ooxml"
         assert done["status"] == "completed"
-        assert done["verdict"] == "inconclusive"
-        assert done["is_malicious"] is None
-        assert done["risk_score"] == 0.0
+        assert done["model_name"] == "docx_candidate"
+        assert done["model_version"] == "0.1.0"
+        assert done["ml_prediction"] == 0
         assert done["is_scored"] is True
-        assert done["model_name"] is None
-        assert done["ml_prediction"] is None
-        assert "was not trained on 'ooxml' files" in (done["ml_error"] or "")
+        assert done["ml_error"] is None
 
-    def test_generated_xlsx_completes_static_only(self, client: TestClient, tmp_path) -> None:
+    def test_generated_xlsx_uses_the_dedicated_xlsx_candidate(
+        self, client: TestClient, tmp_path
+    ) -> None:
         data = _generate_xlsx(tmp_path)
         submitted, done = _upload_and_wait(client, "mg-sheet.xlsx", data)
         assert submitted["file_type"] == "ooxml"
         assert done["status"] == "completed"
-        assert done["verdict"] == "inconclusive"
-        assert done["risk_score"] == 0.0
-        assert done["model_name"] is None
-        assert "was not trained on 'ooxml' files" in (done["ml_error"] or "")
+        assert done["model_name"] == "xlsx_candidate"
+        assert done["model_version"] == "0.1.0"
+        assert done["ml_prediction"] == 0
+        assert done["ml_error"] is None
 
-    def test_generated_pptx_completes_static_only(self, client: TestClient, tmp_path) -> None:
+    def test_generated_pptx_keeps_the_powerpoint_candidate(
+        self, client: TestClient, tmp_path
+    ) -> None:
         data = _generate_pptx(tmp_path)
         submitted, done = _upload_and_wait(client, "mg-deck.pptx", data)
         assert submitted["file_type"] == "ooxml"
         assert done["status"] == "completed"
-        assert done["verdict"] == "inconclusive"
-        assert done["risk_score"] == 0.0
-        assert done["model_name"] is None
+        assert done["model_name"] == "pptx_candidate"
+        assert done["model_version"] == "0.6.0"
+        assert done["ml_prediction"] == 0
+        assert done["ml_error"] is None
 
 
 class TestMacroFixtureIsObservationOnly:
     """FIX: the labelled structural DOCM shell -- VBA is an observation."""
 
-    def test_macro_fixture_docm_counts_vba_once_and_stays_inconclusive(
+    def test_macro_fixture_docm_counts_vba_once_and_stays_report_only(
         self, client: TestClient
     ) -> None:
         buffer = io.BytesIO()
@@ -131,15 +144,21 @@ class TestMacroFixtureIsObservationOnly:
         submitted, done = _upload_and_wait(client, "mg-fixture.docm", buffer.getvalue())
         assert submitted["file_type"] == "ooxml"
         assert done["status"] == "completed"
+        # The static risk contract is unchanged by activation.
         assert done["risk_score"] == 12.0
         assert done["risk_level"] == "low"
-        assert done["verdict"] == "inconclusive"
-        assert done["is_malicious"] is None
         breakdown = done["breakdown"]
         assert [f["factor_name"] for f in breakdown] == ["Office Macro Project (VBA)"]
         assert breakdown[0]["severity"] == "medium"
         assert "not a verdict of malicious behaviour" in breakdown[0]["description"]
-        assert done["model_name"] is None
+        # The dedicated DOCM candidate scored it. It is active in report-only
+        # mode, so the stored prediction stays 0 and the would-be verdict is
+        # carried in the shadow field that the API does not expose.
+        assert done["model_name"] == "docm_candidate"
+        assert done["model_version"] == "0.1.0"
+        assert done["ml_prediction"] == 0
+        assert done["ml_error"] is None
+        assert "report-only" in done["risk_score_basis"]
 
 
 class TestNegativeControls:
@@ -211,16 +230,18 @@ class TestNegativeControls:
 class TestHonestPresentationAndCandidates:
     """HON: the detail page and the ML registry stay truthful."""
 
-    def test_detail_page_renders_static_only_ooxml_facts(
+    def test_detail_page_renders_dedicated_model_attribution(
         self, client: TestClient, tmp_path
     ) -> None:
         data = _generate_docx(tmp_path)
         _submitted, done = _upload_and_wait(client, "mg-intro.docx", data)
         html = client.get(f"/dashboard/analysis/{done['analysis_id']}").text
         assert "OOXML" in html
-        assert "rule-based risk engine only." in html
-        assert "No model verdict for this file." in html
+        assert "docx_candidate v0.1.0" in html
+        # The model is experimental and report-only; the page must not present
+        # its score as a confirmed verdict.
         assert "Confirmed malicious" not in html
+        assert "No model verdict for this file." not in html
 
     def test_document_type_candidate_sidecar_is_still_inactive(self) -> None:
         assert SIDE_CAR.is_file(), "candidate sidecar must exist to be checked"

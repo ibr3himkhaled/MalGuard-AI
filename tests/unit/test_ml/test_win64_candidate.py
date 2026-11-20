@@ -119,7 +119,31 @@ class TestCandidateArtifact:
         assert sidecar["activation"]["is_active"] is False
         assert sidecar["activation"]["auto_activate"] is False
         assert sidecar["safety"]["production_dir_written"] is False
-        assert not PRODUCTION_ARTIFACT.exists()
+        # The archived experiments-dir sidecar is the pre-staging record; the
+        # *production* artifact was intentionally staged later (candidate
+        # activation sprint) and is now a registered, active serving model.
+        # Replace the obsolete "never staged" non-existence assertion with
+        # the current contract: the production artifact exists, is byte-bound
+        # to the provenance digest the production sidecar records, and the
+        # production sidecar declares it active.
+        assert PRODUCTION_ARTIFACT.exists(), (
+            "win64_candidate v0.3.0 is an intended production route; its "
+            "artifact must be present in models/"
+        )
+        import hashlib
+
+        production_sidecar = json.loads(
+            (REPO_ROOT / "models" / "win64_candidate_v0.3.0.json")
+            .read_text(encoding="utf-8-sig")
+        )
+        digest = hashlib.sha256(PRODUCTION_ARTIFACT.read_bytes()).hexdigest()
+        assert digest == production_sidecar["provenance"]["artifact_sha256"], (
+            "production artifact digest diverged from provenance"
+        )
+        assert production_sidecar["is_active"] is True
+        assert production_sidecar["provenance"]["artifact_sha256"] == (
+            sidecar["provenance"]["artifact_sha256"]
+        ), "archived and production sidecars describe different artifacts"
 
     @requires_candidate
     def test_artifact_is_hash_bound(self) -> None:

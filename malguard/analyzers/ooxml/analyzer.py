@@ -13,13 +13,16 @@ from malguard.security.limits import get_max_size_for_analyzer
 class OOXMLAnalyzer(BaseAnalyzer):
     """Office Open XML packages are analysed statically, nothing else.
 
-    The ``ooxml`` family was never part of the universal model's training
-    population and no Office malware model is active: the compatibility matrix
-    refuses the type, so inference is withheld and the verdict stays
-    ``inconclusive``. What this analyzer produces is the opposite of a
-    fabricated probability -- measured, bounded observations of the package
-    structure, with macros, embedded objects and ActiveX parts counted and
-    never opened, parsed or executed.
+    This analyzer measures every ``ooxml`` package -- Word, Excel and
+    PowerPoint alike. Production serving is gated one level up: the executor
+    sniffs each package's own PresentationML declaration and scores only
+    PowerPoint OOXML with the dedicated ``powerpoint_ooxml`` model, while
+    Word and Excel OOXML packages stay withheld, so their verdict remains
+    ``inconclusive`` and only these measured observations are attached. What
+    this analyzer produces is the opposite of a fabricated probability --
+    measured, bounded observations of the package structure, with macros,
+    embedded objects and ActiveX parts counted and never opened, parsed or
+    executed.
     """
 
     file_type = "ooxml"

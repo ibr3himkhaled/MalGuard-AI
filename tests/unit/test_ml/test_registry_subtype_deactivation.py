@@ -80,7 +80,7 @@ class TestSubtypeDeactivation:
         assert production.activate(WIN64_NAME, "0.1.0", "pe") is True
 
         win32_before = (models / "win32_candidate_v0.3.0.json").read_bytes()
-        elf_before = (models / "ember_elf_candidate_v0.2.0.json").read_bytes()
+        elf_before = (models / "elf_candidate_v0.2.0.json").read_bytes()
         universal_before = (models / "universal_model_v1.0.json").read_bytes()
         legacy_artifact_before = sha256(legacy_artifact)
 
@@ -95,10 +95,10 @@ class TestSubtypeDeactivation:
         )["is_active"] is False
         assert sha256(legacy_artifact) == legacy_artifact_before
         assert (models / "win32_candidate_v0.3.0.json").read_bytes() == win32_before
-        assert (models / "ember_elf_candidate_v0.2.0.json").read_bytes() == elf_before
+        assert (models / "elf_candidate_v0.2.0.json").read_bytes() == elf_before
         assert (models / "universal_model_v1.0.json").read_bytes() == universal_before
         assert production.get_active_name("pe") == "win32_candidate"
-        assert production.get_active_name("elf") == "ember_elf_candidate"
+        assert production.get_active_name("elf") == "elf_candidate"
         assert production.get_active_name("universal") == "universal_model"
 
     def test_covers_modern_win64_without_touching_win32(self, tmp_path: Path):

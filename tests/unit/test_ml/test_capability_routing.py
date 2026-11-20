@@ -548,7 +548,8 @@ class TestCapabilityContract:
         cap = universal_capability(metrics={"test_auc_roc": {"value": 0.99}})
         assert cap.evaluated_on.formats == ()
         assert cap.evaluated_on.formats_state is EvidenceState.UNKNOWN
-        assert "pe" in cap.supported_for_inference.formats
+        # PE model separation task: the universal record supports nothing.
+        assert cap.supported_for_inference.formats == ()
         assert "pdf" not in cap.supported_for_inference.formats
         assert "apk" not in cap.supported_for_inference.formats
         assert "no per-format or per-subtype measurement" in cap.coverage_scope()
@@ -556,13 +557,11 @@ class TestCapabilityContract:
     def test_a_universal_contract_never_grants_pe_subtype_coverage(self) -> None:
         """§3's central rule: a "universal" label is not proof of subtype coverage.
 
-        The compatibility policy permits ``pe`` as a *format*, so a universal model may
-        be handed a PE file at all -- that much is the policy record's statement. But
-        ``can_score_format("pe")`` is ``False`` here, and deliberately so: a model
-        carrying no PE subtype declaration cannot answer any PE subtype, and letting
-        the format policy's answer stand would be exactly the fall-through the sprint
-        forbids. The format axis records what the policy permits; the subtype axis
-        records what was measured; routing gates on the second.
+        The compatibility policy record no longer permits ``pe`` as a *format*
+        either (PE model separation task): PE is answered by the dedicated
+        per-subtype family, so a universal model cannot be handed a PE file at
+        all. ``can_score_format("pe")`` is ``False`` and so is every subtype.
+        The refusal carries a stated reason rather than a bare False.
         """
         cap = universal_capability()
         assert cap.can_score_format("pe") is False
@@ -573,7 +572,7 @@ class TestCapabilityContract:
         # the served population is named as coming from the policy record alone,
         # with no measurement behind any of it.
         assert "policy record alone" in cap.coverage_scope()
-        assert "pe" in cap.supported_for_inference.formats
+        assert "pe" not in cap.supported_for_inference.formats
 
     def test_apk_and_pdf_use_format_level_capability(self) -> None:
         """No one-member subtype taxonomy for formats that have no subtypes."""
@@ -686,7 +685,8 @@ class TestCapabilityContract:
                 # Other models (if any) should be documented
                 pass
 
-        assert caps["xgboost"].is_active is True
+        # Universal xgboost is retired from production (PE model separation task).
+        assert caps["xgboost"].is_active is False
         # APK and PDF have their own contracts; the universal population is PE only.
         assert caps["xgboost"].evaluated_on.formats == ()
         assert caps["lightgbm"].is_active is False
@@ -1130,9 +1130,11 @@ class TestSharedCapabilityPresentation:
         """"PDF, PE" and "nobody wrote that list down" look identical otherwise."""
         cap = universal_capability()
         view = capability_view(cap)
-        assert "named by the feature contract" in view.trained_formats
-        # The universal record is PE-only since the dedicated pdf family split.
-        assert "PE" == view.supported_formats
+        # Universal is retired from production scoring entirely (PE model
+        # separation task), so there is no derived format population any more.
+        assert "none recorded" in view.trained_formats
+        assert view.supported_formats == "" or "none recorded" in view.supported_formats
+        assert "PE" not in (view.supported_formats or "")
         assert "APK" not in view.supported_formats
         assert "PDF" not in view.supported_formats
 
@@ -1411,7 +1413,7 @@ class TestReportShowsRealCapability:
             error = None
 
             class _ML:
-                model_name = "pdf_malware_candidate"
+                model_name = "pdf_candidate"
                 model_version = "0.3.0"
 
             ml_result = _ML()

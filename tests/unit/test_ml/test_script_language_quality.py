@@ -264,8 +264,15 @@ class TestExplainableFindings:
 class TestAIRouting:
     """PowerShell AI model must only score PowerShell content.
 
-    The PowerShell AI model is currently inactive (is_active=false, experimental=true).
-    Even for PowerShell content, the AI model abstains and returns inference_status=model_inactive.
+    P3 update (2026-11-17): the powershell_candidate v0.1.0 champion was
+    intentionally ACTIVATED after these tests were written (sidecar
+    ``is_active: true``, activation reason records MCC 0.94361, recall
+    0.9594, FPR 0.0169, AUC 0.99493; artifact hash-verified). The
+    pre-activation contract (model abstains with ``model_inactive``) is
+    superseded: genuine PowerShell content is now language-eligible AND
+    AI-scored through the active model, while every other language remains
+    statically analyzed only. The routing-module tests already asserted the
+    active contract; this module is aligned with it.
     """
 
     def test_powershell_eligible(self):
@@ -274,14 +281,15 @@ class TestAIRouting:
         # Language detection works, PowerShell is compatible with model
         assert result.detected_language == "powershell"
         # PowerShell is compatible with the model (language_eligible=True)
-        # but AI model is inactive, so it abstains
+        # and the model is active, so benign admin content is AI-scored.
         assert result.language_eligible is True
-        assert result.ai_scored is False
-        assert result.ai_model_active is False
+        assert result.ai_scored is True
+        assert result.ai_model_active is True
         assert result.ai_model_available is True
-        assert result.inference_status == "model_inactive"
-        assert result.prediction == RESULT_INCONCLUSIVE
-        assert result.probability is None
+        assert result.inference_status == RESULT_COMPLETED
+        assert result.prediction in (RESULT_SUSPICIOUS, RESULT_LIKELY_BENIGN)
+        assert result.probability is not None
+        assert result.threshold == pytest.approx(0.4617879934803036, abs=1e-12)
 
     def test_python_blocked(self):
         svc = ScriptInferenceService()
@@ -378,7 +386,11 @@ class TestModelNotCalled:
             assert result.ai_scored is False
 
     def test_model_is_called_for_powershell(self):
-        """The PowerShell AI model is inactive, so it should NOT be called even for PowerShell."""
+        """The PowerShell AI model is ACTIVE, so eligible PowerShell content
+        must actually reach the estimator exactly once (P3 update: the
+        champion was intentionally activated; the pre-activation
+        ``model_inactive`` abstention contract is superseded -- see
+        TestAIRouting)."""
         svc = ScriptInferenceService()
         svc._ensure_loaded()
         original = svc.model.predict_proba
@@ -390,10 +402,10 @@ class TestModelNotCalled:
 
         with patch.object(svc.model, "predict_proba", side_effect=counting):
             result = svc.analyze(FIXTURES["powershell_benign"])
-            # Model is inactive, so it should NOT be called
-            assert result.ai_scored is False
-            assert count[0] == 0
-            assert result.inference_status == "model_inactive"
+            # Model is active and the language is eligible: it IS called.
+            assert result.ai_scored is True
+            assert count[0] == 1
+            assert result.inference_status == RESULT_COMPLETED
 
 
 # --------------------------------------------------------------------------

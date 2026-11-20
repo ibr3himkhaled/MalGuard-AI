@@ -14,7 +14,8 @@ class ELFEmberAnalyzer(BaseAnalyzer):
     """Linux ELF binaries analysed using EMBER2024 feature extraction.
 
     This analyzer uses the EMBER2024 feature extraction pipeline to produce
-    the ~619 features expected by the ember_elf_candidate model.
+    the ~619 features expected by the elf_candidate model (formerly
+    registered as ember_elf_candidate).
     It never executes, loads, links, emulates, disassembles or unpacks an upload.
     """
 

@@ -59,15 +59,25 @@ class RiskEngine:
         level = self._determine_level(final_score)
 
         has_model_signal = any(f.evidence == EVIDENCE_MODEL_SIGNAL for f in factors)
-        basis = (
-            "static analysis indicators plus one bounded model signal"
-            if has_model_signal
-            else (
-                "static analysis indicators only; the model produced no malicious signal"
-                if ml_result is not None
-                else "static analysis indicators only; no model prediction was available"
+        if ml_result is not None and ml_result.report_only:
+            # Report-only scores are recorded but never enforced. The risk
+            # engine must not describe the absence of a signal as if the model
+            # had cleared the file: the shadow verdict lives beside this score
+            # and is deliberately not folded into it.
+            basis = (
+                "static analysis indicators only; the model score is report-only "
+                "and was not enforced"
             )
-        )
+        else:
+            basis = (
+                "static analysis indicators plus one bounded model signal"
+                if has_model_signal
+                else (
+                    "static analysis indicators only; the model produced no malicious signal"
+                    if ml_result is not None
+                    else "static analysis indicators only; no model prediction was available"
+                )
+            )
 
         return RiskResult(
             score=round(final_score, 1),

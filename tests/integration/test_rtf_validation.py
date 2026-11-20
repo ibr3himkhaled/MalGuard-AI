@@ -87,7 +87,10 @@ class TestEndToEndWorkflow:
         assert done["model_name"] is None and done["model_version"] is None
         assert done["ml_prediction"] is None
         assert "was not trained on 'rtf' files" in (done["ml_error"] or "")
-        assert "supported file types: pe, apk, pdf" in (done["ml_error"] or "")
+        # The universal record supports nothing after the PE model separation
+        # (and nothing else since the pdf/apk family splits), so the served
+        # list is empty.
+        assert "supported file types: " in (done["ml_error"] or "")
         # the spy saw exactly the one refusal, never a scoring call
         assert spy.calls == [
             {"file_type": "rtf", "target_analyzer": "universal",

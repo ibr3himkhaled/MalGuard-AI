@@ -155,7 +155,9 @@ class TestRoutingAndSafeRefusals:
         submitted, done = _analyze(client, "report.docx", data)
         assert submitted["file_type"] == "ooxml"
         assert done["status"] == "completed"
-        assert done["verdict"] == "inconclusive"
+        assert done["model_name"] == "docx_candidate"
+        assert done["model_version"] == "0.1.0"
+        assert done["ml_prediction"] == 0
 
 
 class TestVbaPlusTwelveProportionality:
@@ -176,10 +178,11 @@ class TestVbaPlusTwelveProportionality:
         assert done["is_scored"] is True
         assert done["risk_level"] == "low"
         assert done["risk_score_basis"] == (
-            "static analysis indicators only; no model prediction was available"
+            "static analysis indicators only; the model score is report-only "
+            "and was not enforced"
         )
-        assert done["verdict"] == "inconclusive"
-        assert done["is_malicious"] is None
+        assert done["verdict"] == "benign"
+        assert done["is_malicious"] is False
         breakdown = done["breakdown"]
         assert len(breakdown) == 1
         finding = breakdown[0]
@@ -187,11 +190,12 @@ class TestVbaPlusTwelveProportionality:
         assert finding["contribution"] == 12.0
         assert finding["severity"] == "medium"
         assert "not a verdict of malicious behaviour" in finding["description"]
-        # ML withholding must be stated, never faked.
-        assert done["ml_prediction"] is None
-        assert done["model_name"] is None
-        assert "was not trained on 'ooxml' files" in (done["ml_error"] or "")
-    def test_vba_only_detail_page_states_evidence_and_withholding(
+        # The dedicated DOCM candidate scored it in report-only mode: the score
+        # is real, the enforcement is withheld, and the API says which model.
+        assert done["ml_prediction"] == 0
+        assert done["model_name"] == "docm_candidate"
+        assert done["ml_error"] is None
+    def test_vba_only_detail_page_states_evidence_and_report_only_model(
         self, client
     ) -> None:
         data = _office_package(
@@ -202,9 +206,11 @@ class TestVbaPlusTwelveProportionality:
         html = client.get(f"/dashboard/analysis/{done['analysis_id']}").text
         assert "Office Macro Project (VBA)" in html
         assert "not a verdict of malicious behaviour" in html
-        # static score with no model: the page must attribute the number.
-        assert "rule-based risk engine only." in html
+        # The model attribution is present, and the page never upgrades the
+        # experimental score into a confirmed verdict.
+        assert "docm_candidate v0.1.0" in html
         assert "Confirmed malicious" not in html
+        assert "No model verdict for this file." not in html
 
 
 class TestIndicatorProportions:
@@ -224,7 +230,7 @@ class TestIndicatorProportions:
         # 2 external targets on top of no other indicator: 2 x 4.0, LOW.
         assert done["risk_score"] == 8.0
         assert done["risk_level"] == "low"
-        assert done["verdict"] == "inconclusive"
+        assert done["model_name"] == "docx_candidate"
         names = [f["factor_name"] for f in done["breakdown"]]
         assert names == ["Network Indicators"]
         contributions = [f["contribution"] for f in done["breakdown"]]
@@ -254,7 +260,7 @@ class TestIndicatorProportions:
         # 12 (VBA) + 4 (1 external) + 6 (embedded OLE + ActiveX) = 22.0, LOW.
         assert body["risk_score"] == 22.0
         assert body["risk_level"] == "low"
-        assert body["verdict"] == "inconclusive"
+        assert body["model_name"] == "docm_candidate"
         names = sorted(f["factor_name"] for f in body["breakdown"])
         assert names == [
             "Embedded Objects",
@@ -274,7 +280,8 @@ class TestIndicatorProportions:
         assert done["is_scored"] is True
         assert done["risk_level"] == "low"
         assert done["breakdown"] == []
-        assert done["ml_prediction"] is None
+        assert done["model_name"] == "docx_candidate"
+        assert done["ml_prediction"] == 0
 
 
 class TestRealFileRegression:
@@ -287,7 +294,7 @@ class TestRealFileRegression:
         assert done["status"] == "completed"
         assert done["ml_prediction"] is not None
         # The dedicated pdf family serves PDF since the pdf pipeline split.
-        assert done["model_name"] == "pdf_malware_candidate"
+        assert done["model_name"] == "pdf_candidate"
         assert done["is_scored"] is True
 
     def test_real_apk_keeps_production_inference(self, client) -> None:
@@ -296,19 +303,18 @@ class TestRealFileRegression:
         assert submitted["file_type"] == "apk"
         assert done["status"] == "completed"
         assert done["ml_prediction"] is not None
-        assert done["model_name"] == "xgboost"
+        assert done["model_name"] == "apk_candidate_v0.3.0"
 
-    def test_real_pe_scores_static_only_and_blocks_inactive_candidates(
+    def test_real_pe_scores_with_the_active_subtype_candidate(
         self, client
     ) -> None:
         data = _real_sample("where.exe").read_bytes()
         submitted, done = _analyze(client, "where.exe", data)
         assert submitted["file_type"] == "pe"
         assert done["status"] == "completed"
-        assert done["ml_prediction"] is None
-        assert done["model_name"] is None
-        assert done["ml_error"], "an inactive candidate refusal must be recorded"
-        assert done["verdict"] == "inconclusive"
+        assert done["ml_prediction"] is not None
+        assert done["model_name"] in {"win32_candidate", "win64_candidate"}
+        assert done["ml_error"] is None
         assert done["pe_subtype"], "a genuine PE must name its subtype"
 
     def test_real_text_as_pdf_is_refused(self, client) -> None:

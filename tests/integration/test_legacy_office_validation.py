@@ -58,11 +58,11 @@ class TestWorkflowRouting:
         assert done["file_type"] == "legacy_office"
         assert done["status"] == "completed"
         # Since the legacy Word model's activation, a plain synthetic .doc is
-        # scored by legacy_word_macro_robust_candidate (benign here).
+        # scored by word_candidate (benign here).
         assert done["verdict"] == "benign"
         assert done["risk_score"] == 0.0
         assert done["risk_level"] == "low"
-        assert done["model_name"] == "legacy_word_macro_robust_candidate"
+        assert done["model_name"] == "word_candidate"
         assert done["ml_prediction"] == 0
 
     def test_valid_xls_and_ppt_are_detected_and_analysed(self, client) -> None:
@@ -117,7 +117,7 @@ class TestMlWithholdingAndHonesty:
         assert submitted["file_type"] == "legacy_office"
         assert done["status"] == "completed"
         # Since the legacy Word model's activation, this macro-bearing
-        # synthetic .doc is scored by legacy_word_macro_robust_candidate and
+        # synthetic .doc is scored by word_candidate and
         # its bounded model signal joins the static VBA factor.
         assert done["risk_score"] == 41.9
         assert done["risk_level"] == "medium"
@@ -136,7 +136,7 @@ class TestMlWithholdingAndHonesty:
         assert "not a verdict of malicious behaviour" in finding["description"]
         # ML scoring, stated plainly.
         assert done["ml_prediction"] == 1
-        assert done["model_name"] == "legacy_word_macro_robust_candidate"
+        assert done["model_name"] == "word_candidate"
         assert done["ml_error"] is None
 
     def test_embedded_object_fixture_scores_the_embedded_factor(self, client) -> None:
@@ -153,7 +153,7 @@ class TestMlWithholdingAndHonesty:
             "Embedded Objects": 6.0,
         }
         assert done["risk_score"] == 6.4
-        assert done["model_name"] == "legacy_excel_macro_robust_candidate"
+        assert done["model_name"] == "excel_candidate"
 
     def test_detail_page_states_static_only_and_not_a_verdict(self, client) -> None:
         data = build_legacy_office_cfb_fixture("doc", vba=True)

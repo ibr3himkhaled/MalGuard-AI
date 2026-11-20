@@ -195,16 +195,14 @@ class ModelCandidate:
         if not cap.can_score_format(fmt):
             permitted = ", ".join(cap.supported_for_inference.formats) or "no format"
             if fmt == FileFormat.PE.value.lower():
-                # Naming the format policy here would state the opposite of the
-                # refusal: a universal contract does permit ``pe``, which is why such
-                # a model is never handed a PE in the first place. The reason it
-                # still cannot answer is that it declares no PE *subtype*, and the
-                # two questions have to be reported separately or the sentence
-                # contradicts itself.
+                # The compatibility record for the universal contract no longer
+                # declares pe (PE model separation task), so this reason names
+                # both the format policy and the absent subtype declaration: a
+                # contract-level 'universal' label is not evidence for any of
+                # them, and the two questions have to be reported separately.
                 return (
                     f"{self.label} may not score 'pe': its feature contract permits "
-                    f"{permitted}, but it declares no validated PE subtype, and a "
-                    "contract-level 'universal' label is not evidence for any of them"
+                    f"{permitted}, and it declares no validated PE subtype"
                 )
             return (
                 f"{self.label} may not score '{fmt}': its feature contract permits "
@@ -244,6 +242,10 @@ class RoutingDecision:
     #: them. Populated for ``PREDICT``; the winner is ``considered[0]``. Exposed so a
     #: reader can see that a second eligible model existed instead of inferring it.
     eligible: tuple[str, ...] = ()
+    #: OOXML only: the package structure that selected the dedicated Word/Excel
+    #: contract (``docx``/``docm``/``xlsx``/``xlsm``). ``None`` for every other
+    #: format and for an OOXML request whose structure was not determined.
+    structural_subtype: str | None = None
 
     @property
     def may_predict(self) -> bool:
@@ -263,6 +265,7 @@ class RoutingDecision:
             "outcome": self.outcome.value,
             "file_type": self.file_type,
             "subtype": self.subtype.value if self.subtype else None,
+            "structural_subtype": self.structural_subtype,
             "model": self.model_label,
             "may_predict": self.may_predict,
             "reasons": list(self.reasons),
@@ -384,12 +387,17 @@ def route(
     *,
     features: Mapping[str, Any] | None = None,
     detection: SubtypeDetection | None = None,
+    structural_subtype: str | None = None,
 ) -> RoutingDecision:
     """Decide whether the ML layer may score this file, and with which model.
 
     ``features`` is required for PE, because a PE subtype cannot be determined
-    without them. For every other format it is not consulted: APK and PDF have no
-    meaningful subtype, and inventing one would add a taxonomy with one member.
+    without them. For every other format it is not consulted, with one exception:
+    OOXML packages carry a structural subtype (WordprocessingML vs
+    SpreadsheetML, macro-free vs macro-enabled) that selects exactly one
+    dedicated contract. When that subtype is not supplied, an OOXML request is
+    *inconclusive* rather than allowed to pick a Word/Excel candidate by version
+    or name -- the generic ``ooxml`` label is a container, not a population.
     """
     fmt = (file_type or "").lower()
     considered = tuple(c.label for c in candidates)
@@ -397,7 +405,125 @@ def route(
     if fmt == FileFormat.PE.value.lower():
         return _route_pe(fmt, candidates, features=features, detection=detection,
                          considered=considered)
+    if fmt == "ooxml":
+        return _route_ooxml(
+            fmt, candidates, structural_subtype=structural_subtype,
+            considered=considered,
+        )
     return _route_format_level(fmt, candidates, considered=considered)
+
+
+def _route_ooxml(
+    fmt: str,
+    candidates: Sequence[ModelCandidate],
+    *,
+    structural_subtype: str | None,
+    considered: tuple[str, ...],
+) -> RoutingDecision:
+    """One structural subtype, one dedicated Word/Excel candidate, one route.
+
+    The generic ``ooxml`` format is shared by five distinct populations
+    (WordprocessingML, macro-enabled WordprocessingML, SpreadsheetML,
+    macro-enabled SpreadsheetML and PresentationML). Treating the container as
+    the selection key would let two Office models compete for the same upload,
+    which is exactly the shared-model defect this dispatcher removes.
+    """
+    from malguard.ml.ooxml_document_schema import SUBTYPE_BY_TARGET, TARGET_BY_SUBTYPE
+
+    capable = [
+        candidate
+        for candidate in candidates
+        if candidate.capability.can_score_format(fmt) and candidate.is_active
+    ]
+    subtype = (structural_subtype or "").strip().lower()
+
+    if not capable:
+        return RoutingDecision(
+            outcome=RoutingOutcome.UNSUPPORTED_FORMAT,
+            file_type=fmt,
+            subtype=None,
+            reasons=(f"no registered model may score '{fmt}' files",),
+            considered=considered,
+            structural_subtype=subtype or None,
+        )
+
+    if subtype not in TARGET_BY_SUBTYPE:
+        return RoutingDecision(
+            outcome=RoutingOutcome.INCONCLUSIVE_SUBTYPE,
+            file_type=fmt,
+            subtype=None,
+            reasons=(
+                "the OOXML structural subtype was not determined, so no "
+                "Word/Excel contract can be shown to cover this package",
+                "the 'ooxml' container label alone is not a model population; "
+                "scoring it with a Word or Excel candidate would attribute a "
+                "measurement to a format that was never selected",
+            ),
+            considered=considered,
+            structural_subtype=subtype or None,
+        )
+
+    target = TARGET_BY_SUBTYPE[subtype]
+    eligible: list[ModelCandidate] = []
+    reasons: list[str] = []
+    for candidate in capable:
+        contract = candidate.capability.supported_format
+        if contract != target:
+            other = SUBTYPE_BY_TARGET.get(contract)
+            if other:
+                reasons.append(
+                    f"{candidate.label} is the dedicated {other} contract, not "
+                    f"the {subtype} contract; it cannot answer this package"
+                )
+            else:
+                reasons.append(
+                    f"{candidate.label} does not declare the {subtype} structural "
+                    "subtype"
+                )
+            continue
+        if not candidate.covers(fmt, None):
+            reasons.append(candidate.skip_reason(fmt, None))
+            continue
+        eligible.append(candidate)
+
+    if not eligible:
+        reasons.insert(
+            0,
+            f"no registered model may score OOXML packages whose structure is "
+            f"'{subtype}'",
+        )
+        return RoutingDecision(
+            outcome=RoutingOutcome.UNSUPPORTED_SUBTYPE,
+            file_type=fmt,
+            subtype=None,
+            reasons=tuple(reasons),
+            considered=considered,
+            structural_subtype=subtype,
+        )
+
+    ranked = sorted(
+        eligible,
+        key=functools.cmp_to_key(
+            lambda a, b: compare_candidates(a, b, file_type=fmt, subtype=None)
+        ),
+    )
+    winner = ranked[0]
+    if len(ranked) > 1:
+        reasons.append(
+            f"{len(ranked)} models claim the {subtype} contract "
+            f"({', '.join(c.label for c in ranked)}); {winner.label} was chosen "
+            f"by the documented rule: {SELECTION_RULE}"
+        )
+    return RoutingDecision(
+        outcome=RoutingOutcome.PREDICT,
+        file_type=fmt,
+        subtype=None,
+        candidate=winner,
+        reasons=tuple(reasons),
+        considered=considered,
+        eligible=tuple(c.label for c in ranked),
+        structural_subtype=subtype,
+    )
 
 
 def _route_pe(

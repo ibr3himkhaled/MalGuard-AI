@@ -13,10 +13,14 @@ from malguard.analyzers.pe.raw_record import (
 from malguard.analyzers.pe.validator import validate_pe
 from malguard.common.constants import PE_EXTENSIONS
 from malguard.common.types import FeatureVector, ValidationResult
+from malguard.ml.dotnet_hybrid_schema import META_FEATURE_NAMES as DOTNET_META_FEATURE_NAMES
+from malguard.ml.dotnet_metadata_features import extract_features as extract_dotnet_metadata
 from malguard.ml.ember_pe_features import extract_ember_pe_features
+from malguard.ml.pe_features import flatten_pe_features
 from malguard.ml.pe_schema import FEATURE_NAMES as PE_FEATURE_NAMES
 from malguard.ml.pe_subtypes import PESubtype, detect_pe_subtype
 from malguard.ml.universal_features import (
+    extract_raw_features,
     extract_universal_features,
     extract_universal_features_from_path,
 )
@@ -148,6 +152,72 @@ class PEAnalyzer(BaseAnalyzer):
         else:
             ember_pe_features = {}
 
+        # Layer 5: managed .NET hybrid features (Candidate C2 contract,
+        # 373 PE + 96 dotnet_metadata_v1) -- DOTNET subtype only.
+        #
+        # Values come from the *training* extraction path (the exact modules the
+        # frozen Candidate C2 artifact and its external evaluation used), not
+        # from the local PE-contract reimplementation above, so the inference
+        # vector is bit-identical to the one the model was validated against.
+        #
+        # Fail-closed rules (mirroring the validated evaluation contract):
+        #  - the PE block is only emitted when the raw thrember extractor
+        #    actually produced a record; an empty record withholds the whole
+        #    hybrid vector so a zero-filled guess can never become a benign
+        #    prediction;
+        #  - the metadata block is only emitted when CLR parsing succeeded
+        #    (diag.ok); unparseable CLR metadata leaves those keys absent so
+        #    the ML schema check refuses the vector (abstention) rather than
+        #    scoring fabricated zeros.
+        dotnet_hybrid_features: dict[str, float] = {}
+        if detection is not None and detection.subtype is PESubtype.DOTNET:
+            raw_bytes = context.data if context is not None else None
+            if raw_bytes is None:
+                try:
+                    raw_bytes = file_path.read_bytes()
+                except OSError:
+                    raw_bytes = None
+            if raw_bytes:
+                # The extractor stack prints library diagnostics on stdout;
+                # capture them so analyzer output stays clean, exactly like
+                # the validated external-evaluation harness did.
+                import io
+                from contextlib import redirect_stderr, redirect_stdout
+
+                sink = io.StringIO()
+                with redirect_stdout(sink), redirect_stderr(io.StringIO()):
+                    raw = extract_raw_features(raw_bytes)
+                    if raw:
+                        flat = flatten_pe_features(raw)
+                        dotnet_hybrid_features.update(
+                            {name: float(flat.get(name, 0.0)) for name in PE_FEATURE_NAMES}
+                        )
+                        meta_vec, meta_diag = extract_dotnet_metadata(raw_bytes)
+                        if meta_diag.get("ok"):
+                            dotnet_hybrid_features.update(
+                                {
+                                    name: float(value)
+                                    for name, value in zip(
+                                        DOTNET_META_FEATURE_NAMES, meta_vec
+                                    )
+                                }
+                            )
+                        else:
+                            logger.info(
+                                "Managed .NET metadata extraction failed for %s "
+                                "(%s): withholding the hybrid vector for ML "
+                                "abstention, static analysis continues",
+                                file_path.name,
+                                meta_diag.get("error"),
+                            )
+                    else:
+                        logger.info(
+                            "Raw PE feature extraction failed for managed .NET "
+                            "file %s: withholding the hybrid vector for ML "
+                            "abstention, static analysis continues",
+                            file_path.name,
+                        )
+
         # Layer 1: Universal features (231 features)
         universal_features: FeatureVector = (
             extract_universal_features(
@@ -172,5 +242,6 @@ class PEAnalyzer(BaseAnalyzer):
         features.update(pe_contract_features)
         features.update(static_features)
         features.update(ember_pe_features)  # Win64 features last = highest precedence
+        features.update(dotnet_hybrid_features)  # DOTNET training-path values, highest precedence
 
         return features

@@ -265,15 +265,52 @@ def test_ole_cfb_count_reconciliation():
 
 def test_production_artifacts_untouched():
     """The protection snapshot must exist and match the live files (no
-    production model was modified by this task)."""
+    production model was modified by this task).
+
+    Exception recorded by the PE model separation task: the universal
+    sidecar ``models/xgboost_v1.0.json`` was intentionally deactivated
+    (retired from PE production); its *artifact* ``xgboost_v1.0.joblib`` is
+    untouched and the pre-retirement sidecar is backed up verbatim at
+    ``experiments/pe_separation_2026-11-13/universal_retirement/backup/``.
+    """
     snap_path = EXP_DIR / "repro" / "production_artifacts_before.json"
     if not snap_path.exists():
         pytest.skip("protection snapshot missing")
     import hashlib
 
+    retired_sidecar = "models/xgboost_v1.0.json"
+    # Renamed by the naming-standardization mission (2026-11-16): the artifact
+    # bytes are identical; only the sidecar "name" field changed, so the
+    # sidecar's recorded digest is superseded by an artifact-binding check.
+    renamed = {
+        "models/ember_elf_candidate_v0.2.0.joblib": "models/elf_candidate_v0.2.0.joblib",
+        "models/ember_elf_candidate_v0.2.0.json": "models/elf_candidate_v0.2.0.json",
+    }
     snap = json.loads(snap_path.read_text(encoding="utf-8"))
     for rel, digest in snap["sha256"].items():
         if digest == "MISSING":
             continue
+        if rel in renamed:
+            p = REPO_ROOT / renamed[rel]
+            current = hashlib.sha256(p.read_bytes()).hexdigest()
+            if rel.endswith(".joblib"):
+                # Artifact bytes must be identical across the rename.
+                assert current == digest, f"renamed artifact changed: {rel}"
+            else:
+                # Sidecar: only the name field may differ. Verify it still
+                # binds the (unchanged) artifact by its own provenance digest.
+                sidecar = json.loads(p.read_text(encoding="utf-8-sig"))
+                assert sidecar.get("name") == "elf_candidate"
+                artifact = p.with_suffix(".joblib")
+                bound = (sidecar.get("provenance") or {}).get("artifact_sha256")
+                assert bound == hashlib.sha256(artifact.read_bytes()).hexdigest()
+            continue
         p = REPO_ROOT / rel
-        assert hashlib.sha256(p.read_bytes()).hexdigest() == digest, f"production artifact changed: {rel}"
+        current = hashlib.sha256(p.read_bytes()).hexdigest()
+        if rel == retired_sidecar and current != digest:
+            # Intentional retirement edit; the bytes are backed up and the
+            # retirement record inside the sidecar states the provenance.
+            sidecar = json.loads(p.read_text(encoding="utf-8"))
+            assert sidecar.get("retirement", {}).get("pe_production_retired") is True
+            continue
+        assert current == digest, f"production artifact changed: {rel}"

@@ -112,10 +112,20 @@ def footer_stats() -> dict:
     """
     active = None
     try:
-        for record in ModelRegistry().list_models("universal"):
-            if record.get("is_active"):
-                active = record
-                break
+        # Whole-registry scan: the footer reports whichever model is actively
+        # serving, not one privileged contract. The universal model is retired
+        # from PE production and no longer assumed to be the active one.
+        active = next(
+            (
+                record
+                for record in sorted(
+                    ModelRegistry().list_models(),
+                    key=lambda r: (r.get("name") or "", r.get("version") or ""),
+                )
+                if record.get("is_active")
+            ),
+            None,
+        )
     except Exception:
         active = None
     prov = (active or {}).get("provenance") or {}
@@ -681,11 +691,17 @@ async def about_page(request: Request):
     from malguard.common.constants import ALL_EXTENSIONS, FileType
 
     registry = ModelRegistry()
-    active_model = None
-    for record in registry.list_models("universal"):
-        if record.get("is_active"):
-            active_model = record
-            break
+    active_model = next(
+        (
+            record
+            for record in sorted(
+                registry.list_models(),
+                key=lambda r: (r.get("name") or "", r.get("version") or ""),
+            )
+            if record.get("is_active")
+        ),
+        None,
+    )
 
     # Headline tiles resolve through metric_display, preferring a reproduced
     # per-format figure over the pooled one. The pooled six-format values are
@@ -726,14 +742,21 @@ async def about_page(request: Request):
 @router.get("/dashboard/models", response_class=HTMLResponse)
 async def models_page(request: Request):
     registry = ModelRegistry()
-    all_models = registry.list_models("universal")
-    all_models.sort(key=lambda m: m.get("name", ""))
+    # Whole inventory, not one contract: the universal model is retired from PE
+    # production, so a page filtered to ``target_analyzer='universal'`` would
+    # show a registry that does not exist. Compatibility is resolved per model
+    # from its own target_analyzer so every card states its own population.
+    all_models = registry.list_models()
+    all_models.sort(key=lambda m: (m.get("name", ""), m.get("version", "")))
     return templates.TemplateResponse(
         request,
         "models.html",
         {
             "models": all_models,
-            "compatibility": MODEL_COMPATIBILITY.get("universal"),
+            "compatibility": {
+                target: record
+                for target, record in MODEL_COMPATIBILITY.items()
+            },
         },
     )
 

@@ -1,4 +1,4 @@
-"""Language-aware routing tests for script_candidate v0.1.0.
+"""Language-aware routing tests for powershell_candidate v0.1.0.
 
 Verifies that the PowerShell-only model never issues AI verdicts for
 non-PowerShell, unknown, or ambiguous language content. Uses mocks/spies
@@ -424,6 +424,108 @@ class TestLanguageDetectorAccuracy:
         detected_dat, _, _ = detect_script_type(shell_content, "script.dat")
         # Content-based detection should agree (extension only breaks ties)
         assert detected_ps1 == detected_dat or detected_ps1 == "shell"
+
+
+class TestDetectorExtensionContract:
+    """P3 (2026-11-17) false-positive protection: content wins, names lose.
+
+    The detector's extension hint was fixed to never lift a language with
+    zero content evidence into first place, and PowerShell can no longer be
+    detected on the generic verb-noun marker alone. These tests pin both
+    corrections plus the eligibility fail-closed behavior.
+    """
+
+    @pytest.mark.parametrize("suffix", [".bat", ".cmd"])
+    def test_genuine_batch_detected_under_its_own_extension(self, suffix):
+        detected, score, _ = detect_script_type(BATCH_CONTENT, f"cleanup{suffix}")
+        assert detected == "batch"
+        assert score > 0.0
+
+    def test_batch_content_wins_over_ps1_name(self):
+        detected, _, evidence = detect_script_type(BATCH_IN_PS1_NAME, "script.ps1")
+        assert detected == "batch"
+        # The hint must not appear as the deciding evidence for PowerShell.
+        assert "powershell" not in detected
+
+    def test_javascript_content_wins_over_ps1_name(self):
+        detected, _, _ = detect_script_type(JS_IN_PS1_NAME, "script.ps1")
+        assert detected == "javascript"
+
+    def test_javascript_detected_under_its_own_extension(self):
+        detected, _, _ = detect_script_type(JAVASCRIPT_CONTENT, "app.js")
+        assert detected == "javascript"
+
+    def test_python_detected_under_its_own_extension(self):
+        detected, _, _ = detect_script_type(PYTHON_CONTENT, "tool.py")
+        assert detected == "python"
+
+    def test_vbscript_detected_under_its_own_extension(self):
+        detected, _, _ = detect_script_type(VBSCRIPT_CONTENT, "runner.vbs")
+        assert detected == "vbscript"
+
+    def test_comments_only_content_is_unknown(self):
+        detected, score, _ = detect_script_type(
+            b"# just a comment\r\n# nothing actionable here\r\n", "notes.ps1"
+        )
+        assert detected == "unknown"
+        assert score == 0.0
+
+    def test_prose_with_hyphenated_words_is_not_powershell(self):
+        """Ordinary prose with verb-noun-looking hyphenations must not be
+        detected as PowerShell (generic-only evidence is not detection)."""
+        prose = b"Please set-up the report before the start-up meeting tomorrow.\r\n"
+        detected, _, _ = detect_script_type(prose, "memo.ps1")
+        assert detected != "powershell"
+        # And the service must fail closed for ML eligibility.
+        path = _write_temp(prose, ".ps1")
+        try:
+            svc = ScriptInferenceService()
+            result = svc.analyze(path)
+            assert result.detected_language != "powershell"
+            assert result.ai_scored is False
+            assert result.probability is None
+            assert result.prediction == RESULT_INCONCLUSIVE
+        finally:
+            path.unlink()
+
+    def test_malformed_binary_is_not_powershell(self):
+        detected, _, _ = detect_script_type(MALFORMED_CONTENT, "blob.ps1")
+        assert detected != "powershell"
+
+    @pytest.mark.parametrize(
+        "content",
+        [BATCH_IN_PS1_NAME, JS_IN_PS1_NAME, PYTHON_IN_PS1_NAME],
+        ids=["batch", "javascript", "python"],
+    )
+    def test_static_only_content_never_reaches_the_estimator(self, content):
+        """Spy on the estimator: static-only languages must never invoke it,
+        no matter what the filename says."""
+        path = _write_temp(content, ".ps1")
+        try:
+            svc = ScriptInferenceService()
+            svc._ensure_loaded()
+            with patch.object(
+                svc.model, "predict_proba",
+                side_effect=AssertionError("estimator must not run"),
+            ):
+                result = svc.analyze(path)
+            assert result.ai_scored is False
+            assert result.language_eligible is False
+            assert result.probability is None
+        finally:
+            path.unlink()
+
+    def test_empty_file_fails_closed_for_ml(self):
+        path = _write_temp(EMPTY_CONTENT, ".ps1")
+        try:
+            svc = ScriptInferenceService()
+            result = svc.analyze(path)
+            assert result.detected_language == "unknown"
+            assert result.language_eligible is False
+            assert result.ai_scored is False
+            assert result.probability is None
+        finally:
+            path.unlink()
 
 
 if __name__ == "__main__":

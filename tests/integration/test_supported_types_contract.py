@@ -333,11 +333,17 @@ class TestModelHonesty:
         assert not universal.supports(FileType.UNKNOWN.value)
 
     def test_the_active_production_model_is_serving_the_contract(self) -> None:
+        """The universal model is retired from production (PE model
+        separation task): its sidecar is inactive and its compatibility record
+        supports no file type. The per-format metrics recorded at training
+        time are unchanged -- apk and pdf have per-format numbers, pe never
+        did, which is exactly why PE no longer routes here."""
         sidecar = json.loads(
             (REPO_ROOT / "models" / "xgboost_v1.0.json").read_text(encoding="utf-8")
         )
-        assert sidecar["is_active"] is True
+        assert sidecar["is_active"] is False
         assert sidecar["name"] == "xgboost"
+        assert not MODEL_COMPATIBILITY["universal"].supported_file_types
         # The model's own metrics are the honest statement of what it was
         # measured on: apk and pdf have per-format numbers, pe does not.
         metrics = (sidecar.get("provenance") or {}).get("metrics") or {}

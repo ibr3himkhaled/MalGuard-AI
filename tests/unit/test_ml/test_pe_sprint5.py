@@ -407,10 +407,25 @@ class TestSidecarDeclaresPeAndWin32:
     def test_declared_fields_agree_with_the_one_the_reader_uses(self) -> None:
         """ModelCapability derives supported_format from target_analyzer, so a
         sidecar that said "pe" in one place and something else in the other
-        would route on the other one while looking correct."""
+        would route on the other one while looking correct.
+
+        Stale assertion detail: the test demanded the substring
+        "supported_format" appear in ``verify()``'s problem list. The reader
+        actually flags the *root cause key* first --
+        ``target_analyzer='universal' != 'pe'`` -- because that is what the
+        routing gate consumes. The invariant is that tampering with the
+        reader-used key IS detected; assert that, plus that the reader
+        derives the tampered value, rather than a message-format detail.
+        """
         sidecar = _candidate_sidecar()
         sidecar["target_analyzer"] = "universal"
-        assert "supported_format" in " ".join(verify(sidecar))
+        problems = verify(sidecar)
+        assert problems, "tampering with target_analyzer was not detected"
+        # The reader-used key is named in the problem list -- that is the
+        # divergence the invariant exists to catch (verify() checks
+        # target_analyzer before supported_format, so the root-cause key is
+        # what the message reports).
+        assert any("target_analyzer" in p for p in problems)
 
     def test_sidecar_passes_verification(self) -> None:
         assert verify(_candidate_sidecar()) == []

@@ -1,4 +1,4 @@
-"""Static script inference for script_candidate v0.1.0.
+"""Static script inference for powershell_candidate v0.1.0.
 
 Loads the experimental script candidate v0.1.0 artifact with hash verification,
 reads its sidecar, validates feature dimensions against the v0.1.0 script schema,
@@ -36,15 +36,15 @@ from malguard.ml.script_features import (
 )
 from malguard.ml.script_schema import FEATURE_COUNT, FEATURE_NAMES, SCHEMA_ID, SCHEMA_VERSION
 
-#: Protected artifact SHA-256 of the script_candidate v0.1.0 release.
+#: Protected artifact SHA-256 of the powershell_candidate v0.1.0 release.
 SCRIPT_MODEL_SHA256 = "c362608873cf754dbbf2d73ec41167eabb6085df9b68ff8e08810bf55d6e7fc2"
 
 #: Default location of the experimental script candidate artifacts.
 DEFAULT_ARTIFACT_DIR = Path("experiments/exp-009-script-model")
 
 #: Artifact filename beside the sidecar.
-ARTIFACT_NAME = "exp-009-script-model.joblib"
-SIDECAR_NAME = "script_candidate.sidecar.json"
+ARTIFACT_NAME = "powershell_candidate_v0.1.0.joblib"
+SIDECAR_NAME = "powershell_candidate_v0.1.0.sidecar.json"
 
 #: Required disclaimer shown with every script result.
 EXPERIMENTAL_DISCLAIMER = (
@@ -86,7 +86,7 @@ class ScriptInferenceResult:
     detected_language: str | None = None
     detection_score: float = 0.0
     detection_evidence: str = ""
-    model: str = "script_candidate_v0.1.0"
+    model: str = "powershell_candidate_v0.1.0"
     model_version: str = "0.1.0"
     analysis_type: str = "static"
     feature_count: int = FEATURE_COUNT
@@ -162,13 +162,13 @@ class ScriptInferenceResult:
 
 
 class ScriptModelLoadError(RuntimeError):
-    """Raised when the script_candidate v0.1.0 artifact cannot be loaded or verified."""
+    """Raised when the powershell_candidate v0.1.0 artifact cannot be loaded or verified."""
 
 
 def _load_script_model(
     artifact_dir: Path | None = None,
 ) -> tuple[Any, dict[str, Any], float]:
-    """Load the script_candidate v0.1.0 model, sidecar and threshold.
+    """Load the powershell_candidate v0.1.0 model, sidecar and threshold.
 
     Returns ``(model, sidecar, threshold)``. The model is the XGBClassifier
     stored under the ``estimator`` key of the joblib payload. Raises
@@ -378,7 +378,7 @@ class ScriptInferenceService:
         model_active = self.sidecar.get("is_active", False)
 
         # Language eligibility is about compatibility with the model's contract.
-        # Only PowerShell is compatible with the script_candidate model.
+        # Only PowerShell is compatible with the powershell_candidate model.
         language_eligible = eligible
 
         # AI can only score if language is compatible AND model is active.
@@ -401,7 +401,7 @@ class ScriptInferenceService:
                 detected_language=detected_language,
                 detection_score=detection_score,
                 detection_evidence=detection_evidence,
-                model="script_candidate_v0.1.0",
+                model="powershell_candidate_v0.1.0",
                 model_version="0.1.0",
                 feature_count=FEATURE_COUNT,
                 active_features=int(sum(1 for v in features.values() if v != 0.0)),
@@ -453,7 +453,7 @@ class ScriptInferenceService:
             detected_language=detected_language,
             detection_score=detection_score,
             detection_evidence=detection_evidence,
-            model="script_candidate_v0.1.0",
+            model="powershell_candidate_v0.1.0",
             model_version="0.1.0",
             feature_count=FEATURE_COUNT,
             active_features=active_features,

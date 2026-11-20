@@ -303,7 +303,8 @@ def test_a_structurally_confirmed_out_of_scope_family_is_refused_before_inferenc
     dedicated family); APK is served
     by its own contract and is equally outside this one."""
     record = get_compatibility("universal")
-    assert set(record.supported_file_types) == {"pe"}
+    # PE model separation task: universal supports no file type at all.
+    assert set(record.supported_file_types) == set()
     assert not record.supports("apk")
     assert set(get_compatibility("apk").supported_file_types) == {"apk"}
     assert not record.supports("ooxml")

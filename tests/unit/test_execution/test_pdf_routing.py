@@ -31,7 +31,7 @@ def executor() -> AnalysisExecutor:
 def test_pdf_routes_to_dedicated_pdf_model(executor: AnalysisExecutor) -> None:
     result, error, outcome = executor._predict(ZERO_FEATURES, "pdf", "probe.pdf")
     assert outcome == "predicted", (outcome, error)
-    assert result.model_name == "pdf_malware_candidate"
+    assert result.model_name == "pdf_candidate"
     assert result.model_version == "0.3.0"
     assert result.threshold is not None
     assert result.prediction == int(result.confidence >= result.threshold)
@@ -43,14 +43,16 @@ def test_pe_routing_never_uses_the_pdf_family(executor: AnalysisExecutor) -> Non
     result, _error, outcome = executor._predict(ZERO_FEATURES, "pe", "probe.exe")
     assert outcome in ("predicted", "withheld", "unavailable")
     if result is not None:
-        assert result.model_name != "pdf_malware_candidate"
+        assert result.model_name != "pdf_candidate"
 
 
 def test_compatibility_split() -> None:
     universal = get_compatibility("universal")
     pdf = get_compatibility("pdf")
     assert universal is not None and pdf is not None
-    assert universal.supports("pe") and not universal.supports("pdf")
+    # PE model separation task: PE is served by the dedicated per-subtype
+    # family, so the universal record supports nothing at all.
+    assert not universal.supports("pe") and not universal.supports("pdf")
     assert pdf.supports("pdf") and not pdf.supports("pe")
     for family in ("apk", "script", "legacy_office", "legacy_word", "elf", "win64"):
         assert not is_supported(family, "pdf"), family
@@ -83,7 +85,7 @@ def test_thresholdless_pdf_model_is_withheld_fail_closed(
     real_threshold = AnalysisExecutor._legacy_threshold
 
     def _no_threshold(rec):
-        if rec.name == "pdf_malware_candidate":
+        if rec.name == "pdf_candidate":
             return None
         return real_threshold(rec)
 

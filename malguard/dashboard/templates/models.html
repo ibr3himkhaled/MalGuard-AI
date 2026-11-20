@@ -204,15 +204,20 @@
                     </ul>
                 </div>
                 {% endif %}
-                {% if compatibility %}
+                {#
+                    Per-model compatibility, resolved from the model's own
+                    target_analyzer rather than one shared record.
+                #}
+                {% set compat = compatibility.get(m.target_analyzer) %}
+                {% if compat %}
                 <div class="border-t border-surface-100 pt-3 text-xs text-surface-500">
                     <div>
                         <span class="font-semibold text-surface-700">Scores:</span>
-                        {{ compatibility.supported_file_types|join(', ') }}
+                        {{ compat.supported_file_types|join(', ') if compat.supported_file_types else '(nothing — retired from scoring)' }}
                     </div>
                     <div class="mt-1">
                         <span class="font-semibold text-surface-700">Not scored:</span>
-                        {{ compatibility.unsupported_file_types|join(', ') }}
+                        {{ compat.unsupported_file_types|join(', ') }}
                     </div>
                 </div>
                 {% endif %}

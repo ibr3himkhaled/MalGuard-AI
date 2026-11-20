@@ -18,7 +18,7 @@ EMBER_ELF_SCHEMA_VERSION = "0.2.0"
 #: The strict contract: every column is required, none are zero-filled optional keys
 EMBER_ELF_SCHEMA: FeatureSchema = FeatureSchema(
     schema_version=EMBER_ELF_SCHEMA_VERSION,
-    label="ELF/Linux EMBER2024 features (ember_elf_candidate v0.2.0)",
+    label="ELF/Linux EMBER2024 features (elf_candidate v0.2.0)",
     feature_names=EMBER_ELF_FEATURE_NAMES,
     required_keys=frozenset(EMBER_ELF_FEATURE_NAMES),
     optional_keys=frozenset(),

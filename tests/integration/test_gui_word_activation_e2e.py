@@ -39,14 +39,14 @@ def test_gui_end_to_end_legacy_word_and_excel_coexistence(client: TestClient) ->
     assert detail is not None and detail.status_code == 200, "word analysis never completed"
     data = detail.json()
     assert data["file_type"] == "legacy_office", data["file_type"]
-    assert data["model_name"] == "legacy_word_macro_robust_candidate", data["model_name"]
+    assert data["model_name"] == "word_candidate", data["model_name"]
     assert data["ml_prediction"] in (0, 1)
     assert data["ml_confidence"] is not None
     assert data["verdict"] in ("benign", "malicious")
 
     page = client.get(f"/dashboard/analysis/{analysis_id}")
     assert page.status_code == 200, page.status_code
-    assert "legacy_word_macro_robust_candidate" in page.text
+    assert "word_candidate" in page.text
 
     # Excel regression: a .xls upload must still use the Excel model.
     with open(XLS, "rb") as fh:
@@ -59,12 +59,12 @@ def test_gui_end_to_end_legacy_word_and_excel_coexistence(client: TestClient) ->
     excel_detail = _wait_completed(client, response.json()["analysis_id"])
     assert excel_detail is not None and excel_detail.status_code == 200
     excel_data = excel_detail.json()
-    assert excel_data["model_name"] == "legacy_excel_macro_robust_candidate", excel_data["model_name"]
+    assert excel_data["model_name"] == "excel_candidate", excel_data["model_name"]
     excel_page = client.get(
         f"/dashboard/analysis/{response.json()['analysis_id']}"
     )
     assert excel_page.status_code == 200
-    assert "legacy_excel_macro_robust_candidate" in excel_page.text
+    assert "excel_candidate" in excel_page.text
 
     # Registry/API surfaces list both active models.
     models_page = client.get("/dashboard/models")
@@ -73,13 +73,13 @@ def test_gui_end_to_end_legacy_word_and_excel_coexistence(client: TestClient) ->
     assert word_api.status_code == 200
     word_models = word_api.json().get("models", [])
     active_word = [m for m in word_models
-                   if m.get("name") == "legacy_word_macro_robust_candidate"
+                   if m.get("name") == "word_candidate"
                    and m.get("is_active") is True]
     assert active_word, word_api.json()
     excel_api = client.get("/api/v1/models/legacy_office")
     assert excel_api.status_code == 200
     excel_models = excel_api.json().get("models", [])
     active_excel = [m for m in excel_models
-                    if m.get("name") == "legacy_excel_macro_robust_candidate"
+                    if m.get("name") == "excel_candidate"
                     and m.get("is_active") is True]
     assert active_excel, excel_api.json()

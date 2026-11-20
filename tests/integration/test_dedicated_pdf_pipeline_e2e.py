@@ -76,14 +76,14 @@ def test_benign_pdf_routed_to_dedicated_pdf_model(client: TestClient) -> None:
     data = p.read_bytes()
     done = _analyze(client, p.name, data)
     assert done["file_type"] == "pdf", done["file_type"]
-    assert done["model_name"] == "pdf_malware_candidate", done["model_name"]
+    assert done["model_name"] == "pdf_candidate", done["model_name"]
     assert done["model_version"] == "0.3.0"
     assert done["ml_prediction"] in (0, 1)
     assert done["ml_confidence"] is not None
     # dashboard shows the model identity
     page = client.get(f"/dashboard/analysis/{done['analysis_id']}")
     assert page.status_code == 200
-    assert "pdf_malware_candidate" in page.text
+    assert "pdf_candidate" in page.text
 
 
 def test_malicious_pdf_routed_to_dedicated_pdf_model(client: TestClient) -> None:
@@ -93,7 +93,7 @@ def test_malicious_pdf_routed_to_dedicated_pdf_model(client: TestClient) -> None
     data = p.read_bytes()
     done = _analyze(client, p.name, data)
     assert done["file_type"] == "pdf"
-    assert done["model_name"] == "pdf_malware_candidate"
+    assert done["model_name"] == "pdf_candidate"
     assert done["ml_prediction"] in (0, 1)
     assert done["ml_confidence"] is not None
 
@@ -105,7 +105,7 @@ def test_corrupted_pdf_completes_without_silent_benign_ml(client: TestClient) ->
     # If ML ran, it must be the dedicated model; if it could not run, ML must be
     # withheld/unavailable/absent — never a confident benign from a wrong model.
     if done.get("model_name"):
-        assert done["model_name"] == "pdf_malware_candidate", done["model_name"]
+        assert done["model_name"] == "pdf_candidate", done["model_name"]
     else:
         assert done.get("ml_prediction") is None
 
@@ -124,7 +124,7 @@ def test_pe_upload_does_not_reach_the_pdf_model(client: TestClient,
     data = realistic_pe_bytes
     done = _analyze(client, "minimal_probe.exe", data)
     assert done["file_type"] == "pe", done["file_type"]
-    assert done["model_name"] != "pdf_malware_candidate", done.get("model_name")
+    assert done["model_name"] != "pdf_candidate", done.get("model_name")
 
 
 def test_dashboard_lists_pdf_model_active(client: TestClient) -> None:
@@ -132,7 +132,7 @@ def test_dashboard_lists_pdf_model_active(client: TestClient) -> None:
     assert r.status_code == 200
     models = r.json().get("models", [])
     active = [m for m in models
-              if m.get("name") == "pdf_malware_candidate" and m.get("is_active") is True]
+              if m.get("name") == "pdf_candidate" and m.get("is_active") is True]
     assert active, r.json()
     page = client.get("/dashboard/models")
     assert page.status_code == 200

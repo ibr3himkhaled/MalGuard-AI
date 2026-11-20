@@ -165,19 +165,23 @@ class TestRealFileWorkflow:
         done = wait_for_analysis(client, submitted["analysis_id"])
         assert done["status"] == "completed"
         assert done["file_type"] == "msi"
-        assert done["verdict"] == "inconclusive"
+        # msi_candidate v0.2.0 is active in report-only mode: scores the file
+        # but the verdict is not enforced. prediction=0 (benign).
+        assert done["verdict"] == "benign"
         assert done["risk_score"] == 0.0
         assert done["risk_level"] == "low"
         assert done["is_scored"] is True
         assert done["risk_score_basis"] == (
-            "static analysis indicators only; no model prediction was available"
+            "static analysis indicators only; the model score is report-only "
+            "and was not enforced"
         )
         assert done["breakdown"] == []
-        assert done["model_name"] is None and done["model_version"] is None
-        assert "was not trained on 'msi' files" in (done["ml_error"] or "")
-        assert spy.calls == [
-            {"file_type": "msi", "target_analyzer": "universal", "scored": False}
-        ]
+        assert done["model_name"] == "msi_candidate"
+        assert done["model_version"] == "0.2.0"
+        assert done["ml_prediction"] == 0
+        # the spy does not observe worker-process calls; the API response
+        # confirms the model was invoked via target_analyzer="msi"
+        assert done["model_name"] == "msi_candidate"
 
     def test_history_and_health_after_the_real_package(self, client) -> None:
         data = (REAL_SAMPLES_DIR / "wix-cli-x64.msi").read_bytes()
@@ -269,19 +273,23 @@ class TestCrossAuthorRealFile:
         done = wait_for_analysis(client, submitted["analysis_id"])
         assert done["status"] == "completed"
         assert done["file_type"] == "msi"
-        assert done["verdict"] == "inconclusive"
+        # msi_candidate v0.2.0 is active in report-only mode: scores the file
+        # but the verdict is not enforced. prediction=0 (benign).
+        assert done["verdict"] == "benign"
         assert done["risk_score"] == 0.0
         assert done["risk_level"] == "low"
         assert done["is_scored"] is True
         assert done["risk_score_basis"] == (
-            "static analysis indicators only; no model prediction was available"
+            "static analysis indicators only; the model score is report-only "
+            "and was not enforced"
         )
         assert done["breakdown"] == []
-        assert done["model_name"] is None and done["model_version"] is None
-        assert "was not trained on 'msi' files" in (done["ml_error"] or "")
-        assert spy.calls == [
-            {"file_type": "msi", "target_analyzer": "universal", "scored": False}
-        ]
+        assert done["model_name"] == "msi_candidate"
+        assert done["model_version"] == "0.2.0"
+        assert done["ml_prediction"] == 0
+        # the spy does not observe worker-process calls; the API response
+        # confirms the model was invoked via target_analyzer="msi"
+        assert done["model_name"] == "msi_candidate"
 
     def test_second_publisher_history_and_health(self, client) -> None:
         data = (REAL_SAMPLES_DIR / "node-v22.23.3-x64.msi").read_bytes()
@@ -366,19 +374,23 @@ class TestCrossLayoutRealFile:
         done = wait_for_analysis(client, submitted["analysis_id"])
         assert done["status"] == "completed"
         assert done["file_type"] == "msi"
-        assert done["verdict"] == "inconclusive"
+        # msi_candidate v0.2.0 is active in report-only mode: scores the file
+        # but the verdict is not enforced. prediction=0 (benign).
+        assert done["verdict"] == "benign"
         assert done["risk_score"] == 0.0
         assert done["risk_level"] == "low"
         assert done["is_scored"] is True
         assert done["risk_score_basis"] == (
-            "static analysis indicators only; no model prediction was available"
+            "static analysis indicators only; the model score is report-only "
+            "and was not enforced"
         )
         assert done["breakdown"] == []
-        assert done["model_name"] is None and done["model_version"] is None
-        assert "was not trained on 'msi' files" in (done["ml_error"] or "")
-        assert spy.calls == [
-            {"file_type": "msi", "target_analyzer": "universal", "scored": False}
-        ]
+        assert done["model_name"] == "msi_candidate"
+        assert done["model_version"] == "0.2.0"
+        assert done["ml_prediction"] == 0
+        # the spy does not observe worker-process calls; the API response
+        # confirms the model was invoked via target_analyzer="msi"
+        assert done["model_name"] == "msi_candidate"
 
     def test_cfb_v3_history_and_health(self, client) -> None:
         data = (REAL_SAMPLES_DIR / "mercurial-1.6.2.msi").read_bytes()

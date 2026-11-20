@@ -552,15 +552,15 @@ class TestNonPeRoutingIsUnchanged:
 
 
 class TestNoPeCapabilityFallsBack:
-    def test_with_no_pe_model_registered_the_historical_path_still_answers(
+    def test_with_no_pe_model_registered_the_path_refuses(
         self, dirs: tuple[Path, Path]
     ) -> None:
-        """No registered model claims PE, so nothing has been measured either way.
+        """No registered model claims PE, so nothing is measured either way.
 
-        Withholding a score here would invent a refusal the repository cannot
-        justify and would silently withdraw the capability the shipped universal
-        models have always had. What changes PE behaviour is the Win32 model's
-        existence, not this branch.
+        This branch used to fall through to the active universal model; the PE
+        model separation task retired that fallback, so the honest outcome is
+        now a refusal naming the coverage gap. The universal model must never
+        be invoked for a PE upload, even when it is the only active model.
         """
         models, _ = dirs
         registry = ModelRegistry(models)
@@ -578,8 +578,8 @@ class TestNoPeCapabilityFallsBack:
         vector = {name: 0.0 for name in UNIVERSAL_NAMES}
         vector["machine"] = MACHINE_I386
         vector["dd_15_size"] = 0.0
-        result = service.predict(vector, file_type="pe", target_analyzer="pe")
-        assert result.model_name == UNIVERSAL_MODEL
+        with pytest.raises(PESubtypeNotValidated):
+            service.predict(vector, file_type="pe", target_analyzer="pe")
 
 
 # ------------------------------------------------------------------ 4. metadata
@@ -990,12 +990,14 @@ class TestCapabilityLabel:
 
         assert "universal" not in label.lower()
         assert "Validated on PE subtype" not in label
-        # The refusal to claim PE coverage survives the rewording -- that was the
-        # test's original point and it still holds.
-        assert "not validated" in label.lower() or "no per-format" in label.lower()
-        # ... and what it *can* serve is said explicitly rather than implied.
-        # Universal is PE-only since the dedicated pdf family split.
-        assert "PE" in label
+        # The refusal to claim coverage survives the rewording -- that was the
+        # test's original point and it still holds. Universal is retired from
+        # production scoring entirely (PE model separation task), so the label
+        # records the absence of a validated format capability and names the
+        # pooled-corpus contract without ever printing its label.
+        assert "no validated format capability" in label.lower()
+        assert "pooled-corpus contract" in label.lower()
+        assert "PE" not in label
         assert "APK" not in label and "PDF" not in label
 
     def test_a_win32_model_names_the_subtype_it_is_validated_on(

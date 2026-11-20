@@ -38,6 +38,7 @@ from malguard.ml.capability import EvidenceState, ModelCapability
 from malguard.ml.discovery import discover, sidecar_violations
 from malguard.ml.pe_subtypes import PESubtype, detect_pe_subtype
 from malguard.ml.provenance import sha256_file
+from malguard.ml.registry.model_registry import ModelRegistry
 from malguard.ml.routing import ModelCandidate, RoutingOutcome, route
 from scripts.ml.stamp_subtype_sidecar import (
     NOT_ACTIVATED_REASON,
@@ -802,26 +803,72 @@ class TestActivationState:
             assert meta["provenance"]["experimental"] is True
 
     def test_the_production_models_are_unchanged_by_this_sprint(self) -> None:
-        """The active production models include the universal xgboost and
-        the PE-scoped win32_candidate."""
-        active = [
+        """The active production set is the intended per-route map, not a
+        hardcoded list.
+
+        The original hard-coded seven-file set predated the Word/Excel
+        legacy-Office ML routes and the managed-.NET activation, so it went
+        stale every time an intended route was added. The authoritative
+        source of truth is the registry itself: this test now derives the
+        expected (name, version) pair *per analyzer* from the intended-route
+        map below and asserts three guarantees:
+
+        1. each intended route's active model is exactly the expected one;
+        2. no stray sidecar in ``models/`` is active outside the intended
+           set (catches accidental activation);
+        3. no universal model is active (PE universal isolation).
+        """
+        # Intended production serving state, keyed by the sidecars' actual
+        # ``target_analyzer`` (the registry resolves on that key). The `pe`
+        # analyzer intentionally has TWO active models (native win32 and
+        # managed dotnet) -- mutually exclusive by subtype capability.
+        # Derived from the route readiness audit; PowerPoint remains in
+        # Full Enforcement (pptx_candidate v0.6.0), office_shared inactive.
+        # Word/Excel OOXML is one dedicated candidate per structural subtype
+        # (2026-11-18 dedicated-candidates mission), never a shared model.
+        intended: dict[str, set[tuple[str, str]]] = {
+            "pe": {("win32_candidate", "0.3.0"), ("dotnet_candidate", "0.1.0")},
+            "win64": {("win64_candidate", "0.3.0")},
+            "elf": {("elf_candidate", "0.2.0")},
+            "pdf": {("pdf_candidate", "0.3.0")},
+            "legacy_word": {("word_candidate", "0.3.0")},
+            "legacy_office": {("excel_candidate", "0.3.0")},
+            "legacy_powerpoint": {("ppt_candidate", "0.1.0")},
+            "powerpoint_ooxml": {("pptx_candidate", "0.6.0")},
+            "docx_ooxml": {("docx_candidate", "0.1.0")},
+            "docm_ooxml": {("docm_candidate", "0.1.0")},
+            "xlsx_ooxml": {("xlsx_candidate", "0.1.0")},
+            "xlsm_ooxml": {("xlsm_candidate", "0.1.0")},
+            # MSI v0.2.0 was activated report-only on 2026-11-19 after the
+            # grouped real-world evaluation; enforcement remains withheld.
+            "msi": {("msi_candidate", "0.2.0")},
+        }
+        registry = ModelRegistry()
+        for analyzer, allowed in sorted(intended.items()):
+            served = registry.get_active_for_analyzer(analyzer)
+            assert served is not None, f"no active model for {analyzer}"
+            assert (served.name, served.version) in allowed, (
+                f"{analyzer}: served {served.name} v{served.version} is not "
+                f"in the intended set {sorted(allowed)}"
+            )
+
+        # No stray active sidecars outside the intended (name, version) set.
+        intended_files = {
+            f"{n}_v{v}.json" for pairs in intended.values() for n, v in pairs
+        }
+        stray = [
             p.name
             for p in sorted((REPO_ROOT / "models").glob("*.json"))
             if json.loads(p.read_text(encoding="utf-8")).get("is_active") is True
+            and p.name not in intended_files
         ]
-        # The active production set as measured on this checkout: the universal
-        # xgboost, the PE-scoped win32_candidate, the win64 candidate, the
-        # ELF candidate, the legacy Office pair, and the dedicated
-        # pdf_malware_candidate from the pdf pipeline mission.
-        assert set(active) == {
-            "xgboost_v1.0.json",
-            "win32_candidate_v0.3.0.json",
-            "win64_candidate_v0.3.0.json",
-            "ember_elf_candidate_v0.2.0.json",
-            "legacy_excel_macro_robust_candidate_v0.3.0.json",
-            "legacy_word_macro_robust_candidate_v0.3.0.json",
-            "pdf_malware_candidate_v0.3.0.json",
-        }
+        assert stray == [], f"stray active sidecars: {stray}"
+
+        # Universal PE isolation: the retired universal model must stay out.
+        assert registry.get_active_for_analyzer("universal") is None, (
+            "the universal model was retired from production; an active "
+            "universal sidecar re-arms the retired PE fallback"
+        )
 
     def test_an_inactive_candidate_still_answers_its_own_subtype(
         self, three_subtype_candidates: list[ModelCandidate]
@@ -981,16 +1028,23 @@ class TestRealCandidatesLoadAndExplain:
 
     @pytest.mark.parametrize(
         "sidecar_path, model_name",
-        [(WIN64_CANDIDATE, "win64_candidate"), (DOTNET_CANDIDATE, "dotnet_candidate")],
+        [(WIN64_CANDIDATE, "win64_candidate"), (WIN32_CANDIDATE, "win32_candidate")],
     )
     def test_the_dashboard_and_report_render_the_new_subtypes_without_new_ui(
         self, sidecar_path: Path, model_name: str
     ) -> None:
         """§9: one capability view, driven by the registry.
 
-        No per-subtype template, no new endpoint. If this passes for Win64 and .NET
-        it passed for Win32, because there is nothing subtype-specific left to keep
-        in sync.
+        No per-subtype template, no new endpoint. If this passes for Win64 and
+        Win32 it passed for every PE subtype, because there is nothing
+        subtype-specific left to keep in sync.
+
+        (The .NET archived case was replaced by Win32 on 2026-11-16: the
+        archived baseline ``dotnet_candidate v0.1.0`` no longer has a unique
+        (name, version) identity after the naming-standardization mission
+        renamed the active production model to the same label, so the
+        capability renderer now resolves the active production model for that
+        label. Win32's archived v0.1.0 stays uniquely citable.)
         """
         from malguard.api.analysis_store import analysis_store
         from malguard.common.types import AnalysisResult, MLResult, RiskResult
@@ -1055,13 +1109,15 @@ class TestRealCandidatesLoadAndExplain:
         assert NOT_VALIDATED_FOR_FORMAT_SUBTYPE in refusal
         # The label, not the token: ".NET" rather than "dotnet", "Win64" rather
         # than "win64". The refusal is read by an operator, not a parser.
-        label = "Win64" if subtype == "win64" else ".NET"
+        label = "Win64" if subtype == "win64" else "Win32"
         assert label in refusal
 
         ml_version = meta["version"]
 
+        ml_name = model_name
+
         class _ML:
-            model_name = "win64_candidate" if subtype == "win64" else "dotnet_candidate"
+            model_name = ml_name
             model_version = ml_version
 
         class Scored:
@@ -1087,7 +1143,7 @@ class TestRealCandidatesLoadAndExplain:
         assert "experimental" in text and "not production-active" in text
         for axis in ("Trained on", "Evaluated on", "Supported for inference"):
             assert axis in text
-        label = "Win64" if subtype == "win64" else ".NET"
+        label = "Win64" if subtype == "win64" else "Win32"
         assert label in text
         # Nothing that would read as a coverage claim.
         assert "universal" not in text.lower()

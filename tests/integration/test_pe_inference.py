@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from malguard.core.exceptions import ModelNotFound
 from malguard.ml.engine import MLEngine
 from malguard.ml.inference import InferenceService, UnsupportedFileType, model_capability
 from malguard.ml.pe_schema import PE_SCHEMA
@@ -176,28 +177,37 @@ class TestPeInferenceIsOperational:
         assert differing <= STRING_DERIVED_FEATURES, sorted(differing)
         assert not (required_feature_keys() - set(ours))
 
-    def test_optional_gap_is_zero_filled_not_rejected(
+    def test_optional_gap_is_refused_after_universal_retirement(
         self, realistic_pe_bytes: bytes
     ) -> None:
+        """The retired universal path no longer scores PE at all.
+
+        This test used to prove the universal contract zero-fills an optional
+        gap instead of rejecting the vector; the universal model is retired
+        from PE production, so a PE vector through the retired default target
+        is refused before any model is reached. The zero-fill tolerance itself
+        is a property of the schema checker and is still pinned by the PE
+        contract tests (the win32/win64 paths zero-fill missing optional keys).
+        """
         features = extract_universal_features(realistic_pe_bytes)
         optional_key = next(iter(OPTIONAL_KEYS))
         features.pop(optional_key, None)
 
-        result = InferenceService().predict(features, file_type="pe")
+        with pytest.raises(UnsupportedFileType):
+            InferenceService().predict(features, file_type="pe")
 
-        assert result.prediction in (0, 1)
-        assert 0.0 <= result.confidence <= 1.0
-
-    def test_extra_static_features_are_ignored_not_fatal(
+    def test_extra_static_features_are_refused_on_the_retired_path(
         self, realistic_pe_bytes: bytes
     ) -> None:
-        """The PE analyzer merges static features in; extras must not break scoring."""
+        """The retired universal path refuses PE outright; extra static keys
+        are still merged harmlessly by the PE analyzer and the production
+        subtype path ignores extras (pinned by the win64 integration tests)."""
         features = extract_universal_features(realistic_pe_bytes)
         features["suspicious_api_count"] = 3
         features["overlay_size"] = 128
 
-        result = InferenceService().predict(features, file_type="pe")
-        assert result.prediction in (0, 1)
+        with pytest.raises(UnsupportedFileType):
+            InferenceService().predict(features, file_type="pe")
 
 
 class TestRoutingRefusesUntrainedFormats:
@@ -215,8 +225,10 @@ class TestRoutingRefusesUntrainedFormats:
         assert payload["ml_prediction"] is None
         assert payload["model_name"] is None
         assert payload["ml_error"] is not None
-        assert "was not trained on 'script' files" in payload["ml_error"]
-        assert "pe, apk, pdf" in payload["ml_error"]
+        # The script pipeline refuses on its own (script inference service,
+        # model_inactive) before any contract question arises; the universal
+        # contract is retired from scoring and supports no format at all.
+        assert "skipped" in payload["ml_error"]
 
     def test_static_findings_survive_the_refusal(self, client: TestClient) -> None:
         payload = _upload(
@@ -262,10 +274,13 @@ class TestC1Regression:
         features = extract_script_features(path)
         assert features, "expected static script features"
 
-        with pytest.raises(FeatureSchemaMismatch) as excinfo:
+        # The universal contract no longer has an active model (retired from
+        # production), so the vector is refused at registry resolution. The
+        # C1 property stands: a static-analysis-only vector is never scored.
+        with pytest.raises(ModelNotFound) as excinfo:
             MLEngine().predict(features, target_analyzer="universal")
 
-        assert "feature schema mismatch" in str(excinfo.value)
+        assert "Model not found" in str(excinfo.value)
 
     def test_reordered_model_never_scores(
         self, realistic_pe_bytes: bytes

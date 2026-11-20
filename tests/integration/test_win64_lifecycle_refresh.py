@@ -64,7 +64,7 @@ def _service(tmp_path: Path) -> tuple[InferenceService, ModelRegistry, Path]:
 def test_refresh_makes_activation_visible_and_rollback_visible(tmp_path: Path):
     service, production, models = _service(tmp_path)
     win32_before = (models / "win32_candidate_v0.3.0.json").read_bytes()
-    elf_before = (models / "ember_elf_candidate_v0.2.0.json").read_bytes()
+    elf_before = (models / "elf_candidate_v0.2.0.json").read_bytes()
     universal_before = (models / "universal_model_v1.0.json").read_bytes()
 
     # 1. Initial inactive state is visible to the service snapshot.
@@ -92,7 +92,7 @@ def test_refresh_makes_activation_visible_and_rollback_visible(tmp_path: Path):
 
     # 6. Cross-model isolation: lifecycle + refresh changed no sibling bytes.
     assert (models / "win32_candidate_v0.3.0.json").read_bytes() == win32_before
-    assert (models / "ember_elf_candidate_v0.2.0.json").read_bytes() == elf_before
+    assert (models / "elf_candidate_v0.2.0.json").read_bytes() == elf_before
     assert (models / "universal_model_v1.0.json").read_bytes() == universal_before
 
 
