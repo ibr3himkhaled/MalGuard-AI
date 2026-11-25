@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import io
+import json
 import os
 import struct
 import sys
@@ -16,6 +17,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
+
+# Force legacy Jinja templates for tests that check rendered HTML
+os.environ.setdefault("MALGUARD_FRONTEND_LEGACY", "1")
 
 import pytest
 from fastapi.testclient import TestClient
@@ -163,6 +167,83 @@ requires_production_state = pytest.mark.skipif(
         "holds the production database and the users.json credential store."
     ),
 )
+
+#: Profile 2: the test asserts a property of the provisioned model deployment.
+#: The skip itself lives in ``pytest_collection_modifyitems`` so the marker is
+#: also usable for ``-m`` selection. With no arguments it requires the recorded
+#: selection and at least one model binary; explicit relative paths narrow it to
+#: the artifacts that test actually loads.
+requires_model_artifacts = pytest.mark.requires_model_artifacts
+
+#: Profile 3: the test needs a corpus mounted outside the repository. Optional
+#: positional arguments are paths (absolute, or relative to the repository root)
+#: that must all exist; without arguments the caller must guard the corpus itself.
+requires_external_corpus = pytest.mark.requires_external_corpus
+
+
+def _models_present() -> bool:
+    models = REPO_ROOT / "models"
+    return (models / "route_selections.json").is_file() and any(
+        models.glob("*.joblib")
+    )
+
+
+def _corpus_path(raw: str) -> Path:
+    path = Path(raw)
+    return path if path.is_absolute() else REPO_ROOT / path
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Skip deployment-dependent tests only where the deployment is absent.
+
+    Core CI runs on a clean checkout, where ``models/`` and the mounted corpora
+    do not exist. Those tests are Profile 2/3 tests, not core tests: absence is
+    a skip, never a failure and never a pass.
+    """
+    model_skip = pytest.mark.skip(
+        reason=(
+            "no provisioned model deployment under models/ (route_selections.json "
+            "and at least one model binary are required); run the model-artifact "
+            "profile where the deployment is mounted"
+        )
+    )
+    for item in items:
+        marker = item.get_closest_marker("requires_model_artifacts")
+        if marker is not None:
+            if marker.args:
+                missing = [p for p in marker.args if not _corpus_path(p).exists()]
+                if missing:
+                    item.add_marker(
+                        pytest.mark.skip(
+                            reason=f"model artifact(s) not present: {', '.join(marker.args)}"
+                        )
+                    )
+                    continue
+            elif not _models_present():
+                item.add_marker(model_skip)
+                continue
+        corpus = item.get_closest_marker("requires_external_corpus")
+        if corpus is not None and corpus.args:
+            missing = [p for p in corpus.args if not _corpus_path(p).exists()]
+            if missing:
+                item.add_marker(
+                    pytest.mark.skip(
+                        reason=f"external corpus not present: {', '.join(corpus.args)}"
+                    )
+                )
+
+
+def selected_model(route: str) -> tuple[str, str]:
+    """The (name, version) the provisioned deployment recorded for a route.
+
+    Integration tests assert that the analysis used *that* model, instead of
+    hard-coding a candidate name that a legitimate re-selection would invalidate.
+    """
+    payload = json.loads(
+        (REPO_ROOT / "models" / "route_selections.json").read_text(encoding="utf-8")
+    )
+    entry = payload[route]
+    return str(entry["selected_candidate"]), str(entry["version"])
 
 
 PRODUCTION_HISTORY = Path("data/analyses.json")
@@ -401,106 +482,6 @@ def build_msi_bytes(  # noqa: ANN201 - small typed aliases below
     return build_legacy_office_cfb(tuple(entries))
 
 
-#: The ODF namespace marker content.xml carries in every real OpenDocument
-#: package; the content-based detection fallback keys on it.
-ODF_NAMESPACE_MARKER = b"urn:oasis:names:tc:opendocument"
-
-_ODF_MIMETYPE: dict[str, str] = {
-    "text": "application/vnd.oasis.opendocument.text",
-    "spreadsheet": "application/vnd.oasis.opendocument.spreadsheet",
-    "presentation": "application/vnd.oasis.opendocument.presentation",
-}
-
-_MINIMAL_ODF_CONTENT = (
-    b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-    b"<office:document-content "
-    b"xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" "
-    b"xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" "
-    b"xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" "
-    b"xmlns:xlink=\"http://www.w3.org/1999/xlink\" "
-    b"office:version=\"1.2\"><office:body><office:text>"
-    b"<text:p>Hello MalGuard AI acceptance document.</text:p>"
-    b"</office:text></office:body></office:document-content>"
-)
-
-_MINIMAL_ODF_STYLES = (
-    b"<office:document-styles "
-    b"xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" "
-    b"office:version=\"1.2\"/>"
-)
-
-
-def _odf_manifest(subtype: str | None) -> bytes:
-    media = _ODF_MIMETYPE.get(subtype or "", "") if subtype else ""
-    root = (
-        b"<manifest:manifest "
-        b"xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" "
-        b"manifest:version=\"1.2\">"
-    )
-    if media:
-        root += (
-            b"<manifest:file-entry manifest:full-path=\"/\" "
-            b"manifest:media-type=\""
-            + media.encode()
-            + b"\"/>"
-        )
-        root += (
-            b"<manifest:file-entry manifest:full-path=\"content.xml\" "
-            b"manifest:media-type=\"text/xml\"/>"
-        )
-    return root + b"</manifest:manifest>"
-
-
-def build_odf_package(
-    subtype: str | None = "text",
-    *,
-    mimetype: bool = True,
-    mimetype_first: bool = True,
-    mimetype_stored: bool = True,
-    manifest: bool = True,
-    styles: bool = False,
-    content: bytes | None = None,
-    extra_members: list[tuple[str, bytes]] | None = None,
-    duplicate_mimetype: bool = False,
-) -> bytes:
-    """Build a synthetic OpenDocument package (never claimed to be real).
-
-    ``subtype`` is ``text``/``spreadsheet``/``presentation`` (used for the
-    declared mimetype) or ``None`` to omit the mimetype entirely.
-    ``mimetype_first`` and ``mimetype_stored`` control how that entry is
-    packaged; omitting or mis-placing it exercises the content-based
-    detection fallback. ``content`` replaces the minimal body XML;
-    ``extra_members`` appends named members (script-library names, pictures,
-    whoever else the case needs). Everything is harmless: structural
-    markers only, never script bodies or real embedded artefacts.
-    """
-    mimetype_value = (_ODF_MIMETYPE.get(subtype or "", "") if subtype else "").encode()
-    content_xml = content if content is not None else _MINIMAL_ODF_CONTENT
-
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as archive:
-        mimetype_info = zipfile.ZipInfo("mimetype")
-        mimetype_info.compress_type = (
-            zipfile.ZIP_STORED if mimetype_stored else zipfile.ZIP_DEFLATED
-        )
-        if mimetype:
-            if mimetype_first:
-                archive.writestr(mimetype_info, mimetype_value)
-                archive.writestr("content.xml", content_xml)
-            else:
-                archive.writestr("content.xml", content_xml)
-                archive.writestr(mimetype_info, mimetype_value)
-        else:
-            archive.writestr("content.xml", content_xml)
-        if styles:
-            archive.writestr("styles.xml", _MINIMAL_ODF_STYLES)
-        if manifest:
-            archive.writestr("META-INF/manifest.xml", _odf_manifest(subtype))
-        for name, data in extra_members or []:
-            archive.writestr(name, data)
-        if duplicate_mimetype and mimetype:
-            archive.writestr("mimetype", mimetype_value)
-    return buf.getvalue()
 
 
 def _build_minimal_pe() -> bytes:
@@ -962,7 +943,13 @@ class CsrfTestClient(TestClient):
     ``X-CSRF-Token`` header. That keeps the existing suite exercising the real
     cookie-plus-CSRF path instead of a test-only bypass, and means a genuine
     CSRF regression fails these tests too.
+
+    Uses https://testserver so Secure cookies (the production default) round-trip.
     """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("base_url", "https://testserver")
+        super().__init__(*args, **kwargs)
 
     def request(self, method: str, url: str, **kwargs: Any) -> Any:
         from config.settings import settings
@@ -993,7 +980,7 @@ def raw_client() -> Generator[TestClient, Any, None]:
     ``X-CSRF-Token`` header is absent. ``CsrfTestClient`` cannot express that
     because it always adds the header.
     """
-    with TestClient(app) as c:
+    with TestClient(app, base_url="https://testserver") as c:
         _login(c, ADMIN_USERNAME, ADMIN_PASSWORD)
         yield c
 
@@ -1009,7 +996,7 @@ def analyst_client() -> Generator[TestClient, Any, None]:
 @pytest.fixture
 def anonymous_client() -> Generator[TestClient, Any, None]:
     """A client with no session at all, for rejection tests."""
-    with TestClient(app) as c:
+    with TestClient(app, base_url="https://testserver") as c:
         yield c
 
 

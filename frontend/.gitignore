@@ -1,0 +1,11 @@
+﻿node_modules/
+dist/
+test-results/
+playwright-report/
+blob-report/
+.playwright/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+coverage/

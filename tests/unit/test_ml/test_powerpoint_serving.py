@@ -7,6 +7,11 @@ guarantees, and fail-closed threshold handling.
 """
 from __future__ import annotations
 
+
+from tests.conftest import requires_model_artifacts
+
+pytestmark = requires_model_artifacts
+
 import io
 import json
 import zipfile

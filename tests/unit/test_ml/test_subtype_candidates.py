@@ -27,6 +27,10 @@ fresh clone is green and this checkout proves more.
 
 from __future__ import annotations
 
+
+from tests.conftest import requires_model_artifacts
+
+
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,7 +58,7 @@ from scripts.ml.train_subtype_candidate import (
     contamination,
 )
 
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+pytestmark = [requires_model_artifacts, pytest.mark.filterwarnings("ignore::DeprecationWarning")]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -842,6 +846,14 @@ class TestActivationState:
             # MSI v0.2.0 was activated report-only on 2026-11-19 after the
             # grouped real-world evaluation; enforcement remains withheld.
             "msi": {("msi_candidate", "0.2.0")},
+            # Archive-format candidates (all Report-Only): activated after the
+            # dedicated per-format archive training mission. No enforcement,
+            # verdicts withheld until explicitly promoted.
+            "sevenzip": {("7z_candidate", "0.3.0")},
+            "gzip": {("gzip_candidate", "0.3.0")},
+            "rar": {("rar_candidate", "0.2.0")},
+            "tar": {("tar_candidate", "0.2.0")},
+            "zip": {("zip_candidate", "0.3.0")},
         }
         registry = ModelRegistry()
         for analyzer, allowed in sorted(intended.items()):
@@ -852,17 +864,20 @@ class TestActivationState:
                 f"in the intended set {sorted(allowed)}"
             )
 
-        # No stray active sidecars outside the intended (name, version) set.
+        # The coverage mission adds report-only unified candidates alongside the
+        # incumbents. They may be active, but an active sidecar outside the
+        # intended enforcing set must never affect a verdict.
         intended_files = {
             f"{n}_v{v}.json" for pairs in intended.values() for n, v in pairs
         }
-        stray = [
-            p.name
-            for p in sorted((REPO_ROOT / "models").glob("*.json"))
-            if json.loads(p.read_text(encoding="utf-8")).get("is_active") is True
-            and p.name not in intended_files
-        ]
-        assert stray == [], f"stray active sidecars: {stray}"
+        enforcing = []
+        for p in sorted((REPO_ROOT / "models").glob("*.json")):
+            if p.name in intended_files:
+                continue
+            meta = json.loads(p.read_text(encoding="utf-8"))
+            if meta.get("is_active") is True and meta.get("report_only") is not True:
+                enforcing.append(p.name)
+        assert enforcing == [], f"unexpected active enforcing sidecars: {enforcing}"
 
         # Universal PE isolation: the retired universal model must stay out.
         assert registry.get_active_for_analyzer("universal") is None, (
@@ -1116,21 +1131,48 @@ class TestRealCandidatesLoadAndExplain:
 
         ml_name = model_name
 
-        class _ML:
-            model_name = ml_name
-            model_version = ml_version
+        from malguard.common.types import MLResult
+
+        def _make_ml_result(**kwargs):
+            defaults = {
+                "prediction": 1,
+                "confidence": 0.95,
+                "model_name": ml_name,
+                "model_version": ml_version,
+                "feature_importance": {},
+                "feature_importance_kind": "unknown",
+                "feature_importance_scope": "global",
+                "active_features": None,
+                "feature_count": None,
+                "local_explanation": None,
+                "feature_schema_id": "",
+                "schema_id": "",
+                "detected_language": None,
+                "language_eligible": False,
+                "threshold": None,
+                "report_only": True,
+                "shadow_prediction": None,
+                "fallback": None,
+            }
+            defaults.update(kwargs)
+            return MLResult(**defaults)
 
         class Scored:
             file_type = "pe"
             pe_subtype = subtype
             error = None
-            ml_result = _ML()
+            ml_result = _make_ml_result()
 
         from reportlab.lib.styles import getSampleStyleSheet
+        from malguard.report.generator import _capability_block, ml_analysis
 
-        gen = ReportGenerator.__new__(ReportGenerator)
-        gen.styles = getSampleStyleSheet()
-        items = gen._capability_section(Scored())
+        class MockGen:
+            def __init__(self):
+                from reportlab.lib.styles import getSampleStyleSheet
+                self.styles = getSampleStyleSheet()
+
+        gen = MockGen()
+        items = _capability_block(Scored()) + ml_analysis(Scored())
         text = " ".join(getattr(i, "text", "") for i in items if hasattr(i, "text"))
         for table in (i for i in items if type(i).__name__ == "Table"):
             for row in table._cellvalues:

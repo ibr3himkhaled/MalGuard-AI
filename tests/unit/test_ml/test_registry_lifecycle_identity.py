@@ -6,6 +6,11 @@ never modified, and the production lifecycle is never exercised here.
 
 from __future__ import annotations
 
+
+from tests.conftest import requires_model_artifacts
+
+pytestmark = requires_model_artifacts
+
 import json
 from pathlib import Path
 

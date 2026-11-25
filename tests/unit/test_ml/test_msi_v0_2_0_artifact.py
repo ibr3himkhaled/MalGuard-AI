@@ -8,6 +8,11 @@ report.  They do not score malware or execute any sample.
 
 from __future__ import annotations
 
+
+from tests.conftest import requires_model_artifacts
+
+pytestmark = requires_model_artifacts
+
 import hashlib
 import json
 from pathlib import Path

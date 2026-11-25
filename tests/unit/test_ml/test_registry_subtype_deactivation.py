@@ -7,6 +7,11 @@ broad deactivation would visibly change them.
 
 from __future__ import annotations
 
+
+from tests.conftest import requires_model_artifacts
+
+pytestmark = requires_model_artifacts
+
 import json
 import shutil
 from pathlib import Path

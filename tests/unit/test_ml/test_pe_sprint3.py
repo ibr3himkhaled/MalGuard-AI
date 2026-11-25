@@ -25,6 +25,11 @@ What is tested is the *decision logic* -- which outcome, and why.
 
 from __future__ import annotations
 
+
+from tests.conftest import requires_model_artifacts
+
+pytestmark = requires_model_artifacts
+
 import json
 from pathlib import Path
 

@@ -34,6 +34,11 @@ silently to a fabricated-vector prediction.
 
 from __future__ import annotations
 
+
+from tests.conftest import requires_model_artifacts
+
+pytestmark = requires_model_artifacts
+
 from pathlib import Path
 
 import pytest

@@ -11,12 +11,17 @@ from __future__ import annotations
 import json
 import pathlib
 import subprocess
+import shutil
 import sys
 
 import numpy as np
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
+
+
+def _git_available() -> bool:
+    return shutil.which('git') is not None and (ROOT / '.git').exists()
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -213,11 +218,15 @@ def test_report_matches_json_and_no_raw_pdfs_tracked(readiness: dict) -> None:
     for section in range(1, 17):
         assert f"## {section}." in text, section
 
+    if not _git_available():
+        pytest.skip("git metadata unavailable in clean mirror")
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True,
+    ).stdout.split("\0")
     leaked = [
-        str(p)
-        for folder in ("experiments", "docs", "scripts", "tests")
-        for p in (ROOT / folder).rglob("*")
-        if p.suffix.lower() == ".pdf" and p.is_file()
+        p for p in tracked
+        if p.startswith(("experiments/", "docs/", "scripts/", "tests/"))
+        and pathlib.PurePosixPath(p).suffix.lower() == ".pdf"
     ]
     assert leaked == [], leaked
     # the derived feature matrix lives outside the repository tree
@@ -229,8 +238,13 @@ def test_report_matches_json_and_no_raw_pdfs_tracked(readiness: dict) -> None:
     status = subprocess.run(
         ["git", "status", "--porcelain", "--untracked-files=no"],
         cwd=ROOT, capture_output=True, text=True, check=True,
-    ).stdout
+    ).stdout.splitlines()
+    modified = [pathlib.PurePosixPath(line[3:]) for line in status if len(line) >= 4]
     for protected in ("exp-011-document-malware", "document_malware_schema.py",
                       "document_malware_features.py", "document_features.py",
                       "document_malware_candidate.sidecar.json"):
-        assert protected not in status, f"{protected} was modified: {status}"
+        offenders = [
+            str(p) for p in modified
+            if p.name == protected or protected in p.parts
+        ]
+        assert not offenders, f"{protected} was modified: {offenders}"

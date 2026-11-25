@@ -1,0 +1,162 @@
+import type {
+  AnalysisWorkspace,
+  AuthMe,
+  Bootstrap,
+  DashboardSummary,
+  HistoryPageData,
+  HistoryQueryParams,
+  UploadResponse,
+} from './types'
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public detail: string,
+    public code?: string,
+  ) {
+    super(detail)
+    this.name = 'ApiError'
+  }
+}
+
+export function readCookie(name: string): string | null {
+  const prefix = `${name}=`
+  const entry = document.cookie.split('; ').find((item) => item.startsWith(prefix))
+  return entry ? decodeURIComponent(entry.slice(prefix.length)) : null
+}
+
+let csrfBootstrap: Promise<unknown> | null = null
+
+async function ensureCsrf(): Promise<void> {
+  if (readCookie('malguard_csrf')) return
+  csrfBootstrap ??= apiFetch('/api/v1/auth/csrf').finally(() => {
+    csrfBootstrap = null
+  })
+  await csrfBootstrap
+}
+
+function csrfHeaders(): Record<string, string> {
+  const token = readCookie('malguard_csrf')
+  return token ? { 'X-CSRF-Token': token } : {}
+}
+
+export async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const method = (init.method ?? 'GET').toUpperCase()
+  const unsafe = !['GET', 'HEAD', 'OPTIONS'].includes(method)
+  const headers = new Headers(init.headers)
+  if (!headers.has('Accept')) headers.set('Accept', 'application/json')
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+  if (unsafe) {
+    await ensureCsrf()
+    for (const [key, value] of Object.entries(csrfHeaders())) headers.set(key, value)
+  }
+
+  const response = await fetch(path, {
+    ...init,
+    method,
+    headers,
+    credentials: 'same-origin',
+    cache: 'no-store',
+  })
+  if (!response.ok) {
+    let detail = `Request failed (${response.status})`
+    let code: string | undefined
+    try {
+      const payload = (await response.json()) as { detail?: string; error?: string }
+      detail = payload.detail ?? detail
+      code = payload.error
+    } catch {
+      /* Non-JSON error responses still carry a status. */
+    }
+    // A 401 from the identity probe is the normal "not signed in" answer;
+    // treating it as session loss would trap the login page in a self-redirect.
+    if (response.status === 401 && path !== '/api/v1/auth/me') {
+      window.dispatchEvent(new CustomEvent('malguard:unauthorized'))
+    }
+    throw new ApiError(response.status, detail, code)
+  }
+  if (response.status === 204) return undefined as T
+  return (await response.json()) as T
+}
+
+export const api = {
+  auth: {
+    me: () => apiFetch<AuthMe>('/api/v1/auth/me'),
+    csrf: () => apiFetch<{ csrf_token: string; cookie_name: string }>('/api/v1/auth/csrf'),
+    login: (username: string, password: string) =>
+      apiFetch<{ user: AuthMe['user']; csrf_token: string; session_expires_in: number }>(
+        '/api/v1/auth/login',
+        { method: 'POST', body: JSON.stringify({ username, password }) },
+      ),
+    signup: (username: string, password: string) =>
+      apiFetch<{ user: AuthMe['user'] }>('/api/v1/auth/setup', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      }),
+    logout: () =>
+      apiFetch<{ status: string; sessions_revoked: number }>('/api/v1/auth/logout', {
+        method: 'POST',
+      }),
+  },
+  bootstrap: () => apiFetch<Bootstrap>('/api/v1/ui/bootstrap'),
+  dashboard: () => apiFetch<DashboardSummary>('/api/v1/ui/dashboard'),
+  history: (params: HistoryQueryParams) => {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== null && value !== '') query.set(key, String(value))
+    }
+    const suffix = query.toString()
+    return apiFetch<HistoryPageData>(`/api/v1/analyze${suffix ? `?${suffix}` : ''}`)
+  },
+  analysis: (id: string) => apiFetch<AnalysisWorkspace>(`/api/v1/ui/analysis/${encodeURIComponent(id)}`),
+  analysisStatus: (id: string) =>
+    apiFetch<{ analysis_id: string; status: string; error?: string | null; ml_error?: string | null }>(
+      `/api/v1/analyze/${encodeURIComponent(id)}`,
+    ),
+  upload: (file: File, signal?: AbortSignal) => {
+    const body = new FormData()
+    body.append('file', file)
+    return apiFetch<UploadResponse>('/api/v1/analyze/upload', { method: 'POST', body, signal })
+  },
+  analyze: (file: File, signal?: AbortSignal) => {
+    const body = new FormData()
+    body.append('file', file)
+    return apiFetch<AnalysisWorkspace['result']>('/api/v1/analyze/analyze', {
+      method: 'POST',
+      body,
+      signal,
+    })
+  },
+  reportUrl: (id: string) => `/api/v1/reports/${encodeURIComponent(id)}/download`,
+  summaryReportUrl: () => '/api/v1/reports/summary/download',
+  models: {
+    selectAlgorithm: (route: string, algorithm: string, reason?: string) =>
+      apiFetch<{
+        selection: Record<string, unknown>
+        algorithm: string
+        candidate: string
+        version: string
+        enforcement_mode: string
+      }>(`/api/v1/models/selection/${encodeURIComponent(route)}/algorithm`, {
+        method: 'POST',
+        body: JSON.stringify({ algorithm, reason: reason ?? null }),
+      }),
+    verifyCandidate: (name: string, version: string) =>
+      apiFetch<{
+        name: string
+        version: string
+        loadable: boolean
+        feature_count: number
+        estimator_feature_count: number | null
+        schema_matches: boolean
+        report_only: boolean
+      }>(
+        `/api/v1/models/candidates/${encodeURIComponent(name)}/${encodeURIComponent(version)}/verify`,
+      ),
+  },
+}

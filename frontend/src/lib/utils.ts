@@ -1,0 +1,33 @@
+import { clsx, type ClassValue } from 'clsx'
+import { twMerge } from 'tailwind-merge'
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs))
+}
+
+export function capitalize(value: string): string {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : value
+}
+
+export function formatValue(value: unknown, fallback = '—'): string {
+  return value === null || value === undefined || value === '' ? fallback : String(value)
+}
+
+export function formatPercent(value: number | null | undefined, digits = 1): string {
+  if (value === null || value === undefined) return '—'
+  const scaled = Math.abs(value) <= 1 ? value * 100 : value
+  return `${scaled.toFixed(digits)}%`
+}
+
+export function formatBytes(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '—'
+  if (value < 1024) return `${value} B`
+  const units = ['KB', 'MB', 'GB']
+  let scaled = value / 1024
+  let unit = 0
+  while (scaled >= 1024 && unit < units.length - 1) {
+    scaled /= 1024
+    unit += 1
+  }
+  return `${scaled.toFixed(1)} ${units[unit]}`
+}

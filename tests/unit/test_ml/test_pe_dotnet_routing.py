@@ -10,6 +10,11 @@ Only static byte parsing is used; nothing is executed.
 """
 from __future__ import annotations
 
+
+from tests.conftest import requires_model_artifacts
+
+pytestmark = requires_model_artifacts
+
 import sys
 from pathlib import Path
 from unittest.mock import patch
