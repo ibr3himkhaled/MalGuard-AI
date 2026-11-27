@@ -129,6 +129,8 @@ POLICY: tuple[Rule, ...] = (
     # declare the "login" bucket.
     _rule("GET", "/signup", "public", "none", "first-run signup form"),
     _rule("GET", "/api/v1/auth/csrf", "public", "default", "CSRF bootstrap"),
+    # React console bootstrap: capabilities, signup state and versions only.
+    _rule("GET", "/api/v1/ui/bootstrap", "public", "none", "console bootstrap"),
     _rule("POST", "/api/v1/auth/login", "public", "login", "password login", csrf_required=True),
     _rule("POST", "/api/v1/auth/setup", "public", "login", "first-run setup", csrf_required=True),
     # -- public: liveness only (no version, paths, counts or model names) --
@@ -145,6 +147,14 @@ POLICY: tuple[Rule, ...] = (
     # -- authenticated: health with operational detail -------------------
     _rule("GET", "/api/v1/health", "authenticated", "default", "detailed health"),
     _rule("GET", "/api/v1/auth/me", "authenticated", "default", "current principal"),
+    _rule("GET", "/api/v1/ui/dashboard", "authenticated", "default", "console dashboard"),
+    _rule(
+        "GET",
+        "/api/v1/ui/analysis/{analysis_id}",
+        "authenticated",
+        "default",
+        "console analysis workspace",
+    ),
     _rule("GET", "/api/v1/auth/sessions", "authenticated", "default", "own sessions"),
     _rule("POST", "/api/v1/auth/logout", "authenticated", "default", "end session"),
     _rule("POST", "/api/v1/auth/password", "authenticated", "login", "change password"),
@@ -194,6 +204,64 @@ POLICY: tuple[Rule, ...] = (
         "admin",
         "admin",
         "re-hash artifacts to verify binding",
+    ),
+    # Model selection endpoints (literal paths, before the {target_analyzer}
+    # wildcard so they are not swallowed by it).
+    _rule(
+        "GET",
+        "/api/v1/models/algorithms",
+        "authenticated",
+        "default",
+        "list the three supported ML algorithm families",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/models/routes",
+        "authenticated",
+        "default",
+        "list authoritative production format routes",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/models/selection",
+        "authenticated",
+        "default",
+        "per-route model selection matrix",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/models/selection/{route}",
+        "authenticated",
+        "default",
+        "selection detail for one route",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/models/selection/history",
+        "authenticated",
+        "default",
+        "selection and override history",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/models/selection/{route}/override",
+        "admin",
+        "admin",
+        "administrator override of route selection",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/models/selection/{route}/algorithm",
+        "admin",
+        "admin",
+        "select the exact candidate for a route and algorithm family",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/models/selection/reevaluate",
+        "admin",
+        "admin",
+        "re-run automatic selection for all routes",
     ),
     _rule(
         "GET",
@@ -254,19 +322,172 @@ POLICY: tuple[Rule, ...] = (
     # exposes its path/identity. Read-only, but not an anonymous inventory.
     _rule(
         "GET",
+        "/api/v1/models/candidates/{name}/{version}/verify",
+        "admin",
+        "admin",
+        "load an exact candidate and verify its artifact schema",
+    ),
+    _rule(
+        "GET",
         "/api/v1/models/candidates/{name}/{version}",
         "admin",
         "admin",
         "inspect an exact experimental candidate",
+    ),
+    # -- authenticated: security-intelligence layer ----------------------
+    # Read-only analysis of the caller's own upload, so it carries the same
+    # access as the analysis workflow rather than admin rights.
+    _rule(
+        "POST",
+        "/api/v1/security-intelligence/yara/scan",
+        "authenticated",
+        "analysis",
+        "YARA scan uploaded bytes",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/security-intelligence/ioc/extract",
+        "authenticated",
+        "analysis",
+        "IOC extraction from uploaded bytes",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/security-intelligence/capa/scan",
+        "authenticated",
+        "analysis",
+        "capa scan uploaded bytes",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/security-intelligence/threat-intel/lookup",
+        "authenticated",
+        "default",
+        "threat-intel indicator lookup",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/security-intelligence/stix/export",
+        "authenticated",
+        "report",
+        "export STIX bundle",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/security-intelligence/stix/import",
+        "authenticated",
+        "report",
+        "validate STIX bundle",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/security-intelligence/attck/techniques",
+        "authenticated",
+        "default",
+        "ATT&CK technique list",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/security-intelligence/explain/{analysis_id}",
+        "authenticated",
+        "default",
+        "explain analysis evidence",
+    ),
+    # -- authenticated: investigation workspace -----------------------------
+    # Case ownership is enforced inside the store; the policy gate keeps the
+    # endpoints authenticated-only.
+    _rule("GET", "/api/v1/cases", "authenticated", "default", "list investigation cases"),
+    _rule("POST", "/api/v1/cases", "authenticated", "default", "create investigation case"),
+    _rule(
+        "GET", "/api/v1/cases/{case_id}", "authenticated", "default", "investigation case detail"
+    ),
+    _rule(
+        "PATCH", "/api/v1/cases/{case_id}", "authenticated", "default", "update investigation case"
+    ),
+    _rule(
+        "DELETE",
+        "/api/v1/cases/{case_id}",
+        "authenticated",
+        "default",
+        "delete investigation case",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/cases/{case_id}/analyses",
+        "authenticated",
+        "default",
+        "link analysis to case",
+    ),
+    _rule(
+        "DELETE",
+        "/api/v1/cases/{case_id}/analyses/{analysis_id}",
+        "authenticated",
+        "default",
+        "unlink analysis from case",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/cases/{case_id}/evidence",
+        "authenticated",
+        "default",
+        "evidence linked to a case",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/cases/{case_id}/notes",
+        "authenticated",
+        "default",
+        "add analyst note",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/cases/{case_id}/timeline",
+        "authenticated",
+        "default",
+        "case timeline",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/cases/{case_id}/export",
+        "authenticated",
+        "report",
+        "build evidence package",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/cases/{case_id}/export/download",
+        "authenticated",
+        "report",
+        "download evidence package",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/cases/{case_id}/exports",
+        "authenticated",
+        "default",
+        "list case exports",
     ),
     # -- authenticated: dashboard pages ----------------------------------
     _rule("GET", "/dashboard", "authenticated", "default", "dashboard"),
     _rule("GET", "/dashboard/upload", "authenticated", "default", "upload page"),
     _rule("GET", "/dashboard/history", "authenticated", "default", "history page"),
     _rule("GET", "/dashboard/reports", "authenticated", "default", "reports page"),
+    _rule("GET", "/dashboard/cases", "authenticated", "default", "investigation cases page"),
+    _rule("GET", "/dashboard/cases/new", "authenticated", "default", "new investigation case form"),
+    _rule("POST", "/dashboard/cases", "authenticated", "default", "create investigation case"),
+    _rule(
+        "GET", "/dashboard/cases/{case_id}", "authenticated", "default", "investigation case page"
+    ),
     _rule("GET", "/dashboard/about", "authenticated", "default", "about page"),
     _rule("GET", "/dashboard/models", "authenticated", "default", "models page"),
     _rule("GET", "/dashboard/analysis/{analysis_id}", "authenticated", "default", "analysis page"),
+    _rule(
+        "POST",
+        "/dashboard/analysis/{analysis_id}/cases",
+        "authenticated",
+        "default",
+        "link analysis to a case",
+    ),
 )
 
 #: Paths matched only as a prefix (static assets).
@@ -280,6 +501,13 @@ PREFIX_RULES: tuple[Rule, ...] = (
         "public",
         bucket="none",
         note="static assets",
+    ),
+    Rule(
+        "GET",
+        "/assets",
+        "public",
+        bucket="none",
+        note="React build assets",
     ),
 )
 

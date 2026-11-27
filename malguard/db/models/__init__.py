@@ -12,6 +12,12 @@ from malguard.db.models.audit_event import AuditEvent
 # Retained for the pre-existing benchmark tables, which M7 neither uses nor
 # changes. They stay registered so autogenerate does not try to drop them.
 from malguard.db.models.benchmark_result import BenchmarkResult  # noqa: E402
+from malguard.db.models.case import (
+    CaseAnalysisLink,
+    CaseNote,
+    CaseTimelineEvent,
+    InvestigationCase,
+)
 from malguard.db.models.dataset_version import DatasetVersion
 from malguard.db.models.detection_result import DetectionResult
 from malguard.db.models.feature_importance import FeatureImportance  # noqa: E402
@@ -48,6 +54,10 @@ __all__ = [
     "RiskFinding",
     "SecurityIntelligenceEvidence",
     "SecurityIntelligenceRun",
+    "CaseAnalysisLink",
+    "CaseNote",
+    "CaseTimelineEvent",
+    "InvestigationCase",
     "ShapBackgroundDataset",
     "User",
 ]

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import AbstractSet, NamedTuple, Sequence
+from typing import NamedTuple
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -12,27 +12,20 @@ from fastapi.templating import Jinja2Templates
 from malguard.api.analysis_store import analysis_store
 from malguard.api.presentation import build_analysis_response
 from malguard.api.routes.health import SERVICE_VERSION
-from malguard.common.constants import (
-    ALL_EXTENSIONS,
-    APK_EXTENSIONS,
-    ARCHIVE_EXTENSIONS,
-    ELF_EXTENSIONS,
-    LEGACY_OFFICE_EXTENSIONS,
-    MSI_EXTENSIONS,
-    ODF_EXTENSIONS,
-    OOXML_EXTENSIONS,
-    PDF_EXTENSIONS,
-    PE_EXTENSIONS,
-    RTF_EXTENSIONS,
-    SCRIPT_EXTENSIONS,
-    FileType,
-)
+from malguard.common.constants import ALL_EXTENSIONS, FileType
 from malguard.dashboard.observability import (
     render_safe_consistency,
     render_safe_diagnostics,
     render_safe_evidence,
     render_safe_trace,
 )
+from malguard.dashboard.presentation import (
+    PLANNED_DOCUMENT_EXTENSIONS,  # noqa: F401 - compatibility re-export
+    PLANNED_UPLOADS,  # noqa: F401 - compatibility re-export
+    UPLOAD_TYPE_GROUPS,
+    build_capabilities,
+)
+from malguard.forensics.case_store import case_store
 from malguard.history.query import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -49,6 +42,7 @@ from malguard.ml.capability_view import (
 )
 from malguard.ml.compatibility import MODEL_COMPATIBILITY
 from malguard.ml.inference import model_capability
+from malguard.ml.model_selection import PRODUCTION_ROUTES
 from malguard.ml.registry.model_registry import ModelRegistry
 from malguard.security.authorization import (
     AuthorizationError,
@@ -102,46 +96,20 @@ templates.env.globals["csp_nonce"] = csp_nonce
 def footer_stats() -> dict:
     """Runtime facts for the site footer -- never hard-code these values.
 
-    The accuracy figure is resolved through ``metric_display`` rather than read
-    straight off the sidecar. The active model's ``test_accuracy`` is a pooled
-    six-format figure at evidence class C: recorded during training, never
-    reproduced, and measured on 1,212,000 rows that are not on this machine.
-    Rendering it as a bare "96.22% test accuracy" gave it the authority of a
-    verified number in the most visible position on every page, so it is now
-    withheld unless there is a reproduced figure to show instead.
+    A pooled six-format accuracy figure at evidence class C is recorded during
+    training, never reproduced, and measured on 1,212,000 rows that are not on
+    this machine. Rendering it as a bare "96.22% test accuracy" gave it the
+    authority of a verified number in the most visible position on every page.
+    The footer therefore reports route-level facts and never one global model
+    or its accuracy.
     """
-    active = None
-    try:
-        # Whole-registry scan: the footer reports whichever model is actively
-        # serving, not one privileged contract. The universal model is retired
-        # from PE production and no longer assumed to be the active one.
-        active = next(
-            (
-                record
-                for record in sorted(
-                    ModelRegistry().list_models(),
-                    key=lambda r: (r.get("name") or "", r.get("version") or ""),
-                )
-                if record.get("is_active")
-            ),
-            None,
-        )
-    except Exception:
-        active = None
-    prov = (active or {}).get("provenance") or {}
-    accuracy = metric_display.generic_accuracy(prov.get("metrics") or {})
+    capabilities = build_capabilities()
     return {
-        "model_name": (active or {}).get("name"),
-        "model_version": (active or {}).get("version"),
-        "test_accuracy": accuracy.value if accuracy and accuracy.displayable else None,
-        "test_accuracy_scope": accuracy.scope if accuracy and accuracy.displayable else None,
-        "test_accuracy_evidence": (
-            accuracy.evidence_class if accuracy and accuracy.displayable else None
-        ),
-        "test_accuracy_withheld_reason": (
-            accuracy.reason_hidden if accuracy else "no model registered"
-        ),
+        "route_count": len(PRODUCTION_ROUTES),
+        "format_count": len(capabilities["formats"]),
         "extension_count": len(ALL_EXTENSIONS),
+        "algorithm_family_count": len(capabilities["algorithms"]),
+        "app_version": SERVICE_VERSION,
     }
 
 
@@ -487,7 +455,6 @@ async def dashboard_index(request: Request):
 @router.get("/dashboard/upload", response_class=HTMLResponse)
 async def upload_page(request: Request):
     from config.settings import settings
-    from malguard.core.capability_registry import capability_registry
 
     return templates.TemplateResponse(
         request,
@@ -495,96 +462,9 @@ async def upload_page(request: Request):
         {
             "max_upload_mb": settings.max_upload_size_mb,
             "supported_types": UPLOAD_TYPE_GROUPS,
-            "capabilities": capability_registry.to_summary(),
+            "capabilities": build_capabilities(),
         },
     )
-
-
-#: Office document formats surfaced on the upload page as *planned* inputs.
-#: Empty today: every Office naming that used to live here has landed its
-#: static-analysis capability (.doc/.xls/.ppt, .rtf, .odt/.ods/.odp, and now
-#: .msi) and left this list (see LEGACY_OFFICE_EXTENSIONS, RTF_EXTENSIONS,
-#: ODF_EXTENSIONS and MSI_EXTENSIONS). The tuple stays so ``PLANNED_UPLOADS``
-#: keeps its shape; it must stay apart from the shared extension sets this
-#: list was checked against: ``ALL_EXTENSIONS`` (and therefore the upload
-#: sanitizer) only ever reads the shared sets.
-PLANNED_DOCUMENT_EXTENSIONS: tuple[str, ...] = ()
-
-
-def _types_in_order(order: Sequence[str], members: AbstractSet[str]) -> tuple[str, ...]:
-    """Return ``members`` arranged in ``order``, skipping anything not in it.
-
-    Every extension shown for a currently-accepted type still derives from the
-    shared extension sets, so the page cannot drift from what the upload
-    sanitizer accepts; the display order is fixed separately for readability.
-    """
-    return tuple(item for item in order if item in members)
-
-
-#: Recognised input types presented on the upload page, grouped for readability.
-#:
-#: The extension groups take their *membership* from the shared extension sets
-#: the sanitizer recognises, so the supported groups cannot drift from what the
-#: upload pipeline accepts. ELF naming moved to its accepted "Linux ELF
-#: (static analysis)" group when the ELF analyzer landed, and ``.msi`` moved to
-#: its accepted "Windows Installer (static analysis)" group when the MSI
-#: directory-inventory analyzer landed. This is presentation only: it does not
-#: change what the upload pipeline accepts or how any file type is analysed.
-PLANNED_UPLOADS: tuple[str, ...] = PLANNED_DOCUMENT_EXTENSIONS
-UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    (
-        "Windows",
-        _types_in_order(
-            (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com"),
-            PE_EXTENSIONS,
-        ),
-    ),
-    (
-        "Scripts",
-        _types_in_order(
-            (".ps1", ".bat", ".cmd", ".js", ".jse", ".vbs", ".wsf"),
-            SCRIPT_EXTENSIONS,
-        ),
-    ),
-    ("Documents", _types_in_order((".pdf",), PDF_EXTENSIONS)),
-    (
-        "Office documents (static analysis)",
-        _types_in_order(
-            (".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm"),
-            OOXML_EXTENSIONS,
-        ),
-    ),
-    (
-        "Legacy Office (static analysis)",
-        _types_in_order((".doc", ".xls", ".ppt"), LEGACY_OFFICE_EXTENSIONS),
-    ),
-    (
-        "Rich Text (static analysis)",
-        _types_in_order((".rtf",), RTF_EXTENSIONS),
-    ),
-    (
-        "OpenDocument (static analysis)",
-        _types_in_order((".odt", ".ods", ".odp"), ODF_EXTENSIONS),
-    ),
-    (
-        "Linux ELF (static analysis)",
-        _types_in_order((".elf", ".so"), ELF_EXTENSIONS),
-    ),
-    (
-        "Windows Installer (static analysis)",
-        _types_in_order((".msi",), MSI_EXTENSIONS),
-    ),
-    (
-        "Archives",
-        _types_in_order(
-            (".zip", ".rar", ".7z", ".tar", ".gz"),
-            ARCHIVE_EXTENSIONS,
-        ),
-    ),
-    ("Android", _types_in_order((".apk",), APK_EXTENSIONS)),
-    #: PLANNED_UPLOADS is empty today (see above), so no planned group is
-    #: rendered: a heading with no chips would read as a broken page.
-)
 
 
 #: File types offered as a server-side filter. Derived from the same enum the
@@ -724,17 +604,7 @@ async def about_page(request: Request):
             "feature_count": len(active_model.get("feature_names", [])) if active_model else None,
             "format_count": sum(1 for f in FileType if f is not FileType.UNKNOWN),
             "extension_count": len(ALL_EXTENSIONS),
-            "capabilities": [
-                "PE File Analysis",
-                "APK Analysis",
-                "PDF Analysis",
-                "Script Analysis",
-                "Archive Analysis",
-                "ML Classification",
-                "Risk Engine",
-                "PDF Reports",
-                "Static Analysis",
-            ],
+            "capabilities": build_capabilities(),
         },
     )
 
@@ -742,12 +612,11 @@ async def about_page(request: Request):
 @router.get("/dashboard/models", response_class=HTMLResponse)
 async def models_page(request: Request):
     registry = ModelRegistry()
-    # Whole inventory, not one contract: the universal model is retired from PE
-    # production, so a page filtered to ``target_analyzer='universal'`` would
-    # show a registry that does not exist. Compatibility is resolved per model
-    # from its own target_analyzer so every card states its own population.
     all_models = registry.list_models()
     all_models.sort(key=lambda m: (m.get("name", ""), m.get("version", "")))
+
+    caps = build_capabilities()
+
     return templates.TemplateResponse(
         request,
         "models.html",
@@ -757,6 +626,9 @@ async def models_page(request: Request):
                 target: record
                 for target, record in MODEL_COMPATIBILITY.items()
             },
+            "route_matrix": caps["routes"],
+            "family_stats": caps["algorithms"],
+            "capabilities": caps,
         },
     )
 
@@ -806,6 +678,15 @@ async def analysis_detail(request: Request, analysis_id: str):
     capability = model_capability(response.model_name, response.model_version)
     view = capability_view(capability)
 
+    # Cases the analyst may link this analysis to (ownership-scoped).
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    available_cases = case_store.list_cases(
+        owner=principal,
+        include_all=bool(principal and is_admin(principal)),
+        limit=100,
+        offset=0,
+    )
+
     # An ML result that never happened must not borrow a model's numbers. When ML
     # abstained there is no scoring model, so there is no capability to show and no
     # capability *label* either -- the honest statement is the refusal sentence plus
@@ -824,6 +705,11 @@ async def analysis_detail(request: Request, analysis_id: str):
         "analysis_detail.html",
         {
             "result": _render_safe_response(response),
+            "security_intelligence": (
+                (result.analysis_evidence or {}).get("security_intelligence")
+                if isinstance(result.analysis_evidence, dict)
+                else None
+            ),
             "top_features": top_features,
             "local": response.local_explanation,
             "explanation_state": explanation_state,
@@ -834,5 +720,127 @@ async def analysis_detail(request: Request, analysis_id: str):
             "ml_declined": ml_declined,
             "ml_declined_message": declined_message,
             "not_validated_message": NOT_VALIDATED_FOR_FORMAT_SUBTYPE,
+            "available_cases": available_cases,
+        },
+    )
+
+
+@router.post("/dashboard/analysis/{analysis_id}/cases", response_class=HTMLResponse)
+async def link_analysis_to_case_page(request: Request, analysis_id: str):
+    """Server-side: link an analysis to a selected case, then return to detail."""
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="authentication required")
+    form = await request.form()
+    case_id = (form.get("case_id") or "").strip()
+    if not case_id:
+        raise HTTPException(status_code=400, detail="case_id required")
+    try:
+        authorize_analysis(
+            principal,
+            analysis_id,
+            owner_id=analysis_store.owner_identity_of(analysis_id),
+        )
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=404, detail="Analysis not found") from exc
+    ok = case_store.link_analysis(case_id, analysis_id, owner=principal)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Case not found")
+    return RedirectResponse(url=f"/dashboard/analysis/{analysis_id}", status_code=303)
+
+
+# ------------------------------------------------- investigation workspace
+
+def _cases_visible(request: Request, *, status: str | None = None):
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    return case_store.list_cases(
+        owner=principal,
+        include_all=bool(principal and is_admin(principal)),
+        status=status,
+        limit=200,
+        offset=0,
+    )
+
+
+@router.get("/dashboard/cases/new", response_class=HTMLResponse)
+async def new_case_page(request: Request):
+    """Create investigation case form."""
+    return templates.TemplateResponse(
+        request,
+        "cases_new.html",
+        {},
+    )
+
+
+@router.post("/dashboard/cases", response_class=HTMLResponse)
+async def create_case_page(request: Request):
+    """Server-side case creation, then redirect to the case detail."""
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="authentication required")
+    form = await request.form()
+    title = (form.get("title") or "").strip()
+    description = (form.get("description") or "").strip()
+    status = (form.get("status") or "open").strip()
+    try:
+        case = case_store.create_case(
+            title=title,
+            description=description,
+            status=status,
+            owner=principal,
+        )
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "cases_new.html",
+            {"error": str(exc), "title": title, "description": description, "status": status},
+            status_code=400,
+        )
+    return RedirectResponse(url=f"/dashboard/cases/{case.case_id}", status_code=303)
+
+
+@router.get("/dashboard/cases", response_class=HTMLResponse)
+async def cases_page(request: Request):
+    """Investigation cases listing."""
+    cases = _cases_visible(request)
+    return templates.TemplateResponse(
+        request,
+        "cases.html",
+        {
+            "cases": cases,
+        },
+    )
+
+
+@router.get("/dashboard/cases/{case_id}", response_class=HTMLResponse)
+async def case_detail_page(request: Request, case_id: str):
+    """Single investigation case: details, linked analyses, evidence, timeline."""
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    case = case_store.get_case(case_id, owner=principal)
+    if case is None:
+        raise HTTPException(status_code=404, detail="Case not found")
+
+    # Evidence for each linked analysis, ownership-scoped.
+    owner_user_id = principal.user_id if principal else None
+    include_all = bool(principal and is_admin(principal))
+    analyses_evidence = {}
+    for analysis_id in case.related_analysis_ids:
+        page = analysis_store.list_evidence(
+            analysis_id,
+            owner_user_id=owner_user_id,
+            include_all=include_all,
+            limit=200,
+            offset=0,
+        )
+        analyses_evidence[analysis_id] = list((page or {}).get("items") or [])
+
+    timeline = case_store.timeline(case_id, owner=principal)
+    return templates.TemplateResponse(
+        request,
+        "case_detail.html",
+        {
+            "case": case,
+            "analyses_evidence": analyses_evidence,
+            "timeline": timeline,
         },
     )

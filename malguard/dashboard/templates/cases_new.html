@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_state %}
+{% block title %}New Investigation Case{% endblock %}
+{% block nav_cases %}active{% endblock %}
+{% block content %}
+<div class="max-w-xl">
+    <h1 class="text-2xl font-bold text-surface-900 mb-2">New Investigation Case</h1>
+    <p class="text-surface-500 mb-6">Create a case to group related analyses, record notes, and export an evidence package.</p>
+
+    {% if error %}
+    <div class="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm">{{ error }}</div>
+    {% endif %}
+
+    <form method="POST" action="/dashboard/cases" class="space-y-4">
+        <div>
+            <label class="block text-xs text-surface-500 uppercase mb-1">Title</label>
+            <input name="title" type="text" value="{{ title or '' }}" required
+                class="w-full border border-surface-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+            <label class="block text-xs text-surface-500 uppercase mb-1">Description</label>
+            <textarea name="description" rows="3" value-placeholder="What is this investigation about?"
+                class="w-full border border-surface-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">{{ description or '' }}</textarea>
+        </div>
+        <div>
+            <label class="block text-xs text-surface-500 uppercase mb-1">Status</label>
+            <select name="status" class="w-full border border-surface-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                <option value="open" {% if status == 'open' %}selected{% endif %}>Open</option>
+                <option value="in_progress" {% if status == 'in_progress' %}selected{% endif %}>In Progress</option>
+                <option value="closed" {% if status == 'closed' %}selected{% endif %}>Closed</option>
+            </select>
+        </div>
+        <div class="pt-2">
+            <a href="/dashboard/cases" class="text-surface-500 hover:text-surface-700 underline">Cancel</a>
+            <button type="submit" class="mg-btn mg-btn-primary">Create Case</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_pill, empty_state %}
+{% block title %}Investigation Cases{% endblock %}
+{% block nav_cases %}active{% endblock %}
+{% block content %}
+<div class="space-y-5">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+            <h1 class="text-2xl font-bold text-surface-900">Investigation Cases</h1>
+            <p class="text-surface-500 mt-1">Group linked analyses, add notes, and export an evidence package.</p>
+        </div>
+        <a href="/dashboard/cases/new" class="mg-btn mg-btn-primary">
+            <svg class="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M12 4v16m8-8H4"/></svg>
+            New Case
+        </a>
+    </div>
+
+    {% if cases %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+            <thead>
+                <tr class="border-b border-surface-200 text-xs text-surface-500 uppercase">
+                    <th scope="col" class="py-3 pr-4 pl-2">Case</th>
+                    <th scope="col" class="py-3 pr-4">Status</th>
+                    <th scope="col" class="py-3 pr-4 text-right">Analyses</th>
+                    <th scope="col" class="py-3 pr-4 text-right">Updated</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-surface-100">
+                {% for c in cases %}
+                <tr class="hover:bg-surface-50 transition-colors group">
+                    <td class="py-3 pr-4 pl-2">
+                        <div class="font-medium text-surface-900">{{ c.title }}</div>
+                        <div class="text-xs text-surface-500">{{ c.case_id }} · {{ c.case_number }}</div>
+                    </td>
+                    <td class="py-3 pr-4">
+                        {{ status_pill(c.status) }}
+                    </td>
+                    <td class="py-3 pr-4 text-right text-surface-700">{{ c.linked_analyses|length }}</td>
+                    <td class="py-3 pr-4 text-right text-surface-500 text-xs">
+                        {{ c.updated_at[:16] if c.updated_at else '—' }}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    {{ empty_state(
+        "No investigation cases yet",
+        "Create a case to group related analyses, record notes, and export an evidence package.",
+        action_url="/dashboard/cases/new",
+        action_label="New Case",
+    ) }}
+    {% endif %}
+</div>
+{% endblock %}

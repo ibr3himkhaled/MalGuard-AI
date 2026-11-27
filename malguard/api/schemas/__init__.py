@@ -104,6 +104,9 @@ class AnalysisResponse(BaseModel):
     ml_confidence: float | None
     model_name: str | None
     model_version: str | None = None
+    #: Non-null only when the automatic winner failed and a different verified
+    #: candidate on the same route produced this result. Names both models.
+    ml_fallback: dict | None = None
     feature_schema_id: str | None = None
     schema_id: str | None = None
     breakdown: list[RiskFindingSchema]
@@ -278,3 +281,102 @@ class HistoryPageSchema(BaseModel):
     #: Echo of the effective filters, after validation. A client echoes these
     #: rather than the raw request so a rejected value is never re-sent.
     applied_filters: dict[str, str | None]
+
+
+class CaseStatus(str):
+    #: Case lifecycle statuses. ``closed`` can be reopened.
+    OPEN = "open"
+    IN_PROGRESS = "in_progress"
+    CLOSED = "closed"
+
+
+class CaseCreateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=256)
+    description: str = Field(default="", max_length=4000)
+    status: str = Field(default="open")
+
+
+class CaseUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=256)
+    description: str | None = Field(default=None, max_length=4000)
+    status: str | None = Field(default=None)
+
+
+class CaseResponse(BaseModel):
+    case_id: str
+    case_number: str
+    title: str
+    description: str
+    status: str
+    owner_username: str | None = None
+    created_at: str
+    updated_at: str
+    closed_at: str | None = None
+    linked_analyses: list[str] = Field(default_factory=list)
+    analyst_notes: list[str] = Field(default_factory=list)
+
+
+class CaseListResponse(BaseModel):
+    items: list[CaseResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class LinkAnalysisRequest(BaseModel):
+    analysis_id: str = Field(min_length=1)
+
+
+class NoteCreateRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class NoteResponse(BaseModel):
+    id: str
+    content: str
+    created_by: str | None = None
+    created_at: str
+
+
+class TimelineEventResponse(BaseModel):
+    event_id: str
+    timestamp: str
+    event_type: str
+    description: str
+    actor: str | None = None
+    reference_id: str | None = None
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+class TimelineResponse(BaseModel):
+    case_id: str
+    events: list[TimelineEventResponse]
+
+
+class ExportResponse(BaseModel):
+    case_id: str
+    case_number: str
+    zip_download_url: str
+    manifest_entries: int
+    custody_chain_valid: bool
+
+
+class EvidenceItemSchema(BaseModel):
+    evidence_id: str
+    engine: str
+    component: str
+    finding_type: str
+    indicator_type: str | None = None
+    indicator_value: str | None = None
+    severity: str
+    confidence: str | None = None
+    source: str | None = None
+    attck_technique_id: str | None = None
+    observed_at: str | None = None
+
+
+class CaseEvidenceResponse(BaseModel):
+    case_id: str
+    analyses: dict[str, list[EvidenceItemSchema]]
+    total_evidence: int
+

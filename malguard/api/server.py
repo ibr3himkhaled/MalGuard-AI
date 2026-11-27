@@ -11,7 +11,17 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from config.settings import settings
-from malguard.api.routes import analyze, auth, datasets, health, models, reports
+from malguard.api.routes import (
+    analyze,
+    auth,
+    cases,
+    datasets,
+    health,
+    models,
+    reports,
+    security_intelligence,
+    ui,
+)
 from malguard.common.utils.file_utils import cleanup_orphaned_uploads
 from malguard.common.utils.logger import get_logger, setup_logging
 from malguard.core.exceptions import (
@@ -22,6 +32,7 @@ from malguard.core.exceptions import (
 )
 from malguard.db.bootstrap import bootstrap_database, drain_database
 from malguard.execution.pool import analysis_pool
+from malguard.frontend.spa import register_spa
 from malguard.security.headers import SecurityHeadersMiddleware
 from malguard.security.middleware import SecurityMiddleware
 
@@ -150,16 +161,28 @@ def create_app() -> FastAPI:
     async def root():
         return RedirectResponse(url="/dashboard")
 
+    # The built React console is registered before the Jinja router so its
+    # production paths win. With no build (or MALGUARD_FRONTEND_LEGACY=1) the
+    # existing templates keep serving, which is the rollback path.
+    register_spa(app)
+
     from malguard.dashboard.routes import router as dashboard_router
 
     app.include_router(dashboard_router)
 
     app.include_router(health.router, prefix="/api/v1", tags=["health"])
+    app.include_router(ui.router, prefix="/api/v1", tags=["ui"])
     app.include_router(auth.router)
     app.include_router(analyze.router, prefix="/api/v1/analyze", tags=["analyze"])
     app.include_router(models.router, prefix="/api/v1/models", tags=["models"])
     app.include_router(datasets.router, prefix="/api/v1/datasets", tags=["datasets"])
     app.include_router(reports.router, prefix="/api/v1/reports", tags=["reports"])
+    app.include_router(cases.router, prefix="/api/v1/cases", tags=["investigation"])
+    app.include_router(
+        security_intelligence.router,
+        prefix="/api/v1/security-intelligence",
+        tags=["security-intelligence"],
+    )
 
     return app
 
