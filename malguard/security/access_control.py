@@ -482,6 +482,21 @@ POLICY: tuple[Rule, ...] = (
         "default",
         "evidence-backed threat relationship graph",
     ),
+    # -- authenticated: cross-analysis similarity ---------------------------------
+    _rule(
+        "GET",
+        "/api/v1/similarity/samples/{sample_id}/similar",
+        "authenticated",
+        "default",
+        "find samples similar to one sample",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/similarity/clusters",
+        "authenticated",
+        "default",
+        "list similarity clusters",
+    ),
     # -- authenticated: dashboard pages ----------------------------------
     _rule("GET", "/dashboard", "authenticated", "default", "dashboard"),
     _rule("GET", "/dashboard/upload", "authenticated", "default", "upload page"),

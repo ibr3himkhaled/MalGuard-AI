@@ -31,7 +31,7 @@ from typing import Any
 
 from config.settings import settings
 from malguard.api.analysis_store import analysis_store
-from malguard.common.constants import AnalysisStatus
+from malguard.common.constants import AnalysisStatus, Verdict
 from malguard.common.types import AnalysisResult
 from malguard.common.utils.logger import get_logger
 from malguard.core.events import event_bus
@@ -47,7 +47,9 @@ from malguard.evidence.trace import (
 )
 from malguard.execution.contracts import AnalysisJob, WorkerOutcome
 from malguard.execution.pool import WorkerPool, analysis_pool
+from malguard.forensics.similarity import SimilarityFingerprinter
 from malguard.ml.inference import InferenceService, UnsupportedFileType
+from malguard.ml.model_selection import ModelSelectionManager
 from malguard.ml.pe_subtypes import detect_pe_subtype
 from malguard.ml.schema import FeatureSchemaMismatch
 from malguard.monitoring.metrics import (
@@ -61,6 +63,8 @@ from malguard.monitoring.metrics import (
 )
 from malguard.risk.engine import risk_engine
 from malguard.risk.explainer import risk_explainer
+from malguard.security.quarantine import QuarantineManager
+from malguard.security_intelligence.pipeline import SecurityIntelligenceService
 
 #: APK static inference through the experimental v0.3.0 candidate.
 #: The ``src`` directory is not a package, so it is added to sys.path lazily
@@ -253,6 +257,27 @@ def cleanup_upload(path: Path) -> None:
         logger.warning("Failed to delete %s", path)
 
 
+def _quarantine_if_malicious(storage_path: Path, verdict: str) -> bool:
+    """Copy a malicious upload into quarantine; return whether a copy exists.
+
+    SEC-20. Disabled by default because retaining malware is a storage and
+    retention policy, not a detection behaviour. The copy is non-destructive:
+    the upload area is cleaned up by :func:`cleanup_upload` either way, so this
+    only decides whether the sample survives that cleanup.
+
+    A retention failure must never turn a recorded verdict into a failed
+    analysis, so it is logged and reported as "not quarantined".
+    """
+    if not settings.quarantine_malicious or verdict != Verdict.MALICIOUS.value:
+        return False
+    try:
+        QuarantineManager().quarantine_file(storage_path)
+    except Exception:  # noqa: BLE001 - retention must not fail the verdict
+        logger.exception("quarantine failed for %s", storage_path)
+        return False
+    return True
+
+
 @dataclass(frozen=True)
 class JobContext:
     safe_name: str
@@ -270,6 +295,8 @@ class AnalysisExecutor:
             max_workers=MAX_RELAY_THREADS, thread_name_prefix="malguard-relay"
         )
         self.inference_service = InferenceService()
+        self.selection_manager = ModelSelectionManager()
+        self.security_intelligence = SecurityIntelligenceService()
 
     def refresh_models(self) -> None:
         """Make this API process observe a lifecycle change it just made.
@@ -294,6 +321,24 @@ class AnalysisExecutor:
             record_registry_refresh_failure()
             logger.exception("Model refresh failed")
             raise
+    def _resolve_selected_model(
+        self, target_analyzer: str
+    ) -> tuple[str, str, Path] | None:
+        """Resolve the selected candidate for a route via the model selection
+        manager.
+
+        Returns ``(model_name, model_version, sidecar_path)`` or ``None`` when
+        no eligible candidate exists -- ML is withheld, static analysis
+        continues, no silent activation.
+        """
+        resolved = self.selection_manager.resolve_for_inference(target_analyzer)
+        if resolved is None:
+            return None
+        model_dir = Path(self.selection_manager.model_dir)
+        sidecar_path = (
+            model_dir / f"{resolved['model_name']}_v{resolved['model_version']}.json"
+        )
+        return resolved["model_name"], resolved["model_version"], sidecar_path
 
     # ------------------------------------------------------------- capacity
 
@@ -507,6 +552,58 @@ class AnalysisExecutor:
             stages.put({"event": "stage", "stage": "risk_assessment"})
             progress = 5
 
+            # --- Security Intelligence Layer ---
+            # Run independent evidence engines (YARA, IOC, capa, ATT&CK) on the
+            # file, correlate findings, and extend the risk assessment. Every
+            # engine is best-effort: a failure here never fails the analysis.
+            si_result = None
+            try:
+                si_result = self.security_intelligence.analyze(
+                    analysis_id=job.analysis_id,
+                    file_sha256=context.file_hash,
+                    file_type=job.file_type,
+                    storage_path=job.storage_path,
+                    features=features,
+                    ml_result=ml_result,
+                    baseline_risk_result=risk_result,
+                )
+            except Exception:  # noqa: BLE001 - never fail analysis on SI
+                logger.exception(
+                    "Security intelligence analysis failed for %s", job.analysis_id
+                )
+
+            # --- Similarity fingerprints ---
+            # Generate while the sample file still exists (before cleanup).
+            # Fingerprint failure is logged and skipped; it never fails the
+            # analysis.
+            try:
+                storage_path = Path(job.storage_path)
+                if storage_path.is_file():
+                    data = storage_path.read_bytes()
+                    fps = SimilarityFingerprinter().fingerprint(
+                        data=data,
+                        features=features,
+                        file_type=job.file_type,
+                        file_subtype=pe_subtype,
+                    )
+                    result_fingerprints = [
+                        {
+                            "algorithm": fp.algorithm,
+                            "algorithm_version": fp.algorithm_version,
+                            "fingerprint_value": fp.fingerprint_value,
+                            "similarity_threshold": fp.similarity_threshold,
+                            "feature_summary": fp.feature_summary,
+                        }
+                        for fp in fps
+                    ]
+                else:
+                    result_fingerprints = None
+            except Exception:  # noqa: BLE001 - fingerprinting must not fail analysis
+                logger.exception(
+                    "Fingerprinting failed for %s", job.analysis_id
+                )
+                result_fingerprints = None
+
             diagnostics = self._diagnose(features, job.file_type, outcome.extraction)
             self._record_diagnostics(trace, diagnostics)
             progress = 6
@@ -577,10 +674,16 @@ class AnalysisExecutor:
             extraction_provenance=outcome.extraction if outcome else None,
             feature_diagnostics=diagnostics.as_dict() if diagnostics else None,
             analysis_trace=trace.as_dict(),
-            analysis_evidence=(evidence.as_dict() if evidence is not None else None),
+            analysis_evidence=(
+                {**evidence.as_dict(), "security_intelligence": si_result.to_dict()}
+                if evidence is not None and si_result is not None
+                else (si_result.to_dict() if si_result is not None else None)
+            ),
+            similarity_fingerprints=result_fingerprints,
         )
         self._attach_consistency(analysis_result, job.analysis_id)
-        analysis_store.save(job.analysis_id, analysis_result)
+        quarantined = _quarantine_if_malicious(Path(job.storage_path), analysis_result.verdict)
+        analysis_store.save(job.analysis_id, analysis_result, quarantined=quarantined)
         # Record successful completion metrics
         record_analysis_completed(time.monotonic() - start_time)
         return {
@@ -718,7 +821,7 @@ class AnalysisExecutor:
         try:
             return (
                 self.inference_service.predict(
-                    features, file_type=file_type, target_analyzer=target
+                    features, file_type=file_type, target_analyzer=target  # type: ignore[arg-type]
                 ),
                 None,
                 "predicted",
@@ -758,29 +861,30 @@ class AnalysisExecutor:
             maybe_refresh_on_generation_change(self.inference_service)
             # Compatibility gate (raises UnsupportedFileType without a record).
             self.inference_service.check("pdf", "pdf")
+            resolved = self._resolve_selected_model("pdf")
+            if resolved is None:
+                logger.info("no eligible PDF model; ML withheld for %s", file_name)
+                return None, "no eligible PDF model registered", "withheld"
+            model_name, model_version, sidecar_path = resolved
             engine = self.inference_service.engine
-            record = engine.registry.get_active_for_analyzer("pdf")
-            if record is None:
-                logger.info("no active PDF model; ML withheld for %s", file_name)
-                return None, "no active PDF model registered", "withheld"
-            threshold = self._legacy_threshold(record)
+            threshold = self._legacy_threshold(sidecar_path)
             if threshold is None:
                 logger.warning(
-                    "active PDF model %s v%s declares no usable threshold; "
+                    "selected PDF model %s v%s declares no usable threshold; "
                     "ML withheld for %s",
-                    record.name,
-                    record.version,
+                    model_name,
+                    model_version,
                     file_name,
                 )
                 return (
                     None,
-                    "active PDF model declares no usable threshold",
+                    "selected PDF model declares no usable threshold",
                     "withheld",
                 )
             result = engine.predict(
-                features,
-                model_name=record.name,
-                model_version=record.version,
+                features,  # type: ignore[arg-type]
+                model_name=model_name,
+                model_version=model_version,
                 enforce_pe_subtypes=False,
             )
             if result.confidence is None:
@@ -791,8 +895,8 @@ class AnalysisExecutor:
             logger.info(
                 "PDF model %s v%s scored %s: probability=%.4f threshold=%.4f "
                 "prediction=%s",
-                record.name,
-                record.version,
+                model_name,
+                model_version,
                 file_name,
                 result.confidence,
                 threshold,
@@ -907,7 +1011,8 @@ class AnalysisExecutor:
                 language_eligible=result.language_eligible,
             )
             logger.info(
-                "Script v0.1.0 scored %s: probability=%.4f threshold=%.4f prediction=%s language=%s",
+                "Script v0.1.0 scored %s: probability=%.4f threshold=%.4f "
+                "prediction=%s language=%s",
                 file_name,
                 result.probability,
                 result.threshold,
@@ -1035,32 +1140,33 @@ class AnalysisExecutor:
             features = extract_document_malware_features(
                 Path(storage_path).read_bytes()
             )
-            engine = self.inference_service.engine
-            record = engine.registry.get_active_for_analyzer(target_analyzer)
-            if record is None:
-                logger.info("no active %s model; ML withheld for %s", label, file_name)
-                return None, f"no active {label.lower()} model registered", "withheld"
-            threshold = self._legacy_threshold(record)
+            resolved = self._resolve_selected_model(target_analyzer)
+            if resolved is None:
+                logger.info("no eligible %s model; ML withheld for %s", label, file_name)
+                return None, f"no eligible {label.lower()} model registered", "withheld"
+            model_name, model_version, sidecar_path = resolved
+            threshold = self._legacy_threshold(sidecar_path)
             if threshold is None:
                 # Fail closed: a model without a usable declared threshold must
                 # not fall back to the estimator's default decision rule.
                 logger.warning(
-                    "active %s model %s v%s declares no usable threshold; "
+                    "selected %s model %s v%s declares no usable threshold; "
                     "ML withheld for %s",
                     label,
-                    record.name,
-                    record.version,
+                    model_name,
+                    model_version,
                     file_name,
                 )
                 return (
                     None,
-                    f"active {label.lower()} model declares no usable threshold",
+                    f"selected {label.lower()} model declares no usable threshold",
                     "withheld",
                 )
+            engine = self.inference_service.engine
             result = engine.predict(
-                features,
-                model_name=record.name,
-                model_version=record.version,
+                features,  # type: ignore[arg-type]  # type: ignore[arg-type]
+                model_name=model_name,
+                model_version=model_version,
                 enforce_pe_subtypes=False,
             )
             if result.confidence is None:
@@ -1072,8 +1178,8 @@ class AnalysisExecutor:
                 "%s model %s v%s scored %s: probability=%.4f "
                 "threshold=%.4f prediction=%s",
                 label,
-                record.name,
-                record.version,
+                model_name,
+                model_version,
                 file_name,
                 result.confidence,
                 threshold,
@@ -1123,27 +1229,28 @@ class AnalysisExecutor:
             from malguard.ml.powerpoint_features import extract_ppt_features
 
             features = extract_ppt_features(Path(storage_path).read_bytes())
-            engine = self.inference_service.engine
-            record = engine.registry.get_active_for_analyzer("legacy_powerpoint")
-            if record is None:
-                logger.info("no active legacy PowerPoint model; ML withheld for %s", file_name)
-                return None, "no active legacy PowerPoint model registered", "withheld"
-            threshold = self._legacy_threshold(record)
+            resolved = self._resolve_selected_model("legacy_powerpoint")
+            if resolved is None:
+                logger.info("no eligible legacy PowerPoint model; ML withheld for %s", file_name)
+                return None, "no eligible legacy PowerPoint model registered", "withheld"
+            model_name, model_version, sidecar_path = resolved
+            threshold = self._legacy_threshold(sidecar_path)
             if threshold is None:
                 logger.warning(
-                    "active legacy PowerPoint model %s v%s declares no usable "
+                    "selected legacy PowerPoint model %s v%s declares no usable "
                     "threshold; ML withheld for %s",
-                    record.name, record.version, file_name,
+                    model_name, model_version, file_name,
                 )
                 return (
                     None,
-                    "active legacy PowerPoint model declares no usable threshold",
+                    "selected legacy PowerPoint model declares no usable threshold",
                     "withheld",
                 )
+            engine = self.inference_service.engine
             result = engine.predict(
-                features,
-                model_name=record.name,
-                model_version=record.version,
+                features,  # type: ignore[arg-type]
+                model_name=model_name,
+                model_version=model_version,
                 enforce_pe_subtypes=False,
             )
             if result.confidence is None:
@@ -1153,7 +1260,7 @@ class AnalysisExecutor:
             logger.info(
                 "Legacy PowerPoint model %s v%s scored %s: probability=%.4f "
                 "threshold=%.4f prediction=%s",
-                record.name, record.version, file_name,
+                model_name, model_version, file_name,
                 result.confidence, threshold, result.prediction,
             )
             return result, None, "predicted"
@@ -1191,6 +1298,7 @@ class AnalysisExecutor:
             return None, "no storage path for OOXML analysis", "unavailable"
         try:
             from pathlib import Path as _Path
+
             from malguard.analyzers.ooxml.package import inspect_package
             from malguard.ml.ooxml_document_features import features_from_summary
             from malguard.ml.ooxml_document_schema import TARGET_BY_SUBTYPE
@@ -1257,7 +1365,7 @@ class AnalysisExecutor:
             # The routing decision is the compatibility + structural-subtype
             # gate. It may select only the dedicated contract for this subtype.
             decision = self.inference_service.route(
-                features, file_type="ooxml", structural_subtype=subtype
+                features, file_type="ooxml", structural_subtype=subtype  # type: ignore[arg-type]
             )
             if not decision.may_predict:
                 reason = decision.headline or (
@@ -1287,54 +1395,37 @@ class AnalysisExecutor:
                 )
             self.inference_service.check("ooxml", target)
 
-            engine = self.inference_service.engine
-            record = engine.registry.get_active_for_analyzer(target)
-            if record is None:
-                logger.info("no active %s model; ML withheld for %s", target, file_name)
-                return None, f"no active {target} model registered", "withheld"
-            if (
-                record.name != decision.candidate.name
-                or record.version != decision.candidate.version
-            ):
-                logger.warning(
-                    "OOXML routing selected %s v%s but the active %s model is %s "
-                    "v%s; withholding",
-                    decision.candidate.name,
-                    decision.candidate.version,
-                    target,
-                    record.name,
-                    record.version,
-                )
-                return (
-                    None,
-                    "OOXML routing and the active registry record disagree",
-                    "withheld",
-                )
-            threshold = self._legacy_threshold(record)
+            resolved = self._resolve_selected_model(target)
+            if resolved is None:
+                logger.info("no eligible %s model; ML withheld for %s", target, file_name)
+                return None, f"no eligible {target} model registered", "withheld"
+            model_name, model_version, sidecar_path = resolved
+            threshold = self._legacy_threshold(sidecar_path)
             if threshold is None:
                 logger.warning(
-                    "active %s model %s v%s declares no usable threshold; ML "
+                    "selected %s model %s v%s declares no usable threshold; ML "
                     "withheld for %s",
                     target,
-                    record.name,
-                    record.version,
+                    model_name,
+                    model_version,
                     file_name,
                 )
                 return (
                     None,
-                    f"active {target} model declares no usable threshold",
+                    f"selected {target} model declares no usable threshold",
                     "withheld",
                 )
+            engine = self.inference_service.engine
             result = engine.predict(
-                features,
-                model_name=record.name,
-                model_version=record.version,
+                features,  # type: ignore[arg-type]
+                model_name=model_name,
+                model_version=model_version,
                 enforce_pe_subtypes=False,
             )
             if result.confidence is None:
                 return None, f"{target} model produced no probability", "unavailable"
             would = int(result.confidence >= threshold)
-            if self._report_only_flag(record):
+            if self._report_only_flag(sidecar_path):
                 result.report_only = True
                 result.shadow_prediction = would
                 result.prediction = 0
@@ -1344,8 +1435,8 @@ class AnalysisExecutor:
                     "%s: probability=%.4f threshold=%.4f would-be=%s "
                     "(shadow mode: not enforced)",
                     target,
-                    record.name,
-                    record.version,
+                    model_name,
+                    model_version,
                     subtype,
                     file_name,
                     result.confidence,
@@ -1359,8 +1450,8 @@ class AnalysisExecutor:
                 "%s model %s v%s scored %s (structural_subtype=%s): "
                 "probability=%.4f threshold=%.4f prediction=%s",
                 target,
-                record.name,
-                record.version,
+                model_name,
+                model_version,
                 file_name,
                 subtype,
                 result.confidence,
@@ -1402,9 +1493,9 @@ class AnalysisExecutor:
             return None, "no storage path for MSI analysis", "unavailable"
         try:
             from pathlib import Path as _Path
+
             from malguard.analyzers.msi.package import inspect_msi_file
             from malguard.ml.msi_document_features import extract_msi_ml_features
-            from malguard.ml.msi_document_schema import MSI_SCHEMA
 
             path = _Path(storage_path)
             # Structural identification: confirm the package is a genuine MSI
@@ -1434,33 +1525,34 @@ class AnalysisExecutor:
             # Compatibility gate: only the msi contract may score MSI files.
             self.inference_service.check("msi", "msi")
 
-            engine = self.inference_service.engine
-            record = engine.registry.get_active_for_analyzer("msi")
-            if record is None:
-                logger.info("no active MSI model; ML withheld for %s", file_name)
-                return None, "no active MSI model registered", "withheld"
-            threshold = self._legacy_threshold(record)
+            resolved = self._resolve_selected_model("msi")
+            if resolved is None:
+                logger.info("no eligible MSI model; ML withheld for %s", file_name)
+                return None, "no eligible MSI model registered", "withheld"
+            model_name, model_version, sidecar_path = resolved
+            threshold = self._legacy_threshold(sidecar_path)
             if threshold is None:
                 logger.warning(
-                    "active MSI model %s v%s declares no usable threshold; "
+                    "selected MSI model %s v%s declares no usable threshold; "
                     "ML withheld for %s",
-                    record.name, record.version, file_name,
+                    model_name, model_version, file_name,
                 )
                 return (
                     None,
-                    "active MSI model declares no usable threshold",
+                    "selected MSI model declares no usable threshold",
                     "withheld",
                 )
+            engine = self.inference_service.engine
             result = engine.predict(
-                features,
-                model_name=record.name,
-                model_version=record.version,
+                features,  # type: ignore[arg-type]
+                model_name=model_name,
+                model_version=model_version,
                 enforce_pe_subtypes=False,
             )
             if result.confidence is None:
                 return None, "MSI model produced no probability", "unavailable"
             would = int(result.confidence >= threshold)
-            if self._report_only_flag(record):
+            if self._report_only_flag(sidecar_path):
                 result.report_only = True
                 result.shadow_prediction = would
                 result.prediction = 0
@@ -1469,7 +1561,7 @@ class AnalysisExecutor:
                     "MSI model %s v%s (report-only) scored %s: "
                     "probability=%.4f threshold=%.4f would-be=%s "
                     "(shadow mode: not enforced)",
-                    record.name, record.version, file_name,
+                    model_name, model_version, file_name,
                     result.confidence, threshold,
                     "malicious" if would else "benign",
                 )
@@ -1479,7 +1571,7 @@ class AnalysisExecutor:
             logger.info(
                 "MSI model %s v%s scored %s: probability=%.4f "
                 "threshold=%.4f prediction=%s",
-                record.name, record.version, file_name,
+                model_name, model_version, file_name,
                 result.confidence, threshold, result.prediction,
             )
             return result, None, "predicted"
@@ -1542,12 +1634,13 @@ class AnalysisExecutor:
         fmt = None
         try:
             from pathlib import Path as _Path
-            from malguard.ml.archive_zip_features import extract_zip_features
-            from malguard.ml.archive_rar_features import extract_rar_features
+
             from malguard.ml.archive_7z_features import extract_sevenzip_features
-            from malguard.ml.archive_tar_features import extract_tar_features
             from malguard.ml.archive_gzip_features import extract_gzip_features
-            from malguard.ml.archive_schemas import TARGET_BY_FORMAT
+            from malguard.ml.archive_rar_features import extract_rar_features
+            from malguard.ml.archive_schemas import FORMAT_BY_TARGET, TARGET_BY_FORMAT
+            from malguard.ml.archive_tar_features import extract_tar_features
+            from malguard.ml.archive_zip_features import extract_zip_features
 
             path = _Path(storage_path)
             fmt = self._identify_archive_format(path)
@@ -1557,7 +1650,11 @@ class AnalysisExecutor:
                 )
                 return None, "no recognizable archive structure", "withheld"
 
-            target = TARGET_BY_FORMAT[fmt]
+            # Identification returns the target name for 7-Zip ("sevenzip"),
+            # while TARGET_BY_FORMAT is keyed by the short format name ("7z").
+            # Resolve through the inverse map so every format reaches its own
+            # analyzer instead of raising KeyError at serving time.
+            target = TARGET_BY_FORMAT[FORMAT_BY_TARGET[fmt]]
 
             # Extract format-specific features.
             if fmt == "zip":
@@ -1585,35 +1682,36 @@ class AnalysisExecutor:
             # Compatibility gate: only the matching archive contract may score.
             self.inference_service.check("archive", target)
 
-            engine = self.inference_service.engine
-            record = engine.registry.get_active_for_analyzer(target)
-            if record is None:
+            resolved = self._resolve_selected_model(target)
+            if resolved is None:
                 logger.info(
-                    "no active %s model; ML withheld for %s", target, file_name
+                    "no eligible %s model; ML withheld for %s", target, file_name
                 )
-                return None, "no active %s model registered" % target, "withheld"
-            threshold = self._legacy_threshold(record)
+                return None, "no eligible %s model registered" % target, "withheld"
+            model_name, model_version, sidecar_path = resolved
+            threshold = self._legacy_threshold(sidecar_path)
             if threshold is None:
                 logger.warning(
-                    "active %s model %s v%s declares no usable threshold; "
+                    "selected %s model %s v%s declares no usable threshold; "
                     "ML withheld for %s",
-                    target, record.name, record.version, file_name,
+                    target, model_name, model_version, file_name,
                 )
                 return (
                     None,
-                    "active %s model declares no usable threshold" % target,
+                    "selected %s model declares no usable threshold" % target,
                     "withheld",
                 )
+            engine = self.inference_service.engine
             result = engine.predict(
-                features,
-                model_name=record.name,
-                model_version=record.version,
+                features,  # type: ignore[arg-type]
+                model_name=model_name,
+                model_version=model_version,
                 enforce_pe_subtypes=False,
             )
             if result.confidence is None:
                 return None, "%s model produced no probability" % fmt, "unavailable"
             would = int(result.confidence >= threshold)
-            if self._report_only_flag(record):
+            if self._report_only_flag(sidecar_path):
                 result.report_only = True
                 result.shadow_prediction = would
                 result.prediction = 0
@@ -1622,7 +1720,7 @@ class AnalysisExecutor:
                     "%s model %s v%s (report-only) scored %s: "
                     "probability=%.4f threshold=%.4f would-be=%s "
                     "(shadow mode: not enforced)",
-                    fmt, record.name, record.version, file_name,
+                    fmt, model_name, model_version, file_name,
                     result.confidence, threshold,
                     "malicious" if would else "benign",
                 )
@@ -1632,7 +1730,7 @@ class AnalysisExecutor:
             logger.info(
                 "%s model %s v%s scored %s: probability=%.4f "
                 "threshold=%.4f prediction=%s",
-                fmt, record.name, record.version, file_name,
+                fmt, model_name, model_version, file_name,
                 result.confidence, threshold, result.prediction,
             )
             return result, None, "predicted"
@@ -1687,33 +1785,34 @@ class AnalysisExecutor:
             from malguard.ml.powerpoint_features import extract_pptx_features
 
             features = extract_pptx_features(Path(storage_path).read_bytes())
-            engine = self.inference_service.engine
-            record = engine.registry.get_active_for_analyzer("powerpoint_ooxml")
-            if record is None:
-                logger.info("no active PowerPoint OOXML model; ML withheld for %s", file_name)
-                return None, "no active PowerPoint OOXML model registered", "withheld"
-            threshold = self._legacy_threshold(record)
+            resolved = self._resolve_selected_model("powerpoint_ooxml")
+            if resolved is None:
+                logger.info("no eligible PowerPoint OOXML model; ML withheld for %s", file_name)
+                return None, "no eligible PowerPoint OOXML model registered", "withheld"
+            model_name, model_version, sidecar_path = resolved
+            threshold = self._legacy_threshold(sidecar_path)
             if threshold is None:
                 logger.warning(
-                    "active PowerPoint OOXML model %s v%s declares no usable "
+                    "selected PowerPoint OOXML model %s v%s declares no usable "
                     "threshold; ML withheld for %s",
-                    record.name, record.version, file_name,
+                    model_name, model_version, file_name,
                 )
                 return (
                     None,
-                    "active PowerPoint OOXML model declares no usable threshold",
+                    "selected PowerPoint OOXML model declares no usable threshold",
                     "withheld",
                 )
+            engine = self.inference_service.engine
             result = engine.predict(
-                features,
-                model_name=record.name,
-                model_version=record.version,
+                features,  # type: ignore[arg-type]
+                model_name=model_name,
+                model_version=model_version,
                 enforce_pe_subtypes=False,
             )
             if result.confidence is None:
                 return None, "PowerPoint OOXML model produced no probability", "unavailable"
             would = int(result.confidence >= threshold)
-            if self._report_only_flag(record):
+            if self._report_only_flag(sidecar_path):
                 # Shadow (report-only) mode: the score and would-be verdict are
                 # recorded for real-traffic evidence, but nothing is enforced.
                 # ``prediction`` stays 0 so downstream consumers never act on a
@@ -1726,7 +1825,7 @@ class AnalysisExecutor:
                     "PowerPoint OOXML model %s v%s (report-only) scored %s: "
                     "probability=%.4f threshold=%.4f would-be=%s "
                     "(shadow mode: not enforced)",
-                    record.name, record.version, file_name,
+                    model_name, model_version, file_name,
                     result.confidence, threshold,
                     "malicious" if would else "benign",
                 )
@@ -1736,7 +1835,7 @@ class AnalysisExecutor:
             logger.info(
                 "PowerPoint OOXML model %s v%s scored %s: probability=%.4f "
                 "threshold=%.4f prediction=%s",
-                record.name, record.version, file_name,
+                model_name, model_version, file_name,
                 result.confidence, threshold, result.prediction,
             )
             return result, None, "predicted"
@@ -1752,8 +1851,8 @@ class AnalysisExecutor:
             return None, f"{type(exc).__name__}: {exc}", "unavailable"
 
     @staticmethod
-    def _report_only_flag(record) -> bool:
-        """Whether the active model is declared shadow (report-only).
+    def _report_only_flag(sidecar_path: Path) -> bool:
+        """Whether the selected model is declared shadow (report-only).
 
         Read from the model's own sidecar (fail-closed to ``False`` -- a model
         without a declaration enforces its verdict, exactly as before shadow
@@ -1763,15 +1862,14 @@ class AnalysisExecutor:
         import json as _json
 
         try:
-            sidecar = Path(record.file_path).with_suffix(".json")
-            meta = _json.loads(sidecar.read_text(encoding="utf-8-sig"))
+            meta = _json.loads(sidecar_path.read_text(encoding="utf-8-sig"))
             return meta.get("report_only") is True
         except Exception:  # noqa: BLE001 - fail closed
             return False
 
     @staticmethod
-    def _legacy_threshold(record) -> float | None:
-        """The frozen threshold declared by the active legacy document model.
+    def _legacy_threshold(sidecar_path: Path) -> float | None:
+        """The frozen threshold declared by the selected model.
 
         Read from the model's own sidecar in the production registry (the same
         file the registry integrity-verified the artifact against), so the
@@ -1781,8 +1879,7 @@ class AnalysisExecutor:
         import json as _json
 
         try:
-            sidecar = Path(record.file_path).with_suffix(".json")
-            meta = _json.loads(sidecar.read_text(encoding="utf-8-sig"))
+            meta = _json.loads(sidecar_path.read_text(encoding="utf-8-sig"))
             threshold = meta.get("threshold")
             if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
                 return None
@@ -1832,7 +1929,7 @@ class AnalysisExecutor:
             "worker reported a result",
             elapsed_seconds=round(outcome.elapsed_seconds, 3),
             ok=outcome.ok,
-            **({"error_kind": outcome.error_kind} if not outcome.ok else {}),
+            **({"error_kind": outcome.error_kind} if not outcome.ok else {}),  # type: ignore[arg-type]
         )
         for stage_name in outcome.stages:
             stage = _WORKER_STAGE_EVENTS.get(stage_name)
@@ -1879,7 +1976,7 @@ class AnalysisExecutor:
                 TraceStage.EXTRACTION_PROVENANCE,
                 kind,
                 "extraction provenance recorded",
-                **detail,
+                **detail,  # type: ignore[arg-type]
             )
 
     @staticmethod
@@ -1903,6 +2000,8 @@ class AnalysisExecutor:
                     "schema_id": ml_result.schema_id,
                 }
             )
+        if ml_result is not None and getattr(ml_result, "fallback", None):
+            detail["fallback"] = dict(ml_result.fallback)
         if ml_error:
             detail["ml_error"] = ml_error
         kind = {

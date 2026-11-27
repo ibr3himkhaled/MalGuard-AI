@@ -8,8 +8,8 @@ internal filesystem path (see ``docs/database/RECOVERY_AND_BACKUP.md``).
 M2's version of this model declared ``md5`` NOT NULL and ``quarantined`` with
 ``default=True``. Both were wrong for a table that has to hold migrated history:
 legacy analyses have no MD5, and nothing in the corpus has been quarantined.
-SEC-20 (automatic quarantine) remains open, so defaulting it to ``True`` would
-have been a claim the application does not make.
+Automatic quarantine is opt-in (``MALGUARD_QUARANTINE_MALICIOUS``, SEC-20), so
+defaulting it to ``True`` would have been a claim the application does not make.
 """
 
 from __future__ import annotations
@@ -39,3 +39,8 @@ class FileSample(Base, TimestampMixin, UUIDMixin):
     quarantined: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     analyses = relationship("Analysis", back_populates="file_sample")
+    fingerprints = relationship(
+        "SampleFingerprint",
+        back_populates="sample",
+        cascade="all, delete-orphan",
+    )

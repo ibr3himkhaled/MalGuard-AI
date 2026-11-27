@@ -436,3 +436,44 @@ class GraphResponse(BaseModel):
     edge_count: int
 
 
+class SimilarMatchSchema(BaseModel):
+    sample_sha256: str
+    analysis_id: str | None = None
+    file_type: str | None = None
+    file_subtype: str | None = None
+    algorithm: str
+    similarity: float
+    evidence_id: str | None = None
+    first_observed: str | None = None
+    file_name: str | None = None
+    file_size: int | None = None
+    sha256: str | None = None
+
+
+class SimilarMatchesResponse(BaseModel):
+    sample_sha256: str
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
+    matches: list[SimilarMatchSchema]
+    algorithm: str
+
+
+class ClusterMemberSchema(BaseModel):
+    sample_sha256: str
+    file_type: str | None = None
+    file_subtype: str | None = None
+    algorithm: str | None = None
+
+
+class ClusterSchema(BaseModel):
+    cluster_id: str
+    sample_count: int
+    members: list[ClusterMemberSchema]
+
+
+class SimilarClustersResponse(BaseModel):
+    clusters: list[ClusterSchema]
+
+

@@ -418,3 +418,44 @@ export interface GraphResponse {
 }
 
 export type IndicatorType = 'sha256' | 'sha1' | 'md5' | 'ipv4' | 'ipv6' | 'domain' | 'url'
+
+export interface SimilarMatch {
+  sample_sha256: string
+  analysis_id: string | null
+  file_type: string | null
+  file_subtype: string | null
+  algorithm: string
+  similarity: number
+  evidence_id: string | null
+  first_observed: string | null
+  file_name: string | null
+  file_size: number | null
+  sha256: string | null
+}
+
+export interface SimilarMatchesResponse {
+  sample_sha256: string
+  total: number
+  offset: number
+  limit: number
+  has_more: boolean
+  matches: SimilarMatch[]
+  algorithm: string
+}
+
+export interface ClusterMember {
+  sample_sha256: string
+  file_type: string | null
+  file_subtype: string | null
+  algorithm: string | null
+}
+
+export interface Cluster {
+  cluster_id: string
+  sample_count: number
+  members: ClusterMember[]
+}
+
+export interface SimilarClustersResponse {
+  clusters: Cluster[]
+}

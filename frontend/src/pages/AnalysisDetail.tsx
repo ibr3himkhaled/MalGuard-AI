@@ -204,6 +204,60 @@ function EvidenceDisclosure({
   )
 }
 
+function RelatedSamples({
+  analysisId,
+}: {
+  analysisId: string
+}) {
+  const { data, isPending, error, refetch } = useQuery({
+    queryKey: ['similar', analysisId],
+    queryFn: () => api.similarity.similar({ sample_sha256: analysisId, limit: 10 }),
+  })
+
+  if (isPending) return <LoadingBlock rows={3} label="Loading similar samples" />
+  if (error) return <ErrorState message="Failed to load similar samples" onRetry={refetch} />
+
+  const matches = data?.matches ?? []
+  if (matches.length === 0) {
+    return (
+      <Panel eyebrow="Related Samples" title="No similar samples found">
+        No other analyses share fingerprints with this sample.
+      </Panel>
+    )
+  }
+
+  return (
+    <Panel eyebrow="Related Samples" title="Similar samples">
+      <div className="space-y-3">
+        {matches.length > 0 ? matches.slice(0, 8).map((m) => (
+              <div key={m.sample_sha256} className="flex items-center justify-between py-2 border-b border-surface-1 last:border-0">
+                <div>
+                  <div className="font-mono text-[11px] text-ink-2 truncate" title={m.sha256 ?? ''}>
+                    {m.sha256?.slice(0, 16)}…
+                  </div>
+                  <div className="text-[10px] text-text-subtle">
+                    {m.file_type?.toUpperCase()}{m.file_subtype ? ` · ${m.file_subtype}` : ''}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={`/dashboard/analysis/${encodeURIComponent(m.analysis_id || '')}`}
+                    className="text-xs text-brand-600 hover:text-brand-800 underline"
+                  >
+                    View analysis
+                  </a>
+                  <span className="text-xs font-mono text-ink-2">
+                    {((m.similarity ?? 0) * 100).toFixed(0)}% match
+                  </span>
+                </div>
+              </div>
+            ))
+          : null}
+      </div>
+    </Panel>
+  )
+}
+
 function AnalysisDetailContent() {
   const { id } = useParams<{ id: string }>()
   const query = useQuery({
@@ -291,6 +345,7 @@ function AnalysisDetailContent() {
           <EvidenceDisclosure title="Decision trace" eyebrow="Model reasoning" integration="Decision trace" record={result.decision_trace} />
           <EvidenceDisclosure title="Feature diagnostics" eyebrow="Input validation" integration="Feature diagnostics" record={result.feature_diagnostics} />
           <EvidenceDisclosure title="Consistency report" eyebrow="Cross-checks" integration="Consistency report" record={result.consistency_report} />
+          <RelatedSamples analysisId={analysisId} />
         </div>
       </div>
     </Stagger>

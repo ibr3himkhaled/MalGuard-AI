@@ -53,6 +53,7 @@ from malguard.db.models.detection_result import DetectionResult
 from malguard.db.models.file_sample import FileSample
 from malguard.db.models.risk_assessment import RiskAssessment
 from malguard.db.models.risk_assessment import RiskFinding as RiskFindingRow
+from malguard.db.models.sample_fingerprint import SampleFingerprint
 from malguard.db.models.security_intelligence import (
     SecurityIntelligenceEvidence,
     SecurityIntelligenceRun,
@@ -311,12 +312,60 @@ class AnalysisStore:
             # fields and for legacy records; evidence itself is now read back
             # from the database.
             self._persist_security_intelligence(db, row, result)
+            # Fingerprints ride in their own savepoint alongside SI evidence:
+            # a fingerprint failure must not roll back the detection.
+            self._persist_fingerprints(db, row, result)
             _overlay_store(analysis_id, result)
             db.flush()
             return self._to_result(
                 db,
                 self._load_fresh(db, row),
                 include_security_intelligence=True,
+            )
+
+    def _persist_fingerprints(
+        self,
+        db: Session,
+        row: Analysis,
+        result: AnalysisResult,
+    ) -> None:
+        """Persist similarity fingerprints in their own savepoint.
+
+        Fingerprints are generated in the executor while the sample file still
+        exists and carried on the result. A fingerprint failure is logged and
+        skipped; it never rolls back the detection.
+        """
+        fps = result.similarity_fingerprints
+        if not isinstance(fps, list):
+            return
+        try:
+            with db.begin_nested():
+                from sqlalchemy import delete
+
+                db.execute(
+                    delete(SampleFingerprint).where(
+                        SampleFingerprint.sample_sha256 == row.file_sample.sha256
+                    )
+                )
+                for fp in fps:
+                    db.add(
+                        SampleFingerprint(
+                            sample_sha256=row.file_sample.sha256,
+                            analysis_id=row.external_id,
+                            file_type=result.file_type,
+                            file_subtype=result.pe_subtype,
+                            algorithm=fp.get("algorithm", "unknown"),
+                            algorithm_version=fp.get("algorithm_version", "1.0"),
+                            fingerprint_value=fp.get("fingerprint_value", ""),
+                            feature_summary=fp.get("feature_summary"),
+                            similarity_threshold=fp.get("similarity_threshold"),
+                        )
+                    )
+                db.flush()
+        except Exception:  # noqa: BLE001 - fingerprint failure must not fail analysis
+            logger.exception(
+                "could not persist similarity fingerprints for analysis %s",
+                row.external_id,
             )
 
     def fail(

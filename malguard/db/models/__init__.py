@@ -32,6 +32,7 @@ from malguard.db.models.legacy_import import LegacyImport
 from malguard.db.models.model_metadata import ModelMetadata
 from malguard.db.models.report_record import ReportRecord
 from malguard.db.models.risk_assessment import RiskAssessment, RiskFinding
+from malguard.db.models.sample_fingerprint import FINGERPRINT_ALGORITHMS, SampleFingerprint
 from malguard.db.models.security_intelligence import (
     SecurityIntelligenceEvidence,
     SecurityIntelligenceRun,
@@ -60,6 +61,8 @@ __all__ = [
     "CaseTimelineEvent",
     "IOCObservation",
     "IOC_TYPES",
+    "FINGERPRINT_ALGORITHMS",
+    "SampleFingerprint",
     "InvestigationCase",
     "ShapBackgroundDataset",
     "User",

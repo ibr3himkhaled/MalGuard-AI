@@ -101,6 +101,10 @@ class MLResult:
     #: recall) without acting on a model whose validation is not yet complete.
     report_only: bool = False
     shadow_prediction: int | None = None
+    #: Runtime fallback disclosure: the automatically selected artifact failed,
+    #: so a different verified candidate on the SAME route produced this result.
+    #: Never silently present a fallback prediction as the winner's prediction.
+    fallback: dict | None = None
 
     @property
     def has_local_explanation(self) -> bool:
@@ -195,6 +199,12 @@ class AnalysisResult:
     #: consulted when constructing a verdict, and never persisted to the
     #: database schema.
     consistency_report: dict[str, Any] | None = None
+    #: Serialized similarity fingerprints produced during analysis
+    #: (:class:`malguard.forensics.similarity.FingerprintResult`), or ``None``
+    #: when fingerprinting was not performed (unsupported file type, failure
+    #: path, or legacy record). Used for cross-analysis similarity search and
+    #; clustering; never a model input or verdict input.
+    similarity_fingerprints: list[dict[str, Any]] | None = None
 
     @property
     def verdict(self) -> str:

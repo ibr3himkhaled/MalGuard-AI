@@ -7,6 +7,8 @@ import type {
   HistoryPageData,
   HistoryQueryParams,
   PivotResponse,
+  SimilarClustersResponse,
+  SimilarMatchesResponse,
   UploadResponse,
 } from './types'
 
@@ -192,6 +194,39 @@ export const api = {
       if (params.max_nodes !== undefined) query.set('max_nodes', String(params.max_nodes))
       if (params.max_depth !== undefined) query.set('max_depth', String(params.max_depth))
       return apiFetch<GraphResponse>(`/api/v1/threat-intel/graph?${query.toString()}`)
+    },
+  },
+  similarity: {
+    similar: (params: {
+      sample_sha256: string
+      algorithm?: string
+      file_type?: string
+      limit?: number
+      offset?: number
+    }) => {
+      const query = new URLSearchParams()
+      query.set('sample_sha256', params.sample_sha256)
+      if (params.algorithm !== undefined) query.set('algorithm', params.algorithm)
+      if (params.file_type !== undefined) query.set('file_type', params.file_type)
+      if (params.limit !== undefined) query.set('limit', String(params.limit))
+      if (params.offset !== undefined) query.set('offset', String(params.offset))
+      return apiFetch<SimilarMatchesResponse>(
+        `/api/v1/similarity/samples/${encodeURIComponent(params.sample_sha256)}/similar?${query.toString()}`
+      )
+    },
+    clusters: (params: {
+      file_type?: string
+      min_cluster_size?: number
+      limit?: number
+    }) => {
+      const query = new URLSearchParams()
+      if (params.file_type !== undefined) query.set('file_type', params.file_type)
+      if (params.min_cluster_size !== undefined)
+        query.set('min_cluster_size', String(params.min_cluster_size))
+      if (params.limit !== undefined) query.set('limit', String(params.limit))
+      return apiFetch<SimilarClustersResponse>(
+        `/api/v1/similarity/clusters?${query.toString()}`
+      )
     },
   },
 }

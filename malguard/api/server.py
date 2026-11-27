@@ -20,6 +20,7 @@ from malguard.api.routes import (
     models,
     reports,
     security_intelligence,
+    similarity,
     threat_intel,
     ui,
 )
@@ -180,6 +181,9 @@ def create_app() -> FastAPI:
     app.include_router(reports.router, prefix="/api/v1/reports", tags=["reports"])
     app.include_router(
         threat_intel.router, prefix="/api/v1/threat-intel", tags=["threat-intel"]
+    )
+    app.include_router(
+        similarity.router, prefix="/api/v1/similarity", tags=["threat-intel"]
     )
     app.include_router(cases.router, prefix="/api/v1/cases", tags=["investigation"])
     app.include_router(

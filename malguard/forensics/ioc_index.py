@@ -29,6 +29,7 @@ from malguard.db.models.ioc_observation import IOC_TYPES, IOCObservation
 from malguard.db.models.user import User
 from malguard.db.session import session_scope
 from malguard.forensics.case_store import case_store
+from malguard.forensics.similarity import similarity_store
 from malguard.security.access_control import Principal
 from malguard.security_intelligence.ioc.models import (
     IOC,
@@ -637,6 +638,72 @@ class IOCObservationStore:
                     )
                     add_edge(aid, crow.case_number, "linked_to_case")
                     add_edge(crow.case_number, aid, "contains_analysis")
+                if truncated:
+                    break
+
+            # ------------------------------------------------------------------
+            # Similarity links for seed analyses
+            # ------------------------------------------------------------------
+            for aid in list(nodes):
+                if nodes[aid]["type"] != "analysis":
+                    continue
+                if len(nodes) >= max_nodes:
+                    truncated = True
+                    break
+                arow = (
+                    db.execute(
+                        select(Analysis)
+                        .options(selectinload(Analysis.file_sample))
+                        .where(Analysis.external_id == aid)
+                    )
+                    .scalars()
+                    .first()
+                )
+                if arow is None or arow.file_sample is None:
+                    continue
+                sim_result = similarity_store.find_similar(
+                    sample_sha256=arow.file_sample.sha256,
+                    owner_user_id=owner_user_id,
+                    include_all=include_all,
+                    limit=10,
+                    offset=0,
+                )
+                for match in sim_result.get("matches", []):
+                    if match["analysis_id"] == aid:
+                        continue
+                    if len(nodes) >= max_nodes:
+                        truncated = True
+                        break
+                    sim_match_node = f"analysis:{match['analysis_id']}"
+                    if sim_match_node not in nodes:
+                        srow = (
+                            db.execute(
+                                select(Analysis)
+                                .options(selectinload(Analysis.file_sample))
+                                .where(Analysis.external_id == match["analysis_id"])
+                            )
+                            .scalars()
+                            .first()
+                        )
+                        if srow is None:
+                            continue
+                        add_node(
+                            sim_match_node,
+                            "analysis",
+                            srow.original_file_name or match["analysis_id"],
+                        )
+                        ssample = srow.file_sample
+                        if ssample is not None:
+                            add_node(
+                                ssample.sha256,
+                                "file_sample",
+                                ssample.file_name or ssample.sha256[:16],
+                                sha256=ssample.sha256,
+                                file_type=ssample.detected_type,
+                            )
+                            add_edge(sim_match_node, ssample.sha256, "analyzed_sample")
+                    add_edge(aid, sim_match_node, "similar_to", similarity=match["similarity"])
+                    add_edge(sim_match_node, aid, "similar_to", similarity=match["similarity"])
                 if truncated:
                     break
 
