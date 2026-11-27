@@ -26,6 +26,7 @@ from malguard.dashboard.presentation import (
     build_capabilities,
 )
 from malguard.forensics.case_store import case_store
+from malguard.forensics.yara_rules import yara_rule_store
 from malguard.history.query import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -842,5 +843,31 @@ async def case_detail_page(request: Request, case_id: str):
             "case": case,
             "analyses_evidence": analyses_evidence,
             "timeline": timeline,
+        },
+    )
+
+
+# ------------------------------------------------- YARA workbench
+
+@router.get("/dashboard/yara", response_class=HTMLResponse)
+async def yara_workbench_page(request: Request):
+    """YARA detection engineering workbench."""
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="authentication required")
+
+    rules = yara_rule_store.list_rules(
+        owner=principal,
+        limit=100,
+        offset=0,
+    )
+    ruleset = yara_rule_store.get_ruleset()
+
+    return templates.TemplateResponse(
+        request,
+        "yara.html",
+        {
+            "rules": rules,
+            "ruleset": ruleset,
         },
     )

@@ -19,18 +19,22 @@
         behaviour the Play CDN had and this does not. `scripts/
         check_frontend_classes.py` guards that. -#}
     <link rel="stylesheet" href="/static/css/app.css">
-    <script src="/static/vendor/chartjs/chart.umd.min.js" defer></script>
+    <link rel="stylesheet" href="/static/css/malguard.components.css">
+    <script defer src="/static/vendor/chartjs/chart.umd.min.js"></script>
     {% block extra_head %}{% endblock %}
 </head>
 <body class="min-h-screen flex flex-col">
-    <nav class="bg-white border-b border-surface-200 sticky top-0 z-50">
+    <a href="#main-content" class="mg-skip-link">Skip to main content</a>
+
+    <nav aria-label="Primary" class="bg-white border-b border-surface-200 sticky top-0 z-50">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-16">
-                <a href="/dashboard" class="flex items-center gap-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-3 py-3">
+                <a href="/dashboard" class="flex flex-shrink-0 items-center gap-2.5">
                     <svg class="w-7 h-7 text-brand-600" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/></svg>
                     <span class="text-lg font-bold text-surface-900">MalGuard AI</span>
                 </a>
-                <div class="flex items-center gap-1">
+
+                <div class="flex flex-1 items-center gap-1 overflow-x-auto">
                     <a href="/dashboard" class="nav-link {% block nav_dashboard %}{% endblock %}">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
                         Dashboard
@@ -47,12 +51,17 @@
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
                         Models
                     </a>
+                    <a href="/dashboard/yara" class="nav-link {% block nav_yara %}{% endblock %}">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+                        YARA
+                    </a>
                     <a href="/dashboard/about" class="nav-link {% block nav_about %}{% endblock %}">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                         About
                     </a>
                 </div>
-                <div class="flex items-center gap-3">
+
+                <div class="flex items-center gap-3 ml-auto">
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-100 text-surface-600 text-xs font-medium border border-surface-200">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
                         v{{ app_version }}
@@ -62,21 +71,20 @@
                         <div class="relative" id="user-menu">
                             <button type="button" id="user-chip"
                                     class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-surface-200 bg-white text-sm font-medium text-surface-700 hover:bg-surface-50"
-                                    aria-haspopup="true" aria-expanded="false">
+                                    aria-haspopup="true" aria-expanded="false" aria-controls="user-dropdown"
+                                    aria-label="Signed in as {{ principal.username }} ({{ principal.role }})">
                                 <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-brand-100 text-brand-700 text-xs font-bold uppercase">
                                     {{ principal.username[:1] }}
                                 </span>
                                 <span class="hidden sm:inline">{{ principal.username }}</span>
                                 <span class="hidden md:inline text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-surface-100 text-surface-500">{{ principal.role }}</span>
                             </button>
-                            <div id="user-dropdown"
+                            <div id="user-dropdown" aria-labelledby="user-chip"
                                  class="hidden absolute right-0 mt-2 w-56 bg-white border border-surface-200 rounded-xl shadow-lg py-1 z-50">
                                 <div class="px-4 py-2 border-b border-surface-100">
                                     <div class="text-sm font-semibold text-surface-900">{{ principal.username }}</div>
                                     <div class="text-xs text-surface-500">Role: {{ principal.role }}</div>
-                                    <div class="text-xs text-surface-500">
-                                        Signed in via {{ 'session cookie' if principal.auth_method == 'session' else 'API token' }}
-                                    </div>
+                                    <div class="text-xs text-surface-500">Signed in via {{ principal.auth_method }}</div>
                                 </div>
                                 <button type="button" id="logout-btn"
                                         class="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50">
@@ -90,37 +98,20 @@
         </div>
     </nav>
 
-    <main class="flex-1">
+    <main id="main-content" tabindex="-1" class="flex-1">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
             {% block content %}{% endblock %}
         </div>
     </main>
 
+    {% set fs = footer_stats() %}
     <footer class="footer bg-white">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between text-sm text-surface-500">
+            <div class="flex flex-wrap items-center justify-between gap-3 text-sm text-surface-500">
                 <span>&copy; 2026 MalGuard AI. All rights reserved.</span>
-                <div class="flex items-center gap-4">
-                    {% set fs = footer_stats() %}
-                    <span class="flex items-center gap-1.5"
-                          title="Read from the model registry at render time">
-                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg>
-                        {% if fs.model_name %}
-                            Model {{ fs.model_name }} v{{ fs.model_version }}
-                            {% if fs.test_accuracy is not none %}
-                                &middot; {{ '%.2f'|format(fs.test_accuracy * 100) }}% accuracy
-                                <span class="text-surface-400">({{ fs.test_accuracy_scope }}, evidence {{ fs.test_accuracy_evidence }})</span>
-                            {% else %}
-                                &middot; <span class="text-surface-400" title="{{ fs.test_accuracy_withheld_reason }}">no independently reproduced accuracy</span>
-                            {% endif %}
-                        {% else %}
-                            No active model registered
-                        {% endif %}
-                    </span>
-                    <span class="flex items-center gap-1.5">
-                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-                        {{ fs.extension_count }} file types
-                    </span>
+                <div class="flex flex-wrap items-center gap-3">
+                    <span>{{ fs.route_count }} format routes · {{ fs.format_count }} format groups · {{ fs.extension_count }} accepted extensions · {{ fs.algorithm_family_count }} algorithm families</span>
+                    <span>v{{ app_version }}</span>
                 </div>
             </div>
         </div>

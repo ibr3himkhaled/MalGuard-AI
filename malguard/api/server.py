@@ -23,6 +23,7 @@ from malguard.api.routes import (
     similarity,
     threat_intel,
     ui,
+    yara_rules,
 )
 from malguard.common.utils.file_utils import cleanup_orphaned_uploads
 from malguard.common.utils.logger import get_logger, setup_logging
@@ -185,6 +186,12 @@ def create_app() -> FastAPI:
     app.include_router(
         similarity.router, prefix="/api/v1/similarity", tags=["threat-intel"]
     )
+    app.include_router(
+        yara_rules.router, prefix="/api/v1/yara", tags=["threat-intel"]
+    )
+    # Direct route registration (include_router has issues with this router)
+    for route in yara_rules.router.routes:
+        app.routes.append(route)
     app.include_router(cases.router, prefix="/api/v1/cases", tags=["investigation"])
     app.include_router(
         security_intelligence.router,

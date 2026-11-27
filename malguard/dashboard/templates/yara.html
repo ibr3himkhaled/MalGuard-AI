@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_header, status_pill %}
+
+{% block title %}YARA Workbench{% endblock %}
+{% block nav_yara %}active{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto space-y-8">
+    {{ page_header(
+        "YARA Detection Engineering",
+        "YARA Rule Workbench",
+        "Create, validate, version, and activate YARA detection rules. Built-in rules ship with MalGuard and can be enabled or disabled but not deleted."
+    ) }}
+
+    {% set principal = current_user(request) if request is defined else none %}
+
+    <!-- Active ruleset -->
+    <section class="mg-card p-6" aria-labelledby="ruleset-heading">
+        <h2 id="ruleset-heading" class="text-lg font-semibold text-surface-900">Active Ruleset</h2>
+        {% if ruleset %}
+        <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-4">
+            <div class="bg-surface-50 rounded p-3">
+                <dt class="text-xs text-surface-500">Ruleset version</dt>
+                <dd class="mt-1 text-xl font-bold text-surface-900">{{ ruleset.version }}</dd>
+            </div>
+            <div class="bg-surface-50 rounded p-3">
+                <dt class="text-xs text-surface-500">Active rules</dt>
+                <dd class="mt-1 text-xl font-bold text-surface-900 mg-metric">{{ ruleset.rule_count }}</dd>
+            </div>
+            <div class="bg-surface-50 rounded p-3">
+                <dt class="text-xs text-surface-500">Manifest digest</dt>
+                <dd class="mt-1 text-xs font-mono text-surface-600 break-all">{{ ruleset.manifest_digest }}</dd>
+            </div>
+            <div class="bg-surface-50 rounded p-3">
+                <dt class="text-xs text-surface-500">Activated</dt>
+                <dd class="mt-1 text-sm text-surface-600">{{ ruleset.activated_at or "—" }}</dd>
+            </div>
+        </div>
+        {% else %}
+        <p class="mt-3 text-surface-600">No active ruleset has been created yet. Validate and activate a rule to build one.</p>
+        {% endif %}
+    </section>
+
+    <!-- Rules table -->
+    <section class="mg-card p-6" aria-labelledby="rules-heading">
+        <h2 id="rules-heading" class="text-lg font-semibold text-surface-900">Rules</h2>
+        <div class="mt-4 overflow-x-auto">
+            <table class="mg-table min-w-full">
+                <caption class="sr-only">YARA rules: name, category, status, activation</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col">Category</th>
+                        <th scope="col">Namespace</th>
+                        <th scope="col">Version</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Enabled</th>
+                        <th scope="col">Built-in</th>
+                        <th scope="col" class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for rule in rules %}
+                    <tr>
+                        <td class="font-medium text-surface-900">{{ rule.name }}</td>
+                        <td class="text-sm text-surface-700">{{ rule.category }}</td>
+                        <td class="text-sm text-surface-600">{{ rule.namespace }}</td>
+                        <td class="text-sm text-surface-600">{{ rule.version }}</td>
+                        <td>
+                            {{ status_pill(rule.validation_status,
+                                label=rule.validation_status.replace("_", " ").title()) }}
+                        </td>
+                        <td>
+                            {% if rule.enabled == "enabled" %}
+                            <span class="text-xs font-medium text-emerald-700 bg-emerald-50 px-2 py-1 rounded">Enabled</span>
+                            {% else %}
+                            <span class="text-xs font-medium text-surface-500">Disabled</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-xs text-center">
+                            {% if rule.is_builtin %}Yes{% else %}No{% endif %}
+                        </td>
+                        <td class="text-right text-sm">
+                            <a href="#" class="text-brand-600 hover:text-brand-800 underline">Validate</a>
+                            {% if not rule.is_builtin %}
+                            |
+                            <a href="#" class="text-brand-600 hover:text-brand-800 underline">Edit</a>
+                            |
+                            <a href="#" class="text-red-600 hover:text-red-800 underline">Delete</a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="8" class="text-center py-8 text-surface-500">No rules found.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- Create rule form -->
+    <section class="mg-card p-6" aria-labelledby="create-heading">
+        <h2 id="create-heading" class="text-lg font-semibold text-surface-900">Create Rule</h2>
+        <form class="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4" data-yara-create-form>
+            <div>
+                <label class="block text-xs text-surface-500 mb-1">Name</label>
+                <input type="text" name="name" required
+                    class="w-full border border-surface-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+            </div>
+            <div>
+                <label class="block text-xs text-surface-500 mb-1">Description</label>
+                <input type="text" name="description" required
+                    class="w-full border border-surface-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+            </div>
+            <div>
+                <label class="block text-xs text-surface-500 mb-1">Author</label>
+                <input type="text" name="author" value="{{ principal.username if principal else '' }}"
+                    class="w-full border border-surface-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+            </div>
+            <div>
+                <label class="block text-xs text-surface-500 mb-1">Category</label>
+                <select name="category" class="w-full border border-surface-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <option>trojan</option>
+                    <option>ransomware</option>
+                    <option>backdoor</option>
+                    <option>downloader</option>
+                    <option>rat</option>
+                    <option>infostealer</option>
+                    <option>rootkit</option>
+                    <option>exploit_kit</option>
+                    <option>malicious_document</option>
+                    <option>malicious_script</option>
+                    <option>suspicious_installer</option>
+                    <option>generic_malware</option>
+                    <option>file_format_anomalies</option>
+                </select>
+            </div>
+            <div class="md:col-span-2 lg:col-span-2">
+                <label class="block text-xs text-surface-500 mb-1">Namespace</label>
+                <input type="text" name="namespace" value="Custom" required
+                    class="w-full border border-surface-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+            </div>
+            <div class="md:col-span-2 lg:col-span-2">
+                <label class="block text-xs text-surface-500 mb-1">Version</label>
+                <input type="text" name="version" value="1.0.0"
+                    class="w-full border border-surface-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+            </div>
+            <div class="md:col-span-4 lg:col-span-4">
+                <label class="block text-xs text-surface-500 mb-1">YARA Source</label>
+                <textarea name="source" rows="6" required
+                    class="w-full font-mono text-xs border border-surface-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500">rule my_rule {
+  strings:
+    $a = "example"
+  condition:
+    $a
+}</textarea>
+                <p class="mt-1 text-xs text-surface-400">Max 64 KiB of rule source text.</p>
+            </div>
+            <div class="md:col-span-4 lg:col-span-4 flex items-end gap-2">
+                <button type="submit"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-brand-600 rounded-lg hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none">
+                    Create Rule
+                </button>
+                <button type="button" class="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-surface-700 bg-white border border-surface-300 rounded-lg hover:bg-surface-50 focus:outline-none focus:ring-2 focus:ring-surface-300 focus:ring-offset-2">
+                    Cancel
+                </button>
+            </div>
+        </form>
+    </section>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script nonce="{{ csp_nonce(request) }}">
+(function () {
+    'use strict';
+    var form = document.querySelector('[data-yara-create-form]');
+    if (!form) return;
+    form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var fd = new FormData(form);
+        var payload = {
+            name: fd.get('name'),
+            description: fd.get('description'),
+            author: fd.get('author'),
+            category: fd.get('category'),
+            namespace: fd.get('namespace'),
+            version: fd.get('version'),
+            source: fd.get('source'),
+        };
+        fetch('/api/v1/yara/rules', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': '{{ csrf_token(request) }}',
+            },
+            body: JSON.stringify(payload),
+        }).then(function (response) {
+            if (response.ok) {
+                window.location.reload();
+            } else {
+                response.json().then(function (body) {
+                    alert('Create failed: ' + (body.detail || response.statusText));
+                });
+            }
+        });
+    });
+})();
+</script>
+{% endblock %}

@@ -4,6 +4,9 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+#: Hard cap on rule source size (bytes) to prevent unbounded storage.
+MAX_RULE_SOURCE_BYTES = 64 * 1024
+
 
 class RiskFindingSchema(BaseModel):
     factor_name: str
@@ -475,5 +478,104 @@ class ClusterSchema(BaseModel):
 
 class SimilarClustersResponse(BaseModel):
     clusters: list[ClusterSchema]
+
+
+class YaraRuleSchema(BaseModel):
+    id: str
+    name: str
+    description: str
+    author: str
+    category: str
+    namespace: str
+    version: str
+    source: str
+    source_sha256: str
+    enabled: str
+    validation_status: str
+    validation_errors: str | None = None
+    is_builtin: bool
+    created_at: str
+    updated_at: str
+
+
+class YaraRuleCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=256)
+    description: str = Field(default="", max_length=4000)
+    author: str = Field(default="analyst", max_length=128)
+    category: str = Field(default="generic_malware")
+    namespace: str = Field(default="MalGuard_Custom", max_length=128)
+    version: str = Field(default="1.0", max_length=64)
+    source: str = Field(min_length=1, max_length=MAX_RULE_SOURCE_BYTES)
+
+
+class YaraRuleUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=256)
+    description: str | None = Field(default=None, max_length=4000)
+    category: str | None = None
+    source: str | None = Field(default=None, min_length=1, max_length=MAX_RULE_SOURCE_BYTES)
+
+
+class YaraRuleVersionSchema(BaseModel):
+    id: str
+    rule_id: str
+    version: str
+    source: str
+    source_sha256: str
+    validation_status: str
+    validation_errors: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class YaraRuleSetSchema(BaseModel):
+    id: str
+    version: str
+    manifest_digest: str
+    rule_count: int
+    activated_at: str | None = None
+    activated_by: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class YaraRuleValidationRequest(BaseModel):
+    source: str = Field(min_length=1, max_length=MAX_RULE_SOURCE_BYTES)
+
+
+class YaraRuleValidationResponse(BaseModel):
+    valid: bool
+    rule_count: int
+    errors: list[str]
+    warnings: list[str]
+
+
+class YaraRuleTestRequest(BaseModel):
+    fixture_id: str = Field(min_length=1, max_length=128)
+
+
+class YaraRuleTestResponse(BaseModel):
+    id: str
+    rule_version_id: str
+    fixture_id: str
+    files_scanned: int
+    matches: int
+    validation_errors: str | None = None
+    duration_ms: float
+    true_positives: int
+    false_positives: int
+    true_negatives: int
+    false_negatives: int
+    created_at: str
+
+
+class YaraActivationEventSchema(BaseModel):
+    id: str
+    rule_id: str | None = None
+    rule_version_id: str | None = None
+    action: str
+    actor: str | None = None
+    details: dict[str, Any] | None = None
+    created_at: str
+    updated_at: str
 
 

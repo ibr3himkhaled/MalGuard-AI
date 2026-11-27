@@ -57,7 +57,11 @@ def _make_analysis(analysis_id: str, owner_username: str | None = None) -> str:
     analysis_store.save(analysis_id, result)
     return analysis_id
 
-def _principal(user_id: str, username: str, role: str = "analyst") -> Principal:
+
+def _principal(username: str, role: str = "analyst") -> Principal:
+    from malguard.security.user_store import user_store
+    record = user_store.get_by_username(username)
+    user_id = str(record["id"]) if record else str(uuid.uuid4())
     return Principal(user_id=user_id, username=username, role=role)
 
 
@@ -66,7 +70,7 @@ def test_case_statuses_are_constrained() -> None:
 
 
 def test_case_create_and_retrieve() -> None:
-    owner = _principal("u-analyst", "test-analyst")
+    owner = _principal("test-analyst")
     case = case_store.create_case(
         title="Phishing campaign",
         description="Reviewing suspicious samples",
@@ -86,13 +90,13 @@ def test_case_create_and_retrieve() -> None:
 
 
 def test_case_create_defaults_to_open() -> None:
-    owner = _principal("u-analyst", "test-analyst")
+    owner = _principal("test-analyst")
     case = case_store.create_case(title="Minimal", owner=owner)
     assert case.status == "open"
 
 
 def test_case_update_title_description_status() -> None:
-    owner = _principal("u-analyst", "test-analyst")
+    owner = _principal("test-analyst")
     case = case_store.create_case(title="Before", owner=owner)
     updated = case_store.update_case(
         case.case_id,
@@ -108,7 +112,7 @@ def test_case_update_title_description_status() -> None:
 
 
 def test_case_closed_at_set_on_close() -> None:
-    owner = _principal("u-analyst", "test-analyst")
+    owner = _principal("test-analyst")
     case = case_store.create_case(title="To close", owner=owner)
     case_store.update_case(case.case_id, owner=owner, status="closed")
     with session_scope() as db:
@@ -138,8 +142,8 @@ def test_case_closed_at_set_on_close() -> None:
 
 
 def test_case_ownership_cross_user_access_denied() -> None:
-    owner = _principal("u-alice", "alice", "analyst")
-    other = _principal("u-bob", "bob", "analyst")
+    owner = _principal("alice", "analyst")
+    other = _principal("bob", "analyst")
     case = case_store.create_case(title="Alice's case", owner=owner)
 
     # Bob cannot see Alice's case.
@@ -156,10 +160,10 @@ def test_case_ownership_cross_user_access_denied() -> None:
 
 
 def test_admin_sees_all_cases() -> None:
-    admin = _principal("u-admin", "admin", "admin")
-    alice = _principal("u-alice", "alice", "analyst")
+    admin = _principal("admin", "admin")
+    alice = _principal("alice", "analyst")
     case_store.create_case(title="Alice's", owner=alice)
-    case_store.create_case(title="Bob's", owner=_principal("u-bob", "bob", "analyst"))
+    case_store.create_case(title="Bob's", owner=_principal("bob", "analyst"))
 
     all_cases = case_store.list_cases(owner=admin, include_all=True)
     titles = {c.title for c in all_cases}
@@ -168,9 +172,9 @@ def test_admin_sees_all_cases() -> None:
 
 
 def test_link_and_unlink_analysis_without_deleting_it() -> None:
-    owner = _principal("u-analyst", "test-analyst")
+    owner = _principal("test-analyst")
     case = case_store.create_case(title="case", owner=owner)
-    analysis_id = _make_analysis(f"an-{uuid.uuid4().hex}")
+    analysis_id = _make_analysis(f"an-{uuid.uuid4().hex}", owner_username="test-analyst")
 
     assert case_store.link_analysis(case.case_id, analysis_id, owner=owner) is True
     fetched = case_store.get_case(case.case_id, owner=owner)
@@ -189,13 +193,13 @@ def test_link_and_unlink_analysis_without_deleting_it() -> None:
 
 
 def test_linking_unknown_analysis_fails() -> None:
-    owner = _principal("u-analyst", "test-analyst")
+    owner = _principal("test-analyst")
     case = case_store.create_case(title="case", owner=owner)
     assert case_store.link_analysis(case.case_id, "does-not-exist", owner=owner) is False
 
 
 def test_add_note() -> None:
-    owner = _principal("u-analyst", "test-analyst")
+    owner = _principal("test-analyst")
     case = case_store.create_case(title="case", owner=owner)
     note = case_store.add_note(case.case_id, "Look at the YARA hits", owner=owner)
     assert note is not None
@@ -210,9 +214,9 @@ def test_add_note() -> None:
 
 
 def test_timeline_records_case_actions() -> None:
-    owner = _principal("u-analyst", "test-analyst")
+    owner = _principal("test-analyst")
     case = case_store.create_case(title="timeline", owner=owner)
-    analysis_id = _make_analysis(f"tl-{uuid.uuid4().hex}")
+    analysis_id = _make_analysis(f"tl-{uuid.uuid4().hex}", owner_username="test-analyst")
     case_store.link_analysis(case.case_id, analysis_id, owner=owner)
     case_store.add_note(case.case_id, "a note", owner=owner)
     case_store.update_case(case.case_id, owner=owner, status="in_progress")
@@ -237,7 +241,7 @@ def test_timeline_records_case_actions() -> None:
 
 
 def test_delete_case_removes_links_not_analyses() -> None:
-    owner = _principal("u-analyst", "test-analyst")
+    owner = _principal("test-analyst")
     case = case_store.create_case(title="del", owner=owner)
     analysis_id = _make_analysis(f"dv-{uuid.uuid4().hex}", owner_username="test-analyst")
     case_store.link_analysis(case.case_id, analysis_id, owner=owner)
@@ -249,7 +253,7 @@ def test_delete_case_removes_links_not_analyses() -> None:
 
 
 def test_list_cases_bounded_and_paginated() -> None:
-    owner = _principal("u-analyst", "test-analyst")
+    owner = _principal("test-analyst")
     for i in range(5):
         case_store.create_case(title=f"case {i}", owner=owner)
     page = case_store.list_cases(owner=owner, limit=2, offset=0)
@@ -259,7 +263,7 @@ def test_list_cases_bounded_and_paginated() -> None:
 
 
 def test_invalid_status_rejected() -> None:
-    owner = _principal("u-analyst", "test-analyst")
+    owner = _principal("test-analyst")
     try:
         case_store.create_case(title="bad", status="archived", owner=owner)
     except ValueError:

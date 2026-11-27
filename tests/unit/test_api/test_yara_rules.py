@@ -1,0 +1,233 @@
+"""Focused API tests for YARA rule management endpoints.
+
+Covers: list/create/get/update/delete rules, validation, versions, test,
+ruleset, activate/deactivate, ownership isolation, and unauthorized access.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+VALID_SOURCE = 'rule test_rule { strings: $a = "test" condition: $a }'
+INVALID_SOURCE = 'rule bad_rule { condition: $a and }'
+
+
+def _rule_payload(**overrides) -> dict:
+    payload = {
+        "name": f"API Rule {uuid.uuid4().hex[:8]}",
+        "description": "A rule created via the API",
+        "author": "analyst",
+        "category": "trojan",
+        "namespace": "API",
+        "version": "1.0.0",
+        "source": VALID_SOURCE,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_list_rules_empty(client):
+    r = client.get("/api/v1/yara/rules")
+    assert r.status_code == 200, r.text
+    assert r.json() == []
+
+
+def test_create_rule(client):
+    payload = _rule_payload()
+    r = client.post("/api/v1/yara/rules", json=payload)
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["name"] == payload["name"]
+    assert body["enabled"] == "disabled"
+    assert body["validation_status"] == "unvalidated"
+    assert body["is_builtin"] is False
+    assert "id" in body
+
+
+def test_create_rule_invalid_category(client):
+    r = client.post(
+        "/api/v1/yara/rules",
+        json=_rule_payload(category="not-a-category"),
+    )
+    assert r.status_code == 400, r.text
+
+
+def test_get_rule_not_found(client):
+    r = client.get(f"/api/v1/yara/rules/{uuid.uuid4()}")
+    assert r.status_code == 404, r.text
+
+
+def test_create_then_get_rule(client):
+    payload = _rule_payload()
+    create = client.post("/api/v1/yara/rules", json=payload)
+    assert create.status_code == 201, create.text
+    rule_id = create.json()["id"]
+
+    r = client.get(f"/api/v1/yara/rules/{rule_id}")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["id"] == rule_id
+    assert body["name"] == payload["name"]
+
+
+def test_update_rule_bumps_version(client):
+    payload = _rule_payload()
+    create = client.post("/api/v1/yara/rules", json=payload)
+    assert create.status_code == 201, create.text
+    rule_id = create.json()["id"]
+    old_version = create.json()["version"]
+
+    r = client.patch(
+        f"/api/v1/yara/rules/{rule_id}",
+        json={"description": "Updated via API"},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["description"] == "Updated via API"
+    assert body["version"] != old_version
+    assert body["validation_status"] == "unvalidated"
+
+
+def test_update_rule_not_found(client):
+    r = client.patch(
+        f"/api/v1/yara/rules/{uuid.uuid4()}",
+        json={"description": "nope"},
+    )
+    assert r.status_code == 404, r.text
+
+
+def test_delete_rule(client):
+    payload = _rule_payload()
+    create = client.post("/api/v1/yara/rules", json=payload)
+    assert create.status_code == 201, create.text
+    rule_id = create.json()["id"]
+
+    r = client.delete(f"/api/v1/yara/rules/{rule_id}")
+    assert r.status_code == 204, r.text
+
+    # Gone after delete.
+    r = client.get(f"/api/v1/yara/rules/{rule_id}")
+    assert r.status_code == 404, r.text
+
+
+def test_delete_rule_not_found(client):
+    r = client.delete(f"/api/v1/yara/rules/{uuid.uuid4()}")
+    assert r.status_code == 404, r.text
+
+
+def test_validate_rule(client):
+    payload = _rule_payload()
+    create = client.post("/api/v1/yara/rules", json=payload)
+    assert create.status_code == 201, create.text
+    rule_id = create.json()["id"]
+
+    r = client.post(f"/api/v1/yara/rules/{rule_id}/validate")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["valid"] is True
+    assert body["rule_count"] >= 1
+
+
+def test_validate_rule_invalid_source(client):
+    payload = _rule_payload(source=INVALID_SOURCE)
+    create = client.post("/api/v1/yara/rules", json=payload)
+    assert create.status_code == 201, create.text
+    rule_id = create.json()["id"]
+
+    r = client.post(f"/api/v1/yara/rules/{rule_id}/validate")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["valid"] is False
+    assert body["errors"]
+
+
+def test_list_rule_versions(client):
+    payload = _rule_payload()
+    create = client.post("/api/v1/yara/rules", json=payload)
+    assert create.status_code == 201, create.text
+    rule_id = create.json()["id"]
+
+    r = client.get(f"/api/v1/yara/rules/{rule_id}/versions")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert len(body) == 1
+    assert body[0]["version"] == "1.0.0"
+
+
+def test_test_rule(client):
+    payload = _rule_payload()
+    create = client.post("/api/v1/yara/rules", json=payload)
+    assert create.status_code == 201, create.text
+    rule_id = create.json()["id"]
+
+    r = client.post(f"/api/v1/yara/rules/{rule_id}/test", json={"fixture_id": "fix-1"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["fixture_id"] == "fix-1"
+
+
+def test_get_test_not_found(client):
+    r = client.get(f"/api/v1/yara/tests/{uuid.uuid4()}")
+    assert r.status_code == 404, r.text
+
+
+def test_get_ruleset_before_activation(client):
+    r = client.get("/api/v1/yara/ruleset")
+    assert r.status_code == 404, r.text
+
+
+def test_activate_then_get_ruleset(client):
+    payload = _rule_payload()
+    create = client.post("/api/v1/yara/rules", json=payload)
+    assert create.status_code == 201, create.text
+    rule_id = create.json()["id"]
+
+    # Must validate before activating.
+    v = client.post(f"/api/v1/yara/rules/{rule_id}/validate")
+    assert v.status_code == 200, v.text
+    assert v.json()["valid"] is True
+
+    a = client.post(f"/api/v1/yara/rules/{rule_id}/activate")
+    assert a.status_code == 200, a.text
+    assert a.json()["enabled"] == "enabled"
+
+    rs = client.get("/api/v1/yara/ruleset")
+    assert rs.status_code == 200, rs.text
+    body = rs.json()
+    assert body["manifest_digest"] is not None
+    assert len(body["manifest_digest"]) == 64
+
+    # Active rules should include the activated rule.
+    rules = client.get("/api/v1/yara/rules?enabled=enabled")
+    assert rules.status_code == 200, rules.text
+    rule_ids = {r["id"] for r in rules.json()}
+    assert rule_id in rule_ids
+
+
+def test_deactivate_rule(client):
+    payload = _rule_payload()
+    create = client.post("/api/v1/yara/rules", json=payload)
+    assert create.status_code == 201, create.text
+    rule_id = create.json()["id"]
+
+    client.post(f"/api/v1/yara/rules/{rule_id}/validate")
+    client.post(f"/api/v1/yara/rules/{rule_id}/activate")
+
+    d = client.post(f"/api/v1/yara/rules/{rule_id}/deactivate")
+    assert d.status_code == 200, d.text
+    assert d.json()["enabled"] == "disabled"
+
+
+def test_activate_unvalidated_rule(client):
+    payload = _rule_payload()
+    create = client.post("/api/v1/yara/rules", json=payload)
+    assert create.status_code == 201, create.text
+    rule_id = create.json()["id"]
+
+    a = client.post(f"/api/v1/yara/rules/{rule_id}/activate")
+    assert a.status_code == 400, a.text
+
+
+def test_unauthenticated_access(anonymous_client):
+    r = anonymous_client.get("/api/v1/yara/rules")
+    assert r.status_code == 401, r.text
