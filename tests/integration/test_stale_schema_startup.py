@@ -40,7 +40,7 @@ M10 = "f1a7c93be204"
 #: Wherever the chain currently ends. These tests are about the *gap* between a
 #: database and head, so they must name head; naming the newest revision they were
 #: written against makes every later migration look like a startup regression.
-HEAD = "b2d84c1af307"
+HEAD = "d5a1e7c3b9f2"
 PYTHON = sys.executable
 
 

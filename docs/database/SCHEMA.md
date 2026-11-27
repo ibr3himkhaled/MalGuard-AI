@@ -34,7 +34,7 @@ generated in Python, so no database-side sequence or UUID extension is required.
 
 ## 2. Table inventory
 
-16 application tables, plus Alembic's own `alembic_version`.
+18 application tables, plus Alembic's own `alembic_version`.
 
 ### M7's persistence core
 
@@ -56,6 +56,8 @@ generated in Python, so no database-side sequence or UUID extension is required.
 | `dataset_versions` | Dataset registry rows (M8 will fill these honestly) |
 | `feature_importances` | Stored per-model feature importances |
 | `benchmark_results` | Stored benchmark metrics |
+| `security_intelligence_runs` | The exact Security Intelligence payload for one analysis, plus its projection status |
+| `security_intelligence_evidence` | One normalized observation per row, for bounded and filtered retrieval |
 
 ---
 
@@ -355,7 +357,7 @@ history outlives an account.
 | Delete | Effect |
 | --- | --- |
 | `file_samples` | Cascades to `analyses`, and from there to `detection_results`, `risk_findings`, `feature_vectors`, `report_records` |
-| `analyses` | Cascades to its detections, findings, vectors and report records |
+| `analyses` | Cascades to its detections, findings, vectors, Security Intelligence evidence and report records |
 | `users` | Sets `NULL` on `analyses.owner_id`, `report_records.owner_id`, `audit_events.actor_id` |
 | `model_metadata` | Restricted — referenced by detections, vectors, background datasets, importances, benchmarks |
 | `feature_schemas` | Restricted — referenced by vectors and background datasets |
@@ -410,3 +412,37 @@ alembic check
 unmigrated or absent database and it reports `Target database is not up to date`,
 which is a statement about the target, not about model drift. Validate against a
 scratch database that has been upgraded first.
+
+---
+
+## 12. Security Intelligence evidence and sample lifetime
+
+Three different things are often called "the evidence". They have different
+lifetimes and only the first lives in these tables.
+
+| Stored where | What it is | Lifetime |
+| --- | --- | --- |
+| `security_intelligence_runs.payload` | The exact serialized `security_intelligence` dictionary the API served for one analysis | Follows the analysis row; deleted when the analysis is deleted |
+| `security_intelligence_evidence` | A normalized projection of that payload: engine, component, finding type, severity, confidence, indicator, ATT&CK id, provenance reference, related evidence ids, and the full observation JSON | Same row lifetime as its run; can be rebuilt from the payload |
+| `file_samples` / `analyses` | Metadata: hash, names, size, verdict, risk, and the association between them | Follows the sample/analysis rows |
+| Original upload on disk | The actual bytes that were analyzed | **Deleted after analysis by default** (`cleanup_upload`); never stored in these tables |
+| Quarantine directory | An optional **copy** made when the operator opts in | Independent of the analysis/evidence rows and not removed by deleting them |
+
+`security_intelligence_runs` is one row per analysis and holds the payload
+without duplicating it, so detail, explain, STIX and report paths keep the
+existing `analysis_evidence["security_intelligence"]` shape. The evidence table
+is written in the same transaction but in its own savepoint; if its projection
+fails, the run keeps the full payload and records `persistence_error`. The full
+payload is the source of truth, and the normalized rows must never be treated as
+more complete than it.
+
+Security Intelligence is best-effort. An optional engine being unavailable
+produces a run with the limitations the pipeline already records, not a failed
+core analysis. After a successful save the database wins over the in-memory
+overlay; the overlay remains only for legacy rows and for the other
+observability fields it already carried.
+
+Deleting an analysis removes its run, its normalized evidence rows, and its
+other metadata through the foreign keys. It does **not** delete an original
+sample (already gone by then) and does **not** delete a quarantine copy. There is
+no automatic quarantine expiry or retention reaper in this phase.

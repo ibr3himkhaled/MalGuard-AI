@@ -48,8 +48,8 @@ Scenario map (also the module's reading order):
        verdict unchanged (WS-L route probe)
   24 repeated schema initialisation ......................... idempotent; no
        migration was created for identity (Path 2) (WS-D/I)
-  25 migration head is unchanged by M15 ..................... head stays
-       b2d84c1af307 (Path 2 pinned)
+  25 migration head is unchanged by M15 ..................... M15 itself added no
+       migration; head is the current chain end
   26 declared-disposable run refuses the production target .. in-process mirror
        of the integration guard (WS-I)
 
@@ -734,7 +734,7 @@ def test_matrix_25_m15_created_no_migration() -> None:
     head = ScriptDirectory.from_config(
         Config(str(Path(bootstrap.__file__).parents[2] / "alembic.ini"))
     ).get_current_head()
-    assert head == "b2d84c1af307", "M15 introduced a schema change (Path 2 forbids it)"
+    assert head == "d5a1e7c3b9f2", "M15 changed the schema head (Path 2 forbids it)"
 
 
 # ---------------------------------------------------------------------------

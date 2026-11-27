@@ -53,6 +53,10 @@ from malguard.db.models.detection_result import DetectionResult
 from malguard.db.models.file_sample import FileSample
 from malguard.db.models.risk_assessment import RiskAssessment
 from malguard.db.models.risk_assessment import RiskFinding as RiskFindingRow
+from malguard.db.models.security_intelligence import (
+    SecurityIntelligenceEvidence,
+    SecurityIntelligenceRun,
+)
 from malguard.db.models.user import User
 from malguard.db.session import session_scope
 from malguard.history.query import (
@@ -84,6 +88,16 @@ from malguard.ml.explainability.local_explanation import (
 #: Entries kept. One entry is a few tens of KB worst case, so this caps the
 #: overlay at single-digit MB even in the absolute worst case.
 MAX_OVERLAY_RESULTS = 256
+
+#: Largest evidence page a caller may request. A page is a bounded read of one
+#: analysis, never the whole table, so an accidental large ``limit`` cannot
+#: turn a detail view into a memory problem.
+MAX_EVIDENCE_PAGE = 500
+
+#: Fixed, path-free text recorded when the queryable projection could not be
+#: written. The exception detail (and any statement/path it mentions) stays in
+#: the log; a client only needs to know the full payload is still authoritative.
+_SI_PROJECTION_ERROR = "evidence projection could not be persisted"
 
 _OVERLAY_FIELDS = (
     "structural_validation",
@@ -265,12 +279,24 @@ class AnalysisStore:
             db.flush()
             return self._to_result(db, self._load_fresh(db, row))
 
-    def save(self, analysis_id: str, result: AnalysisResult) -> AnalysisResult:
+    def save(
+        self,
+        analysis_id: str,
+        result: AnalysisResult,
+        *,
+        quarantined: bool = False,
+    ) -> AnalysisResult:
         """Persist a finished analysis and everything derived from it.
 
         The job row, its detection result, its risk assessment and its findings
         are written in a single transaction, so a reader can never observe a
-        completed job whose risk score is missing.
+        completed job whose risk score is missing. Security Intelligence
+        evidence rides in the same transaction, but in its own savepoint: a
+        failure of the evidence projection must not roll back the detection.
+
+        ``quarantined`` records that a copy of the sample was retained in the
+        quarantine directory when this result was saved. It is sticky: a later
+        analysis of the same bytes must not clear it.
         """
         with session_scope() as db:
             row = self._require_row(db, analysis_id)
@@ -279,13 +305,19 @@ class AnalysisStore:
                     f"analysis {analysis_id} is already {row.status!r}; "
                     f"refusing to overwrite with {result.status!r}"
                 )
-            self._apply_result(db, row, result)
-            # The in-memory observability payload (M11) rides on the result
-            # the caller passed in; record it so every later read-back can
-            # re-attach the same facts.
+            self._apply_result(db, row, result, quarantined=quarantined)
+            # Durable evidence first, then the in-memory overlay. The overlay
+            # stays as the compatibility path for the other observability
+            # fields and for legacy records; evidence itself is now read back
+            # from the database.
+            self._persist_security_intelligence(db, row, result)
             _overlay_store(analysis_id, result)
             db.flush()
-            return self._to_result(db, self._load_fresh(db, row))
+            return self._to_result(
+                db,
+                self._load_fresh(db, row),
+                include_security_intelligence=True,
+            )
 
     def fail(
         self,
@@ -365,12 +397,99 @@ class AnalysisStore:
     def get(self, analysis_id: str) -> AnalysisResult | None:
         with session_scope() as db:
             row = self._row_or_none(db, analysis_id)
-            return self._to_result(db, row) if row is not None else None
+            if row is None:
+                return None
+            # A single record is the only read that hydrates evidence. History
+            # listings stay bounded: they must not pull every observation for
+            # every row just to render a verdict badge.
+            return self._to_result(db, row, include_security_intelligence=True)
 
     def get_status(self, analysis_id: str) -> str | None:
         with session_scope() as db:
             row = self._row_or_none(db, analysis_id)
             return row.status if row is not None else None
+
+    def list_evidence(
+        self,
+        analysis_id: str,
+        *,
+        owner_user_id: str | None = None,
+        include_all: bool = False,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> dict[str, Any] | None:
+        """One bounded page of normalized evidence for one analysis.
+
+        Returns ``None`` when the analysis does not exist **or** the caller may
+        not see it, which is the same 404 the detail route already gives: a
+        distinguishable "forbidden" would confirm that the id is real.
+
+        The page is ordered by the store's original position, then by
+        ``evidence_id`` as a total tie-breaker, and ``limit`` is clamped so a
+        caller cannot turn this into an unbounded read. If the normalized
+        projection failed, the page is empty and carries the same
+        ``persistence_error`` the full result exposes; it never invents
+        evidence that was not written.
+        """
+        limit = max(1, min(int(limit), MAX_EVIDENCE_PAGE))
+        offset = max(0, int(offset))
+        query = HistoryQuery(owner_user_id=owner_user_id, include_all=include_all)
+        with session_scope() as db:
+            scope = self._owner_predicate(db, query)
+            row_id = (
+                db.execute(
+                    select(Analysis.id).where(
+                        Analysis.external_id == analysis_id, *scope
+                    )
+                )
+                .scalars()
+                .first()
+            )
+            if row_id is None:
+                return None
+            clauses = (SecurityIntelligenceEvidence.analysis_id == row_id,)
+            total = int(
+                db.execute(
+                    select(func.count())
+                    .select_from(SecurityIntelligenceEvidence)
+                    .where(*clauses)
+                ).scalar_one()
+            )
+            rows = (
+                db.execute(
+                    select(SecurityIntelligenceEvidence)
+                    .where(*clauses)
+                    .order_by(
+                        SecurityIntelligenceEvidence.ordinal,
+                        SecurityIntelligenceEvidence.evidence_id,
+                    )
+                    .offset(offset)
+                    .limit(limit)
+                )
+                .scalars()
+                .all()
+            )
+            items = [dict(row.payload or {}) for row in rows]
+            page: dict[str, Any] = {
+                "analysis_id": analysis_id,
+                "total": total,
+                "offset": offset,
+                "limit": limit,
+                "has_more": offset + len(items) < total,
+                "items": items,
+            }
+            persistence_error = (
+                db.execute(
+                    select(SecurityIntelligenceRun.persistence_error).where(
+                        SecurityIntelligenceRun.analysis_id == row_id
+                    )
+                )
+                .scalars()
+                .first()
+            )
+            if persistence_error:
+                page["persistence_error"] = persistence_error
+            return page
 
     def list(self) -> list[tuple[str, AnalysisResult]]:
         """Finished analyses, oldest first, as ``(analysis_id, result)``.
@@ -824,7 +943,14 @@ class AnalysisStore:
         db.flush()
         return sample
 
-    def _apply_result(self, db: Session, row: Analysis, result: AnalysisResult) -> None:
+    def _apply_result(
+        self,
+        db: Session,
+        row: Analysis,
+        result: AnalysisResult,
+        *,
+        quarantined: bool = False,
+    ) -> None:
         row.file_type = result.file_type
         row.status = result.status
         row.verdict = _verdict_for(result)
@@ -849,6 +975,139 @@ class AnalysisStore:
 
         self._upsert_detection(db, row, result.ml_result)
         self._upsert_risk(db, row, result.risk_result, scored=result.is_scored)
+        if quarantined and row.file_sample is not None:
+            row.file_sample.quarantined = True
+
+    def _persist_security_intelligence(
+        self,
+        db: Session,
+        row: Analysis,
+        result: AnalysisResult,
+    ) -> None:
+        """Store the Security Intelligence payload and its queryable projection.
+
+        The payload is the compatibility contract: it is the exact dictionary
+        the detail, explain, STIX and report paths already read. The projection
+        is a convenience for bounded, filterable retrieval and can always be
+        rebuilt from the payload.
+
+        Both live in savepoints inside the analysis transaction so a failure
+        here cannot roll back the detection or risk result. A projection
+        failure is recorded on the run and surfaced on read; the payload keeps
+        every observation. A complete failure is logged and marked on the
+        in-process result, which then still commits as a normal analysis.
+        """
+        envelope = result.analysis_evidence
+        if not isinstance(envelope, dict):
+            return
+        si = envelope.get("security_intelligence")
+        if not isinstance(si, dict):
+            return
+        # ``persistence_error`` is added when reading a failed projection; it
+        # is a status, not evidence, so it must not be written back as payload.
+        payload = {key: value for key, value in si.items() if key != "persistence_error"}
+        try:
+            with db.begin_nested():
+                run = (
+                    db.execute(
+                        select(SecurityIntelligenceRun).where(
+                            SecurityIntelligenceRun.analysis_id == row.id
+                        )
+                    )
+                    .scalars()
+                    .first()
+                )
+                if run is None:
+                    run = SecurityIntelligenceRun(analysis_id=row.id)
+                    db.add(run)
+                run.file_sha256 = str(payload.get("file_sha256") or "") or None
+                run.file_type = str(payload.get("file_type") or "") or None
+                run.payload = payload
+                run.evidence_count = _evidence_count(payload)
+                run.persistence_error = None
+                db.flush()
+                try:
+                    with db.begin_nested():
+                        self._write_security_intelligence(db, row, run, payload)
+                        db.flush()
+                except Exception:
+                    logger.exception(
+                        "could not persist the normalized Security Intelligence "
+                        "projection for analysis %s; the full payload is stored",
+                        row.external_id,
+                    )
+                    run.persistence_error = _SI_PROJECTION_ERROR
+        except Exception:
+            logger.exception(
+                "could not persist Security Intelligence evidence for analysis %s",
+                row.external_id,
+            )
+            # The analysis transaction must still commit. Keep the failure
+            # visible in this process; a restart legitimately has no evidence.
+            result.analysis_evidence = {
+                **envelope,
+                "security_intelligence": {
+                    **payload,
+                    "persistence_error": _SI_PROJECTION_ERROR,
+                },
+            }
+
+    @staticmethod
+    def _write_security_intelligence(
+        db: Session,
+        row: Analysis,
+        run: SecurityIntelligenceRun,
+        payload: dict[str, Any],
+    ) -> None:
+        """Rewrite the normalized rows for one run.
+
+        Deletion is scoped to this analysis and happens inside the projection
+        savepoint. It replaces a previous projection of the *same* evidence
+        list; it never drops observations, and correlation is carried by
+        ``related_evidence_ids`` rather than by removing duplicates here.
+        """
+        db.execute(
+            delete(SecurityIntelligenceEvidence).where(
+                SecurityIntelligenceEvidence.analysis_id == row.id
+            )
+        )
+        evidence = payload.get("evidence")
+        items = evidence.get("evidence") if isinstance(evidence, dict) else None
+        if not isinstance(items, list):
+            return
+        for ordinal, item in enumerate(items):
+            if not isinstance(item, dict):
+                continue
+            related = item.get("related_evidence_ids")
+            db.add(
+                SecurityIntelligenceEvidence(
+                    run_id=run.id,
+                    analysis_id=row.id,
+                    evidence_id=str(item.get("evidence_id") or f"{run.id}:{ordinal}"),
+                    ordinal=ordinal,
+                    engine=_required_text(item.get("engine")),
+                    engine_version=_optional_text(item.get("engine_version")),
+                    component=_required_text(item.get("component")),
+                    finding_type=_required_text(item.get("finding_type")),
+                    severity=_required_text(item.get("severity"), "informational"),
+                    confidence=_required_text(item.get("confidence"), "unverified"),
+                    confidence_basis=_optional_text(item.get("confidence_basis")),
+                    source=_required_text(item.get("source"), "file_system"),
+                    indicator_type=_optional_text(item.get("indicator_type")),
+                    indicator_value=_optional_text(item.get("indicator_value")),
+                    attck_technique_id=_optional_text(item.get("attck_technique_id")),
+                    observed_at=_optional_text(item.get("observed_at")),
+                    raw_evidence_reference=_optional_text(
+                        item.get("raw_evidence_reference")
+                    ),
+                    related_evidence_ids=(
+                        [str(value) for value in related]
+                        if isinstance(related, list)
+                        else []
+                    ),
+                    payload=dict(item),
+                )
+            )
 
     @staticmethod
     def _upsert_detection(db: Session, row: Analysis, ml: MLResult | None) -> None:
@@ -928,7 +1187,13 @@ class AnalysisStore:
 
     # ------------------------------------------------- row -> AnalysisResult
 
-    def _to_result(self, db: Session, row: Analysis) -> AnalysisResult:
+    def _to_result(
+        self,
+        db: Session,
+        row: Analysis,
+        *,
+        include_security_intelligence: bool = False,
+    ) -> AnalysisResult:
         sample = row.file_sample
         result = AnalysisResult(
             # The name this analysis was given, which differs from the
@@ -954,10 +1219,46 @@ class AnalysisStore:
         # M11 trace / evidence / diagnostics), when this process produced it.
         # An absent field stays None: absence is never upgraded into evidence.
         observability = _overlay_load(row.external_id)
+        if include_security_intelligence:
+            stored = self._security_intelligence_of(db, row)
+            if stored is not None:
+                # The database wins for evidence; the overlay remains the
+                # fallback for legacy rows and for the other observability
+                # fields. Merge only this key so an envelope that also carries
+                # future fields is not discarded.
+                envelope = observability.get("analysis_evidence")
+                merged = dict(envelope) if isinstance(envelope, dict) else {}
+                merged["security_intelligence"] = stored
+                observability["analysis_evidence"] = merged
         for field_name, value in observability.items():
             if value is not None and getattr(result, field_name, None) is None:
                 setattr(result, field_name, value)
         return result
+
+    @staticmethod
+    def _security_intelligence_of(
+        db: Session, row: Analysis
+    ) -> dict[str, Any] | None:
+        """The persisted payload for one analysis, or ``None`` when none exists.
+
+        The caller must have asked for it explicitly: this is the only query
+        that opens the evidence payload, and only detail-style reads do.
+        """
+        run = (
+            db.execute(
+                select(SecurityIntelligenceRun).where(
+                    SecurityIntelligenceRun.analysis_id == row.id
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if run is None:
+            return None
+        payload = dict(run.payload or {})
+        if run.persistence_error:
+            payload["persistence_error"] = run.persistence_error
+        return payload
 
 
 _KNOWN_LEVELS = frozenset({level.value for level in RiskLevel} | {"inconclusive"})
@@ -968,6 +1269,31 @@ def _severity_of(value: object) -> str:
     raw = getattr(value, "value", value)
     text = str(raw).lower()
     return text if text in _KNOWN_SEVERITIES else "low"
+
+
+def _evidence_count(payload: dict[str, Any]) -> int:
+    """The observation count the producer stated, else the list length.
+
+    Both are derived from the payload itself; a missing or malformed count is
+    never invented as a non-zero number.
+    """
+    evidence = payload.get("evidence")
+    if not isinstance(evidence, dict):
+        return 0
+    count = evidence.get("evidence_count")
+    try:
+        return max(0, int(count))
+    except (TypeError, ValueError):
+        items = evidence.get("evidence")
+        return len(items) if isinstance(items, list) else 0
+
+
+def _required_text(value: object, default: str = "") -> str:
+    return default if value is None or value == "" else str(value)
+
+
+def _optional_text(value: object) -> str | None:
+    return None if value is None else str(value)
 
 
 def _verdict_for(result: AnalysisResult) -> str:

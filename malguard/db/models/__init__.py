@@ -25,6 +25,10 @@ from malguard.db.models.legacy_import import LegacyImport
 from malguard.db.models.model_metadata import ModelMetadata
 from malguard.db.models.report_record import ReportRecord
 from malguard.db.models.risk_assessment import RiskAssessment, RiskFinding
+from malguard.db.models.security_intelligence import (
+    SecurityIntelligenceEvidence,
+    SecurityIntelligenceRun,
+)
 from malguard.db.models.user import User
 
 __all__ = [
@@ -42,6 +46,8 @@ __all__ = [
     "ReportRecord",
     "RiskAssessment",
     "RiskFinding",
+    "SecurityIntelligenceEvidence",
+    "SecurityIntelligenceRun",
     "ShapBackgroundDataset",
     "User",
 ]

@@ -170,6 +170,12 @@ class Analysis(Base, TimestampMixin, UUIDMixin):
         "FeatureVector", back_populates="analysis", cascade="all, delete-orphan"
     )
     reports = relationship("ReportRecord", back_populates="analysis")
+    security_intelligence = relationship(
+        "SecurityIntelligenceRun",
+        back_populates="analysis",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
 
     @property
     def is_terminal(self) -> bool:
