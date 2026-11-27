@@ -94,7 +94,11 @@ class RiskEngine:
     ) -> list[RiskFinding]:
         factors: list[RiskFinding] = []
 
-        if ml_result is not None and ml_result.prediction == 1:
+        if (
+            ml_result is not None
+            and ml_result.prediction == 1
+            and not ml_result.report_only
+        ):
             label = "malicious"
             contribution = round(ml_result.confidence * ML_SIGNAL_MAX_WEIGHT * 100.0, 1)
             factors.append(

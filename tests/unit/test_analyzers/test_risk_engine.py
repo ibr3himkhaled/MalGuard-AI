@@ -46,6 +46,20 @@ class TestRiskEngine:
         assert len(signal) == 1
         assert signal[0].factor_name == "Model prediction (malicious)"
 
+    def test_report_only_ml_malware_does_not_add_a_signal(self) -> None:
+        ml = MLResult(
+            prediction=1,
+            confidence=0.99,
+            model_name="xgboost",
+            model_version="1.0",
+            report_only=True,
+            shadow_prediction=1,
+        )
+        result = self.engine.compute({"file_size": 1000}, ml)
+        assert result.score == 0.0
+        assert all(f.evidence != EVIDENCE_MODEL_SIGNAL for f in result.breakdown)
+        assert "report-only" in result.score_basis
+
     def test_encoded_payload(self) -> None:
         result = self.engine.compute(
             {"has_encoded_payload": True},
