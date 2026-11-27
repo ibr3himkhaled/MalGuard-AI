@@ -467,6 +467,21 @@ POLICY: tuple[Rule, ...] = (
         "default",
         "list case exports",
     ),
+    # -- authenticated: threat intelligence (cross-analysis pivot & graph) --
+    _rule(
+        "GET",
+        "/api/v1/threat-intel/pivot",
+        "authenticated",
+        "default",
+        "pivot from one IOC to related analyses",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/threat-intel/graph",
+        "authenticated",
+        "default",
+        "evidence-backed threat relationship graph",
+    ),
     # -- authenticated: dashboard pages ----------------------------------
     _rule("GET", "/dashboard", "authenticated", "default", "dashboard"),
     _rule("GET", "/dashboard/upload", "authenticated", "default", "upload page"),

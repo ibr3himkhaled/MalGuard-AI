@@ -361,3 +361,60 @@ export interface HistoryQueryParams {
   date_from?: string
   date_to?: string
 }
+
+export interface PivotObservation {
+  analysis_id: string
+  file_name: string | null
+  file_type: string | null
+  sha256: string | null
+  indicator_type: string
+  normalized_value: string
+  original_value: string | null
+  evidence_id: string | null
+  source_engine: string | null
+  confidence: string | null
+  confidence_basis: string | null
+  provenance: string | null
+  first_observed: string | null
+  last_observed: string | null
+}
+
+export interface PivotResponse {
+  indicator_type: string
+  normalized_value: string
+  total: number
+  offset: number
+  limit: number
+  has_more: boolean
+  observations: PivotObservation[]
+}
+
+export interface GraphNode {
+  id: string
+  type: string
+  label: string
+  sha256: string | null
+  file_type: string | null
+  normalized_value: string | null
+  original_value: string | null
+  status: string | null
+}
+
+export interface GraphEdge {
+  source: string
+  target: string
+  relationship: string
+  evidence_id: string | null
+  first_observed: string | null
+}
+
+export interface GraphResponse {
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+  seed: Record<string, unknown>
+  truncated: boolean
+  node_count: number
+  edge_count: number
+}
+
+export type IndicatorType = 'sha256' | 'sha1' | 'md5' | 'ipv4' | 'ipv6' | 'domain' | 'url'

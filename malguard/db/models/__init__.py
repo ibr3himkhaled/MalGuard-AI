@@ -27,6 +27,7 @@ from malguard.db.models.feature_schema import (
     ShapBackgroundDataset,
 )
 from malguard.db.models.file_sample import FileSample
+from malguard.db.models.ioc_observation import IOC_TYPES, IOCObservation
 from malguard.db.models.legacy_import import LegacyImport
 from malguard.db.models.model_metadata import ModelMetadata
 from malguard.db.models.report_record import ReportRecord
@@ -57,6 +58,8 @@ __all__ = [
     "CaseAnalysisLink",
     "CaseNote",
     "CaseTimelineEvent",
+    "IOCObservation",
+    "IOC_TYPES",
     "InvestigationCase",
     "ShapBackgroundDataset",
     "User",

@@ -20,6 +20,7 @@ from malguard.api.routes import (
     models,
     reports,
     security_intelligence,
+    threat_intel,
     ui,
 )
 from malguard.common.utils.file_utils import cleanup_orphaned_uploads
@@ -177,6 +178,9 @@ def create_app() -> FastAPI:
     app.include_router(models.router, prefix="/api/v1/models", tags=["models"])
     app.include_router(datasets.router, prefix="/api/v1/datasets", tags=["datasets"])
     app.include_router(reports.router, prefix="/api/v1/reports", tags=["reports"])
+    app.include_router(
+        threat_intel.router, prefix="/api/v1/threat-intel", tags=["threat-intel"]
+    )
     app.include_router(cases.router, prefix="/api/v1/cases", tags=["investigation"])
     app.include_router(
         security_intelligence.router,

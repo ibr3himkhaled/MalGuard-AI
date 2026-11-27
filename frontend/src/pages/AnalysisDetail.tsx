@@ -1,11 +1,12 @@
 "use client"
 
 import { useParams } from 'react-router-dom'
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { motion } from 'motion/react'
-import { Download } from 'lucide-react'
+import { Download, Network } from 'lucide-react'
 import { api } from '@/lib/api'
-import type { AnalysisWorkspace, RiskFinding } from '@/lib/types'
+import type { AnalysisWorkspace, IndicatorType, RiskFinding } from '@/lib/types'
 import {
   Table,
   TableBody,
@@ -221,6 +222,22 @@ function AnalysisDetailContent() {
   const analysisId = result.analysis_id
   const downloadUrl = api.reportUrl(id ?? analysisId)
 
+  // The first network indicator (domain / IP / URL) recorded for this analysis,
+  // used to seed the cross-analysis threat-intel pivot.
+  const pivotIndicator = useMemo(() => {
+    const evidence = workspace.security_intelligence?.evidence as
+      | { evidence: Array<{ indicator_type?: string; indicator_value?: string }> }
+      | undefined
+    const items = evidence?.evidence ?? []
+    const types = new Set(['domain', 'ipv4', 'ipv6', 'url'])
+    for (const item of items) {
+      if (item.indicator_type && types.has(item.indicator_type as IndicatorType) && item.indicator_value) {
+        return { type: item.indicator_type as IndicatorType, value: item.indicator_value }
+      }
+    }
+    return null
+  }, [workspace.security_intelligence])
+
   return (
     <Stagger>
       <PageHeader
@@ -235,6 +252,16 @@ function AnalysisDetailContent() {
               <Download className="size-3.5" aria-hidden="true" />
               Download report
             </a>
+            {pivotIndicator && (
+              <a
+                href={`/dashboard/threat-intel?indicator_type=${encodeURIComponent(pivotIndicator.type)}&value=${encodeURIComponent(pivotIndicator.value)}`}
+                className="mg-btn mg-btn-outline mg-btn-sm"
+                aria-label={`Explore related indicators for ${pivotIndicator.value}`}
+              >
+                <Network className="size-3.5" aria-hidden="true" />
+                Explore related indicators
+              </a>
+            )}
           </div>
         }
       />

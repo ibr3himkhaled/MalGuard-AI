@@ -3,8 +3,10 @@ import type {
   AuthMe,
   Bootstrap,
   DashboardSummary,
+  GraphResponse,
   HistoryPageData,
   HistoryQueryParams,
+  PivotResponse,
   UploadResponse,
 } from './types'
 
@@ -158,5 +160,38 @@ export const api = {
       }>(
         `/api/v1/models/candidates/${encodeURIComponent(name)}/${encodeURIComponent(version)}/verify`,
       ),
+  },
+  threatIntel: {
+    pivot: (params: {
+      indicator_type: string
+      value: string
+      page?: number
+      page_size?: number
+    }) => {
+      const query = new URLSearchParams()
+      query.set('indicator_type', params.indicator_type)
+      query.set('value', params.value)
+      if (params.page !== undefined) query.set('page', String(params.page))
+      if (params.page_size !== undefined) query.set('page_size', String(params.page_size))
+      return apiFetch<PivotResponse>(`/api/v1/threat-intel/pivot?${query.toString()}`)
+    },
+    graph: (params: {
+      analysis_id?: string
+      case_id?: string
+      indicator_type?: string
+      value?: string
+      max_nodes?: number
+      max_depth?: number
+    }) => {
+      const query = new URLSearchParams()
+      if (params.analysis_id !== undefined) query.set('analysis_id', params.analysis_id)
+      if (params.case_id !== undefined) query.set('case_id', params.case_id)
+      if (params.indicator_type !== undefined)
+        query.set('indicator_type', params.indicator_type)
+      if (params.value !== undefined) query.set('value', params.value)
+      if (params.max_nodes !== undefined) query.set('max_nodes', String(params.max_nodes))
+      if (params.max_depth !== undefined) query.set('max_depth', String(params.max_depth))
+      return apiFetch<GraphResponse>(`/api/v1/threat-intel/graph?${query.toString()}`)
+    },
   },
 }

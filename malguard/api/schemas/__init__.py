@@ -380,3 +380,59 @@ class CaseEvidenceResponse(BaseModel):
     analyses: dict[str, list[EvidenceItemSchema]]
     total_evidence: int
 
+
+class PivotObservationSchema(BaseModel):
+    analysis_id: str
+    file_name: str | None = None
+    file_type: str | None = None
+    sha256: str | None = None
+    indicator_type: str
+    normalized_value: str
+    original_value: str | None = None
+    evidence_id: str | None = None
+    source_engine: str | None = None
+    confidence: str | None = None
+    confidence_basis: str | None = None
+    provenance: str | None = None
+    first_observed: str | None = None
+    last_observed: str | None = None
+
+
+class PivotResponse(BaseModel):
+    indicator_type: str
+    normalized_value: str
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
+    observations: list[PivotObservationSchema]
+
+
+class GraphNodeSchema(BaseModel):
+    id: str
+    type: str
+    label: str
+    sha256: str | None = None
+    file_type: str | None = None
+    normalized_value: str | None = None
+    original_value: str | None = None
+    status: str | None = None
+
+
+class GraphEdgeSchema(BaseModel):
+    source: str
+    target: str
+    relationship: str
+    evidence_id: str | None = None
+    first_observed: str | None = None
+
+
+class GraphResponse(BaseModel):
+    nodes: list[GraphNodeSchema]
+    edges: list[GraphEdgeSchema]
+    seed: dict[str, Any]
+    truncated: bool
+    node_count: int
+    edge_count: int
+
+

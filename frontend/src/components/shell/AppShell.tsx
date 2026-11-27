@@ -7,6 +7,7 @@ import {
   ChevronDown,
   FileClock,
   FileSearch,
+  Globe,
   Info,
   LayoutDashboard,
   LogOut,
@@ -36,6 +37,7 @@ const NAV: NavItem[] = [
   { to: '/dashboard/history', label: 'History', icon: FileClock, index: '04' },
   { to: '/dashboard/models', label: 'Models', icon: Boxes, index: '05' },
   { to: '/dashboard/about', label: 'About', icon: Info, index: '06' },
+  { to: '/dashboard/threat-intel', label: 'Threat Intel', icon: Globe, index: '07' },
 ]
 
 function contextFor(pathname: string): { label: string; index: string } {
