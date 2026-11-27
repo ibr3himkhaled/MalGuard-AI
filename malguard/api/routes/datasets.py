@@ -24,6 +24,7 @@ operator-triggered.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, HTTPException, Query
@@ -91,9 +92,10 @@ def _to_info(name: str) -> DatasetInfo:
 @router.get("/", response_model=DatasetListResponse)
 async def list_datasets() -> DatasetListResponse:
     """List every registered dataset with its real, measured state."""
-    return DatasetListResponse(
-        datasets=[_to_info(n) for n in _manager.list_names()],
+    datasets = await asyncio.to_thread(
+        lambda: [_to_info(n) for n in _manager.list_names()]
     )
+    return DatasetListResponse(datasets=datasets)
 
 
 @router.get("/{name}", response_model=DatasetInfo)
@@ -102,7 +104,7 @@ async def get_dataset(name: str) -> DatasetInfo:
     if name not in _manager:
         raise HTTPException(status_code=404, detail=f"Dataset '{name}' not found")
     try:
-        return _to_info(name)
+        return await asyncio.to_thread(_to_info, name)
     except DatasetNotFound as exc:  # pragma: no cover - race with deregistration
         raise HTTPException(status_code=404, detail=f"Dataset '{name}' not found") from exc
     except HTTPException:
@@ -121,7 +123,7 @@ async def dataset_inventory(name: str) -> dict:
     """Path-free inventory record for one dataset (no absolute paths)."""
     if name not in _manager:
         raise HTTPException(status_code=404, detail=f"Dataset '{name}' not found")
-    return _manager.get(name).inventory_entry()
+    return await asyncio.to_thread(lambda: _manager.get(name).inventory_entry())
 
 
 @router.get("/{name}/validate")
@@ -141,7 +143,7 @@ async def validate_dataset(
     if name not in _manager:
         raise HTTPException(status_code=404, detail=f"Dataset '{name}' not found")
     try:
-        rep = _manager.get(name).validate_tier(tier)
+        rep = await asyncio.to_thread(lambda: _manager.get(name).validate_tier(tier))
     except Exception as exc:
         logger.exception("validation of '%s' at tier %s failed", name, tier)
         raise HTTPException(

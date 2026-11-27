@@ -144,7 +144,9 @@ async def _accept_upload(
         raise HTTPException(status_code=429, detail=str(exc)) from exc
 
     try:
-        analysis_store.create(
+        # The SQLite write blocks; keep it off the event loop.
+        await asyncio.to_thread(
+            analysis_store.create,
             analysis_id,
             file_name=safe_name,
             file_type=validation.file_type,
@@ -262,7 +264,7 @@ async def list_analyses(
     except InvalidHistoryQuery as exc:
         raise HTTPException(status_code=400, detail=exc.args[0]) from exc
 
-    result = analysis_store.history_page(query)
+    result = await asyncio.to_thread(analysis_store.history_page, query)
     return HistoryPageSchema(
         items=[_to_history_item(aid, r) for aid, r in result.items],
         total=result.total,

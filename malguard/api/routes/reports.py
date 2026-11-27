@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
@@ -70,12 +72,16 @@ async def download_summary_report(request: Request):
         page=1,
         page_size=MAX_PAGE_SIZE,
     )
-    results = [r for _, r in analysis_store.history_page(query).items]
+    page = await asyncio.to_thread(analysis_store.history_page, query)
+    results = [r for _, r in page.items]
     if not results:
         raise HTTPException(status_code=404, detail="No analyses found")
 
     try:
-        pdf_path = report_generator.generate_summary_pdf(results)
+        # PDF rendering is CPU-bound and can take seconds; never on the loop.
+        pdf_path = await asyncio.to_thread(
+            report_generator.generate_summary_pdf, results
+        )
         return FileResponse(
             path=str(pdf_path),
             media_type="application/pdf",
@@ -83,7 +89,8 @@ async def download_summary_report(request: Request):
             content_disposition_type=_CONTENT_DISPOSITION_TYPE,
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to generate summary: {e}")
+        logger.exception("summary report generation failed")
+        raise HTTPException(status_code=500, detail="Summary report generation failed") from e
 
 
 @router.get("/{analysis_id}", response_model=ReportResponse)
@@ -95,7 +102,7 @@ async def get_report(analysis_id: str, request: Request):
         # response body, disclosing the deployment layout (user name, install
         # directory, and the fact that reports live outside the web root). The
         # client is given the download route instead.
-        report_generator.generate_pdf(result)
+        await asyncio.to_thread(report_generator.generate_pdf, result)
         return ReportResponse(
             analysis_id=analysis_id,
             report_url=f"/api/v1/reports/{analysis_id}/download",
@@ -103,7 +110,8 @@ async def get_report(analysis_id: str, request: Request):
             generated_at=result.completed_at.isoformat() if result.completed_at else "",
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to generate report: {e}")
+        logger.exception("report generation failed for %s", analysis_id)
+        raise HTTPException(status_code=500, detail="Report generation failed") from e
 
 
 @router.get("/{analysis_id}/download")
@@ -111,7 +119,7 @@ async def download_report(analysis_id: str, request: Request):
     result = _authorized_result(analysis_id, request)
 
     try:
-        pdf_path = report_generator.generate_pdf(result)
+        pdf_path = await asyncio.to_thread(report_generator.generate_pdf, result)
         return FileResponse(
             path=str(pdf_path),
             media_type="application/pdf",
@@ -119,4 +127,5 @@ async def download_report(analysis_id: str, request: Request):
             content_disposition_type=_CONTENT_DISPOSITION_TYPE,
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to generate report: {e}")
+        logger.exception("report download failed for %s", analysis_id)
+        raise HTTPException(status_code=500, detail="Report generation failed") from e

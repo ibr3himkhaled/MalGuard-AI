@@ -188,7 +188,7 @@ async def me(request: Request) -> dict[str, Any]:
         "is_admin": principal.is_admin,
     }
     if principal.session_id:
-        record = session_store.get(principal.session_id)
+        record = await asyncio.to_thread(session_store.get, principal.session_id)
         if record:
             payload["session"] = {
                 "created_at": record.get("created_at"),
@@ -233,7 +233,7 @@ async def change_password(payload: PasswordChangeRequest, request: Request) -> R
     is the one that admits the handler is not always a 200.
     """
     principal = _principal(request)
-    user = user_store.get(principal.user_id)
+    user = await asyncio.to_thread(user_store.get, principal.user_id)
     if user is None:  # pragma: no cover - the principal implies a live user
         raise HTTPException(status_code=401, detail="Authentication required.")
     ok = await asyncio.to_thread(
