@@ -176,6 +176,12 @@ class Analysis(Base, TimestampMixin, UUIDMixin):
         uselist=False,
         cascade="all, delete-orphan",
     )
+    feedback = relationship(
+        "AnalystFeedback",
+        back_populates="analysis",
+        cascade="all, delete-orphan",
+        order_by="AnalystFeedback.created_at.desc()",
+    )
 
     @property
     def is_terminal(self) -> bool:

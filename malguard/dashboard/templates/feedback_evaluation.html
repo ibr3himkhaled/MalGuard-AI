@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_header, status_pill %}
+
+{% block title %}Feedback Evaluation{% endblock %}
+{% block nav_feedback %}active{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto space-y-8">
+    {{ page_header(
+        "Model Quality Evaluation",
+        "Analyst Feedback & Detection Quality",
+        "Aggregate view of analyst feedback used to measure detection quality. Feedback-based metrics are not a replacement for controlled offline evaluation."
+    ) }}
+
+    <!-- Summary tiles -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-surface-50 rounded-lg p-4">
+            <div class="text-xs text-surface-500 uppercase tracking-wide">Total Reviewed</div>
+            <div class="text-2xl font-bold text-surface-900">{{ total_reviewed }}</div>
+        </div>
+        <div class="bg-green-50 rounded-lg p-4">
+            <div class="text-xs text-green-700 uppercase tracking-wide">Confirmed Correct</div>
+            <div class="text-2xl font-bold text-green-700">{{ total_confirmed }}</div>
+        </div>
+        <div class="bg-red-50 rounded-lg p-4">
+            <div class="text-xs text-red-700 uppercase tracking-wide">False Positives</div>
+            <div class="text-2xl font-bold text-red-700">{{ total_false_positive }}</div>
+        </div>
+        <div class="bg-orange-50 rounded-lg p-4">
+            <div class="text-xs text-orange-700 uppercase tracking-wide">False Negatives</div>
+            <div class="text-2xl font-bold text-orange-700">{{ total_false_negative }}</div>
+        </div>
+        <div class="bg-amber-50 rounded-lg p-4">
+            <div class="text-xs text-amber-700 uppercase tracking-wide">Inconclusive</div>
+            <div class="text-2xl font-bold text-amber-700">{{ total_inconclusive }}</div>
+        </div>
+    </div>
+
+    <!-- Evaluation table -->
+    <section class="mg-card p-6" aria-labelledby="evaluation-heading">
+        <h2 id="evaluation-heading" class="text-lg font-semibold text-surface-900">Model-Quality Metrics by Model</h2>
+        <p class="mt-1 text-xs text-surface-500">
+            Metrics are computed only from analyst-reviewed analyses. Unreviewed analyses are never counted
+            as correct predictions. Inconclusive feedback is never treated as a confirmed label.
+            Groups with fewer than 10 definitive reviews show an insufficient-data state.
+        </p>
+        <div class="mt-4 overflow-x-auto">
+            <table class="mg-table min-w-full">
+                <caption class="sr-only">Feedback-based evaluation metrics grouped by model, version, route, and file type</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Model</th>
+                        <th scope="col">Version</th>
+                        <th scope="col">Route</th>
+                        <th scope="col">File Type</th>
+                        <th scope="col">Reviewed</th>
+                        <th scope="col">Correct</th>
+                        <th scope="col">FP</th>
+                        <th scope="col">FN</th>
+                        <th scope="col">Inconclusive</th>
+                        <th scope="col">Precision</th>
+                        <th scope="col">FPR</th>
+                        <th scope="col">FNR</th>
+                        <th scope="col">Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in evaluation_rows %}
+                    <tr>
+                        <td class="font-medium text-surface-900 text-sm">{{ row.model_name }}</td>
+                        <td class="text-sm text-surface-700">{{ row.model_version }}</td>
+                        <td class="text-sm text-surface-600">{{ row.model_route }}</td>
+                        <td class="text-sm text-surface-600">{{ row.file_type }}</td>
+                        <td class="text-sm text-surface-700">{{ row.total_reviewed }}</td>
+                        <td class="text-sm text-green-600">{{ row.confirmed_correct }}</td>
+                        <td class="text-sm text-red-600">{{ row.false_positive }}</td>
+                        <td class="text-sm text-orange-600">{{ row.false_negative }}</td>
+                        <td class="text-sm text-amber-600">{{ row.inconclusive }}</td>
+                        <td class="text-sm">
+                            {% if row.insufficient_data %}
+                            <span class="text-surface-400">insufficient data</span>
+                            {% elif row.precision is not none %}
+                            <span class="text-surface-900">{{ '%.2f'|format(row.precision) }}</span>
+                            {% else %}
+                            <span class="text-surface-400">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-sm">
+                            {% if row.insufficient_data %}
+                            <span class="text-surface-400">—</span>
+                            {% elif row.false_positive_rate is not none %}
+                            <span class="text-surface-900">{{ '%.2f'|format(row.false_positive_rate) }}</span>
+                            {% else %}
+                            <span class="text-surface-400">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-sm">
+                            {% if row.insufficient_data %}
+                            <span class="text-surface-400">—</span>
+                            {% elif row.false_negative_rate is not none %}
+                            <span class="text-surface-900">{{ '%.2f'|format(row.false_negative_rate) }}</span>
+                            {% else %}
+                            <span class="text-surface-400">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-sm">
+                            {% if row.insufficient_data %}
+                            <span class="text-xs px-2 py-0.5 rounded bg-amber-50 text-amber-600 border border-amber-100">Insufficient data</span>
+                            {% else %}
+                            <span class="text-xs px-2 py-0.5 rounded bg-green-50 text-green-600 border border-green-100">Adequate</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="13" class="text-center py-8 text-surface-500">No analyst feedback has been submitted yet.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="mt-3 text-xs text-surface-500">
+            <strong>Note:</strong> These are feedback-based metrics from analyst reviews, not controlled
+            offline evaluation results. Sample counts are shown alongside every metric. Do not compare
+            model versions using incompatible populations without explaining the limitation.
+        </p>
+    </section>
+</div>
+{% endblock %}

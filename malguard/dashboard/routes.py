@@ -8,6 +8,7 @@ from typing import NamedTuple
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import select
 
 from malguard.api.analysis_store import analysis_store
 from malguard.api.presentation import build_analysis_response
@@ -25,6 +26,11 @@ from malguard.dashboard.presentation import (
     UPLOAD_TYPE_GROUPS,
     build_capabilities,
 )
+from malguard.db.models.analysis import Analysis
+from malguard.db.models.detection_result import DetectionResult
+from malguard.db.models.risk_assessment import RiskAssessment
+from malguard.db.session import session_scope
+from malguard.forensics.analyst_feedback import analyst_feedback_store
 from malguard.forensics.case_store import case_store
 from malguard.forensics.watchlist_alerts import alert_store, watchlist_store
 from malguard.forensics.yara_rules import yara_rule_store
@@ -723,7 +729,108 @@ async def analysis_detail(request: Request, analysis_id: str):
             "ml_declined_message": declined_message,
             "not_validated_message": NOT_VALIDATED_FOR_FORMAT_SUBTYPE,
             "available_cases": available_cases,
+            "analyst_feedback": [
+                {
+                    "id": str(f.id),
+                    "assessment": f.assessment,
+                    "category": f.category,
+                    "reason": f.reason,
+                    "tags": list(f.tags or []),
+                    "reviewer_confidence": f.reviewer_confidence,
+                    "analyst_username": f.analyst_username,
+                    "created_at": f.created_at.isoformat() if f.created_at else "",
+                    "system_verdict": f.system_verdict,
+                    "system_risk_level": f.system_risk_level,
+                    "ml_prediction": f.ml_prediction,
+                    "ml_confidence": f.ml_confidence,
+                    "model_name": f.model_name,
+                    "model_version": f.model_version,
+                }
+                for f in analyst_feedback_store.get_feedback_for_analysis(
+                    analysis_id, analyst=principal
+                )
+            ],
         },
+    )
+
+
+# ------------------------------------------------- Analyst feedback (dashboard)
+
+@router.post("/dashboard/analysis/{analysis_id}/feedback", response_class=HTMLResponse)
+async def submit_feedback_page(request: Request, analysis_id: str):
+    """Submit analyst feedback from the analysis detail page."""
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="authentication required")
+
+    form = await request.form()
+    assessment = (form.get("assessment") or "").strip()
+    category = (form.get("category") or "").strip()
+    reason = (form.get("reason") or "").strip()
+    tags_str = (form.get("tags") or "").strip()
+    tags = [t.strip() for t in tags_str.split(",") if t.strip()] if tags_str else []
+    reviewer_confidence = (form.get("reviewer_confidence") or "").strip() or None
+
+    if assessment not in ("confirmed_correct", "false_positive", "false_negative", "inconclusive"):
+        raise HTTPException(status_code=400, detail="Invalid assessment")
+    if category not in ("confirmed_correct", "false_positive", "false_negative", "inconclusive"):
+        raise HTTPException(status_code=400, detail="Invalid category")
+
+    # Snapshot the analysis context at review time.
+    with session_scope() as db:
+        analysis = (
+            db.execute(select(Analysis).where(Analysis.external_id == analysis_id))
+            .scalars()
+            .first()
+        )
+        if analysis is None:
+            raise HTTPException(status_code=404, detail="Analysis not found")
+        detection = (
+            db.execute(
+                select(DetectionResult).where(DetectionResult.analysis_id == analysis.id)
+            )
+            .scalars()
+            .first()
+        )
+        risk = (
+            db.execute(
+                select(RiskAssessment).where(RiskAssessment.analysis_id == analysis.id)
+            )
+            .scalars()
+            .first()
+        )
+
+    try:
+        feedback = analyst_feedback_store.create_feedback(
+            analysis_id=analysis_id,
+            analyst=principal,
+            system_verdict=analysis.verdict,
+            system_risk_level=risk.level if risk else None,
+            system_risk_score=risk.score if risk else None,
+            system_is_scored=bool(risk and risk.scored),
+            ml_prediction=detection.prediction if detection else None,
+            ml_confidence=detection.confidence if detection else None,
+            model_name=detection.model_name if detection else None,
+            model_version=detection.model_version if detection else None,
+            model_route=None,
+            file_type=analysis.file_type,
+            assessment=assessment,
+            category=category,
+            reason=reason,
+            tags=tags,
+            reviewer_confidence=reviewer_confidence,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if feedback is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Feedback already exists for this analysis by this analyst",
+        )
+
+    return RedirectResponse(
+        url=f"/dashboard/analysis/{analysis_id}", status_code=303
     )
 
 
@@ -918,5 +1025,91 @@ async def alerts_page(request: Request):
         "alerts.html",
         {
             "alerts": alerts,
+        },
+    )
+
+
+# ------------------------------------------------- Model quality evaluation page
+
+@router.get("/dashboard/feedback/evaluation", response_class=HTMLResponse)
+async def feedback_evaluation_page(request: Request):
+    """Model quality evaluation dashboard from analyst feedback."""
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="authentication required")
+
+    metrics = analyst_feedback_store.list_feedback(
+        analyst=principal,
+        limit=10000,  # bounded read for aggregation
+    )
+
+    # Compute aggregate metrics grouped by model/file_type.
+    groups: dict[tuple, list] = {}
+    for f in metrics:
+        key = (f.model_name, f.model_version, f.model_route, f.file_type)
+        groups.setdefault(key, []).append(f)
+
+    evaluation_rows = []
+    total_reviewed = 0
+    total_confirmed = 0
+    total_fp = 0
+    total_fn = 0
+    total_inc = 0
+
+    for key, items in groups.items():
+        mn, mv, mr, ft = key
+        total = len(items)
+        confirmed = sum(1 for f in items if f.assessment == "confirmed_correct")
+        fp = sum(1 for f in items if f.assessment == "false_positive")
+        fn = sum(1 for f in items if f.assessment == "false_negative")
+        inc = sum(1 for f in items if f.assessment == "inconclusive")
+
+        total_reviewed += total
+        total_confirmed += confirmed
+        total_fp += fp
+        total_fn += fn
+        total_inc += inc
+
+        definitive = confirmed + fp + fn
+        insufficient = definitive < 10
+
+        precision = None
+        fpr = None
+        fnr = None
+        if not insufficient and (confirmed + fp) > 0:
+            precision = round(confirmed / (confirmed + fp), 4)
+        if not insufficient and (fp + confirmed) > 0:
+            fpr = round(fp / (fp + confirmed), 4)
+        if not insufficient and (fn + confirmed) > 0:
+            fnr = round(fn / (fn + confirmed), 4)
+
+        evaluation_rows.append({
+            "model_name": mn or "not recorded",
+            "model_version": mv or "not recorded",
+            "model_route": mr or "not recorded",
+            "file_type": ft,
+            "total_reviewed": total,
+            "confirmed_correct": confirmed,
+            "false_positive": fp,
+            "false_negative": fn,
+            "inconclusive": inc,
+            "precision": precision,
+            "false_positive_rate": fpr,
+            "false_negative_rate": fnr,
+            "insufficient_data": insufficient,
+        })
+
+    evaluation_rows.sort(key=lambda r: r["total_reviewed"], reverse=True)
+
+    return templates.TemplateResponse(
+        request,
+        "feedback_evaluation.html",
+        {
+            "evaluation_rows": evaluation_rows,
+            "total_reviewed": total_reviewed,
+            "total_confirmed": total_confirmed,
+            "total_false_positive": total_fp,
+            "total_false_negative": total_fn,
+            "total_inconclusive": total_inc,
         },
     )

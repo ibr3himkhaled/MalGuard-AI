@@ -7,6 +7,12 @@ step with the modules on disk.
 """
 
 from malguard.db.models.analysis import Analysis
+from malguard.db.models.analyst_feedback import (
+    FEEDBACK_ASSESSMENTS,
+    FEEDBACK_CATEGORIES,
+    AnalystFeedback,
+    FeedbackAudit,
+)
 from malguard.db.models.audit_event import AuditEvent
 
 # Retained for the pre-existing benchmark tables, which M7 neither uses nor
@@ -38,6 +44,28 @@ from malguard.db.models.security_intelligence import (
     SecurityIntelligenceRun,
 )
 from malguard.db.models.user import User
+from malguard.db.models.watchlist_alert import (
+    ALERT_STATUSES,
+    NOTIFICATION_DELIVERY_STATUSES,
+    NOTIFICATION_DESTINATION_TYPES,
+    WATCHLIST_INDICATOR_TYPES,
+    WATCHLIST_SEVERITIES,
+    Alert,
+    NotificationConfig,
+    NotificationConfigSecret,
+    NotificationDelivery,
+    WatchlistEntry,
+)
+from malguard.db.models.yara_rule import (
+    RULE_ENABLED_STATUSES,
+    RULE_VALIDATION_STATUSES,
+    YARA_RULE_CATEGORIES,
+    YaraRule,
+    YaraRuleActivationEvent,
+    YaraRuleSet,
+    YaraRuleTest,
+    YaraRuleVersion,
+)
 
 __all__ = [
     "Analysis",
@@ -63,7 +91,29 @@ __all__ = [
     "IOC_TYPES",
     "FINGERPRINT_ALGORITHMS",
     "SampleFingerprint",
+    "YaraRule",
+    "YaraRuleActivationEvent",
+    "YaraRuleSet",
+    "YaraRuleTest",
+    "YaraRuleVersion",
+    "YARA_RULE_CATEGORIES",
+    "RULE_VALIDATION_STATUSES",
+    "RULE_ENABLED_STATUSES",
     "InvestigationCase",
     "ShapBackgroundDataset",
     "User",
+    "WatchlistEntry",
+    "Alert",
+    "NotificationDelivery",
+    "NotificationConfig",
+    "NotificationConfigSecret",
+    "WATCHLIST_INDICATOR_TYPES",
+    "WATCHLIST_SEVERITIES",
+    "ALERT_STATUSES",
+    "NOTIFICATION_DESTINATION_TYPES",
+    "NOTIFICATION_DELIVERY_STATUSES",
+    "AnalystFeedback",
+    "FeedbackAudit",
+    "FEEDBACK_ASSESSMENTS",
+    "FEEDBACK_CATEGORIES",
 ]

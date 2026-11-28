@@ -12,17 +12,21 @@ from starlette.concurrency import run_in_threadpool
 
 from config.settings import settings
 from malguard.api.routes import (
+    alerts,
+    analyst_feedback,
     analyze,
     auth,
     cases,
     datasets,
     health,
     models,
+    notifications,
     reports,
     security_intelligence,
     similarity,
     threat_intel,
     ui,
+    watchlist,
     yara_rules,
 )
 from malguard.common.utils.file_utils import cleanup_orphaned_uploads
@@ -192,6 +196,38 @@ def create_app() -> FastAPI:
     # Direct route registration (include_router has issues with this router)
     for route in yara_rules.router.routes:
         app.routes.append(route)
+    app.include_router(
+        watchlist.router, prefix="/api/v1/watchlist", tags=["watchlist"]
+    )
+    app.include_router(alerts.router, prefix="/api/v1/alerts", tags=["alerts"])
+    app.include_router(
+        notifications.router, prefix="/api/v1", tags=["notifications"]
+    )
+    app.include_router(
+        analyst_feedback.router, prefix="/api/v1/analyst-feedback", tags=["analyst-feedback"]
+    )
+    # Direct route registration (include_router has issues with this router)
+    from fastapi.routing import APIRoute
+    for route in analyst_feedback.router.routes:
+        if isinstance(route, APIRoute):
+            app.routes.append(
+                APIRoute(
+                    path="/api/v1/analyst-feedback" + route.path,
+                    endpoint=route.endpoint,
+                    methods=route.methods,
+                    name=route.name,
+                    response_model=route.response_model,
+                    status_code=route.status_code,
+                    tags=route.tags,
+                    dependencies=route.dependencies,
+                    summary=route.summary,
+                    description=route.description,
+                    response_description=route.response_description,
+                    deprecated=route.deprecated,
+                    operation_id=route.operation_id,
+                    response_class=route.response_class,
+                )
+            )
     app.include_router(cases.router, prefix="/api/v1/cases", tags=["investigation"])
     app.include_router(
         security_intelligence.router,

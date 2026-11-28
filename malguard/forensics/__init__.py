@@ -17,6 +17,7 @@ separately with integrity verification. Chain-of-custody events are
 append-only and tamper-evident.
 """
 
+from malguard.forensics.analyst_feedback import analyst_feedback_store
 from malguard.forensics.case_manager import (
     Case,
     CaseManager,
@@ -25,6 +26,7 @@ from malguard.forensics.case_manager import (
     TimelineEvent,
 )
 from malguard.forensics.case_store import case_store
+from malguard.forensics.watchlist_alerts import alert_store, watchlist_store
 from malguard.forensics.yara_rules import yara_rule_store
 from malguard.security_intelligence.provenance import (
     ChainOfCustodyEvent,
@@ -42,5 +44,8 @@ __all__ = [
     "ChainOfCustodyLedger",
     "EvidenceIntegrityRecord",
     "case_store",
+    "watchlist_store",
+    "alert_store",
+    "analyst_feedback_store",
     "yara_rule_store",
 ]

@@ -706,6 +706,77 @@ POLICY: tuple[Rule, ...] = (
     ),
     _rule("GET", "/dashboard/watchlist", "authenticated", "default", "watchlist page"),
     _rule("GET", "/dashboard/alerts", "authenticated", "default", "alerts page"),
+    _rule(
+        "GET",
+        "/dashboard/feedback/evaluation",
+        "authenticated",
+        "default",
+        "feedback evaluation page",
+    ),
+    _rule(
+        "POST",
+        "/dashboard/analysis/{analysis_id}/feedback",
+        "authenticated",
+        "default",
+        "submit analyst feedback from dashboard",
+    ),
+    # -- authenticated: analyst feedback --------------------------------------
+    _rule(
+        "POST",
+        "/api/v1/analyst-feedback/analyze/{analysis_id}/feedback",
+        "authenticated",
+        "default",
+        "submit analyst feedback",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/analyst-feedback/analyze/{analysis_id}/feedback",
+        "authenticated",
+        "default",
+        "get analyst feedback for analysis",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/analyst-feedback/feedback",
+        "authenticated",
+        "default",
+        "list analyst feedback",
+    ),
+    _rule(
+        "PATCH",
+        "/api/v1/analyst-feedback/feedback/{feedback_id}",
+        "authenticated",
+        "default",
+        "update analyst feedback",
+    ),
+    _rule(
+        "DELETE",
+        "/api/v1/analyst-feedback/feedback/{feedback_id}",
+        "authenticated",
+        "default",
+        "delete analyst feedback",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/analyst-feedback/feedback/evaluation",
+        "authenticated",
+        "default",
+        "feedback evaluation metrics",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/analyst-feedback/feedback/export",
+        "authenticated",
+        "default",
+        "export feedback dataset",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/analyst-feedback/feedback/{feedback_id}/audit",
+        "authenticated",
+        "default",
+        "get audit trail for feedback",
+    ),
 )
 
 #: Paths matched only as a prefix (static assets).

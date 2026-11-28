@@ -616,7 +616,7 @@ class WatchlistEntrySchema(BaseModel):
 class WatchlistEntryCreateRequest(BaseModel):
     indicator_type: str = Field(min_length=1, max_length=32)
     original_value: str = Field(min_length=1, max_length=2048)
-    description: str = Field(default="", max_length=MAX_DESCRIPTION_CHARS if hasattr(globals(), "MAX_DESCRIPTION_CHARS") else 4000)
+    description: str = Field(default="", max_length=4000)
     severity: str = Field(default="medium", max_length=16)
     tags: list[str] = Field(default_factory=list, max_length=20)
 
@@ -704,6 +704,89 @@ class NotificationDeliverySchema(BaseModel):
     updated_at: str
 
 
+# ------------------------------------------------------------- analyst feedback schemas
+
+FEEDBACK_ASSESSMENTS_API = (
+    "confirmed_correct",
+    "false_positive",
+    "false_negative",
+    "inconclusive",
+)
+
+FEEDBACK_CATEGORIES_API = (
+    "confirmed_correct",
+    "false_positive",
+    "false_negative",
+    "inconclusive",
+)
+
+
+class AnalystFeedbackSchema(BaseModel):
+    id: str
+    analysis_id: str
+    analyst_user_id: str | None = None
+    analyst_username: str
+    system_verdict: str
+    system_risk_level: str | None = None
+    system_risk_score: float | None = None
+    system_is_scored: bool
+    ml_prediction: int | None = None
+    ml_confidence: float | None = None
+    model_name: str | None = None
+    model_version: str | None = None
+    model_route: str | None = None
+    file_type: str
+    assessment: str
+    category: str
+    reason: str
+    tags: list[str]
+    reviewer_confidence: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class AnalystFeedbackCreateRequest(BaseModel):
+    assessment: str = Field(min_length=1, max_length=32)
+    category: str = Field(min_length=1, max_length=32)
+    reason: str = Field(default="", max_length=4000)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    reviewer_confidence: str | None = Field(default=None, max_length=16)
+
+
+class AnalystFeedbackUpdateRequest(BaseModel):
+    assessment: str | None = Field(default=None, max_length=32)
+    category: str | None = Field(default=None, max_length=32)
+    reason: str | None = Field(default=None, max_length=4000)
+    tags: list[str] | None = Field(default=None, max_length=20)
+    reviewer_confidence: str | None = Field(default=None, max_length=16)
+
+
+class FeedbackAuditSchema(BaseModel):
+    id: str
+    feedback_id: str
+    action: str
+    actor: str | None = None
+    previous: dict[str, Any] | None = None
+    current: dict[str, Any] | None = None
+    created_at: str
+
+
+class FeedbackEvaluationMetric(BaseModel):
+    model_name: str | None = None
+    model_version: str | None = None
+    model_route: str | None = None
+    file_type: str | None = None
+    total_reviewed: int
+    confirmed_correct: int
+    false_positive: int
+    false_negative: int
+    inconclusive: int
+    precision: float | None = None
+    false_positive_rate: float | None = None
+    false_negative_rate: float | None = None
+    insufficient_data: bool = False
+
+
 __all__ = [
     "RiskFindingSchema",
     "LocalExplanationSchema",
@@ -730,9 +813,16 @@ __all__ = [
     "NotificationConfigCreateRequest",
     "NotificationConfigUpdateRequest",
     "NotificationDeliverySchema",
+    "AnalystFeedbackSchema",
+    "AnalystFeedbackCreateRequest",
+    "AnalystFeedbackUpdateRequest",
+    "FeedbackAuditSchema",
+    "FeedbackEvaluationMetric",
     "WATCHLIST_INDICATOR_TYPES_API",
     "WATCHLIST_SEVERITIES_API",
     "ALERT_STATUSES_API",
+    "FEEDBACK_ASSESSMENTS_API",
+    "FEEDBACK_CATEGORIES_API",
 ]
 
 

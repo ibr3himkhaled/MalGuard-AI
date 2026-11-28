@@ -26,6 +26,9 @@ _PAGE_PATHS = (
     "/dashboard/about",
     "/dashboard/analysis/{analysis_id}",
     "/dashboard/yara",
+    "/dashboard/watchlist",
+    "/dashboard/alerts",
+    "/dashboard/feedback/evaluation",
 )
 
 
