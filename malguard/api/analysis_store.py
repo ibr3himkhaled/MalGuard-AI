@@ -107,6 +107,7 @@ _OVERLAY_FIELDS = (
     "analysis_trace",
     "analysis_evidence",
     "consistency_report",
+    "deobfuscation",
 )
 
 _overlay_lock = threading.Lock()
@@ -1308,6 +1309,49 @@ class AnalysisStore:
         if run.persistence_error:
             payload["persistence_error"] = run.persistence_error
         return payload
+
+    def list_security_intelligence_summaries(
+        self,
+        *,
+        limit: int = 500,
+        owner_user_id: str | None = None,
+        include_all: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Bounded SI payload summaries for coverage aggregation.
+
+        Returns minimal per-analysis records (analysis_id, file_type, verdict,
+        created_at, SI payload). Ownership-scoped like history reads. The limit
+        is clamped to prevent unbounded reads on the coverage path.
+        """
+        limit = max(1, min(int(limit), 2000))
+        query = HistoryQuery(owner_user_id=owner_user_id, include_all=include_all)
+        with session_scope() as db:
+            scope = self._owner_predicate(db, query)
+            stmt = (
+                select(Analysis, SecurityIntelligenceRun)
+                .join(SecurityIntelligenceRun, SecurityIntelligenceRun.analysis_id == Analysis.id)
+                .where(*scope)
+                .order_by(Analysis.created_at.desc(), Analysis.external_id.desc())
+                .limit(limit)
+            )
+            rows = db.execute(stmt).all()
+            out: list[dict[str, Any]] = []
+            for analysis, run in rows:
+                payload = dict(run.payload or {})
+                if run.persistence_error:
+                    payload["persistence_error"] = run.persistence_error
+                out.append(
+                    {
+                        "analysis_id": analysis.external_id,
+                        "file_type": analysis.file_type,
+                        "verdict": analysis.verdict,
+                        "created_at": _aware_required(analysis.created_at).isoformat()
+                        if analysis.created_at
+                        else None,
+                        "security_intelligence": payload,
+                    }
+                )
+            return out
 
 
 _KNOWN_LEVELS = frozenset({level.value for level in RiskLevel} | {"inconclusive"})

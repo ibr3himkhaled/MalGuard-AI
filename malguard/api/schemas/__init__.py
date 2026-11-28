@@ -791,6 +791,79 @@ class FeedbackEvaluationMetric(BaseModel):
     insufficient_data: bool = False
 
 
+class AttackDetectorMappingSchema(BaseModel):
+    detector_id: str
+    detector_name: str
+    detector_type: str
+    technique_id: str
+    technique_name: str | None = None
+    tactic: str | None = None
+    confidence: str
+    provenance: str
+    status: str
+    validation: str
+    limitations: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class AttackCoverageTechniqueSchema(BaseModel):
+    technique_id: str
+    technique_name: str | None = None
+    tactic: str | None = None
+    coverage_state: str
+    observed: bool
+    observed_count: int = 0
+    analysis_count: int = 0
+    detector_count: int = 0
+    detectors: list[AttackDetectorMappingSchema] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
+    confidence_values: list[str] = Field(default_factory=list)
+    file_types: list[str] = Field(default_factory=list)
+
+
+class AttackCoverageMetricsSchema(BaseModel):
+    technique_rows: int
+    observed_techniques: int
+    observed_covered_techniques: int
+    observed_gap_techniques: int
+    declared_coverage_techniques: int
+    coverage_rate_observed: float | None = None
+    gap_rate_observed: float | None = None
+    state_counts: dict[str, int] = Field(default_factory=dict)
+    denominators: dict[str, str] = Field(default_factory=dict)
+
+
+class AttackGapRecommendationSchema(BaseModel):
+    technique_id: str
+    technique_name: str | None = None
+    tactic: str | None = None
+    coverage_state: str
+    priority: str
+    observed_count: int = 0
+    analysis_count: int = 0
+    evidence_basis: dict[str, Any] = Field(default_factory=dict)
+    recommendation: str
+    recommended_detector_types: list[str] = Field(default_factory=list)
+    auto_apply: bool = False
+
+
+class AttackCoverageReportSchema(BaseModel):
+    generated_at: str
+    dataset_version: str | None = None
+    dataset_digest: str | None = None
+    filters: dict[str, Any] = Field(default_factory=dict)
+    metrics: AttackCoverageMetricsSchema
+    techniques: list[AttackCoverageTechniqueSchema] = Field(default_factory=list)
+    gaps: list[AttackCoverageTechniqueSchema] = Field(default_factory=list)
+    recommendations: list[AttackGapRecommendationSchema] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+
+
+class AttackCoverageExportSchema(BaseModel):
+    report: AttackCoverageReportSchema
+    navigator_layer: dict[str, Any]
+
+
 __all__ = [
     "RiskFindingSchema",
     "LocalExplanationSchema",
@@ -827,6 +900,12 @@ __all__ = [
     "ALERT_STATUSES_API",
     "FEEDBACK_ASSESSMENTS_API",
     "FEEDBACK_CATEGORIES_API",
+    "AttackDetectorMappingSchema",
+    "AttackCoverageTechniqueSchema",
+    "AttackCoverageMetricsSchema",
+    "AttackGapRecommendationSchema",
+    "AttackCoverageReportSchema",
+    "AttackCoverageExportSchema",
 ]
 
 

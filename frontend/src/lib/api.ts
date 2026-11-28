@@ -229,4 +229,56 @@ export const api = {
       )
     },
   },
+  attackCoverage: {
+    report: (params: Record<string, string | number | boolean | undefined> = {}) => {
+      const query = new URLSearchParams()
+      for (const [k, v] of Object.entries(params)) {
+        if (v !== undefined && v !== '') query.set(k, String(v))
+      }
+      const suffix = query.toString()
+      return apiFetch<import('./types').AttackCoverageReport>(
+        `/api/v1/security-intelligence/attck/coverage${suffix ? `?${suffix}` : ''}`
+      )
+    },
+    techniques: (params: Record<string, string | number | boolean | undefined> = {}) => {
+      const query = new URLSearchParams()
+      for (const [k, v] of Object.entries(params)) {
+        if (v !== undefined && v !== '') query.set(k, String(v))
+      }
+      const suffix = query.toString()
+      return apiFetch<{ techniques: import('./types').AttackCoverageTechnique[]; metrics: import('./types').AttackCoverageMetrics }>(
+        `/api/v1/security-intelligence/attck/coverage/techniques${suffix ? `?${suffix}` : ''}`
+      )
+    },
+    gaps: (params: Record<string, string | number | boolean | undefined> = {}) => {
+      const query = new URLSearchParams()
+      for (const [k, v] of Object.entries(params)) {
+        if (v !== undefined && v !== '') query.set(k, String(v))
+      }
+      const suffix = query.toString()
+      return apiFetch<{ gaps: import('./types').AttackCoverageTechnique[]; recommendations: import('./types').AttackGapRecommendation[]; metrics: import('./types').AttackCoverageMetrics; limitations: string[] }>(
+        `/api/v1/security-intelligence/attck/coverage/gaps${suffix ? `?${suffix}` : ''}`
+      )
+    },
+    mappings: (params: Record<string, string | number | boolean | undefined> = {}) => {
+      const query = new URLSearchParams()
+      for (const [k, v] of Object.entries(params)) {
+        if (v !== undefined && v !== '') query.set(k, String(v))
+      }
+      const suffix = query.toString()
+      return apiFetch<{ mappings: import('./types').AttackDetectorMapping[]; mapping_count: number }>(
+        `/api/v1/security-intelligence/attck/coverage/mappings${suffix ? `?${suffix}` : ''}`
+      )
+    },
+    export: (params: Record<string, string | number | boolean | undefined> = {}) => {
+      const query = new URLSearchParams()
+      for (const [k, v] of Object.entries(params)) {
+        if (v !== undefined && v !== '') query.set(k, String(v))
+      }
+      const suffix = query.toString()
+      return apiFetch<import('./types').AttackCoverageExport>(
+        `/api/v1/security-intelligence/attck/coverage/export${suffix ? `?${suffix}` : ''}`
+      )
+    },
+  },
 }

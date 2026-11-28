@@ -459,3 +459,80 @@ export interface Cluster {
 export interface SimilarClustersResponse {
   clusters: Cluster[]
 }
+
+export interface AttackDetectorMapping {
+  detector_id: string
+  detector_name: string
+  detector_type: string
+  technique_id: string
+  technique_name: string | null
+  tactic: string | null
+  confidence: string
+  provenance: string
+  status: string
+  validation: string
+  limitations: string[]
+  metadata: Record<string, unknown>
+}
+
+export interface AttackCoverageTechnique {
+  technique_id: string
+  technique_name: string | null
+  tactic: string | null
+  coverage_state: 'active' | 'partial' | 'inactive' | 'unverified' | 'no_declared_coverage' | string
+  observed: boolean
+  observed_count: number
+  analysis_count: number
+  detector_count: number
+  detectors: AttackDetectorMapping[]
+  sources: string[]
+  confidence_values: string[]
+  file_types: string[]
+}
+
+export interface AttackCoverageMetrics {
+  technique_rows: number
+  observed_techniques: number
+  observed_covered_techniques: number
+  observed_gap_techniques: number
+  declared_coverage_techniques: number
+  coverage_rate_observed: number | null
+  gap_rate_observed: number | null
+  state_counts: Record<string, number>
+  denominators: Record<string, string>
+}
+
+export interface AttackGapRecommendation {
+  technique_id: string
+  technique_name: string | null
+  tactic: string | null
+  coverage_state: string
+  priority: string
+  observed_count: number
+  analysis_count: number
+  evidence_basis: Record<string, unknown>
+  recommendation: string
+  recommended_detector_types: string[]
+  auto_apply: boolean
+}
+
+export interface AttackCoverageReport {
+  generated_at: string
+  dataset_version: string | null
+  dataset_digest?: string | null
+  filters: Record<string, unknown>
+  metrics: AttackCoverageMetrics
+  techniques: AttackCoverageTechnique[]
+  gaps: AttackCoverageTechnique[]
+  recommendations: AttackGapRecommendation[]
+  limitations: string[]
+  scanned_analyses?: number
+  total_available_analyses?: number
+  correlation_id?: string
+}
+
+export interface AttackCoverageExport {
+  report: AttackCoverageReport
+  navigator_layer: Record<string, unknown>
+  correlation_id?: string
+}
