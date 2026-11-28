@@ -140,11 +140,15 @@ class AnalysisResponse(BaseModel):
     #: never ran. Findings describe recorded contradictions between stage
     #: records; they are observations, never verdict inputs.
     consistency_report: dict[str, Any] | None = None
+    #: Bounded, static-only deobfuscation findings. Decoded content is inert.
+    deobfuscation: dict[str, Any] | None = None
     #: The PE subtype this upload was detected as. ``None`` for a non-PE, and
     #: also for a PE whose subtype could not be determined -- those two cases are
     #: deliberately the same value here, and the UI must read ``ml_error`` to tell
     #: them apart rather than inferring a subtype it was not given.
     pe_subtype: str | None = None
+    #: Format-specific static details (e.g. Mach-O thin/fat slices, archs).
+    format_details: dict[str, Any] | None = None
 
 
 class ModelInfo(BaseModel):

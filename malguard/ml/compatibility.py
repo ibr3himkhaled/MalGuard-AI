@@ -31,10 +31,9 @@ KNOWN_FILE_TYPES: tuple[str, ...] = (
     FileType.ARCHIVE.value,
     FileType.OOXML.value,
     FileType.LEGACY_OFFICE.value,
-    FileType.RTF.value,
-    FileType.ODF.value,
     FileType.ELF.value,
     FileType.MSI.value,
+    FileType.MACHO.value,
     FileType.UNKNOWN.value,
 )
 
@@ -86,8 +85,8 @@ UNIVERSAL_RATIONALE = (
     "the dedicated `apk` contract (apk_candidate v0.3.0) and are therefore "
     "refused here. `script` was never part of the training set, and an archive "
     "is not an ELF, so neither may be scored. `ooxml` packages, `legacy_office` "
-    "compound files, `rtf` documents and `odf` packages are analysed statically "
-    "only: no Office, RTF or ODF model handles those families here. `elf` "
+    "compound files are analysed statically "
+    "only: no Office model handles those families here. `elf` "
     "uploads are served by the dedicated ELF model family. `msi` packages join "
     "the static-only families the same way: no MSI model is trained, registered "
     "or active, so an MSI database inspection never produces a model verdict."
@@ -263,6 +262,14 @@ MSI_RATIONALE = (
     "scores and shadow verdicts are recorded, nothing is enforced."
 )
 
+MACHO_RATIONALE = (
+    "Mach-O (thin and fat/universal) binaries are analyzed statically only. "
+    "No Mach-O model is trained, validated, registered, or active in this "
+    "deployment, so the universal PE/ELF/PDF/APK model families must never "
+    "score Mach-O files. ML prediction is explicitly withheld with a reason "
+    "until a dedicated, validated Mach-O model and schema are registered."
+)
+
 # ---------------------------------------------------------------------------
 # Archive-format rationale strings. Each archive format is a distinct
 # population with its own dedicated candidate, schema, and serving route.
@@ -325,6 +332,12 @@ MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {
         supported_file_types=(),
         schema_version=SCHEMA_VERSION,
         rationale=UNIVERSAL_RATIONALE,
+    ),
+    "macho": ModelCompatibility(
+        target_analyzer="macho",
+        supported_file_types=(),
+        schema_version=SCHEMA_VERSION,
+        rationale=MACHO_RATIONALE,
     ),
     "pdf": ModelCompatibility(
         target_analyzer="pdf",

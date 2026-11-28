@@ -14,12 +14,6 @@ PER_ANALYZER_MAX_SIZE: dict[str, int] = {
     # Office Open XML packages and legacy Office OLE/CFB files sit with
     # documents, not with archives: the same ceiling as PDF, and nothing in
     # the upload or analysis pipelines changes.
-    # Rich Text Format sits with the document formats as well: the same
-    # ceiling as PDF, and nothing in the upload or analysis pipelines changes.
-    "rtf": 50 * 1024 * 1024,
-    # OpenDocument joins the document formats with the same ceiling; nothing
-    # in the upload or analysis pipelines changes for any other type.
-    "odf": 50 * 1024 * 1024,
     # Linux ELF binaries join the static-analysis families with the same
     # ceiling; nothing in the upload or analysis pipelines changes for any
     # other type.
@@ -28,6 +22,9 @@ PER_ANALYZER_MAX_SIZE: dict[str, int] = {
     # ceiling; nothing in the upload or analysis pipelines changes for any
     # other type.
     "msi": 50 * 1024 * 1024,
+    # Mach-O thin/fat binaries are static-analysis only; bounded like other
+    # executable/document families.
+    "macho": 50 * 1024 * 1024,
     "ooxml": 50 * 1024 * 1024,
     "legacy_office": 50 * 1024 * 1024,
 }

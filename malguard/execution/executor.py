@@ -605,6 +605,8 @@ class AnalysisExecutor:
         explanation = ""
         diagnostics = None
         pe_subtype: str | None = None
+        deobfuscation_result: dict[str, Any] | None = None
+        result_fingerprints = None
         try:
             trace.record(
                 TraceStage.SUBMITTED,
@@ -623,6 +625,11 @@ class AnalysisExecutor:
 
             # Record feature extraction duration
             record_feature_extraction_duration(time.monotonic() - start_time)
+
+            deobfuscation_result = self._run_deobfuscation(job, context, features)
+            if deobfuscation_result is not None:
+                stages.put({"event": "stage", "stage": "deobfuscation"})
+
             inference_start = time.monotonic()
 
             ml_result, ml_error, ml_outcome = self._predict(
@@ -667,6 +674,7 @@ class AnalysisExecutor:
                     features=features,
                     ml_result=ml_result,
                     baseline_risk_result=risk_result,
+                    deobfuscation_result=deobfuscation_result,
                 )
             except Exception:  # noqa: BLE001 - never fail analysis on SI
                 logger.exception(
@@ -824,11 +832,16 @@ class AnalysisExecutor:
             feature_diagnostics=diagnostics.as_dict() if diagnostics else None,
             analysis_trace=trace.as_dict(),
             analysis_evidence=(
-                {**evidence.as_dict(), "security_intelligence": si_result.to_dict()}
-                if evidence is not None and si_result is not None
-                else (si_result.to_dict() if si_result is not None else None)
+                {
+                    **(evidence.as_dict() if evidence is not None else {}),
+                    **({"security_intelligence": si_result.to_dict()} if si_result is not None else {}),
+                    **({"deobfuscation": deobfuscation_result} if deobfuscation_result else {}),
+                }
+                if (evidence is not None or si_result is not None or deobfuscation_result)
+                else None
             ),
             similarity_fingerprints=result_fingerprints,
+            deobfuscation=deobfuscation_result,
         )
         self._attach_consistency(analysis_result, job.analysis_id)
         quarantined = _quarantine_if_malicious(Path(job.storage_path), analysis_result.verdict)
@@ -840,6 +853,59 @@ class AnalysisExecutor:
             "status": AnalysisStatus.COMPLETED.value,
             "analysis_id": job.analysis_id,
         }
+
+    def _run_deobfuscation(
+        self,
+        job: AnalysisJob,
+        context: JobContext,
+        features: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Bounded static deobfuscation. Never executes content; never fails analysis."""
+        try:
+            from malguard.analyzers.deobfuscation import DeobfuscationEngine, DeobfuscationLimits
+
+            limits = DeobfuscationLimits(
+                max_input_bytes=min(int(getattr(settings, "deobfuscation_max_input_bytes", 1024 * 1024)), 4 * 1024 * 1024),
+                max_decoded_bytes=min(int(getattr(settings, "deobfuscation_max_decoded_bytes", 256 * 1024)), 1024 * 1024),
+                max_depth=min(int(getattr(settings, "deobfuscation_max_depth", 4)), 8),
+                max_processing_seconds=min(float(getattr(settings, "deobfuscation_max_processing_seconds", 2.0)), 5.0),
+                max_extracted_strings=min(int(getattr(settings, "deobfuscation_max_extracted_strings", 64)), 256),
+                max_decode_attempts=min(int(getattr(settings, "deobfuscation_max_decode_attempts", 32)), 128),
+            )
+            engine = DeobfuscationEngine(limits)
+            result = engine.deobfuscate_file(
+                Path(job.storage_path),
+                file_type=job.file_type,
+                analysis_id=job.analysis_id,
+            )
+            if result is None:
+                return None
+            payload = result.to_dict()
+            # Keep decoded content inert and bounded in analysis evidence/features.
+            decoded = payload.get("decoded_content")
+            if isinstance(decoded, str) and len(decoded.encode("utf-8", errors="replace")) > limits.max_decoded_bytes:
+                payload["decoded_content"] = decoded.encode("utf-8", errors="replace")[: limits.max_decoded_bytes].decode("utf-8", errors="replace")
+                payload["warnings"] = list(payload.get("warnings") or []) + ["decoded content truncated for storage"]
+                payload["partially_decoded"] = True
+            # Decoded content is inert evidence only; never feed as verdict/ML features.
+            return payload
+        except Exception:  # noqa: BLE001 - deobfuscation must not fail core analysis
+            logger.exception("Static deobfuscation failed for %s", job.analysis_id)
+            return {
+                "analysis_id": job.analysis_id,
+                "file_type": job.file_type,
+                "detected_language": None,
+                "original_hash": context.file_hash,
+                "status": "failed",
+                "obfuscation_detected": False,
+                "decoded": False,
+                "partially_decoded": False,
+                "decoded_content": None,
+                "warnings": [],
+                "errors": ["deobfuscation_failed"],
+                "limit_reached": None,
+                "original_content_preserved": True,
+            }
 
     def _failed_result(
         self,
@@ -961,6 +1027,19 @@ class AnalysisExecutor:
             return self._predict_archive(storage_path, file_name)
         if file_type == "pdf":
             return self._predict_pdf(features, file_name)
+        if file_type == "macho":
+            # Static-only: no compatible validated Mach-O model is registered.
+            # Never fall back to PE/ELF/universal models.
+            logger.info(
+                "ML prediction withheld for %s (macho): no compatible validated Mach-O model",
+                file_name,
+            )
+            return (
+                None,
+                "No compatible, validated Mach-O ML model is registered for Mach-O files; "
+                "ML prediction withheld.",
+                "withheld",
+            )
         if file_type == "pe":
             target = "pe"
         elif file_type == "elf":

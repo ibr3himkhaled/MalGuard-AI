@@ -62,6 +62,7 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         ml_confidence=ml.confidence if ml else None,
         model_name=ml.model_name if ml else None,
         model_version=ml.model_version if ml else None,
+        ml_fallback=dict(ml.fallback) if ml and getattr(ml, "fallback", None) else None,
         feature_schema_id=ml.feature_schema_id if ml else None,
         schema_id=ml.schema_id if ml else None,
         breakdown=[
@@ -85,6 +86,12 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         error=result.error,
         ml_error=result.ml_error,
         pe_subtype=result.pe_subtype,
+        format_details=(
+            result.features.get("macho")
+            if isinstance(getattr(result, "features", None), dict)
+            and result.file_type == "macho"
+            else None
+        ),
         # M11 observability: pass the already-bounded, already-versioned
         # payloads through untouched. An absent field stays None; nothing is
         # synthesized here, and none of these can change the verdict above.
@@ -92,4 +99,10 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         decision_trace=result.analysis_trace,
         feature_diagnostics=result.feature_diagnostics,
         consistency_report=result.consistency_report,
+        deobfuscation=getattr(result, "deobfuscation", None)
+        or (
+            (result.analysis_evidence or {}).get("deobfuscation")
+            if isinstance(result.analysis_evidence, dict)
+            else None
+        ),
     )

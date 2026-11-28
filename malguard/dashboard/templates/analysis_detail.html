@@ -41,6 +41,10 @@
             <span class="text-surface-600">PE subtype: <strong class="text-surface-900">{{ pe_subtype_label }}</strong></span>
             <span class="text-surface-300">|</span>
             {% endif %}
+            {% if result.file_type == 'macho' and result.format_details %}
+            <span class="text-surface-600">Mach-O: <strong class="text-surface-900">{{ result.format_details.kind|upper }}</strong></span>
+            <span class="text-surface-300">|</span>
+            {% endif %}
             <span class="text-surface-600">Status: <strong class="text-surface-900">{{ result.status|capitalize }}</strong></span>
             <span class="text-surface-300">|</span>
             <span class="text-surface-600">Date: <strong class="text-surface-900">{{ result.created_at[:10] if result.created_at else 'N/A' }}</strong></span>
@@ -120,13 +124,10 @@
                 <strong>No model verdict for this file.</strong>
                 {% if result.ml_error %}{{ result.ml_error }}{% else %}Machine-learning inference was not performed, so no malware probability is reported.{% endif %}
                 {% if result.is_scored %}The risk score below comes from the rule-based risk engine only.{% else %}No risk score was produced either, so this file has no score at all.{% endif %}
+                {% if result.file_type == 'macho' %}
+                Mach-O files are statically analyzed only; no compatible validated Mach-O ML model is registered.
+                {% endif %}
             </p>
-            {# The refusal. The exact sentence is fixed and asserted by tests, because
-               a refusal whose wording drifts is one an operator has to re-read. What
-               follows it names the detected population -- that is what turns "ML
-               declined" into "ML declined for Win64", which is a gap that acquiring
-               coverage could close. No probability is shown, because none exists.
-               Static analysis above and below is unaffected either way. #}
             {% if ml_declined %}
             <p class="mt-2 text-xs text-amber-700">
                 <strong class="text-brand-700">{{ ml_declined_message }}</strong>
@@ -633,6 +634,135 @@
                 {% endif %}
             </div>
         </div>
+    </div>
+
+    {% if result.file_type == 'macho' and result.format_details %}
+    <!-- Mach-O Analysis -->
+    <div class="card p-6" id="macho-analysis">
+        <div class="flex items-center gap-2 mb-4">
+            <svg class="w-5 h-5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h16"/></svg>
+            <h2 class="text-lg font-semibold text-surface-900">Mach-O Analysis</h2>
+        </div>
+        {% set macho = result.format_details %}
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm mb-3">
+            <div><span class="text-surface-500">Kind</span><p class="font-medium text-surface-900">{{ macho.kind|upper }}</p></div>
+            <div><span class="text-surface-500">Architectures</span><p class="font-medium text-surface-900">{{ (macho.architectures or [])|join(', ') or 'unknown' }}</p></div>
+            <div><span class="text-surface-500">Analyzed slices</span><p class="font-medium text-surface-900">{{ (macho.analyzed_slices or [])|length }}</p></div>
+        </div>
+        {% if macho.malformed_slices %}
+        <p class="text-xs text-amber-700 mb-2">Malformed/unreadable slices: {{ macho.malformed_slices|length }}. Reported and skipped; safe slices continued.</p>
+        {% endif %}
+        {% if macho.unsupported_slices %}
+        <p class="text-xs text-amber-700 mb-2">Unsupported/not-inspected slices: {{ macho.unsupported_slices|length }}.</p>
+        {% endif %}
+        {% for s in (macho.analyzed_slices or [])[:2] %}
+        <div class="border border-surface-200 rounded-lg p-3 mb-3">
+            <p class="text-xs font-semibold text-surface-700 mb-2">Slice {{ loop.index }}: {{ s.cpu_type_name }} {{ '64-bit' if s.is_64bit else '32-bit' }} {{ s.endian }}</p>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+                <div><span class="text-surface-500">Filetype</span><p class="text-surface-900">{{ s.filetype_name }}</p></div>
+                <div><span class="text-surface-500">Segments</span><p class="text-surface-900">{{ s.segment_count }}</p></div>
+                <div><span class="text-surface-500">Sections</span><p class="text-surface-900">{{ s.section_count }}</p></div>
+                <div><span class="text-surface-500">Dylibs</span><p class="text-surface-900">{{ (s.dylibs or [])|length }}</p></div>
+                <div><span class="text-surface-500">Symbols</span><p class="text-surface-900">{{ (s.symbols or {}).get('count', 0) }}</p></div>
+                <div><span class="text-surface-500">Code signature</span><p class="text-surface-900">{{ 'present (not cryptographically verified)' if (s.code_signature or {}).get('present') else 'not present' }}</p></div>
+                <div><span class="text-surface-500">Encryption info</span><p class="text-surface-900">{{ 'present' if (s.encryption or {}).get('cryptid', 0) else 'not present' }}</p></div>
+                <div><span class="text-surface-500">Entrypoint</span><p class="text-surface-900">{{ s.entrypoint_type or 'unknown' }}</p></div>
+            </div>
+        </div>
+        {% endfor %}
+        <p class="text-xs text-surface-500">Static structural observations only. Code-signature/encryption/import presence is not a malware verdict; ML withheld unless a dedicated validated Mach-O model is registered.</p>
+    </div>
+    {% endif %}
+
+    <!-- Deobfuscation Analysis -->
+    <div class="card p-6" id="deobfuscation-analysis">
+        <div class="flex items-center gap-2 mb-4">
+            <svg class="w-5 h-5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            <h2 class="text-lg font-semibold text-surface-900">Deobfuscation Analysis</h2>
+        </div>
+        {% set deob = deobfuscation or result.deobfuscation %}
+        {% if deob %}
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+            <div class="space-y-1">
+                <p><span class="text-surface-500">Status:</span> <span class="font-medium text-surface-900">{{ deob.status|replace('_',' ')|title }}</span></p>
+                <p><span class="text-surface-500">Language:</span> <span class="font-medium text-surface-900">{{ deob.detected_language or 'unknown' }}</span></p>
+                <p><span class="text-surface-500">Obfuscation detected:</span> <span class="font-medium text-surface-900">{{ 'Yes' if deob.obfuscation_detected else 'No' }}</span></p>
+                <p><span class="text-surface-500">Decoded:</span> <span class="font-medium text-surface-900">{{ 'Yes' if deob.decoded else ('Partial' if deob.partially_decoded else 'No') }}</span></p>
+                <p><span class="text-surface-500">Depth reached:</span> <span class="font-medium text-surface-900">{{ deob.depth_reached or 0 }}</span></p>
+            </div>
+            <div class="space-y-1">
+                <p><span class="text-surface-500">Techniques:</span> <span class="font-medium text-surface-900">{{ (deob.techniques_applied or [])|join(', ') if deob.techniques_applied else 'None' }}</span></p>
+                <p><span class="text-surface-500">Original hash:</span> <span class="font-mono text-xs text-surface-700 break-all">{{ deob.original_hash or 'N/A' }}</span></p>
+                <p><span class="text-surface-500">Decoded hash:</span> <span class="font-mono text-xs text-surface-700 break-all">{{ deob.decoded_hash or 'N/A' }}</span></p>
+                {% if deob.limit_reached %}<p><span class="text-surface-500">Limit reached:</span> <span class="font-medium text-amber-700">{{ deob.limit_reached }}</span></p>{% endif %}
+            </div>
+        </div>
+
+        {% if deob.transformation_sequence %}
+        <div class="mt-4">
+            <h3 class="text-sm font-semibold text-surface-900 mb-2">Transformation History</h3>
+            <ol class="text-xs text-surface-700 list-decimal list-inside space-y-1">
+                {% for step in deob.transformation_sequence %}
+                <li>{{ step }}</li>
+                {% endfor %}
+            </ol>
+        </div>
+        {% endif %}
+
+        {% if deob.decoded_content %}
+        <div class="mt-4">
+            <div class="flex items-center justify-between mb-2">
+                <h3 class="text-sm font-semibold text-surface-900">Decoded Content (inert text)</h3>
+                <button type="button" class="mg-btn mg-btn-secondary px-2 py-1 text-xs" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('deob-decoded-content').textContent)">Copy</button>
+            </div>
+            <pre id="deob-decoded-content" class="text-xs bg-surface-50 border border-surface-200 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-words">{{ deob.decoded_content | e }}</pre>
+            <p class="text-[11px] text-surface-500 mt-1">Decoded content is displayed as escaped inert text only. It is never executed.</p>
+        </div>
+        {% endif %}
+
+        {% if deob.warnings or deob.errors %}
+        <div class="mt-4 text-xs">
+            {% if deob.warnings %}
+            <p class="text-amber-700"><span class="font-medium">Warnings:</span> {{ deob.warnings | join('; ') }}</p>
+            {% endif %}
+            {% if deob.errors %}
+            <p class="text-red-700 mt-1"><span class="font-medium">Errors:</span> {{ deob.errors | join('; ') }}</p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {% set ns = namespace(deob_iocs=[]) %}
+        {% if si and si.get('evidence') and si.get('evidence').get('evidence') %}
+            {% for ev in si.get('evidence').get('evidence', []) %}
+                {% if ev.finding_type == 'ioc_extracted' and ev.tags and 'decoded' in ev.tags %}
+                    {% set ns.deob_iocs = ns.deob_iocs + [ev] %}
+                {% endif %}
+            {% endfor %}
+        {% endif %}
+        {% if ns.deob_iocs %}
+        <div class="mt-4">
+            <h3 class="text-sm font-semibold text-surface-900 mb-2">IOCs from Decoded Content</h3>
+            <ul class="text-xs space-y-1">
+                {% for ev in ns.deob_iocs[:20] %}
+                <li><span class="font-mono">{{ ev.indicator_type }}</span>: <span class="font-mono break-all">{{ ev.indicator_value }}</span> <span class="text-surface-500">(decoded)</span></li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        {% if deob.findings %}
+        <div class="mt-4">
+            <h3 class="text-sm font-semibold text-surface-900 mb-2">Findings</h3>
+            <ul class="text-xs space-y-1 text-surface-700">
+                {% for f in deob.findings[:20] %}
+                <li><span class="font-medium">{{ f.finding_type }}</span> [{{ f.status }}]{% if f.technique %} {{ f.technique }}{% endif %}{% if f.location %} <span class="text-surface-500">@ {{ f.location }}</span>{% endif %} — {{ f.description }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+        {% else %}
+        <p class="text-xs text-surface-500">No deobfuscation analysis was recorded for this file.</p>
+        {% endif %}
     </div>
 
     <!-- Analyst Feedback -->

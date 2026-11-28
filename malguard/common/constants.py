@@ -15,13 +15,6 @@ class FileType(str, Enum):
     #: Legacy Office documents in OLE/CFB containers (.doc/.xls/.ppt). Static
     #: analysis only: no model may score this family (see ml.compatibility).
     LEGACY_OFFICE = "legacy_office"
-    #: Rich Text Format documents (.rtf). Static analysis only: no model may
-    #: score this family (see ml.compatibility).
-    RTF = "rtf"
-    #: OpenDocument packages (.odt/.ods/.odp). ZIP-based, one family with the
-    #: subtype decided by the package's own mimetype entry. Static analysis
-    #: only: no model may score this family (see ml.compatibility).
-    ODF = "odf"
     #: Linux ELF binaries (.elf/.so). Static analysis only: the experimental
     #: ELF candidate stays inactive and no model may score this family
     #: (see ml.compatibility and ml.inference deployment gate).
@@ -29,6 +22,10 @@ class FileType(str, Enum):
     #: Windows Installer database packages (.msi), CFB containers. Static
     #: analysis only: no model may score this family (see ml.compatibility).
     MSI = "msi"
+    #: macOS/iOS Mach-O binaries, thin or fat/universal. Static analysis only:
+    #: no compatible model may score this family until a dedicated Mach-O model
+    #: is validated and registered (see ml.compatibility).
+    MACHO = "macho"
     UNKNOWN = "unknown"
 
 
@@ -91,17 +88,14 @@ OOXML_EXTENSIONS: set[str] = {
 #: Like the OOXML names, the extension alone proves nothing: the CFB signature
 #: and the document's own directory streams must confirm the subtype.
 LEGACY_OFFICE_EXTENSIONS: set[str] = {".doc", ".xls", ".ppt"}
-#: Rich Text Format documents. Plain-text based, so the extension alone proves
-#: nothing: the document must present its actual RTF header at offset 0.
-RTF_EXTENSIONS: set[str] = {".rtf"}
-#: OpenDocument packages. ZIP-based, so like .apk these names require the
-#: *package structure* to be confirmed, not just the extension.
-ODF_EXTENSIONS: set[str] = {".odt", ".ods", ".odp"}
 #: Linux ELF binaries. A four-byte magic (7F 45 4C 46) alone is *not* the
 #: family claim: detection validates the header structure itself, and the
 #: extension only opens the gate. Extensionless (``probe``) naming stays
 #: outside ``ALL_EXTENSIONS`` exactly as before.
 ELF_EXTENSIONS: set[str] = {".elf", ".so"}
+#: Mach-O binaries and fat/universal containers. Magic/structure confirms the
+#: family; extensions are a naming hint, never a claim.
+MACHO_EXTENSIONS: set[str] = {".macho", ".dylib", ".kext", ".bundle"}
 
 ALL_EXTENSIONS: set[str] = (
     PE_EXTENSIONS
@@ -112,9 +106,8 @@ ALL_EXTENSIONS: set[str] = (
     | APK_EXTENSIONS
     | OOXML_EXTENSIONS
     | LEGACY_OFFICE_EXTENSIONS
-    | RTF_EXTENSIONS
-    | ODF_EXTENSIONS
     | ELF_EXTENSIONS
+    | MACHO_EXTENSIONS
 )
 
 RISK_THRESHOLDS: dict[RiskLevel, int] = {

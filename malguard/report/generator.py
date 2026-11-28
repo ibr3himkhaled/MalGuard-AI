@@ -196,9 +196,13 @@ class ReportGenerator:
                 Paragraph(
                     f"Format: {_text((result.file_type or 'unknown').upper())}"
                     + (
-                        f"; PE subtype: "
-                        f"{_text(self._pe_subtype_label(result.pe_subtype))}"
+                        f"; PE subtype: {_text(self._pe_subtype_label(result.pe_subtype))}"
                         if result.file_type == "pe"
+                        else ""
+                    )
+                    + (
+                        f"; Mach-O kind: {_text(((result.features or {}).get('macho') or {}).get('kind', 'unknown'))}"
+                        if result.file_type == "macho"
                         else ""
                     ),
                     self.styles["Normal"],
@@ -404,6 +408,39 @@ class ReportGenerator:
         story.append(Spacer(1, 0.15 * inch))
         return story
 
+    def _deobfuscation_section(self, result: AnalysisResult) -> list:
+        """Concise, inert deobfuscation summary. Never renders executable content."""
+        deob = getattr(result, "deobfuscation", None)
+        if not isinstance(deob, dict):
+            env = result.analysis_evidence if isinstance(result.analysis_evidence, dict) else {}
+            deob = env.get("deobfuscation") if isinstance(env, dict) else None
+        if not isinstance(deob, dict):
+            return []
+
+        story = [Paragraph("Deobfuscation Analysis", self.styles["Heading2"])]
+        status = str(deob.get("status") or "not_detected")
+        techniques = ", ".join(str(t) for t in (deob.get("techniques_applied") or [])[:8]) or "none"
+        for line in [
+            f"Status: {_text(status)}",
+            f"Detected language: {_text(deob.get('detected_language') or 'unknown')}",
+            f"Obfuscation detected: {'yes' if deob.get('obfuscation_detected') else 'no'}",
+            f"Decoded: {'yes' if deob.get('decoded') else ('partial' if deob.get('partially_decoded') else 'no')}",
+            f"Depth reached: {deob.get('depth_reached', 0)}",
+            f"Techniques: {_text(techniques)}",
+        ]:
+            story.append(Paragraph(line, self.styles["Normal"]))
+        if deob.get("limit_reached"):
+            story.append(Paragraph(f"Safety limit reached: {_text(deob.get('limit_reached'))}", self.styles["Normal"]))
+        if deob.get("warnings"):
+            story.append(Paragraph(f"Warnings: {_text('; '.join(str(w) for w in deob.get('warnings')[:3]))}", self.styles["Normal"]))
+        decoded = deob.get("decoded_content")
+        if isinstance(decoded, str) and decoded.strip():
+            preview = decoded[:600] + ("… [truncated]" if len(decoded) > 600 else "")
+            story.append(Paragraph("Decoded content preview (escaped inert text):", self.styles["Italic"]))
+            story.append(Paragraph(_text(preview), self.styles["Code"] if "Code" in self.styles else self.styles["Normal"]))
+        story.append(Spacer(1, 0.15 * inch))
+        return story
+
     def _global_importance_section(self, result: AnalysisResult) -> Spacer | list:
         """Model-wide importance, kept explicitly separate from the local view."""
         story: list = [
@@ -574,6 +611,8 @@ class ReportGenerator:
                 self.styles["Normal"],
             )
         )
+
+        story.extend(self._deobfuscation_section(result))
 
         doc.build(story)
         return output_path

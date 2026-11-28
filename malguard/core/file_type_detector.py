@@ -36,12 +36,11 @@ from malguard.common.constants import (
     ARCHIVE_EXTENSIONS,
     ELF_EXTENSIONS,
     LEGACY_OFFICE_EXTENSIONS,
+    MACHO_EXTENSIONS,
     MSI_EXTENSIONS,
-    ODF_EXTENSIONS,
     OOXML_EXTENSIONS,
     PDF_EXTENSIONS,
     PE_EXTENSIONS,
-    RTF_EXTENSIONS,
     SCRIPT_EXTENSIONS,
     FileType,
 )
@@ -118,10 +117,22 @@ class FileTypeDetector:
     MAGIC_ZIP = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
     MAGIC_OLE = (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",)
     MAGIC_ELF = b"\x7fELF"
-    MAGIC_RTF = (b"{\\rtf1",)
     MAGIC_RAR = (b"Rar!\x1a\x07",)
     MAGIC_7Z = (b"7z\xbc\xaf\x27\x1c",)
     MAGIC_GZ = (b"\x1f\x8b",)
+    #: Mach-O thin (32/64, both endiannesses) and fat/universal container.
+    MAGIC_MACHO_THIN = (
+        b"\xfe\xed\xfa\xce",  # MH_MAGIC    32-bit big-endian
+        b"\xce\xfa\xed\xfe",  # MH_CIGAM    32-bit little-endian
+        b"\xfe\xed\xfa\xcf",  # MH_MAGIC_64 64-bit big-endian
+        b"\xcf\xfa\xed\xfe",  # MH_CIGAM_64 64-bit little-endian
+    )
+    MAGIC_MACHO_FAT = (
+        b"\xca\xfe\xba\xbe",  # FAT_MAGIC    big-endian
+        b"\xbe\xba\xfe\xca",  # FAT_CIGAM    little-endian
+        b"\xca\xfe\xba\xbf",  # FAT_MAGIC_64 big-endian
+        b"\xbf\xba\xfe\xca",  # FAT_CIGAM_64 little-endian
+    )
 
     def detect(self, file_path: Path) -> ValidationResult:
         """Classify a file on disk. The APK check reads the ZIP directory only."""
@@ -141,10 +152,10 @@ class FileTypeDetector:
             # it) and refused; a genuine MSI named .doc falls through here
             # instead of being misrouted to the document analyzer.
             file_type = self._confirm_msi(file_path)
-        if file_type is FileType.ARCHIVE and ext in ODF_EXTENSIONS:
-            file_type = self._confirm_odf(file_path)
         if file_type is FileType.ELF:
             file_type = self._confirm_elf(file_path)
+        if file_type is FileType.MACHO:
+            file_type = self._confirm_macho(file_path)
         return self._result(file_type, ext, magic, len(magic))
 
     def detect_from_bytes(self, data: bytes, filename: str) -> ValidationResult:
@@ -162,13 +173,11 @@ class FileTypeDetector:
             ext in MSI_EXTENSIONS or ext in LEGACY_OFFICE_EXTENSIONS
         ):
             file_type = self._confirm_msi(io.BytesIO(data))
-        if file_type is FileType.ARCHIVE and ext in ODF_EXTENSIONS:
-            file_type = self._confirm_odf(io.BytesIO(data))
         if file_type is FileType.ELF:
             file_type = self._confirm_elf(io.BytesIO(data))
+        if file_type is FileType.MACHO:
+            file_type = self._confirm_macho(io.BytesIO(data))
         return self._result(file_type, ext, magic, len(data))
-
-    # --------------------------------------------------------------- internals
 
     def _classify(self, ext: str, magic: bytes) -> FileType:
         """Content signature first; the extension is used only where the format
@@ -180,6 +189,10 @@ class FileTypeDetector:
             # alone are NOT the family claim: the header structure is
             # validated by the confirm step below before ``elf`` is final.
             return FileType.ELF
+        if magic.startswith(self.MAGIC_MACHO_THIN + self.MAGIC_MACHO_FAT):
+            # Mach-O/fat magic is content-first and unambiguous, but the header
+            # structure must validate before claiming the family.
+            return FileType.MACHO
         if magic.startswith(self.MAGIC_PDF):
             return FileType.PDF
         if magic.startswith(self.MAGIC_PE):
@@ -198,14 +211,9 @@ class FileTypeDetector:
             return FileType.ARCHIVE
         if magic.startswith(self.MAGIC_RAR + self.MAGIC_7Z + self.MAGIC_GZ):
             return FileType.ARCHIVE
-        if ext in RTF_EXTENSIONS:
-            # RTF is plain-text markup: the document header at offset 0 is the
-            # content check. A body that merely *contains* "{\rtf" somewhere
-            # is arbitrary text, never an RTF document, and the extension
-            # alone never claims the family.
-            if magic.startswith(self.MAGIC_RTF):
-                return FileType.RTF
-            return FileType.UNKNOWN
+        if magic.startswith(self.MAGIC_MACHO_THIN + self.MAGIC_MACHO_FAT):
+            # Confirmed structurally by caller; magic alone is not enough.
+            return FileType.ARCHIVE if ext in ARCHIVE_EXTENSIONS else FileType.UNKNOWN
         # No content signature. An extension alone cannot claim a family that
         # must carry one -- refusing here is what keeps text-as-PDF and
         # binary-as-EXE out of a model they were never measured for.
@@ -215,6 +223,7 @@ class FileTypeDetector:
             or ext in MSI_EXTENSIONS
             or ext in APK_EXTENSIONS
             or ext in OOXML_EXTENSIONS
+            or ext in MACHO_EXTENSIONS
         ):
             return FileType.UNKNOWN
         # Signatureless families: the extension is the contract.
@@ -333,85 +342,6 @@ class FileTypeDetector:
         identity = msi_identity_from_names(inventory[0], inventory[1])
         return FileType.MSI if identity.confirmed else FileType.UNKNOWN
 
-    def _confirm_odf(self, source) -> FileType:
-        """OpenDocument if the package's own mimetype entry declares it; else
-        archive.
-
-        ``source`` is a seekable byte stream or a path. Only the ZIP central
-        directory plus (at most) the tiny ``mimetype`` member and a bounded
-        prefix of ``content.xml`` are read -- nothing is extracted to disk.
-
-        The ODF spec requires ``mimetype`` to be the package's *first* member,
-        stored without compression, containing
-        ``application/vnd.oasis.opendocument.<base>``. The declaration's
-        *value* decides (text/spreadsheet/presentation/graphics/formula...);
-        the first-stored pair is validated and recorded by the analyzer, but a
-        package that carries a valid ODF mimetype outside the spec-ordered
-        slot is still accepted -- generation tools deviate, and refusing real
-        documents over member order would trade honesty for rigidity.
-
-        A package whose mimetype is missing or unreadable is only ODF when its
-        own content proves it: a ``content.xml`` member carrying the ODF
-        namespace plus the ``META-INF/manifest.xml`` structural member. A ZIP
-        whose mimetype declares something else (or a generic ZIP) is *not*
-        ODF -- it stays an archive exactly as an OOXML package would. A
-        subtype is never guessed from the extension.
-        """
-        ODF_NS_MARKER = b"urn:oasis:names:tc:opendocument"
-        try:
-            with zipfile.ZipFile(source) as archive:
-                infos = archive.infolist()
-                mimetype_info = next(
-                    (info for info in infos if (info.filename or "") == "mimetype"),
-                    None,
-                )
-                if mimetype_info is not None:
-                    # Encrypted, truncated or malformed -> reads as b"": below,
-                    # that routes through the content-based fallback, never a guess.
-                    try:
-                        with archive.open(mimetype_info) as handle:
-                            declared = handle.read(256).strip()
-                    except (
-                        zipfile.BadZipFile,
-                        NotImplementedError,
-                        OSError,
-                        RuntimeError,
-                        ValueError,
-                    ):
-                        declared = b""
-                    if declared:
-                        if not declared.startswith(
-                            b"application/vnd.oasis.opendocument."
-                        ):
-                            # The package's own mimetype says it is not a
-                            # document of this family. Stays an archive.
-                            return FileType.ARCHIVE
-                        return FileType.ODF
-                    # Missing mimetype value: fall through to content proof.
-                names = {(info.filename or "").replace("\\", "/") for info in infos}
-                if "content.xml" not in names or "META-INF/manifest.xml" not in names:
-                    return FileType.ARCHIVE
-                content_info = next(
-                    (info for info in infos if (info.filename or "") == "content.xml"),
-                    None,
-                )
-                try:
-                    with archive.open(content_info) as handle:
-                        prefix = handle.read(4096)
-                except (
-                    zipfile.BadZipFile,
-                    NotImplementedError,
-                    OSError,
-                    RuntimeError,
-                    ValueError,
-                ):
-                    return FileType.ARCHIVE
-                if ODF_NS_MARKER in prefix:
-                    return FileType.ODF
-                return FileType.ARCHIVE
-        except (zipfile.BadZipFile, NotImplementedError, OSError, ValueError):
-            return FileType.ARCHIVE
-
     def _confirm_elf(self, source) -> FileType:
         """ELF only when the header structure itself validates; else unknown.
 
@@ -442,6 +372,23 @@ class FileTypeDetector:
         except OSError:
             return FileType.UNKNOWN
         return FileType.ELF if validate_elf_header(header) else FileType.UNKNOWN
+
+    def _confirm_macho(self, source) -> FileType:
+        """Mach-O/fat only when enough structure validates; else unknown.
+
+        Magic bytes are not enough. A thin Mach-O must have a readable header
+        with supported class/endian/filetype and ncmds/sizeofcmds within bounds.
+        A fat container must have a valid arch table with bounded, in-range,
+        non-overlapping slices whose headers also validate as thin Mach-O.
+        Only bounded bytes are read.
+        """
+        from malguard.analyzers.macho.parser import classify_macho_source
+
+        try:
+            kind = classify_macho_source(source)
+        except OSError:
+            return FileType.UNKNOWN
+        return FileType.MACHO if kind is not None else FileType.UNKNOWN
 
     def _result(
         self, file_type: FileType, ext: str, magic: bytes, size: int
@@ -507,26 +454,20 @@ class FileTypeDetector:
                 f"refusing to treat a {ext} file with no legacy Office package "
                 "structure as an Office document"
             )
-        if ext in RTF_EXTENSIONS:
-            return (
-                f"content does not begin with an RTF document header "
-                f"({{\\rtf1 at offset 0); refusing to treat a {ext} file whose "
-                "body is not an RTF document as one"
-            )
-        if ext in ODF_EXTENSIONS:
-            return (
-                f"content is not a ZIP package with an OpenDocument structure "
-                f"(a mimetype entry declaring application/vnd.oasis.opendocument"
-                f".*, or a content.xml member carrying the ODF namespace plus a "
-                f"META-INF/manifest.xml member); refusing to treat a {ext} file "
-                "with no ODF package structure as an ODF document"
-            )
         if ext in ELF_EXTENSIONS:
             return (
                 f"content is not a structurally valid ELF file (ELF magic "
                 f"7F 45 4C 46 with a consistent EI_CLASS/EI_DATA/EI_VERSION "
                 f"identification and a parseable ELF header); refusing to "
                 f"treat a {ext} file whose body is not an ELF binary as one"
+            )
+        macho_magics = FileTypeDetector.MAGIC_MACHO_THIN + FileTypeDetector.MAGIC_MACHO_FAT
+        if ext in MACHO_EXTENSIONS or magic.startswith(macho_magics):
+            return (
+                "content is not a structurally valid Mach-O or fat/universal "
+                "binary (supported thin/fat magic, readable header/arch table, "
+                "bounded load commands and slice offsets/sizes); refusing to "
+                "treat it as Mach-O"
             )
         if ext in ARCHIVE_EXTENSIONS:
             return f"content carries no archive signature; refusing to treat as {ext} archive"
@@ -553,14 +494,6 @@ class FileTypeDetector:
                 ".ppt": "application/vnd.ms-powerpoint",
             }
             return legacy_mime.get(ext, "application/octet-stream")
-        if ext in RTF_EXTENSIONS:
-            return "application/rtf"
-        if ext in ODF_EXTENSIONS:
-            return {
-                ".odt": "application/vnd.oasis.opendocument.text",
-                ".ods": "application/vnd.oasis.opendocument.spreadsheet",
-                ".odp": "application/vnd.oasis.opendocument.presentation",
-            }.get(ext, "application/octet-stream")
         if ext in ELF_EXTENSIONS:
             return {
                 ".elf": "application/x-executable",
@@ -586,6 +519,10 @@ class FileTypeDetector:
             }.get(ext, "text/plain")
         if ext in APK_EXTENSIONS:
             return "application/vnd.android.package-archive"
+        if ext in MACHO_EXTENSIONS or magic.startswith(
+            self.MAGIC_MACHO_THIN + self.MAGIC_MACHO_FAT
+        ):
+            return "application/x-mach-binary"
         if ext in OOXML_EXTENSIONS:
             ooxml_mime = {
                 ".docx": (
