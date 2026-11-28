@@ -579,3 +579,160 @@ class YaraActivationEventSchema(BaseModel):
     updated_at: str
 
 
+# ------------------------------------------------------------- watchlist schemas
+
+WATCHLIST_INDICATOR_TYPES_API = (
+    "sha256",
+    "sha1",
+    "md5",
+    "ipv4",
+    "ipv6",
+    "domain",
+    "url",
+    "yara_rule_id",
+)
+
+WATCHLIST_SEVERITIES_API = ("low", "medium", "high", "critical")
+
+ALERT_STATUSES_API = ("new", "acknowledged", "resolved", "dismissed")
+
+
+class WatchlistEntrySchema(BaseModel):
+    id: str
+    indicator_type: str
+    original_value: str
+    normalized_value: str
+    description: str
+    severity: str
+    tags: list[str]
+    enabled: bool
+    is_builtin: bool
+    owner_id: str | None = None
+    owner_username: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class WatchlistEntryCreateRequest(BaseModel):
+    indicator_type: str = Field(min_length=1, max_length=32)
+    original_value: str = Field(min_length=1, max_length=2048)
+    description: str = Field(default="", max_length=MAX_DESCRIPTION_CHARS if hasattr(globals(), "MAX_DESCRIPTION_CHARS") else 4000)
+    severity: str = Field(default="medium", max_length=16)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+
+
+class WatchlistEntryUpdateRequest(BaseModel):
+    description: str | None = Field(default=None, max_length=4000)
+    severity: str | None = Field(default=None, max_length=16)
+    tags: list[str] | None = Field(default=None, max_length=20)
+    enabled: bool | None = None
+
+
+class AlertSchema(BaseModel):
+    id: str
+    watchlist_entry_id: str
+    analysis_id: str
+    evidence_id: str | None = None
+    matched_indicator_type: str
+    matched_indicator_value: str
+    matched_indicator_defanged: str | None = None
+    severity: str
+    status: str
+    source_engine: str
+    acknowledged_by: str | None = None
+    acknowledged_at: str | None = None
+    analyst_notes: str | None = None
+    match_timestamp: str
+    created_at: str
+    updated_at: str
+
+
+class AlertAcknowledgeRequest(BaseModel):
+    pass
+
+
+class NotificationConfigSchema(BaseModel):
+    id: str
+    config_type: str
+    is_enabled: bool
+    webhook_url: str | None = None
+    smtp_host: str | None = None
+    smtp_port: int | None = None
+    smtp_username: str | None = None
+    from_address: str | None = None
+    to_addresses: list[str]
+    created_by: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class NotificationConfigCreateRequest(BaseModel):
+    config_type: str = Field(min_length=1, max_length=32)
+    is_enabled: bool = False
+    webhook_url: str | None = Field(default=None, max_length=512)
+    smtp_host: str | None = Field(default=None, max_length=256)
+    smtp_port: int | None = None
+    smtp_username: str | None = Field(default=None, max_length=256)
+    smtp_password: str | None = Field(default=None, max_length=256)
+    from_address: str | None = Field(default=None, max_length=256)
+    to_addresses: list[str] = Field(default_factory=list, max_length=50)
+
+
+class NotificationConfigUpdateRequest(BaseModel):
+    is_enabled: bool | None = None
+    webhook_url: str | None = Field(default=None, max_length=512)
+    smtp_host: str | None = Field(default=None, max_length=256)
+    smtp_port: int | None = None
+    smtp_username: str | None = Field(default=None, max_length=256)
+    smtp_password: str | None = Field(default=None, max_length=256)
+    from_address: str | None = Field(default=None, max_length=256)
+    to_addresses: list[str] | None = Field(default=None, max_length=50)
+
+
+class NotificationDeliverySchema(BaseModel):
+    id: str
+    alert_id: str
+    destination_type: str
+    destination: str | None = None
+    status: str
+    http_status_code: int | None = None
+    error_message: str | None = None
+    attempt_count: int
+    delivered_at: str | None = None
+    next_retry_at: str | None = None
+    created_at: str
+    updated_at: str
+
+
+__all__ = [
+    "RiskFindingSchema",
+    "LocalExplanationSchema",
+    "MLResultSchema",
+    "RiskResultSchema",
+    "UploadResponse",
+    "AnalysisResponse",
+    "YaraRuleSchema",
+    "YaraRuleCreateRequest",
+    "YaraRuleUpdateRequest",
+    "YaraRuleVersionSchema",
+    "YaraRuleSetSchema",
+    "YaraRuleValidationRequest",
+    "YaraRuleValidationResponse",
+    "YaraRuleTestRequest",
+    "YaraRuleTestResponse",
+    "YaraActivationEventSchema",
+    "WatchlistEntrySchema",
+    "WatchlistEntryCreateRequest",
+    "WatchlistEntryUpdateRequest",
+    "AlertSchema",
+    "AlertAcknowledgeRequest",
+    "NotificationConfigSchema",
+    "NotificationConfigCreateRequest",
+    "NotificationConfigUpdateRequest",
+    "NotificationDeliverySchema",
+    "WATCHLIST_INDICATOR_TYPES_API",
+    "WATCHLIST_SEVERITIES_API",
+    "ALERT_STATUSES_API",
+]
+
+

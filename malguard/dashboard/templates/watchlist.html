@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_header, status_pill %}
+
+{% block title %}Watchlist{% endblock %}
+{% block nav_watchlist %}active{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto space-y-8">
+    {{ page_header(
+        "Watchlist",
+        "Indicator Watchlist",
+        "Monitor known threat indicators across incoming analyses. Add hashes, IPs, domains, or URLs to watch for matches."
+    ) }}
+
+    {% set principal = current_user(request) if request is defined else none %}
+
+    <!-- Add entry form -->
+    <section class="mg-card p-6" aria-labelledby="add-entry-heading">
+        <h2 id="add-entry-heading" class="text-lg font-semibold text-surface-900">Add Watchlist Entry</h2>
+        <form class="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4" data-watchlist-create-form>
+            <div>
+                <label class="block text-xs text-surface-500 mb-1">Indicator Type</label>
+                <select name="indicator_type" required
+                    class="w-full border border-surface-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <option value="sha256">SHA-256</option>
+                    <option value="sha1">SHA-1</option>
+                    <option value="md5">MD5</option>
+                    <option value="ipv4">IPv4</option>
+                    <option value="ipv6">IPv6</option>
+                    <option value="domain">Domain</option>
+                    <option value="url">URL</option>
+                    <option value="yara_rule_id">YARA Rule ID</option>
+                </select>
+            </div>
+            <div class="md:col-span-2 lg:col-span-2">
+                <label class="block text-xs text-surface-500 mb-1">Value</label>
+                <input type="text" name="original_value" required placeholder="e.g. abc123... or example.com"
+                    class="w-full border border-surface-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                <p class="mt-1 text-xs text-surface-400">The value will be validated and normalized before saving.</p>
+            </div>
+            <div>
+                <label class="block text-xs text-surface-500 mb-1">Severity</label>
+                <select name="severity" class="w-full border border-surface-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <option value="low">Low</option>
+                    <option value="medium" selected>Medium</option>
+                    <option value="high">High</option>
+                    <option value="critical">Critical</option>
+                </select>
+            </div>
+            <div class="md:col-span-2 lg:col-span-2">
+                <label class="block text-xs text-surface-500 mb-1">Description</label>
+                <input type="text" name="description"
+                    class="w-full border border-surface-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+            </div>
+            <div class="md:col-span-4 lg:col-span-4 flex items-end gap-2">
+                <button type="submit"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-brand-600 rounded-lg hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none">
+                    Add Entry
+                </button>
+                <button type="button" class="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-surface-700 bg-white border border-surface-300 rounded-lg hover:bg-surface-50 focus:outline-none focus:ring-2 focus:ring-surface-300 focus:ring-offset-2">
+                    Cancel
+                </button>
+            </div>
+        </form>
+    </section>
+
+    <!-- Entries table -->
+    <section class="mg-card p-6" aria-labelledby="entries-heading">
+        <h2 id="entries-heading" class="text-lg font-semibold text-surface-900">Watchlist Entries</h2>
+        <div class="mt-4 overflow-x-auto">
+            <table class="mg-table min-w-full">
+                <caption class="sr-only">Watchlist entries: type, value, severity, status</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Type</th>
+                        <th scope="col">Value</th>
+                        <th scope="col">Severity</th>
+                        <th scope="col">Description</th>
+                        <th scope="col">Status</th>
+                        <th scope="col" class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for entry in entries %}
+                    <tr>
+                        <td class="font-medium text-surface-900 text-sm">{{ entry.indicator_type }}</td>
+                        <td class="text-sm text-surface-700 truncate max-w-xs" title="{{ entry.original_value }}">{{ entry.original_value }}</td>
+                        <td>
+                            {{ status_pill(entry.severity, label=entry.severity|title) }}
+                        </td>
+                        <td class="text-sm text-surface-600 truncate max-w-sm" title="{{ entry.description }}">{{ entry.description }}</td>
+                        <td>
+                            {% if entry.enabled %}
+                            <span class="text-xs font-medium text-emerald-700 bg-emerald-50 px-2 py-1 rounded">Enabled</span>
+                            {% else %}
+                            <span class="text-xs font-medium text-surface-500">Disabled</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-right text-sm">
+                            {% if not entry.is_builtin %}
+                            <a href="#" class="text-brand-600 hover:text-brand-800 underline">Edit</a>
+                            |
+                            <a href="#" class="text-red-600 hover:text-red-800 underline">Delete</a>
+                            {% else %}
+                            <span class="text-surface-400">Built-in</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="6" class="text-center py-8 text-surface-500">No watchlist entries found.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script nonce="{{ csp_nonce(request) }}">
+(function () {
+    'use strict';
+    var form = document.querySelector('[data-watchlist-create-form]');
+    if (!form) return;
+    form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var fd = new FormData(form);
+        var payload = {
+            indicator_type: fd.get('indicator_type'),
+            original_value: fd.get('original_value'),
+            description: fd.get('description') || '',
+            severity: fd.get('severity') || 'medium',
+            tags: []
+        };
+        fetch('/api/v1/watchlist', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': '{{ csrf_token(request) }}',
+            },
+            body: JSON.stringify(payload),
+        }).then(function (response) {
+            if (response.ok) {
+                window.location.reload();
+            } else {
+                response.json().then(function (body) {
+                    alert('Add failed: ' + (body.detail || response.statusText));
+                });
+            }
+        });
+    });
+})();
+</script>
+{% endblock %}

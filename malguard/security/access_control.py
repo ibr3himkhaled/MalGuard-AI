@@ -581,6 +581,93 @@ POLICY: tuple[Rule, ...] = (
         "default",
         "rollback YARA ruleset",
     ),
+    # -- authenticated: watchlist management ----------------------------------
+    _rule(
+        "POST",
+        "/api/v1/watchlist",
+        "authenticated",
+        "default",
+        "create watchlist entry",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/watchlist",
+        "authenticated",
+        "default",
+        "list watchlist entries",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/watchlist/{entry_id}",
+        "authenticated",
+        "default",
+        "get watchlist entry",
+    ),
+    _rule(
+        "PATCH",
+        "/api/v1/watchlist/{entry_id}",
+        "authenticated",
+        "default",
+        "update watchlist entry",
+    ),
+    _rule(
+        "DELETE",
+        "/api/v1/watchlist/{entry_id}",
+        "authenticated",
+        "default",
+        "delete watchlist entry",
+    ),
+    # -- authenticated: alert management --------------------------------------
+    _rule(
+        "GET",
+        "/api/v1/alerts",
+        "authenticated",
+        "default",
+        "list alerts",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/alerts/{alert_id}",
+        "authenticated",
+        "default",
+        "get alert",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/alerts/{alert_id}/acknowledge",
+        "authenticated",
+        "default",
+        "acknowledge alert",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/alerts/{alert_id}/resolve",
+        "authenticated",
+        "default",
+        "resolve alert",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/alerts/{alert_id}/dismiss",
+        "authenticated",
+        "default",
+        "dismiss alert",
+    ),
+    # -- admin: notification configuration ------------------------------------
+    _rule(
+        "GET",
+        "/api/v1/notifications/config",
+        "admin",
+        "default",
+        "get notification config",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/notifications/config",
+        "admin",
+        "default",
+        "create/update notification config",
+    ),
     # -- authenticated: cross-analysis similarity ---------------------------------
     _rule(
         "GET",
@@ -617,6 +704,8 @@ POLICY: tuple[Rule, ...] = (
         "default",
         "link analysis to a case",
     ),
+    _rule("GET", "/dashboard/watchlist", "authenticated", "default", "watchlist page"),
+    _rule("GET", "/dashboard/alerts", "authenticated", "default", "alerts page"),
 )
 
 #: Paths matched only as a prefix (static assets).

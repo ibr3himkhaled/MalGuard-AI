@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_header, status_pill %}
+
+{% block title %}Alerts{% endblock %}
+{% block nav_alerts %}active{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto space-y-8">
+    {{ page_header(
+        "Alerts",
+        "Watchlist Alerts",
+        "Alerts are created when an analysis matches a watchlist indicator. Acknowledge, resolve, or dismiss alerts as you investigate them."
+    ) }}
+
+    {% set principal = current_user(request) if request is defined else none %}
+
+    <!-- Alerts table -->
+    <section class="mg-card p-6" aria-labelledby="alerts-heading">
+        <h2 id="alerts-heading" class="text-lg font-semibold text-surface-900">Alerts</h2>
+        <div class="mt-4 overflow-x-auto">
+            <table class="mg-table min-w-full">
+                <caption class="sr-only">Alerts: severity, indicator, analysis, status</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Severity</th>
+                        <th scope="col">Indicator Type</th>
+                        <th scope="col">Matched Indicator</th>
+                        <th scope="col">Source Analysis</th>
+                        <th scope="col">Engine</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Matched At</th>
+                        <th scope="col" class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for alert in alerts %}
+                    <tr>
+                        <td>
+                            {{ status_pill(alert.severity, label=alert.severity|title) }}
+                        </td>
+                        <td class="text-sm text-surface-700">{{ alert.matched_indicator_type }}</td>
+                        <td class="text-sm text-surface-600 truncate max-w-xs" title="{{ alert.matched_indicator_value }}">{{ alert.matched_indicator_defanged or alert.matched_indicator_value }}</td>
+                        <td class="text-sm text-surface-600 truncate max-w-xs" title="{{ alert.analysis_id }}">{{ alert.analysis_id }}</td>
+                        <td class="text-sm text-surface-600">{{ alert.source_engine }}</td>
+                        <td>
+                            {{ status_pill(alert.status, label=alert.status|title) }}
+                        </td>
+                        <td class="text-sm text-surface-600">{{ alert.match_timestamp }}</td>
+                        <td class="text-right text-sm">
+                            {% if alert.status == "new" %}
+                            <a href="#" class="text-brand-600 hover:text-brand-800 underline">Acknowledge</a>
+                            {% elif alert.status == "acknowledged" %}
+                            <a href="#" class="text-brand-600 hover:text-brand-800 underline">Resolve</a>
+                            |
+                            <a href="#" class="text-red-600 hover:text-red-800 underline">Dismiss</a>
+                            {% else %}
+                            <span class="text-surface-400">{{ alert.status }}</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="8" class="text-center py-8 text-surface-500">No alerts found.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+{% endblock %}

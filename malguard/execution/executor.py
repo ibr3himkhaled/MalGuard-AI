@@ -48,6 +48,7 @@ from malguard.evidence.trace import (
 from malguard.execution.contracts import AnalysisJob, WorkerOutcome
 from malguard.execution.pool import WorkerPool, analysis_pool
 from malguard.forensics.similarity import SimilarityFingerprinter
+from malguard.forensics.watchlist_alerts import alert_store, watchlist_store
 from malguard.ml.inference import InferenceService, UnsupportedFileType
 from malguard.ml.model_selection import ModelSelectionManager
 from malguard.ml.pe_subtypes import detect_pe_subtype
@@ -64,6 +65,9 @@ from malguard.monitoring.metrics import (
 from malguard.risk.engine import risk_engine
 from malguard.risk.explainer import risk_explainer
 from malguard.security.quarantine import QuarantineManager
+from malguard.security_intelligence.ioc.models import IOC
+from malguard.security_intelligence.ioc.normalizer import IOCNormalizer
+from malguard.security_intelligence.ioc.validator import IOCValidator
 from malguard.security_intelligence.pipeline import SecurityIntelligenceService
 
 #: APK static inference through the experimental v0.3.0 candidate.
@@ -200,6 +204,103 @@ def _failure_kind(exc: BaseException) -> str:
     if isinstance(exc, FileNotFoundError):
         return "missing_upload"
     return type(exc).__name__
+
+
+def _send_watchlist_notifications(alert, entry) -> None:
+    """Send notifications for a newly created alert.
+
+    Delivery failures are caught and logged; they never break the analysis
+    path. Webhook and email are attempted independently so one failure does
+    not prevent the other.
+    """
+    from sqlalchemy import select
+
+    from malguard.db.models.watchlist_alert import (
+        NotificationConfig,
+        NotificationConfigSecret,
+    )
+    from malguard.db.session import session_scope
+
+    # Load the webhook secret if configured.
+    webhook_secret = None
+    try:
+        with session_scope() as db:
+            config_row = (
+                db.execute(
+                    select(NotificationConfig).where(
+                        NotificationConfig.config_type == "webhook",
+                        NotificationConfig.is_enabled == True,  # noqa: E712
+                    )
+                )
+                .scalars()
+                .first()
+            )
+            if config_row and config_row.webhook_url:
+                secret_row = (
+                    db.execute(
+                        select(NotificationConfigSecret).where(
+                            NotificationConfigSecret.config_id == config_row.id,
+                            NotificationConfigSecret.secret_key == "webhook_secret",
+                        )
+                    )
+                    .scalars()
+                    .first()
+                )
+                if secret_row:
+                    webhook_secret = secret_row.encrypted_value
+    except Exception:  # noqa: BLE001
+        logger.exception("could not load webhook config")
+
+    # Webhook delivery.
+    try:
+        from malguard.security_intelligence.notifications import (
+            notification_adapter as _adapter,
+        )
+
+        with session_scope() as db:
+            config_row = (
+                db.execute(
+                    select(NotificationConfig).where(
+                        NotificationConfig.config_type == "webhook",
+                        NotificationConfig.is_enabled == True,  # noqa: E712
+                    )
+                )
+                .scalars()
+                .first()
+            )
+            if config_row and config_row.webhook_url:
+                delivery = _adapter.deliver_webhook(
+                    alert=alert,
+                    config=config_row,
+                    secret=webhook_secret,
+                )
+                db.add(delivery)
+                db.flush()
+    except Exception:  # noqa: BLE001
+        logger.exception("webhook notification failed for alert %s", alert.id)
+
+    # Email delivery.
+    try:
+        with session_scope() as db:
+            config_row = (
+                db.execute(
+                    select(NotificationConfig).where(
+                        NotificationConfig.config_type == "email",
+                        NotificationConfig.is_enabled == True,  # noqa: E712
+                    )
+                )
+                .scalars()
+                .first()
+            )
+            if config_row and config_row.to_addresses:
+                delivery = _adapter.deliver_email(
+                    alert=alert,
+                    config=config_row,
+                )
+                db.add(delivery)
+                db.flush()
+    except Exception:  # noqa: BLE001
+        logger.exception("email notification failed for alert %s", alert.id)
 
 
 class _WorkerRejection(RuntimeError):
@@ -570,6 +671,54 @@ class AnalysisExecutor:
             except Exception:  # noqa: BLE001 - never fail analysis on SI
                 logger.exception(
                     "Security intelligence analysis failed for %s", job.analysis_id
+                )
+
+            # --- Watchlist matching ---
+            # Match IOCs from this analysis against enabled watchlist entries.
+            # Matching considers all enabled entries (regardless of ownership);
+            # alert visibility is ownership-scoped at read time. Matching
+            # failures are logged and skipped; they never fail the analysis
+            # or block alert creation.
+            try:
+                if si_result and si_result.evidence_store:
+                    normalizer = IOCNormalizer()
+                    validator = IOCValidator()
+                    for ev in si_result.evidence_store.all():
+                        if not ev.indicator_type or not ev.indicator_value:
+                            continue
+                        ioc = IOC(
+                            indicator_type=ev.indicator_type,
+                            original_value=ev.indicator_value,
+                        )
+                        ioc = validator.validate(ioc)
+                        if ioc.validation_status != "valid":
+                            continue
+                        ioc = normalizer.normalize(ioc)
+                        # Match against all enabled watchlist entries of the same type.
+                        entries = watchlist_store.list_entries(
+                            owner=None,
+                            indicator_type=ioc.indicator_type,
+                            enabled=True,
+                            include_all=True,
+                            limit=500,
+                        )
+                        for entry in entries:
+                            if entry.normalized_value == ioc.normalized_value:
+                                alert = alert_store.create_alert(
+                                    watchlist_entry_id=str(entry.id),
+                                    analysis_id=job.analysis_id,
+                                    evidence_id=ev.evidence_id,
+                                    matched_indicator_type=ioc.indicator_type,
+                                    matched_indicator_value=ioc.normalized_value,
+                                    matched_indicator_defanged=ioc.defanged,
+                                    severity=entry.severity,
+                                    source_engine=ev.engine,
+                                )
+                                if alert:
+                                    _send_watchlist_notifications(alert, entry)
+            except Exception:  # noqa: BLE001 - never fail analysis on matching
+                logger.exception(
+                    "Watchlist matching failed for %s", job.analysis_id
                 )
 
             # --- Similarity fingerprints ---

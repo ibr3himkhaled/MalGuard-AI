@@ -26,6 +26,7 @@ from malguard.dashboard.presentation import (
     build_capabilities,
 )
 from malguard.forensics.case_store import case_store
+from malguard.forensics.watchlist_alerts import alert_store, watchlist_store
 from malguard.forensics.yara_rules import yara_rule_store
 from malguard.history.query import (
     DEFAULT_PAGE_SIZE,
@@ -869,5 +870,53 @@ async def yara_workbench_page(request: Request):
         {
             "rules": rules,
             "ruleset": ruleset,
+        },
+    )
+
+
+# ------------------------------------------------- Watchlist page
+
+@router.get("/dashboard/watchlist", response_class=HTMLResponse)
+async def watchlist_page(request: Request):
+    """Watchlist management page."""
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="authentication required")
+
+    entries = watchlist_store.list_entries(
+        owner=principal,
+        limit=100,
+        offset=0,
+    )
+
+    return templates.TemplateResponse(
+        request,
+        "watchlist.html",
+        {
+            "entries": entries,
+        },
+    )
+
+
+# ------------------------------------------------- Alerts page
+
+@router.get("/dashboard/alerts", response_class=HTMLResponse)
+async def alerts_page(request: Request):
+    """Alerts management page."""
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="authentication required")
+
+    alerts = alert_store.list_alerts(
+        owner=principal,
+        limit=100,
+        offset=0,
+    )
+
+    return templates.TemplateResponse(
+        request,
+        "alerts.html",
+        {
+            "alerts": alerts,
         },
     )
