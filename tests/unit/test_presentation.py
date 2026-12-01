@@ -12,7 +12,7 @@ import json
 import pytest
 
 from malguard.common.constants import ALL_EXTENSIONS
-from malguard.dashboard.presentation import _format_note, build_capabilities
+from malguard.dashboard.presentation import _format_note, build_capabilities, display_candidate_name
 from malguard.ml.model_selection import ModelSelectionManager
 
 PRIMARY_FAMILIES = {"Random Forest", "XGBoost", "LightGBM"}
@@ -22,6 +22,8 @@ ML_STATES = {
     "candidate",
     "historical",
     "retired",
+    "dedicated",
+    "partial",
     "insufficient_evidence",
     "incompatible",
     "unavailable",
@@ -117,9 +119,12 @@ def test_routes_match_the_selection_manager(capabilities: dict) -> None:
 
         route_selection = manager.evaluate_candidates(entry["route"])
         selection = route_selection.selection
-        assert entry["selected_candidate"] == (
-            selection.selected_candidate if selection else None
+        expected_selected = (
+            display_candidate_name(selection.selected_candidate)
+            if selection
+            else None
         )
+        assert entry["selected_candidate"] == expected_selected
         assert entry["version"] == (selection.version if selection else None)
         assert entry["algorithm"] == (selection.algorithm if selection else None)
         assert entry["evidence_class"] == (
