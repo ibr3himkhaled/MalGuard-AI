@@ -34,9 +34,18 @@ from malguard.ml.engine import MLEngine
 from malguard.ml.inference import InferenceService
 from malguard.ml.pe_subtypes import PESubtype
 from malguard.ml.schema import FeatureSchemaMismatch
-from tests.conftest import build_elf_bytes as _build_elf_bytes
-from tests.conftest import wait_for_analysis
-from tests.model_lifecycle_fixtures import build_isolated_deployment
+from tests.conftest import (
+    build_elf_bytes as _build_elf_bytes,
+    requires_model_artifacts,
+    wait_for_analysis,
+)
+from tests.model_lifecycle_fixtures import (
+    WIN64_ARTIFACT,
+    WIN64_SIDECAR,
+    build_isolated_deployment,
+)
+
+pytestmark = requires_model_artifacts(str(WIN64_ARTIFACT), str(WIN64_SIDECAR))
 
 # Ensure we can import malguard modules
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -282,7 +291,6 @@ def isolated_inactive_win64_app(tmp_path: Path, client):
     This fixture temporarily patches the global app's experimental registry
     to have an INACTIVE Win64, runs the test, then restores the original state.
     """
-    from malguard.execution import executor as executor_module
     from malguard.ml.engine import MLEngine
     from malguard.ml.registry.model_registry import ModelRegistry
 
@@ -293,7 +301,7 @@ def isolated_inactive_win64_app(tmp_path: Path, client):
     # The build_isolated_deployment already copies Win64 to experiments as INACTIVE
 
     # Save original experimental engine
-    service = executor_module.analysis_executor.inference_service
+    service = analysis_executor.inference_service
     original_experimental_engine = service._experimental_engine
 
     # Create new experimental engine with inactive Win64
@@ -314,7 +322,7 @@ def isolated_inactive_win64_app(tmp_path: Path, client):
     # deployment would score Win64 and fabricate a verdict. ``refresh()`` is the
     # service's own invalidation path; it clears the production registry cache
     # and the routing snapshot while preserving the injected experimental engine.
-    executor_module.analysis_executor.inference_service.refresh()
+    analysis_executor.inference_service.refresh()
 
     # Use the provided client (which already has lifespan running)
     from tests.conftest import ADMIN_PASSWORD, ADMIN_USERNAME, _login
@@ -370,7 +378,7 @@ class ModelPredictionSpy:
         self.predict_proba_calls = 0
         self._original_load = None
         self._registry = None
-        self._wrapped_model = None
+        self._wrapped_models: list[tuple[object, object, object]] = []
         self._service = None
 
     def install(self):
@@ -391,10 +399,14 @@ class ModelPredictionSpy:
         def wrapped_load(name: str, version: str):
             model_record = self._original_load(name, version)
             if model_record and name == self.model_name and version == self.model_version:
-                if self._wrapped_model is None:
-                    self._wrapped_model = model_record.model
-                    original_predict = self._wrapped_model.predict
-                    original_predict_proba = self._wrapped_model.predict_proba
+                model = model_record.model
+                # The service refreshes on a generation change, which clears the
+                # registry cache and reloads the estimator. Wrap every reloaded
+                # instance, not just the first: otherwise a refresh silently
+                # defeats the spy and the test order decides the result.
+                if not getattr(model, "_malguard_prediction_spy", False):
+                    original_predict = model.predict
+                    original_predict_proba = model.predict_proba
 
                     def wrapped_predict(*args, **kwargs):
                         self.predict_calls += 1
@@ -404,8 +416,12 @@ class ModelPredictionSpy:
                         self.predict_proba_calls += 1
                         return original_predict_proba(*args, **kwargs)
 
-                    self._wrapped_model.predict = wrapped_predict
-                    self._wrapped_model.predict_proba = wrapped_predict_proba
+                    model.predict = wrapped_predict
+                    model.predict_proba = wrapped_predict_proba
+                    model._malguard_prediction_spy = True
+                    self._wrapped_models.append(
+                        (model, original_predict, original_predict_proba)
+                    )
             return model_record
 
         self._registry.load = wrapped_load
@@ -413,7 +429,16 @@ class ModelPredictionSpy:
     def uninstall(self):
         if self._registry and self._original_load:
             self._registry.load = self._original_load
-            # Clear the registry cache to remove any wrapped models
+            # Restore every instance this spy wrapped, then clear the cache so
+            # no wrapped model survives into the next test.
+            for model, original_predict, original_predict_proba in self._wrapped_models:
+                model.predict = original_predict
+                model.predict_proba = original_predict_proba
+                try:
+                    del model._malguard_prediction_spy
+                except AttributeError:
+                    pass
+            self._wrapped_models.clear()
             self._registry._cache.clear()
 
     def assert_not_called(self):
@@ -439,9 +464,29 @@ class ModelPredictionSpy:
             f"{self.registry_kind} registry"
         )
         dummy_features = np.zeros((1, 2568), dtype=np.float32)
-        record.model.predict(dummy_features)
+        model = record.model
+        # A previous spy may have left a stale wrapper on the cached model
+        # object (its counter lives on the old instance). Wrap for this spy so
+        # the control proves *this* spy, not a stale one.
+        if not any(m is model for m, _, _ in self._wrapped_models):
+            original_predict = model.predict
+            original_predict_proba = model.predict_proba
+
+            def wrapped_predict(*args, **kwargs):
+                self.predict_calls += 1
+                return original_predict(*args, **kwargs)
+
+            def wrapped_predict_proba(*args, **kwargs):
+                self.predict_proba_calls += 1
+                return original_predict_proba(*args, **kwargs)
+
+            model.predict = wrapped_predict
+            model.predict_proba = wrapped_predict_proba
+            model._malguard_prediction_spy = True
+            self._wrapped_models.append((model, original_predict, original_predict_proba))
+        model.predict(dummy_features)
         assert self.predict_calls == 1, "Spy failed to detect direct predict() call"
-        record.model.predict_proba(dummy_features)
+        model.predict_proba(dummy_features)
         assert self.predict_proba_calls >= 1, (
             "Spy failed to detect predict_proba() call (predict() calls it internally)"
         )
@@ -568,8 +613,8 @@ class TestWin64ProductionGate:
         assert result["pe_subtype"] == "win64"
 
         # The API response doesn't include raw features (not persisted to DB).
-        # Check the feature_diagnostics in the observability overlay which
-        # records the feature extraction status and observed feature count.
+        # Check the feature_diagnostics persisted with the result, which records
+        # the feature extraction status and observed feature count.
         diagnostics = result.get("feature_diagnostics", {})
         assert diagnostics.get("diagnostics_failed") is False, f"Diagnostics failed: {diagnostics}"
 
@@ -621,7 +666,13 @@ class TestWin64ActiveProduction:
         self.spy.assert_called()
         assert result["model_name"] == "win64_candidate"
         assert result["model_version"] == "0.3.0"
-        assert result["verdict"] in ("benign", "malicious")
+        # The candidate is experimental without explicit enforcement approval,
+        # so it answers but its answer is advisory.
+        if result["ml_enforcement_eligible"]:
+            assert result["verdict"] in ("benign", "malicious")
+        else:
+            assert result["verdict"] == "inconclusive"
+            assert result["verdict_reason"]
         assert result["ml_confidence"] is not None
         assert 0 <= result["ml_confidence"] <= 1
         assert result["ml_error"] is None
@@ -845,9 +896,14 @@ class TestResponseSerializationHonesty:
         win64_pe = _build_win64_pe()
         result = _upload_and_wait(client, "test_honest_active.exe", win64_pe)
 
-        # The verdict must be honest (benign or malicious)
-        assert result["verdict"] in ("benign", "malicious")
-        assert result["is_malicious"] in (True, False)
+        # The verdict must be honest: enforced models set it, advisory models
+        # leave it for review.
+        if result["ml_enforcement_eligible"]:
+            assert result["verdict"] in ("benign", "malicious")
+            assert result["is_malicious"] in (True, False)
+        else:
+            assert result["verdict"] == "inconclusive"
+            assert result["is_malicious"] is None
 
         # Probability produced
         assert result["ml_confidence"] is not None
@@ -865,7 +921,10 @@ class TestResponseSerializationHonesty:
             assert result["ml_confidence"] is not None
             assert result["model_name"] is not None
             assert result["model_version"] is not None
-            assert result["verdict"] in ("malicious", "benign")
+            if result["ml_enforcement_eligible"]:
+                assert result["verdict"] in ("malicious", "benign")
+            else:
+                assert result["verdict"] == "inconclusive"
             assert result["ml_error"] is None
         else:
             assert result["ml_confidence"] is None
@@ -882,7 +941,11 @@ class TestResponseSerializationHonesty:
         if scored:
             assert result["ml_confidence"] is not None
             assert result["model_name"] is not None
-            assert result["verdict"] in ("malicious", "benign")
+            if result["ml_enforcement_eligible"]:
+                assert result["verdict"] in ("malicious", "benign")
+            else:
+                assert result["verdict"] == "inconclusive"
+                assert result["verdict_reason"]
             assert result["ml_error"] is None
         else:
             assert result["ml_confidence"] is None

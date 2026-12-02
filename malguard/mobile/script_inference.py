@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,22 +26,25 @@ from typing import Any
 import joblib
 
 from malguard.analyzers.script.risk_analyzer import (
-    StaticRiskResult,
     analyze_script_file,
     static_result_to_dict,
 )
 from malguard.ml.script_features import (
     extract_script_features,
-    feature_vector,
     sample_identity,
 )
-from malguard.ml.script_schema import FEATURE_COUNT, FEATURE_NAMES, SCHEMA_ID, SCHEMA_VERSION
+from malguard.ml.script_schema import FEATURE_COUNT, FEATURE_NAMES
 
 #: Protected artifact SHA-256 of the powershell_candidate v0.1.0 release.
 SCRIPT_MODEL_SHA256 = "c362608873cf754dbbf2d73ec41167eabb6085df9b68ff8e08810bf55d6e7fc2"
 
+if getattr(sys, "frozen", False):
+    _PACKAGE_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+else:
+    _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+
 #: Default location of the experimental script candidate artifacts.
-DEFAULT_ARTIFACT_DIR = Path("experiments/exp-009-script-model")
+DEFAULT_ARTIFACT_DIR = _PACKAGE_ROOT / "experiments" / "exp-009-script-model"
 
 #: Artifact filename beside the sidecar.
 ARTIFACT_NAME = "powershell_candidate_v0.1.0.joblib"
@@ -103,6 +107,8 @@ class ScriptInferenceResult:
     error: str | None = None
     ml_error: str | None = None
     disclaimer: str = EXPERIMENTAL_DISCLAIMER
+    #: Verified sidecar facts needed for the enforcement decision.
+    governance: dict[str, Any] | None = None
     #: Heuristic static risk analysis (all languages). Always populated,
     #    regardless of AI eligibility.
     heuristic_severity: str = "informational"
@@ -465,6 +471,7 @@ class ScriptInferenceService:
             language_eligible=True,
             ai_model_available=True,
             ai_model_active=True,
+            governance=dict(self.sidecar),
             heuristic_severity=heuristic_result.severity.value if heuristic_result else "informational",
             heuristic_score=heuristic_result.score if heuristic_result else 0.0,
             heuristic_high_risk=heuristic_result.high_risk if heuristic_result else False,

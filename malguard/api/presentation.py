@@ -60,6 +60,17 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         risk_score_basis=risk.score_basis,
         ml_prediction=ml.prediction if ml else None,
         ml_confidence=ml.confidence if ml else None,
+        ml_threshold=ml.threshold if ml else None,
+        ml_threshold_source=ml.threshold_source if ml else None,
+        ml_calibration_status=ml.calibration_status if ml else None,
+        ml_enforcement_eligible=ml.enforcement_eligible if ml else None,
+        ml_enforcement_reason=ml.enforcement_reason if ml else None,
+        ml_configured_enforcement_mode=(
+            ml.configured_enforcement_mode if ml else None
+        ),
+        ml_effective_enforcement_mode=ml.effective_enforcement_mode if ml else None,
+        ml_experimental=ml.experimental if ml else None,
+        verdict_reason=result.verdict_reason,
         model_name=ml.model_name if ml else None,
         model_version=ml.model_version if ml else None,
         ml_fallback=dict(ml.fallback) if ml and getattr(ml, "fallback", None) else None,
@@ -91,6 +102,11 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
             if isinstance(getattr(result, "features", None), dict)
             and result.file_type == "macho"
             else None
+        ),
+        # PE-only Authenticode evidence, produced once during extraction and
+        # carried on the result. Absent for non-PE files and legacy records.
+        authenticode=(
+            result.authenticode if result.file_type == "pe" else None
         ),
         # M11 observability: pass the already-bounded, already-versioned
         # payloads through untouched. An absent field stays None; nothing is

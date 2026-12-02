@@ -6,9 +6,9 @@ ever installed, executed, launched via ``msiexec``, or read at stream level.
 The suite proves the full pipeline: multi-indicator content-first detection,
 the MSI analyzer on the live upload path, static-only risk results, honest
 refusal of inference (no MSI model exists; the compatibility gate refuses
-the type), and that misleading or malformed inputs degrade safely -- via the
-``InferenceService.predict`` spy (the single documented inference path),
-never by trusting a verdict.
+the type), and that misleading or malformed inputs degrade safely -- through
+the upload gate's 422 response and the absence of a persisted job, never by
+trusting a verdict.
 """
 
 from __future__ import annotations
@@ -16,11 +16,11 @@ from __future__ import annotations
 import pytest
 
 from tests.conftest import (
-    requires_model_artifacts,
     build_legacy_office_cfb,
     build_legacy_office_cfb_fixture,
     build_msi_bytes,
     drain_in_flight_analyses,
+    requires_model_artifacts,
     wait_for_analysis,
 )
 
@@ -31,34 +31,6 @@ HARMLESS_MSI = build_msi_bytes()
 def _no_leftover_jobs() -> None:  # type: ignore[misc]
     yield
     drain_in_flight_analyses()
-
-
-class _InferenceSpy:
-    """Records every trip through the single inference path."""
-
-    def __init__(self, monkeypatch) -> None:
-        from malguard.ml.inference import InferenceService
-
-        self.calls: list[dict] = []
-        self._original = InferenceService.predict
-
-        def spy(service, features, *, file_type: str, target_analyzer: str):
-            try:
-                result = self._original(
-                    service, features, file_type=file_type, target_analyzer=target_analyzer
-                )
-            except Exception:
-                self.calls.append(
-                    {"file_type": file_type, "target_analyzer": target_analyzer, "scored": False}
-                )
-                raise
-            self.calls.append(
-                {"file_type": file_type, "target_analyzer": target_analyzer,
-                 "scored": result is not None}
-            )
-            return result
-
-        monkeypatch.setattr(InferenceService, "predict", spy)
 
 
 def _upload(client, filename: str, data: bytes) -> dict:
@@ -77,10 +49,7 @@ def _analyze(client, filename: str, data: bytes) -> tuple[dict, dict]:
 
 @requires_model_artifacts
 class TestEndToEndWorkflow:
-    def test_msi_databases_are_analysed_statically_end_to_end(
-        self, client, monkeypatch
-    ) -> None:
-        spy = _InferenceSpy(monkeypatch)
+    def test_msi_databases_are_analysed_statically_end_to_end(self, client) -> None:
         submitted, done = _analyze(client, "installer.msi", HARMLESS_MSI)
         assert submitted["file_type"] == "msi"
         assert done["file_type"] == "msi"
@@ -88,7 +57,9 @@ class TestEndToEndWorkflow:
         # msi_candidate v0.2.0 is active in report-only mode: it scores the file
         # but the verdict is not enforced. The model returns prediction=0 (benign)
         # with report_only=True and shadow_prediction carrying the would-be verdict.
-        assert done["verdict"] == "benign"
+        assert done["ml_enforcement_eligible"] is False
+        assert done["verdict"] == "inconclusive"
+        assert done["verdict_reason"]
         assert done["risk_score"] == 0.0
         assert done["risk_level"] == "low"
         assert done["is_scored"] is True
@@ -99,9 +70,6 @@ class TestEndToEndWorkflow:
         assert done["model_name"] == "msi_candidate"
         assert done["model_version"] == "0.2.0"
         assert done["ml_prediction"] == 0
-        # the spy does not observe worker-process calls; the API response
-        # confirms the model was invoked
-        assert done["model_name"] == "msi_candidate"
 
     def test_the_router_resolves_the_msi_analyzer(self) -> None:
         """Selection is proven against the real router; the child-process
@@ -121,21 +89,15 @@ class TestEndToEndWorkflow:
         _submitted, done = _analyze(client, "installer.msi", HARMLESS_MSI)
         assert done["breakdown"] == []
 
-    def test_msi_renamed_doc_routes_to_msi_in_the_real_workflow(
-        self, client, monkeypatch
-    ) -> None:
-        spy = _InferenceSpy(monkeypatch)
+    def test_msi_renamed_doc_routes_to_msi_in_the_real_workflow(self, client) -> None:
         submitted, done = _analyze(client, "mislabelled.doc", HARMLESS_MSI)
         assert submitted["file_type"] == "msi"
         assert done["file_type"] == "msi"
         # Structural identification routes MSI content to msi_candidate even
         # when the extension says .doc. The model is report-only so prediction=0.
-        assert done["verdict"] == "benign"
+        assert done["verdict"] == "inconclusive"
         assert done["model_name"] == "msi_candidate"
         assert done["ml_prediction"] == 0
-        # the spy does not observe worker-process calls; the API response
-        # confirms the model was invoked
-        assert done["model_name"] == "msi_candidate"
 
     def test_detail_page_states_shows_model_verdict(self, client) -> None:
         """With msi_candidate active in report-only mode, the detail page
@@ -171,20 +133,15 @@ class TestSafeHandling:
         ],
     )
     def test_non_msi_uploads_are_refused_before_persistence(
-        self, client, monkeypatch, data, name, detail
+        self, client, data, name, detail
     ) -> None:
-        spy = _InferenceSpy(monkeypatch)
         response = client.post("/api/v1/analyze/upload", files={"file": (name, data)})
         assert response.status_code == 422, response.text
         assert detail in response.json()["detail"]
-        assert spy.calls == []
         rows = client.get("/api/v1/analyze?limit=50").json()["items"]
         assert all(row["file_name"] != name for row in rows)
 
-    def test_service_stays_healthy_after_malformed_msi(
-        self, client, monkeypatch
-    ) -> None:
-        spy = _InferenceSpy(monkeypatch)
+    def test_service_stays_healthy_after_malformed_msi(self, client) -> None:
         client.post(
             "/api/v1/analyze/upload",
             files={"file": ("truncated.msi", HARMLESS_MSI[:400])},
@@ -192,13 +149,9 @@ class TestSafeHandling:
         health = client.get("/api/v1/health").json()
         assert health["status"] in ("healthy", "degraded")
         assert all(c.get("ok") for name, c in health["checks"].items() if name != "model")
-        assert spy.calls == []
 
-    def test_msi_candidate_is_selected_for_msi(
-        self, client, monkeypatch
-    ) -> None:
+    def test_msi_candidate_is_selected_for_msi(self, client) -> None:
         """msi_candidate v0.2.0 is active and serves MSI files in report-only mode."""
-        spy = _InferenceSpy(monkeypatch)
         _submitted, done = _analyze(client, "installer.msi", HARMLESS_MSI)
         # Clean checkout without MSI model artifacts: analysis still completes safely;
         # with artifact present, it uses msi_candidate in report-only mode.
@@ -472,7 +425,7 @@ class TestRichDatabaseBoundaries:
         assert done["status"] == "completed"
         # msi_candidate v0.2.0 is active in report-only mode: scores the file
         # but the verdict is not enforced. prediction=0 (benign).
-        assert done["verdict"] == "benign"
+        assert done["verdict"] == "inconclusive"
         assert done["risk_score"] == 0.0
         assert done["risk_level"] == "low"
         assert done["is_scored"] is True

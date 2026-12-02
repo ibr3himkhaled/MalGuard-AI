@@ -28,8 +28,6 @@ thread boundary, and nothing here is called from the event loop directly.
 
 from __future__ import annotations
 
-import threading
-from collections import OrderedDict
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any, cast
@@ -37,7 +35,7 @@ from typing import Any, cast
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, defer, selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
 from malguard.common.constants import (
@@ -74,21 +72,12 @@ from malguard.ml.explainability.local_explanation import (
 )
 
 # --------------------------------------------------------------------------
-# In-memory observability overlay (M11).
-#
-# The M10 provenance fields and the M11 trace / evidence / diagnostics fields
-# are deliberate in-memory-only contracts (no DB migration was authorised);
-# the database stores the *detection* record. This small bounded overlay
-# re-attaches those fields to results rebuilt from the database so the API
-# and dashboard surfaces can serve them, without either persisting unreviewed
-# payloads or growing without bound: FIFO eviction, ``MAX_OVERLAY_RESULTS``
-# entries, each bounded by its own producing contract (trace <= 64 events,
-# diagnostics names <= 20 per issue).
+# Observability fields (M10 provenance, M11 trace/evidence/diagnostics and the
+# PE Authenticode record). These are producer output, not derived scores, and
+# they used to live only in a process-local dict: a restart dropped them from
+# an otherwise-complete analysis. They are now written to
+# ``analyses.observability`` in the same transaction as the result.
 # --------------------------------------------------------------------------
-
-#: Entries kept. One entry is a few tens of KB worst case, so this caps the
-#: overlay at single-digit MB even in the absolute worst case.
-MAX_OVERLAY_RESULTS = 256
 
 #: Largest evidence page a caller may request. A page is a bounded read of one
 #: analysis, never the whole table, so an accidental large ``limit`` cannot
@@ -100,7 +89,8 @@ MAX_EVIDENCE_PAGE = 500
 #: the log; a client only needs to know the full payload is still authoritative.
 _SI_PROJECTION_ERROR = "evidence projection could not be persisted"
 
-_OVERLAY_FIELDS = (
+#: Fields carried from an AnalysisResult into the durable observability payload.
+OBSERVABILITY_FIELDS = (
     "structural_validation",
     "extraction_provenance",
     "feature_diagnostics",
@@ -108,36 +98,23 @@ _OVERLAY_FIELDS = (
     "analysis_evidence",
     "consistency_report",
     "deobfuscation",
+    "authenticode",
+    "ml_governance",
 )
 
-_overlay_lock = threading.Lock()
-_observability_overlay: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
+def _observability_payload(result: AnalysisResult) -> dict[str, Any] | None:
+    """The JSON-serializable observability fields this result carries.
 
-def _overlay_store(analysis_id: str, result: AnalysisResult) -> None:
-    """Record one finished analysis's in-memory observability payload."""
-    payload: dict[str, Any] = {
+    Worker frames are JSON, so these values are already plain JSON. Absent
+    fields stay absent -- null is not evidence.
+    """
+    payload = {
         field: getattr(result, field)
-        for field in _OVERLAY_FIELDS
+        for field in OBSERVABILITY_FIELDS
         if getattr(result, field, None) is not None
     }
-    with _overlay_lock:
-        if not payload:
-            # Nothing recorded: do not let a stale entry resurface.
-            _observability_overlay.pop(analysis_id, None)
-            return
-        _observability_overlay[analysis_id] = payload
-        _observability_overlay.move_to_end(analysis_id)
-        while len(_observability_overlay) > MAX_OVERLAY_RESULTS:
-            _observability_overlay.popitem(last=False)
-
-
-def _overlay_load(analysis_id: str) -> dict[str, Any]:
-    with _overlay_lock:
-        payload = _observability_overlay.get(analysis_id)
-        if payload is not None:
-            _observability_overlay.move_to_end(analysis_id)
-        return dict(payload) if payload else {}
+    return payload or None
 
 
 logger = get_logger("analysis_store")
@@ -308,21 +285,26 @@ class AnalysisStore:
                     f"refusing to overwrite with {result.status!r}"
                 )
             self._apply_result(db, row, result, quarantined=quarantined)
-            # Durable evidence first, then the in-memory overlay. The overlay
-            # stays as the compatibility path for the other observability
-            # fields and for legacy records; evidence itself is now read back
-            # from the database.
             self._persist_security_intelligence(db, row, result)
             # Fingerprints ride in their own savepoint alongside SI evidence:
             # a fingerprint failure must not roll back the detection.
             self._persist_fingerprints(db, row, result)
-            _overlay_store(analysis_id, result)
             db.flush()
-            return self._to_result(
+            result_obj = self._to_result(
                 db,
                 self._load_fresh(db, row),
                 include_security_intelligence=True,
             )
+        # Index IOC observations after commit so pivot/graph sees persisted evidence.
+        # Skip transient rescan pipeline rows; they are deleted after comparison and
+        # must not pollute pivot/graph with non-existent analysis ids.
+        if not str(analysis_id).startswith("rescan-"):
+            try:
+                from malguard.forensics.ioc_index import ioc_index
+                ioc_index.index_analysis(analysis_id)
+            except Exception:  # noqa: BLE001
+                logger.exception("could not index IOC observations for analysis %s", analysis_id)
+        return result_obj
 
     def _persist_fingerprints(
         self,
@@ -454,6 +436,22 @@ class AnalysisStore:
             # every row just to render a verdict badge.
             return self._to_result(db, row, include_security_intelligence=True)
 
+    def delete(self, analysis_id: str) -> bool:
+        """Delete analysis row and dependents. Internal use (Phase 12 transient rescans)."""
+        with session_scope() as db:
+            row = (
+                db.execute(
+                    select(Analysis).where(Analysis.external_id == analysis_id)
+                )
+                .scalars()
+                .first()
+            )
+            if row is None:
+                return False
+            db.delete(row)
+            db.flush()
+        return True
+
     def get_status(self, analysis_id: str) -> str | None:
         with session_scope() as db:
             row = self._row_or_none(db, analysis_id)
@@ -551,7 +549,10 @@ class AnalysisStore:
         """
         with session_scope() as db:
             rows = self._select_rows(db, _TERMINAL_STATUSES, newest_first=False)
-            return [(row.external_id, self._to_result(db, row)) for row in rows]
+            return [
+                (row.external_id, self._to_result(db, row, include_observability=False))
+                for row in rows
+            ]
 
     def list_results(self) -> Sequence[AnalysisResult]:
         return [r for _, r in self.list()]
@@ -559,7 +560,10 @@ class AnalysisStore:
     def list_all(self) -> Sequence[tuple[str, AnalysisResult]]:
         with session_scope() as db:
             rows = self._select_rows(db, None, newest_first=False)
-            return [(row.external_id, self._to_result(db, row)) for row in rows]
+            return [
+                (row.external_id, self._to_result(db, row, include_observability=False))
+                for row in rows
+            ]
 
     def count(self) -> int:
         with session_scope() as db:
@@ -624,7 +628,10 @@ class AnalysisStore:
                 where=base,
             )
             return HistoryPage(
-                items=[(row.external_id, self._to_result(db, row)) for row in stmt],
+                items=[
+                    (row.external_id, self._to_result(db, row, include_observability=False))
+                    for row in stmt
+                ],
                 total=total,
                 page=query.page,
                 page_size=query.page_size,
@@ -751,7 +758,10 @@ class AnalysisStore:
     def _finished(self) -> Sequence[tuple[str, AnalysisResult]]:
         with session_scope() as db:
             rows = self._select_rows(db, _TERMINAL_STATUSES, newest_first=False)
-            return [(row.external_id, self._to_result(db, row)) for row in rows]
+            return [
+                (row.external_id, self._to_result(db, row, include_observability=False))
+                for row in rows
+            ]
 
     def _select_rows(
         self,
@@ -769,6 +779,10 @@ class AnalysisStore:
             selectinload(Analysis.risk),
             selectinload(Analysis.findings),
             selectinload(Analysis.file_sample),
+            # History rows need identity, verdict and risk, never the
+            # per-analysis observability payload. Deferring it keeps a page
+            # read proportional to the page, not to every stored evidence blob.
+            defer(Analysis.observability),
         )
         if statuses is not None:
             stmt = stmt.where(Analysis.status.in_(frozenset(statuses)))
@@ -807,6 +821,7 @@ class AnalysisStore:
                     selectinload(Analysis.risk),
                     selectinload(Analysis.findings),
                     selectinload(Analysis.file_sample),
+                    defer(Analysis.observability),
                 )
                 .where(Analysis.status.in_(_TERMINAL_STATUSES))
                 .order_by(Analysis.created_at.desc())
@@ -815,7 +830,10 @@ class AnalysisStore:
             if not include_all:
                 stmt = stmt.where(Analysis.owner_id == owner_id)
             rows = db.execute(stmt).scalars().unique().all()
-            return [(row.external_id, self._to_result(db, row)) for row in rows]
+            return [
+                (row.external_id, self._to_result(db, row, include_observability=False))
+                for row in rows
+            ]
 
     def owner_of(self, analysis_id: str) -> str | None:
         with session_scope() as db:
@@ -1012,6 +1030,9 @@ class AnalysisStore:
         # row after a re-analysis that could no longer determine one would be
         # worse than no value at all.
         row.pe_subtype = result.pe_subtype
+        # Producer output (evidence, diagnostics, Authenticode) rides with the
+        # result. Written here so one transaction publishes it or nothing does.
+        row.observability = _observability_payload(result)
         row.completed_at = _aware(result.completed_at) or datetime.now(timezone.utc)
         if row.started_at is None:  # pragma: no cover - column is NOT NULL
             row.started_at = _aware(result.started_at)
@@ -1243,6 +1264,7 @@ class AnalysisStore:
         row: Analysis,
         *,
         include_security_intelligence: bool = False,
+        include_observability: bool = True,
     ) -> AnalysisResult:
         sample = row.file_sample
         result = AnalysisResult(
@@ -1264,18 +1286,22 @@ class AnalysisStore:
             status=row.status,
             ml_error=row.ml_error,
             pe_subtype=row.pe_subtype,
+            # The verdict column is the system verdict that was decided when the
+            # analysis ran. Re-deriving it from the ML prediction would turn an
+            # advisory (non-enforced) prediction into a terminal verdict on read.
+            stored_verdict=row.verdict,
         )
-        # Re-attach the in-memory observability payload (M10 provenance and
-        # M11 trace / evidence / diagnostics), when this process produced it.
-        # An absent field stays None: absence is never upgraded into evidence.
-        observability = _overlay_load(row.external_id)
+        # Re-attach the persisted observability payload (M10 provenance and
+        # M11 trace / evidence / diagnostics, plus Authenticode). It survives a
+        # restart because it is a column, not process memory. An absent field
+        # stays None: absence is never upgraded into evidence.
+        observability = dict(row.observability or {}) if include_observability else {}
         if include_security_intelligence:
             stored = self._security_intelligence_of(db, row)
             if stored is not None:
-                # The database wins for evidence; the overlay remains the
-                # fallback for legacy rows and for the other observability
-                # fields. Merge only this key so an envelope that also carries
-                # future fields is not discarded.
+                # The normalized evidence table wins over the copy in the
+                # observability payload, which may predate it. Merge only this
+                # key so an envelope that also carries future fields is kept.
                 envelope = observability.get("analysis_evidence")
                 merged = dict(envelope) if isinstance(envelope, dict) else {}
                 merged["security_intelligence"] = stored
@@ -1283,6 +1309,7 @@ class AnalysisStore:
         for field_name, value in observability.items():
             if value is not None and getattr(result, field_name, None) is None:
                 setattr(result, field_name, value)
+        _restore_ml_governance(result)
         return result
 
     @staticmethod
@@ -1308,6 +1335,14 @@ class AnalysisStore:
         payload = dict(run.payload or {})
         if run.persistence_error:
             payload["persistence_error"] = run.persistence_error
+        try:
+            from malguard.forensics.attribution import attribution_store
+
+            attr = attribution_store.get_current(str(row.external_id))
+            attr["reviews"] = attribution_store.list_reviews(str(row.external_id))
+            payload["attribution"] = attr
+        except Exception:
+            logger.debug("attribution unavailable for analysis %s", row.external_id, exc_info=True)
         return payload
 
     def list_security_intelligence_summaries(
@@ -1433,6 +1468,29 @@ def _aware_required(value: datetime) -> datetime:
     there is no reason for the caller to handle a ``None`` that cannot occur.
     """
     return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
+def _restore_ml_governance(result: AnalysisResult) -> None:
+    """Copy the persisted ML serving policy back onto the reconstructed result."""
+    governance = result.ml_governance
+    ml = result.ml_result
+    if not isinstance(governance, dict) or ml is None:
+        return
+    if "threshold" in governance:
+        ml.threshold = governance.get("threshold")
+    ml.threshold_source = str(governance.get("threshold_source") or "")
+    ml.calibration_status = str(
+        governance.get("calibration_status") or "not_recorded"
+    )
+    ml.enforcement_eligible = bool(governance.get("enforcement_eligible", True))
+    ml.enforcement_reason = str(governance.get("enforcement_reason") or "")
+    ml.configured_enforcement_mode = str(
+        governance.get("configured_enforcement_mode") or ""
+    )
+    ml.effective_enforcement_mode = str(
+        governance.get("effective_enforcement_mode") or ""
+    )
+    ml.experimental = bool(governance.get("experimental", False))
 
 
 def _ml_from_row(row: DetectionResult | None) -> MLResult | None:

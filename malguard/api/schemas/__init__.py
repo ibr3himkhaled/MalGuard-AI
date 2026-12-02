@@ -105,6 +105,24 @@ class AnalysisResponse(BaseModel):
     risk_level: str
     ml_prediction: int | None
     ml_confidence: float | None
+    #: The decision threshold actually applied to ``ml_confidence``. ``None``
+    #: means the estimator's own rule decided; the source field says which.
+    ml_threshold: float | None = None
+    ml_threshold_source: str | None = None
+    #: ``not_recorded`` means the probability is not a calibrated real-world
+    #: likelihood, only the model's own positive-class probability.
+    ml_calibration_status: str | None = None
+    #: Whether the prediction was allowed to become the system verdict, why,
+    #: and the configured vs effective enforcement mode. Kept separate from
+    #: ``verdict`` so an advisory prediction is never mistaken for a terminal one.
+    ml_enforcement_eligible: bool | None = None
+    ml_enforcement_reason: str | None = None
+    ml_configured_enforcement_mode: str | None = None
+    ml_effective_enforcement_mode: str | None = None
+    ml_experimental: bool | None = None
+    #: Why the system verdict is what it is (for example, an advisory
+    #: prediction awaiting analyst review). ``None`` when self-evident.
+    verdict_reason: str | None = None
     model_name: str | None
     model_version: str | None = None
     #: Non-null only when the automatic winner failed and a different verified
@@ -149,6 +167,14 @@ class AnalysisResponse(BaseModel):
     pe_subtype: str | None = None
     #: Format-specific static details (e.g. Mach-O thin/fat slices, archs).
     format_details: dict[str, Any] | None = None
+    #: Authenticode signature verification result, or ``None`` when the file
+    #: is not a PE or when no Authenticode record was produced. Contains
+    #: ``signature_integrity`` ("valid" | "invalid" | "unverifiable" |
+    #: "not_applicable") and ``signature_reason``, plus certificate metadata
+    #: (``num_certs``, ``self_signed``, ...), the certificate signer
+    #: (``signer_name``) and the SpcSpOpusInfo description (``program_name``).
+    #: Present only for PE files.
+    authenticode: dict[str, Any] | None = None
 
 
 class ModelInfo(BaseModel):
@@ -424,6 +450,11 @@ class GraphNodeSchema(BaseModel):
     normalized_value: str | None = None
     original_value: str | None = None
     status: str | None = None
+    attribution_status: str | None = None
+    confidence_level: str | None = None
+    confidence_score: float | None = None
+    method: str | None = None
+    method_version: str | None = None
 
 
 class GraphEdgeSchema(BaseModel):
@@ -432,6 +463,9 @@ class GraphEdgeSchema(BaseModel):
     relationship: str
     evidence_id: str | None = None
     first_observed: str | None = None
+    attribution_status: str | None = None
+    confidence_level: str | None = None
+    similarity: float | None = None
 
 
 class GraphResponse(BaseModel):
@@ -482,6 +516,77 @@ class ClusterSchema(BaseModel):
 
 class SimilarClustersResponse(BaseModel):
     clusters: list[ClusterSchema]
+
+
+# ------------------------------------------------------------ attribution
+
+class AttributionEvidenceRefSchema(BaseModel):
+    evidence_id: str | None = None
+    source_type: str
+    engine: str | None = None
+    detail: str = ""
+    weight: float = 0.0
+    provenance: dict[str, Any] = Field(default_factory=dict)
+
+
+class AttributionRecordSchema(BaseModel):
+    id: str | None = None
+    analysis_id: str
+    kind: str
+    status: str
+    name: str | None = None
+    family_id: str | None = None
+    campaign_id: str | None = None
+    confidence_level: str
+    confidence_score: float
+    confidence_explanation: str | None = None
+    supporting_evidence: list[AttributionEvidenceRefSchema] = Field(default_factory=list)
+    conflicting_evidence: list[AttributionEvidenceRefSchema] = Field(default_factory=list)
+    source_types: list[str] = Field(default_factory=list)
+    related_techniques: list[str] = Field(default_factory=list)
+    related_iocs: list[dict[str, Any]] = Field(default_factory=list)
+    similar_samples: list[dict[str, Any]] = Field(default_factory=list)
+    method: str | None = None
+    method_version: str | None = None
+    actor_type: str | None = None
+    actor: str | None = None
+    is_current: bool = True
+    supersedes_id: str | None = None
+    details: dict[str, Any] = Field(default_factory=dict)
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
+class AttributionReviewSchema(BaseModel):
+    id: str
+    attribution_id: str
+    analysis_id: str
+    reviewer: str
+    decision: str
+    corrected_name: str | None = None
+    corrected_kind: str | None = None
+    notes: str | None = None
+    created_at: str | None = None
+    machine_snapshot: dict[str, Any] | None = None
+
+
+class AttributionResponse(BaseModel):
+    analysis_id: str
+    family: AttributionRecordSchema | None = None
+    campaign: AttributionRecordSchema | None = None
+    history: list[AttributionRecordSchema] = Field(default_factory=list)
+    reviews: list[AttributionReviewSchema] = Field(default_factory=list)
+
+
+class AttributionReviewCreateRequest(BaseModel):
+    decision: str = Field(min_length=1)
+    corrected_name: str | None = None
+    corrected_kind: str | None = None
+    notes: str | None = Field(default=None, max_length=4000)
+
+
+class AttributionReviewResponse(AttributionReviewSchema):
+    pass
 
 
 class YaraRuleSchema(BaseModel):
@@ -864,6 +969,114 @@ class AttackCoverageExportSchema(BaseModel):
     navigator_layer: dict[str, Any]
 
 
+# ---------------------------------------------------------------------------
+# Phase 12: Retro-Hunt / Rescan / Managed Retention
+# ---------------------------------------------------------------------------
+
+class RescanJobCreateRequest(BaseModel):
+    criteria_type: str = Field(..., min_length=1, max_length=64)
+    criteria: dict[str, Any] = Field(default_factory=dict)
+    job_type: str = Field(default="manual", max_length=32)
+
+
+class RescanPreviewResponse(BaseModel):
+    eligible_count: int
+    unavailable_count: int
+    unavailable: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class RescanJobResponse(BaseModel):
+    id: str
+    job_type: str
+    criteria_type: str
+    criteria: dict[str, Any] = Field(default_factory=dict)
+    config_snapshot: dict[str, Any] = Field(default_factory=dict)
+    status: str
+    requested_by: str | None = None
+    owner_username: str | None = None
+    schedule_id: str | None = None
+    total_eligible: int = 0
+    total_unavailable: int = 0
+    processed_count: int = 0
+    succeeded_count: int = 0
+    failed_count: int = 0
+    skipped_count: int = 0
+    error_summary: str | None = None
+    started_at: str | None = None
+    completed_at: str | None = None
+    cancel_requested: bool = False
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
+class RescanJobListResponse(BaseModel):
+    items: list[RescanJobResponse] = Field(default_factory=list)
+    limit: int
+    offset: int
+    total: int | None = None
+
+
+class RescanRecordResponse(BaseModel):
+    id: str
+    job_id: str
+    original_analysis_id: str | None = None
+    sample_sha256: str
+    file_name: str
+    file_type: str
+    status: str
+    original_verdict: str | None = None
+    rescan_verdict: str | None = None
+    original_risk_score: float | None = None
+    rescan_risk_score: float | None = None
+    original_risk_level: str | None = None
+    rescan_risk_level: str | None = None
+    model_name: str | None = None
+    model_version: str | None = None
+    model_digest: str | None = None
+    ruleset_digest: str | None = None
+    config_digest: str
+    change_classification: str
+    comparison_summary: dict[str, Any] = Field(default_factory=dict)
+    error: str | None = None
+    started_at: str | None = None
+    completed_at: str | None = None
+    created_at: str | None = None
+
+
+class RescanRecordsResponse(BaseModel):
+    job_id: str | None = None
+    items: list[RescanRecordResponse] = Field(default_factory=list)
+    limit: int | None = None
+    offset: int | None = None
+    total: int | None = None
+
+
+class RescanScheduleRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=128)
+    status: str = Field(default="disabled", max_length=16)
+    criteria_type: str = Field(default="all_eligible_retained", max_length=64)
+    criteria: dict[str, Any] = Field(default_factory=dict)
+    interval_minutes: int = Field(default=1440, ge=5, le=10080)
+    max_samples_per_run: int = Field(default=100, ge=1, le=10000)
+
+
+class RescanScheduleResponse(BaseModel):
+    id: str
+    name: str
+    status: str
+    criteria_type: str
+    criteria: dict[str, Any] = Field(default_factory=dict)
+    interval_minutes: int
+    max_samples_per_run: int
+    next_run_at: str | None = None
+    last_run_at: str | None = None
+    last_job_id: str | None = None
+    owner_username: str | None = None
+    enabled_by: str | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
 __all__ = [
     "RiskFindingSchema",
     "LocalExplanationSchema",
@@ -906,6 +1119,14 @@ __all__ = [
     "AttackGapRecommendationSchema",
     "AttackCoverageReportSchema",
     "AttackCoverageExportSchema",
+    "RescanJobCreateRequest",
+    "RescanPreviewResponse",
+    "RescanJobResponse",
+    "RescanJobListResponse",
+    "RescanRecordResponse",
+    "RescanRecordsResponse",
+    "RescanScheduleRequest",
+    "RescanScheduleResponse",
 ]
 
 

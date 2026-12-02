@@ -70,6 +70,8 @@ class ApkInferenceResult:
     ml_error: str | None = None
     extraction_metadata: dict[str, Any] | None = None
     disclaimer: str = EXPERIMENTAL_DISCLAIMER
+    #: Verified sidecar facts needed for the enforcement decision.
+    governance: dict[str, Any] | None = None
 
     @property
     def is_malicious(self) -> bool | None:
@@ -95,6 +97,7 @@ class ApkInferenceResult:
             "confidence_status": self.confidence_status,
             "status": self.status,
             "is_malicious": self.is_malicious,
+            "governance": self.governance,
             "error": self.error,
             "ml_error": self.ml_error,
             "extraction_metadata": self.extraction_metadata,
@@ -335,6 +338,7 @@ class ApkInferenceService:
                 extraction_result
             ),
             disclaimer=EXPERIMENTAL_DISCLAIMER,
+            governance=dict(self.model_handle.sidecar),
         )
 
     def analyze_to_analysis_result(self, apk_path: Path) -> AnalysisResult:

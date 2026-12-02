@@ -25,16 +25,33 @@ same layouts live in the non-gated suites.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
 
-from tests.conftest import drain_in_flight_analyses, wait_for_analysis
+from tests.conftest import (
+    drain_in_flight_analyses,
+    requires_external_corpus,
+    requires_model_artifacts,
+    wait_for_analysis,
+)
 
 #: The staged genuine-sample corpus lives **outside** the repository and is
 #: never committed; every real-file test below skips when this machine lacks
-#: it (same convention as the OOXML real-sample tests).
-REAL_SAMPLES_DIR = Path(r"E:\MalGuard-data\real_file_validation\samples")
+#: it (same convention as the OOXML real-sample tests). Override the location
+#: with ``MALGUARD_REAL_SAMPLES_DIR`` instead of editing the default.
+REAL_SAMPLES_DIR = Path(
+    os.environ.get(
+        "MALGUARD_REAL_SAMPLES_DIR",
+        r"E:\MalGuard-data\real_file_validation\samples",
+    )
+)
+
+pytestmark = [
+    requires_model_artifacts,
+    requires_external_corpus(str(REAL_SAMPLES_DIR)),
+]
 
 
 def _real_msi(filename: str) -> Path:
@@ -63,34 +80,6 @@ def _no_leftover_jobs() -> None:  # type: ignore[misc]
     drain_in_flight_analyses()
 
 
-class _InferenceSpy:
-    """Records every trip through the single inference path."""
-
-    def __init__(self, monkeypatch) -> None:
-        from malguard.ml.inference import InferenceService
-
-        self.calls: list[dict] = []
-        self._original = InferenceService.predict
-
-        def spy(service, features, *, file_type: str, target_analyzer: str):
-            try:
-                result = self._original(
-                    service, features, file_type=file_type, target_analyzer=target_analyzer
-                )
-            except Exception:
-                self.calls.append(
-                    {"file_type": file_type, "target_analyzer": target_analyzer, "scored": False}
-                )
-                raise
-            self.calls.append(
-                {"file_type": file_type, "target_analyzer": target_analyzer,
-                 "scored": result is not None}
-            )
-            return result
-
-        monkeypatch.setattr(InferenceService, "predict", spy)
-
-
 class TestRealFileDetection:
     def test_genuine_msi_is_recognized_from_content(self) -> None:
         from malguard.core.file_type_detector import file_type_detector
@@ -107,7 +96,7 @@ class TestRealFileDetection:
         MSI-unknown, never misrouted to any other family."""
         from malguard.core.file_type_detector import file_type_detector
 
-        data = (REAL_SAMPLES_DIR / "wix-cli-x64.msi").read_bytes()[:64]
+        data = _real_wix_msi().read_bytes()[:64]
         validation = file_type_detector.detect_from_bytes(data, "wix-cli-x64.msi")
         assert validation.file_type == "unknown"
         assert "MSI database evidence" in (validation.error or "")
@@ -150,11 +139,8 @@ class TestRealFileAnalyzer:
 
 
 class TestRealFileWorkflow:
-    def test_real_msi_completes_statically_through_the_real_api(
-        self, client, monkeypatch
-    ) -> None:
-        spy = _InferenceSpy(monkeypatch)
-        data = (REAL_SAMPLES_DIR / "wix-cli-x64.msi").read_bytes()
+    def test_real_msi_completes_statically_through_the_real_api(self, client) -> None:
+        data = _real_wix_msi().read_bytes()
         response = client.post(
             "/api/v1/analyze/upload",
             files={"file": ("wix-cli-x64.msi", data, "application/octet-stream")},
@@ -167,7 +153,9 @@ class TestRealFileWorkflow:
         assert done["file_type"] == "msi"
         # msi_candidate v0.2.0 is active in report-only mode: scores the file
         # but the verdict is not enforced. prediction=0 (benign).
-        assert done["verdict"] == "benign"
+        assert done["ml_enforcement_eligible"] is False
+        assert done["verdict"] == "inconclusive"
+        assert done["verdict_reason"]
         assert done["risk_score"] == 0.0
         assert done["risk_level"] == "low"
         assert done["is_scored"] is True
@@ -179,12 +167,9 @@ class TestRealFileWorkflow:
         assert done["model_name"] == "msi_candidate"
         assert done["model_version"] == "0.2.0"
         assert done["ml_prediction"] == 0
-        # the spy does not observe worker-process calls; the API response
-        # confirms the model was invoked via target_analyzer="msi"
-        assert done["model_name"] == "msi_candidate"
 
     def test_history_and_health_after_the_real_package(self, client) -> None:
-        data = (REAL_SAMPLES_DIR / "wix-cli-x64.msi").read_bytes()
+        data = _real_wix_msi().read_bytes()
         submitted = client.post(
             "/api/v1/analyze/upload",
             files={"file": ("wix-cli-x64.msi", data, "application/octet-stream")},
@@ -198,7 +183,7 @@ class TestRealFileWorkflow:
 
     def test_truncated_real_msi_is_honestly_refused(self, client) -> None:
         """A truncated corpus file must never be guessed into the family."""
-        data = (REAL_SAMPLES_DIR / "wix-cli-x64.msi").read_bytes()[:600]
+        data = _real_wix_msi().read_bytes()[:600]
         response = client.post(
             "/api/v1/analyze/upload",
             files={"file": ("wix-cli-x64.msi", data, "application/octet-stream")},
@@ -259,10 +244,9 @@ class TestCrossAuthorRealFile:
         assert "network_indicators" not in features
 
     def test_second_publisher_msi_completes_statically_through_the_real_api(
-        self, client, monkeypatch
+        self, client
     ) -> None:
-        spy = _InferenceSpy(monkeypatch)
-        data = (REAL_SAMPLES_DIR / "node-v22.23.3-x64.msi").read_bytes()
+        data = _real_node_msi().read_bytes()
         response = client.post(
             "/api/v1/analyze/upload",
             files={"file": ("node-v22.23.3-x64.msi", data, "application/octet-stream")},
@@ -275,7 +259,9 @@ class TestCrossAuthorRealFile:
         assert done["file_type"] == "msi"
         # msi_candidate v0.2.0 is active in report-only mode: scores the file
         # but the verdict is not enforced. prediction=0 (benign).
-        assert done["verdict"] == "benign"
+        assert done["ml_enforcement_eligible"] is False
+        assert done["verdict"] == "inconclusive"
+        assert done["verdict_reason"]
         assert done["risk_score"] == 0.0
         assert done["risk_level"] == "low"
         assert done["is_scored"] is True
@@ -287,12 +273,9 @@ class TestCrossAuthorRealFile:
         assert done["model_name"] == "msi_candidate"
         assert done["model_version"] == "0.2.0"
         assert done["ml_prediction"] == 0
-        # the spy does not observe worker-process calls; the API response
-        # confirms the model was invoked via target_analyzer="msi"
-        assert done["model_name"] == "msi_candidate"
 
     def test_second_publisher_history_and_health(self, client) -> None:
-        data = (REAL_SAMPLES_DIR / "node-v22.23.3-x64.msi").read_bytes()
+        data = _real_node_msi().read_bytes()
         submitted = client.post(
             "/api/v1/analyze/upload",
             files={"file": ("node-v22.23.3-x64.msi", data, "application/octet-stream")},
@@ -360,10 +343,9 @@ class TestCrossLayoutRealFile:
         assert "network_indicators" not in features
 
     def test_cfb_v3_msi_completes_statically_through_the_real_api(
-        self, client, monkeypatch
+        self, client
     ) -> None:
-        spy = _InferenceSpy(monkeypatch)
-        data = (REAL_SAMPLES_DIR / "mercurial-1.6.2.msi").read_bytes()
+        data = _real_mercurial_msi().read_bytes()
         response = client.post(
             "/api/v1/analyze/upload",
             files={"file": ("mercurial-1.6.2.msi", data, "application/octet-stream")},
@@ -376,7 +358,9 @@ class TestCrossLayoutRealFile:
         assert done["file_type"] == "msi"
         # msi_candidate v0.2.0 is active in report-only mode: scores the file
         # but the verdict is not enforced. prediction=0 (benign).
-        assert done["verdict"] == "benign"
+        assert done["ml_enforcement_eligible"] is False
+        assert done["verdict"] == "inconclusive"
+        assert done["verdict_reason"]
         assert done["risk_score"] == 0.0
         assert done["risk_level"] == "low"
         assert done["is_scored"] is True
@@ -388,12 +372,9 @@ class TestCrossLayoutRealFile:
         assert done["model_name"] == "msi_candidate"
         assert done["model_version"] == "0.2.0"
         assert done["ml_prediction"] == 0
-        # the spy does not observe worker-process calls; the API response
-        # confirms the model was invoked via target_analyzer="msi"
-        assert done["model_name"] == "msi_candidate"
 
     def test_cfb_v3_history_and_health(self, client) -> None:
-        data = (REAL_SAMPLES_DIR / "mercurial-1.6.2.msi").read_bytes()
+        data = _real_mercurial_msi().read_bytes()
         submitted = client.post(
             "/api/v1/analyze/upload",
             files={"file": ("mercurial-1.6.2.msi", data, "application/octet-stream")},

@@ -28,7 +28,12 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import drain_in_flight_analyses, wait_for_analysis
+from tests.conftest import (
+    drain_in_flight_analyses,
+    requires_model_artifacts,
+    selected_model,
+    wait_for_analysis,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -150,16 +155,19 @@ class TestRoutingAndSafeRefusals:
         )
         assert response.status_code == 422, response.text
 
+    @requires_model_artifacts
     def test_valid_docx_is_detected_and_analysed(self, client) -> None:
         data = _office_package(DOC_CONTENT_TYPE)
         submitted, done = _analyze(client, "report.docx", data)
+        expected_name, expected_version = selected_model("docx_ooxml")
         assert submitted["file_type"] == "ooxml"
         assert done["status"] == "completed"
-        assert done["model_name"] == "docx_candidate"
-        assert done["model_version"] == "0.1.0"
+        assert done["model_name"] == expected_name
+        assert done["model_version"] == expected_version
         assert done["ml_prediction"] == 0
 
 
+@requires_model_artifacts
 class TestVbaPlusTwelveProportionality:
     """One +12 observation: not a malicious verdict, not hidden either."""
 
@@ -181,8 +189,9 @@ class TestVbaPlusTwelveProportionality:
             "static analysis indicators only; the model score is report-only "
             "and was not enforced"
         )
-        assert done["verdict"] == "benign"
-        assert done["is_malicious"] is False
+        assert done["ml_enforcement_eligible"] is False
+        assert done["verdict"] == "inconclusive"
+        assert done["is_malicious"] is None
         breakdown = done["breakdown"]
         assert len(breakdown) == 1
         finding = breakdown[0]
@@ -193,7 +202,7 @@ class TestVbaPlusTwelveProportionality:
         # The dedicated DOCM candidate scored it in report-only mode: the score
         # is real, the enforcement is withheld, and the API says which model.
         assert done["ml_prediction"] == 0
-        assert done["model_name"] == "docm_candidate"
+        assert done["model_name"] == selected_model("docm_ooxml")[0]
         assert done["ml_error"] is None
     def test_vba_only_detail_page_states_evidence_and_report_only_model(
         self, client
@@ -208,11 +217,13 @@ class TestVbaPlusTwelveProportionality:
         assert "not a verdict of malicious behaviour" in html
         # The model attribution is present, and the page never upgrades the
         # experimental score into a confirmed verdict.
-        assert "docm_candidate v0.1.0" in html
+        expected_name, expected_version = selected_model("docm_ooxml")
+        assert f"{expected_name} v{expected_version}" in html
         assert "Confirmed malicious" not in html
         assert "No model verdict for this file." not in html
 
 
+@requires_model_artifacts
 class TestIndicatorProportions:
     """Indicators add up the way the risk contract says they do."""
 
@@ -230,7 +241,7 @@ class TestIndicatorProportions:
         # 2 external targets on top of no other indicator: 2 x 4.0, LOW.
         assert done["risk_score"] == 8.0
         assert done["risk_level"] == "low"
-        assert done["model_name"] == "docx_candidate"
+        assert done["model_name"] == selected_model("docx_ooxml")[0]
         names = [f["factor_name"] for f in done["breakdown"]]
         assert names == ["Network Indicators"]
         contributions = [f["contribution"] for f in done["breakdown"]]
@@ -260,7 +271,7 @@ class TestIndicatorProportions:
         # 12 (VBA) + 4 (1 external) + 6 (embedded OLE + ActiveX) = 22.0, LOW.
         assert body["risk_score"] == 22.0
         assert body["risk_level"] == "low"
-        assert body["model_name"] == "docm_candidate"
+        assert body["model_name"] == selected_model("docm_ooxml")[0]
         names = sorted(f["factor_name"] for f in body["breakdown"])
         assert names == [
             "Embedded Objects",
@@ -280,13 +291,14 @@ class TestIndicatorProportions:
         assert done["is_scored"] is True
         assert done["risk_level"] == "low"
         assert done["breakdown"] == []
-        assert done["model_name"] == "docx_candidate"
+        assert done["model_name"] == selected_model("docx_ooxml")[0]
         assert done["ml_prediction"] == 0
 
 
 class TestRealFileRegression:
     """The validated PDF/APK/PE/script behaviours, through the live workflow."""
 
+    @requires_model_artifacts
     def test_real_pdf_follows_production_contract(self, client) -> None:
         data = _real_sample("0001-pdf.pdf").read_bytes()
         submitted, done = _analyze(client, "0001-pdf.pdf", data)
@@ -294,7 +306,7 @@ class TestRealFileRegression:
         assert done["status"] == "completed"
         assert done["ml_prediction"] is not None
         # The dedicated pdf family serves PDF since the pdf pipeline split.
-        assert done["model_name"] == "pdf_candidate"
+        assert done["model_name"] == selected_model("pdf")[0]
         assert done["is_scored"] is True
 
     def test_real_apk_keeps_production_inference(self, client) -> None:

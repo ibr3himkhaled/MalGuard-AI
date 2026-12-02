@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import wait_for_analysis
+from tests.conftest import requires_model_artifacts, wait_for_analysis
 
 REPO = Path(__file__).resolve().parents[2]
 DATASET_ROOT = Path(r"D:\MalGuard_Datasets\MSI_Research")
@@ -76,6 +76,7 @@ def _upload(client, path: Path) -> dict:
     return wait_for_analysis(client, submitted["analysis_id"])
 
 
+@requires_model_artifacts
 class TestHeldOutRealServing:
     def test_held_out_benign_is_scored_but_not_enforced(self, client) -> None:
         sample = _sample(BENIGN_SHA256)
@@ -87,7 +88,9 @@ class TestHeldOutRealServing:
         assert done["is_scored"] is True
         assert done["ml_prediction"] == 0
         assert done["risk_score_basis"] == REPORT_ONLY_BASIS
-        assert done["verdict"] == "benign"
+        assert done["ml_enforcement_eligible"] is False
+        assert done["verdict"] == "inconclusive"
+        assert done["verdict_reason"]
         assert done["risk_score"] == 0.0
 
     def test_held_out_malicious_shadow_is_malicious_but_not_enforced(
@@ -105,7 +108,9 @@ class TestHeldOutRealServing:
         assert done["is_scored"] is True
         assert done["ml_prediction"] == 0
         assert done["risk_score_basis"] == REPORT_ONLY_BASIS
-        assert done["verdict"] == "benign"
+        assert done["ml_enforcement_eligible"] is False
+        assert done["verdict"] == "inconclusive"
+        assert done["verdict_reason"]
         assert done["risk_score"] == 0.0
 
         # The same file through the executor exposes the would-be verdict.

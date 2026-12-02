@@ -90,10 +90,34 @@ class MLResult:
     #: ambiguous and the model was correctly not invoked.
     language_eligible: bool = False
     #: Frozen classification threshold actually applied to ``confidence`` to
-    #: derive ``prediction``, when the serving path applies one explicitly
-    #: (legacy Excel macro-robust model). None when the model's own decision
-    #: rule produced the prediction.
+    #: derive ``prediction``. ``None`` means the model's own estimator decision
+    #: rule produced the prediction (no sidecar threshold was declared).
     threshold: float | None = None
+    #: Where ``threshold`` came from: ``sidecar.threshold``,
+    #: ``provenance.threshold``, ``model_native`` or ``estimator_default``.
+    #: Explicit so a legacy fallback is observable rather than silent.
+    threshold_source: str = ""
+    #: Whether the artifact records a calibration procedure. ``not_recorded``
+    #: means the probability was not calibrated, so it must not be described as
+    #: a real-world malware likelihood.
+    calibration_status: str = "not_recorded"
+    #: Whether this model's prediction may become the system verdict. ``False``
+    #: marks an advisory prediction: it is recorded and shown, but the system
+    #: verdict must not be a terminal malicious/benign conclusion derived from
+    #: it. Kept separate from ``prediction`` so the model's own answer survives.
+    enforcement_eligible: bool = True
+    #: Why enforcement is or is not eligible, in operator-facing words.
+    enforcement_reason: str = ""
+    #: The artifact's own configured mode and the mode that actually applies.
+    configured_enforcement_mode: str = ""
+    effective_enforcement_mode: str = "full_enforcement"
+    #: Whether the model is experimental. Separated from enforcement so a
+    #: report can state both facts without inferring one from the other.
+    experimental: bool = False
+    #: Whether an effective enforcement decision was actually attached. A
+    #: result that never passed through the governance boundary is never
+    #: treated as having been authorized by default.
+    governance_applied: bool = False
     #: Shadow (report-only) serving mode. ``True`` when the model was scored
     #: and its verdict was recorded but deliberately NOT enforced: the stored
     #: ``prediction`` is 0 (benign) while :attr:`shadow_prediction` carries the
@@ -203,25 +227,74 @@ class AnalysisResult:
     #: (:class:`malguard.forensics.similarity.FingerprintResult`), or ``None``
     #: when fingerprinting was not performed (unsupported file type, failure
     #: path, or legacy record). Used for cross-analysis similarity search and
-    #; clustering; never a model input or verdict input.
+    #: clustering; never a model input or verdict input.
     similarity_fingerprints: list[dict[str, Any]] | None = None
+    #: Bounded, static-only deobfuscation observations. Decoded content is inert
+    #: text; this field never causes execution and never changes verdict/risk/ML.
+    deobfuscation: dict[str, Any] | None = None
+    #: PE-only Authenticode evidence: signature presence, digest integrity,
+    #: verification reason, signer name and certificate metadata. Evidence for
+    #: a human reader; never a model, risk or verdict input. ``None`` for
+    #: non-PE files, failed runs and records created before this field existed.
+    authenticode: dict[str, Any] | None = None
+    #: The system verdict exactly as persisted, when this object was reconstructed
+    #: from the database. ``None`` for a fresh result, whose verdict is derived
+    #: from the prediction plus enforcement eligibility. Keeping the stored value
+    #: here means an advisory prediction recorded as ``inconclusive`` stays
+    #: inconclusive after a reload, without changing the database schema.
+    stored_verdict: str | None = None
+    #: Serving governance that belongs to the ML result but has no detection
+    #: column: applied threshold and its source, calibration status, enforcement
+    #: eligibility/mode/reason. Persisted inside the existing observability JSON
+    #: so a reload keeps the advisory/applied distinction without a schema change.
+    ml_governance: dict[str, Any] | None = None
 
     @property
     def verdict(self) -> str:
-        """One of malicious / benign / inconclusive / failed.
+        """The system verdict: one of malicious / benign / inconclusive / failed.
 
-        A record is only ``malicious`` or ``benign`` when a compatible model
-        actually produced a prediction. Everything else -- failures, missing
-        inference, or an analysis still in flight -- is ``inconclusive`` so a
-        missing verdict can never be mistaken for "safe".
+        This is deliberately not "the ML prediction". A record is only
+        ``malicious`` or ``benign`` when a compatible model produced a prediction
+        **and** that model's prediction was eligible for enforcement. An
+        experimental or provisional model's answer is advisory: it remains
+        visible as ``ml_result.prediction`` but cannot become a terminal system
+        verdict, in either direction. Everything else -- failures, missing
+        inference, an in-flight analysis, or an advisory-only prediction -- is
+        ``inconclusive`` so a missing or unenforced answer is never mistaken for
+        "safe".
         """
+        if self.stored_verdict in {
+            Verdict.MALICIOUS.value,
+            Verdict.BENIGN.value,
+            Verdict.INCONCLUSIVE.value,
+            Verdict.FAILED.value,
+        }:
+            return self.stored_verdict
         if self.status == AnalysisStatus.FAILED.value:
             return Verdict.FAILED.value
         if self.status != AnalysisStatus.COMPLETED.value or self.ml_result is None:
             return Verdict.INCONCLUSIVE.value
+        if not self.ml_result.enforcement_eligible:
+            return Verdict.INCONCLUSIVE.value
         if self.ml_result.prediction == 1:
             return Verdict.MALICIOUS.value
         return Verdict.BENIGN.value
+
+    @property
+    def verdict_reason(self) -> str | None:
+        """Why the system verdict is what it is, or ``None`` when self-evident."""
+        if self.stored_verdict is None and self.ml_result is not None:
+            if not self.ml_result.enforcement_eligible:
+                return (
+                    self.ml_result.enforcement_reason
+                    or "the model prediction is advisory and was not enforced"
+                )
+        if self.verdict == Verdict.INCONCLUSIVE.value and self.ml_result is not None:
+            return (
+                self.ml_result.enforcement_reason
+                or "the model prediction is advisory; analyst review is required"
+            )
+        return None
 
     @property
     def is_scored(self) -> bool:

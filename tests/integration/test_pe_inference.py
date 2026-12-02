@@ -26,7 +26,7 @@ from malguard.ml.universal_features import (
     required_feature_keys,
 )
 from malguard.ml.universal_schema import FEATURE_NAMES, OPTIONAL_KEYS, UNIVERSAL_SCHEMA
-from tests.conftest import requires_models  # noqa: E402
+from tests.conftest import requires_model_artifacts, requires_models  # noqa: E402
 
 #: This module asserts properties of the shipped deployment, not of the
 #: source. The guard skips it where those artefacts are absent -- a clean
@@ -116,7 +116,16 @@ class TestPeInferenceIsOperational:
             # subtype, or declares no PE capability at all and is therefore the
             # universal contract. Pinning a model *name* here is what made this
             # test blind to routing changes.
-            assert payload["verdict"] in ("malicious", "benign")
+            # A PE candidate may be advisory even when it is active: an
+            # experimental model without explicit enforcement approval records
+            # its prediction but cannot set the terminal system verdict.
+            if payload["ml_enforcement_eligible"]:
+                assert payload["verdict"] == (
+                    "malicious" if payload["ml_prediction"] == 1 else "benign"
+                )
+            else:
+                assert payload["verdict"] == "inconclusive"
+                assert payload["verdict_reason"]
             assert 0.0 <= payload["ml_confidence"] <= 1.0
             assert payload["model_name"]
             assert payload["model_version"]
@@ -211,7 +220,8 @@ class TestPeInferenceIsOperational:
 
 
 class TestRoutingRefusesUntrainedFormats:
-    def test_script_is_inconclusive_and_says_why(self, client: TestClient) -> None:
+    @requires_model_artifacts
+    def test_script_is_scored_by_the_script_candidate(self, client: TestClient) -> None:
         payload = _upload(
             client,
             "download.ps1",
@@ -220,15 +230,16 @@ class TestRoutingRefusesUntrainedFormats:
         )
 
         assert payload["file_type"] == "script"
+        # Since the script candidate's activation, the script pipeline scores
+        # PowerShell through its dedicated contract. The candidate is
+        # experimental, so the prediction is advisory rather than a verdict.
+        assert payload["ml_prediction"] in (0, 1)
+        assert payload["ml_confidence"] is not None
+        assert payload["model_name"] is not None
+        assert payload["ml_error"] is None
+        assert payload["ml_enforcement_eligible"] is False
         assert payload["verdict"] == "inconclusive"
-        assert payload["ml_confidence"] is None
-        assert payload["ml_prediction"] is None
-        assert payload["model_name"] is None
-        assert payload["ml_error"] is not None
-        # The script pipeline refuses on its own (script inference service,
-        # model_inactive) before any contract question arises; the universal
-        # contract is retired from scoring and supports no format at all.
-        assert "skipped" in payload["ml_error"]
+        assert payload["verdict_reason"]
 
     def test_static_findings_survive_the_refusal(self, client: TestClient) -> None:
         payload = _upload(
@@ -241,21 +252,31 @@ class TestRoutingRefusesUntrainedFormats:
         factors = [finding["factor_name"] for finding in payload["breakdown"]]
         assert "Invoke-Expression (IEX)" in factors, factors
 
-    def test_archive_is_inconclusive_and_never_scored(
+    @requires_model_artifacts
+    def test_archive_is_scored_report_only(
         self, client: TestClient, sample_archive_bytes: bytes
     ) -> None:
         payload = _upload(client, "bundle.zip", sample_archive_bytes, MIME["archive"])
 
         assert payload["file_type"] == "archive"
+        # The zip route is active in report-only mode: the score is recorded,
+        # enforcement is withheld.
+        assert payload["ml_prediction"] in (0, 1)
+        assert payload["ml_confidence"] is not None
+        assert payload["model_name"] is not None
+        assert payload["ml_error"] is None
+        # Report-only means the score is advisory: it is recorded, but it does
+        # not set the system verdict.
+        assert payload["ml_enforcement_eligible"] is False
         assert payload["verdict"] == "inconclusive"
-        assert payload["ml_confidence"] is None
-        assert payload["ml_prediction"] is None
-        assert "was not trained on 'archive' files" in payload["ml_error"]
+        assert "report-only" in payload["risk_score_basis"]
 
     @pytest.mark.parametrize("file_type", ["script", "archive", "unknown"])
-    def test_service_never_reaches_the_model_for_those_types(
+    def test_service_never_reaches_the_model_through_the_universal_contract(
         self, file_type: str
     ) -> None:
+        # The retired universal contract supports no format at all; explicit
+        # routing is what serves script/archive.
         with pytest.raises(UnsupportedFileType):
             InferenceService().predict({}, file_type=file_type)
 

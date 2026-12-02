@@ -63,10 +63,11 @@ from pathlib import Path
 
 from malguard.common.types import MLResult
 from malguard.core.exceptions import ModelNotFound
-from malguard.ml.capability import InvalidActivationMetadata, parse_is_active
+from malguard.ml.capability import InvalidActivationMetadata, ModelCapability, parse_is_active
 from malguard.ml.compatibility import FileFormat, ModelCompatibility, get_compatibility
 from malguard.ml.engine import MLEngine
 from malguard.ml.model_refresh import maybe_refresh_on_generation_change
+from malguard.ml.model_selection import ModelSelectionManager
 from malguard.ml.pe_routing import (
     RoutingDecision,
     RoutingOutcome,
@@ -122,10 +123,13 @@ class PESubtypeIndeterminate(UnsupportedFileType):
 
     def __init__(self, decision: RoutingDecision) -> None:
         self.decision = decision
+        reason_text = ""
+        if decision.detection and decision.detection.reason:
+            reason_text = f" ({decision.detection.reason})"
         super().__init__(
             f"{PE_SUBTYPE_NOT_VALIDATED} The PE subtype of this file could not be "
             f"determined"
-            + (f" ({decision.detection.reason})" if decision.detection.reason else "")
+            + reason_text
             + ", so no registered model can be shown to cover it."
         )
 
@@ -168,10 +172,25 @@ class InferenceService:
         self,
         engine: MLEngine | None = None,
         experimental_engine: MLEngine | None = None,
+        selection_manager: ModelSelectionManager | None = None,
     ) -> None:
         self.engine = engine or MLEngine()
         self._experimental_engine = experimental_engine
-        self._pe_models: list[tuple[str, object]] | None = None
+        self.selection_manager = selection_manager or ModelSelectionManager()
+        self._pe_models: list[tuple[str, ModelCapability]] | None = None
+        self._last_selection: dict[str, object] = {
+            "route": "",
+            "selected_model": None,
+            "selected_version": None,
+            "algorithm": None,
+            "enforcement_mode": "",
+            "effective_enforcement_mode": "",
+            "enforcement_eligible": False,
+            "enforcement_reason": "",
+            "enforced": False,
+            "selection_policy_version": "",
+            "selection_reason": "",
+        }
 
     def check(self, file_type: str, target_analyzer: str = "universal") -> ModelCompatibility:
         """Resolve (and enforce) the compatibility record for ``file_type``."""
@@ -185,9 +204,61 @@ class InferenceService:
             raise UnsupportedFileType(record.refusal_reason(file_type))
         return record
 
+    # ------------------------------------------------------ recorded selection
+
+    def selection_metadata(self) -> dict[str, object]:
+        """What the last prediction actually took from the recorded selection.
+
+        The GUI and the audit record must be able to see whether a verdict used
+        the automatically selected candidate or fell back, instead of trusting a
+        selection table that inference never consulted.
+        """
+        return dict(self._last_selection)
+
+    def _resolve_route_selection(self, route: str) -> dict | None:
+        """Consult the recorded selection; a resolution failure withholds ML use."""
+        try:
+            return self.selection_manager.resolve_for_inference(route)
+        except Exception:  # noqa: BLE001 - selection must fail closed
+            logger.warning(
+                "model selection resolution failed for %r; no selected model will be enforced",
+                route,
+                exc_info=True,
+            )
+            return None
+
+    @staticmethod
+    def _may_enforce(resolved: dict | None) -> bool:
+        """Only an active, explicitly enforceable selection may serve a verdict.
+
+        Prefers the central effective decision. The fallback keeps records
+        written before that decision existed working, but it is stricter: the
+        configured mode must be enforceable too.
+        """
+        if not resolved:
+            return False
+        mode = str(resolved.get("enforcement_mode") or "report_only")
+        effective = resolved.get("effective_enforcement_mode")
+        eligible = resolved.get("enforcement_eligible")
+        if effective is not None or eligible is not None:
+            return bool(
+                resolved.get("is_active") is True
+                and resolved.get("model_name")
+                and resolved.get("model_version")
+                and eligible is True
+                and str(effective or "report_only")
+                not in {"report_only", "shadow", "disabled", "inactive"}
+            )
+        return bool(
+            resolved.get("is_active") is True
+            and resolved.get("model_name")
+            and resolved.get("model_version")
+            and mode not in {"report_only", "shadow", "disabled", "inactive"}
+        )
+
     # -------------------------------------------------------------- PE routing
 
-    def pe_models(self) -> list[tuple[str, object]]:
+    def pe_models(self) -> list[tuple[str, ModelCapability]]:
         """Every registered model's own capability record, production and experimental.
 
         Reads sidecar JSON directly and never unpickles an artifact: the random
@@ -330,7 +401,7 @@ class InferenceService:
             raise ExperimentalCandidateInactive(label)
         name, _, version = label.partition(" v")
         engine = self._engine_holding(name, version)
-        if decision.detection.reason:
+        if decision.detection and decision.detection.reason:
             logger.info("PE subtype %s: %s", decision.subtype.value, decision.detection.reason)
         for reason in decision.reasons:
             logger.info("PE routing note (%s): %s", decision.subtype.value, reason)
@@ -391,32 +462,65 @@ class InferenceService:
         """
         record = engine.registry.load(name, version)
         if record is None:
+            # The engine just scored with this model, so a missing record is a
+            # registry inconsistency. Fail closed rather than let an unexplained
+            # prediction inherit the default "enforceable" state.
+            result.enforcement_eligible = False
+            result.enforcement_reason = (
+                f"{name} v{version}: registry record unavailable after scoring; "
+                "prediction cannot be enforced"
+            )
+            result.effective_enforcement_mode = "report_only"
             return result
+
+        result.calibration_status = record.calibration_status
+        result.experimental = record.experimental
+        result.enforcement_eligible = record.enforcement.enforceable
+        result.enforcement_reason = record.enforcement.reason
+        result.configured_enforcement_mode = record.enforcement.configured_mode
+        result.effective_enforcement_mode = record.enforcement.effective_mode
+
         provenance = record.provenance if isinstance(record.provenance, dict) else {}
         marker = provenance.get("threshold_application")
-        if marker != "post_hoc_sidecar":
-            return result
-        threshold = provenance.get("threshold")
-        if (
-            isinstance(threshold, bool)
-            or not isinstance(threshold, (int, float))
-            or not 0.0 <= float(threshold) <= 1.0
-        ):
+        if marker == "post_hoc_sidecar" and record.threshold is None:
             raise ExperimentalCandidateInactive(
-                f"{name} v{version}: post-hoc sidecar threshold is present "
-                "but invalid; refusing to score with the estimator default"
+                f"{name} v{version}: post-hoc sidecar threshold is missing; refusing to score"
             )
-        value = float(threshold)
-        confidence = float(result.confidence)
-        result.threshold = value
-        result.prediction = int(confidence >= value)
+
+        # A wrapper that applies its own threshold (for example
+        # ``EmberPEModel``) already produced the prediction. Re-applying the
+        # sidecar value would silently change the model's own rule.
+        native = getattr(record.model, "model", record.model)
+        native_threshold = getattr(native, "threshold", None)
+        if isinstance(native_threshold, (int, float)) and not isinstance(
+            native_threshold, bool
+        ):
+            result.threshold = float(native_threshold)
+            result.threshold_source = "model_native"
+            return result
+
+        if record.threshold is None:
+            # No declaration: this is a legacy artifact whose estimator default
+            # decided. Report that explicitly; never call it a sidecar value.
+            result.threshold = None
+            result.threshold_source = record.threshold_source
+            return result
+
+        confidence = result.confidence
+        if confidence is None:
+            raise ExperimentalCandidateInactive(
+                f"{name} v{version}: model produced no confidence; refusing to apply threshold"
+            )
+        result.threshold = record.threshold
+        result.threshold_source = record.threshold_source
+        result.prediction = int(confidence >= record.threshold)
         logger.info(
-            "Post-hoc sidecar threshold applied for %s v%s: P=%.6f vs "
+            "Sidecar threshold applied for %s v%s: P=%.6f vs "
             "threshold=%.6f -> prediction=%d",
             name,
             version,
             confidence,
-            value,
+            record.threshold,
             result.prediction,
         )
         return result
@@ -461,7 +565,67 @@ class InferenceService:
         if target_analyzer == "pe":
             return self.predict_pe(features)
         self.check(file_type, target_analyzer)
-        return self.engine.predict(features, target_analyzer=target_analyzer)
+        resolved = self._resolve_route_selection(target_analyzer)
+        enforced = self._may_enforce(resolved)
+        self._last_selection = {
+            "route": target_analyzer,
+            "selected_model": (resolved or {}).get("model_name"),
+            "selected_version": (resolved or {}).get("model_version"),
+            "algorithm": (resolved or {}).get("algorithm"),
+            "enforcement_mode": (resolved or {}).get("enforcement_mode") or "",
+            "effective_enforcement_mode": (
+                (resolved or {}).get("effective_enforcement_mode") or ""
+            ),
+            "enforcement_eligible": bool(
+                (resolved or {}).get("enforcement_eligible") is True
+            ),
+            "enforcement_reason": (resolved or {}).get("enforcement_reason") or "",
+            "enforced": enforced,
+            "selection_policy_version": (resolved or {}).get("selection_policy_version") or "",
+            "selection_reason": (resolved or {}).get("selection_reason") or "",
+        }
+        if enforced and resolved is not None:
+            return self._apply_record_policy(
+                self.engine,
+                self.engine.predict(
+                    features,
+                    model_name=resolved["model_name"],
+                    model_version=resolved["model_version"],
+                    target_analyzer=target_analyzer,
+                ),
+            )
+        # Report-only, inactive or unrecorded: the engine keeps its existing
+        # active-model resolution. No candidate is silently promoted, and the
+        # model that actually answered still carries its own enforcement policy.
+        return self._apply_record_policy(
+            self.engine, self.engine.predict(features, target_analyzer=target_analyzer)
+        )
+
+    @staticmethod
+    def _apply_record_policy(engine: MLEngine, result: MLResult) -> MLResult:
+        """Attach the serving model's own enforcement policy to a result."""
+        registry = getattr(engine, "registry", None)
+        if registry is None:
+            # Test doubles and alternate engines may not expose a registry. The
+            # result keeps its defaults; no policy is invented for a model whose
+            # sidecar cannot be read here.
+            return result
+        record = registry.load(result.model_name, result.model_version)
+        if record is None:
+            result.enforcement_eligible = False
+            result.enforcement_reason = (
+                f"{result.model_name} v{result.model_version}: registry record "
+                "unavailable after scoring; prediction cannot be enforced"
+            )
+            result.effective_enforcement_mode = "report_only"
+            return result
+        result.experimental = record.experimental
+        result.enforcement_eligible = record.enforcement.enforceable
+        result.enforcement_reason = record.enforcement.reason
+        result.configured_enforcement_mode = record.enforcement.configured_mode
+        result.effective_enforcement_mode = record.enforcement.effective_mode
+        result.calibration_status = record.calibration_status
+        return result
 
     # ------------------------------------------------------- the one decision
 
@@ -532,7 +696,7 @@ def _experimental_registry(engine: MLEngine):
 
 def _scan_pe_models(
     engine: MLEngine, experimental_engine: MLEngine | None
-) -> list[tuple[str, object]]:
+) -> list[tuple[str, ModelCapability]]:
     """``(label, capability)`` for every model sidecar the registries can see.
 
     Delegates to :func:`malguard.ml.discovery.discover` so the routing path and an
@@ -612,7 +776,7 @@ def _scan_pe_models(
     ]
 
 
-def _candidate_capability(discovered, registry_kind: str, active: bool):
+def _candidate_capability(discovered, registry_kind: str, active: bool) -> ModelCapability:
     """Attach deployment facts a routing decision needs to a capability record.
 
     ``registry_kind`` and ``is_active`` are *deployment* facts -- where the file

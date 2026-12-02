@@ -4,7 +4,10 @@ The API process keeps everything that is cheap and central -- status
 transitions, ML inference through the single
 :class:`malguard.ml.inference.InferenceService`, risk scoring and history
 persistence -- while the expensive, untrusted parsing is delegated to a
-supervised worker process (see :mod:`malguard.execution.pool`).
+supervised worker process (see :mod:`malguard.execution.pool`). Process
+isolation is not an OS sandbox: workers have no OS-level memory, filesystem or
+network confinement, so the pool's timeout/RSS/tree-kill supervision is the
+only boundary, not a hardened security boundary.
 
 Only this module submits work to the pool, so there is exactly one place where
 the bounded queue is enforced and exactly one place where an analysis can
@@ -49,6 +52,11 @@ from malguard.execution.contracts import AnalysisJob, WorkerOutcome
 from malguard.execution.pool import WorkerPool, analysis_pool
 from malguard.forensics.similarity import SimilarityFingerprinter
 from malguard.forensics.watchlist_alerts import alert_store, watchlist_store
+from malguard.ml.enforcement import (
+    EnforcementPolicyError,
+    apply_decision,
+    decide_enforcement,
+)
 from malguard.ml.inference import InferenceService, UnsupportedFileType
 from malguard.ml.model_selection import ModelSelectionManager
 from malguard.ml.pe_subtypes import detect_pe_subtype
@@ -92,9 +100,10 @@ def _apk_inference_service():
         import sys
         from pathlib import Path
 
-        _src = str(Path(__file__).resolve().parents[3] / "src")
-        if _src not in sys.path:
-            sys.path.insert(0, _src)
+        if not getattr(sys, "frozen", False):
+            _src = str(Path(__file__).resolve().parents[3] / "src")
+            if _src not in sys.path:
+                sys.path.insert(0, _src)
         from mobile.apk_inference import ApkInferenceService
 
         _APK_INFERENCE_SERVICE = ApkInferenceService()
@@ -137,9 +146,10 @@ def _script_inference_service():
         import sys
         from pathlib import Path
 
-        _src = str(Path(__file__).resolve().parents[3] / "src")
-        if _src not in sys.path:
-            sys.path.insert(0, _src)
+        if not getattr(sys, "frozen", False):
+            _src = str(Path(__file__).resolve().parents[3] / "src")
+            if _src not in sys.path:
+                sys.path.insert(0, _src)
         from mobile.script_inference import ScriptInferenceService
 
         _SCRIPT_INFERENCE_SERVICE = ScriptInferenceService()
@@ -319,14 +329,37 @@ class _WorkerRejection(RuntimeError):
         self.worker_error_kind = worker_error_kind or "analysis"
 
 
-def _derived_verdict(ml_result) -> str:
-    """The verdict the result-about-to-be-saved will carry.
+def _ml_governance(ml_result) -> dict[str, Any] | None:
+    """The ML serving policy that has no detection column.
 
-    Mirrors ``AnalysisResult.verdict`` arithmetic (completed + prediction).
-    Named "derived" deliberately: the trace records what is already decided,
-    and this field must never feed back into the decision.
+    Persisted inside the observability JSON so a reload keeps the applied
+    threshold, its provenance and the enforcement decision alongside the
+    prediction instead of reconstructing them from defaults.
     """
     if ml_result is None:
+        return None
+    return {
+        "threshold": ml_result.threshold,
+        "threshold_source": ml_result.threshold_source,
+        "calibration_status": ml_result.calibration_status,
+        "enforcement_eligible": ml_result.enforcement_eligible,
+        "enforcement_reason": ml_result.enforcement_reason,
+        "configured_enforcement_mode": ml_result.configured_enforcement_mode,
+        "effective_enforcement_mode": ml_result.effective_enforcement_mode,
+        "experimental": ml_result.experimental,
+    }
+
+
+def _derived_verdict(ml_result) -> str:
+    """The system verdict the result-about-to-be-saved will carry.
+
+    Mirrors ``AnalysisResult.verdict``: a prediction becomes a system verdict
+    only when the model was eligible for enforcement. An advisory prediction is
+    preserved on ``ml_result.prediction`` but cannot make the system malicious
+    or benign. Named "derived" deliberately: the trace records what is already
+    decided, and this field must never feed back into the decision.
+    """
+    if ml_result is None or not ml_result.enforcement_eligible:
         return "inconclusive"
     return "malicious" if ml_result.prediction == 1 else "benign"
 
@@ -349,9 +382,19 @@ def _record_skipped_stages(trace: DecisionTrace, progress: int) -> None:
 
 
 def cleanup_upload(path: Path) -> None:
-    """Best-effort removal of an uploaded file. Never raises."""
+    """Best-effort removal of an uploaded file. Never raises.
+
+    Never deletes files inside managed retention store.
+    """
     try:
         if path.exists():
+            try:
+                root = Path(settings.retention_path).resolve()
+                if path.resolve().is_relative_to(root):
+                    logger.debug("Skipping cleanup for managed retained sample: %s", path.name)
+                    return
+            except Exception:
+                pass
             path.unlink()
         logger.debug("Cleaned up %s", path)
     except Exception:
@@ -562,6 +605,10 @@ class AnalysisExecutor:
             logger.exception("Analysis %s failed", job.analysis_id)
             return self._terminal_failure(job, context, exc, failure_trace(job.analysis_id, exc))
         finally:
+            try:
+                self._maybe_retain_sample(job, context)
+            except Exception:  # noqa: BLE001
+                logger.exception("managed retention hook failed for %s", job.analysis_id)
             cleanup_upload(Path(job.storage_path))
             self.release()
 
@@ -588,6 +635,30 @@ class AnalysisExecutor:
             logger.exception("could not persist failure for %s", job.analysis_id)
         return payload
 
+    @staticmethod
+    def _maybe_retain_sample(job: AnalysisJob, context: JobContext) -> None:
+        """Default-off managed retention copy before upload cleanup.
+
+        Separate from SEC-20 quarantine. Never changes analysis outcome.
+        """
+        if not settings.retention_enabled:
+            return
+        try:
+            from malguard.forensics.retention import retention_store
+            retention_store.retain_upload(
+                source_path=Path(job.storage_path),
+                sha256=job.sha256,
+                file_name=job.file_name,
+                file_type=job.file_type,
+                file_size=job.file_size,
+                mime_type=None,
+                source_analysis_id=job.analysis_id,
+                owner_id=None,
+                owner_username=getattr(context, "owner_username", None),
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("retention copy failed for %s", job.analysis_id, exc_info=True)
+
     def _analyze(
         self,
         job: AnalysisJob,
@@ -606,6 +677,7 @@ class AnalysisExecutor:
         diagnostics = None
         pe_subtype: str | None = None
         deobfuscation_result: dict[str, Any] | None = None
+        worker_enrichment: dict[str, Any] | None = None
         result_fingerprints = None
         try:
             trace.record(
@@ -618,7 +690,16 @@ class AnalysisExecutor:
             # Record analysis request
             record_analysis_request(job.file_type)
             start_time = time.monotonic()
-            outcome = self._pool.run_job(job, self._stage_collector(stages))
+            if isinstance(self._pool, WorkerPool):
+                # Only the real pool understands the enrichment extension;
+                # injected doubles keep the original two-argument contract.
+                outcome = self._pool.run_job(
+                    job, self._stage_collector(stages), enrich=True
+                )
+            else:
+                outcome = self._pool.run_job(job, self._stage_collector(stages))
+            observed = getattr(outcome, "enrichment", None)
+            worker_enrichment = observed if isinstance(observed, dict) else None
             self._record_worker_stages(trace, outcome)
             features = self._require_features(outcome, job)
             progress = 3
@@ -626,14 +707,21 @@ class AnalysisExecutor:
             # Record feature extraction duration
             record_feature_extraction_duration(time.monotonic() - start_time)
 
-            deobfuscation_result = self._run_deobfuscation(job, context, features)
+            if worker_enrichment is not None and "deobfuscation" in worker_enrichment:
+                # The worker already read and decoded the upload under pool
+                # supervision; do not feed the untrusted bytes to the decoder
+                # a second time in the API process.
+                deobfuscation_result = worker_enrichment["deobfuscation"]
+            else:
+                deobfuscation_result = self._run_deobfuscation(job, context, features)
             if deobfuscation_result is not None:
                 stages.put({"event": "stage", "stage": "deobfuscation"})
 
             inference_start = time.monotonic()
 
             ml_result, ml_error, ml_outcome = self._predict(
-                features, job.file_type, job.file_name, job.storage_path
+                features, job.file_type, job.file_name, job.storage_path,
+                worker_enrichment=worker_enrichment,
             )
             inference_duration = time.monotonic() - inference_start
             self._record_ml_outcome(trace, ml_outcome, ml_result, ml_error)
@@ -675,6 +763,7 @@ class AnalysisExecutor:
                     ml_result=ml_result,
                     baseline_risk_result=risk_result,
                     deobfuscation_result=deobfuscation_result,
+                    worker_enrichment=worker_enrichment,
                 )
             except Exception:  # noqa: BLE001 - never fail analysis on SI
                 logger.exception(
@@ -686,9 +775,11 @@ class AnalysisExecutor:
             # Matching considers all enabled entries (regardless of ownership);
             # alert visibility is ownership-scoped at read time. Matching
             # failures are logged and skipped; they never fail the analysis
-            # or block alert creation.
+            # or block alert creation. Transient rescan pipeline rows are
+            # excluded: they are deleted after comparison and must not create
+            # alerts pointing at nonexistent analysis ids.
             try:
-                if si_result and si_result.evidence_store:
+                if si_result and si_result.evidence_store and not str(job.analysis_id).startswith("rescan-"):
                     normalizer = IOCNormalizer()
                     validator = IOCValidator()
                     for ev in si_result.evidence_store.all():
@@ -814,7 +905,11 @@ class AnalysisExecutor:
             file_type=job.file_type,
             sha256=context.file_hash,
             file_size=context.size,
-            is_malicious=ml_result.prediction == 1 if ml_result else None,
+            is_malicious=(
+                (ml_result.prediction == 1)
+                if ml_result is not None and ml_result.enforcement_eligible
+                else None
+            ),
             ml_result=ml_result,
             risk_result=risk_result,
             explanation=explanation,
@@ -829,6 +924,7 @@ class AnalysisExecutor:
             # decision).
             structural_validation=outcome.structural if outcome else None,
             extraction_provenance=outcome.extraction if outcome else None,
+            authenticode=outcome.authenticode if outcome else None,
             feature_diagnostics=diagnostics.as_dict() if diagnostics else None,
             analysis_trace=trace.as_dict(),
             analysis_evidence=(
@@ -842,6 +938,7 @@ class AnalysisExecutor:
             ),
             similarity_fingerprints=result_fingerprints,
             deobfuscation=deobfuscation_result,
+            ml_governance=_ml_governance(ml_result),
         )
         self._attach_consistency(analysis_result, job.analysis_id)
         quarantined = _quarantine_if_malicious(Path(job.storage_path), analysis_result.verdict)
@@ -990,6 +1087,91 @@ class AnalysisExecutor:
         file_type: str,
         file_name: str,
         storage_path: str | None = None,
+        *,
+        worker_enrichment: dict[str, Any] | None = None,
+    ) -> tuple[Any, str | None, str]:
+        """Score the upload, then attach the effective enforcement decision.
+
+        This wrapper is the single verdict boundary for every ML path,
+        including the dedicated services (APK, script, PDF, Office, ELF,
+        archives) that resolve their own model. No prediction reaches the
+        executor's verdict logic without passing through governance.
+        """
+        result, error, outcome = self._predict_impl(
+            features,
+            file_type,
+            file_name,
+            storage_path,
+            worker_enrichment=worker_enrichment,
+        )
+        return self._govern_ml_result(result), error, outcome
+
+    def _model_record(self, result: Any) -> Any:
+        """The registry record behind a prediction, or ``None``."""
+        engines = [self.inference_service.engine]
+        try:
+            engines.append(self.inference_service._experimental())  # noqa: SLF001
+        except Exception:  # noqa: BLE001 - optional registry
+            pass
+        for engine in engines:
+            registry = getattr(engine, "registry", None)
+            if registry is None:
+                continue
+            try:
+                record = registry.load(result.model_name, result.model_version)
+            except Exception:  # noqa: BLE001 - unknown artifact is fail-closed
+                continue
+            if record is not None:
+                return record
+        return None
+
+    def _govern_ml_result(
+        self, result: Any, sidecar: dict[str, Any] | None = None
+    ) -> Any:
+        """Attach one effective decision, failing closed on missing metadata.
+
+        Dedicated services pass their own verified sidecar; everything else is
+        resolved through the registry. A result that already carries a decision
+        is returned untouched.
+        """
+        if result is None or getattr(result, "governance_applied", False):
+            return result
+
+        decision = None
+        if sidecar is not None:
+            try:
+                decision = decide_enforcement(sidecar)
+            except EnforcementPolicyError as exc:
+                result.enforcement_eligible = False
+                result.effective_enforcement_mode = "report_only"
+                result.enforcement_reason = f"invalid governance metadata: {exc}"
+                result.governance_applied = True
+                return result
+        else:
+            record = self._model_record(result)
+            if record is not None:
+                decision = record.enforcement
+
+        if decision is None:
+            result.enforcement_eligible = False
+            result.effective_enforcement_mode = "report_only"
+            result.enforcement_reason = (
+                f"{result.model_name} v{result.model_version}: no governance "
+                "metadata available; prediction is advisory"
+            )
+            result.governance_applied = True
+            return result
+
+        return apply_decision(result, decision)
+
+    def _predict_impl(
+        self,
+        features: dict[str, Any],
+        file_type: str,
+        file_name: str,
+        storage_path: str | None = None,
+        *,
+        worker_enrichment: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score the upload, or record why ML declined to.
 
@@ -1014,7 +1196,11 @@ class AnalysisExecutor:
         universal contract.
         """
         if file_type == "apk":
-            return self._predict_apk(storage_path, file_name)
+            apk_payload = (worker_enrichment or {}).get("apk")
+            return self._predict_apk(
+                storage_path, file_name,
+                apk_payload=apk_payload if isinstance(apk_payload, dict) else None,
+            )
         if file_type == "script":
             return self._predict_script(storage_path, file_name)
         if file_type == "legacy_office":
@@ -1145,57 +1331,80 @@ class AnalysisExecutor:
             return None, f"{type(exc).__name__}: {exc}", "unavailable"
 
     def _predict_apk(
-        self, storage_path: str | None, file_name: str
+        self,
+        storage_path: str | None,
+        file_name: str,
+        *,
+        apk_payload: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
-        """Score an APK upload with the experimental v0.3.0 APK inference service.
+        """Score an APK upload from the worker-supervised inference result.
 
         The APK service performs its own LAMDA feature extraction via apktool
         2.9.3, so the worker's extracted features are not used for ML inference.
-        The storage path is required; without it the APK cannot be scored.
+        The fallback service call exists only for callers that bypass the
+        worker; the normal path consumes the payload that ran under the pool's
+        timeout/RSS/tree-kill supervision.
         """
-        if not storage_path:
-            logger.warning("APK analysis has no storage path: %s", file_name)
-            return None, "no storage path for APK analysis", "unavailable"
-        try:
-            service = _apk_inference_service()
-            result = service.analyze(Path(storage_path))
-        except Exception as exc:  # noqa: BLE001 - service failure is reported
-            logger.warning(
-                "APK inference service unavailable for %s: %s", file_name, exc
-            )
-            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+        if apk_payload is None:
+            if not storage_path:
+                logger.warning("APK analysis has no storage path: %s", file_name)
+                return None, "no storage path for APK analysis", "unavailable"
+            try:
+                apk_payload = _apk_inference_service().analyze(Path(storage_path)).as_dict()
+            except Exception as exc:  # noqa: BLE001 - service failure is reported
+                logger.warning(
+                    "APK inference service unavailable for %s: %s", file_name, exc
+                )
+                return None, f"{type(exc).__name__}: {exc}", "unavailable"
 
-        if result.status == "completed" and result.prediction != "Inconclusive":
+        status = str(apk_payload.get("status") or "failed")
+        prediction = apk_payload.get("prediction")
+        if status == "completed" and prediction != "Inconclusive":
             from malguard.common.types import MLResult
 
             ml_result = MLResult(
-                prediction=1 if result.prediction == "Suspicious" else 0,
-                confidence=result.probability,
-                model_name=result.model,
-                model_version=result.model_version,
+                prediction=1 if prediction == "Suspicious" else 0,
+                confidence=apk_payload.get("probability"),
+                model_name=apk_payload.get("model"),
+                model_version=apk_payload.get("model_version"),
                 feature_importance={},
                 feature_importance_kind="unknown",
                 feature_importance_scope="global",
                 local_explanation=None,
                 feature_schema_id="apk_lamda_v030",
                 schema_id="apk_lamda_v030",
-                active_features=result.active_features,
-                feature_count=result.feature_count,
+                active_features=apk_payload.get("active_features"),
+                feature_count=apk_payload.get("feature_count"),
+                threshold=apk_payload.get("threshold"),
+                threshold_source=(
+                    "sidecar.threshold"
+                    if apk_payload.get("threshold") is not None
+                    else "estimator_default"
+                ),
+            )
+            governance = apk_payload.get("governance")
+            ml_result = self._govern_ml_result(
+                ml_result,
+                sidecar=governance if isinstance(governance, dict) else None,
             )
             logger.info(
                 "APK v0.3.0 scored %s: probability=%.4f threshold=%.4f prediction=%s",
                 file_name,
-                result.probability,
-                result.threshold,
-                result.prediction,
+                apk_payload.get("probability", 0.0),
+                apk_payload.get("threshold", 0.0),
+                prediction,
             )
             return ml_result, None, "predicted"
 
         # Inconclusive (e.g. zero active features) or failed.
-        ml_error = result.error or result.ml_error or "APK analysis produced no verdict"
-        outcome = "withheld" if result.status == "completed" else "unavailable"
+        ml_error = (
+            apk_payload.get("error")
+            or apk_payload.get("ml_error")
+            or "APK analysis produced no verdict"
+        )
+        outcome = "withheld" if status == "completed" else "unavailable"
         logger.info("APK v0.3.0 withheld for %s: %s", file_name, ml_error)
-        return None, ml_error, outcome
+        return None, str(ml_error), outcome
 
     def _predict_script(
         self, storage_path: str | None, file_name: str
@@ -1237,6 +1446,20 @@ class AnalysisExecutor:
                 feature_count=result.feature_count,
                 detected_language=result.detected_language,
                 language_eligible=result.language_eligible,
+                threshold=result.threshold,
+                threshold_source=(
+                    "sidecar.threshold"
+                    if result.threshold is not None
+                    else "estimator_default"
+                ),
+            )
+            ml_result = self._govern_ml_result(
+                ml_result,
+                sidecar=(
+                    result.governance
+                    if isinstance(result.governance, dict)
+                    else None
+                ),
             )
             logger.info(
                 "Script v0.1.0 scored %s: probability=%.4f threshold=%.4f "
@@ -1819,24 +2042,12 @@ class AnalysisExecutor:
         Returns one of "zip", "rar", "7z", "tar", "gzip" or None when the
         file is not a recognizable archive.
         """
-        try:
-            with open(path, "rb") as f:
-                header = f.read(262)
-        except OSError:
-            return None
-        if len(header) < 4:
-            return None
-        if header[:4] in (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"):
-            return "zip"
-        if header[:6] == b"Rar!\x1a\x07":
-            return "rar"
-        if header[:6] == b"7z\xBC\xAF\x27\x1C":
-            return "sevenzip"
-        if header[:2] == b"\x1f\x8b":
-            return "gzip"
-        if header[257:262] == b"ustar":
-            return "tar"
-        return None
+        from malguard.analyzers.archive.format import detect_archive_format
+
+        fmt = detect_archive_format(path)
+        # Historical target name for 7-Zip; the shared detector uses the
+        # short format key so analyzer and ML routing agree.
+        return "sevenzip" if fmt == "7z" else fmt
 
     def _predict_archive(
         self, storage_path: str | None, file_name: str
@@ -2106,13 +2317,14 @@ class AnalysisExecutor:
         """
         import json as _json
 
+        from malguard.ml.threshold import resolve_threshold
+
         try:
             meta = _json.loads(sidecar_path.read_text(encoding="utf-8-sig"))
-            threshold = meta.get("threshold")
-            if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
-                return None
-            value = float(threshold)
-            return value if 0.0 <= value <= 1.0 else None
+            # A declared but invalid threshold raises, and the caller withholds;
+            # it never falls back to the estimator default. A missing threshold
+            # returns None, which these legacy paths also treat as "withhold".
+            return resolve_threshold(meta).value
         except Exception:  # noqa: BLE001 - fail closed on any sidecar problem
             return None
 
@@ -2226,6 +2438,11 @@ class AnalysisExecutor:
                     "model_name": ml_result.model_name,
                     "model_version": ml_result.model_version,
                     "schema_id": ml_result.schema_id,
+                    "threshold": ml_result.threshold,
+                    "threshold_source": ml_result.threshold_source,
+                    "calibration_status": ml_result.calibration_status,
+                    "enforcement_eligible": ml_result.enforcement_eligible,
+                    "enforcement_reason": ml_result.enforcement_reason,
                 }
             )
         if ml_result is not None and getattr(ml_result, "fallback", None):
@@ -2327,6 +2544,22 @@ class AnalysisExecutor:
             "model_name": ml_result.model_name if ml_result else None,
             "model_version": ml_result.model_version if ml_result else None,
             "schema_id": (ml_result.schema_id if ml_result else None),
+            "threshold": (ml_result.threshold if ml_result else None),
+            "threshold_source": (ml_result.threshold_source if ml_result else None),
+            "calibration_status": (
+                ml_result.calibration_status if ml_result else None
+            ),
+            "enforcement_eligible": (
+                ml_result.enforcement_eligible if ml_result else None
+            ),
+            "enforcement_reason": (ml_result.enforcement_reason if ml_result else None),
+            "configured_enforcement_mode": (
+                ml_result.configured_enforcement_mode if ml_result else None
+            ),
+            "effective_enforcement_mode": (
+                ml_result.effective_enforcement_mode if ml_result else None
+            ),
+            "experimental": (ml_result.experimental if ml_result else None),
             "ml_error": ml_error,
         }
         risk: dict[str, Any] = {
@@ -2344,7 +2577,11 @@ class AnalysisExecutor:
         verdict: dict[str, Any] = {
             "verdict": _derived_verdict(ml_result),
             "status": AnalysisStatus.COMPLETED.value,
-            "is_malicious": (ml_result.prediction == 1) if ml_result else None,
+            "is_malicious": (
+                (ml_result.prediction == 1)
+                if ml_result is not None and ml_result.enforcement_eligible
+                else None
+            ),
         }
         return AnalysisEvidence(
             analysis_id=job.analysis_id,

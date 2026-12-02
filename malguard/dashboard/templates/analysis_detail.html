@@ -31,6 +31,9 @@
                failure. #}
             {% if result.ml_confidence is not none %}
             <span class="text-surface-600">Model score: <strong class="text-surface-900">{{ (result.ml_confidence * 100)|round(1) }}%</strong></span>
+            {% if result.ml_threshold is not none %}
+            <span class="text-surface-600">threshold: <strong class="text-surface-900">{{ '%.6f'|format(result.ml_threshold) }}</strong></span>
+            {% endif %}
             <span class="text-surface-300">|</span>
             {% endif %}
             <span class="text-surface-600">Model: <strong class="text-surface-900">{% if result.model_name %}{{ result.model_name }} v{{ result.model_version }}{% else %}none{% endif %}</strong></span>
@@ -49,7 +52,15 @@
             <span class="text-surface-300">|</span>
             <span class="text-surface-600">Date: <strong class="text-surface-900">{{ result.created_at[:10] if result.created_at else 'N/A' }}</strong></span>
         </div>
-        {% if result.ml_result and result.ml_result.model_name == 'apk_candidate_v0.3.0' %}
+        {% if result.ml_enforcement_eligible is not none and not result.ml_enforcement_eligible %}
+        <div class="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-3">
+            <p class="text-sm text-amber-800">
+                <strong>Advisory ML prediction.</strong> {{ result.ml_enforcement_reason }}
+                The raw prediction is recorded for analyst review; it does not set the system verdict.
+            </p>
+        </div>
+        {% endif %}
+        {% if result.model_name == 'apk_candidate_v0.3.0' %}
         <div class="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-3">
             <p class="text-sm text-amber-800">
                 <strong>Experimental static malware assessment.</strong> This result is not a definitive malware verdict.
@@ -121,11 +132,18 @@
         {% if result.verdict == 'inconclusive' %}
         <div class="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-3">
             <p class="text-sm text-amber-800">
+                {% if result.ml_prediction is not none %}
+                <strong>Advisory model prediction.</strong>
+                {% if result.ml_enforcement_reason %}{{ result.ml_enforcement_reason }}.{% endif %}
+                The model score is recorded for analyst review; it does not set the system verdict.
+                {% if result.is_scored %}The risk score below comes from the rule-based risk engine only.{% endif %}
+                {% else %}
                 <strong>No model verdict for this file.</strong>
                 {% if result.ml_error %}{{ result.ml_error }}{% else %}Machine-learning inference was not performed, so no malware probability is reported.{% endif %}
                 {% if result.is_scored %}The risk score below comes from the rule-based risk engine only.{% else %}No risk score was produced either, so this file has no score at all.{% endif %}
                 {% if result.file_type == 'macho' %}
                 Mach-O files are statically analyzed only; no compatible validated Mach-O ML model is registered.
+                {% endif %}
                 {% endif %}
             </p>
             {% if ml_declined %}

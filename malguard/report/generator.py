@@ -192,6 +192,36 @@ class ReportGenerator:
                     self.styles["Normal"],
                 )
             )
+            if result.ml_result.threshold is not None:
+                story.append(
+                    Paragraph(
+                        f"Decision threshold: {result.ml_result.threshold:.6f} "
+                        f"(source: {_text(result.ml_result.threshold_source)}). "
+                        "The model score is compared with this frozen threshold; "
+                        "it is not a calibrated real-world likelihood.",
+                        self.styles["Normal"],
+                    )
+                )
+            if not result.ml_result.enforcement_eligible:
+                story.append(
+                    Paragraph(
+                        "<b>Advisory model output.</b> "
+                        + _text(
+                            result.ml_result.enforcement_reason
+                            or "This model is not approved for enforcement."
+                        )
+                        + " The prediction is recorded for analyst review and is "
+                        "not the system verdict.",
+                        self.styles["Normal"],
+                    )
+                )
+            if result.verdict_reason:
+                story.append(
+                    Paragraph(
+                        f"System verdict reason: {_text(result.verdict_reason)}",
+                        self.styles["Normal"],
+                    )
+                )
             story.append(
                 Paragraph(
                     f"Format: {_text((result.file_type or 'unknown').upper())}"
@@ -234,6 +264,119 @@ class ReportGenerator:
                     f"ML inference: not performed ({_text(reason)})", self.styles["Normal"]
                 )
             )
+        story.append(Spacer(1, 0.15 * inch))
+        return story
+
+    @staticmethod
+    def _authenticode_reason_label(reason: object) -> str:
+        """Operator wording for the verification reason code.
+
+        Unknown codes are passed through verbatim -- they are the extractor's
+        own labels, never a claim invented here.
+        """
+        return {
+            "successful": "Digest verified",
+            "invalid_digest": "Invalid digest (file contents do not match the signature)",
+            "certificate_error": "Certificate verification error",
+            "countersigner_error": "Countersignature verification error",
+            "inconsistent_digest_algorithm": "Inconsistent digest algorithm",
+            "parse_error": "Signature could not be parsed",
+            "not_applicable": "Not applicable (no signature)",
+        }.get(str(reason or ""), str(reason or "Not available"))
+
+    def _authenticode_section(self, result: AnalysisResult) -> list:
+        """Authenticode presence, integrity, signer and program name, or an
+        explicit absence.
+
+        Presence (certificates are embedded) and integrity (the digest matches
+        the file) are different claims and are printed on separate lines. A
+        valid signature is evidence, never a benign verdict.
+        """
+        if result.file_type != "pe":
+            return []
+        story: list = [Paragraph("Authenticode Signature", self.styles["Heading2"])]
+        record = result.authenticode
+        if not isinstance(record, dict):
+            story.append(
+                Paragraph(
+                    "Not available. This analysis has no recorded Authenticode "
+                    "verification result, so no signature claim is made.",
+                    self.styles["Normal"],
+                )
+            )
+            story.append(Spacer(1, 0.15 * inch))
+            return story
+
+        num_certs = record.get("num_certs")
+        try:
+            present = int(num_certs or 0) > 0
+        except (TypeError, ValueError):
+            present = False
+        integrity = str(record.get("signature_integrity") or "unavailable")
+        if not present:
+            integrity = "not_applicable"
+        story.append(
+            Paragraph(
+                f"Signature: {'Present' if present else 'Absent'}",
+                self.styles["Normal"],
+            )
+        )
+        story.append(
+            Paragraph(f"Integrity: {_text(integrity)}", self.styles["Normal"])
+        )
+        story.append(
+            Paragraph(
+                "Verification reason: "
+                + _text(self._authenticode_reason_label(record.get("signature_reason"))),
+                self.styles["Normal"],
+            )
+        )
+        signer = record.get("signer_name")
+        story.append(
+            Paragraph(
+                f"Signer: {_text(signer) if signer else 'Not available'}",
+                self.styles["Normal"],
+            )
+        )
+        program = record.get("program_name")
+        story.append(
+            Paragraph(
+                f"Program name: {_text(program) if program else 'Not available'}",
+                self.styles["Normal"],
+            )
+        )
+        if present:
+            story.append(
+                Paragraph(
+                    f"Certificates: {num_certs}; chain depth "
+                    f"{record.get('chain_max_depth', 0)}; self-signed: "
+                    f"{'yes' if record.get('self_signed') else 'no'}",
+                    self.styles["Normal"],
+                )
+            )
+            signed_at = record.get("latest_signing_time")
+            try:
+                signed_at_value = float(signed_at or 0)
+            except (TypeError, ValueError):
+                signed_at_value = 0.0
+            if signed_at_value > 0:
+                story.append(
+                    Paragraph(
+                        "Signing time: "
+                        + datetime.fromtimestamp(signed_at_value).strftime(
+                            "%Y-%m-%d %H:%M:%S"
+                        ),
+                        self.styles["Normal"],
+                    )
+                )
+        story.append(
+            Paragraph(
+                "A valid signature states that the signature matches the file. It "
+                "is not a malware verdict, and an invalid signature is evidence, "
+                "not proof of malware.",
+                self.styles["Italic"],
+            )
+        )
         story.append(Spacer(1, 0.15 * inch))
         return story
 
@@ -521,6 +664,7 @@ class ReportGenerator:
         story.append(Spacer(1, 0.15 * inch))
 
         story.extend(self._ml_section(result))
+        story.extend(self._authenticode_section(result))
         story.extend(self._capability_section(result))
 
         story.extend(self._shap_section(result))

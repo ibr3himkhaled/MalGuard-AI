@@ -156,10 +156,16 @@ def test_uploaded_analysis_always_reports_a_known_verdict(
     payload = wait_for_analysis(client, created.json()["analysis_id"])
 
     assert payload["verdict"] in VERDICTS
-    if payload["verdict"] in ("inconclusive", "failed"):
+    if payload["ml_prediction"] is None:
         assert payload["ml_confidence"] is None
     else:
         assert payload["ml_confidence"] is not None
+        if payload["ml_enforcement_eligible"]:
+            assert payload["verdict"] in ("malicious", "benign")
+        else:
+            # A scored but unapproved model is advisory, not terminal.
+            assert payload["verdict"] == "inconclusive"
+            assert payload["verdict_reason"]
 
 
 def test_stage_events_do_not_report_percentages(client, monkeypatch) -> None:
@@ -222,7 +228,8 @@ def test_dashboard_stats_distinguish_benign_from_inconclusive(
 
     html = client.get("/dashboard").text
 
-    assert "Inconclusive / Failed" in html
+    assert "Inconclusive" in html
+    assert "Failed" in html
     assert "Safe Files" not in html
     assert "stats.clean" not in html
 

@@ -97,6 +97,10 @@ class RiskEngine:
         if (
             ml_result is not None
             and ml_result.prediction == 1
+            # An advisory (non-enforceable) prediction is recorded on the ML
+            # result, but it is not used as a threat signal here: the model was
+            # not approved to make that claim.
+            and ml_result.enforcement_eligible
             and not ml_result.report_only
         ):
             label = "malicious"

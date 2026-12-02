@@ -18,8 +18,10 @@ from config.settings import settings
 from malguard.common.utils.file_utils import safe_ensure_dir
 from malguard.core.exceptions import ModelIntegrityError
 from malguard.ml.capability import InvalidActivationMetadata, parse_is_active
+from malguard.ml.enforcement import EnforcementDecision, decide_enforcement
 from malguard.ml.pe_subtypes import parse_supported_subtypes
 from malguard.ml.provenance import sha256_bytes, sha256_file, verify_binding
+from malguard.ml.threshold import calibration_status, resolve_threshold
 
 
 class ModelRegistrationError(RuntimeError):
@@ -287,6 +289,7 @@ class ModelRecord:
         file_path: str = "",
         provenance: dict[str, Any] | None = None,
         supported_pe_subtypes: tuple[str, ...] = (),
+        sidecar: dict[str, Any] | None = None,
     ) -> None:
         self.name = name
         self.version = version
@@ -299,6 +302,34 @@ class ModelRecord:
         #: M8 evidence metadata: schema id, artifact digest, per-metric
         #: evidence class. Absent on sidecars written before M8.
         self.provenance = provenance or {}
+        #: The sidecar's own serving declarations. ``sidecar`` is the full
+        #: metadata block; the fields below are the subset every serving path
+        #: needs, read once here so they cannot drift between callers.
+        meta = sidecar or {}
+        declaration = resolve_threshold(meta, provenance=self.provenance)
+        self.threshold: float | None = declaration.value
+        self.threshold_source: str = declaration.source
+        self.calibration_status: str = calibration_status(self.provenance)
+        self.is_active: bool = False
+        if meta:
+            try:
+                self.is_active = bool(parse_is_active(meta))
+            except InvalidActivationMetadata:
+                # Invalid activation metadata is not "active". Serving will
+                # still refuse; this flag only feeds the enforcement decision.
+                self.is_active = False
+        self.report_only: bool = meta.get("report_only") is True
+        self.experimental: bool = bool(
+            meta.get("experimental") or meta.get("experimental_candidate")
+        )
+        self.evidence_class: str = str(
+            self.provenance.get("worst_evidence_class") or ""
+        )
+        self.enforcement: EnforcementDecision = decide_enforcement(
+            meta,
+            evidence_class=self.evidence_class,
+            is_active=self.is_active,
+        )
         #: PE subtypes this model was trained and measured on (PE Sprint 2).
         #:
         #: **Empty means "not declared", which routing treats as "supports
@@ -658,6 +689,7 @@ class ModelRegistry:
             # restart -- a PE model that refused every upload in the process that
             # registered it, and worked fine in the next one.
             supported_pe_subtypes=subtype_values,
+            sidecar=metadata,
         )
         cache_key = f"{name}:{version}"
         self._cache[cache_key] = record
@@ -831,6 +863,7 @@ class ModelRegistry:
             file_path=str(model_path),
             provenance=provenance if isinstance(provenance, dict) else None,
             supported_pe_subtypes=tuple(str(s) for s in declared),
+            sidecar=metadata,
         )
         self._cache[cache_key] = record
         return record
@@ -845,7 +878,7 @@ class ModelRegistry:
         unpickling a tree of estimators.
         """
         report: list[dict[str, Any]] = []
-        for meta_path in sorted(self.model_dir.glob("*.json")):
+        for meta_path in self._iter_sidecar_paths():
             metadata = json.loads(meta_path.read_text())
             prov = metadata.get("provenance") or {}
             artifact = meta_path.with_suffix(".joblib")
@@ -870,7 +903,7 @@ class ModelRegistry:
     def verify_bindings(self) -> dict[str, bool]:
         """Map of sidecar name -> whether its artifact digest still matches."""
         out: dict[str, bool] = {}
-        for meta_path in sorted(self.model_dir.glob("*.json")):
+        for meta_path in self._iter_sidecar_paths():
             artifact = meta_path.with_suffix(".joblib")
             if not artifact.exists():
                 out[meta_path.name] = False
@@ -880,16 +913,43 @@ class ModelRegistry:
         return out
 
     def get_active_for_analyzer(self, target_analyzer: str) -> ModelRecord | None:
-        for meta_path in self.model_dir.glob("*.json"):
+        """The incumbent active model for ``target_analyzer``.
+
+        Filesystem order is not a selection policy: adding the three-algorithm
+        comparison candidates changed which active sidecar was returned first.
+        Incumbents take precedence over the report-only ``*_unified_candidate``
+        comparisons, and full-enforcement models over report-only ones, so the
+        served model never changes merely because a comparison model was added.
+        """
+        active: list[dict] = []
+        for meta_path in self._iter_sidecar_paths():
             metadata = json.loads(meta_path.read_text())
             if (
                 metadata.get("target_analyzer") == target_analyzer
                 and metadata.get("is_active")
             ):
-                return self.load(
-                    metadata["name"], metadata["version"]
-                )
-        return None
+                active.append(metadata)
+        if not active:
+            return None
+        incumbents = [
+            m for m in active
+            if not str(m.get("name") or "").endswith("_unified_candidate")
+        ]
+        pool = incumbents or active
+        full = [
+            m for m in pool
+            if not (m.get("report_only") or m.get("experimental"))
+        ]
+        candidates = full or pool
+
+        def version_key(meta: dict) -> tuple[int, ...]:
+            return tuple(
+                int(part) if part.isdigit() else 0
+                for part in str(meta.get("version") or "").split(".")
+            )
+
+        chosen = max(candidates, key=version_key)
+        return self.load(chosen["name"], chosen["version"])
 
     # ------------------------------------------------------- identity helpers
 
@@ -1065,13 +1125,17 @@ class ModelRegistry:
 
         return mismatches
 
-    def _iter_model_sidecars(self):
-        """Yield ``(path, metadata)`` for sidecars, skipping non-model JSON."""
+    def _iter_sidecar_paths(self):
+        """Yield only paths named like model sidecars, never config JSON."""
         from malguard.ml.discovery import is_sidecar_name
 
         for meta_path in sorted(self.model_dir.glob("*.json")):
-            if not is_sidecar_name(meta_path):
-                continue
+            if is_sidecar_name(meta_path):
+                yield meta_path
+
+    def _iter_model_sidecars(self):
+        """Yield ``(path, metadata)`` for readable sidecars, skipping non-model JSON."""
+        for meta_path in self._iter_sidecar_paths():
             try:
                 meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
             except (OSError, UnicodeDecodeError, json.JSONDecodeError):
@@ -1781,7 +1845,7 @@ class ModelRegistry:
 
     def list_models(self, target_analyzer: str | None = None) -> list[dict[str, Any]]:
         models = []
-        for meta_path in self.model_dir.glob("*.json"):
+        for meta_path in self._iter_sidecar_paths():
             metadata = json.loads(meta_path.read_text())
             if target_analyzer and metadata.get("target_analyzer") != target_analyzer:
                 continue
