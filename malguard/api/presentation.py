@@ -18,6 +18,7 @@ from malguard.api.schemas import (
     LocalExplanationSchema,
     RiskFindingSchema,
 )
+from malguard.common.display import static_analysis, static_analysis_label
 from malguard.common.types import AnalysisResult
 
 
@@ -82,6 +83,7 @@ def _confidence_semantics(ml) -> str | None:
 def build_analysis_response(analysis_id: str, result: AnalysisResult) -> AnalysisResponse:
     ml = result.ml_result
     risk = result.risk_result
+    static_status, static_reason = static_analysis(result)
 
     return AnalysisResponse(
         analysis_id=analysis_id,
@@ -100,6 +102,11 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         # every queued, failed and format-unsupported result.
         risk_score=risk.score if result.is_scored else None,
         is_scored=result.is_scored,
+        # Static-analysis state is derived from extraction provenance, not from
+        # the risk score: a zero score is also what an unscored run returns.
+        static_analysis_status=static_status,
+        static_analysis_reason=static_reason,
+        static_analysis_label=static_analysis_label(static_status),
         risk_level=risk.level,
         risk_score_basis=risk.score_basis,
         ml_prediction=ml.prediction if ml else None,

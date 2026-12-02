@@ -73,11 +73,11 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
             value: <span className="text-[12px] text-foreground">{capability_label}</span>,
           },
           {
-            label: 'Model prediction',
+            label: 'Model Prediction',
             value: <span className="mg-mono">{capitalise(result.ml_predicted_class)}</span>,
           },
           {
-            label: 'Prediction status',
+            label: 'Prediction Status',
             value: <span className="mg-mono">{capitalise(result.ml_prediction_status)}</span>,
           },
           {
@@ -93,7 +93,7 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
             ),
           },
           {
-            label: 'Malicious-class probability',
+            label: 'Malicious-class Probability',
             value: (
               <span className="mg-mono" title={result.ml_confidence_semantics ?? undefined}>
                 {formatPercent(result.ml_confidence)}
@@ -111,7 +111,7 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
           ...(result.ml_threshold != null
             ? [
                 {
-                  label: 'Decision threshold',
+                  label: 'Decision Threshold',
                   value: (
                     <span className="mg-mono">
                       {formatPercent(result.ml_threshold)}

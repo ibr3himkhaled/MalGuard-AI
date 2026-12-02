@@ -287,10 +287,10 @@ class TestReportExplanationContract:
             ),
             tmp_path,
         ))
-        assert "Verdict:FAILED" in text
+        assert "Verdict:Failed" in text
         # The verdict token itself must not be a positive or negative call.
-        verdict = text.split("Verdict:", 1)[1][: len("FAILED")]
-        assert verdict == "FAILED"
+        verdict = text.split("Verdict:", 1)[1][: len("Failed")]
+        assert verdict == "Failed"
         assert "mustnotbereadas" in text
         # The failure itself has to be visible, not just the absence of a verdict.
         assert "analyzercrashed" in text
@@ -380,7 +380,7 @@ class TestReportExplanationContract:
         ))
         # The report still builds and still shows the file it analysed.
         assert "onerror" in text
-        assert "Verdict:INCONCLUSIVE" in text
+        assert "Verdict:Inconclusive" in text
 
     def test_summary_counts_verdicts_and_excludes_unscored_from_the_average(
         self, tmp_path: Path

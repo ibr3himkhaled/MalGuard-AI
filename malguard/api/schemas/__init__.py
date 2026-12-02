@@ -102,6 +102,13 @@ class AnalysisResponse(BaseModel):
     #: named discriminator is easier to use correctly than two rules inferred
     #: from a nullable float.
     is_scored: bool = True
+    #: What static analysis actually produced: ``findings`` (a populated
+    #: breakdown), ``completed_empty`` (extraction completed, nothing scored),
+    #: ``incomplete``, ``not_performed`` or ``unavailable``. Derived from
+    #: extraction provenance, not from the risk score.
+    static_analysis_status: str | None = None
+    static_analysis_reason: str | None = None
+    static_analysis_label: str | None = None
     risk_level: str
     ml_prediction: int | None
     ml_confidence: float | None

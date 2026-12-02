@@ -83,7 +83,7 @@ export function verdictTone(value: string | null | undefined): Tone {
 /** Human wording for an outcome; the API value keeps the machine spelling. */
 export function verdictLabel(value: string | null | undefined): string {
   switch ((value ?? '').toLowerCase()) {
-    case 'low_risk': return 'Low risk'
+    case 'low_risk': return 'Low Risk'
     case 'suspicious': return 'Suspicious'
     default: return (value ?? '').replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
   }

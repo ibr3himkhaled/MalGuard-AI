@@ -311,6 +311,9 @@ export interface AnalysisResult {
   is_malicious: boolean | null
   risk_score: number | null
   is_scored: boolean
+  static_analysis_status: string | null
+  static_analysis_reason: string | null
+  static_analysis_label: string | null
   risk_level: string
   ml_prediction: number | null
   ml_confidence: number | null

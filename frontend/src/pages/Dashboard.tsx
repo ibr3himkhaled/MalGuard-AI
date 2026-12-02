@@ -59,7 +59,7 @@ function DashboardContent() {
   const segments: Array<{ label: string; value: number; tone: Tone }> = [
     { label: 'Malicious', value: stats.malicious, tone: 'critical' },
     { label: 'Suspicious', value: stats.suspicious, tone: 'warning' },
-    { label: 'Low risk', value: stats.low_risk, tone: 'neutral' },
+    { label: 'Low Risk', value: stats.low_risk, tone: 'neutral' },
     { label: 'Benign', value: stats.benign, tone: 'success' },
     { label: 'Inconclusive', value: stats.inconclusive, tone: 'warning' },
     { label: 'Failed', value: stats.failed, tone: 'high' },

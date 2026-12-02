@@ -12,6 +12,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 from config.settings import settings
 from malguard.common.constants import EVIDENCE_MODEL_SIGNAL
+from malguard.common.display import outcome_label, static_analysis, static_analysis_label
 from malguard.common.types import AnalysisResult
 from malguard.common.utils.file_utils import safe_ensure_dir
 from malguard.ml.capability_view import (
@@ -161,10 +162,7 @@ class ReportGenerator:
         story: list = [
             Paragraph("Detection Result", self.styles["Heading2"]),
             Paragraph(
-                "Verdict: "
-                + {"LOW_RISK": "LOW RISK", "SUSPICIOUS": "SUSPICIOUS"}.get(
-                    result.verdict.upper(), result.verdict.upper()
-                ),
+                "Verdict: " + outcome_label(result.verdict),
                 self.styles["Normal"],
             ),
         ]
@@ -186,9 +184,26 @@ class ReportGenerator:
             )
             predicted = result.ml_result.effective_prediction
             predicted_text = (
-                "not available"
+                "Not available"
                 if predicted is None
-                else ("malicious" if predicted == 1 else "benign")
+                else ("Malicious" if predicted == 1 else "Benign")
+            )
+            story.append(
+                Paragraph(
+                    f"Model prediction: {predicted_text}",
+                    self.styles["Normal"],
+                )
+            )
+            story.append(
+                Paragraph(
+                    "Prediction status: "
+                    + (
+                        "Advisory"
+                        if result.ml_result.prediction_is_advisory
+                        else "Enforced"
+                    ),
+                    self.styles["Normal"],
+                )
             )
             story.append(
                 Paragraph(
@@ -220,10 +235,34 @@ class ReportGenerator:
                     self.styles["Normal"],
                 )
             )
+            story.append(
+                Paragraph(
+                    "Calibration: "
+                    + (
+                        "Calibrated"
+                        if result.ml_result.calibration_status == "calibrated"
+                        else "Not recorded"
+                    ),
+                    self.styles["Normal"],
+                )
+            )
+            story.append(
+                Paragraph(
+                    "Effective enforcement mode: "
+                    + (
+                        "Report-only"
+                        if result.ml_result.effective_enforcement_mode == "report_only"
+                        else "Enforced"
+                        if result.ml_result.effective_enforcement_mode
+                        else "Not available"
+                    ),
+                    self.styles["Normal"],
+                )
+            )
             if result.ml_result.threshold is not None:
                 story.append(
                     Paragraph(
-                        f"Decision threshold: {result.ml_result.threshold:.6f} "
+                        f"Decision threshold: {result.ml_result.threshold:.1%} "
                         f"(source: {_text(result.ml_result.threshold_source)}). "
                         "The model score is compared with this frozen threshold; "
                         "it is not a calibrated real-world likelihood.",
@@ -758,14 +797,16 @@ class ReportGenerator:
             )
             story.append(table)
             story.append(Spacer(1, 0.15 * inch))
-        elif result.verdict in {"failed", "inconclusive"}:
+        else:
+            static_status, static_reason = static_analysis(result)
             story.append(
                 Paragraph(
-                    "No risk breakdown is available: no file properties were scored. A "
-                    "missing breakdown is not an absence of risk.",
-                    self.styles["Italic"],
+                    _text(static_analysis_label(static_status)),
+                    self.styles["Normal"],
                 )
             )
+            if static_reason:
+                story.append(Paragraph(_text(static_reason), self.styles["Italic"]))
             story.append(Spacer(1, 0.15 * inch))
 
         story.append(Paragraph("Explanation", self.styles["Heading2"]))
@@ -859,7 +900,7 @@ class ReportGenerator:
                 [
                     r.file_name[:30],
                     r.file_type.upper(),
-                    r.verdict.title(),
+                    outcome_label(r.verdict),
                     f"{r.risk_result.score:.0f}" if _is_scored(r) else NOT_SCORED,
                     date_str,
                 ]

@@ -122,7 +122,7 @@ def test_dashboard_stat_tiles_are_labelled(client) -> None:
         "Files analysed",
         "Malicious",
         "Suspicious",
-        "Low risk",
+        "Low Risk",
         "Benign",
         "Inconclusive",
         "Failed",

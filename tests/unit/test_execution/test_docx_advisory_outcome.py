@@ -265,6 +265,14 @@ def _store_docx_outcome(analysis_id: str) -> tuple[MLResult, RiskResult]:
         system_outcome=outcome.outcome,
         outcome_reason=outcome.reason,
         outcome_evidence=list(outcome.findings) or None,
+        analysis_evidence={
+            "sections": {
+                "extraction": {
+                    "recorded": True,
+                    "content": {"status": "complete", "observed_count": 28},
+                }
+            }
+        },
         # The executor persists this policy block beside the prediction; without
         # it a reload would fall back to the dataclass defaults.
         ml_governance={
@@ -334,20 +342,32 @@ def test_docx_low_risk_survives_reload_api_dashboard_and_report(client) -> None:
     assert payload["ml_confidence"] == pytest.approx(0.652038)
     assert payload["ml_enforcement_eligible"] is False
     assert payload["ml_effective_enforcement_mode"] == "report_only"
+    assert payload["static_analysis_status"] == "completed_empty"
+    assert payload["static_analysis_label"] == (
+        "Static analysis completed — no risk findings recorded."
+    )
     assert "malicious" in payload["ml_confidence_semantics"].lower()
     assert payload["verdict_reason"] == restored.outcome_reason
 
     dashboard = client.get(f"/dashboard/analysis/{analysis_id}").text
-    assert "Low risk" in dashboard
+    assert "Low Risk" in dashboard
+    assert "low_risk" not in dashboard
+    assert "Static analysis completed — no risk findings recorded." in dashboard
     assert "below the medium-risk threshold" in dashboard
 
     report = client.get(f"/api/v1/reports/{analysis_id}/download")
     assert report.status_code == 200
     assert report.content.startswith(b"%PDF-")
     text = _pdf_text(report.content)
-    assert "Verdict: LOW RISK" in text
+    assert "Verdict: Low Risk" in text
     assert "probability of the malicious class" in text
-    assert "Predicted class: malicious" in text
+    assert "Model prediction: Malicious" in text
+    assert "Prediction status: Advisory" in text
+    assert "Predicted class: Malicious" in text
+    assert "Decision threshold: 50.0%" in text
+    assert "Calibration: Not recorded" in text
+    assert "Effective enforcement mode: Report-only" in text
+    assert "Static analysis completed" in text
 
 
 def test_historical_record_keeps_the_outcome_it_was_stored_with(client) -> None:

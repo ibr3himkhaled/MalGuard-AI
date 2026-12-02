@@ -126,57 +126,66 @@ function VerdictHero({ workspace }: { workspace: AnalysisWorkspace }) {
   )
 }
 
+const STATIC_STATE_FALLBACK: Record<string, string> = {
+  completed_empty: 'Static analysis completed — no risk findings recorded.',
+  incomplete: 'Static analysis incomplete',
+  not_performed: 'Static analysis not performed',
+  unavailable: 'Static analysis evidence unavailable',
+}
+
 export function StaticFindings({
   breakdown,
-  isScored,
+  status,
+  label,
+  reason,
 }: {
   breakdown: RiskFinding[]
-  isScored: boolean
+  status?: string | null
+  label?: string | null
+  reason?: string | null
 }) {
-  if (!isScored) {
-    return <NotRecorded integration="Static findings" />
-  }
-  if (!breakdown || breakdown.length === 0) {
+  if (breakdown && breakdown.length > 0) {
     return (
       <Panel title="Static findings" eyebrow="Risk breakdown">
-        <p className="text-[12px] text-text-subtle">
-          Static analysis completed and recorded no scoring findings. Nothing crossed a risk
-          threshold; this is not a clean verdict.
-        </p>
+        <div className="mg-table-wrap">
+          <Table>
+            <TableCaption>Risk factors contributing to the verdict</TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Factor</TableHead>
+                <TableHead className="w-20">Category</TableHead>
+                <TableHead className="text-right w-24">Contribution</TableHead>
+                <TableHead className="w-20">Severity</TableHead>
+                <TableHead>Evidence</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {breakdown.map((finding) => (
+                <TableRow key={finding.factor_name}>
+                  <TableCell className="mg-mono">{finding.factor_name}</TableCell>
+                  <TableCell className="font-mono text-[10.5px] text-ink-3">{finding.category}</TableCell>
+                  <TableCell className="mg-mono text-right">{signed(finding.contribution)}</TableCell>
+                  <TableCell>
+                    <StatusBadge tone={toneForRisk(finding.severity)}>
+                      {capitalize(finding.severity)}
+                    </StatusBadge>
+                  </TableCell>
+                  <TableCell className="text-[11px] text-ink-2">{finding.evidence}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       </Panel>
     )
   }
+  const message = label ?? STATIC_STATE_FALLBACK[status ?? 'unavailable']
   return (
     <Panel title="Static findings" eyebrow="Risk breakdown">
-      <div className="mg-table-wrap">
-        <Table>
-          <TableCaption>Risk factors contributing to the verdict</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Factor</TableHead>
-              <TableHead className="w-20">Category</TableHead>
-              <TableHead className="text-right w-24">Contribution</TableHead>
-              <TableHead className="w-20">Severity</TableHead>
-              <TableHead>Evidence</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {breakdown.map((finding) => (
-              <TableRow key={finding.factor_name}>
-                <TableCell className="mg-mono">{finding.factor_name}</TableCell>
-                <TableCell className="font-mono text-[10.5px] text-ink-3">{finding.category}</TableCell>
-                <TableCell className="mg-mono text-right">{signed(finding.contribution)}</TableCell>
-                <TableCell>
-                  <StatusBadge tone={toneForRisk(finding.severity)}>
-                    {capitalize(finding.severity)}
-                  </StatusBadge>
-                </TableCell>
-                <TableCell className="text-[11px] text-ink-2">{finding.evidence}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+      <p className="text-[12px] text-text-subtle">{message}</p>
+      {status === 'incomplete' && reason && (
+        <p className="mt-1 text-[11px] text-text-subtle">{reason}</p>
+      )}
     </Panel>
   )
 }
@@ -342,7 +351,7 @@ function RescanHistory({ analysisId }: { analysisId: string }) {
                 <TableCell className="font-mono text-[11px]">{r.completed_at || r.created_at || "—"}</TableCell>
                 <TableCell className="font-mono text-[11px]">{r.status}</TableCell>
                 <TableCell className="font-mono text-[11px]">{r.change_classification}</TableCell>
-                <TableCell className="font-mono text-[11px]">{`${r.original_verdict || "?"} -> ${r.rescan_verdict || "?"}`}</TableCell>
+                <TableCell className="font-mono text-[11px]">{`${r.original_verdict ? verdictLabel(r.original_verdict) : "?"} -> ${r.rescan_verdict ? verdictLabel(r.rescan_verdict) : "?"}`}</TableCell>
                 <TableCell className="font-mono text-[11px]">{`${r.original_risk_score ?? "?"} -> ${r.rescan_risk_score ?? "?"}`}</TableCell>
               </TableRow>
             ))}
@@ -490,7 +499,7 @@ function AnalysisDetailContent() {
           </PanelReveal>
         </div>
         <div className="space-y-4 lg:col-span-8">
-          <PanelReveal><StaticFindings breakdown={result.breakdown} isScored={result.is_scored} /></PanelReveal>
+          <PanelReveal><StaticFindings breakdown={result.breakdown} status={result.static_analysis_status} label={result.static_analysis_label} reason={result.static_analysis_reason} /></PanelReveal>
           <PanelReveal><TopFeatures features={workspace.top_features} /></PanelReveal>
           <PanelReveal><AttributionPanel analysisId={analysisId} /></PanelReveal>
           <PanelReveal><RescanHistory analysisId={analysisId} /></PanelReveal>

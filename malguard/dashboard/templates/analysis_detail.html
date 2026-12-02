@@ -20,7 +20,7 @@
             <span class="text-surface-300">|</span>
             <span class="text-surface-600">Verdict:
                 <strong class="{% if result.verdict == 'malicious' %}text-red-600{% elif result.verdict == 'benign' or result.verdict == 'low_risk' %}text-green-600{% elif result.verdict == 'failed' %}text-red-600{% else %}text-amber-600{% endif %}">
-                    {% if result.verdict == 'low_risk' %}Low risk{% elif result.verdict == 'suspicious' %}Suspicious &mdash; needs review{% else %}{{ result.verdict|capitalize }}{% endif %}
+                    {{ result.verdict|outcome_label }}
                 </strong>
             </span>
             <span class="text-surface-300">|</span>
@@ -31,10 +31,12 @@
                failure. #}
             {% if result.ml_confidence is not none %}
             <span class="text-surface-600" title="{{ result.ml_confidence_semantics or '' }}">Model score: <strong class="text-surface-900">{{ (result.ml_confidence * 100)|round(1) }}%</strong> <span class="text-xs text-surface-500">malicious-class probability{% if result.ml_calibration_status and result.ml_calibration_status != 'calibrated' %}, uncalibrated{% endif %}</span></span>
-            <span class="text-surface-600">Predicted class: <strong class="text-surface-900">{{ result.ml_predicted_class or 'unknown' }}</strong></span>
+            <span class="text-surface-600">Model prediction: <strong class="text-surface-900">{{ result.ml_predicted_class|title if result.ml_predicted_class else 'Not available' }}</strong>{% if result.ml_prediction_status %} <span class="text-xs text-surface-500">({{ result.ml_prediction_status|capitalize }})</span>{% endif %}</span>
             {% if result.ml_threshold is not none %}
-            <span class="text-surface-600">threshold: <strong class="text-surface-900">{{ '%.6f'|format(result.ml_threshold) }}</strong></span>
+            <span class="text-surface-600">threshold: <strong class="text-surface-900">{{ '%.1f%%'|format(result.ml_threshold * 100) }}</strong></span>
             {% endif %}
+            <span class="text-surface-600">Calibration: <strong class="text-surface-900">{% if result.ml_calibration_status == 'calibrated' %}Calibrated{% else %}Not recorded{% endif %}</strong></span>
+            <span class="text-surface-600">Enforcement: <strong class="text-surface-900">{% if result.ml_effective_enforcement_mode == 'report_only' %}Report-only{% elif result.ml_effective_enforcement_mode %}Enforced{% else %}Not available{% endif %}</strong></span>
             <span class="text-surface-300">|</span>
             {% endif %}
             <span class="text-surface-600">Model: <strong class="text-surface-900">{% if result.model_name %}{{ result.model_name }} v{{ result.model_version }}{% else %}none{% endif %}</strong></span>
@@ -167,7 +169,7 @@
         {% elif result.verdict == 'low_risk' %}
         <div class="mt-3 bg-surface-50 border border-surface-200 rounded-lg p-3">
             <p class="text-sm text-surface-700">
-                <strong>Low risk.</strong>
+                <strong>Low Risk.</strong>
                 {% if result.verdict_reason %}{{ result.verdict_reason }}{% else %}The static score is below the medium-risk threshold. This is an assessment of risk, not a confirmation that the file is clean.{% endif %}
             </p>
         </div>
@@ -338,7 +340,7 @@
                    populated ``breakdown``, and rendering it as a risk
                    decomposition attributes a score to an analysis that never
                    produced one. #}
-                {% if result.is_scored and result.breakdown %}
+                {% if result.breakdown %}
                 <div class="space-y-3">
                     {% for finding in result.breakdown|sort(attribute='contribution', reverse=true) %}
                     <div class="flex items-center justify-between">
@@ -360,13 +362,20 @@
                     <p class="text-xs text-surface-500 pl-6 -mt-1">{{ finding.description }}</p>
                     {% endfor %}
                 </div>
-                {% elif not result.is_scored %}
-                <div class="bg-surface-50 border border-surface-200 rounded-lg p-3">
-                    <p class="text-sm text-surface-600"><strong>No risk score was produced for this file.</strong></p>
-                    <p class="text-xs text-surface-500 mt-1">A risk score is only reported when properties were actually extracted and scored. A missing score is not a low score.</p>
+                {% elif result.static_analysis_status == 'completed_empty' %}
+                <p class="text-surface-500 text-sm">{{ result.static_analysis_label }}</p>
+                {% elif result.static_analysis_status == 'incomplete' %}
+                <div class="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                    <p class="text-sm text-surface-700"><strong>{{ result.static_analysis_label }}</strong></p>
+                    {% if result.static_analysis_reason %}<p class="text-xs text-surface-500 mt-1">{{ result.static_analysis_reason }}</p>{% endif %}
                 </div>
+                {% elif result.static_analysis_status == 'not_performed' %}
+                <p class="text-surface-500 text-sm">{{ result.static_analysis_label }}{% if result.static_analysis_reason %} — {{ result.static_analysis_reason }}{% endif %}</p>
                 {% else %}
-                <p class="text-surface-500 text-sm">No risk factors were identified: the file properties were extracted and none crossed a scoring threshold.</p>
+                <div class="bg-surface-50 border border-surface-200 rounded-lg p-3">
+                    <p class="text-sm text-surface-600"><strong>{{ result.static_analysis_label or 'Static analysis evidence unavailable' }}</strong></p>
+                    {% if result.static_analysis_reason %}<p class="text-xs text-surface-500 mt-1">{{ result.static_analysis_reason }}</p>{% endif %}
+                </div>
                 {% endif %}
             </div>
 

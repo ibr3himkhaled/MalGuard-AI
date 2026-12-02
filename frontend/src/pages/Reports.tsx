@@ -9,7 +9,15 @@ import type { HistoryQueryParams } from '@/lib/types'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableRow } from '@/components/ui/table'
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import {
   CopyButton,
   EmptyState,
@@ -20,6 +28,7 @@ import {
   StatusBadge,
   toneForRisk,
   toneForVerdict,
+  verdictLabel,
 } from '@/components/common'
 import { Stagger } from '@/components/motion/Primitives'
 import { cn } from '@/lib/utils'
@@ -149,7 +158,7 @@ export function HistoryList({ variant }: { variant: 'reports' | 'history' }) {
                     <option value="">All verdicts</option>
                     {VERDICTS.map((verdict) => (
                       <option key={verdict} value={verdict}>
-                        {verdict.charAt(0).toUpperCase() + verdict.slice(1)}
+                        {verdictLabel(verdict)}
                       </option>
                     ))}
                   </select>
@@ -197,7 +206,7 @@ export function HistoryList({ variant }: { variant: 'reports' | 'history' }) {
                 {VERDICTS.map((verdict) => (
                   <span key={verdict} className="flex items-center gap-1">
                     <span className="font-mono font-semibold">{data.verdict_counts[verdict] ?? 0}</span>{' '}
-                    {verdict}
+                    {verdictLabel(verdict)}
                   </span>
                 ))}
               </div>
@@ -232,16 +241,16 @@ export function HistoryList({ variant }: { variant: 'reports' | 'history' }) {
                     <TableCaption>
                       Analysis history, page {data.page} of {data.page_count}
                     </TableCaption>
-                    <TableHead>
-                      <tr>
-                        <th className="sticky top-0 z-20 bg-background/80">File name</th>
-                        <th className="sticky top-0 z-20 bg-background/80">Hash</th>
-                        <th className="sticky top-0 z-20 bg-background/80">Verdict</th>
-                        <th className="sticky top-0 z-20 bg-background/80">Risk score</th>
-                        <th className="sticky top-0 z-20 bg-background/80">Date</th>
-                        <th className="sticky top-0 z-20 bg-background/80">Actions</th>
-                      </tr>
-                    </TableHead>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="sticky top-0 z-20 bg-background/80">File name</TableHead>
+                        <TableHead className="sticky top-0 z-20 bg-background/80">Hash</TableHead>
+                        <TableHead className="sticky top-0 z-20 bg-background/80">Verdict</TableHead>
+                        <TableHead className="sticky top-0 z-20 bg-background/80">Risk score</TableHead>
+                        <TableHead className="sticky top-0 z-20 bg-background/80">Date</TableHead>
+                        <TableHead className="sticky top-0 z-20 bg-background/80">Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
                     <TableBody>
                       {data.items.map((item) => (
                         <TableRow key={item.analysis_id}>
@@ -260,7 +269,7 @@ export function HistoryList({ variant }: { variant: 'reports' | 'history' }) {
                           </TableCell>
                           <TableCell>
                             <StatusBadge tone={toneForVerdict(item.verdict)}>
-                              {item.verdict.charAt(0).toUpperCase() + item.verdict.slice(1)}
+                              {verdictLabel(item.verdict)}
                             </StatusBadge>
                           </TableCell>
                           <TableCell>

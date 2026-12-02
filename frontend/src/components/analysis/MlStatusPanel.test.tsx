@@ -52,10 +52,10 @@ describe('MlStatusPanel advisory predictions', () => {
       />,
     )
 
-    expect(rowText('Model prediction')).toContain('Malicious')
-    expect(rowText('Prediction status')).toContain('Advisory')
-    expect(rowText('Malicious-class probability')).toContain('65.2%')
-    expect(rowText('Decision threshold')).toContain('50.0%')
+    expect(rowText('Model Prediction')).toContain('Malicious')
+    expect(rowText('Prediction Status')).toContain('Advisory')
+    expect(rowText('Malicious-class Probability')).toContain('65.2%')
+    expect(rowText('Decision Threshold')).toContain('50.0%')
     expect(rowText('Calibration')).toContain('Not recorded')
     expect(rowText('Effective enforcement mode')).toContain('Report-only')
     expect(screen.queryByText(/benign/i)).not.toBeInTheDocument()
@@ -76,8 +76,8 @@ describe('MlStatusPanel advisory predictions', () => {
       />,
     )
 
-    expect(rowText('Model prediction')).toContain('Malicious')
-    expect(rowText('Prediction status')).toContain('Enforced')
+    expect(rowText('Model Prediction')).toContain('Malicious')
+    expect(rowText('Prediction Status')).toContain('Enforced')
     expect(rowText('Effective enforcement mode')).toContain('Enforced')
   })
 
@@ -93,8 +93,8 @@ describe('MlStatusPanel advisory predictions', () => {
       />,
     )
 
-    expect(rowText('Model prediction')).toContain('Not available')
-    expect(rowText('Prediction status')).toContain('Advisory')
+    expect(rowText('Model Prediction')).toContain('Not available')
+    expect(rowText('Prediction Status')).toContain('Advisory')
     expect(screen.queryByText(/benign/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/malicious$/i)).not.toBeInTheDocument()
   })

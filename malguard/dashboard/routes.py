@@ -14,6 +14,7 @@ from malguard.api.analysis_store import analysis_store
 from malguard.api.presentation import build_analysis_response
 from malguard.api.routes.health import SERVICE_VERSION
 from malguard.common.constants import ALL_EXTENSIONS, FileType
+from malguard.common.display import outcome_label
 from malguard.dashboard.observability import (
     render_safe_consistency,
     render_safe_diagnostics,
@@ -99,6 +100,8 @@ templates = Jinja2Templates(directory=str(templates_dir))
 # nonce the SecurityHeadersMiddleware puts in the request state, rather than by
 # a blanket 'unsafe-inline'.
 templates.env.globals["csp_nonce"] = csp_nonce
+# One human spelling for an outcome on every template surface.
+templates.env.filters["outcome_label"] = outcome_label
 
 
 def footer_stats() -> dict:
