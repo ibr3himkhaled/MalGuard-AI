@@ -105,6 +105,12 @@ class AnalysisResponse(BaseModel):
     risk_level: str
     ml_prediction: int | None
     ml_confidence: float | None
+    #: The class ``ml_confidence``/``ml_prediction`` refer to. ``ml_confidence``
+    #: is always the positive (malicious) class score; this is the thresholded
+    #: class the model predicted. Stating both stops a consumer from reading a
+    #: 0.088 score as "8.8% benign".
+    ml_predicted_class: str | None = None
+    ml_confidence_semantics: str | None = None
     #: The decision threshold actually applied to ``ml_confidence``. ``None``
     #: means the estimator's own rule decided; the source field says which.
     ml_threshold: float | None = None

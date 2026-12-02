@@ -19,8 +19,8 @@
             <span class="text-surface-600">File: <strong class="text-surface-900">{{ result.file_name }}</strong></span>
             <span class="text-surface-300">|</span>
             <span class="text-surface-600">Verdict:
-                <strong class="{% if result.verdict == 'malicious' %}text-red-600{% elif result.verdict == 'benign' %}text-green-600{% elif result.verdict == 'failed' %}text-red-600{% else %}text-amber-600{% endif %}">
-                    {{ result.verdict|capitalize }}
+                <strong class="{% if result.verdict == 'malicious' %}text-red-600{% elif result.verdict == 'benign' or result.verdict == 'low_risk' %}text-green-600{% elif result.verdict == 'failed' %}text-red-600{% else %}text-amber-600{% endif %}">
+                    {% if result.verdict == 'low_risk' %}Low risk{% elif result.verdict == 'suspicious' %}Suspicious &mdash; needs review{% else %}{{ result.verdict|capitalize }}{% endif %}
                 </strong>
             </span>
             <span class="text-surface-300">|</span>
@@ -30,7 +30,8 @@
                the model behind "scored only if confident" makes a refusal look like a
                failure. #}
             {% if result.ml_confidence is not none %}
-            <span class="text-surface-600">Model score: <strong class="text-surface-900">{{ (result.ml_confidence * 100)|round(1) }}%</strong></span>
+            <span class="text-surface-600" title="{{ result.ml_confidence_semantics or '' }}">Model score: <strong class="text-surface-900">{{ (result.ml_confidence * 100)|round(1) }}%</strong> <span class="text-xs text-surface-500">malicious-class probability{% if result.ml_calibration_status and result.ml_calibration_status != 'calibrated' %}, uncalibrated{% endif %}</span></span>
+            <span class="text-surface-600">Predicted class: <strong class="text-surface-900">{{ result.ml_predicted_class or 'unknown' }}</strong></span>
             {% if result.ml_threshold is not none %}
             <span class="text-surface-600">threshold: <strong class="text-surface-900">{{ '%.6f'|format(result.ml_threshold) }}</strong></span>
             {% endif %}
@@ -156,6 +157,20 @@
             </p>
             {% endif %}
         </div>
+        {% elif result.verdict == 'suspicious' %}
+        <div class="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-3">
+            <p class="text-sm text-amber-800">
+                <strong>Suspicious &mdash; needs review.</strong>
+                {% if result.verdict_reason %}{{ result.verdict_reason }}{% else %}The static indicators warrant analyst review, but they do not by themselves confirm malware.{% endif %}
+            </p>
+        </div>
+        {% elif result.verdict == 'low_risk' %}
+        <div class="mt-3 bg-surface-50 border border-surface-200 rounded-lg p-3">
+            <p class="text-sm text-surface-700">
+                <strong>Low risk.</strong>
+                {% if result.verdict_reason %}{{ result.verdict_reason }}{% else %}The static score is below the medium-risk threshold. This is an assessment of risk, not a confirmation that the file is clean.{% endif %}
+            </p>
+        </div>
         {% elif result.verdict == 'failed' %}
         <div class="mt-3 bg-red-50 border border-red-200 rounded-lg p-3">
             <p class="text-sm text-red-800"><strong>Analysis failed.</strong> {{ result.error or result.ml_error or 'No result was produced.' }} This is not a clean result.</p>
@@ -195,7 +210,7 @@
                     <svg class="w-5 h-5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                     <h2 class="text-lg font-semibold text-surface-900">Why this prediction &mdash; per-prediction SHAP</h2>
                 </div>
-                {% if local and local.available %}
+                {% if local and local.available and local.verified %}
                 <p class="text-xs text-surface-500 mb-3">
                     Signed contributions that reconstruct <strong>this</strong> prediction only, in
                     {% if local.unit == 'log_odds' %}log-odds units{% else %}probability units{% endif %},

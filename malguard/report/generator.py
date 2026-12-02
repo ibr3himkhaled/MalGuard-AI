@@ -160,7 +160,13 @@ class ReportGenerator:
         """
         story: list = [
             Paragraph("Detection Result", self.styles["Heading2"]),
-            Paragraph(f"Verdict: {result.verdict.upper()}", self.styles["Normal"]),
+            Paragraph(
+                "Verdict: "
+                + {"LOW_RISK": "LOW RISK", "SUSPICIOUS": "SUSPICIOUS"}.get(
+                    result.verdict.upper(), result.verdict.upper()
+                ),
+                self.styles["Normal"],
+            ),
         ]
         if result.verdict in {"failed", "inconclusive"}:
             story.append(
@@ -178,6 +184,23 @@ class ReportGenerator:
                     self.styles["Normal"],
                 )
             )
+            story.append(
+                Paragraph(
+                    f"Predicted class: "
+                    f"{'malicious' if result.ml_result.prediction == 1 else 'benign'}. "
+                    "The score above is the model's positive-class probability, "
+                    "not its confidence in the class it predicted.",
+                    self.styles["Normal"],
+                )
+            )
+            if (result.ml_result.calibration_status or "not_recorded") != "calibrated":
+                story.append(
+                    Paragraph(
+                        "This value is an uncalibrated model score, not a real-world "
+                        "malware likelihood.",
+                        self.styles["Italic"],
+                    )
+                )
             story.append(
                 Paragraph(
                     "The model score describes the model's own certainty. It is not a "

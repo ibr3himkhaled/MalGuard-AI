@@ -24,8 +24,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -119,6 +121,13 @@ class Analysis(Base, TimestampMixin, UUIDMixin):
     verdict: Mapped[str] = mapped_column(
         String(32), nullable=False, default=Verdict.INCONCLUSIVE.value
     )
+    #: The evidence-based outcome (malicious / benign / suspicious / low_risk /
+    #: inconclusive / failed). ``verdict`` keeps the four values its CHECK
+    #: constraint has always allowed; this column carries the exact outcome so
+    #: a history listing never has to load the observability blob to show it.
+    #: NULL on rows written before this column existed: those rows keep the
+    #: verdict they were stored with.
+    system_outcome: Mapped[str | None] = mapped_column(String(32), nullable=True)
     #: Tri-state on purpose. NULL means "no verdict was reached", which is not
     #: the same claim as ``False`` ("scanned and found clean").
     is_malicious: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
@@ -139,6 +148,13 @@ class Analysis(Base, TimestampMixin, UUIDMixin):
     #: instead of a bare "inconclusive". A nullable column that is null whenever
     #: the answer is unknown is the honest encoding.
     pe_subtype: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    #: Serialized observability payloads (structural validation, provenance,
+    #: feature diagnostics, trace, consistency, deobfuscation, Authenticode).
+    #: They were process-local until this column existed, so a restart silently
+    #: dropped them from otherwise-complete analyses. NULL means the producer
+    #: recorded nothing; it is never upgraded into evidence.
+    observability: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(

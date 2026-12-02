@@ -68,8 +68,16 @@ def _result(
             else None
         ),
         risk_result=RiskResult(
-            score=0.0 if is_malicious is None else 70.0,
-            level="inconclusive" if is_malicious is None else "high",
+            score=(
+                0.0
+                if is_malicious is None
+                else (70.0 if is_malicious else 10.0)
+            ),
+            level=(
+                "inconclusive"
+                if is_malicious is None
+                else ("high" if is_malicious else "low")
+            ),
             breakdown=[],
             score_basis="no score was produced" if is_malicious is None else "static",
         ),

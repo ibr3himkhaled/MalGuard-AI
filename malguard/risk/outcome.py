@@ -1,0 +1,226 @@
+"""The system detection outcome, decided from evidence rather than ML policy.
+
+Enforcement answers a different question from detection. ``decide_enforcement``
+and ``apply_decision`` say whether a model's prediction may *act* on the file;
+they do not decide what the analysis concluded. Before this module the two were
+fused: ``AnalysisResult.verdict`` returned ``inconclusive`` whenever the model
+was not enforcement-eligible, so a report-only candidate turned a measured
+static assessment into "no verdict".
+
+The outcome here is a function of the recorded evidence only:
+
+* a terminal model answer is used when that model is eligible for enforcement;
+* authoritative evidence (a named signature match, confirmed telemetry) can
+  confirm malicious without any model at all;
+* otherwise the static risk level decides between low risk and "review", and a
+  high score on its own never becomes a malicious confirmation.
+
+The level thresholds are the risk engine's, not new ones. Nothing here changes
+the risk score, a model threshold, or an enforcement decision.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Iterable
+
+#: Outcomes a user can be shown. ``malicious`` and ``benign`` are terminal
+#: conclusions; ``suspicious`` and ``low_risk`` are explicit non-terminal
+#: assessments; ``inconclusive`` and ``failed`` mean no outcome exists.
+MALICIOUS = "malicious"
+BENIGN = "benign"
+SUSPICIOUS = "suspicious"
+LOW_RISK = "low_risk"
+INCONCLUSIVE = "inconclusive"
+FAILED = "failed"
+
+#: The four values the pre-existing ``analyses.verdict`` CHECK constraint
+#: accepts. New outcomes are stored in ``analyses.system_outcome``; the legacy
+#: column keeps one of these so old readers and the constraint stay valid.
+LEGACY_VERDICTS = frozenset({MALICIOUS, BENIGN, INCONCLUSIVE, FAILED})
+
+KNOWN_OUTCOMES = frozenset(
+    {MALICIOUS, BENIGN, SUSPICIOUS, LOW_RISK, INCONCLUSIVE, FAILED}
+)
+
+_SUSPICIOUS_LEVELS = frozenset({"medium", "high", "critical"})
+_SEVERE = frozenset({"high", "critical"})
+_AUTHORITATIVE_CONFIDENCE = frozenset({"confirmed", "strong_static"})
+
+
+@dataclass(frozen=True)
+class SystemOutcome:
+    """One outcome plus the evidence that decided it."""
+
+    outcome: str
+    reason: str
+    findings: tuple[str, ...] = ()
+
+
+def stored_verdict_for(outcome: str) -> str:
+    """Map an outcome onto the values the legacy verdict column allows.
+
+    ``suspicious`` and ``low_risk`` are conclusions, but neither asserts that
+    the file is malicious or clean. The legacy column has no value for that
+    state, so it stores ``inconclusive`` and the exact outcome travels in
+    ``system_outcome``.
+    """
+    if outcome in LEGACY_VERDICTS:
+        return outcome
+    return INCONCLUSIVE
+
+
+def _field(item: Any, name: str, default: Any = None) -> Any:
+    if isinstance(item, dict):
+        return item.get(name, default)
+    return getattr(item, name, default)
+
+
+def _enum_value(value: Any) -> Any:
+    return getattr(value, "value", value)
+
+
+def _authoritative_finding(item: Any) -> str | None:
+    """Name the evidence that may confirm malware, or ``None``.
+
+    A generic indicator (entropy, a bare import, an unsigned file) never
+    qualifies. Either the confidence is ``confirmed``, or a named rule matched
+    the file's bytes with strong static confidence.
+    """
+    confidence = _enum_value(_field(item, "confidence"))
+    severity = _field(item, "severity")
+    if confidence not in _AUTHORITATIVE_CONFIDENCE or severity not in _SEVERE:
+        return None
+    if confidence == "strong_static":
+        matched = _field(item, "matched_rule")
+        source = _enum_value(_field(item, "source"))
+        finding_type = _field(item, "finding_type")
+        if not matched and source != "yara_engine" and finding_type != "yara_match":
+            return None
+    return str(
+        _field(item, "description")
+        or _field(item, "matched_rule")
+        or _field(item, "finding_type")
+        or "authoritative evidence"
+    )
+
+
+def _advisory_malicious(ml_result: Any) -> bool:
+    if ml_result is None or _enforced(ml_result):
+        return False
+    prediction = ml_result.prediction
+    if getattr(ml_result, "report_only", False) and ml_result.shadow_prediction is not None:
+        prediction = ml_result.shadow_prediction
+    return prediction == 1
+
+
+def _enforced(ml_result: Any) -> bool:
+    return bool(
+        ml_result is not None
+        and ml_result.enforcement_eligible
+        and not getattr(ml_result, "report_only", False)
+    )
+
+
+def determine_system_outcome(
+    *,
+    status: str,
+    risk_result: Any,
+    ml_result: Any,
+    evidence: Iterable[Any] | None = None,
+) -> SystemOutcome:
+    """Decide the system outcome from recorded evidence.
+
+    ``evidence`` is optional; it is the Security Intelligence evidence list.
+    A caller that has none still gets a correct outcome from risk and ML.
+    """
+    if status == "failed":
+        return SystemOutcome(FAILED, "The analysis failed; no detection outcome exists.")
+
+    if status != "completed":
+        return SystemOutcome(
+            INCONCLUSIVE,
+            "The analysis has not completed; no outcome is available yet.",
+        )
+
+    findings = tuple(
+        getattr(f, "factor_name", str(f))
+        for f in (getattr(risk_result, "breakdown", None) or ())
+    )
+    level = getattr(risk_result, "level", None) or INCONCLUSIVE
+    score = getattr(risk_result, "score", None)
+    score_text = f"{score:.1f}" if isinstance(score, (int, float)) else "unknown"
+
+    for item in evidence or ():
+        confirmed = _authoritative_finding(item)
+        if confirmed:
+            return SystemOutcome(
+                MALICIOUS,
+                f"Authoritative evidence confirms malware: {confirmed}.",
+                findings,
+            )
+
+    if ml_result is None:
+        # No detection model ran. Static risk alone is not a detection outcome;
+        # preserve the existing "inconclusive, not clean" contract.
+        return SystemOutcome(
+            INCONCLUSIVE,
+            "No detection model produced an outcome for this file.",
+            findings,
+        )
+
+    if _enforced(ml_result):
+        if ml_result.prediction == 1:
+            return SystemOutcome(
+                MALICIOUS,
+                "The enforced model predicted the malicious class.",
+                findings,
+            )
+        if level in _SUSPICIOUS_LEVELS:
+            return SystemOutcome(
+                SUSPICIOUS,
+                f"The enforced model predicted benign, but static indicators are "
+                f"{level} risk (score {score_text}); review is required.",
+                findings,
+            )
+        return SystemOutcome(
+            BENIGN,
+            "The enforced model predicted the benign class and static risk is low.",
+            findings,
+        )
+
+    if level == INCONCLUSIVE or score is None:
+        return SystemOutcome(
+            INCONCLUSIVE,
+            "Risk was not scored, so there is no evidence-based outcome.",
+            findings,
+        )
+
+    if level in _SUSPICIOUS_LEVELS:
+        return SystemOutcome(
+            SUSPICIOUS,
+            f"{level.capitalize()} risk from static indicators (score {score_text}); "
+            "analyst review is required.",
+            findings,
+        )
+
+    if level == "low":
+        if _advisory_malicious(ml_result):
+            return SystemOutcome(
+                SUSPICIOUS,
+                "Static risk is low, but the advisory model reported the malicious "
+                "class; analyst review is required.",
+                findings,
+            )
+        return SystemOutcome(
+            LOW_RISK,
+            f"Low risk: the static score of {score_text} is below the medium-risk "
+            "threshold. This is not a clean verdict.",
+            findings,
+        )
+
+    return SystemOutcome(
+        INCONCLUSIVE,
+        "The recorded risk level is not one that supports an outcome.",
+        findings,
+    )

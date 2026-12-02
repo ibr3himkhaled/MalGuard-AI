@@ -64,7 +64,7 @@ export function ExplanationPanel({
         ]}
       />
 
-      {isLocal && local && (
+      {isLocal && local && local.verified && (
         <div className="mt-4 border-t border-border pt-4">
           <div className="mg-eyebrow mb-2">Per-prediction contributions</div>
           <DefinitionList
@@ -150,6 +150,13 @@ export function ExplanationPanel({
             </div>
           )}
         </div>
+      )}
+
+      {isLocal && local && !local.verified && (
+        <p className="mt-4 border-t border-border pt-4 text-[12px] text-text-subtle">
+          A per-prediction explanation was produced, but its additivity check did not
+          pass; no verified attribution is shown.
+        </p>
       )}
 
       {isGlobal && !isLocal && (

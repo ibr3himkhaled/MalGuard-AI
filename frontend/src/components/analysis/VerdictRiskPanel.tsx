@@ -1,5 +1,5 @@
 import type { AnalysisResult } from '@/lib/types'
-import { DefinitionList, Panel, StatusBadge } from '@/components/common'
+import { DefinitionList, Panel, StatusBadge, verdictLabel, verdictTone } from '@/components/common'
 import { formatValue } from '@/lib/utils'
 
 export function VerdictRiskPanel({ result }: { result: AnalysisResult }) {
@@ -12,8 +12,8 @@ export function VerdictRiskPanel({ result }: { result: AnalysisResult }) {
             label: 'Verdict',
             value: (
               <span className="inline-flex items-center gap-1.5">
-                <StatusBadge tone={result.verdict === 'malicious' ? 'critical' : result.verdict === 'benign' ? 'success' : result.verdict === 'inconclusive' ? 'warning' : 'high'}>
-                  {result.verdict.charAt(0).toUpperCase() + result.verdict.slice(1)}
+                <StatusBadge tone={verdictTone(result.verdict)}>
+                  {verdictLabel(result.verdict)}
                 </StatusBadge>
               </span>
             ),
@@ -38,6 +38,16 @@ export function VerdictRiskPanel({ result }: { result: AnalysisResult }) {
             label: 'Score basis',
             value: <span className="text-[12px] text-text-subtle">{result.risk_score_basis}</span>,
           },
+          ...(result.verdict_reason
+            ? [
+                {
+                  label: 'Verdict reason',
+                  value: (
+                    <span className="text-[12px] text-text-subtle">{result.verdict_reason}</span>
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
     </Panel>

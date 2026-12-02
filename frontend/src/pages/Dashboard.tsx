@@ -13,6 +13,7 @@ import {
   StatusBadge,
   toneForRisk,
   toneForVerdict,
+  verdictLabel,
 } from '@/components/common'
 import { RiskChart, TrendChart } from '@/components/charts/DashboardCharts'
 import { PanelReveal, Reveal, Stagger } from '@/components/motion/Primitives'
@@ -57,6 +58,8 @@ function DashboardContent() {
 
   const segments: Array<{ label: string; value: number; tone: Tone }> = [
     { label: 'Malicious', value: stats.malicious, tone: 'critical' },
+    { label: 'Suspicious', value: stats.suspicious, tone: 'warning' },
+    { label: 'Low risk', value: stats.low_risk, tone: 'neutral' },
     { label: 'Benign', value: stats.benign, tone: 'success' },
     { label: 'Inconclusive', value: stats.inconclusive, tone: 'warning' },
     { label: 'Failed', value: stats.failed, tone: 'high' },
@@ -116,7 +119,7 @@ function DashboardContent() {
           <div className="grid grid-cols-2 gap-px bg-line p-px lg:col-span-3">
             <div className="bg-surface p-4">
               <div className="mg-num text-[22px] font-semibold leading-none text-ink">{formatPercent(data.avg_confidence)}</div>
-              <div className="mt-2 text-[10px] text-ink-3">Avg confidence</div>
+              <div className="mt-2 text-[10px] text-ink-3">Avg malicious-class score</div>
             </div>
             <div className="bg-surface p-4">
               <div className="mg-num text-[22px] font-semibold leading-none text-ink">{data.confidence_sample}</div>
@@ -160,7 +163,7 @@ function DashboardContent() {
                   <th scope="col">Type</th>
                   <th scope="col">Verdict</th>
                   <th scope="col">Risk</th>
-                  <th scope="col" className="text-right">Confidence</th>
+                  <th scope="col" className="text-right">Malicious-class score</th>
                   <th scope="col" className="text-right w-20">Detail</th>
                 </tr>
               </thead>
@@ -176,7 +179,7 @@ function DashboardContent() {
                     <td className="font-mono text-[10.5px] text-ink-3">{analysis.file_type}</td>
                     <td>
                       <StatusBadge tone={toneForVerdict(analysis.verdict)}>
-                        {analysis.verdict.charAt(0).toUpperCase() + analysis.verdict.slice(1)}
+                        {verdictLabel(analysis.verdict)}
                       </StatusBadge>
                     </td>
                     <td className="min-w-0">

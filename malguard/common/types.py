@@ -15,6 +15,11 @@ from malguard.common.constants import (
     Verdict,
 )
 from malguard.ml.explainability.local_explanation import SCOPE_GLOBAL, LocalExplanation
+from malguard.risk.outcome import (
+    KNOWN_OUTCOMES,
+    LEGACY_VERDICTS,
+    determine_system_outcome,
+)
 
 
 class Severity(str, Enum):
@@ -248,41 +253,51 @@ class AnalysisResult:
     #: eligibility/mode/reason. Persisted inside the existing observability JSON
     #: so a reload keeps the advisory/applied distinction without a schema change.
     ml_governance: dict[str, Any] | None = None
+    #: The evidence-based outcome (see ``malguard.risk.outcome``). ``None`` on a
+    #: fresh result means "derive it"; a value means the producer already decided
+    #: it with evidence this object does not carry (for example the Security
+    #: Intelligence evidence list). Persisted in its own column so a listing can
+    #: show the outcome without loading the observability blob.
+    system_outcome: str | None = None
+    #: Why that outcome was chosen, in operator-facing words. Persisted in the
+    #: observability payload; ``None`` when the outcome is self-evident.
+    outcome_reason: str | None = None
+    #: The findings that decided the outcome, by name. Persisted alongside the
+    #: reason so a reload does not have to re-run the policy against evidence
+    #: that was not loaded.
+    outcome_evidence: list[str] | None = None
 
     @property
     def verdict(self) -> str:
-        """The system verdict: one of malicious / benign / inconclusive / failed.
+        """The system outcome: malicious / benign / suspicious / low_risk /
+        inconclusive / failed.
 
-        This is deliberately not "the ML prediction". A record is only
-        ``malicious`` or ``benign`` when a compatible model produced a prediction
-        **and** that model's prediction was eligible for enforcement. An
-        experimental or provisional model's answer is advisory: it remains
-        visible as ``ml_result.prediction`` but cannot become a terminal system
-        verdict, in either direction. Everything else -- failures, missing
-        inference, an in-flight analysis, or an advisory-only prediction -- is
-        ``inconclusive`` so a missing or unenforced answer is never mistaken for
-        "safe".
+        This is deliberately not "the ML prediction". A record is ``malicious``
+        or ``benign`` from a model only when that model's prediction was
+        eligible for enforcement. An advisory prediction is recorded and shown
+        but cannot become a terminal conclusion; it can still raise a low-risk
+        static result to ``suspicious``. ``low_risk`` is an assessment of the
+        static evidence, not a claim that the file is clean, and a high score on
+        its own never becomes ``malicious``.
+
+        Historical rows keep the verdict they were stored with. New rows carry
+        the outcome their producer recorded, so a reload never re-decides it.
         """
-        if self.stored_verdict in {
-            Verdict.MALICIOUS.value,
-            Verdict.BENIGN.value,
-            Verdict.INCONCLUSIVE.value,
-            Verdict.FAILED.value,
-        }:
+        if self.system_outcome in KNOWN_OUTCOMES:
+            return self.system_outcome
+        if self.stored_verdict in LEGACY_VERDICTS:
             return self.stored_verdict
-        if self.status == AnalysisStatus.FAILED.value:
-            return Verdict.FAILED.value
-        if self.status != AnalysisStatus.COMPLETED.value or self.ml_result is None:
-            return Verdict.INCONCLUSIVE.value
-        if not self.ml_result.enforcement_eligible:
-            return Verdict.INCONCLUSIVE.value
-        if self.ml_result.prediction == 1:
-            return Verdict.MALICIOUS.value
-        return Verdict.BENIGN.value
+        return determine_system_outcome(
+            status=self.status,
+            risk_result=self.risk_result,
+            ml_result=self.ml_result,
+        ).outcome
 
     @property
     def verdict_reason(self) -> str | None:
-        """Why the system verdict is what it is, or ``None`` when self-evident."""
+        """Why the system outcome is what it is, or ``None`` when self-evident."""
+        if self.outcome_reason:
+            return self.outcome_reason
         if self.stored_verdict is None and self.ml_result is not None:
             if not self.ml_result.enforcement_eligible:
                 return (

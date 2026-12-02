@@ -8,7 +8,14 @@ from fastapi.testclient import TestClient
 from malguard.api.analysis_store import analysis_store
 from malguard.common.types import AnalysisResult, MLResult, RiskResult
 
-VERDICTS = {"malicious", "benign", "inconclusive", "failed"}
+VERDICTS = {
+    "malicious",
+    "suspicious",
+    "low_risk",
+    "benign",
+    "inconclusive",
+    "failed",
+}
 
 UNVERIFIED_CLAIMS = (
     "99.19",
@@ -163,8 +170,10 @@ def test_uploaded_analysis_always_reports_a_known_verdict(
         if payload["ml_enforcement_eligible"]:
             assert payload["verdict"] in ("malicious", "benign")
         else:
-            # A scored but unapproved model is advisory, not terminal.
-            assert payload["verdict"] == "inconclusive"
+            # A scored but unapproved model is advisory: it may inform the
+            # risk-based assessment, but it can never be a terminal claim.
+            assert payload["verdict"] in ("low_risk", "suspicious", "inconclusive")
+            assert payload["verdict"] not in ("malicious", "benign")
             assert payload["verdict_reason"]
 
 

@@ -199,7 +199,7 @@ class TestThePageDescribesItself:
 class TestFiltersNarrow:
     def test_by_verdict(self, client, store: AnalysisStore) -> None:
         _scored(store, "bad", file_name="bad.exe", is_malicious=True)
-        _scored(store, "good", file_name="good.exe", is_malicious=False)
+        _scored(store, "good", file_name="good.exe", is_malicious=False, score=10.0, level="low")
 
         payload = client.get(LISTING, params={"verdict": "malicious"}).json()
         assert _row_ids(payload) == ["bad"]

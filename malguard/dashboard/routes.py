@@ -265,7 +265,8 @@ def _explanation_state(response) -> dict:
     signed per-prediction contribution, and presenting it as one is the specific
     misrepresentation this state keeps apart.
     """
-    if response.local_explanation:
+    local = response.local_explanation
+    if local is not None and getattr(local, "available", False):
         return {
             "state": "local",
             "available": True,
@@ -275,7 +276,7 @@ def _explanation_state(response) -> dict:
             # and calling ``.get(...)`` on the object raised AttributeError --
             # every scored upload with a computed SHAP explanation rendered the
             # detail page as a 500. Attribute access is the honest shape.
-            "kind": getattr(response.local_explanation, "reason", "") or "",
+            "kind": getattr(local, "reason", "") or "",
         }
     if response.feature_importance:
         kind = response.feature_importance_kind or "unknown"
@@ -289,14 +290,17 @@ def _explanation_state(response) -> dict:
             "kind": kind,
         }
     if response.model_name:
+        reason = (
+            f"no feature importance or per-prediction explanation is available "
+            f"for {response.model_name} v{response.model_version}; none is "
+            "shown rather than a fabricated one"
+        )
+        if local is not None and getattr(local, "reason", ""):
+            reason = f"{local.reason}; no per-prediction explanation is shown"
         return {
             "state": "unavailable",
             "available": False,
-            "reason": (
-                f"no feature importance or per-prediction explanation is available "
-                f"for {response.model_name} v{response.model_version}; none is "
-                "shown rather than a fabricated one"
-            ),
+            "reason": reason,
             "kind": response.feature_importance_kind or "unknown",
         }
     return {
@@ -388,6 +392,8 @@ async def dashboard_index(request: Request):
     stats = {
         "total": sum(counts.values()),
         "malicious": counts.get("malicious", 0),
+        "suspicious": counts.get("suspicious", 0),
+        "low_risk": counts.get("low_risk", 0),
         "benign": counts.get("benign", 0),
         "inconclusive": counts.get("inconclusive", 0),
         "failed": counts.get("failed", 0),
@@ -718,6 +724,14 @@ async def analysis_detail(request: Request, analysis_id: str):
                 if isinstance(result.analysis_evidence, dict)
                 else None
             ),
+            "deobfuscation": (
+                getattr(result, "deobfuscation", None)
+                or (
+                    (result.analysis_evidence or {}).get("deobfuscation")
+                    if isinstance(result.analysis_evidence, dict)
+                    else None
+                )
+            ),
             "top_features": top_features,
             "local": response.local_explanation,
             "explanation_state": explanation_state,
@@ -762,6 +776,14 @@ async def submit_feedback_page(request: Request, analysis_id: str):
     principal = getattr(getattr(request, "state", None), "principal", None)
     if principal is None:
         raise HTTPException(status_code=401, detail="authentication required")
+    try:
+        authorize_analysis(
+            principal,
+            analysis_id,
+            owner_id=analysis_store.owner_identity_of(analysis_id),
+        )
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=404, detail="Analysis not found") from exc
 
     form = await request.form()
     assessment = (form.get("assessment") or "").strip()

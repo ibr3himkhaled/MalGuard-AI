@@ -47,7 +47,14 @@ MAX_DATE_LENGTH = 32
 
 #: File types that may be requested as a filter. An unknown value is rejected
 #: rather than ignored, so a typo does not silently widen the result set.
-KNOWN_FILTER_VERDICTS = ("malicious", "benign", "inconclusive", "failed")
+KNOWN_FILTER_VERDICTS = (
+    "malicious",
+    "suspicious",
+    "low_risk",
+    "benign",
+    "inconclusive",
+    "failed",
+)
 
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 

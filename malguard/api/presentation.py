@@ -35,6 +35,27 @@ def _local_explanation(ml) -> LocalExplanationSchema | None:
     return LocalExplanationSchema(**payload)
 
 
+def _confidence_semantics(ml) -> str | None:
+    """Say which class the score belongs to, and whether it is calibrated.
+
+    ``ml.confidence`` is the estimator's positive-class score. For a model whose
+    positive class is malware that is the malicious-class score even when the
+    prediction is benign; without this sentence a reader can read it backwards.
+    """
+    if ml is None:
+        return None
+    text = (
+        "probability of the malicious class (the model's positive class); "
+        "it is not a threat-severity score"
+    )
+    if (ml.calibration_status or "not_recorded") != "calibrated":
+        text += (
+            "; the value is an uncalibrated model score, not a real-world "
+            "likelihood"
+        )
+    return text
+
+
 def build_analysis_response(analysis_id: str, result: AnalysisResult) -> AnalysisResponse:
     ml = result.ml_result
     risk = result.risk_result
@@ -60,6 +81,10 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         risk_score_basis=risk.score_basis,
         ml_prediction=ml.prediction if ml else None,
         ml_confidence=ml.confidence if ml else None,
+        ml_predicted_class=(
+            ("malicious" if ml.prediction == 1 else "benign") if ml else None
+        ),
+        ml_confidence_semantics=_confidence_semantics(ml),
         ml_threshold=ml.threshold if ml else None,
         ml_threshold_source=ml.threshold_source if ml else None,
         ml_calibration_status=ml.calibration_status if ml else None,

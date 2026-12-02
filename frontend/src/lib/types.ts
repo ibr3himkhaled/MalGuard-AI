@@ -41,6 +41,7 @@ export interface CapabilityFormat {
   ml_version: string | null
   evidence_class: string | null
   enforcement_mode: string | null
+  experimental: boolean | null
   note: string
 }
 
@@ -57,6 +58,7 @@ export interface CapabilityCandidate {
   ineligible_reason: string
   report_only: boolean
   status: string
+  experimental: boolean | null
   display_status: string
 }
 
@@ -215,6 +217,8 @@ export interface DashboardSummary {
   stats: {
     total: number
     malicious: number
+    suspicious: number
+    low_risk: number
     benign: number
     inconclusive: number
     failed: number
@@ -281,6 +285,21 @@ export interface RiskFinding {
   evidence: string
 }
 
+export interface AuthenticodeEvidence {
+  num_certs?: number | null
+  self_signed?: number | boolean | null
+  empty_program_name?: number | null
+  no_countersigner?: number | null
+  parse_error?: number | null
+  chain_max_depth?: number | null
+  latest_signing_time?: number | null
+  signing_time_diff?: number | null
+  signature_integrity?: 'valid' | 'invalid' | 'unverifiable' | 'not_applicable' | string
+  signature_reason?: string | null
+  signer_name?: string | null
+  program_name?: string | null
+}
+
 export interface AnalysisResult {
   analysis_id: string
   status: string
@@ -295,6 +314,17 @@ export interface AnalysisResult {
   risk_level: string
   ml_prediction: number | null
   ml_confidence: number | null
+  ml_predicted_class: string | null
+  ml_confidence_semantics: string | null
+  ml_threshold: number | null
+  ml_threshold_source: string | null
+  ml_calibration_status: string | null
+  ml_enforcement_eligible: boolean | null
+  ml_enforcement_reason: string | null
+  ml_configured_enforcement_mode: string | null
+  ml_effective_enforcement_mode: string | null
+  ml_experimental: boolean | null
+  verdict_reason: string | null
   model_name: string | null
   model_version: string | null
   feature_schema_id: string | null
@@ -315,6 +345,7 @@ export interface AnalysisResult {
   feature_diagnostics: Record<string, unknown> | null
   consistency_report: Record<string, unknown> | null
   pe_subtype: string | null
+  authenticode?: AuthenticodeEvidence | null
   ml_fallback?: {
     original_algorithm?: string
     original_candidate?: string
@@ -398,6 +429,11 @@ export interface GraphNode {
   normalized_value: string | null
   original_value: string | null
   status: string | null
+  attribution_status?: string | null
+  confidence_level?: string | null
+  confidence_score?: number | null
+  method?: string | null
+  method_version?: string | null
 }
 
 export interface GraphEdge {
@@ -406,6 +442,9 @@ export interface GraphEdge {
   relationship: string
   evidence_id: string | null
   first_observed: string | null
+  attribution_status?: string | null
+  confidence_level?: string | null
+  similarity?: number | null
 }
 
 export interface GraphResponse {
@@ -535,4 +574,124 @@ export interface AttackCoverageExport {
   report: AttackCoverageReport
   navigator_layer: Record<string, unknown>
   correlation_id?: string
+}
+
+export interface AttributionEvidenceRef {
+  evidence_id: string | null
+  source_type: string
+  engine: string | null
+  detail: string
+  weight: number
+  provenance: Record<string, unknown>
+}
+
+export interface AttributionRecord {
+  id?: string | null
+  analysis_id: string
+  kind: 'family' | 'campaign' | string
+  status: 'Attributed' | 'Candidate' | 'Unknown' | 'Inconclusive' | string
+  name?: string | null
+  family_id?: string | null
+  campaign_id?: string | null
+  confidence_level: string
+  confidence_score: number
+  confidence_explanation?: string | null
+  supporting_evidence: AttributionEvidenceRef[]
+  conflicting_evidence: AttributionEvidenceRef[]
+  source_types: string[]
+  related_techniques: string[]
+  related_iocs: Array<Record<string, unknown>>
+  similar_samples: Array<Record<string, unknown>>
+  method?: string | null
+  method_version?: string | null
+  actor_type?: string | null
+  actor?: string | null
+  is_current?: boolean
+  supersedes_id?: string | null
+  details?: Record<string, unknown>
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface AttributionReview {
+  id: string
+  attribution_id: string
+  analysis_id: string
+  reviewer: string
+  decision: string
+  corrected_name?: string | null
+  corrected_kind?: string | null
+  notes?: string | null
+  created_at?: string | null
+  machine_snapshot?: Record<string, unknown> | null
+}
+
+export interface AttributionResponse {
+  analysis_id: string
+  family: AttributionRecord | null
+  campaign: AttributionRecord | null
+  history: AttributionRecord[]
+  reviews: AttributionReview[]
+}
+
+export interface RescanPreview {
+  eligible_count: number
+  unavailable_count: number
+  unavailable: Array<Record<string, unknown>>
+}
+
+export interface RescanJob {
+  id: string
+  job_type: string
+  criteria_type: string
+  criteria: Record<string, unknown>
+  config_snapshot: Record<string, unknown>
+  status: string
+  requested_by?: string | null
+  owner_username?: string | null
+  schedule_id?: string | null
+  total_eligible: number
+  total_unavailable: number
+  processed_count: number
+  succeeded_count: number
+  failed_count: number
+  skipped_count: number
+  error_summary?: string | null
+  started_at?: string | null
+  completed_at?: string | null
+  cancel_requested: boolean
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface RescanJobList { items: RescanJob[]; limit: number; offset: number; total?: number | null }
+export interface RescanRecord {
+  id: string
+  job_id: string
+  original_analysis_id?: string | null
+  sample_sha256: string
+  file_name: string
+  file_type: string
+  status: string
+  original_verdict?: string | null
+  rescan_verdict?: string | null
+  original_risk_score?: number | null
+  rescan_risk_score?: number | null
+  original_risk_level?: string | null
+  rescan_risk_level?: string | null
+  model_name?: string | null
+  model_version?: string | null
+  model_digest?: string | null
+  ruleset_digest?: string | null
+  config_digest: string
+  change_classification: string
+  comparison_summary: Record<string, unknown>
+  error?: string | null
+  started_at?: string | null
+  completed_at?: string | null
+  created_at?: string | null
+}
+export interface RescanRecords { job_id?: string | null; items: RescanRecord[]; limit?: number | null; offset?: number | null; total?: number | null }
+export interface RescanSchedule {
+  id: string; name: string; status: string; criteria_type: string; criteria: Record<string, unknown>; interval_minutes: number; max_samples_per_run: number; next_run_at?: string | null; last_run_at?: string | null; last_job_id?: string | null; owner_username?: string | null; enabled_by?: string | null; created_at?: string | null; updated_at?: string | null
 }

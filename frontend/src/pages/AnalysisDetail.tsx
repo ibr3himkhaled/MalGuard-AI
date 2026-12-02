@@ -1,12 +1,12 @@
 "use client"
 
 import { useParams } from 'react-router-dom'
-import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'motion/react'
-import { Download, Network } from 'lucide-react'
+import { Download, Network, ShieldQuestion } from 'lucide-react'
 import { api } from '@/lib/api'
-import type { AnalysisWorkspace, IndicatorType, RiskFinding } from '@/lib/types'
+import type { AnalysisWorkspace, AttributionRecord, IndicatorType, RiskFinding } from '@/lib/types'
 import {
   Table,
   TableBody,
@@ -27,11 +27,13 @@ import {
   toneForRisk,
   toneForVerdict,
   toneColor,
+  verdictLabel,
 } from '@/components/common'
 import { IdentityPanel } from '@/components/analysis/IdentityPanel'
 import { VerdictRiskPanel } from '@/components/analysis/VerdictRiskPanel'
 import { MlStatusPanel } from '@/components/analysis/MlStatusPanel'
 import { ExplanationPanel } from '@/components/analysis/ExplanationPanel'
+import { AuthenticodePanel } from '@/components/analysis/AuthenticodePanel'
 import { NotRecorded } from '@/components/analysis/NotRecorded'
 import { Disclosure, PanelReveal, Stagger } from '@/components/motion/Primitives'
 import { capitalize, formatBytes, formatPercent } from '@/lib/utils'
@@ -48,6 +50,8 @@ type ExplanationLocal = {
   contributions: Array<{ feature?: string; contribution?: number }>
   reason?: string | null
 }
+
+const PIVOT_TYPES = new Set<IndicatorType>(['domain', 'ipv4', 'ipv6', 'url'])
 
 function signed(value: number): string {
   return `${value >= 0 ? '+' : ''}${value}`
@@ -69,7 +73,7 @@ function VerdictHero({ workspace }: { workspace: AnalysisWorkspace }) {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-5">
           <div className="mg-eyebrow" style={{ color }}>Detection outcome</div>
-          <div className="mg-verdict-word mt-2">{result.verdict}</div>
+          <div className="mg-verdict-word mt-2">{verdictLabel(result.verdict)}</div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <StatusBadge tone={toneForRisk(result.risk_level)}>
               {capitalize(result.risk_level)} risk
@@ -80,12 +84,18 @@ function VerdictHero({ workspace }: { workspace: AnalysisWorkspace }) {
           </div>
         </div>
         <div className="lg:col-span-4">
-          <div className="mg-eyebrow mb-2">Model confidence</div>
+          <div className="mg-eyebrow mb-2">Malicious-class score</div>
           <div className="mb-2 flex items-baseline justify-between">
-            <span className="mg-num text-[22px] font-semibold text-ink">
+            <span className="mg-num text-[22px] font-semibold text-ink" title={result.ml_confidence_semantics ?? undefined}>
               {confidence != null ? formatPercent(confidence) : '—'}
             </span>
             <span className="mg-mono text-[10px] text-ink-3">{result.model_name ?? 'no model'}</span>
+          </div>
+          <div className="mb-2 flex items-center justify-between text-[10px] text-ink-3">
+            <span>predicted: {result.ml_predicted_class ?? '—'}</span>
+            <span>
+              {result.ml_calibration_status === 'calibrated' ? 'calibrated' : 'uncalibrated score'}
+            </span>
           </div>
           <div className="mg-gauge">
             <motion.span
@@ -204,14 +214,134 @@ function EvidenceDisclosure({
   )
 }
 
+function statusLabel(status?: string | null) {
+  const s = (status || 'unknown').toLowerCase()
+  if (s === 'attributed') return 'Attributed'
+  if (s === 'candidate') return 'Candidate'
+  if (s === 'inconclusive') return 'Inconclusive'
+  return 'Unknown'
+}
+
+function attributionTone(status?: string | null) {
+  const s = (status || 'unknown').toLowerCase()
+  if (s === 'attributed') return 'info' as const
+  if (s === 'candidate') return 'warning' as const
+  if (s === 'inconclusive') return 'high' as const
+  return 'neutral' as const
+}
+
+function AttributionRecordCard({ record, analysisId }: { record: AttributionRecord | null; analysisId: string }) {
+  const qc = useQueryClient()
+  const [notes, setNotes] = useState('')
+  const [correctedName, setCorrectedName] = useState('')
+  const review = useMutation({
+    mutationFn: (body: { decision: string; corrected_name?: string; corrected_kind?: string; notes?: string }) =>
+      api.attribution.review(analysisId, record?.id || '', body),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['attribution', analysisId] }) },
+  })
+  if (!record) return <div className="text-sm text-ink-3">Unknown. No evidence-backed attribution available.</div>
+  const label = statusLabel(record.status)
+  return (
+    <div className="space-y-2 border border-line p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusBadge tone={attributionTone(record.status)}>{label}</StatusBadge>
+        <span className="font-mono text-[11px] text-ink-2">{record.name || 'Unknown'}</span>
+        <span className="text-[11px] text-ink-3">confidence: {record.confidence_level} ({Number(record.confidence_score ?? 0).toFixed(2)}, ordering only)</span>
+      </div>
+      <p className="text-xs text-ink-2">{record.confidence_explanation || 'No explanation available.'}</p>
+      <div className="text-[11px] text-ink-3">Method: {record.method || 'unknown'} {record.method_version || ''} · Sources: {(record.source_types || []).join(', ') || 'none'}</div>
+      {record.supporting_evidence?.length ? <div className="text-[11px] text-ink-2"><span className="text-ink-3">Supporting:</span> {record.supporting_evidence.slice(0,4).map(e => e.detail || e.source_type).join('; ')}</div> : null}
+      {record.conflicting_evidence?.length ? <div className="text-[11px] text-danger"><span>Conflicting:</span> {record.conflicting_evidence.slice(0,4).map(e => e.detail || e.source_type).join('; ')}</div> : null}
+      {record.related_techniques?.length ? <div className="text-[11px] text-ink-3">ATT&CK: {record.related_techniques.slice(0,8).join(', ')}</div> : null}
+      {record.id && record.is_current !== false ? (
+        <div className="space-y-2 border-t border-line pt-2">
+          <div className="text-[11px] text-ink-3">Analyst review (preserves original machine attribution)</div>
+          <div className="flex flex-wrap gap-2">
+            {['accept','reject','inconclusive'].map(d => (
+              <button key={d} className="mg-btn mg-btn-outline mg-btn-xs" disabled={review.isPending} onClick={() => review.mutate({ decision: d, notes })}>{d}</button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input className="mg-input h-8 text-xs" placeholder="Corrected name (analyst verified)" value={correctedName} onChange={e => setCorrectedName(e.target.value)} />
+            <select className="mg-input h-8 text-xs" defaultValue={record.kind} id={`corr-kind-${record.id}`}>
+              <option value="family">family</option>
+              <option value="campaign">campaign</option>
+            </select>
+            <button className="mg-btn mg-btn-outline mg-btn-xs" disabled={review.isPending || !correctedName.trim()} onClick={() => {
+              const kind = (document.getElementById(`corr-kind-${record.id}`) as HTMLSelectElement | null)?.value || record.kind
+              review.mutate({ decision: 'correct', corrected_name: correctedName.trim(), corrected_kind: kind, notes })
+            }}>Correct</button>
+          </div>
+          <input className="mg-input h-8 text-xs w-full" placeholder="Review notes (optional)" value={notes} onChange={e => setNotes(e.target.value)} />
+          {review.error ? <div className="text-[11px] text-danger">Review failed.</div> : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function AttributionPanel({ analysisId }: { analysisId: string }) {
+  const { data, isPending, error, refetch } = useQuery({
+    queryKey: ['attribution', analysisId],
+    queryFn: () => api.attribution.get(analysisId),
+  })
+  if (isPending) return <LoadingBlock rows={3} label="Loading attribution" />
+  if (error) return <ErrorState message="Failed to load attribution" onRetry={refetch} />
+  return (
+    <Panel eyebrow="Attribution" title="Family and campaign attribution" actions={<ShieldQuestion className="size-4 text-ink-3" />}>
+      <div className="space-y-4">
+        <p className="text-xs text-ink-3">Deterministic, evidence-based. Candidate/Inconclusive/Unknown are not confirmed identities. Confidence is explainable ordering, not calibrated probability.</p>
+        <div className="grid gap-3 md:grid-cols-2">
+          <div><div className="mb-1 text-[11px] font-mono uppercase text-ink-3">Family</div><AttributionRecordCard record={data?.family ?? null} analysisId={analysisId} /></div>
+          <div><div className="mb-1 text-[11px] font-mono uppercase text-ink-3">Campaign</div><AttributionRecordCard record={data?.campaign ?? null} analysisId={analysisId} /></div>
+        </div>
+        {data?.reviews?.length ? (
+          <div className="text-[11px] text-ink-3">Review history: {data.reviews.slice(0,3).map(r => `${r.decision} by ${r.reviewer}`).join(' · ')}</div>
+        ) : <div className="text-[11px] text-ink-3">No analyst reviews yet.</div>}
+      </div>
+    </Panel>
+  )
+}
+
+
+function RescanHistory({ analysisId }: { analysisId: string }) {
+  const { data, isPending, error, refetch } = useQuery({
+    queryKey: ['rescans', analysisId],
+    queryFn: () => api.rescan.analysisHistory(analysisId),
+  })
+  return (
+    <Panel eyebrow="Retro-Hunt" title="Rescan history" actions={<span className="mg-eyebrow">Immutable</span>}>
+      {isPending ? <LoadingBlock rows={3} label="Loading rescan history" /> : null}
+      {error ? <ErrorState message="Failed to load rescan history" onRetry={refetch} /> : null}
+      {data && data.items.length === 0 ? <div className="text-sm text-ink-3">No rescan records for this analysis.</div> : null}
+      {data && data.items.length > 0 ? (
+        <Table>
+          <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Status</TableHead><TableHead>Change</TableHead><TableHead>Verdict</TableHead><TableHead>Risk</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {data.items.map((r) => (
+              <TableRow key={r.id}>
+                <TableCell className="font-mono text-[11px]">{r.completed_at || r.created_at || "—"}</TableCell>
+                <TableCell className="font-mono text-[11px]">{r.status}</TableCell>
+                <TableCell className="font-mono text-[11px]">{r.change_classification}</TableCell>
+                <TableCell className="font-mono text-[11px]">{`${r.original_verdict || "?"} -> ${r.rescan_verdict || "?"}`}</TableCell>
+                <TableCell className="font-mono text-[11px]">{`${r.original_risk_score ?? "?"} -> ${r.rescan_risk_score ?? "?"}`}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+          <TableCaption>Original analysis remains immutable; rescan records are separate.</TableCaption>
+        </Table>
+      ) : null}
+    </Panel>
+  )
+}
 function RelatedSamples({
-  analysisId,
+  sampleSha256,
 }: {
-  analysisId: string
+  sampleSha256: string
 }) {
   const { data, isPending, error, refetch } = useQuery({
-    queryKey: ['similar', analysisId],
-    queryFn: () => api.similarity.similar({ sample_sha256: analysisId, limit: 10 }),
+    queryKey: ['similar', sampleSha256],
+    queryFn: () => api.similarity.similar({ sample_sha256: sampleSha256, limit: 10 }),
   })
 
   if (isPending) return <LoadingBlock rows={3} label="Loading similar samples" />
@@ -277,20 +407,23 @@ function AnalysisDetailContent() {
   const downloadUrl = api.reportUrl(id ?? analysisId)
 
   // The first network indicator (domain / IP / URL) recorded for this analysis,
-  // used to seed the cross-analysis threat-intel pivot.
-  const pivotIndicator = useMemo(() => {
-    const evidence = workspace.security_intelligence?.evidence as
-      | { evidence: Array<{ indicator_type?: string; indicator_value?: string }> }
-      | undefined
-    const items = evidence?.evidence ?? []
-    const types = new Set(['domain', 'ipv4', 'ipv6', 'url'])
-    for (const item of items) {
-      if (item.indicator_type && types.has(item.indicator_type as IndicatorType) && item.indicator_value) {
-        return { type: item.indicator_type as IndicatorType, value: item.indicator_value }
+  // used to seed the cross-analysis threat-intel pivot. Not memoized: this runs
+  // after the early returns above, where a hook would change hook order.
+  const evidence = workspace.security_intelligence?.evidence as
+    | { evidence?: Array<{ indicator_type?: string; indicator_value?: string }> }
+    | undefined
+  const pivotItem = (evidence?.evidence ?? []).find(
+    (item) =>
+      item.indicator_type &&
+      PIVOT_TYPES.has(item.indicator_type as IndicatorType) &&
+      item.indicator_value,
+  )
+  const pivotIndicator = pivotItem
+    ? {
+        type: pivotItem.indicator_type as IndicatorType,
+        value: pivotItem.indicator_value as string,
       }
-    }
-    return null
-  }, [workspace.security_intelligence])
+    : null
 
   return (
     <Stagger>
@@ -326,6 +459,9 @@ function AnalysisDetailContent() {
         <div className="space-y-4 lg:col-span-4">
           <PanelReveal><VerdictRiskPanel result={result} /></PanelReveal>
           <PanelReveal><IdentityPanel result={result} peSubtypeLabel={workspace.pe_subtype_label} /></PanelReveal>
+          {result.file_type === 'pe' ? (
+            <PanelReveal><AuthenticodePanel record={result.authenticode ?? null} /></PanelReveal>
+          ) : null}
           <PanelReveal><MlStatusPanel workspace={workspace} /></PanelReveal>
           <PanelReveal>
             <ExplanationPanel
@@ -337,6 +473,8 @@ function AnalysisDetailContent() {
         <div className="space-y-4 lg:col-span-8">
           <PanelReveal><StaticFindings breakdown={result.breakdown} /></PanelReveal>
           <PanelReveal><TopFeatures features={workspace.top_features} /></PanelReveal>
+          <PanelReveal><AttributionPanel analysisId={analysisId} /></PanelReveal>
+          <PanelReveal><RescanHistory analysisId={analysisId} /></PanelReveal>
           <div className="mg-section-head pt-2">
             <h2 className="mg-section-title">Evidence record</h2>
             <span className="mg-eyebrow">Expand to inspect</span>
@@ -345,7 +483,7 @@ function AnalysisDetailContent() {
           <EvidenceDisclosure title="Decision trace" eyebrow="Model reasoning" integration="Decision trace" record={result.decision_trace} />
           <EvidenceDisclosure title="Feature diagnostics" eyebrow="Input validation" integration="Feature diagnostics" record={result.feature_diagnostics} />
           <EvidenceDisclosure title="Consistency report" eyebrow="Cross-checks" integration="Consistency report" record={result.consistency_report} />
-          <RelatedSamples analysisId={analysisId} />
+          <RelatedSamples sampleSha256={result.sha256} />
         </div>
       </div>
     </Stagger>

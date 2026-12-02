@@ -71,8 +71,10 @@ from malguard.monitoring.metrics import (
     record_prediction_error,
     record_routing,
 )
+from malguard.risk import outcome as outcome_policy
 from malguard.risk.engine import risk_engine
 from malguard.risk.explainer import risk_explainer
+from malguard.risk.outcome import determine_system_outcome
 from malguard.security.quarantine import QuarantineManager
 from malguard.security_intelligence.ioc.models import IOC
 from malguard.security_intelligence.ioc.normalizer import IOCNormalizer
@@ -351,18 +353,13 @@ def _ml_governance(ml_result) -> dict[str, Any] | None:
     }
 
 
-def _derived_verdict(ml_result) -> str:
-    """The system verdict the result-about-to-be-saved will carry.
-
-    Mirrors ``AnalysisResult.verdict``: a prediction becomes a system verdict
-    only when the model was eligible for enforcement. An advisory prediction is
-    preserved on ``ml_result.prediction`` but cannot make the system malicious
-    or benign. Named "derived" deliberately: the trace records what is already
-    decided, and this field must never feed back into the decision.
-    """
-    if ml_result is None or not ml_result.enforcement_eligible:
-        return "inconclusive"
-    return "malicious" if ml_result.prediction == 1 else "benign"
+def _malicious_flag(outcome: str) -> bool | None:
+    """The legacy tri-state flag, derived from the system outcome."""
+    if outcome == outcome_policy.MALICIOUS:
+        return True
+    if outcome == outcome_policy.BENIGN:
+        return False
+    return None
 
 
 def _record_skipped_stages(trace: DecisionTrace, progress: int) -> None:
@@ -869,6 +866,19 @@ class AnalysisExecutor:
             )
             raise _AnalysisFailure(exc, trace) from exc
 
+        # The outcome is decided from evidence before the envelope is built, so
+        # the trace, the envelope and the saved record all quote one decision.
+        system = determine_system_outcome(
+            status=AnalysisStatus.COMPLETED.value,
+            risk_result=risk_result,
+            ml_result=ml_result,
+            evidence=(
+                si_result.evidence_store.all()
+                if si_result is not None and si_result.evidence_store is not None
+                else ()
+            ),
+        )
+
         # The envelope is observability metadata; its failure must never turn
         # a completed detection into a failed analysis.
         try:
@@ -881,6 +891,7 @@ class AnalysisExecutor:
                 ml_error,
                 risk_result,
                 diagnostics,
+                system,
             )
         except Exception:  # noqa: BLE001 - metadata, detected, never fatal
             logger.exception(
@@ -898,7 +909,7 @@ class AnalysisExecutor:
             TraceStage.VERDICT,
             EventKind.COMPLETED,
             "result constructed",
-            verdict=_derived_verdict(ml_result),
+            verdict=system.outcome,
         )
 
         analysis_result = AnalysisResult(
@@ -906,11 +917,7 @@ class AnalysisExecutor:
             file_type=job.file_type,
             sha256=context.file_hash,
             file_size=context.size,
-            is_malicious=(
-                (ml_result.prediction == 1)
-                if ml_result is not None and ml_result.enforcement_eligible
-                else None
-            ),
+            is_malicious=_malicious_flag(system.outcome),
             ml_result=ml_result,
             risk_result=risk_result,
             explanation=explanation,
@@ -940,6 +947,9 @@ class AnalysisExecutor:
             similarity_fingerprints=result_fingerprints,
             deobfuscation=deobfuscation_result,
             ml_governance=_ml_governance(ml_result),
+            system_outcome=system.outcome,
+            outcome_reason=system.reason,
+            outcome_evidence=list(system.findings) or None,
         )
         self._attach_consistency(analysis_result, job.analysis_id)
         quarantined = _quarantine_if_malicious(Path(job.storage_path), analysis_result.verdict)
@@ -2543,6 +2553,7 @@ class AnalysisExecutor:
         ml_error: str | None,
         risk_result,
         diagnostics,
+        system,
     ) -> AnalysisEvidence:
         """Assemble the canonical evidence envelope from produced facts.
 
@@ -2589,13 +2600,11 @@ class AnalysisExecutor:
             "explanation": risk_explainer.explain_struct(risk_result),
         }
         verdict: dict[str, Any] = {
-            "verdict": _derived_verdict(ml_result),
+            "verdict": system.outcome,
             "status": AnalysisStatus.COMPLETED.value,
-            "is_malicious": (
-                (ml_result.prediction == 1)
-                if ml_result is not None and ml_result.enforcement_eligible
-                else None
-            ),
+            "is_malicious": _malicious_flag(system.outcome),
+            "reason": system.reason,
+            "evidence": list(system.findings),
         }
         return AnalysisEvidence(
             analysis_id=job.analysis_id,

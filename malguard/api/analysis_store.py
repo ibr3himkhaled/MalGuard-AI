@@ -70,6 +70,7 @@ from malguard.ml.explainability.local_explanation import (
     UNIT_LOG_ODDS,
     LocalExplanation,
 )
+from malguard.risk.outcome import stored_verdict_for
 
 # --------------------------------------------------------------------------
 # Observability fields (M10 provenance, M11 trace/evidence/diagnostics and the
@@ -100,6 +101,12 @@ OBSERVABILITY_FIELDS = (
     "deobfuscation",
     "authenticode",
     "ml_governance",
+    # The outcome reason and the findings behind it are evidence about the
+    # decision, not the decision itself. The decision is a column; these two
+    # ride the observability payload so a detail view keeps its explanation
+    # across a restart without a second migration.
+    "outcome_reason",
+    "outcome_evidence",
 )
 
 
@@ -615,7 +622,12 @@ class AnalysisStore:
             facet_scope = self._owner_predicate(db, query)
             facet_base = self._history_filtered(db, query, facet_scope, include_verdict=False)
             rows = db.execute(
-                select(Analysis.verdict, func.count()).where(*facet_base).group_by(Analysis.verdict)
+                select(
+                    func.coalesce(Analysis.system_outcome, Analysis.verdict),
+                    func.count(),
+                )
+                .where(*facet_base)
+                .group_by(func.coalesce(Analysis.system_outcome, Analysis.verdict))
             ).all()
             verdict_counts = {str(v or "unknown"): int(n) for v, n in rows}
 
@@ -649,9 +661,12 @@ class AnalysisStore:
         with session_scope() as db:
             scope = self._owner_predicate(db, query)
             rows = db.execute(
-                select(Analysis.verdict, func.count())
+                select(
+                    func.coalesce(Analysis.system_outcome, Analysis.verdict),
+                    func.count(),
+                )
                 .where(*self._history_filtered(db, query, scope, include_verdict=False))
-                .group_by(Analysis.verdict)
+                .group_by(func.coalesce(Analysis.system_outcome, Analysis.verdict))
             ).all()
             return {str(v or "unknown"): int(n) for v, n in rows}
 
@@ -712,7 +727,10 @@ class AnalysisStore:
             Analysis.status.in_(_TERMINAL_STATUSES),
         ]
         if include_verdict and query.verdict:
-            clauses.append(Analysis.verdict == query.verdict)
+            clauses.append(
+                func.coalesce(Analysis.system_outcome, Analysis.verdict)
+                == query.verdict
+            )
         if query.file_type:
             clauses.append(Analysis.file_type == query.file_type)
 
@@ -1022,6 +1040,7 @@ class AnalysisStore:
         row.file_type = result.file_type
         row.status = result.status
         row.verdict = _verdict_for(result)
+        row.system_outcome = result.verdict
         row.is_malicious = result.is_malicious
         row.explanation = result.explanation or None
         row.error = result.error
@@ -1286,10 +1305,11 @@ class AnalysisStore:
             status=row.status,
             ml_error=row.ml_error,
             pe_subtype=row.pe_subtype,
-            # The verdict column is the system verdict that was decided when the
-            # analysis ran. Re-deriving it from the ML prediction would turn an
-            # advisory (non-enforced) prediction into a terminal verdict on read.
+            # ``verdict`` is the legacy four-value column; the exact outcome is
+            # carried separately so a historical row keeps what was stored and
+            # a new row keeps ``suspicious`` / ``low_risk``.
             stored_verdict=row.verdict,
+            system_outcome=row.system_outcome,
         )
         # Re-attach the persisted observability payload (M10 provenance and
         # M11 trace / evidence / diagnostics, plus Authenticode). It survives a
@@ -1425,28 +1445,19 @@ def _optional_text(value: object) -> str | None:
 
 
 def _verdict_for(result: AnalysisResult) -> str:
-    """The stored verdict, delegated to :attr:`AnalysisResult.verdict`.
+    """The legacy verdict column value for an outcome.
 
-    This used to be a third copy of the rule, and the copy here was wrong: it
-    read ``is_malicious`` without also requiring an ML prediction, so a
-    completed analysis whose static engine said "malicious" but whose inference
-    was withheld was written to the column as ``malicious`` while the object it
-    was written from reported ``inconclusive``. Two derivations of one fact
-    disagreed, and the disagreement was visible to users: filtering history by
-    ``verdict=malicious`` returned rows that displayed "Inconclusive", because
-    the filter ran against the column and the badge was rendered from the
-    property.
+    ``analyses.verdict`` has always had four values and a CHECK constraint that
+    still enforces them. An evidence-based outcome uses the same four where it
+    can; ``suspicious`` and ``low_risk`` are stored as ``inconclusive`` in that
+    column because neither asserts a terminal conclusion. The exact outcome is
+    written to ``analyses.system_outcome``.
 
-    Three copies of this rule existed. ``malguard.db.legacy_migration`` has a
-    fourth-shape version that *does* require a prediction, so the imported
-    history and the live history could not agree either.
-
-    The rule lives on ``AnalysisResult.verdict`` and its docstring says so
-    ("``verdict`` is the authoritative field"). Delegating is therefore the
-    fix, rather than another corrected copy to drift again. Anything that needs
-    the verdict from persisted fields should construct the result and ask it.
+    Delegating the outcome itself to :attr:`AnalysisResult.verdict` keeps one
+    derivation of the fact: the column is a storage encoding, not a second
+    opinion.
     """
-    return result.verdict
+    return stored_verdict_for(result.verdict)
 
 
 def _aware(value: datetime | None) -> datetime | None:

@@ -71,10 +71,21 @@ const toneVar: Record<Tone, string> = {
 export function verdictTone(value: string | null | undefined): Tone {
   switch ((value ?? '').toLowerCase()) {
     case 'malicious': return 'critical'
+    case 'suspicious': return 'warning'
+    case 'low_risk': return 'neutral'
     case 'benign': return 'success'
     case 'inconclusive': return 'warning'
     case 'failed': return 'high'
     default: return 'neutral'
+  }
+}
+
+/** Human wording for an outcome; the API value keeps the machine spelling. */
+export function verdictLabel(value: string | null | undefined): string {
+  switch ((value ?? '').toLowerCase()) {
+    case 'low_risk': return 'Low risk'
+    case 'suspicious': return 'Suspicious'
+    default: return (value ?? '').replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
   }
 }
 

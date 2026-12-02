@@ -60,11 +60,45 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
             value: <span className="text-[12px] text-foreground">{enforcementSummary(result)}</span>,
           },
           {
-            label: 'Confidence',
-            value: <span className="mg-mono">{formatPercent(result.ml_confidence)}</span>,
+            label: 'Malicious-class probability',
+            value: (
+              <span className="mg-mono" title={result.ml_confidence_semantics ?? undefined}>
+                {formatPercent(result.ml_confidence)}
+              </span>
+            ),
           },
+          {
+            label: 'Predicted class',
+            value: <span className="mg-mono">{result.ml_predicted_class ?? '—'}</span>,
+          },
+          {
+            label: 'Probability meaning',
+            value: (
+              <span className="text-[11px] text-text-subtle">
+                {result.ml_confidence_semantics ?? 'Which class this score refers to was not recorded.'}
+              </span>
+            ),
+          },
+          ...(result.ml_threshold != null
+            ? [
+                {
+                  label: 'Decision threshold',
+                  value: (
+                    <span className="mg-mono">
+                      {result.ml_threshold.toFixed(6)}
+                      {result.ml_threshold_source ? ` (${result.ml_threshold_source})` : ''}
+                    </span>
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
+      {result.ml_enforcement_eligible === false && result.ml_enforcement_reason && (
+        <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-[11px] text-warning">
+          Advisory prediction: {result.ml_enforcement_reason}
+        </p>
+      )}
       {fallback && (
         <p className="mg-error mt-3" role="note">{fallback}</p>
       )}
