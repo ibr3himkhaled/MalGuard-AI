@@ -56,6 +56,7 @@ from malguard.ml.enforcement import (
     EnforcementPolicyError,
     apply_decision,
     decide_enforcement,
+    reconcile_registry_identity,
 )
 from malguard.ml.inference import InferenceService, UnsupportedFileType
 from malguard.ml.model_selection import ModelSelectionManager
@@ -1106,13 +1107,19 @@ class AnalysisExecutor:
         )
         return self._govern_ml_result(result), error, outcome
 
-    def _model_record(self, result: Any) -> Any:
-        """The registry record behind a prediction, or ``None``."""
+    def _model_records(self, result: Any) -> list[Any]:
+        """Every registry record behind a prediction, production first.
+
+        Both registries are read, not just the first hit: the same name/version
+        can exist in each with contradictory governance, and returning early
+        would let registry ordering decide an enforcement question.
+        """
         engines = [self.inference_service.engine]
         try:
             engines.append(self.inference_service._experimental())  # noqa: SLF001
         except Exception:  # noqa: BLE001 - optional registry
             pass
+        records: list[Any] = []
         for engine in engines:
             registry = getattr(engine, "registry", None)
             if registry is None:
@@ -1122,8 +1129,8 @@ class AnalysisExecutor:
             except Exception:  # noqa: BLE001 - unknown artifact is fail-closed
                 continue
             if record is not None:
-                return record
-        return None
+                records.append(record)
+        return records
 
     def _govern_ml_result(
         self, result: Any, sidecar: dict[str, Any] | None = None
@@ -1148,9 +1155,16 @@ class AnalysisExecutor:
                 result.governance_applied = True
                 return result
         else:
-            record = self._model_record(result)
-            if record is not None:
-                decision = record.enforcement
+            records = self._model_records(result)
+            if records:
+                ambiguous = reconcile_registry_identity(
+                    str(result.model_name),
+                    str(result.model_version),
+                    [record.enforcement for record in records],
+                )
+                decision = (
+                    ambiguous if ambiguous is not None else records[0].enforcement
+                )
 
         if decision is None:
             result.enforcement_eligible = False

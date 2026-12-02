@@ -1,0 +1,210 @@
+"""One model identity must not mean two governance answers.
+
+The executor checks the production registry before the experimental one. If the
+same name/version exists in both with contradictory governance, that ordering
+would silently select one record. These tests pin the fail-closed rule: a
+conflict makes the identity ambiguous, not enforceable.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from malguard.common.types import AnalysisResult, MLResult, RiskResult
+from malguard.ml.registry.model_registry import ModelRecord
+
+NAME = "shared_candidate"
+VERSION = "1.0.0"
+
+
+def _record(**sidecar) -> ModelRecord:
+    return ModelRecord(
+        name=NAME,
+        version=VERSION,
+        model_type="xgboost",
+        target_analyzer="pe",
+        model=object(),
+        feature_names=[],
+        provenance={},
+        sidecar=sidecar,
+    )
+
+
+class _Registry:
+    def __init__(self, record: ModelRecord | None) -> None:
+        self.record = record
+
+    def load(self, name: str, version: str):
+        return self.record
+
+
+class _Engine:
+    def __init__(self, record: ModelRecord | None) -> None:
+        self.registry = _Registry(record)
+
+
+class _DualService:
+    """Production engine plus the experimental one the executor probes."""
+
+    def __init__(
+        self, production: ModelRecord | None, experimental: ModelRecord | None
+    ) -> None:
+        self.engine = _Engine(production)
+        self._experimental_engine = _Engine(experimental)
+
+    def _experimental(self) -> _Engine:
+        return self._experimental_engine
+
+
+def _executor(production: ModelRecord | None, experimental: ModelRecord | None):
+    from malguard.execution.executor import AnalysisExecutor
+
+    executor = AnalysisExecutor.__new__(AnalysisExecutor)
+    executor.inference_service = _DualService(production, experimental)
+    return executor
+
+
+def _governed(
+    production: ModelRecord | None, experimental: ModelRecord | None
+) -> MLResult:
+    result = MLResult(
+        prediction=1,
+        confidence=0.93,
+        model_name=NAME,
+        model_version=VERSION,
+    )
+    return _executor(production, experimental)._govern_ml_result(result)
+
+
+def _analysis(ml: MLResult) -> AnalysisResult:
+    return AnalysisResult(
+        file_name="sample.exe",
+        file_type="pe",
+        sha256="0" * 64,
+        file_size=1,
+        is_malicious=(ml.prediction == 1) if ml.enforcement_eligible else None,
+        ml_result=ml,
+        risk_result=RiskResult(score=29.9, level="medium"),
+        explanation="",
+        features={},
+        started_at=datetime.now(timezone.utc),
+        completed_at=datetime.now(timezone.utc),
+    )
+
+
+def test_an_approved_production_record_cannot_hide_a_report_only_experiment() -> None:
+    governed = _governed(
+        _record(is_active=True, experimental=False, enforcement_approved=True),
+        _record(is_active=True, report_only=True),
+    )
+
+    assert governed.enforcement_eligible is False
+    assert governed.effective_enforcement_mode == "report_only"
+    assert "registry_identity_ambiguous" in governed.enforcement_reason
+
+
+def test_a_report_only_production_record_and_an_approved_experiment_are_ambiguous() -> None:
+    governed = _governed(
+        _record(is_active=True, report_only=True),
+        _record(is_active=True, experimental=False, enforcement_approved=True),
+    )
+
+    assert governed.enforcement_eligible is False
+    assert governed.effective_enforcement_mode == "report_only"
+    assert "registry_identity_ambiguous" in governed.enforcement_reason
+
+
+def test_conflicting_maturity_is_ambiguous() -> None:
+    governed = _governed(
+        _record(is_active=True, experimental=False),
+        _record(is_active=True, experimental=True),
+    )
+
+    assert governed.enforcement_eligible is False
+    assert "registry_identity_ambiguous" in governed.enforcement_reason
+
+
+def test_conflicting_configured_modes_are_ambiguous_even_when_both_are_advisory() -> None:
+    governed = _governed(
+        _record(
+            is_active=True,
+            experimental=True,
+            activation_policy={"mode": "full_enforcement"},
+        ),
+        _record(
+            is_active=True,
+            experimental=True,
+            activation_policy={"mode": "report_only"},
+        ),
+    )
+
+    assert governed.enforcement_eligible is False
+    assert "registry_identity_ambiguous" in governed.enforcement_reason
+
+
+def test_equivalent_duplicate_metadata_keeps_the_existing_resolution() -> None:
+    governed = _governed(
+        _record(is_active=True, experimental=True),
+        _record(is_active=True, experimental=True),
+    )
+
+    # Both records agree, so production still wins; the answer is advisory for
+    # the ordinary experimental reason, not because the identity is ambiguous.
+    assert governed.enforcement_eligible is False
+    assert "registry_identity_ambiguous" not in governed.enforcement_reason
+    assert "experimental" in governed.enforcement_reason
+
+
+def test_equivalent_duplicate_approvals_keep_the_existing_resolution() -> None:
+    governed = _governed(
+        _record(is_active=True, experimental=False, enforcement_approved=True),
+        _record(is_active=True, experimental=False, enforcement_approved=True),
+    )
+
+    assert governed.enforcement_eligible is True
+    assert governed.effective_enforcement_mode == "full_enforcement"
+
+
+def test_a_unique_production_record_still_resolves() -> None:
+    governed = _governed(
+        _record(is_active=True, experimental=False, enforcement_approved=True),
+        None,
+    )
+
+    assert governed.enforcement_eligible is True
+    assert governed.effective_enforcement_mode == "full_enforcement"
+
+
+def test_a_unique_experimental_record_still_resolves() -> None:
+    governed = _governed(
+        None,
+        _record(is_active=True, experimental=True),
+    )
+
+    assert governed.enforcement_eligible is False
+    assert governed.effective_enforcement_mode == "report_only"
+    assert "registry_identity_ambiguous" not in governed.enforcement_reason
+
+
+def test_an_ambiguous_identity_keeps_the_prediction_but_not_a_verdict() -> None:
+    from malguard.api.presentation import build_analysis_response
+
+    governed = _governed(
+        _record(is_active=True, experimental=False, enforcement_approved=True),
+        _record(is_active=True, report_only=True),
+    )
+
+    assert governed.prediction == 1
+    assert governed.confidence == 0.93
+
+    result = _analysis(governed)
+    assert result.verdict == "inconclusive"
+    assert result.is_malicious is None
+    assert "registry_identity_ambiguous" in result.verdict_reason
+
+    response = build_analysis_response("ambiguous-id", result)
+    assert response.ml_prediction == 1
+    assert response.ml_enforcement_eligible is False
+    assert "registry_identity_ambiguous" in response.ml_enforcement_reason
+    assert response.verdict == "inconclusive"
+    assert response.is_malicious is None

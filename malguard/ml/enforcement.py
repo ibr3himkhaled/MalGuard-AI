@@ -24,6 +24,7 @@ Fail-closed rules, in order:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping
 
@@ -31,15 +32,20 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from malguard.common.types import MLResult
 
 __all__ = [
+    "AMBIGUOUS_REGISTRY_IDENTITY",
     "EnforcementDecision",
     "EnforcementPolicyError",
     "apply_decision",
     "decide_enforcement",
     "explicit_approval",
+    "reconcile_registry_identity",
 ]
 
 FULL = "full_enforcement"
 REPORT_ONLY = "report_only"
+#: Reason prefix used when one name/version is declared twice with contradictory
+#: governance. Kept stable so the API, report and tests can match on it.
+AMBIGUOUS_REGISTRY_IDENTITY = "registry_identity_ambiguous"
 _KNOWN_MODES = frozenset({FULL, REPORT_ONLY, "shadow", "disabled", "inactive"})
 _REPORT_ONLY_MODES = frozenset({"shadow", "disabled", "inactive"})
 
@@ -122,18 +128,62 @@ def apply_decision(result: MLResult, decision: EnforcementDecision) -> MLResult:
     return result
 
 
+def _governance_signature(decision: EnforcementDecision) -> tuple[Any, ...]:
+    """The governance facts two records for one identity must agree on."""
+    return (
+        decision.configured_mode,
+        decision.effective_mode,
+        decision.enforceable,
+        decision.experimental,
+        decision.approved,
+        decision.evidence_class,
+    )
+
+
+def reconcile_registry_identity(
+    name: str,
+    version: str,
+    decisions: Sequence[EnforcementDecision],
+) -> EnforcementDecision | None:
+    """One decision for an identity that may exist in both registries.
+
+    ``None`` means the records carry equivalent governance metadata, so the
+    caller's deterministic production-first resolution still stands. Any
+    disagreement about maturity, configured/effective mode, approval or
+    enforcement eligibility makes the identity ambiguous, and the answer comes
+    from :func:`decide_enforcement` so the fail-closed policy stays in one place.
+    """
+    if len({_governance_signature(decision) for decision in decisions}) <= 1:
+        return None
+    label = f"{name} v{version}".strip()
+    return decide_enforcement(
+        {
+            "report_only": True,
+            "experimental": any(decision.experimental for decision in decisions),
+        },
+        is_active=False,
+        identity_ambiguous=label,
+    )
+
+
 def decide_enforcement(
     meta: Mapping[str, Any],
     *,
     evidence_class: str | None = None,
     is_active: bool | None = None,
     comparison_status: str | None = None,
+    identity_ambiguous: str | None = None,
 ) -> EnforcementDecision:
     """The one effective enforcement decision for a model sidecar.
 
     The maturity gate applies to every format. A globally experimental marker
     on a dedicated pipeline is still a maturity statement: that pipeline's
     predictions are advisory until an explicit approval is recorded.
+
+    ``identity_ambiguous`` names a model whose production and experimental
+    records disagree about governance. Such an identity is report-only whatever
+    either record individually claims, because there is no single artifact whose
+    approval could be enforced.
     """
     experimental = _experimental(meta)
     approved = explicit_approval(meta)
@@ -167,6 +217,13 @@ def decide_enforcement(
     if configured_lower not in _KNOWN_MODES:
         return report(
             f"unknown configured enforcement mode {configured!r}; failing closed"
+        )
+
+    if identity_ambiguous:
+        return report(
+            f"{AMBIGUOUS_REGISTRY_IDENTITY}: {identity_ambiguous} is declared with "
+            "conflicting governance metadata in the production and experimental "
+            "registries; the identity is ambiguous and predictions are advisory"
         )
 
     if reported_only:
