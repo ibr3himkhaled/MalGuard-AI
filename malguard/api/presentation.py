@@ -35,6 +35,29 @@ def _local_explanation(ml) -> LocalExplanationSchema | None:
     return LocalExplanationSchema(**payload)
 
 
+def _predicted_class(ml) -> str | None:
+    """Name the class the model actually predicted.
+
+    Report-only rows store ``prediction=0`` as a non-enforcing placeholder, so
+    reading that field directly would show "benign" beside a malicious-class
+    probability above the threshold. :attr:`MLResult.effective_prediction`
+    selects the recorded would-be class for report-only serving and never
+    guesses a class when that answer is absent.
+    """
+    if ml is None:
+        return None
+    predicted = ml.effective_prediction
+    if predicted is None:
+        return None
+    return "malicious" if predicted == 1 else "benign"
+
+
+def _prediction_status(ml) -> str | None:
+    if ml is None:
+        return None
+    return "advisory" if ml.prediction_is_advisory else "enforced"
+
+
 def _confidence_semantics(ml) -> str | None:
     """Say which class the score belongs to, and whether it is calibrated.
 
@@ -81,9 +104,8 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         risk_score_basis=risk.score_basis,
         ml_prediction=ml.prediction if ml else None,
         ml_confidence=ml.confidence if ml else None,
-        ml_predicted_class=(
-            ("malicious" if ml.prediction == 1 else "benign") if ml else None
-        ),
+        ml_predicted_class=_predicted_class(ml),
+        ml_prediction_status=_prediction_status(ml),
         ml_confidence_semantics=_confidence_semantics(ml),
         ml_threshold=ml.threshold if ml else None,
         ml_threshold_source=ml.threshold_source if ml else None,

@@ -184,10 +184,15 @@ class ReportGenerator:
                     self.styles["Normal"],
                 )
             )
+            predicted = result.ml_result.effective_prediction
+            predicted_text = (
+                "not available"
+                if predicted is None
+                else ("malicious" if predicted == 1 else "benign")
+            )
             story.append(
                 Paragraph(
-                    f"Predicted class: "
-                    f"{'malicious' if result.ml_result.prediction == 1 else 'benign'}. "
+                    f"Predicted class: {predicted_text}. "
                     "The score above is the model's positive-class probability, "
                     "not its confidence in the class it predicted.",
                     self.styles["Normal"],

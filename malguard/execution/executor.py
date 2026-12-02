@@ -350,6 +350,12 @@ def _ml_governance(ml_result) -> dict[str, Any] | None:
         "configured_enforcement_mode": ml_result.configured_enforcement_mode,
         "effective_enforcement_mode": ml_result.effective_enforcement_mode,
         "experimental": ml_result.experimental,
+        # Report-only serving stores ``prediction=0`` as a placeholder and keeps
+        # the model's own answer in ``shadow_prediction``. Persist both so a
+        # reload can show the advisory class instead of falling back to the
+        # placeholder (or guessing it from the probability).
+        "report_only": ml_result.report_only,
+        "shadow_prediction": ml_result.shadow_prediction,
     }
 
 

@@ -276,6 +276,8 @@ def _store_docx_outcome(analysis_id: str) -> tuple[MLResult, RiskResult]:
             "configured_enforcement_mode": ml.configured_enforcement_mode,
             "effective_enforcement_mode": ml.effective_enforcement_mode,
             "experimental": ml.experimental,
+            "report_only": ml.report_only,
+            "shadow_prediction": ml.shadow_prediction,
         },
     )
     analysis_store.create(
@@ -316,6 +318,9 @@ def test_docx_low_risk_survives_reload_api_dashboard_and_report(client) -> None:
     assert restored.outcome_reason
     assert restored.ml_result is not None
     assert restored.ml_result.prediction == 0
+    assert restored.ml_result.shadow_prediction == 1
+    assert restored.ml_result.report_only is True
+    assert restored.ml_result.effective_prediction == 1
     assert restored.ml_result.confidence == pytest.approx(0.652038)
 
     payload = client.get(f"/api/v1/analyze/{analysis_id}").json()
@@ -324,6 +329,8 @@ def test_docx_low_risk_survives_reload_api_dashboard_and_report(client) -> None:
     assert payload["risk_level"] == "low"
     assert payload["risk_score"] == 0.0
     assert payload["ml_prediction"] == 0
+    assert payload["ml_predicted_class"] == "malicious"
+    assert payload["ml_prediction_status"] == "advisory"
     assert payload["ml_confidence"] == pytest.approx(0.652038)
     assert payload["ml_enforcement_eligible"] is False
     assert payload["ml_effective_enforcement_mode"] == "report_only"
@@ -340,6 +347,7 @@ def test_docx_low_risk_survives_reload_api_dashboard_and_report(client) -> None:
     text = _pdf_text(report.content)
     assert "Verdict: LOW RISK" in text
     assert "probability of the malicious class" in text
+    assert "Predicted class: malicious" in text
 
 
 def test_historical_record_keeps_the_outcome_it_was_stored_with(client) -> None:

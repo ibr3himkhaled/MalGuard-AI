@@ -1502,6 +1502,18 @@ def _restore_ml_governance(result: AnalysisResult) -> None:
         governance.get("effective_enforcement_mode") or ""
     )
     ml.experimental = bool(governance.get("experimental", False))
+    # Older records predate these keys. When the report-only flag is absent,
+    # an effective report-only mode means ``prediction`` may be the same
+    # non-enforcing placeholder; keep it unknown rather than presenting it as
+    # the model's answer. A missing shadow class is reported as unavailable.
+    report_only = governance.get("report_only")
+    if report_only is None:
+        report_only = (
+            str(governance.get("effective_enforcement_mode") or "") == "report_only"
+        )
+    ml.report_only = bool(report_only)
+    shadow = governance.get("shadow_prediction")
+    ml.shadow_prediction = int(shadow) if shadow is not None else None
 
 
 def _ml_from_row(row: DetectionResult | None) -> MLResult | None:

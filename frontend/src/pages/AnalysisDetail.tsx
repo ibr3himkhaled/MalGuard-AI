@@ -92,7 +92,10 @@ function VerdictHero({ workspace }: { workspace: AnalysisWorkspace }) {
             <span className="mg-mono text-[10px] text-ink-3">{result.model_name ?? 'no model'}</span>
           </div>
           <div className="mb-2 flex items-center justify-between text-[10px] text-ink-3">
-            <span>predicted: {result.ml_predicted_class ?? '—'}</span>
+            <span>
+              model prediction: {result.ml_predicted_class ?? 'not available'}
+              {result.ml_prediction_status ? ` (${result.ml_prediction_status})` : ''}
+            </span>
             <span>
               {result.ml_calibration_status === 'calibrated' ? 'calibrated' : 'uncalibrated score'}
             </span>

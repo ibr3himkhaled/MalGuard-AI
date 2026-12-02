@@ -136,6 +136,25 @@ class MLResult:
     fallback: dict | None = None
 
     @property
+    def effective_prediction(self) -> int | None:
+        """The class the model actually predicted.
+
+        Report-only serving stores ``0`` in :attr:`prediction` as a
+        non-enforcing placeholder; the model's own answer is in
+        :attr:`shadow_prediction`. When report-only serving recorded no
+        would-be class, return ``None`` rather than guessing it from the
+        probability.
+        """
+        if self.report_only:
+            return self.shadow_prediction
+        return self.prediction
+
+    @property
+    def prediction_is_advisory(self) -> bool:
+        """Whether the prediction was recorded without enforcement authority."""
+        return self.report_only or not self.enforcement_eligible
+
+    @property
     def has_local_explanation(self) -> bool:
         return self.local_explanation is not None and self.local_explanation.available
 

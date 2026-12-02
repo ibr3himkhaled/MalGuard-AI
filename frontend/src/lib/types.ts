@@ -315,6 +315,7 @@ export interface AnalysisResult {
   ml_prediction: number | null
   ml_confidence: number | null
   ml_predicted_class: string | null
+  ml_prediction_status: string | null
   ml_confidence_semantics: string | null
   ml_threshold: number | null
   ml_threshold_source: string | null

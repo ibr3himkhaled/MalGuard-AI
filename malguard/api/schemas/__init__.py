@@ -110,6 +110,12 @@ class AnalysisResponse(BaseModel):
     #: class the model predicted. Stating both stops a consumer from reading a
     #: 0.088 score as "8.8% benign".
     ml_predicted_class: str | None = None
+    #: ``advisory`` when the prediction was recorded without enforcement
+    #: authority, ``enforced`` when it could set the system verdict. Report-only
+    #: models keep their real answer in ``shadow_prediction``; this status makes
+    #: that distinction visible beside the class instead of leaving the reader to
+    #: infer it from the enforcement fields.
+    ml_prediction_status: str | None = None
     ml_confidence_semantics: str | None = None
     #: The decision threshold actually applied to ``ml_confidence``. ``None``
     #: means the estimator's own rule decided; the source field says which.

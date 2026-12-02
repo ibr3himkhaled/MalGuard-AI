@@ -5,6 +5,23 @@ import { enforcementSummary, fallbackSummary } from '@/lib/mlDashboard'
 
 type Tone = 'neutral' | 'success' | 'warning' | 'high' | 'critical' | 'info'
 
+function capitalise(value: string | null): string {
+  if (!value) return 'Not available'
+  return value.charAt(0).toUpperCase() + value.slice(1)
+}
+
+function calibrationLabel(value: string | null): string {
+  if (!value || value === 'not_recorded') return 'Not recorded'
+  return capitalise(value)
+}
+
+function enforcementModeLabel(value: string | null): string {
+  if (!value) return 'Not available'
+  if (value === 'report_only') return 'Report-only'
+  if (value === 'full_enforcement') return 'Enforced'
+  return value.replace(/_/g, ' ')
+}
+
 export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
   const { result, ml_declined, not_validated_message, capability_label } = workspace
   const hasModel = Boolean(result.model_name)
@@ -56,8 +73,24 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
             value: <span className="text-[12px] text-foreground">{capability_label}</span>,
           },
           {
+            label: 'Model prediction',
+            value: <span className="mg-mono">{capitalise(result.ml_predicted_class)}</span>,
+          },
+          {
+            label: 'Prediction status',
+            value: <span className="mg-mono">{capitalise(result.ml_prediction_status)}</span>,
+          },
+          {
             label: 'Enforcement',
             value: <span className="text-[12px] text-foreground">{enforcementSummary(result)}</span>,
+          },
+          {
+            label: 'Effective enforcement mode',
+            value: (
+              <span className="mg-mono">
+                {enforcementModeLabel(result.ml_effective_enforcement_mode)}
+              </span>
+            ),
           },
           {
             label: 'Malicious-class probability',
@@ -66,10 +99,6 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
                 {formatPercent(result.ml_confidence)}
               </span>
             ),
-          },
-          {
-            label: 'Predicted class',
-            value: <span className="mg-mono">{result.ml_predicted_class ?? '—'}</span>,
           },
           {
             label: 'Probability meaning',
@@ -85,13 +114,19 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
                   label: 'Decision threshold',
                   value: (
                     <span className="mg-mono">
-                      {result.ml_threshold.toFixed(6)}
+                      {formatPercent(result.ml_threshold)}
                       {result.ml_threshold_source ? ` (${result.ml_threshold_source})` : ''}
                     </span>
                   ),
                 },
               ]
             : []),
+          {
+            label: 'Calibration',
+            value: (
+              <span className="mg-mono">{calibrationLabel(result.ml_calibration_status)}</span>
+            ),
+          },
         ]}
       />
       {result.ml_enforcement_eligible === false && result.ml_enforcement_reason && (
