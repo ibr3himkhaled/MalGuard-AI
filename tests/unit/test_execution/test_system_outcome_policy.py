@@ -9,11 +9,17 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+import pytest
+from sqlalchemy import update
+
 from malguard.api.analysis_store import analysis_store
 from malguard.api.presentation import build_analysis_response
 from malguard.common.constants import EVIDENCE_STATIC_INDICATOR
 from malguard.common.types import AnalysisResult, MLResult, RiskFinding, RiskResult, Severity
+from malguard.db.models.analysis import Analysis
+from malguard.db.session import session_scope
 from malguard.risk.outcome import (
+    BENIGN,
     LOW_RISK,
     MALICIOUS,
     SUSPICIOUS,
@@ -183,10 +189,42 @@ def test_report_only_malicious_prediction_does_not_force_inconclusive() -> None:
         ml_result=_ml(prediction=1, confidence=0.91, eligible=False, report_only=True),
     )
 
-    # The report-only signal is advisory: it may raise the assessment to
-    # "review", but it must never leave the file with no outcome at all.
-    assert outcome.outcome != "inconclusive"
+    # The report-only signal is advisory: it is visible on the result, but it
+    # cannot decide the outcome in either direction.
+    assert outcome.outcome == LOW_RISK
     assert outcome.outcome != MALICIOUS
+
+
+def test_advisory_malicious_prediction_does_not_escalate_low_risk() -> None:
+    outcome = determine_system_outcome(
+        status="completed",
+        risk_result=_risk("low", 24.9, [_finding("High Entropy", Severity.HIGH)]),
+        ml_result=_ml(prediction=1, confidence=0.99, eligible=False),
+    )
+
+    assert outcome.outcome == LOW_RISK
+
+
+def test_high_confidence_advisory_prediction_does_not_escalate_low_risk() -> None:
+    outcome = determine_system_outcome(
+        status="completed",
+        risk_result=_risk("low", 9.0),
+        ml_result=_ml(prediction=1, confidence=0.999, eligible=False),
+    )
+
+    assert outcome.outcome == LOW_RISK
+
+
+def test_advisory_benign_prediction_cannot_reduce_medium_risk() -> None:
+    outcome = determine_system_outcome(
+        status="completed",
+        risk_result=_risk(
+            "medium", 30.9, [_finding("Suspicious API Calls", Severity.HIGH)]
+        ),
+        ml_result=_ml(prediction=0, confidence=0.99, eligible=False),
+    )
+
+    assert outcome.outcome == SUSPICIOUS
 
 
 def test_report_only_without_a_malicious_signal_stays_low_risk() -> None:
@@ -244,6 +282,67 @@ def test_advisory_model_signal_does_not_change_risk_engine_score() -> None:
     no_model = engine.compute(features, None)
 
     assert advisory.score == no_model.score
+
+
+# ---------------------------------------------------------------------------
+# Part 2: benign is a conclusion, not the absence of findings
+# ---------------------------------------------------------------------------
+
+
+def test_low_risk_without_findings_stays_low_risk_not_benign() -> None:
+    outcome = determine_system_outcome(
+        status="completed",
+        risk_result=_risk("low", 5.0),
+        ml_result=_ml(prediction=0, confidence=0.05, eligible=False),
+    )
+
+    assert outcome.outcome == LOW_RISK
+    assert outcome.outcome != BENIGN
+
+
+def test_advisory_benign_prediction_cannot_produce_benign() -> None:
+    outcome = determine_system_outcome(
+        status="completed",
+        risk_result=_risk("low", 5.0),
+        ml_result=_ml(prediction=0, confidence=0.999, eligible=False),
+    )
+
+    assert outcome.outcome == LOW_RISK
+
+
+def test_ml_derived_evidence_cannot_confirm_malware() -> None:
+    """A model opinion copied into evidence is still a model opinion."""
+    model_evidence = Evidence(
+        evidence_id="ev-model",
+        analysis_id="analysis",
+        engine="ml_engine",
+        component="inference",
+        finding_type="model_prediction",
+        description="model says malware",
+        severity="critical",
+        confidence=ConfidenceLevel.CONFIRMED,
+        source=EvidenceSource.ML_ENGINE,
+        tags=["model_opinion"],
+    )
+
+    outcome = determine_system_outcome(
+        status="completed",
+        risk_result=_risk("low", 5.0),
+        ml_result=_ml(prediction=1, confidence=0.99, eligible=False),
+        evidence=[model_evidence],
+    )
+
+    assert outcome.outcome == LOW_RISK
+    assert outcome.outcome != MALICIOUS
+
+
+def test_is_malicious_is_tri_state_by_outcome() -> None:
+    from malguard.execution.executor import _malicious_flag
+
+    assert _malicious_flag(MALICIOUS) is True
+    assert _malicious_flag(BENIGN) is False
+    for outcome in (LOW_RISK, SUSPICIOUS, "inconclusive", "failed"):
+        assert _malicious_flag(outcome) is None
 
 
 # ---------------------------------------------------------------------------
@@ -339,6 +438,62 @@ def test_historical_stored_verdict_is_not_reinterpreted() -> None:
     )
 
     assert result.verdict == "inconclusive"
+
+
+@pytest.mark.parametrize(
+    ("outcome", "flag"),
+    [
+        (LOW_RISK, None),
+        (SUSPICIOUS, None),
+        (MALICIOUS, True),
+        (BENIGN, False),
+        ("inconclusive", None),
+        ("failed", None),
+    ],
+)
+def test_new_system_outcome_survives_persistence_and_api(
+    client, outcome: str, flag: bool | None
+) -> None:
+    analysis_id = f"outcome-{outcome}"
+    result = _result(
+        analysis_id=analysis_id,
+        outcome=outcome,
+        reason="recorded outcome",
+        risk=_risk("low", 5.0),
+    )
+    if outcome == "failed":
+        result.status = "failed"
+        result.error = "worker crashed"
+    _store(analysis_id, result)
+
+    restored = analysis_store.get(analysis_id)
+    assert restored is not None
+    assert restored.verdict == outcome
+    assert restored.is_malicious is flag
+
+    payload = client.get(f"/api/v1/analyze/{analysis_id}").json()
+    assert payload["verdict"] == outcome
+    assert payload["is_malicious"] is flag
+
+
+def test_historical_row_without_system_outcome_keeps_stored_verdict(client) -> None:
+    analysis_id = "historical-null-outcome"
+    _store(
+        analysis_id,
+        _result(analysis_id=analysis_id, outcome=LOW_RISK, risk=_risk("low", 5.0)),
+    )
+    with session_scope() as db:
+        db.execute(
+            update(Analysis)
+            .where(Analysis.external_id == analysis_id)
+            .values(system_outcome=None, verdict="inconclusive")
+        )
+
+    restored = analysis_store.get(analysis_id)
+    assert restored is not None
+    assert restored.system_outcome is None
+    assert restored.verdict == "inconclusive"
+    assert restored.is_malicious is None
 
 
 def test_dashboard_and_api_use_the_same_effective_outcome(client) -> None:

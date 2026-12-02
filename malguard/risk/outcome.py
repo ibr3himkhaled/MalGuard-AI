@@ -15,6 +15,10 @@ The outcome here is a function of the recorded evidence only:
 * otherwise the static risk level decides between low risk and "review", and a
   high score on its own never becomes a malicious confirmation.
 
+An advisory prediction is shown on the result but never decides the outcome in
+either direction: it cannot raise low risk to suspicious, cannot reduce a
+suspicious assessment, and cannot confirm malicious or benign.
+
 The level thresholds are the risk engine's, not new ones. Nothing here changes
 the risk score, a model threshold, or an enforcement decision.
 """
@@ -85,15 +89,23 @@ def _authoritative_finding(item: Any) -> str | None:
 
     A generic indicator (entropy, a bare import, an unsigned file) never
     qualifies. Either the confidence is ``confirmed``, or a named rule matched
-    the file's bytes with strong static confidence.
+    the file's bytes with strong static confidence. Model output is never
+    authoritative, even when it is copied into the evidence list: an advisory
+    prediction must not become a malware confirmation through a derived
+    finding.
     """
+    engine = str(_field(item, "engine") or "")
+    source = _enum_value(_field(item, "source"))
+    tags = _field(item, "tags") or ()
+    if engine == "ml_engine" or source == "ml_engine" or "model_opinion" in tags:
+        return None
+
     confidence = _enum_value(_field(item, "confidence"))
     severity = _field(item, "severity")
     if confidence not in _AUTHORITATIVE_CONFIDENCE or severity not in _SEVERE:
         return None
     if confidence == "strong_static":
         matched = _field(item, "matched_rule")
-        source = _enum_value(_field(item, "source"))
         finding_type = _field(item, "finding_type")
         if not matched and source != "yara_engine" and finding_type != "yara_match":
             return None
@@ -103,15 +115,6 @@ def _authoritative_finding(item: Any) -> str | None:
         or _field(item, "finding_type")
         or "authoritative evidence"
     )
-
-
-def _advisory_malicious(ml_result: Any) -> bool:
-    if ml_result is None or _enforced(ml_result):
-        return False
-    prediction = ml_result.prediction
-    if getattr(ml_result, "report_only", False) and ml_result.shadow_prediction is not None:
-        prediction = ml_result.shadow_prediction
-    return prediction == 1
 
 
 def _enforced(ml_result: Any) -> bool:
@@ -183,6 +186,10 @@ def determine_system_outcome(
                 f"{level} risk (score {score_text}); review is required.",
                 findings,
             )
+        # Benign requires trusted evidence, not merely a low score: only an
+        # approved enforcement decision may terminate in a clean answer. A low
+        # risk score on its own stays ``low_risk``, and no advisory prediction
+        # can reach this branch.
         return SystemOutcome(
             BENIGN,
             "The enforced model predicted the benign class and static risk is low.",
@@ -205,13 +212,6 @@ def determine_system_outcome(
         )
 
     if level == "low":
-        if _advisory_malicious(ml_result):
-            return SystemOutcome(
-                SUSPICIOUS,
-                "Static risk is low, but the advisory model reported the malicious "
-                "class; analyst review is required.",
-                findings,
-            )
         return SystemOutcome(
             LOW_RISK,
             f"Low risk: the static score of {score_text} is below the medium-risk "

@@ -275,10 +275,10 @@ class AnalysisResult:
         This is deliberately not "the ML prediction". A record is ``malicious``
         or ``benign`` from a model only when that model's prediction was
         eligible for enforcement. An advisory prediction is recorded and shown
-        but cannot become a terminal conclusion; it can still raise a low-risk
-        static result to ``suspicious``. ``low_risk`` is an assessment of the
-        static evidence, not a claim that the file is clean, and a high score on
-        its own never becomes ``malicious``.
+        but cannot become a terminal conclusion; it cannot raise a low-risk
+        static result to ``suspicious`` either. ``low_risk`` is an assessment of
+        the static evidence, not a claim that the file is clean, and a high score
+        on its own never becomes ``malicious``.
 
         Historical rows keep the verdict they were stored with. New rows carry
         the outcome their producer recorded, so a reload never re-decides it.
