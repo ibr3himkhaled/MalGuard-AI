@@ -123,9 +123,25 @@ function VerdictHero({ workspace }: { workspace: AnalysisWorkspace }) {
   )
 }
 
-function StaticFindings({ breakdown }: { breakdown: RiskFinding[] }) {
-  if (!breakdown || breakdown.length === 0) {
+export function StaticFindings({
+  breakdown,
+  isScored,
+}: {
+  breakdown: RiskFinding[]
+  isScored: boolean
+}) {
+  if (!isScored) {
     return <NotRecorded integration="Static findings" />
+  }
+  if (!breakdown || breakdown.length === 0) {
+    return (
+      <Panel title="Static findings" eyebrow="Risk breakdown">
+        <p className="text-[12px] text-text-subtle">
+          Static analysis completed and recorded no scoring findings. Nothing crossed a risk
+          threshold; this is not a clean verdict.
+        </p>
+      </Panel>
+    )
   }
   return (
     <Panel title="Static findings" eyebrow="Risk breakdown">
@@ -471,7 +487,7 @@ function AnalysisDetailContent() {
           </PanelReveal>
         </div>
         <div className="space-y-4 lg:col-span-8">
-          <PanelReveal><StaticFindings breakdown={result.breakdown} /></PanelReveal>
+          <PanelReveal><StaticFindings breakdown={result.breakdown} isScored={result.is_scored} /></PanelReveal>
           <PanelReveal><TopFeatures features={workspace.top_features} /></PanelReveal>
           <PanelReveal><AttributionPanel analysisId={analysisId} /></PanelReveal>
           <PanelReveal><RescanHistory analysisId={analysisId} /></PanelReveal>
