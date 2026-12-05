@@ -397,11 +397,52 @@ class TestSecretConfiguration:
         with pytest.raises(ValueError, match="MALGUARD_SECRET_KEY"):
             Settings(_env_file=None, env="production", secret_key="")
 
-    def test_production_accepts_a_real_secret(self) -> None:
+    def test_production_accepts_a_real_secret_only_with_first_run_disabled(self) -> None:
         from config.settings import Settings
 
-        configured = Settings(_env_file=None, env="production", secret_key="k" * 48)
+        configured = Settings(
+            _env_file=None,
+            env="production",
+            secret_key="k" * 48,
+            enable_first_run_setup=False,
+        )
         assert configured.env == "production"
+        assert configured.enable_first_run_setup is False
+
+    def test_production_refuses_http_first_run_setup(self) -> None:
+        from config.settings import Settings
+
+        with pytest.raises(ValueError, match="MALGUARD_ENABLE_FIRST_RUN_SETUP"):
+            Settings(
+                _env_file=None,
+                env="production",
+                secret_key="k" * 48,
+                enable_first_run_setup=True,
+            )
+
+    @pytest.mark.parametrize("proxy", ["*", "localhost", "proxy.internal", "10.0.0.0/8"])
+    def test_trusted_proxies_must_be_explicit_ip_addresses(self, proxy: str) -> None:
+        from config.settings import Settings
+
+        with pytest.raises(ValueError, match="MALGUARD_TRUSTED_PROXIES"):
+            Settings(
+                _env_file=None,
+                env="development",
+                secret_key="k" * 48,
+                trusted_proxies=proxy,
+            )
+
+    @pytest.mark.parametrize("proxy", ["127.0.0.1", "::1", "10.0.0.2,2001:db8::1"])
+    def test_trusted_proxy_configuration_accepts_ipv4_and_ipv6(self, proxy: str) -> None:
+        from config.settings import Settings
+
+        configured = Settings(
+            _env_file=None,
+            secret_key="k" * 48,
+            trusted_proxies=proxy,
+        )
+        assert configured.trusted_proxies == proxy
+
 
     def test_development_never_ships_a_constant_secret(self) -> None:
         from config.settings import Settings

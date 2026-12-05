@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import secrets
 import sys
 from pathlib import Path
@@ -441,6 +442,17 @@ class Settings(BaseSettings):
         if "*" in self.trusted_proxy_set:
             raise ValueError(
                 "MALGUARD_TRUSTED_PROXIES must contain explicit proxy IPs, not '*'."
+            )
+        invalid_proxies = []
+        for proxy in self.trusted_proxy_set:
+            try:
+                ipaddress.ip_address(proxy)
+            except ValueError:
+                invalid_proxies.append(proxy)
+        if invalid_proxies:
+            raise ValueError(
+                "MALGUARD_TRUSTED_PROXIES must contain literal IPv4/IPv6 addresses; "
+                f"invalid entr(y/ies): {', '.join(sorted(invalid_proxies))}"
             )
         if self.worker_os_sandbox_enabled and not sys.platform.startswith("linux"):
             raise ValueError(
