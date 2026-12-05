@@ -36,11 +36,34 @@ jobs:
           python -m pip install --require-virtualenv -r requirements-toolchain.txt
           python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
 
-      - name: Install Python advisory scanner
-        run: python -m pip install pip-audit
+      - name: Verify the vendored thrember wheel
+        run: |
+          expected=412109e22110a1a5dbf8aeee5f667dc2a2cb3b1326307f3709321609dcaf3265
+          wheel=artifacts/m9_2/thrember_dist/thrember-0.1.0-py3-none-any.whl
+          actual=$(sha256sum "$wheel" | cut -d' ' -f1)
+          if [ "$actual" != "$expected" ]; then
+            echo "thrember wheel hash mismatch: expected $expected, got $actual"
+            exit 1
+          fi
+          echo "local thrember wheel verified by SHA-256; it is not a PyPI package"
 
-      - name: Audit installed Python packages
-        run: pip-audit --strict --desc
+      - name: Install Python advisory scanner
+        run: python -m pip install pip-audit==2.10.1
+
+      - name: Audit PyPI dependencies
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          source = Path("requirements.lock.txt").read_text(encoding="utf-8").splitlines()
+          filtered = [
+              line for line in source
+              if not line.strip().lower().startswith("thrember @ file:")
+          ]
+          Path("$RUNNER_TEMP/requirements-audit.txt").write_text(
+              "\\n".join(filtered) + "\\n", encoding="utf-8"
+          )
+          PY
+          pip-audit --strict --desc --no-deps -r "$RUNNER_TEMP/requirements-audit.txt"
 
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
