@@ -171,10 +171,9 @@ class StructuralValidationResult:
     def downstream_eligible(self) -> bool:
         """Whether downstream stages may treat the file as structurally verified.
 
-        Only ``VALIDATED`` qualifies. This is *informational* for now: the
-        production pipeline does not branch on it (the refusal-gate activation
-        decision remains intentionally outstanding -- see
-        ``malguard.validation.gate_policy`` for the dry-run evaluation).
+        Only ``VALIDATED`` qualifies. The executor enforces this for script
+        uploads: a script whose structural status is not ``VALIDATED`` never
+        reaches script ML inference.
         """
         return self.status is StructuralStatus.VALIDATED
 

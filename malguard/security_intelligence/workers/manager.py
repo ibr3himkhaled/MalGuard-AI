@@ -205,7 +205,7 @@ class SecureWorker:
             return False
         try:
             import ctypes
-            kernel32 = ctypes.windll.kernel32
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
             # Check if CreateJobObjectW is available
             return hasattr(kernel32, "CreateJobObjectW")
         except Exception:
@@ -427,7 +427,7 @@ with open(output_path, "w") as f:
         """
         import ctypes
 
-        kernel32 = ctypes.windll.kernel32
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
         job_id = cmd[2] if len(cmd) > 2 else "unknown"
 
         kernel32.CreateJobObjectW.restype = ctypes.c_void_p
@@ -529,10 +529,11 @@ with open(output_path, "w") as f:
             )
 
             if not success:
+                last_error = ctypes.GetLastError()  # type: ignore[attr-defined]
                 return WorkerResult(
                     job_id=job_id,
                     status=WorkerStatus.ERROR,
-                    error=f"failed to create worker process (error {ctypes.GetLastError()})",
+                    error=f"failed to create worker process (error {last_error})",
                     error_kind="process_error",
                     runtime_ms=(time.time() - start) * 1000,
                     isolation_level=self._isolation_level,

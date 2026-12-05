@@ -47,7 +47,10 @@ dependencies = [
     # YARA scanning, STIX 2.1 export/validation, and optional MISP lookups.
     "yara-python>=4.5.4",
     "stix2>=3.0.2",
-    "pymisp>=3.0.0",
+    # 3.0.0 declares python-dateutil>=3.0.0, which cannot coexist with the
+    # dateutil 2.9 line the pinned pandas/matplotlib build uses. 2.5.34.4 is
+    # the last release with the same PyMISP constructor/search contract.
+    "pymisp>=2.5.34,<3.0.0",
 
     # M11: these four were imported by shipped code but declared nowhere.
     #

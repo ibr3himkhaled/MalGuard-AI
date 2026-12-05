@@ -1,0 +1,12 @@
+[
+  {
+    "code": "assignment",
+    "file": "config/database.py",
+    "message": "Incompatible types in assignment (expression has type \"str\", variable has type \"Path\")"
+  },
+  {
+    "code": "arg-type",
+    "file": "config/database.py",
+    "message": "Argument 1 to \"_data_dir_path\" has incompatible type \"Path\"; expected \"str\""
+  }
+]

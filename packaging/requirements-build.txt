@@ -1,7 +1,6 @@
-# Build-only dependencies and the transitive closure that the runtime lock
-# omits because it was installed with --no-deps (pymisp 3.0.0 declares an
-# impossible python-dateutil>=3.0.0 requirement, so the lock cannot resolve
-# with dependency checking enabled).
+# Build-only dependencies and the transitive closure the desktop build needs.
+# The runtime lock pins pymisp 2.5.x, whose Deprecated/wrapt dependencies are
+# now carried there too; these duplicate pins keep this file usable on its own.
 pyinstaller==6.19.0
 dnfile==0.18.0
 tldextract==5.4.0

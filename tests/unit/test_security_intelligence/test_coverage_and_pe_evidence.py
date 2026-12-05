@@ -337,7 +337,7 @@ def test_informational_observation_is_kept_at_zero_points() -> None:
 def test_no_model_result_never_claims_enforcement() -> None:
     assessment = ExtendedRiskEngine().assess({}, None, baseline_risk_result=_baseline())
 
-    assert assessment.enforcement_state == "not_available"
+    assert assessment.enforcement_state == "not_invoked"
     assert assessment.report_only is False
 
 

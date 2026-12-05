@@ -78,6 +78,10 @@ class ExecutorEnrichmentWiringTests(unittest.TestCase):
                 executor._analyze(job, context, stages)
 
         self.assertEqual(pool.calls, [{"op": "run", "enrich": True}])
+        self.assertEqual(
+            executor.security_intelligence.analyze.call_args.kwargs["model_state"],
+            "withheld",
+        )
 
     def test_legacy_double_is_not_broken(self) -> None:
         class LegacyPool:

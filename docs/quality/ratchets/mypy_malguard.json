@@ -1,0 +1,1462 @@
+[
+  {
+    "code": "return-value",
+    "file": "malguard/ml/ember_elf_features.py",
+    "message": "Incompatible return value type (got \"tuple[int, float, list[int]]\", expected \"tuple[int, int, list[int]]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[str, str, str, None]\", variable has type \"tuple[str, ...]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[str, str, str, None]\", variable has type \"tuple[str, ...]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[str, str, str, None]\", variable has type \"tuple[str, ...]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[str, str, str, str, None]\", variable has type \"tuple[str, ...]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[str, str, str, str, None]\", variable has type \"tuple[str, ...]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[str, str, str, None]\", variable has type \"tuple[str, ...]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[str, str, str, None]\", variable has type \"tuple[str, ...]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[str, str, str, str, None]\", variable has type \"tuple[str, ...]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[str, str, str, str, None]\", variable has type \"tuple[str, ...]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[str, str, str, str, None]\", variable has type \"tuple[str, ...]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[str, str, str, None]\", variable has type \"tuple[str, ...]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[str, str, str, None]\", variable has type \"tuple[str, ...]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[str, str, str, str, None]\", variable has type \"tuple[str, ...]\")"
+  },
+  {
+    "code": "no-redef",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Name \"execute_rows_truncated\" already defined on line 1641"
+  },
+  {
+    "code": "no-redef",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Name \"pieces\" already defined on line 4151"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"_decode_table_cells\" has incompatible type \"bytes | None\"; expected \"bytes\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"append\" of \"list\" has incompatible type \"tuple[int, int, int | None]\"; expected \"tuple[int, int, int]\""
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"None\", variable has type \"str\")"
+  },
+  {
+    "code": "operator",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Unsupported operand types for + (\"object\" and \"int\")"
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"str | None\" has no attribute \"casefold\""
+  },
+  {
+    "code": "operator",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Unsupported operand types for + (\"object\" and \"int\")"
+  },
+  {
+    "code": "operator",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Unsupported operand types for + (\"object\" and \"int\")"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"len\" has incompatible type \"object\"; expected \"Sized\""
+  },
+  {
+    "code": "attr-defined",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "\"object\" has no attribute \"append\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"_sanitize_text\" has incompatible type \"str | None\"; expected \"str\""
+  },
+  {
+    "code": "attr-defined",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "\"object\" has no attribute \"append\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"_decode_table_cells\" has incompatible type \"bytes | None\"; expected \"bytes\""
+  },
+  {
+    "code": "index",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Value of type \"list[int] | None\" is not indexable"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"_decode_table_cells\" has incompatible type \"bytes | None\"; expected \"bytes\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"_decode_table_cells\" has incompatible type \"bytes | None\"; expected \"bytes\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"_decode_table_cells\" has incompatible type \"bytes | None\"; expected \"bytes\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"_decode_table_cells\" has incompatible type \"bytes | None\"; expected \"bytes\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"_decode_table_cells\" has incompatible type \"bytes | None\"; expected \"bytes\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"get\" of \"dict\" has incompatible type \"int | None\"; expected \"int\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 3 to \"_decode_component_table\" has incompatible type \"list[list[int]] | None\"; expected \"list[list[int]]\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"str | None\" has no attribute \"casefold\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"str | None\" has no attribute \"casefold\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 3 to \"_decode_component_table\" has incompatible type \"list[list[int]] | None\"; expected \"list[list[int]]\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"get\" of \"dict\" has incompatible type \"str | None\"; expected \"str\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"str | None\" has no attribute \"casefold\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 3 to \"_decode_component_table\" has incompatible type \"list[list[int]] | None\"; expected \"list[list[int]]\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"get\" of \"dict\" has incompatible type \"int | None\"; expected \"int\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"str | None\" has no attribute \"casefold\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 3 to \"_decode_component_table\" has incompatible type \"list[list[int]] | None\"; expected \"list[list[int]]\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"get\" of \"dict\" has incompatible type \"int | None\"; expected \"int\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"str | None\" has no attribute \"casefold\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 3 to \"_decode_component_table\" has incompatible type \"list[list[int]] | None\"; expected \"list[list[int]]\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"len\" has incompatible type \"str | None\"; expected \"Sized\""
+  },
+  {
+    "code": "index",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Value of type \"str | None\" is not indexable"
+  },
+  {
+    "code": "index",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Value of type \"str | None\" is not indexable"
+  },
+  {
+    "code": "index",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Value of type \"str | None\" is not indexable"
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"str | None\" has no attribute \"casefold\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 3 to \"_decode_component_table\" has incompatible type \"list[list[int]] | None\"; expected \"list[list[int]]\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"str | None\" has no attribute \"casefold\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"str | None\" has no attribute \"casefold\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"str | None\" has no attribute \"casefold\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"str | None\" has no attribute \"casefold\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 3 to \"_decode_file_keys\" has incompatible type \"list[list[int]] | None\"; expected \"list[list[int]]\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"get\" of \"dict\" has incompatible type \"str | None\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 3 to \"_decode_component_table\" has incompatible type \"list[list[int]] | None\"; expected \"list[list[int]]\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"str | None\" has no attribute \"casefold\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 3 to \"_decode_component_table\" has incompatible type \"list[list[int]] | None\"; expected \"list[list[int]]\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 3 to \"_decode_file_keys\" has incompatible type \"list[list[int]] | None\"; expected \"list[list[int]]\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"dict[str, int] | None\" has no attribute \"get\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"get\" of \"dict\" has incompatible type \"str | None\"; expected \"str\""
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[dict[str, object], object]\", target has type \"tuple[dict[str, object], list[tuple[str, int | None]]]\")"
+  },
+  {
+    "code": "index",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Value of type \"list[int] | None\" is not indexable"
+  },
+  {
+    "code": "index",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Value of type \"list[int] | None\" is not indexable"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 1 to \"_sanitize_text\" has incompatible type \"str | None\"; expected \"str\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Item \"None\" of \"str | None\" has no attribute \"casefold\""
+  },
+  {
+    "code": "operator",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Unsupported operand types for - (\"object\" and \"int\")"
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 2 to \"_int_cell\" has incompatible type \"int | None\"; expected \"int\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/msi/database.py",
+    "message": "Argument 2 to \"_int_cell\" has incompatible type \"int | None\"; expected \"int\""
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Incompatible types in assignment (expression has type \"str\", variable has type \"int\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Incompatible types in assignment (expression has type \"str | int\", variable has type \"str | None\")"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/provenance.py",
+    "message": "Argument \"acquired_at\" to \"EvidenceIntegrityRecord\" has incompatible type \"Any | None\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/models.py",
+    "message": "Argument \"observed_at\" to \"Evidence\" has incompatible type \"Any | None\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/models.py",
+    "message": "Argument \"indicator_type\" to \"IOC\" has incompatible type \"Any | None\"; expected \"IndicatorType | str\""
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/validation/script.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[tuple[str, bytes], tuple[str, bytes], tuple[str, bytes]]\", variable has type \"tuple[tuple[str, bytes]]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/ml/dotnet_metadata_features.py",
+    "message": "Incompatible types in assignment (expression has type \"str\", target has type \"bool | None\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/ml/dotnet_metadata_features.py",
+    "message": "Incompatible types in assignment (expression has type \"str\", target has type \"bool | None\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/ml/dotnet_metadata_features.py",
+    "message": "Incompatible types in assignment (expression has type \"str\", target has type \"bool | None\")"
+  },
+  {
+    "code": "var-annotated",
+    "file": "malguard/ml/dotnet_metadata_features.py",
+    "message": "Need type annotation for \"names_seen\" (hint: \"names_seen: dict[<type>, <type>] = ...\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/ml/dotnet_metadata_features.py",
+    "message": "Incompatible types in assignment (expression has type \"str\", target has type \"bool | None\")"
+  },
+  {
+    "code": "call-arg",
+    "file": "malguard/security_intelligence/evidence.py",
+    "message": "Unexpected keyword argument \"source_timestamp\" for \"static_finding\" of \"EvidenceCollector\""
+  },
+  {
+    "code": "return-value",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Incompatible return value type (got \"list[tuple[str, str | Any, DeobfuscationStatus, str, list[str]]]\", expected \"list[tuple[str, str, DeobfuscationStatus, str | None, list[str]]]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Incompatible types in assignment (expression has type \"Match[str] | None\", variable has type \"Match[str]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Incompatible types in assignment (expression has type \"Match[str] | None\", variable has type \"Match[str]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Incompatible types in assignment (expression has type \"Match[str] | None\", variable has type \"Match[str]\")"
+  },
+  {
+    "code": "return-value",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Incompatible return value type (got \"list[tuple[str, str | Any, DeobfuscationStatus, str, list[str]]]\", expected \"list[tuple[str, str, DeobfuscationStatus, str | None, list[str]]]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Incompatible types in assignment (expression has type \"tuple[str, str, str]\", variable has type \"tuple[str, str]\")"
+  },
+  {
+    "code": "var-annotated",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Need type annotation for \"results\" (hint: \"results: list[<type>] = ...\")"
+  },
+  {
+    "code": "return-value",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Incompatible return value type (got \"list[tuple[str, str, DeobfuscationStatus, str, list[str]]]\", expected \"list[tuple[str, str, DeobfuscationStatus, str | None, list[str]]]\")"
+  },
+  {
+    "code": "return-value",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Incompatible return value type (got \"list[tuple[str, str, DeobfuscationStatus, str, list[str]]]\", expected \"list[tuple[str, str, DeobfuscationStatus, str | None, list[str]]]\")"
+  },
+  {
+    "code": "return-value",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Incompatible return value type (got \"list[tuple[str, str, DeobfuscationStatus, str, list[str]]]\", expected \"list[tuple[str, str, DeobfuscationStatus, str | None, list[str]]]\")"
+  },
+  {
+    "code": "return-value",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Incompatible return value type (got \"list[tuple[str, str, DeobfuscationStatus, str, list[str]]]\", expected \"list[tuple[str, str, DeobfuscationStatus, str | None, list[str]]]\")"
+  },
+  {
+    "code": "return-value",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Incompatible return value type (got \"list[tuple[str, str, DeobfuscationStatus, str, list[str]]]\", expected \"list[tuple[str, str, DeobfuscationStatus, str | None, list[str]]]\")"
+  },
+  {
+    "code": "return-value",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Incompatible return value type (got \"list[tuple[str, str, DeobfuscationStatus, str, list[str]]]\", expected \"list[tuple[str, str, DeobfuscationStatus, str | None, list[str]]]\")"
+  },
+  {
+    "code": "attr-defined",
+    "file": "malguard/security_intelligence/capa/runner.py",
+    "message": "\"type[CapaRunner]\" has no attribute \"_RULESET_FINGERPRINT\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/capa/runner.py",
+    "message": "Argument 1 to \"Popen\" has incompatible type \"list[str | None]\"; expected \"str | bytes | PathLike[str] | PathLike[bytes] | Sequence[str | bytes | PathLike[str] | PathLike[bytes]]\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"int | None\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"str | None\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"list[str]\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"int | None\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"str | None\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"list[str]\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"int | None\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"str | None\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"list[str]\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"int | None\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"str | None\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/ioc/extractor.py",
+    "message": "Argument 2 to \"_apply_provenance\" of \"IOCExtractor\" has incompatible type \"**dict[str, list[str] | int | str | None]\"; expected \"list[str]\""
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "Incompatible types in assignment (expression has type \"str | None\", variable has type \"str\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/security_intelligence/confidence.py",
+    "message": "Incompatible types in assignment (expression has type \"None\", variable has type \"dict[str, Any]\")"
+  },
+  {
+    "code": "type-var",
+    "file": "malguard/security_intelligence/confidence.py",
+    "message": "Value of type variable \"SupportsRichComparisonT\" of \"sorted\" cannot be \"str | None\""
+  },
+  {
+    "code": "misc",
+    "file": "malguard/security_intelligence/yara/scanner.py",
+    "message": "Value expression in dictionary comprehension has incompatible type \"str\"; expected type \"list[str]\""
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/security_intelligence/yara/scanner.py",
+    "message": "Incompatible types in assignment (expression has type \"dict[str, str]\", variable has type \"dict[str, list[str]]\")"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/yara/scanner.py",
+    "message": "Argument 1 to \"compile_rules\" of \"YaraEngine\" has incompatible type \"dict[str, list[str]]\"; expected \"dict[str, str]\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/yara/scanner.py",
+    "message": "Argument 1 to \"get\" of \"dict\" has incompatible type \"str | None\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/yara/scanner.py",
+    "message": "Argument 3 to \"to_evidence\" of \"YaraScanResult\" has incompatible type \"str | None\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/notifications.py",
+    "message": "Argument 1 to \"_is_private_or_loopback\" has incompatible type \"str | int\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/notifications.py",
+    "message": "Argument 1 to \"append\" of \"list\" has incompatible type \"str | int\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Argument 1 to \"_row_dict\" of \"AttributionStore\" has incompatible type \"AnalysisAttribution | None\"; expected \"AnalysisAttribution\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Argument 1 to \"_row_dict\" of \"AttributionStore\" has incompatible type \"AnalysisAttribution | None\"; expected \"AnalysisAttribution\""
+  },
+  {
+    "code": "operator",
+    "file": "malguard/risk/engine.py",
+    "message": "Unsupported operand types for * (\"None\" and \"float\")"
+  },
+  {
+    "code": "return-value",
+    "file": "malguard/mobile/apk_inference.py",
+    "message": "Incompatible return value type (got \"ApkModelHandle | None\", expected \"ApkModelHandle\")"
+  },
+  {
+    "code": "return-value",
+    "file": "malguard/mobile/apk_inference.py",
+    "message": "Incompatible return value type (got \"ApkFeatureAdapter | None\", expected \"ApkFeatureAdapter\")"
+  },
+  {
+    "code": "call-arg",
+    "file": "malguard/mobile/apk_inference.py",
+    "message": "Missing positional argument \"started_at\" in call to \"AnalysisResult\""
+  },
+  {
+    "code": "valid-type",
+    "file": "malguard/api/analysis_store.py",
+    "message": "Function \"malguard.api.analysis_store.AnalysisStore.list\" is not valid as a type"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/api/analysis_store.py",
+    "message": "Argument 1 to \"int\" has incompatible type \"Any | None\"; expected \"str | Buffer | SupportsInt | SupportsIndex | SupportsTrunc\""
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/script/javascript.py",
+    "message": "Incompatible types in assignment (expression has type \"None\", variable has type \"list[JSFinding]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/script/javascript.py",
+    "message": "Incompatible types in assignment (expression has type \"None\", variable has type \"set[str]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/script/batch.py",
+    "message": "Incompatible types in assignment (expression has type \"None\", variable has type \"list[BatchFinding]\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/script/batch.py",
+    "message": "Incompatible types in assignment (expression has type \"None\", variable has type \"set[str]\")"
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/analyzers/pe/features.py",
+    "message": "No overload variant of \"int\" matches argument type \"object\""
+  },
+  {
+    "code": "type-var",
+    "file": "malguard/analyzers/pe/features.py",
+    "message": "Value of type variable \"SupportsRichComparisonT\" of \"sorted\" cannot be \"object\""
+  },
+  {
+    "code": "return-value",
+    "file": "malguard/analyzers/pe/features.py",
+    "message": "Incompatible return value type (got \"tuple[list[object], list[str], list[dict[str, object]]]\", expected \"tuple[list[str], list[str], list[dict[str, object]]]\")"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/pe/features.py",
+    "message": "Argument 1 to \"round\" has incompatible type \"float | int | str | bool\"; expected \"_SupportsRound2[float]\""
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/macho/features.py",
+    "message": "Incompatible types in assignment (expression has type \"MachOThin\", variable has type \"dict[Any, Any]\")"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/analyzers/macho/features.py",
+    "message": "Argument 1 to \"summarize_thin\" has incompatible type \"dict[Any, Any]\"; expected \"MachOThin\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/api/routes/auth.py",
+    "message": "Item \"None\" of \"Any | None\" has no attribute \"username\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/ml/powerpoint_schema.py",
+    "message": "Argument \"feature_names\" to \"FeatureSchema\" has incompatible type \"list[str]\"; expected \"tuple[str, ...]\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/ml/powerpoint_schema.py",
+    "message": "Argument \"feature_names\" to \"FeatureSchema\" has incompatible type \"list[str]\"; expected \"tuple[str, ...]\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/ml/pdf_malware_schema.py",
+    "message": "Argument \"feature_names\" to \"FeatureSchema\" has incompatible type \"list[str]\"; expected \"tuple[str, ...]\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/ml/document_malware_schema.py",
+    "message": "Argument \"feature_names\" to \"FeatureSchema\" has incompatible type \"list[str]\"; expected \"tuple[str, ...]\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/api/presentation.py",
+    "message": "Argument 1 to \"dict\" has incompatible type \"dict[Any, Any] | None\"; expected \"SupportsKeysAndGetItem[Any, Any]\""
+  },
+  {
+    "code": "var-annotated",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Need type annotation for \"similar\" (hint: \"similar: list[<type>] = ...\")"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/pipeline.py",
+    "message": "Argument 4 to \"_run_yara\" of \"SecurityIntelligenceService\" has incompatible type \"str | None\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/pipeline.py",
+    "message": "Argument 4 to \"_run_ioc\" of \"SecurityIntelligenceService\" has incompatible type \"str | None\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/security_intelligence/pipeline.py",
+    "message": "Argument 4 to \"_run_capa\" of \"SecurityIntelligenceService\" has incompatible type \"str | None\"; expected \"str\""
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/security_intelligence/pipeline.py",
+    "message": "Incompatible types in assignment (expression has type \"EngineResult | None\", variable has type \"EngineResult\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/ml/pe_features.py",
+    "message": "Incompatible types in assignment (expression has type \"str | None\", variable has type \"str\")"
+  },
+  {
+    "code": "operator",
+    "file": "malguard/security/limits.py",
+    "message": "Unsupported operand types for < (\"int\" and \"None\")"
+  },
+  {
+    "code": "operator",
+    "file": "malguard/security/limits.py",
+    "message": "Unsupported operand types for < (\"int\" and \"None\")"
+  },
+  {
+    "code": "operator",
+    "file": "malguard/security/limits.py",
+    "message": "Unsupported operand types for + (\"int\" and \"None\")"
+  },
+  {
+    "code": "operator",
+    "file": "malguard/security/limits.py",
+    "message": "Unsupported operand types for + (\"None\" and \"int\")"
+  },
+  {
+    "code": "operator",
+    "file": "malguard/security/limits.py",
+    "message": "Unsupported left operand type for + (\"None\")"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/ml/routing.py",
+    "message": "Argument 1 to \"compare_candidates\" has incompatible type \"_T\"; expected \"ModelCandidate\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/ml/routing.py",
+    "message": "Argument 2 to \"compare_candidates\" has incompatible type \"_T\"; expected \"ModelCandidate\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/ml/routing.py",
+    "message": "Argument 1 to \"compare_candidates\" has incompatible type \"_T\"; expected \"ModelCandidate\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/ml/routing.py",
+    "message": "Argument 2 to \"compare_candidates\" has incompatible type \"_T\"; expected \"ModelCandidate\""
+  },
+  {
+    "code": "return-value",
+    "file": "malguard/ml/dedicated_inference.py",
+    "message": "Incompatible return value type (got \"None\", expected \"str\")"
+  },
+  {
+    "code": "attr-defined",
+    "file": "malguard/api/routes/security_intelligence.py",
+    "message": "\"list?[dict[str, Any]]\" has no attribute \"__iter__\" (not iterable)"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Argument 1 to \"len\" has incompatible type \"object\"; expected \"Sized\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Argument 1 to \"_log1p\" has incompatible type \"object\"; expected \"int | float\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 5 has incompatible type \"str\": \"list[str]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 13 has incompatible type \"str\": \"list[str]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 18 has incompatible type \"str\": \"dict[str, str]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 22 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 26 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 30 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 34 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 38 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 42 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 46 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 50 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 54 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 58 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 62 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 66 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 70 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 74 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 78 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 82 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 86 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 90 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 94 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 98 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 102 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 106 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 110 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 114 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 118 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 122 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 126 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 130 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 134 has incompatible type \"str\": \"dict[str, object]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/msi/features.py",
+    "message": "Dict entry 135 has incompatible type \"str\": \"list[str]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/elf/features.py",
+    "message": "Dict entry 6 has incompatible type \"str\": \"int | None\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/elf/features.py",
+    "message": "Dict entry 8 has incompatible type \"str\": \"int | None\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/ml/training/experiment.py",
+    "message": "Incompatible types in assignment (expression has type \"CandidateResult\", variable has type \"Mapping[str, Any]\")"
+  },
+  {
+    "code": "attr-defined",
+    "file": "malguard/ml/training/experiment.py",
+    "message": "\"Mapping[str, Any]\" has no attribute \"selection_rank\""
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/macho/analyzer.py",
+    "message": "Incompatible types in assignment (expression has type \"dict[Any, Any]\", target has type \"float | int | str | bool\")"
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/apk/features.py",
+    "message": "Dict entry 4 has incompatible type \"str\": \"list[Never]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/apk/features.py",
+    "message": "Dict entry 6 has incompatible type \"str\": \"None\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/apk/features.py",
+    "message": "Dict entry 20 has incompatible type \"str\": \"None\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/apk/features.py",
+    "message": "Incompatible types in assignment (expression has type \"dict[str, Any]\", target has type \"float | int | str | bool\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/apk/features.py",
+    "message": "Incompatible types in assignment (expression has type \"str | None\", target has type \"float | int | str | bool\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/analyzers/apk/features.py",
+    "message": "Incompatible types in assignment (expression has type \"list[dict[str, Any]]\", target has type \"float | int | str | bool\")"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/ml/verification.py",
+    "message": "Argument 1 to \"VerificationRecord\" has incompatible type \"**dict[str, Any | None]\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/ml/verification.py",
+    "message": "Argument 1 to \"VerificationRecord\" has incompatible type \"**dict[str, Any | None]\"; expected \"int\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/ml/verification.py",
+    "message": "Argument 1 to \"VerificationRecord\" has incompatible type \"**dict[str, Any | None]\"; expected \"bool\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/ooxml/features.py",
+    "message": "Dict entry 25 has incompatible type \"str\": \"str | None\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "call-arg",
+    "file": "malguard/execution/worker.py",
+    "message": "Unexpected keyword argument \"context\" for \"extract_features\" of \"BaseAnalyzer\""
+  },
+  {
+    "code": "call-arg",
+    "file": "malguard/execution/worker.py",
+    "message": "Unexpected keyword argument \"evidence_out\" for \"extract_features\" of \"BaseAnalyzer\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/report/generator.py",
+    "message": "Item \"float\" of \"float | int | str | dict[Never, Never]\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/report/generator.py",
+    "message": "Item \"int\" of \"float | int | str | dict[Never, Never]\" has no attribute \"get\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/report/generator.py",
+    "message": "Item \"str\" of \"float | int | str | dict[Never, Never]\" has no attribute \"get\""
+  },
+  {
+    "code": "call-overload",
+    "file": "malguard/report/generator.py",
+    "message": "No overload variant of \"get\" of \"dict\" matches argument types \"str\", \"str\""
+  },
+  {
+    "code": "index",
+    "file": "malguard/report/generator.py",
+    "message": "Value of type \"Any | None\" is not indexable"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/execution/executor.py",
+    "message": "Argument \"model_name\" to \"MLResult\" has incompatible type \"Any | None\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/execution/executor.py",
+    "message": "Argument \"model_version\" to \"MLResult\" has incompatible type \"Any | None\"; expected \"str\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/execution/executor.py",
+    "message": "Argument 1 to \"features_from_summary\" has incompatible type \"PackageSummary | None\"; expected \"PackageSummary\""
+  },
+  {
+    "code": "operator",
+    "file": "malguard/forensics/evidence_package.py",
+    "message": "Unsupported left operand type for / (\"None\")"
+  },
+  {
+    "code": "operator",
+    "file": "malguard/forensics/evidence_package.py",
+    "message": "Unsupported left operand type for / (\"None\")"
+  },
+  {
+    "code": "operator",
+    "file": "malguard/forensics/evidence_package.py",
+    "message": "Unsupported left operand type for / (\"None\")"
+  },
+  {
+    "code": "operator",
+    "file": "malguard/forensics/evidence_package.py",
+    "message": "Unsupported left operand type for / (\"None\")"
+  },
+  {
+    "code": "assignment",
+    "file": "malguard/forensics/evidence_package.py",
+    "message": "Incompatible types in assignment (expression has type \"STIXImportResult\", variable has type \"AnalysisResult | None\")"
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/forensics/evidence_package.py",
+    "message": "Item \"AnalysisResult\" of \"AnalysisResult | None\" has no attribute \"valid\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/forensics/evidence_package.py",
+    "message": "Item \"None\" of \"AnalysisResult | None\" has no attribute \"valid\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/forensics/evidence_package.py",
+    "message": "Item \"AnalysisResult\" of \"AnalysisResult | None\" has no attribute \"errors\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/forensics/evidence_package.py",
+    "message": "Item \"None\" of \"AnalysisResult | None\" has no attribute \"errors\""
+  },
+  {
+    "code": "operator",
+    "file": "malguard/forensics/evidence_package.py",
+    "message": "Unsupported left operand type for / (\"None\")"
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/forensics/evidence_package.py",
+    "message": "Item \"None\" of \"Path | None\" has no attribute \"rglob\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Argument 1 to \"ModelRegistry\" has incompatible type \"str\"; expected \"Path | None\""
+  },
+  {
+    "code": "attr-defined",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "\"Case\" has no attribute \"id\""
+  },
+  {
+    "code": "var-annotated",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Need type annotation for \"si\" (hint: \"si: dict[<type>, <type>] = ...\")"
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Argument 1 to \"get\" of \"AnalysisStore\" has incompatible type \"Any | None\"; expected \"str\""
+  },
+  {
+    "code": "name-defined",
+    "file": "malguard/dashboard/presentation.py",
+    "message": "Name \"DedicatedCapability\" is not defined"
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/api/routes/cases.py",
+    "message": "Item \"None\" of \"Case | None\" has no attribute \"related_analysis_ids\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/api/routes/cases.py",
+    "message": "Item \"None\" of \"Principal | None\" has no attribute \"user_id\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/api/routes/cases.py",
+    "message": "Item \"Case\" of \"Case | None\" has no attribute \"case_number\""
+  },
+  {
+    "code": "union-attr",
+    "file": "malguard/api/routes/cases.py",
+    "message": "Item \"None\" of \"Case | None\" has no attribute \"case_number\""
+  },
+  {
+    "code": "arg-type",
+    "file": "malguard/dashboard/routes.py",
+    "message": "Argument 3 to \"getattr\" has incompatible type \"str\"; expected \"bool\""
+  }
+]

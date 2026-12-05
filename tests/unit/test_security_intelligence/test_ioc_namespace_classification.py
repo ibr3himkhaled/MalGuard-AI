@@ -93,6 +93,14 @@ def test_source_filenames_are_not_domains() -> None:
     assert [i for i in iocs if i.indicator_type == IndicatorType.DOMAIN] == []
 
 
+def test_a_url_whose_path_ends_in_a_source_extension_is_still_extracted() -> None:
+    url = "http://93.184.216.34/download/update.py"
+    iocs = _extract(url)
+
+    urls = [i.original_value for i in iocs if i.indicator_type == IndicatorType.URL]
+    assert urls == [url]
+
+
 def test_a_routable_endpoint_is_still_extracted_next_to_local_ones() -> None:
     text = "local 127.0.0.1 remote 93.184.216.34 and routes.py"
     iocs = _extract(text)

@@ -204,10 +204,10 @@ jobs:
             -m "not requires_model_artifacts and not requires_external_corpus" \
             --cov=malguard --cov=config --cov-branch
       - name: Coverage report
-        if: always()
+        if: always() && hashFiles('.coverage') != ''
         run: python -m coverage report -m
       - name: Coverage XML
-        if: always()
+        if: always() && hashFiles('.coverage') != ''
         run: python -m coverage xml
       - name: Upload coverage
         if: always()

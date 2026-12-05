@@ -70,10 +70,14 @@ EVIDENCE_MAX_POINTS = 40.0
 
 @dataclass
 class ExtendedRiskAssessment:
-    """The full risk assessment with all dimensions separated."""
+    """The full risk assessment with all dimensions separated.
 
-    # Core verdict dimensions (never conflated).
-    verdict: str = "inconclusive"  # malicious / suspicious / benign-looking / inconclusive / unsupported
+    This object describes risk, not the system's detection outcome. It has no
+    ``verdict`` field: :attr:`severity` and :attr:`combined_score` are the
+    advisory dimensions, and ``AnalysisResult.verdict`` (decided by
+    ``malguard.risk.outcome``) is the only authoritative outcome.
+    """
+
     severity: str = "informational"  # critical / high / medium / low / informational
     confidence: str = "unverified"  # confirmed / strong_static / moderate_static / weak_contextual / unverified
     #: Engine-execution coverage (kept for existing consumers). The per-dimension
@@ -103,9 +107,9 @@ class ExtendedRiskAssessment:
     model_name: str | None = None
     model_version: str | None = None
     report_only: bool = False
-    #: ``enforced`` / ``advisory`` / ``not_available``. Never says enforcement
-    #: is active when no model result exists.
-    enforcement_state: str = "not_available"
+    #: ``enforced`` / ``advisory`` / ``not_invoked`` / ``unavailable`` /
+    #: ``withheld``. A missing model result is never reported as enforcement.
+    enforcement_state: str = "not_invoked"
     #: True only when engine execution, static extraction and structural
     #: validation are all complete. Kept separate from ``evidence_coverage``,
     #: which is only the configured-engine execution dimension.
@@ -135,6 +139,7 @@ class ExtendedRiskEngine:
         extraction: dict | None = None,
         file_type: str | None = None,
         structural: dict | None = None,
+        model_state: str | None = None,
     ) -> ExtendedRiskAssessment:
         """Produce a full extended risk assessment.
 
@@ -244,8 +249,7 @@ class ExtendedRiskEngine:
             100.0,
         )
 
-        # 6. Determine verdict, severity, confidence, coverage.
-        verdict = self._determine_verdict(combined_score, baseline_risk_result, ml_result)
+        # 6. Determine severity, confidence, coverage.
         severity = self._determine_severity(combined_score)
         confidence = self._determine_overall_confidence(
             scoring_evidence, baseline_risk_result, ml_result
@@ -306,14 +310,16 @@ class ExtendedRiskEngine:
             )
         )
         # No model result means no enforcement fact at all -- not "enforced".
-        enforcement_state = (
-            "not_available"
-            if ml_result is None
-            else ("advisory" if report_only else "enforced")
-        )
+        # The executor distinguishes why no result exists; without that signal
+        # the honest default is "not_invoked".
+        if model_state is None:
+            if ml_result is None:
+                model_state = "not_invoked"
+            else:
+                model_state = "advisory" if report_only else "enforced"
+        enforcement_state = model_state
 
         return ExtendedRiskAssessment(
-            verdict=verdict,
             severity=severity,
             confidence=confidence,
             evidence_coverage=coverage,
@@ -343,27 +349,6 @@ class ExtendedRiskEngine:
             scoring_evidence_ids=scoring_ids,
             corroboration_ids=sorted(corroboration_ids),
         )
-
-    def _determine_verdict(
-        self,
-        combined_score: float,
-        baseline_risk_result: RiskResult,
-        ml_result: MLResult | None,
-    ) -> str:
-        if combined_score >= 75:
-            return "malicious"
-        if combined_score >= 50:
-            return "suspicious"
-        if combined_score >= 25:
-            return "benign-looking"
-        if (
-            ml_result is not None
-            and ml_result.prediction == 1
-            and ml_result.enforcement_eligible
-            and not ml_result.report_only
-        ):
-            return "suspicious"  # enforced ML said malicious but low static evidence
-        return "inconclusive"
 
     def _determine_severity(self, combined_score: float) -> str:
         if combined_score >= 75:
@@ -522,7 +507,6 @@ class ExtendedRiskEngine:
 
     def to_dict(self, assessment: ExtendedRiskAssessment) -> dict:
         return {
-            "verdict": assessment.verdict,
             "severity": assessment.severity,
             "confidence": assessment.confidence,
             "evidence_coverage": assessment.evidence_coverage,

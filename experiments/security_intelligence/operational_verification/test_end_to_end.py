@@ -62,7 +62,7 @@ def main() -> None:
     # Print extended risk
     er = result.extended_risk
     print("\n--- Extended Risk Assessment ---")
-    print(f"  Verdict: {er.verdict}")
+    print(f"  Enforcement: {er.enforcement_state}")
     print(f"  Severity: {er.severity}")
     print(f"  Confidence: {er.confidence}")
     print(f"  Evidence coverage: {er.evidence_coverage}")
@@ -113,7 +113,8 @@ def main() -> None:
     # Assertions
     assert result.engine_verdicts, "No engine verdicts"
     assert er is not None, "No extended risk assessment"
-    assert er.verdict in ("malicious", "suspicious", "benign-looking", "inconclusive", "unsupported")
+    assert er.severity in ("critical", "high", "medium", "low", "informational")
+    assert not hasattr(er, "verdict"), "extended risk must not carry a system verdict"
     assert er.combined_score is not None
     assert ev.count() > 0, "No evidence collected"
     assert me is not None, "No model explanation"

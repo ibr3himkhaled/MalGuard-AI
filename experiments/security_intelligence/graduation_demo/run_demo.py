@@ -58,7 +58,6 @@ def now() -> str:
 
 def risk_summary(assessment) -> dict:
     return {
-        "verdict": assessment.verdict,
         "severity": assessment.severity,
         "confidence": assessment.confidence,
         "evidence_coverage": assessment.evidence_coverage,

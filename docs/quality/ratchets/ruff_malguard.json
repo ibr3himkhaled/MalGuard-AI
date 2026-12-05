@@ -1,0 +1,2722 @@
+[
+  {
+    "code": "I001",
+    "file": "malguard/analyzers/deobfuscation/__init__.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "I001",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "`typing.Any` imported but unused"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "Line too long (116 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "Line too long (123 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "Line too long (123 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "Line too long (124 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "Line too long (120 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "Line too long (113 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/engine.py",
+    "message": "Line too long (115 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Line too long (112 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Line too long (116 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Line too long (157 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Line too long (117 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Line too long (109 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/javascript.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/limits.py",
+    "message": "Line too long (109 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Line too long (127 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Line too long (114 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Line too long (115 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Line too long (109 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Line too long (146 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Line too long (121 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Line too long (103 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/powershell.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "I001",
+    "file": "malguard/analyzers/deobfuscation/vba.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/analyzers/deobfuscation/vba.py",
+    "message": "`base64` imported but unused"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/analyzers/deobfuscation/vba.py",
+    "message": "`binascii` imported but unused"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/analyzers/deobfuscation/vba.py",
+    "message": "`hashlib` imported but unused"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/analyzers/deobfuscation/vba.py",
+    "message": "`.models.DeobfuscationResult` imported but unused"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/analyzers/deobfuscation/vba.py",
+    "message": "`.models.DecodingLayer` imported but unused"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/vba.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/vba.py",
+    "message": "Line too long (112 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/vba.py",
+    "message": "Line too long (120 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/vba.py",
+    "message": "Line too long (141 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/vbscript.py",
+    "message": "Line too long (103 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/vbscript.py",
+    "message": "Line too long (114 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/vbscript.py",
+    "message": "Line too long (133 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/vbscript.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/vbscript.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/deobfuscation/vbscript.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "I001",
+    "file": "malguard/analyzers/macho/features.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/features.py",
+    "message": "Line too long (106 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/features.py",
+    "message": "Line too long (120 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/features.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/features.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/features.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Line too long (127 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Line too long (106 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Line too long (124 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Line too long (126 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Line too long (152 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Line too long (118 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Line too long (139 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Line too long (130 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Line too long (115 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/macho/parser.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/ooxml/package.py",
+    "message": "Line too long (114 > 100)"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/analyzers/pe/raw_record.py",
+    "message": "`signify.exceptions.AuthenticodeNotSignedError` imported but unused"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/script/batch.py",
+    "message": "Line too long (137 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/script/batch.py",
+    "message": "Line too long (124 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/script/batch.py",
+    "message": "Line too long (118 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/script/batch.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/script/batch.py",
+    "message": "Line too long (121 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/script/batch.py",
+    "message": "Line too long (260 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/script/batch.py",
+    "message": "Line too long (118 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/script/batch.py",
+    "message": "Line too long (112 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/script/javascript.py",
+    "message": "Line too long (138 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/script/javascript.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/script/javascript.py",
+    "message": "Line too long (112 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/script/risk_analyzer.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/script/risk_analyzer.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/analyzers/script/risk_analyzer.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (130 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (137 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (134 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (141 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (116 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (124 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (112 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "I001",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (162 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (152 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (159 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (206 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "I001",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (128 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (152 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (159 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "Line too long (286 > 100)"
+  },
+  {
+    "code": "W292",
+    "file": "malguard/api/routes/attribution.py",
+    "message": "No newline at end of file"
+  },
+  {
+    "code": "I001",
+    "file": "malguard/api/routes/auth.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/rescan.py",
+    "message": "Line too long (119 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/rescan.py",
+    "message": "Line too long (136 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/rescan.py",
+    "message": "Line too long (113 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/rescan.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/rescan.py",
+    "message": "Line too long (131 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/rescan.py",
+    "message": "Line too long (133 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/rescan.py",
+    "message": "Line too long (126 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/rescan.py",
+    "message": "Line too long (108 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/rescan.py",
+    "message": "Line too long (112 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/rescan.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/rescan.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/security_intelligence.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/security_intelligence.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/security_intelligence.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/security_intelligence.py",
+    "message": "Line too long (109 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/security_intelligence.py",
+    "message": "Line too long (116 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/security_intelligence.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/api/routes/security_intelligence.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/core/capability_registry.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/dashboard/presentation.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "F821",
+    "file": "malguard/dashboard/presentation.py",
+    "message": "Undefined name `DedicatedCapability`"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/db/migrations/versions/20261128_1400-m6w4t6c4l6i5s7t8_watchlist_alerts.py",
+    "message": "`datetime.datetime` imported but unused"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/db/migrations/versions/20261128_1500-m7f33d6b7a8c9d0e_analyst_feedback.py",
+    "message": "`datetime.datetime` imported but unused"
+  },
+  {
+    "code": "I001",
+    "file": "malguard/db/migrations/versions/20261128_1600-p11a1t2t3r4i5b6u7_attribution.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "I001",
+    "file": "malguard/db/migrations/versions/20261128_1700-p12r3s4c5a6n7h8u9n0t_rescan_retention.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "I001",
+    "file": "malguard/db/models/__init__.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/db/models/analyst_feedback.py",
+    "message": "`uuid` imported but unused"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/db/models/attribution.py",
+    "message": "`sqlalchemy.Integer` imported but unused"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/attribution.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/attribution.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/attribution.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/attribution.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/attribution.py",
+    "message": "Line too long (106 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/attribution.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/attribution.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/rescan.py",
+    "message": "Line too long (112 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/rescan.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/rescan.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/rescan.py",
+    "message": "Line too long (113 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/rescan.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/rescan.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/rescan.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/rescan.py",
+    "message": "Line too long (118 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/rescan.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/rescan.py",
+    "message": "Line too long (108 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/rescan.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/rescan.py",
+    "message": "Line too long (115 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/db/models/rescan.py",
+    "message": "Line too long (116 > 100)"
+  },
+  {
+    "code": "I001",
+    "file": "malguard/execution/executor.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/executor.py",
+    "message": "Line too long (109 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/executor.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/executor.py",
+    "message": "Line too long (123 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/executor.py",
+    "message": "Line too long (122 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/executor.py",
+    "message": "Line too long (119 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/executor.py",
+    "message": "Line too long (114 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/executor.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/executor.py",
+    "message": "Line too long (118 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/executor.py",
+    "message": "Line too long (148 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/executor.py",
+    "message": "Line too long (117 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/pool.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/worker.py",
+    "message": "Line too long (115 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/worker.py",
+    "message": "Line too long (114 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/worker.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/worker.py",
+    "message": "Line too long (106 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/worker.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/worker.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/execution/worker.py",
+    "message": "Line too long (109 > 100)"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/forensics/attribution.py",
+    "message": "`collections.Counter` imported but unused"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/forensics/attribution.py",
+    "message": "`sqlalchemy.delete` imported but unused"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (114 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (143 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (109 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (128 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (137 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (150 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (116 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (108 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (131 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (109 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (108 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (121 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (127 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (114 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (189 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (162 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (171 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (152 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (127 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (196 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (135 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (103 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (171 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (113 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (122 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (121 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (113 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (109 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (123 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (108 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (141 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (158 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (117 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (126 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (119 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (133 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (117 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/attribution.py",
+    "message": "Line too long (147 > 100)"
+  },
+  {
+    "code": "I001",
+    "file": "malguard/forensics/ioc_index.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/ioc_index.py",
+    "message": "Line too long (115 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/ioc_index.py",
+    "message": "Line too long (146 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/ioc_index.py",
+    "message": "Line too long (115 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/ioc_index.py",
+    "message": "Line too long (151 > 100)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/ioc_index.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/ioc_index.py",
+    "message": "Line too long (125 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/ioc_index.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "I001",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (108 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (115 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (127 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (152 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (150 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (124 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (125 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (149 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (125 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (125 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (123 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (137 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (125 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (114 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (156 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (116 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (187 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (203 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (194 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (221 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (106 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (332 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (210 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (142 > 100)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (112 > 100)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (152 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (208 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (120 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (163 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (930 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (949 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (123 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (136 > 100)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (115 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (156 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (240 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (146 > 100)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (118 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (572 > 100)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (131 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (637 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (160 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (164 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (162 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (129 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (207 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (121 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (192 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (174 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (172 > 100)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (204 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (312 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (1413 > 100)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (380 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (108 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (187 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (296 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (120 > 100)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (177 > 100)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (122 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (476 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (114 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (153 > 100)"
+  },
+  {
+    "code": "E701",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (colon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (212 > 100)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (179 > 100)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E702",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Multiple statements on one line (semicolon)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/rescan_store.py",
+    "message": "Line too long (193 > 100)"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/forensics/retention.py",
+    "message": "`json` imported but unused"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/forensics/retention.py",
+    "message": "`malguard.db.models.audit_event.AuditEvent` imported but unused"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/retention.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/retention.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/retention.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/retention.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/retention.py",
+    "message": "Line too long (117 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/retention.py",
+    "message": "Line too long (108 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/retention.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/retention.py",
+    "message": "Line too long (112 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/retention.py",
+    "message": "Line too long (112 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/retention.py",
+    "message": "Line too long (112 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/forensics/retention.py",
+    "message": "Line too long (103 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/frontend/spa.py",
+    "message": "Line too long (106 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/compatibility.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/compatibility.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/compatibility.py",
+    "message": "Line too long (103 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/dataset_manifest.py",
+    "message": "Line too long (106 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/dataset_manifest.py",
+    "message": "Line too long (124 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/dataset_manifest.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "F841",
+    "file": "malguard/ml/dedicated_inference.py",
+    "message": "Local variable `is_active` is assigned to but never used"
+  },
+  {
+    "code": "F841",
+    "file": "malguard/ml/dedicated_inference.py",
+    "message": "Local variable `is_active` is assigned to but never used"
+  },
+  {
+    "code": "F841",
+    "file": "malguard/ml/dedicated_inference.py",
+    "message": "Local variable `powershell_eligible` is assigned to but never used"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/dotnet_metadata_features.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/dotnet_metadata_features.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/dotnet_metadata_features.py",
+    "message": "Line too long (109 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/dotnet_metadata_features.py",
+    "message": "Line too long (123 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/model_selection.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/model_selection.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Line too long (108 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Line too long (103 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Line too long (113 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Line too long (114 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Line too long (119 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Line too long (109 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/msi_document_features.py",
+    "message": "Line too long (108 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (115 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (124 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (127 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (120 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (103 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (121 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (113 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (121 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (123 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (148 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (119 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (144 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (183 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/powerpoint_features.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/training/ablation.py",
+    "message": "Line too long (103 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/training/ablation.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/training/ablation.py",
+    "message": "Line too long (108 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/training/comparison.py",
+    "message": "Line too long (116 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/training/comparison.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/training/determinism_vectors.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/training/route_datasets.py",
+    "message": "Line too long (154 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/training/route_datasets.py",
+    "message": "Line too long (117 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/training/route_datasets.py",
+    "message": "Line too long (129 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/training/route_datasets.py",
+    "message": "Line too long (108 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/training/unified_route_trainer.py",
+    "message": "Line too long (106 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/training/unified_route_trainer.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/training/unified_route_trainer.py",
+    "message": "Line too long (159 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/unified_matrix.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/unified_matrix.py",
+    "message": "Line too long (103 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/ml/unified_matrix.py",
+    "message": "Line too long (105 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/mobile/script_inference.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/mobile/script_inference.py",
+    "message": "Line too long (115 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/mobile/script_inference.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/mobile/script_inference.py",
+    "message": "Line too long (111 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/report/generator.py",
+    "message": "Line too long (118 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/report/generator.py",
+    "message": "Line too long (115 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/report/generator.py",
+    "message": "Line too long (119 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/report/generator.py",
+    "message": "Line too long (133 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/report/generator.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/report/generator.py",
+    "message": "Line too long (124 > 100)"
+  },
+  {
+    "code": "I001",
+    "file": "malguard/security_intelligence/attack/__init__.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/attack.py",
+    "message": "Line too long (108 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/attack.py",
+    "message": "Line too long (112 > 100)"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "`malguard.security_intelligence.attack.attack.ATTACKMapper` imported but unused"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "`malguard.security_intelligence.attack.attack.generate_navigator_layer` imported but unused"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (106 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "F841",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Local variable `verdict` is assigned to but never used"
+  },
+  {
+    "code": "F841",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Local variable `created_at` is assigned to but never used"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (138 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (116 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (117 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (142 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (155 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (198 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (106 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (124 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (115 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (187 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (127 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (160 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (112 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (116 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (122 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (126 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (127 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/attack/coverage.py",
+    "message": "Line too long (113 > 100)"
+  },
+  {
+    "code": "F401",
+    "file": "malguard/security_intelligence/capa/runner.py",
+    "message": "`time` imported but unused"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/capa/runner.py",
+    "message": "Line too long (103 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/capa/runner.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/capa/runner.py",
+    "message": "Line too long (122 > 100)"
+  },
+  {
+    "code": "F811",
+    "file": "malguard/security_intelligence/capa/runner.py",
+    "message": "Redefinition of unused `time` from line 23: `time` redefined here"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/explanations.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/explanations.py",
+    "message": "Line too long (135 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/explanations.py",
+    "message": "Line too long (122 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/explanations.py",
+    "message": "Line too long (114 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/explanations.py",
+    "message": "Line too long (128 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/explanations.py",
+    "message": "Line too long (114 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/explanations.py",
+    "message": "Line too long (108 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/explanations.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/ioc/models.py",
+    "message": "Line too long (109 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/ioc/normalizer.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "I001",
+    "file": "malguard/security_intelligence/pipeline.py",
+    "message": "Import block is un-sorted or un-formatted"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/pipeline.py",
+    "message": "Line too long (102 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/pipeline.py",
+    "message": "Line too long (122 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/pipeline.py",
+    "message": "Line too long (106 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/pipeline.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/pipeline.py",
+    "message": "Line too long (101 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/pipeline.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/pipeline.py",
+    "message": "Line too long (139 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/pipeline.py",
+    "message": "Line too long (127 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/pipeline.py",
+    "message": "Line too long (117 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/risk_engine.py",
+    "message": "Line too long (112 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/risk_engine.py",
+    "message": "Line too long (103 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/risk_engine.py",
+    "message": "Line too long (103 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/risk_engine.py",
+    "message": "Line too long (110 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/security_intelligence/risk_engine.py",
+    "message": "Line too long (117 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/validation/macho.py",
+    "message": "Line too long (114 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/validation/macho.py",
+    "message": "Line too long (113 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/validation/macho.py",
+    "message": "Line too long (107 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/validation/macho.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/validation/macho.py",
+    "message": "Line too long (106 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/validation/macho.py",
+    "message": "Line too long (104 > 100)"
+  },
+  {
+    "code": "F841",
+    "file": "malguard/validation/macho.py",
+    "message": "Local variable `valid_slices` is assigned to but never used"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/validation/macho.py",
+    "message": "Line too long (158 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/validation/macho.py",
+    "message": "Line too long (109 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/validation/macho.py",
+    "message": "Line too long (121 > 100)"
+  },
+  {
+    "code": "E501",
+    "file": "malguard/validation/macho.py",
+    "message": "Line too long (118 > 100)"
+  }
+]

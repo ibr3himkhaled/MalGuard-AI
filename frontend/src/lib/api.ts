@@ -295,7 +295,7 @@ export const api = {
       const query = new URLSearchParams()
       for (const [k, v] of Object.entries(params)) if (v !== undefined) query.set(k, String(v))
       const suffix = query.toString()
-      return apiFetch<{ items: Array<Record<string, unknown>>; total: number; limit: number; offset: number }>(
+      return apiFetch<import('./types').AttributionList>(
         `/api/v1/attribution/families${suffix ? `?${suffix}` : ''}`
       )
     },
@@ -303,7 +303,7 @@ export const api = {
       const query = new URLSearchParams()
       for (const [k, v] of Object.entries(params)) if (v !== undefined) query.set(k, String(v))
       const suffix = query.toString()
-      return apiFetch<{ items: Array<Record<string, unknown>>; total: number; limit: number; offset: number }>(
+      return apiFetch<import('./types').AttributionList>(
         `/api/v1/attribution/campaigns${suffix ? `?${suffix}` : ''}`
       )
     },

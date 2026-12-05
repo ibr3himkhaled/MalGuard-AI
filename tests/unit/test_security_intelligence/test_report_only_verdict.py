@@ -1,4 +1,10 @@
-"""Report-only ML predictions must not drive the SI analyst verdict."""
+"""Report-only ML predictions must not drive the SI risk assessment.
+
+The extended assessment is advisory: it carries severity, confidence and
+coverage, never a competing system verdict. ``enforcement_state`` says what
+happened to the model (enforced / advisory / not invoked / unavailable /
+withheld) instead of inferring enforcement from a missing result.
+"""
 
 from __future__ import annotations
 
@@ -34,13 +40,19 @@ class ReportOnlyVerdictTests(unittest.TestCase):
     def setUp(self) -> None:
         self.engine = ExtendedRiskEngine()
 
-    def test_report_only_positive_prediction_does_not_make_verdict_suspicious(self) -> None:
+    def test_assessment_has_no_verdict_field(self) -> None:
+        assessment = self.engine.assess(FEATURES, None)
+
+        self.assertFalse(hasattr(assessment, "verdict"))
+        self.assertNotIn("verdict", self.engine.to_dict(assessment))
+
+    def test_report_only_positive_prediction_is_advisory(self) -> None:
         assessment = self.engine.assess(
             FEATURES,
             _ml_result(1, report_only=True, shadow_prediction=1),
         )
 
-        self.assertEqual(assessment.verdict, "inconclusive")
+        self.assertEqual(assessment.enforcement_state, "advisory")
         self.assertEqual(assessment.baseline_score, STATIC_ONLY_SCORE)
         self.assertEqual(assessment.combined_score, STATIC_ONLY_COMBINED)
         self.assertFalse(
@@ -54,19 +66,19 @@ class ReportOnlyVerdictTests(unittest.TestCase):
         self.assertEqual(assessment.model_name, "candidate_model")
         self.assertTrue(any("report-only" in lim for lim in assessment.limitations))
 
-    def test_report_only_negative_prediction_does_not_fabricate_verdict_from_shadow(self) -> None:
+    def test_report_only_negative_prediction_does_not_fabricate_risk(self) -> None:
         assessment = self.engine.assess(
             FEATURES,
             _ml_result(0, report_only=True, shadow_prediction=1),
         )
 
-        self.assertEqual(assessment.verdict, "inconclusive")
+        self.assertEqual(assessment.enforcement_state, "advisory")
         self.assertEqual(assessment.baseline_score, STATIC_ONLY_SCORE)
         self.assertEqual(assessment.combined_score, STATIC_ONLY_COMBINED)
         self.assertTrue(assessment.report_only)
         self.assertTrue(any("report-only" in lim for lim in assessment.limitations))
 
-    def test_enforcing_positive_prediction_still_sets_suspicious_verdict(self) -> None:
+    def test_enforcing_positive_prediction_is_reported_as_enforced(self) -> None:
         assessment = self.engine.assess(
             FEATURES,
             _ml_result(1),
@@ -75,7 +87,7 @@ class ReportOnlyVerdictTests(unittest.TestCase):
         # 2.5 static + 0.9 * 30 model allowance = 29.5; combined = 17.7.
         self.assertEqual(assessment.baseline_score, 29.5)
         self.assertEqual(assessment.combined_score, 17.7)
-        self.assertEqual(assessment.verdict, "suspicious")
+        self.assertEqual(assessment.enforcement_state, "enforced")
         self.assertFalse(assessment.report_only)
         self.assertFalse(any("report-only" in lim for lim in assessment.limitations))
         model_factors = [
@@ -91,8 +103,8 @@ class ReportOnlyVerdictTests(unittest.TestCase):
         """The reference analysis: prediction 1, not enforcement-eligible.
 
         Effective mode is ``report_only`` even though the serving flag was not
-        set. That is an advisory prediction, so the verdict must stay
-        inconclusive and the assessment must disclose it as report-only.
+        set. That is an advisory prediction, so the assessment must disclose it
+        as advisory and must not add a model signal to the static score.
         """
         ml = MLResult(
             prediction=1,
@@ -109,15 +121,15 @@ class ReportOnlyVerdictTests(unittest.TestCase):
         )
 
         self.assertEqual(assessment.baseline_score, 30.0)
-        self.assertEqual(assessment.verdict, "inconclusive")
+        self.assertEqual(assessment.enforcement_state, "advisory")
         self.assertTrue(assessment.report_only)
         self.assertTrue(any("advisory" in lim for lim in assessment.limitations))
         self.assertIn("/40", assessment.score_basis)
 
-    def test_missing_prediction_does_not_fabricate_verdict(self) -> None:
+    def test_missing_prediction_is_not_invoked(self) -> None:
         assessment = self.engine.assess(FEATURES, None)
 
-        self.assertEqual(assessment.verdict, "inconclusive")
+        self.assertEqual(assessment.enforcement_state, "not_invoked")
         self.assertEqual(assessment.baseline_score, STATIC_ONLY_SCORE)
         self.assertEqual(assessment.combined_score, STATIC_ONLY_COMBINED)
         self.assertIsNone(assessment.model_confidence)
@@ -129,7 +141,7 @@ class ReportOnlyVerdictTests(unittest.TestCase):
             )
         )
 
-    def test_unsupported_model_route_does_not_fabricate_verdict(self) -> None:
+    def test_unsupported_model_route_is_not_invoked(self) -> None:
         assessment = self.engine.assess(
             FEATURES,
             None,
@@ -142,7 +154,7 @@ class ReportOnlyVerdictTests(unittest.TestCase):
             },
         )
 
-        self.assertEqual(assessment.verdict, "inconclusive")
+        self.assertEqual(assessment.enforcement_state, "not_invoked")
         self.assertEqual(assessment.baseline_score, STATIC_ONLY_SCORE)
         self.assertEqual(
             assessment.engine_results["ml_engine"]["status"], "unsupported_input"
@@ -156,6 +168,18 @@ class ReportOnlyVerdictTests(unittest.TestCase):
                 for factor in assessment.baseline_breakdown
             )
         )
+
+    def test_withheld_model_is_not_reported_as_enforcement(self) -> None:
+        assessment = self.engine.assess(FEATURES, None, model_state="withheld")
+
+        self.assertEqual(assessment.enforcement_state, "withheld")
+        self.assertFalse(assessment.report_only)
+
+    def test_unavailable_model_is_not_reported_as_enforcement(self) -> None:
+        assessment = self.engine.assess(FEATURES, None, model_state="unavailable")
+
+        self.assertEqual(assessment.enforcement_state, "unavailable")
+        self.assertFalse(assessment.report_only)
 
 
 if __name__ == "__main__":

@@ -707,6 +707,21 @@ class AnalysisExecutor:
                 )
             inference_duration = time.monotonic() - inference_start
             self._record_ml_outcome(trace, ml_outcome, ml_result, ml_error)
+            # Why no prediction exists is a separate fact from whether one was
+            # enforced. The SI assessment reports it instead of inferring
+            # "enforced" from a missing result.
+            if ml_result is not None:
+                model_state = (
+                    "advisory"
+                    if (ml_result.report_only or not ml_result.enforcement_eligible)
+                    else "enforced"
+                )
+            elif withheld_reason is not None or ml_outcome == "withheld":
+                model_state = "withheld"
+            elif ml_outcome == "unavailable":
+                model_state = "unavailable"
+            else:
+                model_state = "not_invoked"
             pe_subtype = self._pe_subtype(features, job.file_type)
             stages.put({"event": "stage", "stage": "ml_prediction"})
             progress = 4
@@ -750,6 +765,7 @@ class AnalysisExecutor:
                     worker_enrichment=worker_enrichment,
                     extraction=outcome.extraction,
                     structural=outcome.structural,
+                    model_state=model_state,
                 )
             except Exception:  # noqa: BLE001 - never fail analysis on SI
                 logger.exception(

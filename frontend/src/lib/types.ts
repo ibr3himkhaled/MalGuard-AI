@@ -638,6 +638,23 @@ export interface AttributionResponse {
   reviews: AttributionReview[]
 }
 
+export interface AttributionSummaryItem {
+  id: string
+  name: string
+  verified: boolean
+  status?: string | null
+  source: string | null
+  attribution_count: number
+  created_at?: string | null
+}
+
+export interface AttributionList {
+  items: AttributionSummaryItem[]
+  total: number
+  limit: number
+  offset: number
+}
+
 export interface RescanPreview {
   eligible_count: number
   unavailable_count: number

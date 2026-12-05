@@ -165,7 +165,7 @@ function ThreatGraph({
       }
     })
     return pos
-  }, [nodes, seedId])
+  }, [nodes, seedId, centerX, centerY])
 
   const nodeColor = (type: string): string => {
     const map: Record<string, string> = {

@@ -169,6 +169,7 @@ class SecurityIntelligenceService:
         worker_enrichment: dict[str, Any] | None = None,
         extraction: dict[str, Any] | None = None,
         structural: dict[str, Any] | None = None,
+        model_state: str | None = None,
     ) -> SecurityIntelligenceResult:
         """Run all applicable engines and produce a complete intelligence result.
 
@@ -298,6 +299,7 @@ class SecurityIntelligenceService:
             extraction=extraction,
             file_type=file_type,
             structural=structural,
+            model_state=model_state,
         )
 
         # ---- Model explanation (Layer A) ---------------------------------

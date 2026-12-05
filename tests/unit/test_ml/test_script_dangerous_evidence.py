@@ -60,3 +60,19 @@ def test_windows_path_token_is_a_filename_not_an_invocation(tmp_path: Path) -> N
 
     assert features["dangerous_cmdlet_count"] == 0
     assert "filename" in features["dangerous_cmdlet_evidence"]
+
+
+def test_help_text_and_encoded_payload_are_not_invocations(tmp_path: Path) -> None:
+    body = (
+        b"@echo off\r\n"
+        b"echo certutil /?\r\n"
+        b"powershell -enc del C:\\Windows\\Temp\\x\r\n"
+    )
+    features = _features(tmp_path, "help.bat", body)
+
+    # powershell is the real invocation; the token inside the encoded payload
+    # and the help banner must not add to the count.
+    assert features["dangerous_cmdlet_count"] == 1
+    evidence = features["dangerous_cmdlet_evidence"]
+    assert "help" in evidence
+    assert "encoded" in evidence
