@@ -314,10 +314,46 @@ jobs:
           assert not missing, sorted(missing)
           "
 
+
+      # Report-only until initial image findings are reviewed and a deliberate
+      # severity baseline is established. The report and SBOM are retained.
+      - name: Scan container image for known vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: malguard:ci
+          format: json
+          output: malguard-trivy.json
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+          version: v0.76.2
+      - name: Generate CycloneDX container SBOM
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: malguard:ci
+          format: cyclonedx
+          output: malguard-image-sbom.cdx.json
+          scanners: vuln
+          exit-code: "0"
+          version: v0.76.2
+      - name: Upload container security reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: malguard-container-security
+          path: |
+            malguard-trivy.json
+            malguard-image-sbom.cdx.json
+          if-no-files-found: warn
+          retention-days: 30
+
   gate:
     name: Quality gate
     runs-on: ubuntu-latest
-    needs: [lint, types, frontend, frontend_react, alembic, test, image]
+    needs: [lint, types, frontend, frontend_react, alembic, test, dependency_audit, image]
     if: always()
     steps:
       - name: Require every job to have succeeded
