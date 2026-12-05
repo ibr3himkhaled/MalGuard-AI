@@ -57,11 +57,14 @@ implemented by this project.
 SMTP credentials in `notification_config_secrets` are encrypted with
 authenticated Fernet encryption before persistence. Existing plaintext rows
 are migrated in place during application startup before notification delivery
-is started. The encryption key is derived from `MALGUARD_SECRET_KEY`; therefore
-that key must be backed up securely and kept stable across restarts and restores.
-Rotating it invalidates existing notification-secret ciphertext: re-enter the
-SMTP credential after rotation. A database backup without its matching
-`MALGUARD_SECRET_KEY` cannot recover these credentials.
+is started. Set `MALGUARD_NOTIFICATION_ENCRYPTION_KEY` to a separate random
+value of at least 32 characters in production and back it up independently
+from the database. When this dedicated key is configured, rotating
+`MALGUARD_SECRET_KEY` does not affect stored notification credentials. If the
+dedicated key is omitted, the session key is used as a compatibility fallback;
+rotating that fallback key requires re-entering the SMTP credential. Rotating
+the dedicated encryption key also requires re-entering credentials. A database
+backup without its matching encryption key cannot recover these credentials.
 
 ### Resource limits are application-enforced, not kernel-enforced
 
