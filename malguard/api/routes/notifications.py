@@ -102,7 +102,7 @@ async def create_notification_config(
     if config_type not in ("webhook", "email"):
         raise HTTPException(status_code=400, detail="config_type must be webhook or email")
 
-    encrypted_smtp_password = None
+    encrypted_smtp_password: str | None = None
     if payload.smtp_password:
         try:
             encrypted_smtp_password = encrypt_secret(payload.smtp_password)
