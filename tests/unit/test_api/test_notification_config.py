@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+from cryptography.fernet import Fernet
+from sqlalchemy import select
+
+from config.settings import settings
+from malguard.db.models.watchlist_alert import (
+    NotificationConfigSecret,
+)
+from malguard.db.session import session_scope
+from malguard.security.secret_encryption import is_encrypted_secret
+
+
+def test_notification_secrets_are_encrypted_before_database_storage(client, monkeypatch):
+    monkeypatch.setattr(
+        settings, "secrets_encryption_key", Fernet.generate_key().decode()
+    )
+    smtp_password = "smtp-secret-that-must-not-be-plaintext"
+    webhook_secret = "webhook-secret-that-must-not-be-plaintext"
+
+    response = client.post(
+        "/api/v1/notifications/config",
+        json={
+            "config_type": "webhook",
+            "is_enabled": True,
+            "webhook_url": "https://hooks.example.test/ingest",
+            "smtp_password": smtp_password,
+            "webhook_secret": webhook_secret,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert smtp_password not in response.text
+    assert webhook_secret not in response.text
+
+    with session_scope() as db:
+        records = db.execute(
+            select(NotificationConfigSecret)
+        ).scalars().all()
+        stored = {row.secret_key: row.encrypted_value for row in records}
+
+    assert is_encrypted_secret(stored["smtp_password"])
+    assert is_encrypted_secret(stored["webhook_secret"])
+    assert smtp_password not in stored["smtp_password"]
+    assert webhook_secret not in stored["webhook_secret"]
+
+
+def test_notification_secret_write_fails_closed_without_key(client, monkeypatch):
+    monkeypatch.setattr(settings, "secrets_encryption_key", "")
+    response = client.post(
+        "/api/v1/notifications/config",
+        json={
+            "config_type": "email",
+            "is_enabled": True,
+            "smtp_host": "smtp.example.test",
+            "smtp_port": 587,
+            "smtp_password": "must-not-be-saved",
+        },
+    )
+    assert response.status_code == 503
+    assert "MALGUARD_SECRETS_ENCRYPTION_KEY" in response.json()["detail"]
