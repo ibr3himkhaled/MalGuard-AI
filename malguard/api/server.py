@@ -70,6 +70,26 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # rather than a request-time error on the first upload, and recovery runs
     # only once the schema is known good.
     await run_in_threadpool(bootstrap_database)
+    # Encrypt legacy SMTP secrets before notification delivery starts. A
+    # development process with an ephemeral session key cannot safely migrate
+    # persistent credentials, so it leaves those rows untouched and reports
+    # the operator action required instead of storing an unrecoverable token.
+    try:
+        from malguard.security.secret_encryption import (
+            migrate_legacy_notification_secrets,
+        )
+
+        migrated_secrets = await run_in_threadpool(
+            migrate_legacy_notification_secrets
+        )
+    except RuntimeError as exc:
+        logger.warning("Legacy notification secret migration deferred: %s", exc)
+    else:
+        if migrated_secrets:
+            logger.info(
+                "Encrypted %d legacy notification secret(s) at startup",
+                migrated_secrets,
+            )
     # Shipped heuristic rules live in the database-backed store the scanner
     # reads. Seeding is idempotent and never re-enables a rule an operator
     # disabled.
