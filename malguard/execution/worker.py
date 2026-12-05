@@ -12,10 +12,14 @@ The central :class:`malguard.ml.inference.InferenceService` stays in the API
 process; the experimental APK candidate is an exception handled by the
 ``apk_infer`` op so its external decoder is supervised by the same pool.
 
-This is process isolation, not an OS sandbox: the worker has no OS-level memory,
-filesystem or network confinement. The pool supervises RSS and wall clock and
-kills the process tree; a parser with a native memory-corruption bug still runs
-with the service account's ordinary privileges.
+Linux production workers apply kernel resource limits before parser imports
+and install a required seccomp filter that denies network socket operations.
+The production container also drops capabilities, uses a read-only root
+filesystem, bounds temporary storage and limits PIDs. Windows development keeps
+the process-tree RSS/time supervisor without Linux seccomp or RLIMIT controls.
+This is still not a complete OS sandbox: workers share the application UID and
+writable data volumes, so a parser exploit can access files available to that
+identity.
 """
 
 from __future__ import annotations
@@ -25,11 +29,6 @@ import sys
 import traceback
 from pathlib import Path
 
-# PE is currently the only analyzer with a cross-stage shared context
-# (M17/M18): the worker hands one context to extraction and the same bytes to
-# the structural-validator stage.
-from malguard.analyzers.pe.analyzer import PEAnalyzer
-from malguard.analyzers.pe.context import PEExtractionContext
 from malguard.execution.contracts import (
     AnalysisJob,
     apply_limits,
@@ -86,6 +85,11 @@ def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
         from malguard.security.limits import enforce_path_size_limit
 
         enforce_path_size_limit(path, detected_type=job.file_type)
+        # Delay parser imports until after kernel limits and the worker seccomp
+        # policy are applied in main().
+        from malguard.analyzers.pe.analyzer import PEAnalyzer
+        from malguard.analyzers.pe.context import PEExtractionContext
+
         analyzer = analyzer_router.get_analyzer(job.file_type)
         # M18: one immutable byte snapshot per analysis, for the one analyzer
         # that supports it (PE today). Extraction and the structural-validation
@@ -588,7 +592,112 @@ def serve(proto: int) -> int:
         )
 
 
+def _install_worker_os_limits() -> None:
+    """Apply kernel-enforced limits before importing untrusted-input parsers.
+
+    Linux production workers receive address-space, file-size, descriptor and
+    core-dump limits. They also require libseccomp and block network socket
+    syscalls. Windows retains the supervised process-tree limits.
+    """
+    from config.settings import settings
+
+    if sys.platform != "linux":
+        if settings.require_worker_seccomp:
+            raise RuntimeError("MALGUARD_REQUIRE_WORKER_SECCOMP requires Linux")
+        return
+    if not settings.require_worker_seccomp:
+        return
+
+    import resource
+
+    memory_bytes = max(512, int(settings.max_worker_memory_mb)) * 1024 * 1024
+    resource.setrlimit(resource.RLIMIT_AS, (memory_bytes, memory_bytes))
+    file_bytes = 512 * 1024 * 1024
+    resource.setrlimit(resource.RLIMIT_FSIZE, (file_bytes, file_bytes))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    nofile_soft, nofile_hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    infinity = resource.RLIM_INFINITY
+    nofile_limit = 256 if nofile_hard == infinity else min(256, nofile_hard)
+    nofile_soft_limit = (
+        256 if nofile_soft == infinity else min(nofile_soft, nofile_limit)
+    )
+    resource.setrlimit(
+        resource.RLIMIT_NOFILE, (nofile_soft_limit, nofile_limit)
+    )
+
+    import ctypes
+    import ctypes.util
+    import errno
+
+    library_name = ctypes.util.find_library("seccomp")
+    if not library_name:
+        raise RuntimeError(
+            "libseccomp is required for production workers; install libseccomp2"
+        )
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(38, 1, 0, 0, 0) != 0:  # PR_SET_NO_NEW_PRIVS
+        error = ctypes.get_errno()
+        raise OSError(error, "could not set PR_SET_NO_NEW_PRIVS")
+
+    seccomp = ctypes.CDLL(library_name, use_errno=True)
+    seccomp.seccomp_init.argtypes = [ctypes.c_uint32]
+    seccomp.seccomp_init.restype = ctypes.c_void_p
+    seccomp.seccomp_syscall_resolve_name.argtypes = [ctypes.c_char_p]
+    seccomp.seccomp_syscall_resolve_name.restype = ctypes.c_int
+    seccomp.seccomp_rule_add.argtypes = [
+        ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32
+    ]
+    seccomp.seccomp_rule_add.restype = ctypes.c_int
+    seccomp.seccomp_load.argtypes = [ctypes.c_void_p]
+    seccomp.seccomp_load.restype = ctypes.c_int
+    seccomp.seccomp_release.argtypes = [ctypes.c_void_p]
+
+    action_allow = 0x7FFF0000
+    action_errno = 0x00050000 | errno.EPERM
+    context = seccomp.seccomp_init(action_allow)
+    if not context:
+        raise RuntimeError("seccomp_init failed")
+    try:
+        # Worker parsers must not be able to create or use network sockets.
+        blocked = (
+            b"socket",
+            b"socketpair",
+            b"socketcall",
+            b"connect",
+            b"accept",
+            b"accept4",
+            b"bind",
+            b"listen",
+            b"sendto",
+            b"recvfrom",
+            b"sendmsg",
+            b"recvmsg",
+            b"sendmmsg",
+            b"recvmmsg",
+            # io_uring can submit socket operations without issuing the classic
+            # socket/connect syscalls, so it must be unavailable to parsers too.
+            b"io_uring_setup",
+            b"io_uring_enter",
+            b"io_uring_register",
+        )
+        for name in blocked:
+            number = seccomp.seccomp_syscall_resolve_name(name)
+            if number >= 0:
+                result = seccomp.seccomp_rule_add(context, action_errno, number, 0)
+                if result != 0:
+                    raise RuntimeError(
+                        f"could not add seccomp rule for {name.decode()}"
+                    )
+        if seccomp.seccomp_load(context) != 0:
+            error = ctypes.get_errno()
+            raise OSError(error, "seccomp_load failed")
+    finally:
+        seccomp.seccomp_release(context)
+
+
 def main() -> int:
+    _install_worker_os_limits()
     return serve(_detach_stdout())
 
 

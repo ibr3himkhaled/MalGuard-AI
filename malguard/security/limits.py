@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import struct
 import time
+import zlib
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
@@ -275,6 +276,77 @@ def inspect_zip_metadata(
             reason="central_directory_out_of_bounds",
         )
     return metadata
+
+
+@dataclass(frozen=True)
+class SevenZipMetadata:
+    """Bounded 7z start-header declaration, read before py7zr is constructed."""
+
+    next_header_offset: int | None = None
+    next_header_size: int | None = None
+    truncated: bool = False
+    reason: str | None = None
+    error: str | None = None
+
+
+_SEVEN_ZIP_MAGIC = b"7z\xbc\xaf\x27\x1c"
+_SEVEN_ZIP_START_HEADER_SIZE = 32
+
+
+def inspect_7z_metadata(
+    source: Any, *, max_header_bytes: int | None = None
+) -> SevenZipMetadata:
+    """Validate and bound the 7z start header before a parser materialises it.
+
+    py7zr decodes the next header during ``SevenZipFile`` construction. The
+    encoded next-header length is attacker-controlled, so this check refuses
+    oversized declarations before that constructor can allocate from them.
+    """
+    total = _source_size(source)
+    if total is None:
+        return SevenZipMetadata(
+            truncated=True,
+            reason="7z_source_unreadable",
+            error="unreadable_source",
+        )
+    if total < _SEVEN_ZIP_START_HEADER_SIZE:
+        return SevenZipMetadata(truncated=True, reason="7z_start_header_missing")
+    header = _read_region(source, 0, _SEVEN_ZIP_START_HEADER_SIZE)
+    if header is None or len(header) != _SEVEN_ZIP_START_HEADER_SIZE:
+        return SevenZipMetadata(truncated=True, reason="7z_start_header_unreadable")
+    if not header.startswith(_SEVEN_ZIP_MAGIC):
+        return SevenZipMetadata(truncated=True, reason="7z_signature_invalid")
+
+    expected_crc = struct.unpack_from("<I", header, 8)[0]
+    start_header = header[12:32]
+    if (zlib.crc32(start_header) & 0xFFFFFFFF) != expected_crc:
+        return SevenZipMetadata(truncated=True, reason="7z_start_header_crc_invalid")
+
+    next_offset, next_size, _next_crc = struct.unpack_from("<QQI", header, 12)
+    limit = (
+        settings.max_zip_central_directory_bytes
+        if max_header_bytes is None
+        else max_header_bytes
+    )
+    if next_size > limit:
+        return SevenZipMetadata(
+            next_header_offset=next_offset,
+            next_header_size=next_size,
+            truncated=True,
+            reason="max_7z_header_bytes",
+        )
+    next_header_start = _SEVEN_ZIP_START_HEADER_SIZE + next_offset
+    if next_header_start > total or next_size > total - next_header_start:
+        return SevenZipMetadata(
+            next_header_offset=next_offset,
+            next_header_size=next_size,
+            truncated=True,
+            reason="7z_next_header_out_of_bounds",
+        )
+    return SevenZipMetadata(
+        next_header_offset=next_offset,
+        next_header_size=next_size,
+    )
 
 
 def is_within_archive_depth(current_depth: int) -> bool:

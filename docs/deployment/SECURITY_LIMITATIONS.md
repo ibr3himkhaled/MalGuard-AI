@@ -13,47 +13,39 @@ mitigation in the code today.
 
 ---
 
-## 1. Analysis runs in-process. There is no OS-level sandbox
+## 1. Analysis workers are separate processes, not a complete sandbox
 
-**Status: architectural, unresolved.**
+Status: partially contained on Linux production; filesystem isolation remains
+unresolved.
 
-MalGuard parses untrusted files — PE, APK, PDF, archives, scripts — using
-third-party parsers. Those parsers are the attack surface: a malformed file that
-crashes or subverts a parser executes code with the privileges of the process
-that opened it.
+MalGuard parses untrusted PE, APK, PDF, archive and script files with
+third-party parsers. The worker pool runs parsing in separate OS processes,
+so a parser crash or timeout can be contained to a worker instead of
+immediately terminating the API.
 
-The worker pool (`malguard/execution/pool.py`) isolates *analysis* from the API
-process. It provides:
+Linux production workers apply kernel limits before importing parser modules:
+RLIMIT_AS is set from MALGUARD_MAX_WORKER_MEMORY_MB, RLIMIT_FSIZE is capped
+at 512 MiB, core dumps are disabled, and the open-file limit is capped at 256.
+The production Compose profile requires libseccomp and installs a
+no_new_privs seccomp filter that denies socket creation and network socket
+operations. The container drops all Linux capabilities, uses
+no-new-privileges, has a read-only root filesystem, a bounded /tmp tmpfs and
+a PID limit. Per-worker RSS and wall-clock supervision also remain active.
 
-- a dedicated OS process per analysis, so a parser crash kills one worker and not
-  the service;
-- a wall-clock deadline per analysis (`MALGUARD_ANALYSIS_TIMEOUT_SECONDS`, 300s
-  by default);
-- an RSS-based memory ceiling (`MALGUARD_MAX_WORKER_MEMORY_MB`, 2048 MB) checked
-  by a supervisor thread;
-- process-tree termination via `psutil`, so a worker that has spawned children
-  takes them with it;
-- a bounded pool (`MALGUARD_MAX_CONCURRENT_ANALYSES`, default 2) with a queue
-  limit (`MALGUARD_MAX_QUEUED_ANALYSES`, default 8).
+What remains unresolved: the worker still runs as the application UID (10001)
+and shares the application's writable data, reports, dataset and upload
+volumes. There is no per-worker UID, mount namespace, chroot, Landlock policy
+or separate worker container. A parser exploit could access files available
+to that UID and modify writable shared volumes. Seccomp blocks network sockets
+but does not create filesystem isolation.
 
-**What it does not provide:** no seccomp filter, no chroot, no namespace
-isolation, no capability dropping, no read-only filesystem, no network
-namespace. The worker process runs as the same UID (`10001` in the image) with
-the same filesystem access as the rest of the application, and it can reach the
-network.
+Windows development runs do not receive Linux resource limits or seccomp;
+they retain process-tree RSS and wall-clock supervision. Do not treat either
+configuration as equivalent to a VM, micro-VM, gVisor or a dedicated
+malware-analysis sandbox. Internet-facing deployments should use a separate
+worker host or stronger isolation boundary until per-worker filesystem
+confinement is implemented.
 
-An exploit in a parser is therefore a compromise of the MalGuard container. The
-correct containment for that is to run the container with limits appropriate to
-the risk — the Compose file caps CPU and memory — and, if the threat model calls
-for it, a separate host or VM. That containment is the operator's responsibility,
-not something this project implements.
-
-### Resource limits are application-enforced, not kernel-enforced
-
-The memory ceiling above is polled by a supervisor thread using `psutil`. A worker
-that allocates faster than the poll interval can exceed it transiently. The
-Compose `deploy.resources.limits` (`cpus`, `memory`) are the only real limits,
-and they apply to the whole container, not per analysis.
 
 ---
 
@@ -130,44 +122,40 @@ two files.
 
 ---
 
-## 4. Dependency integrity is version-pinned, not hash-verified (Windows lock)
+## 4. Dependency integrity is version-pinned, not hash-verified
 
-**Status: known gap in the Windows development environment.**
+requirements.lock.txt pins exact versions but does not contain per-distribution
+hashes. Pip --require-hashes therefore cannot be used with the current lock.
+Version reproducibility is not artifact integrity verification.
 
-`requirements.lock.txt` pins exact versions but contains **no `--hash` options**,
-so pip's `--require-hashes` mode is unavailable and artefact integrity is not
-verified. Version reproducibility is guaranteed; artefact identity is not.
+The thrember wheel has a separately recorded SHA-256 digest that is checked
+by the Docker build. The other Python distributions are now checked by
+pip-audit in the CI quality gate (the local thrember wheel is excluded from
+PyPI advisory lookup). Production npm dependencies are checked with
+npm audit at the high-severity threshold. A finding makes the quality gate
+fail and must be fixed or explicitly assessed before merge. Dependabot also
+opens weekly update PRs for pip, npm and GitHub Actions.
 
-This is why `thrember`'s digest is recorded as a comment and checked by
-`scripts/ml/audit_lockfile.py` rather than as a pip `--hash`: a single `--hash`
-anywhere in a file switches pip into `--require-hashes` mode for the whole file,
-which then rejects every unhashed pin beside it.
+Hash-complete lock generation remains outstanding. The current lock therefore
+does not provide pip's artifact-hash verification for all distributions.
+Container build reproducibility is separately controlled by the pinned base
+image digest and Docker dependency installation; that does not substitute
+for package hashes.
 
-M11 also found that this lock was a `pip list` dump of a working environment, so
-it recorded dependencies the code imports but `pyproject.toml` never declared
-(`pandas`, `psutil`, `numpy`, `joblib`). Those are now declared. The lock is
-Windows x64 specific and is **not** used by the container.
-
-Reproducibility claims are therefore limited to:
-
-- **Claimed:** the container is reproducible — pinned base image by digest, and
-  a deterministic dependency set built by the Dockerfile.
-- **Not claimed:** native Linux dependency resolution outside the container, and
-  hash-verified artefact integrity for the Windows development environment.
 
 ---
 
-## 5. Reverse proxy trust is permissive by configuration
+## 5. Reverse proxy trust is restricted to configured addresses
 
-The entrypoint starts Uvicorn with `proxy_headers=True` and
-`forwarded_allow_ips="*"`, so client IP and scheme are taken from
-`X-Forwarded-For` / `X-Forwarded-Proto`.
+The Uvicorn entrypoint enables proxy headers but no longer trusts every
+sender. Its forwarded_allow_ips value is MALGUARD_TRUSTED_PROXIES when
+configured, or loopback only by default. Production settings reject the
+wildcard value. Docker Compose passes the explicit setting through.
 
-This is correct when the service genuinely sits behind a proxy that overwrites
-those headers. If it is exposed directly, **any client can set its own apparent
-IP address**, which defeats per-IP rate limiting and makes audit logs record an
-address the caller chose. Terminate TLS at a proxy that overwrites the forwarded
-headers, and do not publish the container port directly.
+Operators must list only the IP addresses of the reverse proxies that
+terminate TLS and overwrite forwarding headers. Do not publish the app port
+directly while allowing an untrusted source to reach a trusted-proxy address.
+
 
 ---
 
@@ -277,6 +265,38 @@ check is trivially valid. Treat the ledger as a replay of available evidence,
 not as proof of an unbroken physical chain of custody.
 
 ---
+
+## 13. Notification secrets and outbound webhook boundaries
+
+SMTP passwords are stored as authenticated Fernet ciphertext with an enc:v1
+prefix. The Fernet key is derived with HKDF-SHA256 from MALGUARD_SECRET_KEY.
+Secrets are decrypted only for delivery and are never returned by the
+configuration API. Older unprefixed plaintext rows are migrated to ciphertext
+on first delivery; operators should rotate any SMTP password that may have
+been exposed in old backups.
+
+Keep MALGUARD_SECRET_KEY stable while encrypted notification values exist.
+Before rotating it, decrypt and re-encrypt those values under a controlled
+migration using the old and new keys. Changing it without migration makes
+stored values unreadable.
+
+Webhook delivery resolves a host once, rejects non-global addresses, connects
+to the validated numeric IP directly, and retains the original hostname for
+TLS certificate validation, SNI and the HTTP Host header. Redirects are not
+followed, response headers are capped, response bodies are limited to 64 KiB,
+and signatures use HMAC-SHA256.
+
+CSV feedback exports prefix formula-like text cells so spreadsheet software
+does not interpret analyst-controlled strings as formulas. JSONL exports are
+not altered.
+
+## 14. YARA ruleset rollback
+
+The rollback endpoint currently responds with HTTP 501 and performs no state
+change. The previous implementation returned the current ruleset and recorded
+a false rollback audit event; that misleading success path has been removed.
+True historical rollback remains unimplemented until immutable, restorable
+ruleset manifests are persisted.
 
 ## Related documents
 

@@ -154,6 +154,8 @@ class Settings(BaseSettings):
     max_queued_analyses: int = 8
     # Soft per-worker RSS ceiling polled by the supervisor (psutil).
     max_worker_memory_mb: int = 2048
+    #: Require the Linux worker seccomp network-deny filter. Enabled by production Compose.
+    require_worker_seccomp: bool = False
     # How long a worker may stay idle before the supervisor reclaims it.
     worker_idle_timeout_seconds: int = 300
 
@@ -402,6 +404,16 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_cookie_and_cors(self) -> "Settings":
+        # HTTP bootstrap is an operator convenience for local development only.
+        if self.env == "production":
+            self.enable_first_run_setup = False
+            self.require_worker_seccomp = True
+            proxies = {item.strip() for item in self.trusted_proxies.split(",") if item.strip()}
+            if "*" in proxies:
+                raise ValueError(
+                    "MALGUARD_TRUSTED_PROXIES must not contain '*': "
+                    "trust only exact reverse-proxy addresses."
+                )
         if self.env == "production" and not self.cookie_secure:
             raise ValueError(
                 "MALGUARD_COOKIE_SECURE=false is refused in production: session "

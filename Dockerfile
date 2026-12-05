@@ -117,6 +117,8 @@ LABEL org.opencontainers.image.title="MalGuard AI" \
 # class of bug that caused the M10.1 database incident.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    HOME=/tmp \
+    XDG_CACHE_HOME=/tmp/.cache \
     PATH="/opt/venv/bin:$PATH" \
     MALGUARD_ENV=production \
     MALGUARD_DEBUG=false \
@@ -144,6 +146,7 @@ RUN apt-get update && apt-get install --no-install-recommends -y \
         libgomp1 \
         libstdc++6 \
         libgcc-s1 \
+        libseccomp2 \
         curl \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 malguard \

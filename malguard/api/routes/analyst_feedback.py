@@ -393,6 +393,16 @@ async def get_feedback_evaluation(
     return results
 
 
+def _safe_csv_cell(value: object) -> object:
+    """Prefix formula-like text so spreadsheet programs import it as text."""
+    if not isinstance(value, str):
+        return value
+    probe = value.lstrip(" \\t\\r\\n\\ufeff")
+    if probe and probe[0] in ("=", "+", "-", "@"):
+        return "'" + value
+    return value
+
+
 @router.get("/feedback/export")
 async def export_feedback(
     request: Request,
@@ -448,7 +458,7 @@ async def export_feedback(
         now = datetime.now(timezone.utc).isoformat()
         for f in all_feedback:
             writer.writerow(
-                [
+                [_safe_csv_cell(value) for value in [
                     export_id,
                     now,
                     f.analysis_id,
@@ -467,7 +477,7 @@ async def export_feedback(
                     "|".join(f.tags or []),
                     f.reviewer_confidence or "",
                     f.created_at,
-                ]
+                ]]
             )
         content = output.getvalue()
         media_type = "text/csv"

@@ -543,15 +543,14 @@ async def deactivate_rule(
 async def rollback_ruleset(
     request: Request,
 ):
-    """Rollback to the previous valid ruleset.
-
-    Not yet implemented; returns the current active ruleset.
-    """
+    """Request a ruleset rollback; returns 501 until snapshots are implemented."""
     owner = _require_principal(request)
     try:
         ruleset = await _thread(yara_rule_store.rollback_ruleset, owner=owner)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except NotImplementedError as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
     if ruleset is None:
         raise HTTPException(status_code=404, detail="No ruleset found")
     return YaraRuleSetSchema(

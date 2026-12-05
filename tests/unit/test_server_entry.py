@@ -172,6 +172,7 @@ class TestUvicornInvocation:
         # entrypoint honours os.environ here would be asserting something false.
         monkeypatch.setattr("config.settings.settings.host", "0.0.0.0")
         monkeypatch.setattr("config.settings.settings.port", 8123)
+        monkeypatch.setattr("config.settings.settings.trusted_proxies", "")
         return captured
 
     def test_host_and_port_come_from_settings(
@@ -201,7 +202,14 @@ class TestUvicornInvocation:
         assert server_entry.main([]) == 0
         kwargs = _capture_run["kwargs"]
         assert kwargs["proxy_headers"] is True
-        assert kwargs["forwarded_allow_ips"] == "*"
+        assert kwargs["forwarded_allow_ips"] == "127.0.0.1"
+
+    def test_only_configured_proxy_addresses_are_trusted(
+        self, _capture_run: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("config.settings.settings.trusted_proxies", "10.0.0.5,10.0.0.6")
+        assert server_entry.main([]) == 0
+        assert _capture_run["kwargs"]["forwarded_allow_ips"] == "10.0.0.5,10.0.0.6"
 
     def test_a_single_worker_is_requested(
         self, _capture_run: dict[str, Any]

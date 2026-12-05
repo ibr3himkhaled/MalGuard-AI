@@ -149,6 +149,24 @@ class ApiTokenStore:
         self._store.mutate(_drop)
         return revoked
 
+    def revoke_for_user(self, user_id: str) -> int:
+        """Revoke every currently-live API token belonging to one user."""
+        now = _iso(_now())
+        count = 0
+
+        def _revoke(document: dict[str, Any]) -> int:
+            nonlocal count
+            for record in document.get("tokens", {}).values():
+                if record.get("user_id") != user_id or record.get("revoked"):
+                    continue
+                record["revoked"] = True
+                record["revoked_at"] = now
+                count += 1
+            return count
+
+        self._store.mutate(_revoke)
+        return count
+
     # --------------------------------------------------------------- queries
 
     def verify(self, raw: str) -> dict[str, Any] | None:

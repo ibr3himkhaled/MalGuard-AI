@@ -6,6 +6,8 @@ evaluation metrics, export, and unauthenticated access.
 
 from __future__ import annotations
 
+import csv
+import io
 import uuid
 from datetime import datetime, timezone
 
@@ -228,3 +230,19 @@ def test_unauthenticated_access(anonymous_client):
         json=VALID_FEEDBACK,
     )
     assert r.status_code == 401
+
+def test_export_feedback_csv_neutralizes_formula_cells(client):
+    analysis_id = _make_analysis(client)
+    payload = dict(VALID_FEEDBACK)
+    payload["reason"] = '=HYPERLINK("https://malicious.example","open")'
+    create = client.post(
+        f"/api/v1/analyst-feedback/analyze/{analysis_id}/feedback",
+        json=payload,
+    )
+    assert create.status_code == 201, create.text
+
+    response = client.get("/api/v1/analyst-feedback/feedback/export?format=csv")
+    assert response.status_code == 200, response.text
+    rows = list(csv.reader(io.StringIO(response.text)))
+    assert rows[1][14].startswith("'=")
+

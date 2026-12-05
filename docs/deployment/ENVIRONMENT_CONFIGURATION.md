@@ -81,6 +81,7 @@ See `DATABASE_OPERATIONS.md` §2.
 | `MALGUARD_ANALYSIS_TIMEOUT_SECONDS` | `300` |
 | `MALGUARD_MAX_WORKER_MEMORY_MB` | `2048` |
 | `MALGUARD_WORKER_IDLE_TIMEOUT_SECONDS` | `300` |
+| `MALGUARD_REQUIRE_WORKER_SECCOMP` | `false` | Forced to `true` in production. Linux production workers fail closed if libseccomp is missing; non-Linux production worker startup is refused. |
 
 ---
 
@@ -96,7 +97,7 @@ See `DATABASE_OPERATIONS.md` §2.
 | `MALGUARD_COOKIE_SECURE` | `true` | Set false only for local HTTP development. **`env=production` + false → startup fails;** terminate TLS in front of the application and leave this true. |
 | `MALGUARD_CORS_ALLOWED_ORIGINS` | `http://127.0.0.1:8000,http://localhost:8000` | Comma-separated. Empty string = same-origin only. |
 | `MALGUARD_CORS_ALLOW_CREDENTIALS` | `true` | `*` origin with credentials → **startup fails**. |
-| `MALGUARD_TRUSTED_PROXIES` | *(empty)* | |
+| `MALGUARD_TRUSTED_PROXIES` | *(empty)* | Comma-separated proxy IPs/CIDRs. Uvicorn trusts loopback only when empty; `*` is rejected in production. Only list proxies that overwrite forwarded headers. |
 
 The CORS default is **not** empty: it permits the two local development origins.
 Set it deliberately in production.
@@ -126,7 +127,7 @@ Set it deliberately in production.
 | `MALGUARD_HOST` | `0.0.0.0` | |
 | `MALGUARD_PORT` | `8000` | |
 | `MALGUARD_ENABLE_OPENAPI` | `true` | |
-| `MALGUARD_ENABLE_FIRST_RUN_SETUP` | `true` | Enables `POST /auth/setup`. Consider disabling in production once the first user exists. |
+| `MALGUARD_ENABLE_FIRST_RUN_SETUP` | `true` | Enables `POST /auth/setup` in development. Production settings force it off; create the first administrator with `python -m malguard.security.create_admin`. |
 | `MALGUARD_LOG_LEVEL` | `INFO` | |
 | `MALGUARD_DEFAULT_MODEL_VERSION` | `latest` | |
 | `MALGUARD_ML_CONFIDENCE_THRESHOLD` | `0.5` | |

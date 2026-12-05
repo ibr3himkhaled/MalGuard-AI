@@ -20,7 +20,7 @@ Read section **7** before drawing any security conclusion: what M4 provides is
 | Analysis A ↔ analysis B | Separate processes; only one job per worker at a time |
 | Event loop ↔ CPU work | `ThreadPoolExecutor` relay; the loop only awaits futures |
 | Worker ↔ host FS | Runs as the same OS user (see §7); reads only the single persisted upload path supplied in the job |
-| Worker ↔ network | None opened by the worker; nothing in `malguard/execution/worker.py` makes a connection |
+| Worker ↔ network | Linux production seccomp filter denies socket creation/use; Windows and non-production retain process supervision only |
 
 Killing a worker can only ever affect that worker. Verified by
 `test_terminating_a_worker_leaves_the_api_and_other_jobs_running`.
@@ -52,21 +52,21 @@ Terminating one worker never touches the API or the other workers —
 
 ### 3.3 Memory
 
-`max_worker_memory_mb = 2048` is a **soft** ceiling. The supervisor samples
-resident memory of the worker's *process tree* every 250 ms while the worker
-is silent; exceeding the ceiling terminates the tree with
-`error_kind = "memory"`.
+max_worker_memory_mb = 2048 has two enforcement layers on Linux: the
+supervisor samples RSS for the worker process tree every 250 ms, and the
+worker applies RLIMIT_AS before importing parser modules. RLIMIT_AS limits
+virtual address space, not RSS, so native memory mappings and large models
+may fail allocations before the supervisor reaches its RSS ceiling.
+Exceeding the supervisor's RSS ceiling terminates the worker process tree.
 
-**Windows limitation — stated plainly:** Windows has no `RLIMIT_AS`
-equivalent available to this codebase, so the limit is *observed and acted
-upon after the fact* rather than *enforced by the kernel at allocation time*.
-A worker can transiently exceed 2048 MB before the next sample. The 250 ms
-sampling interval bounds that window; it does not eliminate it. On Linux the
-same code could additionally use `resource.setrlimit` + cgroups — **that is
-not implemented here and is not claimed.**
+Windows has no RLIMIT_AS or seccomp equivalent in this codebase. Windows
+uses process-tree RSS and wall-clock supervision, so a worker can transiently
+exceed the configured RSS ceiling between samples. Production Docker on Linux
+requires libseccomp; a missing library makes the worker fail closed rather
+than run without its network-deny policy.
 
-Verified by `test_memory_ceiling_is_enforced_by_supervision` (64 MB ceiling,
-synthetic allocator worker, terminated as `memory`).
+Verified by test_memory_ceiling_is_enforced_by_supervision (64 MB ceiling,
+synthetic allocator worker, terminated as memory).
 
 ### 3.4 Idle reclamation
 
@@ -99,11 +99,11 @@ Archives were the largest unbounded-work vector. `ArchiveBudget`
 
 | Budget | Setting | Default |
 | --- | --- | --- |
-| Entry count | `max_archive_entries` | 10 000 |
+| Entry count | `max_archive_entries` | 1 000 |
 | Total uncompressed bytes | `max_total_extracted_mb` | 512 MB |
 | Wall-clock | `archive_time_budget_seconds` | 15 s |
 | Inspection depth | `max_archive_depth` | 5 (explicitly checked) |
-| Compression ratio | `max_decompression_ratio` | 100:1 |
+| Compression ratio | `max_decompression_ratio` | 20:1 |
 
 When any budget is spent the scan stops, sets `limits_truncated = true` and
 records `truncated_reason`. Reported counts describe only what was actually
@@ -119,6 +119,16 @@ Additional hardening:
 * Tar archives are read as a stream; entries are not materialised to disk.
 
 Covered by 19 tests in `tests/unit/test_analyzers/test_archive_limits.py`.
+
+### 5.1 ZIP and 7z metadata preflight
+
+ZIP central-directory declarations are checked before zipfile.ZipFile is
+constructed. 7z files receive a 32-byte start-header check: the signature
+and start-header CRC are validated, and the declared next-header length is
+capped by max_zip_central_directory_bytes (16 MiB by default) before
+py7zr.SevenZipFile is called. The 7z next header may itself be compressed,
+so worker address-space and container memory limits remain necessary; this
+preflight is not a complete parser sandbox.
 
 ## 6. Honest status vocabulary
 
@@ -138,30 +148,29 @@ there are no fabricated percentages anywhere in the pipeline.
 
 ## 7. What this is NOT — read this before trusting it
 
-1. **This is not a malware sandbox.** Process isolation is *not* OS-level
-   malware isolation. The worker runs as the **same user** as the API, with
-   the same filesystem and registry access, inside the same job object.
-   A sample that escapes a parser vulnerability has the privileges of the
-   MalGuard service account.
-2. **No seccomp/AppContainer/Job-object restrictions are applied.** We did not
-   implement them, so we do not claim them.
-3. **Memory limits are sampled, not enforced** on Windows (see §3.3).
-4. **No network egress control.** The worker does not open sockets, but
-   nothing prevents compromised parser code from doing so.
-5. **No CPU or disk I/O quota.** A worker can burn one core and write to disk
-   until the time or size budget stops it.
-6. **Not hardened against kernel exploits, DLL search-order hijacking or
-   other ambient authority issues.**
-7. **Never submit unrestricted public malware uploads to this service.** The
-   safe operating model is an *internal* service behind authentication (M5,
-   defect C5) where every submitted sample is already trusted to some degree.
+1. This is not a complete malware sandbox. The worker runs as the same user
+   as the API and shares writable application data volumes. A parser exploit
+   can access files available to that UID and modify those writable volumes.
+2. Linux production workers apply RLIMIT_AS, RLIMIT_FSIZE, RLIMIT_CORE and
+   RLIMIT_NOFILE limits before parser imports. Production also requires a
+   libseccomp filter that blocks worker network socket operations.
+3. The production container drops capabilities, sets no-new-privileges,
+   makes its root filesystem read-only, bounds its temporary filesystem and
+   applies a PID limit. The data, report, dataset and upload volumes remain
+   writable to the application UID.
+4. Windows development does not receive Linux resource limits or seccomp.
+   Its memory limit remains supervisor-observed, not kernel-enforced.
+5. No per-worker UID, mount namespace, chroot, Landlock policy or isolated
+   worker container exists yet. The controls above do not replace a VM,
+   micro-VM, gVisor or a dedicated analysis sandbox.
+6. Never treat a public, unrestricted malware-upload endpoint as safe. Use
+   authentication and isolate the service from production credentials and
+   data until a stronger per-worker filesystem boundary exists.
 
-**Bottom line:** M4 makes MalGuard *robust* against malicious files — it
-cannot be hung, memory-bombed, queue-bombed or disk-bombed into unavailability,
-and a parser crash cannot take the API down. It does **not** make MalGuard
-*safe* to point at arbitrary hostile code with real privileges. Use a real
-sandbox (VM, gVisor, Windows Job Object with restrictions, or an analysis
-service such as Cuckoo) if you need that guarantee.
+Bottom line: the worker is process-separated and materially constrained on
+Linux production, including network denial, but it is not safe to run arbitrary
+hostile parsers with access to valuable shared data. For an internet-facing
+deployment, use a separate worker host or a stronger sandbox boundary.
 
 ## 8. Residual issues
 

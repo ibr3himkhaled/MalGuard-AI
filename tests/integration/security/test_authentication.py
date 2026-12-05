@@ -321,6 +321,14 @@ class TestSessionInvalidation:
     def test_password_change_revokes_every_session(self, client: TestClient) -> None:
         from malguard.api.server import app
 
+        from malguard.security.api_tokens import api_token_store
+
+        user_id = user_store.get_by_username(ADMIN_USERNAME)["id"]
+        raw_token, token_record = api_token_store.issue(
+            user_id, "password-change-regression", ttl_days=30, scopes=["read"]
+        )
+        assert api_token_store.verify(raw_token) is not None
+
         new_password = "a-brand-new-passphrase-9"
         response = client.post(
             "/api/v1/auth/password",
@@ -328,6 +336,9 @@ class TestSessionInvalidation:
         )
         assert response.status_code == 200
         assert response.json()["sessions_revoked"] >= 1
+        assert response.json()["api_tokens_revoked"] >= 1
+        assert api_token_store.get_by_id(token_record["id"])["revoked"] is True
+        assert api_token_store.verify(raw_token) is None
         # Including the caller's own: the client must sign in again.
         assert client.get("/api/v1/auth/me").status_code == 401
 
@@ -400,6 +411,33 @@ class TestFirstRunSetup:
         )
         assert response.status_code == 403
         assert "create_admin" in response.json()["detail"]
+
+
+class TestProductionSettings:
+
+    def test_production_settings_always_disable_http_first_run_setup(self) -> None:
+        from config.settings import Settings
+
+        production = Settings(
+            _env_file=None,
+            env="production",
+            secret_key="production-secret-key-0123456789abcdef012345",
+            enable_first_run_setup=True,
+        )
+        assert production.enable_first_run_setup is False
+        assert production.require_worker_seccomp is True
+
+    def test_production_rejects_wildcard_trusted_proxies(self) -> None:
+        from config.settings import Settings
+
+        with pytest.raises(ValueError, match="must not contain"):
+            Settings(
+                _env_file=None,
+                env="production",
+                secret_key="production-secret-key-0123456789abcdef012345",
+                trusted_proxies="*",
+            )
+
 
 
 class TestSignupPage:

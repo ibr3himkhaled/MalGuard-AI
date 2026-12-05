@@ -250,3 +250,8 @@ def test_activate_unvalidated_rule(client):
 def test_unauthenticated_access(anonymous_client):
     r = anonymous_client.get("/api/v1/yara/rules")
     assert r.status_code == 401, r.text
+
+def test_rollback_returns_not_implemented_instead_of_claiming_success(client):
+    response = client.post("/api/v1/yara/ruleset/rollback")
+    assert response.status_code == 501, response.text
+    assert "no rollback was performed" in response.json()["detail"].lower()

@@ -25,6 +25,7 @@ from malguard.db.models.watchlist_alert import (
     NotificationConfigSecret,
 )
 from malguard.db.session import session_scope
+from malguard.security.secret_encryption import encrypt_secret
 
 logger = get_logger("routes.notifications")
 
@@ -133,13 +134,13 @@ async def create_notification_config(
                     .first()
                 )
                 if secret:
-                    secret.encrypted_value = payload.smtp_password
+                    secret.encrypted_value = encrypt_secret(payload.smtp_password)
                 else:
                     db.add(
                         NotificationConfigSecret(
                             config_id=existing.id,
                             secret_key="smtp_password",
-                            encrypted_value=payload.smtp_password,
+                            encrypted_value=encrypt_secret(payload.smtp_password),
                         )
                     )
             db.flush()
@@ -163,7 +164,7 @@ async def create_notification_config(
                     NotificationConfigSecret(
                         config_id=row.id,
                         secret_key="smtp_password",
-                        encrypted_value=payload.smtp_password,
+                        encrypted_value=encrypt_secret(payload.smtp_password),
                     )
                 )
             db.flush()

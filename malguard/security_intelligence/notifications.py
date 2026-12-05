@@ -19,16 +19,16 @@ Webhook SSRF protection:
 
 from __future__ import annotations
 
-import hashlib
+import hmac
 import ipaddress
 import json
 import smtplib
 import socket
+import ssl
 from datetime import datetime, timezone
 from email.message import EmailMessage
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
-import httpx
 from sqlalchemy import select
 
 from malguard.common.utils.logger import get_logger
@@ -52,7 +52,7 @@ MAX_NOTIFICATION_RETRIES = 3
 def _defang_webhook_url(url: str) -> str:
     """Return a safe-for-display form of a webhook URL (credentials removed)."""
     try:
-        parsed = urlparse(url)
+        parsed = urlsplit(url)
         netloc = parsed.hostname or ""
         if parsed.port:
             netloc += f":{parsed.port}"
@@ -78,38 +78,173 @@ def _is_private_or_loopback(host: str) -> bool:
 
 
 def _resolve_and_validate_host(host: str, allow_private: bool = False) -> list[str]:
-    """Resolve a hostname and return validated IP addresses.
-
-    Raises ValueError if resolution fails or addresses are disallowed.
-    """
+    """Resolve once and reject every non-public address by default."""
     try:
         infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
         raise ValueError(f"could not resolve host {host!r}: {exc}") from exc
-
     addresses: list[str] = []
     for info in infos:
-        addr = info[4][0]
+        address = info[4][0]
         try:
-            ipaddress.ip_address(addr)
+            ip = ipaddress.ip_address(address)
         except ValueError:
             continue
-        if _is_private_or_loopback(addr) and not allow_private:
-            raise ValueError(
-                f"host {host!r} resolves to disallowed address {addr}"
-            )
-        addresses.append(addr)
-    return addresses
+        if not ip.is_global and not allow_private:
+            raise ValueError(f"host {host!r} resolves to disallowed address {address}")
+        addresses.append(str(ip))
+    if not addresses:
+        raise ValueError(f"host {host!r} did not resolve to an IP address")
+    return sorted(set(addresses))
 
+
+def _webhook_signature(secret: str, body: bytes) -> str:
+    """Return the interoperable HMAC-SHA256 signature for an exact body."""
+    return hmac.new(secret.encode("utf-8"), body, digestmod="sha256").hexdigest()
+
+
+def _post_webhook_pinned(url: str, body: bytes, headers: dict[str, str]) -> int:
+    """POST to a validated IP without a second DNS lookup or unbounded response."""
+    if any(ch in url for ch in ("\r", "\n", "\x00")):
+        raise ValueError("webhook URL contains control characters")
+    parsed = urlsplit(url)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https"):
+        raise ValueError(f"unsupported scheme: {parsed.scheme}")
+    if not parsed.hostname or parsed.username is not None or parsed.password is not None:
+        raise ValueError("webhook URL must include a host and must not contain credentials")
+    if parsed.fragment:
+        raise ValueError("webhook URL fragments are not allowed")
+    try:
+        port = parsed.port or (443 if scheme == "https" else 80)
+    except ValueError as exc:
+        raise ValueError("webhook URL contains an invalid port") from exc
+    if not 1 <= port <= 65535:
+        raise ValueError("webhook URL contains an invalid port")
+
+    host = parsed.hostname
+    addresses = _resolve_and_validate_host(host, allow_private=False)
+    target = parsed.path or "/"
+    if parsed.query:
+        target += "?" + parsed.query
+    if not target.startswith("/") or any(ch in target for ch in ("\r", "\n")):
+        raise ValueError("webhook request target is invalid")
+    try:
+        literal = ipaddress.ip_address(host)
+        host_for_header = f"[{host}]" if literal.version == 6 else host
+    except ValueError:
+        host_for_header = host
+    default_port = 443 if scheme == "https" else 80
+    host_header = host_for_header if port == default_port else f"{host_for_header}:{port}"
+
+    request_headers = {
+        "Host": host_header,
+        "Connection": "close",
+        "Content-Length": str(len(body)),
+        "Content-Type": "application/json",
+        "Accept-Encoding": "identity",
+        "User-Agent": "MalGuard-Webhook/1.0",
+    }
+    request_headers.update(headers)
+    for name, value in request_headers.items():
+        if any(ch in name + value for ch in ("\r", "\n", "\x00")):
+            raise ValueError("webhook request contains an invalid header")
+    header_block = "".join(
+        f"{name}: {value}\r\n" for name, value in request_headers.items()
+    )
+    request = (
+        f"POST {target} HTTP/1.1\r\n{header_block}\r\n".encode("ascii") + body
+    )
+
+    last_error: Exception | None = None
+    for address in addresses:
+        raw = None
+        reader = None
+        try:
+            # Numeric destination is exactly the address validated above.
+            raw = socket.create_connection(
+                (address, port), timeout=WEBHOOK_CONNECT_TIMEOUT
+            )
+            raw.settimeout(WEBHOOK_READ_TIMEOUT)
+            if scheme == "https":
+                raw = ssl.create_default_context().wrap_socket(
+                    raw, server_hostname=host
+                )
+            raw.sendall(request)
+            reader = raw.makefile("rb")
+
+            status_line = reader.readline(8193)
+            if not status_line or len(status_line) > 8192:
+                raise ValueError("webhook returned an invalid HTTP status line")
+            parts = status_line.split(None, 2)
+            if len(parts) < 2 or not parts[0].startswith(b"HTTP/"):
+                raise ValueError("webhook returned an invalid HTTP status line")
+            try:
+                status_code = int(parts[1])
+            except ValueError as exc:
+                raise ValueError("webhook returned an invalid HTTP status code") from exc
+
+            response_headers: dict[str, str] = {}
+            total_header_bytes = len(status_line)
+            header_count = 0
+            while True:
+                line = reader.readline(8193)
+                total_header_bytes += len(line)
+                if (
+                    not line
+                    or len(line) > 8192
+                    or total_header_bytes > 16 * 1024
+                ):
+                    raise ValueError("webhook response headers exceed the 16 KiB size limit")
+                if line in (b"\r\n", b"\n"):
+                    break
+                header_count += 1
+                if header_count > 100 or b":" not in line:
+                    raise ValueError("webhook returned too many or malformed response headers")
+                key, value = line.split(b":", 1)
+                name = key.decode("latin-1").strip().lower()
+                if name in response_headers:
+                    raise ValueError("webhook returned a duplicate response header")
+                response_headers[name] = value.decode("latin-1").strip()
+
+            length_value = response_headers.get("content-length")
+            if length_value is not None:
+                try:
+                    response_length = int(length_value)
+                except ValueError as exc:
+                    raise ValueError("webhook returned an invalid Content-Length") from exc
+                if response_length < 0 or response_length > MAX_WEBHOOK_RESPONSE_BYTES:
+                    raise ValueError("webhook response exceeds the 64 KiB size limit")
+                response_body = reader.read(response_length)
+                if len(response_body) != response_length:
+                    raise ValueError("webhook response body ended before Content-Length")
+            else:
+                # The request demands Connection: close. Read at most one byte
+                # beyond the cap to detect an oversized close-delimited/chunked
+                # response, then close the connection without following redirects.
+                response_body = reader.read(MAX_WEBHOOK_RESPONSE_BYTES + 1)
+                if len(response_body) > MAX_WEBHOOK_RESPONSE_BYTES:
+                    raise ValueError("webhook response exceeds the 64 KiB size limit")
+            if len(response_body) > MAX_WEBHOOK_RESPONSE_BYTES:
+                raise ValueError("webhook response exceeds the 64 KiB size limit")
+            return status_code
+        except (OSError, ssl.SSLError, ValueError) as exc:
+            last_error = exc
+            if isinstance(exc, (TimeoutError, socket.timeout, ssl.SSLError, ValueError)):
+                raise
+        finally:
+            if reader is not None:
+                reader.close()
+            if raw is not None:
+                raw.close()
+    raise OSError("could not connect to any validated webhook address") from last_error
 
 class NotificationAdapter:
     """Sends alert notifications via webhook or email."""
 
     def __init__(self) -> None:
-        self._http_client = httpx.Client(
-            timeout=httpx.Timeout(10.0, connect=5.0),
-            follow_redirects=False,
-        )
+        # Webhook connections are short-lived and destination-pinned.
+        pass
 
     def deliver_webhook(
         self,
@@ -135,18 +270,10 @@ class NotificationAdapter:
             delivery.status = "failed"
             delivery.error_message = "no webhook URL configured"
             return delivery
-
-        parsed = urlparse(url)
-        if parsed.scheme not in ("http", "https"):
-            delivery.status = "failed"
-            delivery.error_message = f"unsupported scheme: {parsed.scheme}"
-            return delivery
-
-        # SSRF: block private/loopback destinations unless explicitly trusted.
-        host = parsed.hostname or ""
-        allow_private = False  # TODO: read from trusted_hosts setting when added
         try:
-            _resolve_and_validate_host(host, allow_private=allow_private)
+            parsed = urlsplit(url)
+            if parsed.scheme.lower() not in ("http", "https"):
+                raise ValueError(f"unsupported scheme: {parsed.scheme}")
         except ValueError as exc:
             delivery.status = "failed"
             delivery.error_message = str(exc)
@@ -166,34 +293,25 @@ class NotificationAdapter:
             "alert_status": alert.status,
         }
 
-        headers: dict[str, str] = {"Content-Type": "application/json"}
+        body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        headers: dict[str, str] = {}
         if secret:
-            body = json.dumps(payload, sort_keys=True).encode("utf-8")
-            sig = hashlib.sha256(secret.encode("utf-8") + body).hexdigest()
-            headers["X-Malguard-Signature"] = f"sha256={sig}"
-
+            headers["X-Malguard-Signature"] = f"sha256={_webhook_signature(secret, body)}"
         try:
-            response = self._http_client.post(
-                url,
-                content=json.dumps(payload),
-                headers=headers,
-            )
-            delivery.http_status_code = response.status_code
-            if 200 <= response.status_code < 300:
+            status_code = _post_webhook_pinned(url, body, headers)
+            delivery.http_status_code = status_code
+            if 200 <= status_code < 300:
                 delivery.status = "delivered"
                 delivery.delivered_at = datetime.now(timezone.utc)
             else:
                 delivery.status = "failed"
-                delivery.error_message = f"HTTP {response.status_code}"
-        except httpx.TimeoutException as exc:
+                delivery.error_message = f"HTTP {status_code}"
+        except (TimeoutError, socket.timeout) as exc:
             delivery.status = "failed"
             delivery.error_message = f"timeout: {type(exc).__name__}"
-        except httpx.RequestError as exc:
-            delivery.status = "failed"
-            delivery.error_message = f"request error: {type(exc).__name__}"
         except Exception as exc:  # noqa: BLE001 - never break analysis path
             delivery.status = "failed"
-            delivery.error_message = f"unexpected: {type(exc).__name__}"
+            delivery.error_message = f"request error: {type(exc).__name__}"
 
         delivery.attempt_count = 1
         return delivery
@@ -240,7 +358,19 @@ class NotificationAdapter:
                 .first()
             )
             if secret_row:
-                smtp_password = secret_row.encrypted_value
+                from malguard.security.secret_encryption import (
+                    decrypt_secret,
+                    encrypt_secret,
+                    is_encrypted_secret,
+                )
+                try:
+                    smtp_password = decrypt_secret(secret_row.encrypted_value)
+                except ValueError:
+                    delivery.status = "failed"
+                    delivery.error_message = "stored SMTP secret could not be decrypted"
+                    return delivery
+                if not is_encrypted_secret(secret_row.encrypted_value):
+                    secret_row.encrypted_value = encrypt_secret(smtp_password)
 
         msg = EmailMessage()
         subject = f"[MalGuard Alert] {alert.severity.upper()}: {alert.matched_indicator_type} match"
@@ -265,14 +395,28 @@ This is an automated notification from MalGuard Security Intelligence.
         )
 
         try:
-            with smtplib.SMTP(
-                config.smtp_host, config.smtp_port, timeout=WEBHOOK_CONNECT_TIMEOUT
-            ) as smtp:
-                if smtp_username := config.smtp_username:
-                    smtp.starttls()
-                    if smtp_password:
+            if config.smtp_port == 465:
+                smtp_context = ssl.create_default_context()
+                with smtplib.SMTP_SSL(
+                    config.smtp_host,
+                    config.smtp_port,
+                    timeout=WEBHOOK_CONNECT_TIMEOUT,
+                    context=smtp_context,
+                ) as smtp:
+                    if (smtp_username := config.smtp_username) and smtp_password:
                         smtp.login(smtp_username, smtp_password)
-                smtp.send_message(msg)
+                    smtp.send_message(msg)
+            else:
+                with smtplib.SMTP(
+                    config.smtp_host,
+                    config.smtp_port,
+                    timeout=WEBHOOK_CONNECT_TIMEOUT,
+                ) as smtp:
+                    # Never send credentials or alert content over cleartext.
+                    smtp.starttls(context=ssl.create_default_context())
+                    if (smtp_username := config.smtp_username) and smtp_password:
+                        smtp.login(smtp_username, smtp_password)
+                    smtp.send_message(msg)
             delivery.status = "delivered"
             delivery.delivered_at = datetime.now(timezone.utc)
         except smtplib.SMTPException as exc:
@@ -286,8 +430,8 @@ This is an automated notification from MalGuard Security Intelligence.
         return delivery
 
     def close(self) -> None:
-        """Close the HTTP client."""
-        self._http_client.close()
+        """Compatibility no-op; webhook connections close after each request."""
+        return None
 
 
 #: Module-level notification adapter singleton.

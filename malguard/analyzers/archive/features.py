@@ -7,6 +7,7 @@ from malguard.common.types import FeatureAccumulator, FeatureVector
 from malguard.common.utils.logger import get_logger
 from malguard.security.limits import (
     ArchiveBudget,
+    inspect_7z_metadata,
     inspect_zip_metadata,
     is_within_archive_depth,
 )
@@ -83,8 +84,13 @@ class _Scan:
 
         if ext in SUSPICIOUS_ARCHIVE_EXTS:
             self.suspicious_files.append(name)
-            features["has_executable"] = ext in (".exe", ".dll", ".scr", ".msi")
-            features["has_script"] = ext in (".ps1", ".bat", ".vbs", ".js")
+            features["has_executable"] = (
+                features["has_executable"]
+                or ext in (".exe", ".dll", ".scr", ".msi")
+            )
+            features["has_script"] = (
+                features["has_script"] or ext in (".ps1", ".bat", ".vbs", ".js")
+            )
 
         if _is_suspicious_filename(p.stem.lower()):
             features["suspicious_filename_score"] += 1
@@ -280,13 +286,15 @@ def _analyze_rar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
 
 def _analyze_7z(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
     try:
+        # Reject oversized or structurally invalid declared headers before
+        # py7zr constructs its in-memory header objects.
+        metadata = inspect_7z_metadata(path)
+        if metadata.truncated:
+            budget.truncated = True
+            budget.reason = metadata.reason
+            return
         import py7zr
-        # Library limit: ``py7zr`` decodes and materialises the whole 7z header
-        # in ``SevenZipFile.__init__`` and exposes no incremental member
-        # iterator, so a strict pre-materialisation bound is not available.
-        # The container itself is bounded by the worker's per-format size
-        # preflight and this function runs inside the supervised analysis
-        # worker; the member walk below is budget-charged.
+
         with py7zr.SevenZipFile(path, "r") as szf:
             scan.mark_started()
             # ``list()`` carries each member's declared uncompressed size, so

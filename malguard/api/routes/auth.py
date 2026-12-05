@@ -261,7 +261,7 @@ async def list_sessions(request: Request) -> dict[str, Any]:
 
 @router.post("/password")
 async def change_password(payload: PasswordChangeRequest, request: Request) -> Response:
-    """Change the caller's own password and revoke every other session.
+    """Change the caller's password and revoke every session and API token.
 
     Annotated ``-> Response``, not ``-> dict[str, Any]``: the failure branches
     return a JSONResponse carrying an explicit 401, and a declared dict return
@@ -290,12 +290,19 @@ async def change_password(payload: PasswordChangeRequest, request: Request) -> R
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _audit("auth.password_changed", username=principal.username)
 
-    # A password change must not leave stolen sessions alive. The caller's own
-    # session is revoked too, so the client is forced to log in again.
+    # A password change must not leave stolen credentials alive. Revoke the
+    # caller's own session and every bearer token so the client signs in again.
     revoked = await asyncio.to_thread(session_store.revoke_for_user, principal.user_id)
+    tokens_revoked = await asyncio.to_thread(
+        api_token_store.revoke_for_user, principal.user_id
+    )
     result = JSONResponse(
         status_code=200,
-        content={"status": "password_changed", "sessions_revoked": revoked},
+        content={
+            "status": "password_changed",
+            "sessions_revoked": revoked,
+            "api_tokens_revoked": tokens_revoked,
+        },
     )
     result.headers.append("set-cookie", SecurityMiddleware.clear_session_cookie())
     return result

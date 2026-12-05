@@ -44,6 +44,15 @@ services:
     # and the lifespan shutdown handler actually runs. This was not true of the
     # M10 compose file, which is part of why shutdowns were abrupt.
     init: true
+    # Reduce ambient container authority. All persistent write locations are mounted below.
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
 
     ports:
       - "${MALGUARD_BIND:-127.0.0.1}:${MALGUARD_PORT:-8000}:8000"
@@ -72,6 +81,9 @@ services:
 
       # --- the container must not migrate whatever it is pointed at
       MALGUARD_MIGRATE_ON_STARTUP: "false"
+      MALGUARD_ENABLE_FIRST_RUN_SETUP: "false"
+      MALGUARD_TRUSTED_PROXIES: ${MALGUARD_TRUSTED_PROXIES:-}
+      MALGUARD_REQUIRE_WORKER_SECCOMP: "true"
 
       # --- secrets. No defaults. A missing value must fail the deployment, not
       # silently produce a service with no authentication.

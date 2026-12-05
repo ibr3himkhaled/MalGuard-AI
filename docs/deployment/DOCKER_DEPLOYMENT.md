@@ -167,8 +167,11 @@ CI mirrors this and verifies:
 ## 7. Network and exposure
 
 - Default bind is `127.0.0.1:8000` (loopback only).
-- `proxy_headers=True` trusts forwarded headers from the proxy. Do not expose
-  directly to the internet without a reverse proxy that overwrites those headers.
+- Uvicorn trusts forwarded headers only from `MALGUARD_TRUSTED_PROXIES`.
+  The default is loopback-only (`127.0.0.1`); `*` is rejected in production.
+  Set a comma-separated list of exact reverse-proxy IPs/CIDRs that strip and
+  overwrite inbound `X-Forwarded-*` headers. Do not expose the app directly
+  while trusting an untrusted proxy address.
 - CORS defaults to empty set (same-origin only). Configure deliberately via
   `MALGUARD_CORS_ALLOWED_ORIGINS`.
 
@@ -192,8 +195,13 @@ Application-level (enforced by pool):
 | Worker timeout | 300 s | `MALGUARD_ANALYSIS_TIMEOUT_SECONDS` |
 | Worker memory | 2048 MB | `MALGUARD_MAX_WORKER_MEMORY_MB` |
 
-See `SECURITY_LIMITATIONS.md` for the difference between application-enforced
-(RSS polling) and kernel-enforced limits.
+Linux production workers additionally receive kernel-enforced `RLIMIT_AS`,
+`RLIMIT_FSIZE` and `RLIMIT_NOFILE` caps, have core dumps disabled, and install a
+required seccomp filter that blocks network socket syscalls. The production
+container drops all capabilities, enables `no-new-privileges`, uses a read-only
+root filesystem, a bounded `/tmp` tmpfs and a PID limit. This is not a complete
+sandbox: workers still share the application UID and writable data mounts.
+See `SECURITY_LIMITATIONS.md` before exposing the service to untrusted uploads.
 
 ---
 

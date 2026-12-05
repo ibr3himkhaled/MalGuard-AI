@@ -136,7 +136,8 @@ def main(argv: list[str] | None = None) -> int:
         # redirects and in rate-limit keys come from the proxy's forwarding
         # headers instead of the container's own address.
         proxy_headers=True,
-        forwarded_allow_ips="*",
+        # Trust forwarded headers only from configured reverse proxies.
+        forwarded_allow_ips=settings.trusted_proxies or "127.0.0.1",
         timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
         # One worker, on purpose. See the Dockerfile note: this process holds a
         # SQLite connection and a bounded analysis thread pool, and extra workers

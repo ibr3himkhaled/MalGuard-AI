@@ -10,8 +10,12 @@ same ``limits_truncated``/``truncated_reason`` pair.
 from __future__ import annotations
 
 import io
+import struct
+import sys
 import tarfile
+import types
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -19,6 +23,7 @@ import pytest
 from config.settings import settings
 from malguard.analyzers.archive.features import extract_archive_features
 from malguard.analyzers.ooxml.package import inspect_package
+from malguard.security.limits import inspect_7z_metadata
 
 
 def _zip_with_directories(path: Path, directories: int, files: int = 1) -> None:
@@ -239,3 +244,73 @@ def test_ooxml_unsafe_path_is_counted_once(tmp_path: Path) -> None:
     summary = inspect_package(path)
 
     assert summary.unsafe_paths == 1
+
+@pytest.mark.parametrize(
+    "members",
+    [
+        [("program.exe", b"exe"), ("launch.ps1", b"script")],
+        [("launch.ps1", b"script"), ("program.exe", b"exe")],
+    ],
+)
+def test_archive_suspicious_member_flags_accumulate_without_order_dependence(
+    tmp_path: Path, members
+) -> None:
+    path = tmp_path / "mixed.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, payload in members:
+            archive.writestr(name, payload)
+
+    features = extract_archive_features(path)
+
+    assert features["has_executable"] is True
+    assert features["has_script"] is True
+
+
+def _seven_zip_header(next_header_size: int) -> bytes:
+    start_header = struct.pack("<QQI", 0, next_header_size, 0)
+    crc = zlib.crc32(start_header) & 0xFFFFFFFF
+    return (
+        b"7z\xbc\xaf\x27\x1c"
+        + b"\x00\x04"
+        + struct.pack("<I", crc)
+        + start_header
+    )
+
+
+def test_7z_header_declaration_is_bounded_before_py7zr_initialization(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(settings, "max_zip_central_directory_bytes", 64)
+    path = tmp_path / "oversized-header.7z"
+    path.write_bytes(_seven_zip_header(65))
+    calls = []
+
+    class UnexpectedParser:
+        def __init__(self, *args, **kwargs):
+            calls.append((args, kwargs))
+            raise AssertionError("py7zr must not be constructed for an oversized header")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "py7zr",
+        types.SimpleNamespace(SevenZipFile=UnexpectedParser),
+    )
+
+    features = extract_archive_features(path)
+
+    assert features["limits_truncated"] is True
+    assert features["truncated_reason"] == "max_7z_header_bytes"
+    assert calls == []
+
+
+def test_7z_metadata_rejects_bad_start_header_crc(tmp_path: Path) -> None:
+    path = tmp_path / "bad-crc.7z"
+    header = bytearray(_seven_zip_header(0))
+    header[8] ^= 0xFF
+    path.write_bytes(header)
+
+    metadata = inspect_7z_metadata(path)
+
+    assert metadata.truncated is True
+    assert metadata.reason == "7z_start_header_crc_invalid"
+
