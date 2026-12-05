@@ -131,10 +131,11 @@ Version reproducibility is not artifact integrity verification.
 The thrember wheel has a separately recorded SHA-256 digest that is checked
 by the Docker build. The runtime Python lock and the separate pinned build toolchain are checked
 by pip-audit in the CI quality gate (the local thrember wheel is excluded from
-PyPI advisory lookup). Production npm dependencies are checked with
-npm audit at the high-severity threshold. A finding makes the quality gate
-fail and must be fixed or explicitly assessed before merge. Dependabot also
-opens weekly update PRs for pip, npm and GitHub Actions.
+PyPI advisory lookup). The pinned pip-audit environment is also audited.
+All frontend dependencies are checked with npm audit at the high-severity
+threshold. A finding makes the quality gate fail and must be fixed or explicitly
+assessed before merge. Dependabot also opens weekly update PRs for pip, npm and
+GitHub Actions.
 
 Hash-complete lock generation remains outstanding. The current lock therefore
 does not provide pip's artifact-hash verification for all distributions.
@@ -167,10 +168,14 @@ Enforced by the application, not by the kernel:
 | --- | --- | --- |
 | Upload size | 200 MB | `MALGUARD_MAX_UPLOAD_SIZE_MB` |
 | Archive nesting depth | 5 | `MALGUARD_MAX_ARCHIVE_DEPTH` |
-| Archive entry count | 10 000 | `MALGUARD_MAX_ARCHIVE_ENTRIES` |
+| Archive entry count | 1,000 | `MALGUARD_MAX_ARCHIVE_ENTRIES` |
 | Total extracted size | 512 MB | `MALGUARD_MAX_TOTAL_EXTRACTED_MB` |
-| Decompression ratio | 100× | `MALGUARD_MAX_DECOMPRESSION_RATIO` |
+| Decompression ratio | 20× | `MALGUARD_MAX_DECOMPRESSION_RATIO` |
 | Archive time budget | 15 s | `MALGUARD_ARCHIVE_TIME_BUDGET_SECONDS` |
+
+The 7z parser is pinned to `py7zr>=1.1.4`, with the current lockfile
+selecting `py7zr==1.1.4`. This includes the upstream malformed-header resource
+exhaustion fixes for crafted 7z inputs.
 
 These bound the inputs the parsers see. They do not bound what a parser does with
 an input it accepts. A file well inside every limit can still exploit a parser
@@ -272,10 +277,13 @@ SMTP passwords are stored as authenticated Fernet ciphertext with an enc:v1
 prefix. The Fernet key is derived with HKDF-SHA256 from MALGUARD_SECRET_KEY.
 Secrets are decrypted only for delivery and are never returned by the
 configuration API. Older unprefixed plaintext rows are migrated to ciphertext
-on first delivery; operators should rotate any SMTP password that may have
-been exposed in old backups.
+during application startup, after database bootstrap and before the analysis
+pool begins processing. In development, the application refuses to encrypt
+credentials when the session key was generated ephemerally; configure a stable
+`MALGUARD_SECRET_KEY` before saving SMTP settings. Operators should rotate any
+SMTP password that may have been exposed in old backups.
 
-Keep MALGUARD_SECRET_KEY stable while encrypted notification values exist.
+Keep `MALGUARD_SECRET_KEY` stable while encrypted notification values exist.
 Before rotating it, decrypt and re-encrypt those values under a controlled
 migration using the old and new keys. Changing it without migration makes
 stored values unreadable.
@@ -290,7 +298,30 @@ CSV feedback exports prefix formula-like text cells so spreadsheet software
 does not interpret analyst-controlled strings as formulas. JSONL exports are
 not altered.
 
-## 14. YARA ruleset rollback
+## 14. Automated dependency, source and image scanning
+
+CI audits the pinned Python runtime and build-tool requirements with
+`pip-audit`, audits the installed audit-tool environment, and checks all
+frontend dependencies with `npm audit`. HIGH and CRITICAL Python/npm advisories
+fail the dependency job. CodeQL runs its `security-extended` query suite for
+Python and JavaScript/TypeScript. The image-build job scans the built container
+with Trivy and publishes a JSON vulnerability report and CycloneDX SBOM as
+workflow artifacts. Dependabot proposes weekly updates for Python, npm and
+GitHub Actions.
+
+The initial Trivy scan is report-only until its first findings are reviewed
+and an explicit image-severity baseline is adopted. The SBOM describes the
+built image; it does not enumerate external runtime services, mounted model
+artifacts, or data downloaded after container startup.
+
+Hash-complete lock generation remains outstanding. Version pins and
+vulnerability scanning do not verify the identity of every downloaded
+distribution artifact; the vendored thrember wheel has a separate checked
+SHA-256 digest, but PyPI distributions do not yet have hashes in the lock.
+
+---
+
+## 15. YARA ruleset rollback
 
 The rollback endpoint currently responds with HTTP 501 and performs no state
 change. The previous implementation returned the current ruleset and recorded
