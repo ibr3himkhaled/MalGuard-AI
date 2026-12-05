@@ -206,6 +206,7 @@ services:
     command: ["--show"]
     environment:
       MALGUARD_ENV: production
+      MALGUARD_ENABLE_FIRST_RUN_SETUP: "false"
       MALGUARD_DATA_DIR: /srv/data
       MALGUARD_REQUIRE_DISPOSABLE_DB: "true"
       MALGUARD_REQUIRE_DISPOSABLE_STORES: "true"

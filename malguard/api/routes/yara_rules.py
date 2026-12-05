@@ -551,3 +551,6 @@ async def rollback_ruleset(request: Request):
             "ruleset snapshots and digest-verified restoration are available."
         ),
     )
+
+
+__all__ = ["router"]
