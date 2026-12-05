@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     #: an unset key is rejected outright in production and replaced by a
     #: random per-process key in development (see ``_resolve_secret_key``).
     secret_key: str = ""
+    #: Separate key for encrypting notification credentials at rest. When unset,
+    #: the session key is used as a compatibility fallback; production should
+    #: set this to a distinct random value and keep it stable across restores.
+    notification_encryption_key: str = ""
 
     #: M7 persistence. The default is a local SQLite file so a fresh checkout
     #: runs with no external service. Set ``MALGUARD_DATABASE_URL`` to a
