@@ -418,12 +418,17 @@ class Settings(BaseSettings):
         # silently broaden the trust boundary or resolve differently over time.
         for proxy in self.trusted_proxy_set:
             try:
-                ipaddress.ip_network(proxy, strict=False)
+                network = ipaddress.ip_network(proxy, strict=False)
             except ValueError as exc:
                 raise ValueError(
                     "MALGUARD_TRUSTED_PROXIES must contain only IP addresses or "
                     "CIDR networks; hostnames and '*' are not accepted."
                 ) from exc
+            if network.prefixlen == 0:
+                raise ValueError(
+                    "MALGUARD_TRUSTED_PROXIES cannot contain a /0 network; "
+                    "trust must be limited to known reverse-proxy addresses."
+                )
 
         # HTTP bootstrap is an operator convenience for local development only.
         if self.env == "production":
