@@ -25,6 +25,7 @@ from malguard.db.models.watchlist_alert import (
     NotificationConfigSecret,
 )
 from malguard.db.session import session_scope
+from malguard.security.secret_encryption import SecretEncryptionError, encrypt_secret
 
 logger = get_logger("routes.notifications")
 
@@ -101,6 +102,23 @@ async def create_notification_config(
     if config_type not in ("webhook", "email"):
         raise HTTPException(status_code=400, detail="config_type must be webhook or email")
 
+    # Encrypt before entering the transaction so a missing/invalid key cannot
+    # leave a partially updated configuration.
+    encrypted_secrets: dict[str, str] = {}
+    try:
+        if payload.smtp_password:
+            encrypted_secrets["smtp_password"] = encrypt_secret(payload.smtp_password)
+        if payload.webhook_secret:
+            encrypted_secrets["webhook_secret"] = encrypt_secret(payload.webhook_secret)
+    except SecretEncryptionError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Notification secrets are not available until "
+                "MALGUARD_SECRETS_ENCRYPTION_KEY is configured correctly."
+            ),
+        ) from exc
+
     with session_scope() as db:
         existing = (
             db.execute(
@@ -120,26 +138,26 @@ async def create_notification_config(
             existing.smtp_username = payload.smtp_username
             existing.from_address = payload.from_address
             existing.to_addresses = list(payload.to_addresses or [])
-            # Store secrets separately.
-            if payload.smtp_password:
+            # Store ciphertext only. The DB never receives raw credentials.
+            for secret_key, ciphertext in encrypted_secrets.items():
                 secret = (
                     db.execute(
                         select(NotificationConfigSecret).where(
                             NotificationConfigSecret.config_id == existing.id,
-                            NotificationConfigSecret.secret_key == "smtp_password",
+                            NotificationConfigSecret.secret_key == secret_key,
                         )
                     )
                     .scalars()
                     .first()
                 )
                 if secret:
-                    secret.encrypted_value = payload.smtp_password
+                    secret.encrypted_value = ciphertext
                 else:
                     db.add(
                         NotificationConfigSecret(
                             config_id=existing.id,
-                            secret_key="smtp_password",
-                            encrypted_value=payload.smtp_password,
+                            secret_key=secret_key,
+                            encrypted_value=ciphertext,
                         )
                     )
             db.flush()
@@ -158,12 +176,12 @@ async def create_notification_config(
             )
             db.add(row)
             db.flush()
-            if payload.smtp_password:
+            for secret_key, ciphertext in encrypted_secrets.items():
                 db.add(
                     NotificationConfigSecret(
                         config_id=row.id,
-                        secret_key="smtp_password",
-                        encrypted_value=payload.smtp_password,
+                        secret_key=secret_key,
+                        encrypted_value=ciphertext,
                     )
                 )
             db.flush()

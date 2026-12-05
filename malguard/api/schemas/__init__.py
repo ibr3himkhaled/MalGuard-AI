@@ -802,6 +802,7 @@ class NotificationConfigCreateRequest(BaseModel):
     smtp_port: int | None = None
     smtp_username: str | None = Field(default=None, max_length=256)
     smtp_password: str | None = Field(default=None, max_length=256)
+    webhook_secret: str | None = Field(default=None, max_length=256)
     from_address: str | None = Field(default=None, max_length=256)
     to_addresses: list[str] = Field(default_factory=list, max_length=50)
 
@@ -813,6 +814,7 @@ class NotificationConfigUpdateRequest(BaseModel):
     smtp_port: int | None = None
     smtp_username: str | None = Field(default=None, max_length=256)
     smtp_password: str | None = Field(default=None, max_length=256)
+    webhook_secret: str | None = Field(default=None, max_length=256)
     from_address: str | None = Field(default=None, max_length=256)
     to_addresses: list[str] | None = Field(default=None, max_length=50)
 
