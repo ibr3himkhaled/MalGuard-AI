@@ -1255,6 +1255,11 @@
     "message": "Incompatible types in assignment (expression has type \"dict[Any, Any]\", target has type \"float | int | str | bool\")"
   },
   {
+    "code": "assignment",
+    "file": "malguard/analyzers/odf/package.py",
+    "message": "Incompatible types in assignment (expression has type \"ZipInfo | None\", variable has type \"ZipInfo\")"
+  },
+  {
     "code": "dict-item",
     "file": "malguard/analyzers/apk/features.py",
     "message": "Dict entry 4 has incompatible type \"str\": \"list[Never]\"; expected \"str\": \"float | int | str\""
@@ -1285,6 +1290,11 @@
     "message": "Incompatible types in assignment (expression has type \"list[dict[str, Any]]\", target has type \"float | int | str | bool\")"
   },
   {
+    "code": "attr-defined",
+    "file": "malguard/analyzers/rtf/analyzer.py",
+    "message": "Module \"malguard.common.constants\" has no attribute \"RTF_EXTENSIONS\"; maybe \"ELF_EXTENSIONS\", \"PDF_EXTENSIONS\", or \"SCRIPT_EXTENSIONS\"?"
+  },
+  {
     "code": "arg-type",
     "file": "malguard/ml/verification.py",
     "message": "Argument 1 to \"VerificationRecord\" has incompatible type \"**dict[str, Any | None]\"; expected \"str\""
@@ -1303,6 +1313,36 @@
     "code": "dict-item",
     "file": "malguard/analyzers/ooxml/features.py",
     "message": "Dict entry 25 has incompatible type \"str\": \"str | None\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/odf/features.py",
+    "message": "Dict entry 6 has incompatible type \"str\": \"str | None\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/odf/features.py",
+    "message": "Dict entry 14 has incompatible type \"str\": \"list[str]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/odf/features.py",
+    "message": "Dict entry 16 has incompatible type \"str\": \"list[str]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/odf/features.py",
+    "message": "Dict entry 18 has incompatible type \"str\": \"list[str]\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "dict-item",
+    "file": "malguard/analyzers/odf/features.py",
+    "message": "Dict entry 34 has incompatible type \"str\": \"str | None\"; expected \"str\": \"float | int | str\""
+  },
+  {
+    "code": "attr-defined",
+    "file": "malguard/analyzers/odf/analyzer.py",
+    "message": "Module \"malguard.common.constants\" has no attribute \"ODF_EXTENSIONS\"; maybe \"PDF_EXTENSIONS\", \"ELF_EXTENSIONS\", or \"PE_EXTENSIONS\"?"
   },
   {
     "code": "call-arg",
