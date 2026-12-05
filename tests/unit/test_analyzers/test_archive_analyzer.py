@@ -59,6 +59,22 @@ class TestArchiveFeatures:
         assert features["has_executable"] is True
         assert features["suspicious_file_count"] >= 1
 
+    def test_executable_and_script_flags_are_order_independent(
+        self, tmp_path: Path
+    ) -> None:
+        members = [
+            ("sample.exe", b"MZ\\x90\\x00"),
+            ("run.ps1", "Write-Host 'hello'"),
+        ]
+        for index, ordered in enumerate((members, list(reversed(members)))):
+            zip_path = tmp_path / f"mixed-{index}.zip"
+            with zipfile.ZipFile(zip_path, "w") as zf:
+                for name, body in ordered:
+                    zf.writestr(name, body)
+            features = extract_archive_features(zip_path)
+            assert features["has_executable"] is True
+            assert features["has_script"] is True
+
     def test_extract_zip_with_nested(self, tmp_path: Path) -> None:
         zip_path = tmp_path / "nested.zip"
         nested_path = tmp_path / "inner.zip"
