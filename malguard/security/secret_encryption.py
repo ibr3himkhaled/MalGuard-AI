@@ -1,8 +1,9 @@
 """Authenticated encryption for application-managed integration secrets.
 
 The encryption key is derived from the operator-managed MALGUARD_SECRET_KEY.
-The database stores only a versioned Fernet token; changing SECRET_KEY requires
-re-encrypting retained integration secrets before the old key is discarded.
+The database stores only a versioned Fernet token. Because development may
+generate an ephemeral session key, persisting integration secrets is refused
+until the operator supplies a stable key.
 """
 from __future__ import annotations
 
@@ -20,9 +21,17 @@ _INFO = b"smtp-and-notification-config-secrets"
 
 
 def _cipher() -> Fernet:
+    if settings.secret_key_is_ephemeral:
+        raise RuntimeError(
+            "SMTP credentials cannot be stored while MALGUARD_SECRET_KEY is "
+            "ephemeral. Set a stable random MALGUARD_SECRET_KEY (at least 32 "
+            "characters) before configuring email notifications."
+        )
     secret = (settings.secret_key or "").encode("utf-8")
     if len(secret) < 32:
-        raise RuntimeError("MALGUARD_SECRET_KEY must contain at least 32 bytes to encrypt stored secrets")
+        raise RuntimeError(
+            "MALGUARD_SECRET_KEY must contain at least 32 bytes to encrypt stored secrets"
+        )
     key = HKDF(
         algorithm=hashes.SHA256(),
         length=32,
@@ -66,4 +75,32 @@ def decrypt_secret(value: str) -> str:
     return plaintext.decode("utf-8")
 
 
-__all__ = ["encrypt_secret", "decrypt_secret", "is_encrypted_secret"]
+def migrate_legacy_notification_secrets() -> int:
+    """Encrypt all legacy plaintext SMTP secrets in one committed transaction.
+
+    The operation is safe to repeat and must run after the schema bootstrap but
+    before notification delivery begins. A generated development session key is
+    rejected by _cipher(), leaving legacy rows untouched until an operator
+    configures a stable key.
+    """
+    from sqlalchemy import select
+
+    from malguard.db.models.watchlist_alert import NotificationConfigSecret
+    from malguard.db.session import session_scope
+
+    migrated = 0
+    with session_scope() as db:
+        rows = db.execute(select(NotificationConfigSecret)).scalars().all()
+        for row in rows:
+            if not is_encrypted_secret(row.encrypted_value):
+                row.encrypted_value = encrypt_secret(row.encrypted_value)
+                migrated += 1
+    return migrated
+
+
+__all__ = [
+    "encrypt_secret",
+    "decrypt_secret",
+    "is_encrypted_secret",
+    "migrate_legacy_notification_secrets",
+]
