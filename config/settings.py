@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import ipaddress
 import secrets
+import sys
 from pathlib import Path
 from typing import Literal
 
@@ -49,6 +51,10 @@ class Settings(BaseSettings):
     #: an unset key is rejected outright in production and replaced by a
     #: random per-process key in development (see ``_resolve_secret_key``).
     secret_key: str = ""
+    #: Independent Fernet key for credentials stored in the database. Generate with
+    #: ``python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"``.
+    #: Back it up separately from the database; it is never derived from the session key.
+    secrets_encryption_key: str = ""
 
     #: M7 persistence. The default is a local SQLite file so a fresh checkout
     #: runs with no external service. Set ``MALGUARD_DATABASE_URL`` to a
@@ -154,6 +160,9 @@ class Settings(BaseSettings):
     max_queued_analyses: int = 8
     # Soft per-worker RSS ceiling polled by the supervisor (psutil).
     max_worker_memory_mb: int = 2048
+    #: Linux production workers run in a bubblewrap mount/network namespace.
+    worker_os_sandbox_enabled: bool = False
+    worker_sandbox_binary: str = "bwrap"
     # How long a worker may stay idle before the supervisor reclaims it.
     worker_idle_timeout_seconds: int = 300
 
@@ -190,6 +199,8 @@ class Settings(BaseSettings):
     #: Generic authenticated API reads. Sized for the dashboard's 300 ms poll.
     rate_limit_per_minute: int = 600
     login_rate_limit_per_minute: int = 5
+    #: Distributed-guessing resistance without an aggressive low-attempt account lockout.
+    login_account_rate_limit_per_15_minutes: int = 20
     upload_rate_limit_per_minute: int = 10
     analysis_rate_limit_per_minute: int = 10
     report_rate_limit_per_minute: int = 30
@@ -419,6 +430,42 @@ class Settings(BaseSettings):
                 "MALGUARD_CORS_ALLOWED_ORIGINS must not contain '*' while "
                 "MALGUARD_CORS_ALLOW_CREDENTIALS is true: browsers refuse the "
                 "combination and it would defeat credentialed-request checks."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_production_boundaries(self) -> "Settings":
+        """Refuse production settings that reopen first-run or proxy trust."""
+        if self.env == "production" and self.enable_first_run_setup:
+            raise ValueError(
+                "MALGUARD_ENABLE_FIRST_RUN_SETUP must be false in production. "
+                "Create the first administrator with the CLI tool instead."
+            )
+        if "*" in self.trusted_proxy_set:
+            raise ValueError(
+                "MALGUARD_TRUSTED_PROXIES must contain explicit proxy IPs, not '*'."
+            )
+        invalid_proxies = []
+        for proxy in self.trusted_proxy_set:
+            try:
+                ipaddress.ip_address(proxy)
+            except ValueError:
+                invalid_proxies.append(proxy)
+        if invalid_proxies:
+            raise ValueError(
+                "MALGUARD_TRUSTED_PROXIES must contain literal IPv4/IPv6 addresses; "
+                f"invalid entr(y/ies): {', '.join(sorted(invalid_proxies))}"
+            )
+        if self.env == "production" and (
+            not sys.platform.startswith("linux") or not self.worker_os_sandbox_enabled
+        ):
+            raise ValueError(
+                "production mode requires Linux and "
+                "MALGUARD_WORKER_OS_SANDBOX_ENABLED=true."
+            )
+        if self.worker_os_sandbox_enabled and not sys.platform.startswith("linux"):
+            raise ValueError(
+                "MALGUARD_WORKER_OS_SANDBOX_ENABLED requires Linux and bubblewrap."
             )
         return self
 

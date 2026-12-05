@@ -87,6 +87,8 @@ RUN pip install --no-cache-dir -r requirements.lock.txt
 COPY malguard/ malguard/
 COPY config/ config/
 RUN pip install --no-cache-dir --no-deps -e .
+COPY patches/patch_thrember_signify_api.py ./patches/
+RUN python patches/patch_thrember_signify_api.py
 
 # thrember -> signify -> oscrypto 1.3.0 cannot parse OpenSSL 3.0.22's version
 # string on Linux, so every PE feature vector came back empty instead of
@@ -120,6 +122,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH" \
     MALGUARD_ENV=production \
     MALGUARD_DEBUG=false \
+    MALGUARD_ENABLE_FIRST_RUN_SETUP=false \
+    MALGUARD_WORKER_OS_SANDBOX_ENABLED=true \
     MALGUARD_DATA_DIR=/srv/data \
     MALGUARD_UPLOAD_DIR=/srv/data/uploads \
     MALGUARD_QUARANTINE_DIR=/srv/data/quarantine \
@@ -142,6 +146,7 @@ RUN apt-get update && apt-get install --no-install-recommends -y \
         libmagic1 \
         libssl3 \
         libgomp1 \
+        bubblewrap \
         libstdc++6 \
         libgcc-s1 \
         curl \
@@ -160,6 +165,7 @@ COPY --from=builder /opt/venv /opt/venv
 WORKDIR /srv/app
 COPY --from=builder /build/malguard/ /srv/app/malguard/
 COPY --from=builder /build/config/ /srv/app/config/
+COPY --from=builder /build/patches/patch_thrember_signify_api.py /srv/app/patches/patch_thrember_signify_api.py
 COPY alembic.ini pyproject.toml ./
 ENV PYTHONPATH=/srv/app
 

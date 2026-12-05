@@ -14,7 +14,7 @@ claimed is left unstated.
 - Build stage installs compiler toolchain (`build-essential`, `git`, `libmagic1`)
   so `lief`, `androguard`, `xgboost`, `lightgbm` can build from source if needed.
 - Runtime stage installs only the required native libraries:
-  `libmagic1`, `libssl3`, `libgomp1`, `libstdc++6`, `libgcc-s1`, `curl`.
+  `libmagic1`, `libssl3`, `libgomp1`, `bubblewrap`, `libstdc++6`, `libgcc-s1`, `curl`.
 
 ### Thrember wheel integrity
 
@@ -61,13 +61,16 @@ Behaviour:
   lines.
 - If `MALGUARD_SECRET_KEY` is missing or a placeholder in production, the
   settings validator raises; in development it generates a random per-process
-  key and logs the trade-off.
+  key and logs the trade-off. The production Compose service also requires the
+  independent MALGUARD_SECRETS_ENCRYPTION_KEY for stored SMTP/webhook secrets.
+- First-run HTTP signup is explicitly disabled in production; Settings refuses
+  production startup if MALGUARD_ENABLE_FIRST_RUN_SETUP=true.
 - `--check-only` resolves and prints the target without starting Uvicorn (useful
   in CI and diagnostics).
 - Starts Uvicorn with:
 
-  - `proxy_headers=True` and `forwarded_allow_ips="*"` (behind a proxy; see
-    `SECURITY_LIMITATIONS.md`)
+  - Proxy headers are trusted only from IPs explicitly listed in
+    MALGUARD_TRUSTED_PROXIES; with an empty list Uvicorn ignores forwarded headers.
   - `timeout_graceful_shutdown=60` (exceeds application's 30 s drain)
   - `workers=1` (SQLite + bounded thread pool; extra workers would contend)
   - `access_log=True`
@@ -85,16 +88,18 @@ File: `docker-compose.yml`
 - Healthcheck: `curl -fsS http://127.0.0.1:8000/api/v1/health/live` (unauthenticated liveness)
 - Binds only to loopback by default (`127.0.0.1`), configurable via
   `MALGUARD_BIND` / `MALGUARD_PORT`
-- Environment: only `MALGUARD_SECRET_KEY` is required. No admin credentials in
-  the service environment.
+- Environment: MALGUARD_SECRET_KEY and MALGUARD_SECRETS_ENCRYPTION_KEY are
+  required. First-run HTTP setup is disabled and the OS sandbox is mandatory on
+  Linux production. No admin credentials are stored in the service environment.
 
 Required secret:
 
 ```env
 MALGUARD_SECRET_KEY=<at least 32 random characters>
+MALGUARD_SECRETS_ENCRYPTION_KEY=<Fernet key, generated separately>
 ```
 
-Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+Generate the session key with `python -c "import secrets; print(secrets.token_urlsafe(48))"` and the encryption key with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Back up the encryption key separately from the database.
 
 The service never runs migrations at startup. Schema changes use the `migrate`
 tools service (below).
@@ -106,7 +111,7 @@ tools service (below).
 - Creates the first user non-interactively via stdin.
 - Refuses to create a second admin without `--force` (by design).
 - Reads/writes `malguard-data` volume (same store as the service).
-- Requires `MALGUARD_SECRET_KEY`.
+- Requires both MALGUARD_SECRET_KEY and MALGUARD_SECRETS_ENCRYPTION_KEY.
 
 ### migrate service (profile `tools`)
 `docker compose run --rm migrate --show`
@@ -167,8 +172,13 @@ CI mirrors this and verifies:
 ## 7. Network and exposure
 
 - Default bind is `127.0.0.1:8000` (loopback only).
-- `proxy_headers=True` trusts forwarded headers from the proxy. Do not expose
-  directly to the internet without a reverse proxy that overwrites those headers.
+- Before first startup on a Linux Docker host, install the nested Bubblewrap policies:
+  `sudo apt-get install -y apparmor apparmor-utils`, then
+  `bash docker/install-sandbox-profiles.sh`. Compose requires the named
+  AppArmor profile and the repository's custom seccomp profile; it does not
+  fall back to an unconfined container.
+- Forwarded headers are ignored unless the actual proxy IP is explicitly listed
+  in MALGUARD_TRUSTED_PROXIES. The proxy must overwrite incoming forwarding headers.
 - CORS defaults to empty set (same-origin only). Configure deliberately via
   `MALGUARD_CORS_ALLOWED_ORIGINS`.
 
@@ -192,8 +202,10 @@ Application-level (enforced by pool):
 | Worker timeout | 300 s | `MALGUARD_ANALYSIS_TIMEOUT_SECONDS` |
 | Worker memory | 2048 MB | `MALGUARD_MAX_WORKER_MEMORY_MB` |
 
-See `SECURITY_LIMITATIONS.md` for the difference between application-enforced
-(RSS polling) and kernel-enforced limits.
+Linux production uses Bubblewrap namespace isolation and an address-space limit
+for each worker in addition to RSS polling and container cgroups. Windows native
+development remains process-supervised but does not have Bubblewrap. See
+SECURITY_LIMITATIONS.md for the exact boundary and residual risks.
 
 ---
 

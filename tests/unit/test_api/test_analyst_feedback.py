@@ -208,6 +208,29 @@ def test_export_feedback_csv(client):
     assert r.headers["content-type"].startswith("text/csv")
 
 
+def test_export_csv_neutralizes_spreadsheet_formulas(client):
+    import csv
+    import io
+
+    analysis_id = _make_analysis(client)
+    formula = "\t=HYPERLINK(\"https://attacker.example\",\"open\")"
+    payload = dict(VALID_FEEDBACK)
+    payload["reason"] = formula
+    created = client.post(
+        f"/api/v1/analyst-feedback/analyze/{analysis_id}/feedback",
+        json=payload,
+    )
+    assert created.status_code == 201, created.text
+
+    response = client.get("/api/v1/analyst-feedback/feedback/export?format=csv")
+    assert response.status_code == 200
+    rows = list(csv.reader(io.StringIO(response.text)))
+    reason_index = rows[0].index("analyst_reason")
+    exported = next(row[reason_index] for row in rows[1:] if row[reason_index])
+    assert exported == "'" + formula
+    assert exported != formula
+
+
 def test_export_feedback_invalid_format(client):
     r = client.get("/api/v1/analyst-feedback/feedback/export?format=xml")
     assert r.status_code == 400, r.text

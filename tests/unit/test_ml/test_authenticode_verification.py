@@ -10,7 +10,10 @@ Covers:
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
+
+import malguard.analyzers.pe.raw_record as raw_record
 
 import pytest
 
@@ -139,3 +142,73 @@ def test_unidentifiable_signer_yields_no_identity():
 def test_signer_without_issuer_or_serial_is_not_guessed():
     certificates = [_Cert(LEAF, INTERMEDIATE, 3)]
     assert _signer_subject(_SignedData(certificates), _Signer("", None)) is None
+
+
+
+def test_unsigned_signify_file_is_not_reported_as_invalid(tmp_path: Path, monkeypatch):
+    class _UnsignedFile:
+        @classmethod
+        def from_stream(cls, stream):
+            return cls()
+
+        def iter_embedded_signatures(self):
+            return iter(())
+
+        def verify(self):
+            raise AssertionError("verify must not run when no signature is present")
+
+    monkeypatch.setattr(raw_record, "AuthenticodeFile", _UnsignedFile)
+    sample = tmp_path / "unsigned.exe"
+    sample.write_bytes(b"test-pe-content")
+
+    result = _authenticode(sample, coff_timestamp=0)
+
+    assert result["signature_integrity"] == "not_applicable"
+    assert result["signature_reason"] == "not_applicable"
+    assert result["num_certs"] == 0
+
+
+def test_signify_09_authenticodefile_api_preserves_verified_signer_metadata(
+    tmp_path: Path, monkeypatch
+):
+    """Signify 0.9 exposes one AuthenticodeSignature per signer."""
+    class _Signer09:
+        issuer = INTERMEDIATE
+        serial_number = 3
+        program_name = "Test Signed Product"
+        countersigner = None
+        signing_time = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+    class _Signature09:
+        certificates = [
+            _Cert(ROOT, ROOT, 1),
+            _Cert(INTERMEDIATE, ROOT, 2),
+            _Cert(LEAF, INTERMEDIATE, 3),
+        ]
+        signer_info = _Signer09()
+
+    class _AuthenticodeFile09:
+        @classmethod
+        def from_stream(cls, stream):
+            assert stream.read() == b"test-pe-content"
+            return cls()
+
+        def iter_embedded_signatures(self):
+            return iter([_Signature09()])
+
+        def verify(self):
+            return [("verified", None, [])]
+
+    monkeypatch.setattr(raw_record, "AuthenticodeFile", _AuthenticodeFile09)
+    sample = tmp_path / "signed.exe"
+    sample.write_bytes(b"test-pe-content")
+
+    result = _authenticode(sample, coff_timestamp=0)
+
+    assert result["signature_integrity"] == "valid"
+    assert result["signature_reason"] == "successful"
+    assert result["num_certs"] == 3
+    assert result["signer_name"] == "JAM Software GmbH"
+    assert result["program_name"] == "Test Signed Product"
+    assert result["latest_signing_time"] > 0
+    assert result["chain_max_depth"] == 3

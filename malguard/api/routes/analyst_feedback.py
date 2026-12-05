@@ -54,6 +54,25 @@ logger = get_logger("routes.analyst_feedback")
 router = APIRouter(tags=["analyst-feedback"])
 
 
+def _csv_safe_text(value: object) -> str:
+    """Force spreadsheet formula-like text to remain a literal cell value.
+
+    CSV quoting protects delimiters, not spreadsheet formula execution. Prefix
+    an apostrophe when the first non-whitespace/control character is a formula
+    operator, including values hidden behind tabs or a UTF-8 BOM.
+    """
+    raw = "" if value is None else str(value)
+    index = 0
+    while index < len(raw) and (
+        raw[index].isspace() or raw[index] in {"\ufeff", "\x00"}
+    ):
+        index += 1
+    probe = raw[index:]
+    if probe.startswith(("=", "+", "-", "@")):
+        return "'" + raw
+    return raw
+
+
 def _principal(request: Request):
     return getattr(getattr(request, "state", None), "principal", None)
 
@@ -449,24 +468,24 @@ async def export_feedback(
         for f in all_feedback:
             writer.writerow(
                 [
-                    export_id,
+                    _csv_safe_text(export_id),
                     now,
-                    f.analysis_id,
-                    f.file_type,
-                    f.system_verdict,
-                    f.system_risk_level or "",
+                    _csv_safe_text(f.analysis_id),
+                    _csv_safe_text(f.file_type),
+                    _csv_safe_text(f.system_verdict),
+                    _csv_safe_text(f.system_risk_level or ""),
                     f.system_risk_score if f.system_risk_score is not None else "",
                     f.ml_prediction if f.ml_prediction is not None else "",
                     f.ml_confidence if f.ml_confidence is not None else "",
-                    f.model_name or "",
-                    f.model_version or "",
-                    f.model_route or "",
-                    f.assessment,
-                    f.category,
-                    f.reason,
-                    "|".join(f.tags or []),
-                    f.reviewer_confidence or "",
-                    f.created_at,
+                    _csv_safe_text(f.model_name or ""),
+                    _csv_safe_text(f.model_version or ""),
+                    _csv_safe_text(f.model_route or ""),
+                    _csv_safe_text(f.assessment),
+                    _csv_safe_text(f.category),
+                    _csv_safe_text(f.reason),
+                    _csv_safe_text("|".join(f.tags or [])),
+                    _csv_safe_text(f.reviewer_confidence or ""),
+                    _csv_safe_text(f.created_at),
                 ]
             )
         content = output.getvalue()

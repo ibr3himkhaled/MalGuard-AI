@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
 from starlette.testclient import TestClient
 
@@ -58,7 +60,7 @@ class TestRateLimiting:
     ) -> None:
         from config.settings import settings
 
-        monkeypatch.setattr(settings, "login_rate_limit_per_minute", 3)
+        monkeypatch.setattr(settings, "login_account_rate_limit_per_15_minutes", 3)
         anonymous_client.get("/api/v1/auth/csrf")
         assert [_login_attempt(anonymous_client).status_code for _ in range(3)] == [
             401,
@@ -66,6 +68,36 @@ class TestRateLimiting:
             401,
         ]
         assert _login_attempt(anonymous_client).status_code == 429
+
+    def test_account_login_limit_is_shared_across_source_ips(self, monkeypatch) -> None:
+        from malguard.api.server import app
+        from config.settings import settings
+        from starlette.testclient import TestClient
+
+        monkeypatch.setattr(settings, "login_account_rate_limit_per_15_minutes", 3)
+        username = f"shared-account-{uuid.uuid4().hex}"
+        with TestClient(app, client=("198.51.100.10", 1234)) as first, TestClient(
+            app, client=("203.0.113.20", 2345)
+        ) as second:
+            first.get("/api/v1/auth/csrf")
+            second.get("/api/v1/auth/csrf")
+
+            def attempt(client):
+                return client.post(
+                    "/api/v1/auth/login",
+                    json={"username": username, "password": "wrong"},
+                    headers=_csrf(client),
+                )
+
+            assert [
+                attempt(first).status_code,
+                attempt(second).status_code,
+                attempt(first).status_code,
+            ] == [401, 401, 401]
+            blocked = attempt(second)
+            assert blocked.status_code == 429
+            assert blocked.json()["error"] == "rate_limited"
+            assert int(blocked.headers["retry-after"]) >= 1
 
     def test_blocked_response_explains_when_to_retry(
         self, anonymous_client: TestClient, monkeypatch
@@ -368,11 +400,52 @@ class TestSecretConfiguration:
         with pytest.raises(ValueError, match="MALGUARD_SECRET_KEY"):
             Settings(_env_file=None, env="production", secret_key="")
 
-    def test_production_accepts_a_real_secret(self) -> None:
+    def test_production_accepts_a_real_secret_only_with_first_run_disabled(self) -> None:
         from config.settings import Settings
 
-        configured = Settings(_env_file=None, env="production", secret_key="k" * 48)
+        configured = Settings(
+            _env_file=None,
+            env="production",
+            secret_key="k" * 48,
+            enable_first_run_setup=False,
+        )
         assert configured.env == "production"
+        assert configured.enable_first_run_setup is False
+
+    def test_production_refuses_http_first_run_setup(self) -> None:
+        from config.settings import Settings
+
+        with pytest.raises(ValueError, match="MALGUARD_ENABLE_FIRST_RUN_SETUP"):
+            Settings(
+                _env_file=None,
+                env="production",
+                secret_key="k" * 48,
+                enable_first_run_setup=True,
+            )
+
+    @pytest.mark.parametrize("proxy", ["*", "localhost", "proxy.internal", "10.0.0.0/8"])
+    def test_trusted_proxies_must_be_explicit_ip_addresses(self, proxy: str) -> None:
+        from config.settings import Settings
+
+        with pytest.raises(ValueError, match="MALGUARD_TRUSTED_PROXIES"):
+            Settings(
+                _env_file=None,
+                env="development",
+                secret_key="k" * 48,
+                trusted_proxies=proxy,
+            )
+
+    @pytest.mark.parametrize("proxy", ["127.0.0.1", "::1", "10.0.0.2,2001:db8::1"])
+    def test_trusted_proxy_configuration_accepts_ipv4_and_ipv6(self, proxy: str) -> None:
+        from config.settings import Settings
+
+        configured = Settings(
+            _env_file=None,
+            secret_key="k" * 48,
+            trusted_proxies=proxy,
+        )
+        assert configured.trusted_proxies == proxy
+
 
     def test_development_never_ships_a_constant_secret(self) -> None:
         from config.settings import Settings

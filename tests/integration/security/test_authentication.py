@@ -322,14 +322,27 @@ class TestSessionInvalidation:
         from malguard.api.server import app
 
         new_password = "a-brand-new-passphrase-9"
+        token_response = client.post(
+            "/api/v1/auth/tokens", json={"name": "revoke-on-password-change"}
+        )
+        assert token_response.status_code == 201, token_response.text
+        raw_token = token_response.json()["token"]
+
         response = client.post(
             "/api/v1/auth/password",
             json={"current_password": ADMIN_PASSWORD, "new_password": new_password},
         )
         assert response.status_code == 200
         assert response.json()["sessions_revoked"] >= 1
-        # Including the caller's own: the client must sign in again.
+        assert response.json()["tokens_revoked"] >= 1
+        # Including the caller's own: the client must sign in again. All
+        # bearer credentials issued before the password change are also dead.
         assert client.get("/api/v1/auth/me").status_code == 401
+        bearer = client.get(
+            "/api/v1/models/",
+            headers={"Authorization": f"Bearer {raw_token}"},
+        )
+        assert bearer.status_code == 401
 
         with TestClient(app, base_url="https://testserver") as fresh:
             assert (

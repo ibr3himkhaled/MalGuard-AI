@@ -24,8 +24,8 @@ jobs:
     name: Ruff (ratchet)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Create venv
@@ -38,6 +38,10 @@ jobs:
       # without this the ratchet's `python -m ruff` dies with ModuleNotFoundError.
       - run: python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
       - run: python -m pip install -e ".[dev]" --no-deps
+      - name: Patch vendored thrember for Signify 0.9
+        run: python patches/patch_thrember_signify_api.py
+      - name: Verify thrember compatibility patch
+        run: python patches/patch_thrember_signify_api.py --check
       - name: Ruff ratchet (malguard)
         run: python scripts/quality/check_python_ratchet.py --tool ruff --baseline docs/quality/ratchets/ruff_malguard.json --target malguard
       - name: Ruff ratchet (config, main.py)
@@ -50,8 +54,8 @@ jobs:
     name: Mypy (ratchet)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Create venv
@@ -62,6 +66,10 @@ jobs:
       - run: python -m pip install --require-virtualenv -r requirements-toolchain.txt
       - run: python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
       - run: python -m pip install -e ".[dev]" --no-deps
+      - name: Patch vendored thrember for Signify 0.9
+        run: python patches/patch_thrember_signify_api.py
+      - name: Verify thrember compatibility patch
+        run: python patches/patch_thrember_signify_api.py --check
       - name: Mypy ratchet (malguard)
         run: python scripts/quality/check_python_ratchet.py --tool mypy --baseline docs/quality/ratchets/mypy_malguard.json --target malguard
       - name: Mypy ratchet (config, main.py, informational)
@@ -75,8 +83,8 @@ jobs:
     name: Frontend and security
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Create venv
@@ -87,6 +95,10 @@ jobs:
       - run: python -m pip install --require-virtualenv -r requirements-toolchain.txt
       - run: python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
       - run: python -m pip install -e ".[dev]" --no-deps
+      - name: Patch vendored thrember for Signify 0.9
+        run: python patches/patch_thrember_signify_api.py
+      - name: Verify thrember compatibility patch
+        run: python patches/patch_thrember_signify_api.py --check
 
       - name: Risk-level classes survive the Tailwind build
         run: python scripts/check_risk_level_classes.py
@@ -109,8 +121,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -130,8 +142,8 @@ jobs:
     name: Alembic
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Create venv
@@ -142,6 +154,10 @@ jobs:
       - run: python -m pip install --require-virtualenv -r requirements-toolchain.txt
       - run: python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
       - run: python -m pip install -e ".[dev]" --no-deps
+      - name: Patch vendored thrember for Signify 0.9
+        run: python patches/patch_thrember_signify_api.py
+      - name: Verify thrember compatibility patch
+        run: python patches/patch_thrember_signify_api.py --check
       - name: Isolation environment
         run: |
           echo "MALGUARD_REQUIRE_DISPOSABLE_DB=1" >> "$GITHUB_ENV"
@@ -174,8 +190,8 @@ jobs:
     name: Tests and coverage (core profile)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Build prerequisites
@@ -190,6 +206,10 @@ jobs:
       - run: python -m pip install --require-virtualenv -r requirements-toolchain.txt
       - run: python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
       - run: python -m pip install -e ".[dev]" --no-deps
+      - name: Patch vendored thrember for Signify 0.9
+        run: python patches/patch_thrember_signify_api.py
+      - name: Verify thrember compatibility patch
+        run: python patches/patch_thrember_signify_api.py --check
       - name: Verify the vendored thrember wheel
         run: |
           expected=412109e22110a1a5dbf8aeee5f667dc2a2cb3b1326307f3709321609dcaf3265
@@ -221,7 +241,7 @@ jobs:
         run: python -m coverage xml
       - name: Upload coverage
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
           path: |
@@ -233,7 +253,7 @@ jobs:
     name: Container build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build
         run: docker build -t malguard:ci -f Dockerfile .
       - name: The oscrypto OpenSSL 3 patch is applied and self-checking
@@ -266,6 +286,32 @@ jobs:
             exit 1
           fi
           echo "runtime uid=$uid"
+      - name: Load host AppArmor profile for nested Bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apparmor apparmor-utils
+          sudo bash docker/install-sandbox-profiles.sh
+      - name: Verify the runtime thrember compatibility patch
+        run: |
+          docker run --rm --entrypoint python malguard:ci \
+            /srv/app/patches/patch_thrember_signify_api.py --check
+      - name: Linux worker OS sandbox preflight
+        run: |
+          docker run --rm --read-only --cap-drop ALL --pids-limit 256 \
+            --tmpfs /tmp:rw,noexec,nosuid,size=256m \
+            --security-opt no-new-privileges:true \
+            --security-opt apparmor=malguard-bwrap \
+            --security-opt "seccomp=$PWD/docker/seccomp-bubblewrap.json" \
+            --security-opt systempaths=unconfined \
+            --entrypoint python \
+            -e MALGUARD_SECRET_KEY=ci-verify-0123456789abcdef0123456789ab \
+            -e MALGUARD_ENABLE_FIRST_RUN_SETUP=false \
+            -e MALGUARD_WORKER_OS_SANDBOX_ENABLED=true \
+            malguard:ci -c "
+          from malguard.execution.pool import _verify_sandbox_available
+          _verify_sandbox_available()
+          print('Bubblewrap user, mount, PID and network namespace preflight passed')
+          "
       - name: Feature extraction still produces a full vector
         run: |
           python - <<'PY'

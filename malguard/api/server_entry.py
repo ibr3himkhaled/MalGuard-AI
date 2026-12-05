@@ -127,16 +127,17 @@ def main(argv: list[str] | None = None) -> int:
 
     from malguard.api.server import app
 
+    trusted_proxies = sorted(settings.trusted_proxy_set)
     uvicorn.run(
         app,
         host=args.host or settings.host,
         port=args.port or settings.port,
         log_level=settings.log_level.lower(),
-        # Behind a reverse proxy, so that the client IP and the scheme in
-        # redirects and in rate-limit keys come from the proxy's forwarding
-        # headers instead of the container's own address.
-        proxy_headers=True,
-        forwarded_allow_ips="*",
+        # Forwarded headers are trusted only when an explicit proxy IP is
+        # configured. Direct clients cannot rotate their apparent IP with
+        # X-Forwarded-For when the service is exposed without a proxy.
+        proxy_headers=bool(trusted_proxies),
+        forwarded_allow_ips=",".join(trusted_proxies) if trusted_proxies else "127.0.0.1",
         timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
         # One worker, on purpose. See the Dockerfile note: this process holds a
         # SQLite connection and a bounded analysis thread pool, and extra workers
