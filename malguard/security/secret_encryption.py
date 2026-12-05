@@ -22,7 +22,10 @@ _INFO = b"smtp-and-notification-config-secrets"
 def _cipher() -> Fernet:
     secret = (settings.secret_key or "").encode("utf-8")
     if len(secret) < 32:
-        raise RuntimeError("MALGUARD_SECRET_KEY must contain at least 32 bytes to encrypt stored secrets")
+        raise RuntimeError(
+            "MALGUARD_SECRET_KEY must contain at least 32 bytes "
+            "to encrypt stored secrets"
+        )
     key = HKDF(
         algorithm=hashes.SHA256(),
         length=32,

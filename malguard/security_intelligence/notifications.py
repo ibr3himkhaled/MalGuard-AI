@@ -146,8 +146,11 @@ def _post_webhook_pinned(url: str, body: bytes, headers: dict[str, str]) -> int:
         "User-Agent": "MalGuard-Webhook/1.0",
     }
     request_headers.update(headers)
-    for name, value in request_headers.items():
-        if any(ch in name + value for ch in ("\r", "\n", "\x00")):
+    for request_header_name, request_header_value in request_headers.items():
+        if any(
+            ch in request_header_name + request_header_value
+            for ch in ("\r", "\n", "\x00")
+        ):
             raise ValueError("webhook request contains an invalid header")
     header_block = "".join(
         f"{name}: {value}\r\n" for name, value in request_headers.items()
@@ -188,24 +191,24 @@ def _post_webhook_pinned(url: str, body: bytes, headers: dict[str, str]) -> int:
             total_header_bytes = len(status_line)
             header_count = 0
             while True:
-                line = reader.readline(8193)
-                total_header_bytes += len(line)
+                header_line = reader.readline(8193)
+                total_header_bytes += len(header_line)
                 if (
-                    not line
-                    or len(line) > 8192
+                    not header_line
+                    or len(header_line) > 8192
                     or total_header_bytes > 16 * 1024
                 ):
                     raise ValueError("webhook response headers exceed the 16 KiB size limit")
-                if line in (b"\r\n", b"\n"):
+                if header_line in (b"\r\n", b"\n"):
                     break
                 header_count += 1
-                if header_count > 100 or b":" not in line:
+                if header_count > 100 or b":" not in header_line:
                     raise ValueError("webhook returned too many or malformed response headers")
-                key, value = line.split(b":", 1)
-                name = key.decode("latin-1").strip().lower()
-                if name in response_headers:
+                header_key, header_value = header_line.split(b":", 1)
+                response_header_name = header_key.decode("latin-1").strip().lower()
+                if response_header_name in response_headers:
                     raise ValueError("webhook returned a duplicate response header")
-                response_headers[name] = value.decode("latin-1").strip()
+                response_headers[response_header_name] = header_value.decode("latin-1").strip()
 
             length_value = response_headers.get("content-length")
             if length_value is not None:
