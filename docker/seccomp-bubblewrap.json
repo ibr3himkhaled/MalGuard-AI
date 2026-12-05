@@ -1250,7 +1250,6 @@
     {
       "names": [
         "unshare",
-        "clone",
         "mount",
         "umount2",
         "pivot_root",
