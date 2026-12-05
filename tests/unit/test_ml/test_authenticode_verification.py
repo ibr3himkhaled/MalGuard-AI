@@ -145,6 +145,29 @@ def test_signer_without_issuer_or_serial_is_not_guessed():
 
 
 
+def test_unsigned_signify_file_is_not_reported_as_invalid(tmp_path: Path, monkeypatch):
+    class _UnsignedFile:
+        @classmethod
+        def from_stream(cls, stream):
+            return cls()
+
+        def iter_embedded_signatures(self):
+            return iter(())
+
+        def verify(self):
+            raise AssertionError("verify must not run when no signature is present")
+
+    monkeypatch.setattr(raw_record, "AuthenticodeFile", _UnsignedFile)
+    sample = tmp_path / "unsigned.exe"
+    sample.write_bytes(b"test-pe-content")
+
+    result = _authenticode(sample, coff_timestamp=0)
+
+    assert result["signature_integrity"] == "not_applicable"
+    assert result["signature_reason"] == "not_applicable"
+    assert result["num_certs"] == 0
+
+
 def test_signify_09_authenticodefile_api_preserves_verified_signer_metadata(
     tmp_path: Path, monkeypatch
 ):

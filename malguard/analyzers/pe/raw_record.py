@@ -792,6 +792,10 @@ def _authenticode(
         with handle:
             signed = AuthenticodeFile.from_stream(handle)
             signed_datas = list(signed.iter_embedded_signatures())
+            # Unsigned files are a measured absence, not a verification
+            # failure. Do not call verify() when there is no embedded signature.
+            if not signed_datas:
+                return unsigned
 
             # Verify signature integrity against the file contents while the
             # file handle is still open: AuthenticodeFile.verify() re-reads from
