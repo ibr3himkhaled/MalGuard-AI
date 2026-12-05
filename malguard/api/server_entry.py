@@ -46,6 +46,19 @@ GRACEFUL_SHUTDOWN_SECONDS = 60
 STARTUP_LOG = "MalGuard starting: env=%s migrate_on_startup=%s (forced off) -> %s"
 
 
+def _forwarded_allow_ips() -> str:
+    """Return only explicitly trusted proxy IPs/networks.
+
+    Loopback is the safe local default for a development proxy. Deployments
+    behind a non-local proxy must set MALGUARD_TRUSTED_PROXIES to that proxy's
+    exact IP address or CIDR network; wildcard and hostnames are rejected by
+    Settings validation.
+    """
+    from config.settings import settings
+
+    return ",".join(sorted(settings.trusted_proxy_set)) or "127.0.0.1,::1"
+
+
 def _log_startup() -> None:
     logging.basicConfig(
         level=logging.INFO,
@@ -132,13 +145,10 @@ def main(argv: list[str] | None = None) -> int:
         host=args.host or settings.host,
         port=args.port or settings.port,
         log_level=settings.log_level.lower(),
-        # Behind a reverse proxy, so that the client IP and the scheme in
-        # redirects and in rate-limit keys come from the proxy's forwarding
-        # headers instead of the container's own address.
+        # Proxy headers are parsed only when the TCP peer matches this explicit
+        # allow-list. Direct clients cannot choose their own rate-limit identity.
         proxy_headers=True,
-        # Never trust X-Forwarded-* from arbitrary clients. Operators must
-        # list the actual reverse-proxy IPs/networks in MALGUARD_TRUSTED_PROXIES.
-        forwarded_allow_ips=",".join(sorted(settings.trusted_proxy_set)) or "127.0.0.1,::1",
+        forwarded_allow_ips=_forwarded_allow_ips(),
         timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
         # One worker, on purpose. See the Dockerfile note: this process holds a
         # SQLite connection and a bounded analysis thread pool, and extra workers
