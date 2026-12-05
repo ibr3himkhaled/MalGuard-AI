@@ -115,6 +115,7 @@ database incident, so the names matter.
 | `MALGUARD_ENABLE_FIRST_RUN_SETUP` | `true` in development | Must be `false` in production; create the first administrator with the CLI. |
 | `MALGUARD_WORKER_OS_SANDBOX_ENABLED` | `false` | Required `true` in Linux production; Compose enables Bubblewrap isolation. |
 | `MALGUARD_TRUSTED_PROXIES` | *(empty)* | Explicit proxy IPs only; forwarded headers are ignored when empty. |
+| `MALGUARD_LOGIN_ACCOUNT_RATE_LIMIT_PER_15_MINUTES` | `20` | Shared per-account login attempt budget across source IPs. |
 | `MALGUARD_DATA_DIR` | *(platform default)* | Database and credential stores live here. On Windows the default is `%LOCALAPPDATA%\MalGuard\database`, used by `run_gui.bat`, direct module startup and the packaged desktop app alike; on Linux and macOS it is `<repo>/data`. Relative values resolve against the repository root, not the working directory. |
 | `MALGUARD_DATASET_DIR` | `./datasets` | **Relative by default.** In the container it is `/srv/datasets`; left relative it resolves under a read-only working directory and dataset registration fails at import. |
 | `MALGUARD_DATABASE_URL` | *(empty)* | Stronger than `DATA_DIR` and overrides it. Resolved by `config.database.resolve_database()`. |

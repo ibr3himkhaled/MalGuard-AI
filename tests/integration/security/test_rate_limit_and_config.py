@@ -59,7 +59,7 @@ class TestRateLimiting:
     ) -> None:
         from config.settings import settings
 
-        monkeypatch.setattr(settings, "login_rate_limit_per_minute", 3)
+        monkeypatch.setattr(settings, "login_account_rate_limit_per_15_minutes", 3)
         anonymous_client.get("/api/v1/auth/csrf")
         assert [_login_attempt(anonymous_client).status_code for _ in range(3)] == [
             401,
