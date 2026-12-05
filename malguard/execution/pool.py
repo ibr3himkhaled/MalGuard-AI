@@ -178,8 +178,22 @@ def _verify_sandbox_available() -> None:
             f"required worker sandbox binary {settings.worker_sandbox_binary!r} not found"
         )
     probe = [
-        binary, "--unshare-user", "--unshare-net", "--ro-bind", "/usr", "/usr",
-        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--", "/usr/bin/true",
+        binary,
+        "--unshare-user",
+        "--unshare-net",
+        "--unshare-ipc",
+        "--unshare-pid",
+        "--ro-bind",
+        "/usr",
+        "/usr",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+        "--",
+        "/usr/bin/true",
     ]
     try:
         completed = subprocess.run(
@@ -382,6 +396,9 @@ class WorkerPool:
     # ------------------------------------------------------------- lifecycle
 
     def start(self) -> None:
+        # Validate OS isolation before marking the pool running or starting its
+        # reaper thread. A failed preflight must leave no half-started pool.
+        _verify_sandbox_available()
         with self._cond:
             if self._running:
                 return
@@ -391,7 +408,6 @@ class WorkerPool:
                     target=self._reap_loop, name="malguard-worker-reaper", daemon=True
                 )
                 self._reaper.start()
-        _verify_sandbox_available()
         logger.info(
             "analysis worker pool armed (max_workers=%d, timeout=%.0fs, memory<=%dMB, os_sandbox=%s)",
             self.max_workers,

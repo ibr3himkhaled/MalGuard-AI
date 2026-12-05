@@ -116,6 +116,17 @@ class PoolBoundsTests(unittest.TestCase):
             {"ioc": {"status": "completed_no_findings"}},
         )
 
+    def test_failed_sandbox_preflight_does_not_start_pool_threads(self) -> None:
+        p = pool_module.WorkerPool(max_workers=1)
+        with mock.patch.object(
+            pool_module, "_verify_sandbox_available",
+            side_effect=RuntimeError("sandbox unavailable"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "sandbox unavailable"):
+                p.start()
+        self.assertFalse(p._running)
+        self.assertIsNone(p._reaper)
+
     def test_linux_worker_sandbox_is_explicit_and_network_isolated(self) -> None:
         from unittest.mock import patch
 
@@ -135,6 +146,7 @@ class PoolBoundsTests(unittest.TestCase):
         self.assertNotIn("real-secret", env.values())
         self.assertNotIn("MALGUARD_SECRET_KEY", env)
         self.assertIn("MALGUARD_WORKER_UPLOAD_SOURCE", env)
+        self.assertIn("/tmp/malguard-uploads", command)
         self.assertEqual(cwd, pool_module.REPO_ROOT)
 
 
