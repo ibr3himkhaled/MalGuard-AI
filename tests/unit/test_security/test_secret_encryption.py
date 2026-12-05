@@ -61,7 +61,7 @@ def test_legacy_notification_secrets_are_migrated_idempotently(
 ) -> None:
     from types import SimpleNamespace
 
-    import malguard.security.secret_encryption as secret_module
+    import malguard.db.session as db_session
 
     monkeypatch.setattr(
         settings, "secret_key", "migration-test-stable-secret-1234567890"
@@ -88,7 +88,7 @@ def test_legacy_notification_secrets_are_migrated_idempotently(
         def all(self):
             return [legacy, already_encrypted]
 
-    monkeypatch.setattr(secret_module, "session_scope", FakeSession)
+    monkeypatch.setattr(db_session, "session_scope", FakeSession)
 
     assert migrate_legacy_notification_secrets() == 1
     assert decrypt_secret(legacy.encrypted_value) == "legacy-smtp-password"
