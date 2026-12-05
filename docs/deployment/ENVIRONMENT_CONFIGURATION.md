@@ -77,6 +77,20 @@ See `DATABASE_OPERATIONS.md` §2.
 
 ---
 
+## Secrets and first-run bootstrap
+
+`MALGUARD_SECRET_KEY` must be a stable random value for production and must
+remain available with database backups. It also derives the key used to encrypt
+SMTP passwords at rest. In development, the generated per-process key is
+intentionally considered ephemeral: SMTP password configuration returns HTTP
+503 until a stable key is supplied.
+
+The HTTP first-run administrator endpoint is disabled by default and is forced
+off in production. Create the initial administrator with the one-shot CLI
+bootstrap command.
+
+---
+
 ## Worker pool
 
 | Variable | Default |
