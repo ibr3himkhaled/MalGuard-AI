@@ -33,6 +33,8 @@ from urllib.parse import urlparse, urlsplit
 
 from sqlalchemy import select
 
+from config.settings import settings
+
 from malguard.common.utils.logger import get_logger
 from malguard.db.models.watchlist_alert import (
     Alert,
@@ -109,8 +111,9 @@ class _PinnedHTTPConnection(http.client.HTTPConnection):
 
     def connect(self) -> None:
         self.sock = socket.create_connection(
-            (self._pinned_address, self.port), self.timeout
+            (self._pinned_address, self.port), WEBHOOK_CONNECT_TIMEOUT
         )
+        self.sock.settimeout(WEBHOOK_READ_TIMEOUT)
 
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
@@ -126,10 +129,11 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
 
     def connect(self) -> None:
         raw = socket.create_connection(
-            (self._pinned_address, self.port), self.timeout
+            (self._pinned_address, self.port), WEBHOOK_CONNECT_TIMEOUT
         )
         try:
             self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+            self.sock.settimeout(WEBHOOK_READ_TIMEOUT)
         except Exception:
             raw.close()
             raise
@@ -200,6 +204,8 @@ class NotificationAdapter:
             parsed = urlsplit(url)
             if parsed.scheme not in ("http", "https"):
                 raise ValueError("webhook URL must use HTTP or HTTPS")
+            if settings.env == "production" and parsed.scheme != "https":
+                raise ValueError("production webhook URLs must use HTTPS")
             if parsed.username is not None or parsed.password is not None:
                 raise ValueError("webhook URL must not contain embedded credentials")
             if parsed.fragment:
