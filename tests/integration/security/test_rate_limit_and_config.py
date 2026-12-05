@@ -67,6 +67,35 @@ class TestRateLimiting:
         ]
         assert _login_attempt(anonymous_client).status_code == 429
 
+    def test_account_login_limit_is_shared_across_source_ips(self, monkeypatch) -> None:
+        from malguard.api.server import app
+        from config.settings import settings
+        from starlette.testclient import TestClient
+
+        monkeypatch.setattr(settings, "login_rate_limit_per_minute", 3)
+        with TestClient(app, client=("198.51.100.10", 1234)) as first, TestClient(
+            app, client=("203.0.113.20", 2345)
+        ) as second:
+            first.get("/api/v1/auth/csrf")
+            second.get("/api/v1/auth/csrf")
+
+            def attempt(client):
+                return client.post(
+                    "/api/v1/auth/login",
+                    json={"username": "shared-account", "password": "wrong"},
+                    headers=_csrf(client),
+                )
+
+            assert [
+                attempt(first).status_code,
+                attempt(second).status_code,
+                attempt(first).status_code,
+            ] == [401, 401, 401]
+            blocked = attempt(second)
+            assert blocked.status_code == 429
+            assert blocked.json()["error"] == "rate_limited"
+            assert int(blocked.headers["retry-after"]) >= 1
+
     def test_blocked_response_explains_when_to_retry(
         self, anonymous_client: TestClient, monkeypatch
     ) -> None:

@@ -464,31 +464,12 @@ class YaraRuleStore:
         *,
         owner: Principal | None = None,
     ) -> YaraRuleSet | None:
-        """Rollback to the previous valid ruleset.
-
-        Not yet implemented (requires storing previous rulesets). Returns the
-        current active ruleset.
-        """
+        """Rollback is unavailable until immutable snapshots can be restored."""
         _require_admin_owner(owner)
-        with session_scope() as db:
-            row = (
-                db.execute(
-                    select(YaraRuleSet).order_by(YaraRuleSet.created_at.desc()).limit(1)
-                )
-                .scalars()
-                .first()
-            )
-            if row is not None:
-                db.add(
-                    AuditEvent(
-                        action="yara.ruleset_rolled_back",
-                        actor_username=owner.username if owner else None,
-                        subject_type="yara_ruleset",
-                        subject_id=str(row.id),
-                        detail=json.dumps({"version": row.version}),
-                    )
-                )
-            return row
+        raise NotImplementedError(
+            "YARA rollback requires immutable historical ruleset membership "
+            "snapshots and digest-verified restoration"
+        )
 
     # ------------------------------------------------------------- ruleset
 
