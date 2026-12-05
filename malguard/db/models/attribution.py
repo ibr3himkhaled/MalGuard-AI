@@ -23,6 +23,8 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -54,8 +56,12 @@ class MalwareFamily(Base, TimestampMixin, UUIDMixin):
 
     name: Mapped[str] = mapped_column(String(256), nullable=False)
     name_normalized: Mapped[str] = mapped_column(String(256), nullable=False)
-    verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    source: Mapped[str] = mapped_column(String(64), nullable=False, default="system")
+    verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    source: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="system", server_default="system"
+    )
     #: Provenance/evidence summary for how this family identity became known.
     provenance: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -80,9 +86,15 @@ class Campaign(Base, TimestampMixin, UUIDMixin):
     campaign_key: Mapped[str] = mapped_column(String(128), nullable=False)
     name: Mapped[str] = mapped_column(String(256), nullable=False)
     name_normalized: Mapped[str] = mapped_column(String(256), nullable=False)
-    status: Mapped[str] = mapped_column(String(32), nullable=False, default="candidate")
-    verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    source: Mapped[str] = mapped_column(String(64), nullable=False, default="system")
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="candidate", server_default="candidate"
+    )
+    verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    source: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="system", server_default="system"
+    )
     first_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     #: Bounded summary: shared IOCs, ATT&CK, sample/case counts.
@@ -123,9 +135,13 @@ class AnalysisAttribution(Base, TimestampMixin, UUIDMixin):
     #: Stable candidate label when no verified family/campaign exists.
     candidate_label: Mapped[str | None] = mapped_column(String(256), nullable=True)
     #: Explainable confidence level: high/medium/low/none - not statistically calibrated.
-    confidence_level: Mapped[str] = mapped_column(String(16), nullable=False, default="none")
+    confidence_level: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="none", server_default="none"
+    )
     #: Documented numeric score for ordering only; not calibrated probability.
-    confidence_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    confidence_score: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0, server_default="0"
+    )
     confidence_explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: Supporting/conflicting evidence references (durable IDs/types), not payload copies.
     supporting_evidence: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
@@ -134,11 +150,20 @@ class AnalysisAttribution(Base, TimestampMixin, UUIDMixin):
     related_techniques: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     related_iocs: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
     similar_samples: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
-    method: Mapped[str] = mapped_column(String(128), nullable=False, default="deterministic_heuristic_v1")
-    method_version: Mapped[str] = mapped_column(String(32), nullable=False, default="1.0")
-    actor_type: Mapped[str] = mapped_column(String(16), nullable=False, default="system")
+    method: Mapped[str] = mapped_column(
+        String(128), nullable=False, default="deterministic_heuristic_v1",
+        server_default="deterministic_heuristic_v1",
+    )
+    method_version: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="1.0", server_default="1.0"
+    )
+    actor_type: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="system", server_default="system"
+    )
     actor: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    is_current: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_current: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
     #: For analyst reviews/corrections, points to the system attribution reviewed.
     supersedes_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("analysis_attributions.id", ondelete="SET NULL"), nullable=True
@@ -163,7 +188,7 @@ class AttributionReview(Base, TimestampMixin, UUIDMixin):
     attribution_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("analysis_attributions.id", ondelete="CASCADE"), nullable=False
     )
-    analysis_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    analysis_id: Mapped[str] = mapped_column(String(64), nullable=False)
     reviewer: Mapped[str] = mapped_column(String(128), nullable=False)
     decision: Mapped[str] = mapped_column(String(32), nullable=False)
     #: Corrected family/campaign name when decision=correct; must be analyst-supplied.

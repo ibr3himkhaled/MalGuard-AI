@@ -29,6 +29,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -88,7 +89,9 @@ class RetainedSample(Base, TimestampMixin, UUIDMixin):
     mime_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
     storage_ref: Mapped[str] = mapped_column(String(512), nullable=False)
     storage_digest: Mapped[str] = mapped_column(String(64), nullable=False)
-    status: Mapped[str] = mapped_column(String(32), nullable=False, default="retained")
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="retained", server_default="retained"
+    )
     retained_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -118,11 +121,15 @@ class RescanJob(Base, TimestampMixin, UUIDMixin):
         Index("ix_rescan_jobs_schedule", "schedule_id", "created_at"),
     )
 
-    job_type: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
+    job_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="manual", server_default="manual"
+    )
     criteria_type: Mapped[str] = mapped_column(String(64), nullable=False)
     criteria: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     config_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
-    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="queued", server_default="queued"
+    )
     requested_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
     owner_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
@@ -131,16 +138,30 @@ class RescanJob(Base, TimestampMixin, UUIDMixin):
     schedule_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("rescan_schedules.id", ondelete="SET NULL"), nullable=True
     )
-    total_eligible: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    total_unavailable: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    processed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    succeeded_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    skipped_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_eligible: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    total_unavailable: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    processed_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    succeeded_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    failed_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    skipped_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     error_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    cancel_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    cancel_requested: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -157,11 +178,17 @@ class RescanSchedule(Base, TimestampMixin, UUIDMixin):
     )
 
     name: Mapped[str] = mapped_column(String(128), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="disabled")
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="disabled", server_default="disabled"
+    )
     criteria_type: Mapped[str] = mapped_column(String(64), nullable=False)
     criteria: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
-    interval_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=1440)
-    max_samples_per_run: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+    interval_minutes: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1440, server_default="1440"
+    )
+    max_samples_per_run: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=100, server_default="100"
+    )
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_job_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -212,7 +239,10 @@ class RescanRecord(Base, TimestampMixin, UUIDMixin):
     config_digest: Mapped[str] = mapped_column(String(128), nullable=False)
     config_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     comparison_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    change_classification: Mapped[str] = mapped_column(String(64), nullable=False, default="no_significant_change")
+    change_classification: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="no_significant_change",
+        server_default="no_significant_change",
+    )
     original_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     rescan_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -243,7 +273,9 @@ class RescanFinding(Base, TimestampMixin, UUIDMixin):
     )
     sample_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     classification: Mapped[str] = mapped_column(String(64), nullable=False)
-    severity: Mapped[str] = mapped_column(String(32), nullable=False, default="info")
+    severity: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="info", server_default="info"
+    )
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     evidence_refs: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
