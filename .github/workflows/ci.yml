@@ -286,9 +286,24 @@ jobs:
             exit 1
           fi
           echo "runtime uid=$uid"
+      - name: Load host AppArmor profile for nested Bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apparmor apparmor-utils
+          sudo bash docker/install-sandbox-profiles.sh
+      - name: Verify the runtime thrember compatibility patch
+        run: |
+          docker run --rm --entrypoint python malguard:ci \
+            /srv/app/patches/patch_thrember_signify_api.py --check
       - name: Linux worker OS sandbox preflight
         run: |
-          docker run --rm --entrypoint python \
+          docker run --rm --read-only --cap-drop ALL --pids-limit 256 \
+            --tmpfs /tmp:rw,noexec,nosuid,size=256m \
+            --security-opt no-new-privileges:true \
+            --security-opt apparmor=malguard-bwrap \
+            --security-opt "seccomp=$PWD/docker/seccomp-bubblewrap.json" \
+            --security-opt systempaths=unconfined \
+            --entrypoint python \
             -e MALGUARD_SECRET_KEY=ci-verify-0123456789abcdef0123456789ab \
             -e MALGUARD_ENABLE_FIRST_RUN_SETUP=false \
             -e MALGUARD_WORKER_OS_SANDBOX_ENABLED=true \
