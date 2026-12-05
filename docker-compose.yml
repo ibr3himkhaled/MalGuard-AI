@@ -49,6 +49,9 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+      - apparmor:malguard-bwrap
+      - seccomp:./docker/seccomp-bubblewrap.json
+      - systempaths:unconfined
     pids_limit: 256
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
