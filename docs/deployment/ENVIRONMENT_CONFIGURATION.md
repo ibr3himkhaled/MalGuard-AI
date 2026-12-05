@@ -16,6 +16,11 @@ important thing on this page.
 | --- | --- | --- |
 | `MALGUARD_SECRET_KEY` | — | **Required in production.** Signs session cookies and CSRF tokens. Must be ≥ 32 characters and not a known placeholder. In production, missing/weak/placeholder → **startup fails** with an actionable error. In development, a random per-process key is generated and logged (sessions die on restart). |
 
+SMTP notification passwords are encrypted at rest using a key derived from
+`MALGUARD_SECRET_KEY`. Development generates an ephemeral key when this
+setting is empty; that ephemeral key is intentionally refused for persistent
+SMTP credentials. Set a stable random key and back it up with the database.
+
 ```bash
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
