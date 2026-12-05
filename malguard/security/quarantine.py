@@ -50,7 +50,17 @@ class QuarantineManager:
         left to every caller.
         """
         path = self.quarantine_dir / filename
-        if not filename or Path(filename).name != filename:
+        # Treat both separator styles as path syntax on every platform.
+        # pathlib.Path on POSIX does not consider a backslash a separator, but
+        # the same input becomes traversal syntax if this value later reaches
+        # a Windows worker or deployment.
+        if (
+            not filename
+            or filename in {".", ".."}
+            or "/" in filename
+            or "\\" in filename
+            or Path(filename).name != filename
+        ):
             raise QuarantineError(f"Invalid quarantine filename: {filename!r}")
         try:
             contained = path.resolve().parent == self.quarantine_dir.resolve()

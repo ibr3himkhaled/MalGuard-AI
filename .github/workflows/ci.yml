@@ -158,7 +158,17 @@ jobs:
           tests/unit/test_migration_tracking.py
           -q
       - name: No schema drift between models and migrations
-        run: python -m alembic check
+        run: |
+          # alembic check opens the configured database. Keep it away from the
+          # repository's production-default path and compare against a freshly
+          # migrated, disposable database instead.
+          temp_dir="$(mktemp -d "${RUNNER_TEMP}/malguard-schema-check.XXXXXX")"
+          trap 'rm -rf "$temp_dir"' EXIT
+          export MALGUARD_DATA_DIR="$temp_dir/data"
+          mkdir -p "$MALGUARD_DATA_DIR"
+          export MALGUARD_DATABASE_URL="sqlite:///$MALGUARD_DATA_DIR/malguard.db"
+          python -m alembic upgrade head
+          python -m alembic check
 
   test:
     name: Tests and coverage (core profile)
