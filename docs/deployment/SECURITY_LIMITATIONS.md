@@ -147,9 +147,9 @@ two files.
 
 ---
 
-## 4. Dependency integrity is version-pinned, not hash-verified (Windows lock)
+## 4. Dependency integrity is version-pinned, not hash-verified
 
-**Status: known gap in the Windows development environment.**
+**Status: known supply-chain gap affecting the shared requirements lock.**
 
 `requirements.lock.txt` pins exact versions but contains **no `--hash` options**,
 so pip's `--require-hashes` mode is unavailable and artefact integrity is not
@@ -160,17 +160,21 @@ This is why `thrember`'s digest is recorded as a comment and checked by
 anywhere in a file switches pip into `--require-hashes` mode for the whole file,
 which then rejects every unhashed pin beside it.
 
-M11 also found that this lock was a `pip list` dump of a working environment, so
-it recorded dependencies the code imports but `pyproject.toml` never declared
-(`pandas`, `psutil`, `numpy`, `joblib`). Those are now declared. The lock is
-Windows x64 specific and is **not** used by the container.
+M11 also found that this lock originated as a `pip list` dump of a Windows x64
+working environment, so it recorded dependencies the code imports but
+`pyproject.toml` never declared (`pandas`, `psutil`, `numpy`, `joblib`).
+Those are now declared. **The Dockerfile and CI do consume this same lock**;
+there is not currently a separately resolved Linux lockfile. The shared pins
+are installable in the supported Linux image today, but this history is a reason
+to generate and review platform-aware locks rather than assume a Windows
+environment snapshot is a complete multi-platform lock.
 
 Reproducibility claims are therefore limited to:
 
-- **Claimed:** the container is reproducible — pinned base image by digest, and
-  a deterministic dependency set built by the Dockerfile.
-- **Not claimed:** native Linux dependency resolution outside the container, and
-  hash-verified artefact integrity for the Windows development environment.
+- **Claimed:** the container base image is pinned by digest and the Docker build
+  uses the repository's exact dependency version pins.
+- **Not claimed:** hash-verified artifact identity, or equivalent platform
+  resolution for arbitrary native Windows/Linux installations.
 
 ---
 
