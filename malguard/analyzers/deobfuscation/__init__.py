@@ -32,6 +32,7 @@ def run_static_deobfuscation(file_path, *, file_type: str, analysis_id: str | No
             "status": DeobfuscationStatus.FAILED.value,
             "obfuscation_detected": False,
             "decoded": False,
+            "decoded_usable_text": False,
             "partially_decoded": False,
             "decoded_content": None,
             "warnings": [],

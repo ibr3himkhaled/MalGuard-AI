@@ -61,10 +61,42 @@ def test_other_indicators_in_the_same_text_are_unaffected() -> None:
     text = (
         f'<w:settings xmlns:w="{NAMESPACE}"/> '
         "callback http://malguard-test.invalid/payload "
-        "resolver 203.0.113.7"
+        # A routable address: documentation ranges (203.0.113.0/24) are
+        # reserved/private in the stdlib and are correctly not IOCs.
+        "resolver 93.184.216.34"
     )
     iocs = _extract(text)
     values = {(i.indicator_type, i.original_value) for i in iocs}
     assert (IndicatorType.URL, "http://malguard-test.invalid/payload") in values
-    assert (IndicatorType.IPV4, "203.0.113.7") in values
+    assert (IndicatorType.IPV4, "93.184.216.34") in values
     assert all(i.original_value.lower() != NAMESPACE.lower() for i in iocs)
+
+
+def test_loopback_and_private_endpoints_are_not_network_indicators() -> None:
+    text = (
+        "connect http://127.0.0.1:8080/api\n"
+        "callback http://192.168.1.10/internal\n"
+        "bind 10.0.0.5 and 127.0.0.1\n"
+        "service http://localhost:3000/health\n"
+        "tunnel http://machine.local/ping\n"
+    )
+    iocs = _extract(text)
+
+    assert [i for i in iocs if i.indicator_type == IndicatorType.URL] == []
+    assert [i for i in iocs if i.indicator_type == IndicatorType.IPV4] == []
+
+
+def test_source_filenames_are_not_domains() -> None:
+    text = "import routes.py and database.py, then run setup.sh and tool.pl"
+    iocs = _extract(text)
+
+    assert [i for i in iocs if i.indicator_type == IndicatorType.DOMAIN] == []
+
+
+def test_a_routable_endpoint_is_still_extracted_next_to_local_ones() -> None:
+    text = "local 127.0.0.1 remote 93.184.216.34 and routes.py"
+    iocs = _extract(text)
+
+    values = {(i.indicator_type, i.original_value) for i in iocs}
+    assert (IndicatorType.IPV4, "93.184.216.34") in values
+    assert (IndicatorType.IPV4, "127.0.0.1") not in values

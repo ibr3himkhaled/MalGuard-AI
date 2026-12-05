@@ -203,7 +203,7 @@ def test_explain_endpoint_explains_the_same_stored_evidence(client):
 
 
 def test_yara_and_ioc_endpoints_scan_uploaded_bytes(client):
-    fixture = b"powershell FromBase64String($x); IEX($x) beacon malguard-test.invalid 192.0.2.10"
+    fixture = b"powershell FromBase64String($x); IEX($x) beacon malguard-test.invalid 93.184.216.34"
     yara_response = client.post(
         f"{BASE}/yara/scan",
         files={"file": ("fixture.txt", io.BytesIO(fixture), "text/plain")},
@@ -223,7 +223,7 @@ def test_yara_and_ioc_endpoints_scan_uploaded_bytes(client):
         (i["indicator_type"], i["original_value"]) for i in ioc_response.json()["iocs"]
     }
     assert ("domain", "malguard-test.invalid") in values
-    assert ("ipv4", "192.0.2.10") in values
+    assert ("ipv4", "93.184.216.34") in values
     # The API must not disclose the server-side temp path.
     references = {i["source_reference"] for i in ioc_response.json()["iocs"]}
     assert references == {"fixture.txt"}

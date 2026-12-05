@@ -103,6 +103,13 @@ class ExtendedRiskAssessment:
     model_name: str | None = None
     model_version: str | None = None
     report_only: bool = False
+    #: ``enforced`` / ``advisory`` / ``not_available``. Never says enforcement
+    #: is active when no model result exists.
+    enforcement_state: str = "not_available"
+    #: True only when engine execution, static extraction and structural
+    #: validation are all complete. Kept separate from ``evidence_coverage``,
+    #: which is only the configured-engine execution dimension.
+    analysis_complete: bool = False
 
     # Evidence IDs for traceability.
     scoring_evidence_ids: list[str] = field(default_factory=list)
@@ -127,6 +134,7 @@ class ExtendedRiskEngine:
         engine_statuses: dict[str, str] | None = None,
         extraction: dict | None = None,
         file_type: str | None = None,
+        structural: dict | None = None,
     ) -> ExtendedRiskAssessment:
         """Produce a full extended risk assessment.
 
@@ -198,13 +206,20 @@ class ExtendedRiskEngine:
 
         for ev in scoring_evidence:
             assessment = self._confidence_assessor.assess(ev)
-            points = SEVERITY_POINTS.get(ev.severity, 1) * CONFIDENCE_MULTIPLIER.get(
-                assessment.confidence, 0.1
-            )
-            # Cap per-evidence contribution.
-            points = min(points, 10.0)
+            # Informational observations are recorded at zero risk. They are
+            # context (an extracted string, a deobfuscation status), not
+            # evidence that raises the threat score.
+            if ev.severity == "informational":
+                points = 0.0
+            else:
+                points = SEVERITY_POINTS.get(ev.severity, 1) * CONFIDENCE_MULTIPLIER.get(
+                    assessment.confidence, 0.1
+                )
+                # Cap per-evidence contribution.
+                points = min(points, 10.0)
             evidence_points += points
-            scoring_ids.append(ev.evidence_id)
+            if points > 0:
+                scoring_ids.append(ev.evidence_id)
             evidence_breakdown.append(
                 {
                     "evidence_id": ev.evidence_id,
@@ -242,6 +257,7 @@ class ExtendedRiskEngine:
             has_baseline_factors=bool(baseline_risk_result.breakdown),
             evidence_score=evidence_score,
             file_type=file_type,
+            structural=structural,
         )
         coverage = coverage_states["engine_execution"]
 
@@ -277,8 +293,24 @@ class ExtendedRiskEngine:
             limitations.append(
                 f"engine coverage is {coverage}: "
                 f"{coverage_states['engines_completed']} of "
-                f"{coverage_states['engines_total']} engines completed"
+                f"{coverage_states['engines_configured_total']} applicable and "
+                "configured engines completed"
             )
+
+        report_only = bool(
+            ml_result is not None
+            and (
+                ml_result.report_only
+                or not ml_result.enforcement_eligible
+                or str(ml_result.effective_enforcement_mode) == "report_only"
+            )
+        )
+        # No model result means no enforcement fact at all -- not "enforced".
+        enforcement_state = (
+            "not_available"
+            if ml_result is None
+            else ("advisory" if report_only else "enforced")
+        )
 
         return ExtendedRiskAssessment(
             verdict=verdict,
@@ -305,14 +337,9 @@ class ExtendedRiskEngine:
             model_confidence=ml_result.confidence if ml_result else None,
             model_name=ml_result.model_name if ml_result else None,
             model_version=ml_result.model_version if ml_result else None,
-            report_only=(
-                ml_result is not None
-                and (
-                    ml_result.report_only
-                    or not ml_result.enforcement_eligible
-                    or str(ml_result.effective_enforcement_mode) == "report_only"
-                )
-            ),
+            report_only=report_only,
+            enforcement_state=enforcement_state,
+            analysis_complete=bool(coverage_states.get("analysis_complete")),
             scoring_evidence_ids=scoring_ids,
             corroboration_ids=sorted(corroboration_ids),
         )
@@ -382,19 +409,31 @@ class ExtendedRiskEngine:
         has_baseline_factors: bool,
         evidence_score: float,
         file_type: str | None = None,
+        structural: dict | None = None,
     ) -> dict:
         """Report each coverage dimension separately and honestly.
 
         Counting only engines that produced evidence used to make a run with
         one of five engines completed look "full". Execution coverage is
-        therefore computed over every applicable engine, not just over the
-        ones that produced findings. When ``file_type`` is supplied, the
-        denominator is that format's inventory; an applicable engine that did
-        not run appears as ``not_run`` rather than disappearing.
+        therefore computed over the applicable engines that were actually
+        candidates to run: unsupported, not-applicable, unconfigured and
+        disabled slots are named separately, not counted as incomplete work.
+        When ``file_type`` is supplied, the denominator is that format's
+        inventory; an applicable engine that did not run appears as
+        ``not_run`` rather than disappearing.
         """
         completed_statuses = {
             EngineStatus.COMPLETED_WITH_FINDINGS.value,
             EngineStatus.COMPLETED_NO_FINDINGS.value,
+        }
+        # Unsupported, not-applicable, unconfigured and disabled engines are not
+        # failures and were never candidates to complete. Counting them in the
+        # denominator made "2 of 5" out of two applicable engines that both ran.
+        excluded_statuses = {
+            EngineStatus.UNSUPPORTED_INPUT.value,
+            EngineStatus.NOT_APPLICABLE.value,
+            EngineStatus.NOT_CONFIGURED.value,
+            EngineStatus.DISABLED.value,
         }
         if file_type is not None:
             inventory = applicable_engines(file_type)
@@ -404,20 +443,29 @@ class ExtendedRiskEngine:
             }
             for name, status in engine_statuses.items():
                 engine_states.setdefault(name, status)
-            total = len(engine_states)
-            completed = sum(
-                1 for status in engine_states.values() if status in completed_statuses
-            )
         else:
             engine_states = dict(engine_statuses)
-            total = len(engine_statuses)
-            completed = sum(
-                1 for status in engine_statuses.values() if status in completed_statuses
-            )
-        if total == 0:
+        applicable_configured = {
+            name: status
+            for name, status in engine_states.items()
+            if status not in excluded_statuses
+        }
+        excluded_states = {
+            name: status
+            for name, status in engine_states.items()
+            if status in excluded_statuses
+        }
+        total = len(engine_states)
+        configured_total = len(applicable_configured)
+        completed = sum(
+            1
+            for status in applicable_configured.values()
+            if status in completed_statuses
+        )
+        if configured_total == 0:
             engine_state = "none"
         else:
-            ratio = completed / total
+            ratio = completed / configured_total
             if ratio >= 0.8:
                 engine_state = "full"
             elif ratio >= 0.5:
@@ -448,15 +496,28 @@ class ExtendedRiskEngine:
         else:
             scoring_state = "none"
 
+        structural_status = "not_checked"
+        if isinstance(structural, dict):
+            structural_status = str(structural.get("status") or "not_checked")
+        analysis_complete = bool(
+            engine_state == "full"
+            and extraction_status == "complete"
+            and structural_status == "validated"
+        )
+
         return {
             "engine_execution": engine_state,
             "engines_completed": completed,
             "engines_total": total,
+            "engines_configured_total": configured_total,
+            "engines_excluded": excluded_states,
             "engine_states": engine_states,
             "evidence_collection": evidence_state,
             "static_extraction": extraction_status,
+            "structural_validation": structural_status,
             "model_input": model_input_state,
             "risk_scoring": scoring_state,
+            "analysis_complete": analysis_complete,
         }
 
     def to_dict(self, assessment: ExtendedRiskAssessment) -> dict:
@@ -476,6 +537,8 @@ class ExtendedRiskEngine:
             "model_name": assessment.model_name,
             "model_version": assessment.model_version,
             "report_only": assessment.report_only,
+            "enforcement_state": assessment.enforcement_state,
+            "analysis_complete": assessment.analysis_complete,
             "scoring_evidence_ids": assessment.scoring_evidence_ids,
             "corroboration_ids": assessment.corroboration_ids,
             "baseline_breakdown": assessment.baseline_breakdown,

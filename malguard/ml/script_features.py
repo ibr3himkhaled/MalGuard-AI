@@ -371,6 +371,17 @@ _PS_CORE_MARKERS: tuple[re.Pattern[str], ...] = tuple(
     if not any(fragment in marker.pattern for fragment in _GENERIC_PS_FRAGMENTS)
 )
 
+#: Batch shell constructs that a PowerShell script does not contain. A file
+#: holding these plus PowerShell content is a batch wrapper that dispatches
+#: PowerShell, so the container language is batch -- the PowerShell-only model
+#: must not score the wrapper as if it were a PowerShell script.
+_BATCH_WRAPPER_RE = re.compile(
+    r"(?im)^\s*@?echo\s+(?:off|on)\b"
+    r"|%~?dp0"
+    r"|^\s*(?:goto|call)\s+\S"
+    r"|^\s*if\s+(?:exist|defined|errorlevel)\b"
+)
+
 
 def detect_script_type(raw: bytes, filename: str = "") -> tuple[str, float, str]:
     """Classify a script from its bytes, not from its name.
@@ -409,6 +420,24 @@ def detect_script_type(raw: bytes, filename: str = "") -> tuple[str, float, str]
         marker.search(ps_text) for marker in _PS_CORE_MARKERS
     ):
         scores["powershell"] = 0.0
+
+    # A batch wrapper that dispatches PowerShell stays a batch file. Without
+    # this, a .bat file with a couple of PowerShell lines out-scores the batch
+    # container on marker fraction and is handed to the PowerShell-only model.
+    if (
+        scores["batch"] > 0.0
+        and scores["powershell"] > 0.0
+        and _BATCH_WRAPPER_RE.search(scan)
+    ):
+        ps_matches = sum(
+            1 for marker in _TYPE_MARKERS["powershell"] if marker.search(ps_text)
+        )
+        return (
+            "batch",
+            round(scores["batch"], 6),
+            "batch wrapper constructs present; embedded PowerShell markers "
+            f"{ps_matches}/{len(_TYPE_MARKERS['powershell'])}",
+        )
 
     content_best = max(scores.values())
     if content_best <= 0.0:

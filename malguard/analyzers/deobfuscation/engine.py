@@ -60,6 +60,21 @@ def _safe_text(value: bytes | str, max_bytes: int) -> tuple[str | None, bool]:
     return text, truncated
 
 
+def _is_usable_script_text(text: str) -> bool:
+    """Whether decoded text looks like recoverable script, not binary bytes.
+
+    ``_safe_text`` falls back to latin-1, so arbitrary bytes always produce a
+    string. A decoded blob made mostly of control/non-ASCII bytes is a
+    byte-level decode, not recovered script; counting it as successful script
+    recovery would overstate what was learned.
+    """
+    chars = [ch for ch in text if not ch.isspace()]
+    if not chars:
+        return False
+    printable = sum(1 for ch in chars if 0x20 <= ord(ch) < 0x7F)
+    return printable / len(chars) >= 0.6
+
+
 _SCRIPT_LANG_BY_EXT = {
     ".ps1": "powershell",
     ".psm1": "powershell",
@@ -381,6 +396,12 @@ class DeobfuscationEngine:
             result.decoded_content = current
             result.decoded_hash = _sha256_text(current)
             result.decoded_size = len(current.encode("utf-8", errors="replace"))
+            result.decoded_usable_text = _is_usable_script_text(current)
+            if not result.decoded_usable_text:
+                result.warnings.append(
+                    "decoded bytes are not usable script text; byte-level "
+                    "decoding only (hash and size preserved)"
+                )
         if guard.state.limit_reached:
             result.limit_reached = guard.state.limit_reached
             if result.decoded:
@@ -403,7 +424,14 @@ class DeobfuscationEngine:
                 )
             )
         elif result.decoded:
-            result.status = DeobfuscationStatus.SUCCESS if not result.partially_decoded else DeobfuscationStatus.PARTIAL
+            if not result.decoded_usable_text:
+                # A byte decode that cannot be read as text/script is not a
+                # successful text recovery; it stays a detection observation.
+                result.status = DeobfuscationStatus.DETECTED
+            elif result.partially_decoded:
+                result.status = DeobfuscationStatus.PARTIAL
+            else:
+                result.status = DeobfuscationStatus.SUCCESS
         elif any(f.status == DeobfuscationStatus.UNSUPPORTED for f in result.findings):
             result.status = DeobfuscationStatus.UNSUPPORTED
         elif result.obfuscation_detected:

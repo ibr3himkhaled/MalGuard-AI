@@ -112,19 +112,32 @@ class TestWorkerAttachesEvidence:
         assert rebuilt is not None
         assert rebuilt.status.name == "INVALID"
 
-    def test_unvalidated_format_gets_an_explicit_not_checked_record(
+    def test_script_text_gets_a_validated_structural_record(
         self, tmp_path: Path
     ) -> None:
         target = tmp_path / "benign.ps1"
         target.write_bytes(b'Write-Host "hello world"\n')
         result = _run(_job("script", target))[-1]
         structural = result["structural"]
-        assert structural["status"] == "not_checked"
+        assert structural["status"] == "validated"
+        assert structural["downstream_eligible"] is True
+        assert structural["complete"] is True
+        # The validator ran, so per-file structural evidence is present.
+        assert [c["name"] for c in structural["checks"]] == [
+            "non_empty",
+            "text_content",
+            "has_content",
+        ]
+        assert all(c["passed"] for c in structural["checks"])
+
+    def test_binary_script_is_invalid_and_ineligible(self, tmp_path: Path) -> None:
+        target = tmp_path / "blob.ps1"
+        target.write_bytes(b"\x00\x01\x02\x00\xff" * 16)
+        result = _run(_job("script", target))[-1]
+        structural = result["structural"]
+        assert structural["status"] == "invalid"
         assert structural["downstream_eligible"] is False
-        assert structural["complete"] is False
-        # No validator ran, so there is no per-file structural evidence:
-        # the record says so instead of implying validity.
-        assert structural["checks"] == []
+        assert any(not c["passed"] for c in structural["checks"])
 
     def test_validated_pe_claim_is_eligible_and_envelope_complete(
         self, tmp_path: Path

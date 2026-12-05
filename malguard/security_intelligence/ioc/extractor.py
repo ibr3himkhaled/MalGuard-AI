@@ -18,9 +18,11 @@ automatic contact with extracted indicators.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlparse
 
 from malguard.security_intelligence.ioc.models import IOC, IndicatorType, ValidationStatus
 from malguard.security_intelligence.ioc.normalizer import IOCNormalizer, deduplicate_iocs
@@ -55,6 +57,56 @@ _NON_INDICATOR_URLS = frozenset(
 
 def _is_non_indicator_url(value: str) -> bool:
     return value.strip().lower() in _NON_INDICATOR_URLS
+
+
+#: Bare ``name.tld`` tokens where the TLD is also a common source-file
+#: extension. ``routes.py`` and ``database.py`` are filenames in script text,
+#: not Paraguay domains; keeping the list narrow means ordinary country
+#: domains are still extracted. A real ``example.py`` URL is unaffected
+#: because URL indicators are validated on the full URL, not this path.
+_AMBIGUOUS_FILE_TLDS = frozenset({"py", "sh", "pl", "cc", "md"})
+
+#: Hosts that name the local machine. Reserved test domains keep their
+#: existing extraction behaviour (the project's tests use them as observable
+#: indicators); only actual local-machine names are excluded.
+_LOCAL_HOST_SUFFIXES = (".local", ".localhost")
+
+
+def _is_local_or_placeholder_host(value: str) -> bool:
+    """Whether a URL/IP names local, private, or placeholder infrastructure."""
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        return False
+    return _is_local_or_placeholder_name(host)
+
+
+def _is_local_or_placeholder_name(host: str) -> bool:
+    host = host.strip().strip("[]").lower().rstrip(".")
+    if host in {"localhost", "0.0.0.0", "::1"}:
+        return True
+    if any(host.endswith(suffix) for suffix in _LOCAL_HOST_SUFFIXES):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return bool(
+        address.is_loopback
+        or address.is_private
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_reserved
+        or address.is_unspecified
+    )
+
+
+def _is_ambiguous_filename_domain(value: str) -> bool:
+    """A bare ``name.ext`` whose extension is a common source-file suffix."""
+    return value.rsplit(".", 1)[-1].lower() in _AMBIGUOUS_FILE_TLDS
 
 
 @dataclass
@@ -122,7 +174,7 @@ class IOCExtractor:
             if len(iocs) >= max_iocs:
                 break
             url = match.group(0)
-            if _is_non_indicator_url(url):
+            if _is_non_indicator_url(url) or _is_local_or_placeholder_host(url):
                 continue
             ioc = IOC(
                 indicator_type=IndicatorType.URL,
@@ -147,6 +199,10 @@ class IOCExtractor:
             if any(s <= start < e for s, e in url_spans):
                 continue  # already captured as part of a URL
             domain = match.group(0)
+            if _is_local_or_placeholder_name(domain) or _is_ambiguous_filename_domain(
+                domain
+            ):
+                continue
             ioc = IOC(
                 indicator_type=IndicatorType.DOMAIN,
                 original_value=domain,
@@ -166,6 +222,8 @@ class IOCExtractor:
             if len(iocs) >= max_iocs:
                 break
             ip = match.group(0)
+            if _is_local_or_placeholder_name(ip):
+                continue
             ioc = IOC(
                 indicator_type=IndicatorType.IPV4,
                 original_value=ip,
@@ -293,7 +351,12 @@ class IOCExtractor:
                 for url in urls:
                     if len(iocs) >= max_iocs:
                         break
-                    if isinstance(url, str) and url and not _is_non_indicator_url(url):
+                    if (
+                        isinstance(url, str)
+                        and url
+                        and not _is_non_indicator_url(url)
+                        and not _is_local_or_placeholder_host(url)
+                    ):
                         iocs.append(
                             IOC(
                                 indicator_type=IndicatorType.URL,
@@ -313,7 +376,7 @@ class IOCExtractor:
                 for ip in ips:
                     if len(iocs) >= max_iocs:
                         break
-                    if isinstance(ip, str) and ip:
+                    if isinstance(ip, str) and ip and not _is_local_or_placeholder_name(ip):
                         iocs.append(
                             IOC(
                                 indicator_type=IndicatorType.IPV4,
@@ -333,7 +396,12 @@ class IOCExtractor:
                 for domain in domains:
                     if len(iocs) >= max_iocs:
                         break
-                    if isinstance(domain, str) and domain:
+                    if (
+                        isinstance(domain, str)
+                        and domain
+                        and not _is_local_or_placeholder_name(domain)
+                        and not _is_ambiguous_filename_domain(domain)
+                    ):
                         iocs.append(
                             IOC(
                                 indicator_type=IndicatorType.DOMAIN,

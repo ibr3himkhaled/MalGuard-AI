@@ -146,8 +146,9 @@ def test_reference_engine_map_counts_five_engines_not_six():
     """``ioc_extractor`` evidence is the ``ioc`` slot, not an extra engine.
 
     The reference analysis reported 3/6 because the IOC producer name and the
-    IOC engine slot were both counted. The map has five engines and two of
-    them completed; the denominator must say five.
+    IOC engine slot were both counted. The inventory still has five slots, but
+    unsupported and not-applicable engines are not candidates to complete: the
+    execution denominator is the two engines that actually applied.
     """
     assessment = ExtendedRiskEngine().assess(
         {},
@@ -164,15 +165,21 @@ def test_reference_engine_map_counts_five_engines_not_six():
         engine_statuses={
             "yara": EngineStatus.COMPLETED_NO_FINDINGS.value,
             "ioc": EngineStatus.COMPLETED_WITH_FINDINGS.value,
-            "capa": EngineStatus.TIMEOUT.value,
-            "attck": EngineStatus.SKIPPED_DEPENDENCY_FAILED.value,
+            "capa": EngineStatus.UNSUPPORTED_INPUT.value,
+            "attck": EngineStatus.NOT_APPLICABLE.value,
             "misp": EngineStatus.NOT_CONFIGURED.value,
         },
     )
 
     assert assessment.coverage["engines_total"] == 5
+    assert assessment.coverage["engines_configured_total"] == 2
     assert assessment.coverage["engines_completed"] == 2
-    assert assessment.coverage["engine_execution"] == "minimal"
+    assert assessment.coverage["engine_execution"] == "full"
+    assert assessment.coverage["engines_excluded"] == {
+        "capa": EngineStatus.UNSUPPORTED_INPUT.value,
+        "attck": EngineStatus.NOT_APPLICABLE.value,
+        "misp": EngineStatus.NOT_CONFIGURED.value,
+    }
     assert "ioc_extractor" not in assessment.engine_results
     assert "ioc" in assessment.engine_results
 
@@ -194,6 +201,31 @@ def test_coverage_keeps_failure_statuses_distinct_and_not_completed():
     assert assessment.coverage["engines_total"] == 5
     assert assessment.coverage["engines_completed"] == 0
     assert assessment.coverage["engine_execution"] == "none"
+
+
+def test_reference_apk_statuses_count_only_configured_engines() -> None:
+    """The reference run: yara/ioc ran, CAPA unsupported, ATT&CK N/A, MISP absent."""
+    assessment = ExtendedRiskEngine().assess(
+        {},
+        None,
+        baseline_risk_result=_baseline(),
+        engine_statuses={
+            "yara": EngineStatus.COMPLETED_NO_FINDINGS.value,
+            "ioc": EngineStatus.COMPLETED_NO_FINDINGS.value,
+            "capa": EngineStatus.UNSUPPORTED_INPUT.value,
+            "attck": EngineStatus.NOT_APPLICABLE.value,
+            "misp": EngineStatus.NOT_CONFIGURED.value,
+        },
+        file_type="apk",
+    )
+
+    assert assessment.coverage["engines_completed"] == 2
+    assert assessment.coverage["engines_total"] == 5
+    assert assessment.coverage["engines_configured_total"] == 2
+    assert assessment.coverage["engine_execution"] == "full"
+    assert assessment.coverage["evidence_collection"] == "empty"
+    assert assessment.evidence_coverage == "full"
+    assert not any("engine coverage is" in lim for lim in assessment.limitations)
 
 
 def _match_set(imports: dict[str, list[str]]):
@@ -276,3 +308,57 @@ def test_dll_only_match_counts_one() -> None:
     # A module match must read as the module, not as a fabricated dll!dll import.
     assert "advapi32.dll [SUSPICIOUS_DLLS]" in finding.description
     assert "advapi32.dll!advapi32.dll" not in finding.description
+
+
+def test_informational_observation_is_kept_at_zero_points() -> None:
+    """A deobfuscation/string observation is context, not threat evidence."""
+    informational = Evidence(
+        evidence_id="ev_info",
+        analysis_id="test",
+        engine="deobfuscator",
+        component="static_deobfuscation",
+        finding_type="deobfuscation_status",
+        description="Static deobfuscation status: detected",
+        severity="informational",
+        confidence=ConfidenceLevel.MODERATE_STATIC,
+    )
+    assessment = ExtendedRiskEngine().assess(
+        {},
+        None,
+        baseline_risk_result=_baseline(),
+        evidence=[informational],
+    )
+
+    row = next(r for r in assessment.evidence_breakdown if r["evidence_id"] == "ev_info")
+    assert row["points"] == 0.0
+    assert "ev_info" not in assessment.scoring_evidence_ids
+
+
+def test_no_model_result_never_claims_enforcement() -> None:
+    assessment = ExtendedRiskEngine().assess({}, None, baseline_risk_result=_baseline())
+
+    assert assessment.enforcement_state == "not_available"
+    assert assessment.report_only is False
+
+
+def test_analysis_complete_requires_structural_validation_not_just_engines() -> None:
+    completed = EngineStatus.COMPLETED_NO_FINDINGS.value
+    statuses = {"yara": completed, "ioc": completed}
+    complete_extraction = {"status": "complete", "extraction_error": None}
+
+    without_structural = ExtendedRiskEngine().assess(
+        {}, None, baseline_risk_result=_baseline(),
+        engine_statuses=statuses, extraction=complete_extraction,
+    )
+    assert without_structural.coverage["structural_validation"] == "not_checked"
+    assert without_structural.analysis_complete is False
+    # The configured-engine dimension is still full, and stays separate.
+    assert without_structural.evidence_coverage == "full"
+
+    with_structural = ExtendedRiskEngine().assess(
+        {}, None, baseline_risk_result=_baseline(),
+        engine_statuses=statuses, extraction=complete_extraction,
+        structural={"status": "validated", "complete": True},
+    )
+    assert with_structural.coverage["structural_validation"] == "validated"
+    assert with_structural.analysis_complete is True

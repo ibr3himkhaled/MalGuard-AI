@@ -15,6 +15,7 @@ from malguard.api.presentation import build_analysis_response
 from malguard.api.routes.health import SERVICE_VERSION
 from malguard.common.constants import ALL_EXTENSIONS, FileType
 from malguard.common.display import outcome_label
+from malguard.common.redaction import redact_paths
 from malguard.dashboard.observability import (
     render_safe_consistency,
     render_safe_diagnostics,
@@ -722,12 +723,12 @@ async def analysis_detail(request: Request, analysis_id: str):
         "analysis_detail.html",
         {
             "result": _render_safe_response(response),
-            "security_intelligence": (
+            "security_intelligence": redact_paths(
                 (result.analysis_evidence or {}).get("security_intelligence")
                 if isinstance(result.analysis_evidence, dict)
                 else None
             ),
-            "deobfuscation": (
+            "deobfuscation": redact_paths(
                 getattr(result, "deobfuscation", None)
                 or (
                     (result.analysis_evidence or {}).get("deobfuscation")

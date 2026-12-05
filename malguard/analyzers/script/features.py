@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import re
 from pathlib import Path
+from typing import Any
 
 from malguard.common.types import FeatureAccumulator, FeatureVector
 from malguard.common.utils.logger import get_logger
@@ -83,6 +84,46 @@ NETWORK_PATTERNS: list[re.Pattern] = [
     re.compile(r'HttpWebRequest', re.I),
 ]
 
+#: A loopback/local/private/placeholder endpoint is not external network
+#: infrastructure. It is still reported in the language evidence, but it does
+#: not add a network indicator just because it parses like a URL or IP.
+_LOCAL_HOST_SUFFIXES = (".local", ".localhost")
+
+
+def _is_external_endpoint(value: str) -> bool:
+    from urllib.parse import urlparse
+
+    candidate = value.strip().strip("\"'()[]{}")
+    if candidate.startswith(("http://", "https://")):
+        try:
+            host = (urlparse(candidate).hostname or "").lower()
+        except ValueError:
+            return False
+        if not host:
+            return False
+    else:
+        host = candidate.lower()
+    if host in {"localhost", "0.0.0.0", "::1"}:
+        return False
+    if any(host.endswith(suffix) for suffix in _LOCAL_HOST_SUFFIXES):
+        return False
+    if "%" in host or host.startswith("<"):
+        return False
+    try:
+        import ipaddress
+
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return not (
+        address.is_loopback
+        or address.is_private
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_reserved
+        or address.is_unspecified
+    )
+
 
 def extract_script_features(
     file_path: Path, *, defaults_out: set[str] | None = None
@@ -127,6 +168,10 @@ def extract_script_features(
         "has_iex": False,
         "has_download": False,
         "has_exec": False,
+        "script_language": "unknown",
+        "script_language_confidence": 0.0,
+        "script_language_evidence": "",
+        "dangerous_cmdlet_evidence": "",
     }
 
     def _set(name: str, value: object) -> None:
@@ -164,45 +209,42 @@ def extract_script_features(
 
     ext = file_path.suffix.lower()
 
-    if ext == ".ps1":
+    # Content-first language detection. The extension is consulted only when
+    # the bytes carry no language evidence of their own; it never overrides
+    # content and never turns an empty/unknown body into a detected language.
+    detected, language_confidence, language_evidence = _detect_language(content, file_path.name)
+    scan_language = detected
+    if scan_language == "unknown":
+        # The structural/language result stays "unknown"; the scan table may
+        # still use the declared extension so an unknown-but-named script does
+        # not silently lose its language-specific feature measurements.
+        scan_language = _EXTENSION_LANGUAGE.get(ext, "unknown")
+    _set("script_language", detected)
+    _set("script_language_confidence", round(language_confidence, 6))
+    _set("script_language_evidence", language_evidence)
+
+    if scan_language == "powershell":
         cmdlets = _analyze_powershell(text)
         _set("dangerous_cmdlet_count", cmdlets["dangerous_count"])
         _set("has_iex", cmdlets["has_iex"])
         _set("has_download", cmdlets["has_download"])
         _set("has_exec", cmdlets["has_exec"])
         _set("obfuscation_score", cmdlets["obfuscation_score"])
-
-    elif ext in (".bat", ".cmd"):
-        dangerous_count = 0
-        for cmd in DANGEROUS_BAT_COMMANDS:
-            count = len(re.findall(rf"\b{re.escape(cmd)}\b", text, re.I))
-            dangerous_count += count
-        _set("dangerous_cmdlet_count", dangerous_count)
-
-    elif ext == ".vbs":
-        dangerous_count = 0
-        for func in DANGEROUS_VBS_FUNCTIONS:
-            count = len(re.findall(rf"\b{re.escape(func)}\b", text, re.I))
-            dangerous_count += count
-        _set("dangerous_cmdlet_count", dangerous_count)
-
-    elif ext in (".js", ".jse"):
-        dangerous_count = 0
-        for func in DANGEROUS_JAVASCRIPT_FUNCTIONS:
-            count = len(re.findall(rf"\b{re.escape(func)}\b", text, re.I))
-            dangerous_count += count
-        _set("dangerous_cmdlet_count", dangerous_count)
-
-    elif ext == ".wsf":
-        # Value semantics unchanged: the last present keyword's count wins,
-        # exactly as before; the explicit 0 write only turns an implicit
-        # fallback zero (none of the keywords occur) into the measured
-        # observation it always was.
-        dangerous_count = 0
-        for kw in ("JavaScript", "VBScript", "JScript"):
-            if kw in text:
-                dangerous_count = len(re.findall(rf"\b{re.escape(kw)}\b", text, re.I))
-        _set("dangerous_cmdlet_count", dangerous_count)
+        _set("dangerous_cmdlet_evidence", cmdlets["evidence"])
+    elif scan_language == "batch":
+        batch = _analyze_dangerous_tokens(text, DANGEROUS_BAT_COMMANDS, "batch")
+        _set("dangerous_cmdlet_count", batch["dangerous_count"])
+        _set("dangerous_cmdlet_evidence", batch["evidence"])
+    elif scan_language == "vbscript":
+        vbs = _analyze_dangerous_tokens(text, DANGEROUS_VBS_FUNCTIONS, "vbscript")
+        _set("dangerous_cmdlet_count", vbs["dangerous_count"])
+        _set("dangerous_cmdlet_evidence", vbs["evidence"])
+    elif scan_language == "javascript":
+        js = _analyze_dangerous_tokens(
+            text, DANGEROUS_JAVASCRIPT_FUNCTIONS, "javascript"
+        )
+        _set("dangerous_cmdlet_count", js["dangerous_count"])
+        _set("dangerous_cmdlet_evidence", js["evidence"])
 
     encoded_count = 0
     for pattern in ENCODING_PATTERNS:
@@ -215,8 +257,14 @@ def extract_script_features(
 
     network_count = 0
     for pattern in NETWORK_PATTERNS:
-        matches = pattern.findall(text)
-        network_count += len(matches)
+        is_endpoint = pattern.pattern.startswith("https?://") or pattern.pattern.startswith(
+            r"\b\d"
+        )
+        for match in pattern.finditer(text):
+            value = match.group(0)
+            if is_endpoint and not _is_external_endpoint(value):
+                continue
+            network_count += 1
     _set("num_network_indicators", network_count)
     _set("has_network_indicator", network_count > 0)
 
@@ -255,6 +303,130 @@ def extract_script_features(
     return features
 
 
+def _detect_language(content: bytes, filename: str) -> tuple[str, float, str]:
+    """Content-first script language detection with a bounded evidence string.
+
+    Imported lazily: ``malguard.ml.script_features`` imports the dangerous-cmdlet
+    table from this module, so a top-level import would be circular.
+    """
+    try:
+        from malguard.ml.script_features import detect_script_type
+
+        detected, score, evidence = detect_script_type(content, filename)
+    except Exception:  # noqa: BLE001 - detection failure must not lose features
+        return "unknown", 0.0, "language detection unavailable"
+    return detected, float(score), str(evidence)[:240]
+
+
+#: Extension -> scan-table language. Used only to keep measuring a named
+#: script whose content produced no language evidence; it never sets the
+#: reported ``script_language``.
+_EXTENSION_LANGUAGE = {
+    ".ps1": "powershell",
+    ".psm1": "powershell",
+    ".psd1": "powershell",
+    ".bat": "batch",
+    ".cmd": "batch",
+    ".vbs": "vbscript",
+    ".vbe": "vbscript",
+    ".js": "javascript",
+    ".jse": "javascript",
+    ".wsf": "javascript",
+    ".py": "python",
+}
+
+#: Trailing extension used to recognize a token that is part of a file name
+#: (``cleanup.bat``), not a command invocation.
+_FILENAME_EXT_RE = re.compile(
+    r"(?i)\.(?:exe|dll|sys|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|py|txt|log|"
+    r"tmp|bak|ini|cfg|xml|json|yml|yaml|md|dat|db|zip|7z|rar|tar|gz|msi|scr)$"
+)
+
+#: Matches a token appearing as the last path segment (``C:\\tools\\del.bat``).
+_PATH_PREFIX_CHARS = frozenset("\\/")
+
+_MAX_OBSERVATIONS = 12
+
+
+def _analyze_dangerous_tokens(
+    text: str, tokens: set[str], language: str
+) -> dict[str, Any]:
+    """Count real invocations of dangerous tokens and record every match.
+
+    A match is classified, not silently dropped: ``comment``, ``string``,
+    ``help``, ``filename``, ``encoded`` or ``invocation``. Only ``invocation``
+    contributes to the count, so a token merely named in a comment, a help
+    banner, a path, or an encoded blob cannot inflate the score. The
+    observations (bounded, deduplicated) are returned as a single string so
+    they can travel in the scalar feature vector.
+    """
+    observations: list[str] = []
+    seen: set[str] = set()
+    invocation_count = 0
+    lines = text.splitlines()
+
+    for token in sorted(tokens):
+        pattern = re.compile(rf"\b{re.escape(token)}\b", re.I)
+        for match in pattern.finditer(text):
+            line_no = text.count("\n", 0, match.start()) + 1
+            line = lines[line_no - 1] if line_no <= len(lines) else ""
+            classification = _classify_token_match(
+                line, match.start() - (text.rfind("\n", 0, match.start()) + 1)
+            )
+            if classification == "invocation":
+                invocation_count += 1
+            key = f"{token}@{line_no}:{classification}"
+            if key in seen:
+                continue
+            seen.add(key)
+            if len(observations) < _MAX_OBSERVATIONS:
+                context = line.strip()[:80]
+                observations.append(f"{key} {context}".strip())
+            if classification != "invocation":
+                continue
+
+    evidence = " | ".join(observations)
+    return {"dangerous_count": invocation_count, "evidence": evidence[:600]}
+
+
+def _classify_token_match(line: str, offset: int) -> str:
+    """Classify one token match inside its own line."""
+    if not line:
+        return "invocation"
+    stripped = line.lstrip()
+    lead = len(line) - len(stripped)
+    lowered = stripped.lower()
+
+    comment_prefixes = ("rem ", "rem\t", "::", "#", "//", "'")
+    if lowered.startswith(comment_prefixes) and offset >= lead:
+        return "comment"
+    # Inline batch comment after a command: ``echo x & rem rm -rf``
+    for marker in (" rem ", " :: "):
+        pos = lowered.find(marker)
+        if pos != -1 and offset >= lead + pos + len(marker):
+            return "comment"
+
+    before = line[:offset]
+    after = line[offset:]
+    if before.endswith(("\\", "/")):
+        return "filename"
+    token_end = re.match(r"\S+", after)
+    if token_end and _FILENAME_EXT_RE.search(token_end.group(0)):
+        return "filename"
+    if re.search(r"\s/\?\s*$", after) or re.search(r"\s/\?$", line):
+        return "help"
+
+    # Quoted string membership: an odd number of unescaped quotes before the
+    # token means the token sits inside a string literal.
+    quote_count = before.count('"') + before.count("'")
+    if quote_count % 2 == 1:
+        return "string"
+
+    if re.search(r"(?i)(?:-enc(?:odedcommand)?\b|frombase64string)", before):
+        return "encoded"
+    return "invocation"
+
+
 def _analyze_powershell(text: str) -> dict:
     result = {
         "dangerous_count": 0,
@@ -262,11 +434,14 @@ def _analyze_powershell(text: str) -> dict:
         "has_download": False,
         "has_exec": False,
         "obfuscation_score": 0.0,
+        "evidence": "",
     }
 
-    for cmdlet in DANGEROUS_POWERSHELL_CMDLETS:
-        count = len(re.findall(rf"\b{re.escape(cmdlet)}\b", text, re.I))
-        result["dangerous_count"] += count
+    scanned = _analyze_dangerous_tokens(
+        text, DANGEROUS_POWERSHELL_CMDLETS, "powershell"
+    )
+    result["dangerous_count"] = scanned["dangerous_count"]
+    result["evidence"] = scanned["evidence"]
 
     lowered = text.lower()
     result["has_iex"] = (

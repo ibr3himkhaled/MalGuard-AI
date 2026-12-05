@@ -218,7 +218,9 @@ def test_apk_inventory_keeps_unsupported_and_not_applicable_states(tmp_path):
 
 def test_pipeline_reports_each_engine_status_honestly(tmp_path):
     path = tmp_path / "demo.txt"
-    path.write_bytes(b"beacon malguard-test.invalid 192.0.2.10")
+    # The demo YARA rule needs the reserved markers; the routable address is
+    # the one the IOC stage may report (documentation IPs are filtered).
+    path.write_bytes(b"beacon malguard-test.invalid 192.0.2.10 93.184.216.34")
 
     service = SecurityIntelligenceService()
     service.yara_scanner = YaraScanner(rule_manager=build_demo_rule_manager())

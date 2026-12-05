@@ -168,6 +168,7 @@ class SecurityIntelligenceService:
         deobfuscation_result: dict[str, Any] | None = None,
         worker_enrichment: dict[str, Any] | None = None,
         extraction: dict[str, Any] | None = None,
+        structural: dict[str, Any] | None = None,
     ) -> SecurityIntelligenceResult:
         """Run all applicable engines and produce a complete intelligence result.
 
@@ -296,6 +297,7 @@ class SecurityIntelligenceService:
             engine_statuses=effective_statuses,
             extraction=extraction,
             file_type=file_type,
+            structural=structural,
         )
 
         # ---- Model explanation (Layer A) ---------------------------------
@@ -598,6 +600,10 @@ class SecurityIntelligenceService:
         decoded = deobfuscation_result.get("decoded_content")
         if not decoded or not deobfuscation_result.get("decoded"):
             return []
+        if deobfuscation_result.get("decoded_usable_text") is False:
+            # Byte-level decode, not recovered text: there is no script text
+            # to scan for indicators.
+            return []
         if not isinstance(decoded, str):
             return []
         return self.ioc_extractor.extract_from_text(
@@ -654,13 +660,11 @@ class SecurityIntelligenceService:
         if status == "not_detected" and not deob.get("obfuscation_detected"):
             return
         severity = "informational"
-        if status in {"partial", "unsupported", "limit_reached"}:
-            severity = "low"
-        if status == "failed":
-            severity = "medium"
         desc = f"Static deobfuscation status: {status}"
         if deob.get("techniques_applied"):
             desc += f"; techniques={','.join(deob.get('techniques_applied') or [])}"
+        if deob.get("decoded") and deob.get("decoded_usable_text") is False:
+            desc += "; decoded bytes were not usable text (byte-level decode only)"
         store.add(
             Evidence(
                 evidence_id=collector._next_id(),

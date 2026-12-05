@@ -83,9 +83,8 @@ from malguard.security_intelligence.ioc.validator import IOCValidator
 from malguard.security_intelligence.pipeline import SecurityIntelligenceService
 
 #: APK static inference through the experimental v0.3.0 candidate.
-#: The ``src`` directory is not a package, so it is added to sys.path lazily
-#: when the APK service is first needed. This keeps the executor importable
-#: without the experimental module on the path.
+#: Imported lazily so the executor stays importable without the experimental
+#: module's heavier dependencies for deployments that never scan APKs.
 _APK_INFERENCE_SERVICE = None
 
 #: Script static inference through the experimental v0.1.0 candidate.
@@ -101,14 +100,7 @@ def _apk_inference_service():
     """
     global _APK_INFERENCE_SERVICE
     if _APK_INFERENCE_SERVICE is None:
-        import sys
-        from pathlib import Path
-
-        if not getattr(sys, "frozen", False):
-            _src = str(Path(__file__).resolve().parents[3] / "src")
-            if _src not in sys.path:
-                sys.path.insert(0, _src)
-        from mobile.apk_inference import ApkInferenceService
+        from malguard.mobile.apk_inference import ApkInferenceService
 
         _APK_INFERENCE_SERVICE = ApkInferenceService()
     return _APK_INFERENCE_SERVICE
@@ -123,14 +115,7 @@ def _script_inference_service():
     """
     global _SCRIPT_INFERENCE_SERVICE
     if _SCRIPT_INFERENCE_SERVICE is None:
-        import sys
-        from pathlib import Path
-
-        if not getattr(sys, "frozen", False):
-            _src = str(Path(__file__).resolve().parents[3] / "src")
-            if _src not in sys.path:
-                sys.path.insert(0, _src)
-        from mobile.script_inference import ScriptInferenceService
+        from malguard.mobile.script_inference import ScriptInferenceService
 
         _SCRIPT_INFERENCE_SERVICE = ScriptInferenceService()
     return _SCRIPT_INFERENCE_SERVICE
@@ -707,10 +692,19 @@ class AnalysisExecutor:
 
             inference_start = time.monotonic()
 
-            ml_result, ml_error, ml_outcome = self._predict(
-                features, job.file_type, job.file_name, job.storage_path,
-                worker_enrichment=worker_enrichment,
-            )
+            # Script inference is a text stage: it must not run on an upload
+            # whose structure was never verified. The worker records the
+            # structural result; when it is anything other than VALIDATED the
+            # model is withheld with the exact reason instead of scoring bytes
+            # that are empty, binary, or of unknown structure.
+            withheld_reason = self._structural_withhold_reason(job.file_type, outcome)
+            if withheld_reason is not None:
+                ml_result, ml_error, ml_outcome = None, withheld_reason, "withheld"
+            else:
+                ml_result, ml_error, ml_outcome = self._predict(
+                    features, job.file_type, job.file_name, job.storage_path,
+                    worker_enrichment=worker_enrichment,
+                )
             inference_duration = time.monotonic() - inference_start
             self._record_ml_outcome(trace, ml_outcome, ml_result, ml_error)
             pe_subtype = self._pe_subtype(features, job.file_type)
@@ -755,6 +749,7 @@ class AnalysisExecutor:
                     deobfuscation_result=deobfuscation_result,
                     worker_enrichment=worker_enrichment,
                     extraction=outcome.extraction,
+                    structural=outcome.structural,
                 )
             except Exception:  # noqa: BLE001 - never fail analysis on SI
                 logger.exception(
@@ -1099,6 +1094,33 @@ class AnalysisExecutor:
             outcome.error,
         )
         raise _WorkerRejection(outcome.error or f"analysis {kind}", worker_error_kind=kind)
+
+    @staticmethod
+    def _structural_withhold_reason(
+        file_type: str, outcome: WorkerOutcome | None
+    ) -> str | None:
+        """Reason to withhold ML, or ``None`` when the structure is verified.
+
+        Only ``script`` is gated here. Its dedicated model is a text scorer and
+        the pipeline has no other check that the upload was text before it is
+        handed over. ``VALIDATED`` is the only structural state that means the
+        bytes were verified; every other state (including an absent record)
+        withholds with its own named reason rather than scoring blind.
+        """
+        if file_type != "script":
+            return None
+        structural = getattr(outcome, "structural", None)
+        if not isinstance(structural, dict):
+            return "structural validation not performed; script ML withheld"
+        status = str(structural.get("status") or "not_checked")
+        complete = bool(structural.get("complete", False))
+        eligible = bool(structural.get("downstream_eligible", False))
+        if status == "validated" and eligible:
+            return None
+        return (
+            f"ML inference withheld: script structural validation is {status} "
+            f"(complete={complete}, downstream_eligible={eligible})"
+        )
 
     def _predict(
         self,
@@ -2669,11 +2691,22 @@ class AnalysisExecutor:
                 after_stage="worker",
             )
         elif structural.get("status") is not None:
+            status = str(structural.get("status"))
+            # A state is not an outcome: "not checked" and "unsupported" did
+            # not complete validation, and an invalid/indeterminate run failed
+            # it. Only VALIDATED is a completed structural stage.
+            kind = {
+                "validated": EventKind.COMPLETED,
+                "invalid": EventKind.FAILED,
+                "indeterminate": EventKind.FAILED,
+                "not_checked": EventKind.WITHHELD,
+                "unsupported": EventKind.UNAVAILABLE,
+            }.get(status, EventKind.INFO)
             trace.record(
                 TraceStage.STRUCTURAL_VALIDATION,
-                EventKind.COMPLETED,
+                kind,
                 "structural evidence recorded",
-                structural_status=str(structural.get("status")),
+                structural_status=status,
                 complete=bool(structural.get("complete", False)),
                 downstream_eligible=bool(structural.get("downstream_eligible", False)),
             )

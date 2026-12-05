@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 
 from config.settings import settings
 from malguard.api.analysis_store import analysis_store
+from malguard.common.redaction import redact_paths
 from malguard.common.utils.hash_utils import sha256_bytes
 from malguard.common.utils.logger import get_logger
 from malguard.core.exceptions import FileTooLarge
@@ -257,7 +258,7 @@ async def yara_scan(request: Request, file: UploadFile):
         return JSONResponse(
             content={
                 **result,
-                "evidence": [e.to_dict() for e in result["evidence"]],
+                "evidence": [redact_paths(e.to_dict()) for e in result["evidence"]],
                 "correlation_id": _si_correlation_id(request),
             }
         )
@@ -975,7 +976,7 @@ async def explain_analysis(request: Request, analysis_id: str):
             "risk_assessment": risk_payload,
             "correlation_id": _si_correlation_id(request),
         }
-        return JSONResponse(content=response)
+        return JSONResponse(content=redact_paths(response))
     except Exception as exc:
         return _si_exception(
             exc, error_code="si_explain_failed", request=request, capability="explain"

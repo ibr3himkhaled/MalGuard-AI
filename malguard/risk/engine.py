@@ -361,7 +361,10 @@ class RiskEngine:
                 RiskFinding(
                     factor_name="Network Indicators",
                     contribution=round(contrib, 1),
-                    description=f"Found {int(network_indicators)} network-related indicators",
+                    description=(
+                        f"Found {int(network_indicators)} external (non-local) "
+                        "network-related indicator(s)"
+                    ),
                     severity=Severity.MEDIUM,
                     category="network",
                 )
@@ -411,11 +414,21 @@ class RiskEngine:
         dangerous_cmdlets = features.get("dangerous_cmdlet_count", 0)
         if isinstance(dangerous_cmdlets, (int, float)) and dangerous_cmdlets > 0:
             contrib = min(dangerous_cmdlets * 3.0, 18.0)
+            language = features.get("script_language")
+            if not isinstance(language, str) or not language or language == "unknown":
+                language = "script"
+            description = (
+                f"Uses {int(dangerous_cmdlets)} dangerous {language} "
+                "command(s) in invocation position"
+            )
+            evidence = features.get("dangerous_cmdlet_evidence")
+            if isinstance(evidence, str) and evidence:
+                description += f": {evidence}"
             factors.append(
                 RiskFinding(
                     factor_name="Dangerous Cmdlets",
                     contribution=round(contrib, 1),
-                    description=f"Uses {int(dangerous_cmdlets)} dangerous PowerShell cmdlets",
+                    description=description,
                     severity=Severity.HIGH if dangerous_cmdlets > 3 else Severity.MEDIUM,
                     category="behavioral",
                 )

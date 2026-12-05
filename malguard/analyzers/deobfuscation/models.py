@@ -100,6 +100,10 @@ class DeobfuscationResult:
     status: DeobfuscationStatus = DeobfuscationStatus.NOT_DETECTED
     obfuscation_detected: bool = False
     decoded: bool = False
+    #: True when the decoded bytes also look like usable text. ``decoded``
+    #: alone only says a transformation produced bytes; a binary blob decoded
+    #: as latin-1 is not recovered script text.
+    decoded_usable_text: bool = True
     partially_decoded: bool = False
     decoded_content: str | None = None
     decoded_hash: str | None = None
@@ -120,7 +124,7 @@ class DeobfuscationResult:
 
     @property
     def has_decoded_content(self) -> bool:
-        return bool(self.decoded_content and self.decoded)
+        return bool(self.decoded_content and self.decoded and self.decoded_usable_text)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -131,6 +135,7 @@ class DeobfuscationResult:
             "status": self.status.value,
             "obfuscation_detected": self.obfuscation_detected,
             "decoded": self.decoded,
+            "decoded_usable_text": self.decoded_usable_text,
             "partially_decoded": self.partially_decoded,
             "decoded_content": self.decoded_content,
             "decoded_hash": self.decoded_hash,

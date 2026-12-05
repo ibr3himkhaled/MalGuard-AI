@@ -19,6 +19,7 @@ from malguard.api.analysis_store import analysis_store
 from malguard.api.presentation import build_analysis_response
 from malguard.api.routes.health import SERVICE_VERSION
 from malguard.common.constants import ALL_EXTENSIONS, FileType
+from malguard.common.redaction import redact_paths
 from malguard.dashboard.presentation import build_capabilities
 from malguard.dashboard.routes import (
     _capability_label,
@@ -212,7 +213,7 @@ async def ui_analysis(request: Request, analysis_id: str) -> dict[str, Any]:
 
     return {
         "result": _render_safe_response(response),
-        "security_intelligence": (
+        "security_intelligence": redact_paths(
             (result.analysis_evidence or {}).get("security_intelligence")
             if isinstance(result.analysis_evidence, dict)
             else None

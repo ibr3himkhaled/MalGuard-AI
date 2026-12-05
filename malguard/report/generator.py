@@ -13,6 +13,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from config.settings import settings
 from malguard.common.constants import EVIDENCE_MODEL_SIGNAL
 from malguard.common.display import outcome_label, static_analysis, static_analysis_label
+from malguard.common.redaction import redact_host_paths
 from malguard.common.types import AnalysisResult
 from malguard.common.utils.file_utils import safe_ensure_dir
 from malguard.ml.capability_view import (
@@ -48,7 +49,7 @@ def _text(value: object) -> str:
     made reportlab attempt to load an image and the entire report 500'd. Escaping
     keeps the name visible as literal text, which is what a report should show.
     """
-    return _xml_escape(str(value))
+    return _xml_escape(redact_host_paths(str(value)))
 
 
 class ReportGenerator:

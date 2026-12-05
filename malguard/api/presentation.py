@@ -19,6 +19,7 @@ from malguard.api.schemas import (
     RiskFindingSchema,
 )
 from malguard.common.display import static_analysis, static_analysis_label
+from malguard.common.redaction import redact_paths
 from malguard.common.types import AnalysisResult
 
 
@@ -85,7 +86,7 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
     risk = result.risk_result
     static_status, static_reason = static_analysis(result)
 
-    return AnalysisResponse(
+    response = AnalysisResponse(
         analysis_id=analysis_id,
         status=result.status,
         verdict=result.verdict,
@@ -163,16 +164,21 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
             result.authenticode if result.file_type == "pe" else None
         ),
         # M11 observability: pass the already-bounded, already-versioned
-        # payloads through untouched. An absent field stays None; nothing is
-        # synthesized here, and none of these can change the verdict above.
+        # payloads through. An absent field stays None; nothing is synthesized
+        # here, and none of these can change the verdict above.
         evidence=result.analysis_evidence,
         decision_trace=result.analysis_trace,
         feature_diagnostics=result.feature_diagnostics,
         consistency_report=result.consistency_report,
-        deobfuscation=getattr(result, "deobfuscation", None)
-        or (
-            (result.analysis_evidence or {}).get("deobfuscation")
-            if isinstance(result.analysis_evidence, dict)
-            else None
+        deobfuscation=(
+            getattr(result, "deobfuscation", None)
+            or (
+                (result.analysis_evidence or {}).get("deobfuscation")
+                if isinstance(result.analysis_evidence, dict)
+                else None
+            )
         ),
     )
+    # Redact host paths in every public string field (file name, explanation,
+    # error text, breakdown evidence), not only the observability payloads.
+    return AnalysisResponse.model_validate(redact_paths(response.model_dump()))
