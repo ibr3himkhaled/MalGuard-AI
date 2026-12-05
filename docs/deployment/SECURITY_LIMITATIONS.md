@@ -13,9 +13,9 @@ mitigation in the code today.
 
 ---
 
-## 1. Analysis runs in-process. There is no OS-level sandbox
+## 1. Analysis runs in worker processes, but there is no per-worker OS sandbox
 
-**Status: architectural, unresolved.**
+**Status: partially isolated; per-worker sandbox remains unresolved.**
 
 MalGuard parses untrusted files — PE, APK, PDF, archives, scripts — using
 third-party parsers. Those parsers are the attack surface: a malformed file that
@@ -23,7 +23,7 @@ crashes or subverts a parser executes code with the privileges of the process
 that opened it.
 
 The worker pool (`malguard/execution/pool.py`) isolates *analysis* from the API
-process. It provides:
+process in a dedicated subprocess. It provides:
 
 - a dedicated OS process per analysis, so a parser crash kills one worker and not
   the service;
@@ -36,24 +36,30 @@ process. It provides:
 - a bounded pool (`MALGUARD_MAX_CONCURRENT_ANALYSES`, default 2) with a queue
   limit (`MALGUARD_MAX_QUEUED_ANALYSES`, default 8).
 
-**What it does not provide:** no seccomp filter, no chroot, no namespace
-isolation, no capability dropping, no read-only filesystem, no network
-namespace. The worker process runs as the same UID (`10001` in the image) with
-the same filesystem access as the rest of the application, and it can reach the
-network.
+**What it does not provide:** the worker does not have a separate UID,
+seccomp profile, chroot, mount/network namespace, or per-job filesystem view.
+It inherits the service container's identity and network. The Compose service
+now drops all Linux capabilities, enables `no-new-privileges`, uses a read-only
+container root with an explicit temporary filesystem, and applies a process
+count limit. Those controls reduce container-wide privilege but do **not** make
+a compromised worker unable to access the writable data volumes or network.
 
-An exploit in a parser is therefore a compromise of the MalGuard container. The
-correct containment for that is to run the container with limits appropriate to
-the risk — the Compose file caps CPU and memory — and, if the threat model calls
-for it, a separate host or VM. That containment is the operator's responsibility,
-not something this project implements.
+An exploit in a parser can therefore compromise the MalGuard container and
+the data/network resources available to its service identity. For untrusted
+multi-tenant deployments, put the service in a dedicated host/VM or move parser
+execution to a separately authenticated worker service with a read-only sample
+handoff, no network route, per-job scratch storage and kernel-enforced CPU,
+memory, PID and filesystem limits. That per-worker isolation is not yet
+implemented by this project.
 
 ### Resource limits are application-enforced, not kernel-enforced
 
 The memory ceiling above is polled by a supervisor thread using `psutil`. A worker
 that allocates faster than the poll interval can exceed it transiently. The
-Compose `deploy.resources.limits` (`cpus`, `memory`) are the only real limits,
-and they apply to the whole container, not per analysis.
+Compose `deploy.resources.limits` (`cpus`, `memory`) are kernel-enforced at
+container scope, not per analysis; `pids_limit` also applies to the whole
+container. The supervisor's per-worker RSS ceiling remains an application
+control, not a hard per-process memory limit.
 
 ---
 
@@ -179,14 +185,19 @@ Enforced by the application, not by the kernel:
 | --- | --- | --- |
 | Upload size | 200 MB | `MALGUARD_MAX_UPLOAD_SIZE_MB` |
 | Archive nesting depth | 5 | `MALGUARD_MAX_ARCHIVE_DEPTH` |
-| Archive entry count | 10 000 | `MALGUARD_MAX_ARCHIVE_ENTRIES` |
+| Archive entry count | 1,000 | `MALGUARD_MAX_ARCHIVE_ENTRIES` |
 | Total extracted size | 512 MB | `MALGUARD_MAX_TOTAL_EXTRACTED_MB` |
-| Decompression ratio | 100× | `MALGUARD_MAX_DECOMPRESSION_RATIO` |
+| Decompression ratio | 20× | `MALGUARD_MAX_DECOMPRESSION_RATIO` |
 | Archive time budget | 15 s | `MALGUARD_ARCHIVE_TIME_BUDGET_SECONDS` |
 
-These bound the inputs the parsers see. They do not bound what a parser does with
-an input it accepts. A file well inside every limit can still exploit a parser
-bug — see §1.
+The 7z parser is pinned to `py7zr>=1.1.4` (lockfile: `1.1.4`). This
+release includes fixes for crafted-header memory exhaustion, path traversal and
+crafted COPY-stream hangs. Keep this minimum in sync with the lockfile and
+dependency audit.
+
+These application limits bound the inputs the parsers see. They do not bound
+what every parser does with an input it accepts. A file well inside every limit
+can still exploit a parser bug — see §1.
 
 ---
 
