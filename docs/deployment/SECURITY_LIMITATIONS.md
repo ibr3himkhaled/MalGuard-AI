@@ -276,10 +276,13 @@ SMTP passwords are stored as authenticated Fernet ciphertext with an enc:v1
 prefix. The Fernet key is derived with HKDF-SHA256 from MALGUARD_SECRET_KEY.
 Secrets are decrypted only for delivery and are never returned by the
 configuration API. Older unprefixed plaintext rows are migrated to ciphertext
-on first delivery; operators should rotate any SMTP password that may have
-been exposed in old backups.
+during application startup, after database bootstrap and before workers begin
+processing. In development, the application refuses to encrypt credentials
+when the session key was generated ephemerally; configure a stable
+`MALGUARD_SECRET_KEY` before saving SMTP settings. Operators should rotate any
+SMTP password that may have been exposed in old backups.
 
-Keep MALGUARD_SECRET_KEY stable while encrypted notification values exist.
+Keep `MALGUARD_SECRET_KEY` stable while encrypted notification values exist.
 Before rotating it, decrypt and re-encrypt those values under a controlled
 migration using the old and new keys. Changing it without migration makes
 stored values unreadable.
@@ -294,7 +297,26 @@ CSV feedback exports prefix formula-like text cells so spreadsheet software
 does not interpret analyst-controlled strings as formulas. JSONL exports are
 not altered.
 
-## 14. YARA ruleset rollback
+## 14. Automated dependency and source scanning
+
+CI audits the pinned Python runtime and build-tool requirements with
+`pip-audit`, and audits all frontend dependencies with `npm audit`; HIGH and
+CRITICAL advisories fail the dependency job. CodeQL runs its
+`security-extended` query suite for Python and JavaScript/TypeScript. The
+container-build job runs Trivy against the built image and publishes a
+CycloneDX SBOM plus a JSON vulnerability report as workflow artifacts.
+Dependabot proposes weekly updates for Python, npm and GitHub Actions.
+
+The first Trivy report is intentionally non-blocking until the initial image
+findings are reviewed and a deliberate severity baseline is adopted. A clean
+advisory scan does not prove package authenticity: `requirements.lock.txt`
+pins versions but is not yet a complete per-platform, hash-verified lock.
+Trivy's image SBOM describes the built container, not external runtime
+resources, mounted models, external services or data downloaded after startup.
+
+---
+
+## 15. YARA ruleset rollback
 
 The rollback endpoint currently responds with HTTP 501 and performs no state
 change. The previous implementation returned the current ruleset and recorded
