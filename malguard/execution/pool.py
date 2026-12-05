@@ -106,6 +106,7 @@ def _sandbox_command(
         "--unshare-user",
         "--unshare-net",
         "--unshare-ipc",
+        "--unshare-pid",
         "--ro-bind", "/", "/",
         "--dev", "/dev",
         "--proc", "/proc",
