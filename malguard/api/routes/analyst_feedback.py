@@ -60,8 +60,8 @@ def _csv_safe_cell(value: Any) -> Any:
     """
     if not isinstance(value, str):
         return value
-    probe = value.lstrip(" \t\r\n")
-    if value.startswith(("\t", "\r", "\n")) or (
+    probe = value.lstrip("\ufeff\x00 \t\r\n")
+    if value.startswith(("\t", "\r", "\n", "\x00", "\ufeff")) or (
         probe and probe[0] in ("=", "+", "-", "@")
     ):
         return "'" + value
