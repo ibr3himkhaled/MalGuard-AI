@@ -1,10 +1,9 @@
 #!/usr/bin/env python
 """Patch the pinned thrember wheel for the Signify 0.9 Authenticode API.
 
-The vendored thrember wheel remains byte-for-byte unchanged and SHA-256
-verified. Its preserved source backup is patched in this repository as well.
-This script applies the same narrow, verified source transformation to the
-installed package. It fails closed if the upstream source no longer matches
+The vendored thrember wheel and its preserved source backup remain unchanged
+and SHA-256 verified. This script applies a narrow, verified compatibility
+transformation only to the installed package. It fails closed if the upstream source no longer matches
 the known API boundary.
 """
 
@@ -99,7 +98,7 @@ def main() -> int:
         print(f"thrember already uses the Signify 0.9 API: {path}")
         return 0
 
-    mode = path.stat().st_mode
+    mode = path.stat().st_mode & 0o777
     fd, temporary = tempfile.mkstemp(
         prefix=".features.", suffix=".py.tmp", dir=str(path.parent)
     )
