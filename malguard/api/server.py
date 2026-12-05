@@ -70,6 +70,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # rather than a request-time error on the first upload, and recovery runs
     # only once the schema is known good.
     await run_in_threadpool(bootstrap_database)
+    # Credentials written by older versions were stored in plaintext. Encrypt
+    # them in place before the notification adapter can consume them.
+    from malguard.security.secret_encryption import encrypt_legacy_notification_secrets
+
+    migrated_secrets = await run_in_threadpool(encrypt_legacy_notification_secrets)
+    if migrated_secrets:
+        logger.warning(
+            "Encrypted %d legacy notification secret(s) at startup",
+            migrated_secrets,
+        )
     # Shipped heuristic rules live in the database-backed store the scanner
     # reads. Seeding is idempotent and never re-enables a rule an operator
     # disabled.
