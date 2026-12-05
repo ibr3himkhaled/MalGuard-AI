@@ -110,12 +110,15 @@ def _sandbox_command(
         "--dev", "/dev",
         "--proc", "/proc",
         "--tmpfs", "/tmp",
-        # Hide credentials, databases, sessions, API tokens, generated reports
-        # and all other mutable application state from the parser process.
-        "--tmpfs", "/srv/data",
-        # Bind only sample storage back into the sandbox, read-only.
+        # Bind the sample source before hiding the broader writable data
+        # directory; otherwise the source path would disappear in the namespace.
         "--ro-bind", upload_source, upload_target,
     ]
+    env_file = REPO_ROOT / ".env"
+    if env_file.is_file():
+        # Settings loads an absolute .env path. Hide it so a worker import
+        # cannot recover production DSNs or the secrets-encryption key.
+        args.extend(["--ro-bind", "/dev/null", str(env_file)])
     retention_path = Path(retention_source)
     if retention_path.is_dir():
         args.extend(["--ro-bind", retention_source, retention_target])
@@ -125,7 +128,10 @@ def _sandbox_command(
         args.extend(["--dir", "/tmp/no-retention"])
 
     args.extend([
-        "--tmpfs", "/tmp",
+        # Hide credentials, databases, sessions, API tokens, generated reports
+        # and every other mutable application record after the sample bind.
+        "--tmpfs", "/srv/data",
+        "--dir", "/tmp/malguard-worker-data",
         "--setenv", "HOME", "/tmp",
         "--setenv", "MALGUARD_DATA_DIR", "/tmp/malguard-worker-data",
         "--setenv", "MALGUARD_UPLOAD_DIR", upload_target,
