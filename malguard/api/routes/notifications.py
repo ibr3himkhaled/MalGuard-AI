@@ -177,7 +177,7 @@ async def create_notification_config(
                     NotificationConfigSecret(
                         config_id=row.id,
                         secret_key="smtp_password",
-                        encrypted_value=encrypt_secret(payload.smtp_password),
+                        encrypted_value=encrypted_smtp_password,
                     )
                 )
             db.flush()
