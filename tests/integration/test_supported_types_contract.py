@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from malguard.common.constants import FileType
+from malguard.common.constants import ALL_EXTENSIONS, FileType
 from malguard.core.analyzer_router import analyzer_router
 from malguard.core.exceptions import FileTypeNotSupported
 from malguard.core.file_type_detector import FileTypeDetector
@@ -190,6 +190,35 @@ class TestAcceptedGroupsMatchTheGate:
             ".zip", ".rar", ".7z", ".tar", ".gz",
             ".apk",
         }
+
+    def test_retired_rtf_and_odf_formats_are_rejected_end_to_end(self) -> None:
+        retired_extensions = (".rtf", ".odt", ".ods", ".odp")
+        for extension in retired_extensions:
+            assert extension not in ALL_EXTENSIONS
+            with pytest.raises(FileTypeNotSupported):
+                sanitize_upload(b"retired document payload", f"probe{extension}")
+
+        active_types = {file_type.value for file_type in FileType}
+        assert "rtf" not in active_types
+        assert "odf" not in active_types
+        with pytest.raises(FileTypeNotSupported):
+            analyzer_router.get_analyzer("rtf")
+        with pytest.raises(FileTypeNotSupported):
+            analyzer_router.get_analyzer("odf")
+
+        # A Rich Text signature in arbitrary text is no longer a family.
+        rtf = DETECTOR.detect_from_bytes(b"{\\rtf1\\ansi retired", "probe.txt")
+        assert rtf.file_type == "unknown"
+
+        # An OpenDocument ZIP encountered as a generic archive is not routed
+        # through a dedicated ODF parser.
+        odf_zip = _zip(
+            ("mimetype", "application/vnd.oasis.opendocument.text"),
+            ("content.xml", "<office:document-content/>"),
+        )
+        odf = DETECTOR.detect_from_bytes(odf_zip, "probe.zip")
+        assert odf.file_type == "archive"
+
 
     def test_each_accepted_family_has_an_analyzer(self) -> None:
         for family in ("pe", "pdf", "apk", "script", "archive"):

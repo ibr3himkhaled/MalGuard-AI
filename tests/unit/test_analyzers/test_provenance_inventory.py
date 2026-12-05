@@ -39,11 +39,9 @@ from malguard.analyzers.base import BaseAnalyzer
 from malguard.analyzers.elf.analyzer import ELFAnalyzer
 from malguard.analyzers.legacy_office.analyzer import LegacyOfficeAnalyzer
 from malguard.analyzers.msi.analyzer import MSIAnalyzer
-from malguard.analyzers.odf.analyzer import ODFAnalyzer
 from malguard.analyzers.ooxml.analyzer import OOXMLAnalyzer
 from malguard.analyzers.pdf.analyzer import PDFAnalyzer
 from malguard.analyzers.pe.analyzer import PEAnalyzer
-from malguard.analyzers.rtf.analyzer import RTFAnalyzer
 from malguard.analyzers.script.analyzer import ScriptAnalyzer
 from malguard.common.constants import (
     APK_EXTENSIONS,
@@ -51,18 +49,15 @@ from malguard.common.constants import (
     ELF_EXTENSIONS,
     LEGACY_OFFICE_EXTENSIONS,
     MSI_EXTENSIONS,
-    ODF_EXTENSIONS,
     OOXML_EXTENSIONS,
     PDF_EXTENSIONS,
     PE_EXTENSIONS,
-    RTF_EXTENSIONS,
     SCRIPT_EXTENSIONS,
 )
 from tests.conftest import (
     build_elf_bytes,
     build_legacy_office_cfb,
     build_msi_bytes,
-    build_odf_package,
 )
 from tests.unit.test_validation.test_apk_validator import build_apk_bytes
 from tests.unit.test_validation.test_pdf_validator import build_valid_pdf
@@ -180,20 +175,6 @@ INVENTORY: tuple[InventoryEntry, ...] = (
         exercised_by=("test_elf_analyzer_vector_identity",),
     ),
     InventoryEntry(
-        file_type="rtf",
-        analyzer_cls=RTFAnalyzer,
-        entry_point="inspect_rtf_file -> feature dict projected from the summary",
-        extensions=frozenset(RTF_EXTENSIONS),
-        collectors="unknown-origin",
-        reason=(
-            "token-scan summary feeds every key; the not-a-header case returns an "
-            "explicit empty summary recorded through header_valid=False, so "
-            "degenerate runs stay value-visible observations rather than policy "
-            "fills"
-        ),
-        exercised_by=("test_rtf_analyzer_vector_identity",),
-    ),
-    InventoryEntry(
         file_type="ooxml",
         analyzer_cls=OOXMLAnalyzer,
         entry_point="inspect_package -> feature dict projected from the summary",
@@ -206,19 +187,6 @@ INVENTORY: tuple[InventoryEntry, ...] = (
             "name-level policy fill exists to classify"
         ),
         exercised_by=("test_ooxml_analyzer_vector_identity",),
-    ),
-    InventoryEntry(
-        file_type="odf",
-        analyzer_cls=ODFAnalyzer,
-        entry_point="inspect_odf_package -> feature dict projected from the summary",
-        extensions=frozenset(ODF_EXTENSIONS),
-        collectors="unknown-origin",
-        reason=(
-            "same summary-projection model as ooxml: degradation is recorded in "
-            "the summary fields the vector carries directly, with no name whose "
-            "value is a policy fill"
-        ),
-        exercised_by=("test_odf_analyzer_vector_identity",),
     ),
     InventoryEntry(
         file_type="legacy_office",
@@ -259,9 +227,6 @@ def _script_sample() -> bytes:
     return b"$client = New-Object System.Net.WebClient\n" * 4
 
 
-def _rtf_sample() -> bytes:
-    return rb"{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}\f0\fs20 Hello MalGuard AI.\par}"
-
 
 def _archive_sample() -> bytes:
     buffer = io.BytesIO()
@@ -293,9 +258,7 @@ def _extension_fallback() -> dict[str, str]:
         "script": ".ps1",
         "archive": ".zip",
         "elf": ".elf",
-        "rtf": ".rtf",
         "ooxml": ".docx",
-        "odf": ".odt",
         "legacy_office": ".doc",
         "msi": ".msi",
     }
@@ -314,9 +277,7 @@ def _staged() -> dict[str, bytes]:
         "script": _script_sample(),
         "archive": _archive_sample(),
         "elf": build_elf_bytes(),
-        "rtf": _rtf_sample(),
         "ooxml": _ooxml_sample(),
-        "odf": build_odf_package("text"),
         "legacy_office": build_legacy_office_cfb((("SummaryInformation", 2),)),
         "msi": build_msi_bytes(),
     }

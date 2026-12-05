@@ -114,7 +114,7 @@ ELF_RATIONALE = (
     "elf_candidate (formerly ember_elf_candidate) trained on EMBER2024 ELF rows through the official "
     "EMBER2024 feature extractor (general, histogram, byteentropy, strings). "
     "Only ELF files are supported. Other formats (pe, apk, pdf, script, archive, "
-    "ooxml, legacy_office, rtf, odf, msi, unknown) are not supported by this "
+    "ooxml, legacy_office, msi, unknown) are not supported by this "
     "model family. The original experimental ELF candidate (elf_malware_candidate) "
     "remains inactive and is not affected by this compatibility record."
 )

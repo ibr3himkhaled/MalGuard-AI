@@ -317,56 +317,6 @@ def wait_for_analysis(
     )
 
 
-def build_odf_package(subtype: str, *, content: bytes | None = None) -> bytes:
-    """Build a deterministic, valid ODF ZIP package for analyzer tests.
-
-    The mimetype is deliberately the first, uncompressed member as required by
-    the OpenDocument package format. The fixture is synthetic and is never run.
-    """
-    import io
-    import zipfile
-
-    mimetypes = {
-        "text": "application/vnd.oasis.opendocument.text",
-        "spreadsheet": "application/vnd.oasis.opendocument.spreadsheet",
-        "presentation": "application/vnd.oasis.opendocument.presentation",
-        "graphics": "application/vnd.oasis.opendocument.graphics",
-        "formula": "application/vnd.oasis.opendocument.formula",
-    }
-    body_elements = {
-        "text": "office:text",
-        "spreadsheet": "office:spreadsheet",
-        "presentation": "office:presentation",
-        "graphics": "office:drawing",
-        "formula": "office:formula",
-    }
-    if subtype not in mimetypes:
-        raise ValueError(f"unsupported ODF fixture subtype: {subtype}")
-    mimetype = mimetypes[subtype]
-    if content is None:
-        body = body_elements[subtype]
-        content = (
-            f'<?xml version="1.0" encoding="UTF-8"?>'
-            f'<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
-            f'office:version="1.2"><office:body><{body}/></office:body></office:document-content>'
-        ).encode("utf-8")
-    manifest = (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
-        'manifest:version="1.2"><manifest:file-entry manifest:full-path="/" '
-        f'manifest:media-type="{mimetype}"/>'
-        '</manifest:manifest>'
-    ).encode("utf-8")
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        info = zipfile.ZipInfo("mimetype")
-        info.compress_type = zipfile.ZIP_STORED
-        archive.writestr(info, mimetype.encode("ascii"))
-        archive.writestr("content.xml", content)
-        archive.writestr("META-INF/manifest.xml", manifest)
-    return buffer.getvalue()
-
-
 def build_legacy_office_cfb(
     entries: tuple[tuple[str, int], ...],
     *,
