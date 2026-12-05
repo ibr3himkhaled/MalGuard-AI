@@ -33,6 +33,45 @@ def test_production_settings_refuse_http_first_run_setup() -> None:
         )
 
 
+
+@pytest.mark.parametrize(
+    "trusted_proxies",
+    ["*", "localhost", "proxy.internal.example"],
+)
+def test_trusted_proxy_setting_rejects_wildcards_and_hostnames(
+    trusted_proxies: str,
+) -> None:
+    with pytest.raises(ValidationError, match="IP addresses or CIDR networks"):
+        Settings(
+            env="development",
+            secret_key="development-test-secret-" + ("x" * 40),
+            trusted_proxies=trusted_proxies,
+        )
+
+
+def test_trusted_proxy_setting_accepts_exact_ip_and_cidr() -> None:
+    configured = Settings(
+        env="development",
+        secret_key="development-test-secret-" + ("x" * 40),
+        trusted_proxies="127.0.0.1,10.0.0.0/8,2001:db8::1",
+    )
+    assert configured.trusted_proxy_set == {
+        "127.0.0.1",
+        "10.0.0.0/8",
+        "2001:db8::1",
+    }
+
+
+def test_uvicorn_forwarded_header_allowlist_is_never_wildcard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from malguard.api.server_entry import _forwarded_allow_ips
+
+    monkeypatch.setattr(settings, "trusted_proxies", "")
+    assert _forwarded_allow_ips() == "127.0.0.1,::1"
+    monkeypatch.setattr(settings, "trusted_proxies", "10.0.0.0/8,127.0.0.1")
+    assert _forwarded_allow_ips() == "10.0.0.0/8,127.0.0.1"
+
 def test_first_run_setup_is_disabled_by_default() -> None:
     configured = Settings(
         env="development",
