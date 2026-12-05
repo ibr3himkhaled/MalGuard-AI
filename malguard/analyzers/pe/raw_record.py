@@ -50,12 +50,11 @@ from typing import Any
 
 import numpy as np
 import pefile
-from signify.authenticode import SignedPEFile
+from signify.authenticode import AuthenticodeFile
 from signify.exceptions import (
     AuthenticodeCounterSignerError,
     AuthenticodeInconsistentDigestAlgorithmError,
     AuthenticodeInvalidDigestError,
-    AuthenticodeNotSignedError,
     AuthenticodeParseError,
     AuthenticodeVerificationError,
 )
@@ -749,18 +748,18 @@ def _authenticode(
 
     M17: when the caller carries a bytes snapshot of the file (shared context),
     parsing reads from it in memory instead of reopening the file; the parse
-    semantics of :class:`~signify.authenticode.SignedPEFile` are unchanged.
+    semantics of :class:`~signify.authenticode.AuthenticodeFile` are unchanged.
 
     In addition to certificate metadata, this function verifies the
     Authenticode signature against the file contents via
-    :meth:`signify.authenticode.SignedPEFile.verify`. Signature *presence*
+    :meth:`signify.authenticode.AuthenticodeFile.verify`. Signature *presence*
     (certificates embedded) and signature *integrity* (cryptographic digest
     matches) are reported separately: a file may carry embedded certificates
     yet have an invalid signature.
 
     Verification results:
 
-    * ``valid`` -- ``SignedPEFile.verify()`` succeeded; every embedded
+    * ``valid`` -- ``AuthenticodeFile.verify()`` succeeded; every embedded
       signature verifies against the file contents.
     * ``invalid`` -- verification failed; the signature does not match the
       file contents. ``signature_reason`` carries the specific reason
@@ -791,11 +790,11 @@ def _authenticode(
         else:
             handle = io.BytesIO(data)
         with handle:
-            signed = SignedPEFile(handle)
-            signed_datas = list(signed.iter_signed_datas())
+            signed = AuthenticodeFile.from_stream(handle)
+            signed_datas = list(signed.iter_embedded_signatures())
 
             # Verify signature integrity against the file contents while the
-            # file handle is still open: SignedPEFile.verify() re-reads from
+            # file handle is still open: AuthenticodeFile.verify() re-reads from
             # the handle, so it must be called before the `with` block exits.
             signature_integrity = "not_applicable"
             signature_reason = "not_applicable"
@@ -852,7 +851,15 @@ def _authenticode(
             if subject and subject == issuer:
                 self_signed = 1
 
-        for signer in getattr(signed_data, "signer_infos", []) or []:
+        signer_info = getattr(signed_data, "signer_info", None)
+        # Signify 0.9 models one AuthenticodeSignature per signer. Retain the
+        # plural fallback for old records/test doubles, but prefer its current API.
+        signers = (
+            [signer_info]
+            if signer_info is not None
+            else list(getattr(signed_data, "signer_infos", []) or [])
+        )
+        for signer in signers:
             program_name = str(getattr(signer, "program_name", "") or "")
             if not program_name:
                 empty_program_name = 1

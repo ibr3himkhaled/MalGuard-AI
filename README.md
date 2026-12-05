@@ -70,6 +70,7 @@ python -m venv .venv && . .venv/Scripts/activate    # or bin/activate
 pip install -r requirements-toolchain.txt           # pin the installer FIRST
 pip install -r requirements.lock.txt                # run from the repo root
 pip install -e .
+python patches/patch_thrember_signify_api.py
 python -m malguard.api.server_entry --check-only    # see what it would open
 python -m malguard.api.server_entry
 ```
