@@ -8,6 +8,7 @@ from malguard.security.secret_encryption import (
     decrypt_secret,
     encrypt_secret,
     is_encrypted_secret,
+    migrate_legacy_notification_secrets,
 )
 
 
@@ -52,6 +53,46 @@ def test_tampered_secret_fails_closed(monkeypatch) -> None:
 def test_legacy_plaintext_is_readable_for_lazy_migration() -> None:
     assert decrypt_secret("legacy-plaintext") == "legacy-plaintext"
     assert not is_encrypted_secret("legacy-plaintext")
+
+
+
+def test_legacy_notification_secrets_are_migrated_idempotently(
+    monkeypatch,
+) -> None:
+    from types import SimpleNamespace
+
+    import malguard.security.secret_encryption as secret_module
+
+    monkeypatch.setattr(
+        settings, "secret_key", "migration-test-stable-secret-1234567890"
+    )
+    monkeypatch.setattr(settings, "_secret_key_ephemeral", False)
+    legacy = SimpleNamespace(encrypted_value="legacy-smtp-password")
+    already_encrypted = SimpleNamespace(
+        encrypted_value=encrypt_secret("existing-smtp-password")
+    )
+
+    class FakeSession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+        def execute(self, _statement):
+            return self
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return [legacy, already_encrypted]
+
+    monkeypatch.setattr(secret_module, "session_scope", FakeSession)
+
+    assert migrate_legacy_notification_secrets() == 1
+    assert decrypt_secret(legacy.encrypted_value) == "legacy-smtp-password"
+    assert decrypt_secret(already_encrypted.encrypted_value) == "existing-smtp-password"
 
 
 def test_encryption_requires_a_strong_application_secret(monkeypatch) -> None:
