@@ -293,9 +293,16 @@ async def change_password(payload: PasswordChangeRequest, request: Request) -> R
     # A password change must not leave stolen sessions alive. The caller's own
     # session is revoked too, so the client is forced to log in again.
     revoked = await asyncio.to_thread(session_store.revoke_for_user, principal.user_id)
+    tokens_revoked = await asyncio.to_thread(
+        api_token_store.revoke_all_for_user, principal.user_id
+    )
     result = JSONResponse(
         status_code=200,
-        content={"status": "password_changed", "sessions_revoked": revoked},
+        content={
+            "status": "password_changed",
+            "sessions_revoked": revoked,
+            "api_tokens_revoked": tokens_revoked,
+        },
     )
     result.headers.append("set-cookie", SecurityMiddleware.clear_session_cookie())
     return result
