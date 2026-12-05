@@ -1,10 +1,9 @@
 """Authenticated encryption for secrets persisted in MalGuard's database.
 
-The key is preferably supplied independently through
-MALGUARD_NOTIFICATION_ENCRYPTION_KEY. For backward compatibility the session
-key is used when the dedicated key is unset; production deployments should set
-a separate high-entropy key so rotating session cookies does not invalidate
-stored notification credentials.
+The key is supplied independently through
+MALGUARD_NOTIFICATION_ENCRYPTION_KEY. Production may temporarily fall back to
+its explicitly configured, stable session key for compatibility; development
+refuses to use its generated ephemeral session key for persistent credentials.
 """
 from __future__ import annotations
 
