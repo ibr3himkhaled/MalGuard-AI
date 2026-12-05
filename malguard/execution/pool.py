@@ -86,7 +86,14 @@ def _sandbox_command(
         )
 
     sandbox_env: dict[str, str] = {}
-    sensitive_words = ("secret", "password", "token", "api_key", "private_key", "database_url")
+    sensitive_words = (
+        "secret",
+        "password",
+        "token",
+        "api_key",
+        "private_key",
+        "database_url",
+    )
     for field_name in type(settings).model_fields:
         if any(word in field_name.lower() for word in sensitive_words):
             continue
