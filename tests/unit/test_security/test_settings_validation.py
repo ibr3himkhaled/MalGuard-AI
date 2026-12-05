@@ -31,6 +31,8 @@ def test_operator_supplied_session_key_is_stable() -> None:
     "proxy",
     [
         "*",
+        "0.0.0.0/0",
+        "::/0",
         "localhost",
         "proxy.internal.example",
         "10.0.0.1,localhost",
