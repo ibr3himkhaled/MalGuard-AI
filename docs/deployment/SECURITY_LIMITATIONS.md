@@ -199,9 +199,13 @@ IP/CIDR. Do not publish the container port directly to untrusted networks.
 
 The CI pipeline audits the pinned Python requirements with `pip-audit` and
 the frontend lockfile with `npm audit` (high-severity findings fail the job).
-CodeQL runs the `security-extended` query suite for Python and
-JavaScript/TypeScript, and Dependabot proposes weekly updates for Python,
-npm, and GitHub Actions dependencies.
+It also scans the built container with Trivy and retains both its JSON
+vulnerability report and a CycloneDX SBOM as workflow artifacts. The initial
+Trivy scan is report-only (`exit-code: 0`) until the first findings are reviewed
+and an explicit image-vulnerability gate is established. CodeQL runs the
+`security-extended` query suite for Python and JavaScript/TypeScript, and
+Dependabot proposes weekly updates for Python, npm, and GitHub Actions
+dependencies.
 
 **Remaining limitation:** `requirements.lock.txt` pins package versions but
 does not yet carry hashes for every artifact and platform. Vulnerability
