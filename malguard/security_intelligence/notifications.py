@@ -20,6 +20,7 @@ Webhook SSRF protection:
 from __future__ import annotations
 
 import hashlib
+import hmac
 import ipaddress
 import json
 import smtplib
@@ -39,6 +40,7 @@ from malguard.db.models.watchlist_alert import (
     NotificationDelivery,
 )
 from malguard.db.session import session_scope
+from malguard.security.secret_encryption import decrypt_secret
 
 logger = get_logger("notifications")
 
@@ -109,6 +111,9 @@ class NotificationAdapter:
         self._http_client = httpx.Client(
             timeout=httpx.Timeout(10.0, connect=5.0),
             follow_redirects=False,
+            # Do not let ambient HTTP(S)_PROXY variables redirect a request
+            # away from the address that passed the SSRF validation below.
+            trust_env=False,
         )
 
     def deliver_webhook(
@@ -142,15 +147,44 @@ class NotificationAdapter:
             delivery.error_message = f"unsupported scheme: {parsed.scheme}"
             return delivery
 
-        # SSRF: block private/loopback destinations unless explicitly trusted.
+        # SSRF: reject URL userinfo, malformed ports, and any DNS answer that
+        # is private/reserved. Connect to the exact validated IP below instead
+        # of resolving the hostname a second time (DNS-rebinding protection).
         host = parsed.hostname or ""
-        allow_private = False  # TODO: read from trusted_hosts setting when added
         try:
-            _resolve_and_validate_host(host, allow_private=allow_private)
+            if not host or parsed.username is not None or parsed.password is not None:
+                raise ValueError("webhook URL must have a hostname and no embedded credentials")
+            port = parsed.port
+            if port is not None and not 1 <= port <= 65535:
+                raise ValueError("webhook URL port is invalid")
+            resolved = _resolve_and_validate_host(host, allow_private=False)
+            if not resolved:
+                raise ValueError("webhook hostname did not resolve to an IP address")
         except ValueError as exc:
             delivery.status = "failed"
             delivery.error_message = str(exc)
             return delivery
+
+        address = resolved[0]
+        connect_host = f"[{address}]" if ":" in address else address
+        if port is not None:
+            connect_host = f"{connect_host}:{port}"
+        pinned_url = parsed._replace(netloc=connect_host, fragment="").geturl()
+
+        try:
+            host_ip = ipaddress.ip_address(host)
+            host_header = f"[{host}]" if host_ip.version == 6 else host
+            sni_hostname = None
+        except ValueError:
+            try:
+                host_header = host.encode("idna").decode("ascii")
+            except UnicodeError:
+                delivery.status = "failed"
+                delivery.error_message = "webhook hostname is invalid"
+                return delivery
+            sni_hostname = host_header
+        if port is not None:
+            host_header = f"{host_header}:{port}"
 
         payload = {
             "alert_id": str(alert.id),
@@ -166,25 +200,46 @@ class NotificationAdapter:
             "alert_status": alert.status,
         }
 
-        headers: dict[str, str] = {"Content-Type": "application/json"}
+        body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        headers: dict[str, str] = {
+            "Content-Type": "application/json",
+            "Host": host_header,
+        }
         if secret:
-            body = json.dumps(payload, sort_keys=True).encode("utf-8")
-            sig = hashlib.sha256(secret.encode("utf-8") + body).hexdigest()
+            sig = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
             headers["X-Malguard-Signature"] = f"sha256={sig}"
+        extensions = {"sni_hostname": sni_hostname} if sni_hostname and parsed.scheme == "https" else {}
 
         try:
-            response = self._http_client.post(
-                url,
-                content=json.dumps(payload),
+            # Stream rather than buffering an arbitrary response body. The URL
+            # points at a validated literal IP; Host and TLS SNI retain the
+            # configured hostname for virtual hosting and certificate checks.
+            with self._http_client.stream(
+                "POST",
+                pinned_url,
+                content=body,
                 headers=headers,
-            )
-            delivery.http_status_code = response.status_code
-            if 200 <= response.status_code < 300:
-                delivery.status = "delivered"
-                delivery.delivered_at = datetime.now(timezone.utc)
-            else:
-                delivery.status = "failed"
-                delivery.error_message = f"HTTP {response.status_code}"
+                extensions=extensions,
+            ) as response:
+                response_bytes = 0
+                oversized = False
+                for chunk in response.iter_bytes(chunk_size=8192):
+                    response_bytes += len(chunk)
+                    if response_bytes > MAX_WEBHOOK_RESPONSE_BYTES:
+                        oversized = True
+                        break
+                delivery.http_status_code = response.status_code
+                if oversized:
+                    delivery.status = "failed"
+                    delivery.error_message = (
+                        f"response exceeded {MAX_WEBHOOK_RESPONSE_BYTES} bytes"
+                    )
+                elif 200 <= response.status_code < 300:
+                    delivery.status = "delivered"
+                    delivery.delivered_at = datetime.now(timezone.utc)
+                else:
+                    delivery.status = "failed"
+                    delivery.error_message = f"HTTP {response.status_code}"
         except httpx.TimeoutException as exc:
             delivery.status = "failed"
             delivery.error_message = f"timeout: {type(exc).__name__}"
@@ -240,7 +295,7 @@ class NotificationAdapter:
                 .first()
             )
             if secret_row:
-                smtp_password = secret_row.encrypted_value
+                smtp_password = decrypt_secret(secret_row.encrypted_value)
 
         msg = EmailMessage()
         subject = f"[MalGuard Alert] {alert.severity.upper()}: {alert.matched_indicator_type} match"
