@@ -185,9 +185,8 @@ class Settings(BaseSettings):
     cors_allow_credentials: bool = True
 
     # --- M5: client identification ------------------------------------
-    #: Comma separated proxy addresses (IP or host) that may set
-    #: ``X-Forwarded-For``. Anything else is ignored, so a client cannot
-    #: spoof its way out of a rate limit.
+    #: Comma-separated IP addresses or CIDR networks allowed to set
+    #: ``X-Forwarded-For``. Hostnames and wildcards are rejected.
     trusted_proxies: str = ""
 
     # --- M5: rate limits (requests per window, all enforced in memory) -
@@ -203,7 +202,7 @@ class Settings(BaseSettings):
     # --- M5: first-run and API surface --------------------------------
     #: Only ever honoured while the user store is empty. Creating the first
     #: admin over HTTP otherwise is refused with 409.
-    enable_first_run_setup: bool = True
+    enable_first_run_setup: bool = False
     #: OpenAPI /docs /redoc expose the API surface; disable in production.
     enable_openapi: bool = True
 
