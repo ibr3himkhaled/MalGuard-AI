@@ -65,9 +65,46 @@ def decrypt_secret(value: str) -> str:
         ) from exc
 
 
+def migrate_legacy_notification_secrets() -> int:
+    """Encrypt all legacy plaintext notification secrets in one transaction.
+
+    The server calls this after database bootstrap and before it begins serving.
+    If plaintext rows exist but the independent encryption key is unavailable,
+    startup fails rather than keeping credentials in plaintext.
+    """
+    from sqlalchemy import select
+
+    from malguard.db.models.watchlist_alert import NotificationConfigSecret
+    from malguard.db.session import session_scope
+
+    migrated = 0
+    with session_scope() as db:
+        rows = (
+            db.execute(select(NotificationConfigSecret))
+            .scalars()
+            .all()
+        )
+        legacy = [row for row in rows if not is_encrypted_secret(row.encrypted_value)]
+        if not legacy:
+            return 0
+        # Resolve/validate the encryption key before mutating any row.
+        cipher = _fernet()
+        for row in legacy:
+            plaintext = row.encrypted_value
+            if not plaintext:
+                raise SecretEncryptionError(
+                    "an empty legacy notification secret cannot be migrated safely"
+                )
+            token = cipher.encrypt(plaintext.encode("utf-8")).decode("ascii")
+            row.encrypted_value = _PREFIX + token
+            migrated += 1
+    return migrated
+
+
 __all__ = [
     "SecretEncryptionError",
     "encrypt_secret",
     "decrypt_secret",
     "is_encrypted_secret",
+    "migrate_legacy_notification_secrets",
 ]
