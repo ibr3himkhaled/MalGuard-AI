@@ -57,8 +57,10 @@ header parser or parser-specific fuzzing.
 ### Residual boundaries
 
 Bubblewrap is a namespace/container control, not a virtual machine. It does not
-protect against kernel vulnerabilities, and it does not apply a bespoke seccomp
-policy. The application filesystem is visible read-only except for paths hidden
+protect against kernel vulnerabilities. Production uses a Moby-derived seccomp
+allowlist for the small set of namespace/mount syscalls Bubblewrap requires and
+a host-loaded AppArmor profile in enforce mode. The container has no host
+capabilities and no-new-privileges remains enabled. The application filesystem is visible read-only except for paths hidden
 or replaced inside the namespace. There is no separate per-worker CPU or disk
 I/O quota; container-wide CPU/memory/PID limits and per-job deadlines remain
 the outer bounds.
@@ -67,7 +69,9 @@ Native Windows and non-Linux development runs retain the supervised subprocess
 boundary and RSS/deadline controls but do not receive the Bubblewrap
 filesystem/network namespace. Do not expose those native development builds to
 unrestricted hostile uploads. Linux production startup fails closed if
-MALGUARD_WORKER_OS_SANDBOX_ENABLED is not true.
+MALGUARD_WORKER_OS_SANDBOX_ENABLED is not true. Each Docker host must load the
+AppArmor profile with docker/install-sandbox-profiles.sh before Compose starts;
+the service also fails at container creation if that host policy is absent.
 
 ## 2. Quarantine is opt-in and copy-only (SEC-20)
 
