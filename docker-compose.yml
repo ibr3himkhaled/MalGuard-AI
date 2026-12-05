@@ -45,6 +45,19 @@ services:
     # M10 compose file, which is part of why shutdowns were abrupt.
     init: true
 
+    # Defence in depth for the service and its analysis workers. This does not
+    # create a per-worker sandbox; it removes ambient container capabilities
+    # and makes the image filesystem immutable while keeping explicit data
+    # volumes writable.
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+
     ports:
       - "${MALGUARD_BIND:-127.0.0.1}:${MALGUARD_PORT:-8000}:8000"
 
