@@ -15,6 +15,7 @@ from malguard.forensics.yara_rules import YaraRuleStore
 from malguard.security.api_tokens import ApiTokenStore
 from malguard.security.secret_encryption import (
     decrypt_secret,
+    encrypt_legacy_notification_secrets,
     encrypt_secret,
     is_encrypted_secret,
 )
@@ -154,6 +155,44 @@ def test_notification_secrets_are_authenticated_ciphertext(monkeypatch: pytest.M
     )
     with pytest.raises(ValueError, match="cannot be decrypted"):
         decrypt_secret(tampered)
+
+
+
+def test_legacy_notification_secret_rows_are_migrated_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import malguard.security.secret_encryption as secrets_module
+
+    monkeypatch.setattr(
+        settings,
+        "secret_key",
+        "unit-test-migration-key-" + ("x" * 40),
+    )
+    legacy = SimpleNamespace(encrypted_value="legacy-smtp-password")
+    already_encrypted = SimpleNamespace(
+        encrypted_value=encrypt_secret("current-smtp-password")
+    )
+
+    class FakeSession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+        def execute(self, _statement):
+            return self
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return [legacy, already_encrypted]
+
+    monkeypatch.setattr(secrets_module, "session_scope", FakeSession)
+    assert encrypt_legacy_notification_secrets() == 1
+    assert decrypt_secret(legacy.encrypted_value) == "legacy-smtp-password"
+    assert decrypt_secret(already_encrypted.encrypted_value) == "current-smtp-password"
 
 
 def test_api_token_store_revokes_every_token_for_one_user(tmp_path) -> None:
