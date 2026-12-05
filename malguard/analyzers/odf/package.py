@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import zipfile
 from dataclasses import dataclass, field
+from io import BytesIO
 from pathlib import Path
 
 from defusedxml import ElementTree
@@ -101,7 +102,7 @@ class OdfSummary:
     truncated_reason: str | None = None
 
 
-def inspect_odf_package(file_path: Path) -> OdfSummary:
+def inspect_odf_package(file_path: Path | BytesIO) -> OdfSummary:
     """Walk one ODF package's central directory and read the structural parts.
 
     Every failure -- unreadable container, encrypted member, malformed XML,
@@ -109,13 +110,15 @@ def inspect_odf_package(file_path: Path) -> OdfSummary:
     raises past container handling and never returns a half-derived guess.
     """
     summary = OdfSummary()
-    try:
-        raw_size = file_path.stat().st_size
-    except (AttributeError, OSError):
-        # detect_from_bytes supplies a BytesIO; preserve the same decompression budget.
+    if isinstance(file_path, BytesIO):
+        # detect_from_bytes supplies a seekable memory stream. Count its
+        # original buffer length so the decompression budget is identical to
+        # the file-path workflow.
+        raw_size = file_path.getbuffer().nbytes
+    else:
         try:
-            raw_size = len(file_path.getbuffer())
-        except (AttributeError, TypeError, ValueError):
+            raw_size = file_path.stat().st_size
+        except OSError:
             raw_size = 0
     budget = ArchiveBudget(raw_size)
 
