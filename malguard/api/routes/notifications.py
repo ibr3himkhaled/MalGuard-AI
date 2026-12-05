@@ -102,6 +102,19 @@ async def create_notification_config(
     if config_type not in ("webhook", "email"):
         raise HTTPException(status_code=400, detail="config_type must be webhook or email")
 
+    encrypted_smtp_password = None
+    if payload.smtp_password:
+        try:
+            encrypted_smtp_password = encrypt_secret(payload.smtp_password)
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "SMTP credential storage is unavailable. Configure a stable "
+                    "MALGUARD_NOTIFICATION_ENCRYPTION_KEY and retry."
+                ),
+            ) from exc
+
     with session_scope() as db:
         existing = (
             db.execute(
@@ -134,13 +147,13 @@ async def create_notification_config(
                     .first()
                 )
                 if secret:
-                    secret.encrypted_value = encrypt_secret(payload.smtp_password)
+                    secret.encrypted_value = encrypted_smtp_password
                 else:
                     db.add(
                         NotificationConfigSecret(
                             config_id=existing.id,
                             secret_key="smtp_password",
-                            encrypted_value=encrypt_secret(payload.smtp_password),
+                            encrypted_value=encrypted_smtp_password,
                         )
                     )
             db.flush()
