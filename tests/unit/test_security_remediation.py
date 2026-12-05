@@ -21,6 +21,7 @@ from malguard.security.secret_encryption import (
 from malguard.security_intelligence.notifications import (
     MAX_WEBHOOK_RESPONSE_BYTES,
     NotificationAdapter,
+    _is_non_global_address,
 )
 
 
@@ -200,6 +201,29 @@ def _webhook_adapter(handler) -> NotificationAdapter:
         trust_env=False,
     )
     return adapter
+
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "127.0.0.1",
+        "10.10.10.10",
+        "169.254.1.1",
+        "0.0.0.0",
+        "255.255.255.255",
+        "192.0.2.10",
+        "::1",
+        "fc00::1",
+        "::ffff:127.0.0.1",
+    ],
+)
+def test_webhook_destination_rejects_non_global_addresses(address: str) -> None:
+    assert _is_non_global_address(address)
+
+
+def test_webhook_destination_accepts_global_address() -> None:
+    assert not _is_non_global_address("93.184.216.34")
 
 
 def test_webhook_pins_validated_ip_and_uses_hmac(
