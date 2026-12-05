@@ -196,9 +196,9 @@ class Settings(BaseSettings):
     admin_rate_limit_per_minute: int = 10
 
     # --- M5: first-run and API surface --------------------------------
-    #: Only ever honoured while the user store is empty. Creating the first
-    #: admin over HTTP otherwise is refused with 409.
-    enable_first_run_setup: bool = True
+    #: Explicit development-only bootstrap endpoint. Production refuses this
+    #: setting: the first administrator must be created with the one-shot CLI.
+    enable_first_run_setup: bool = False
     #: OpenAPI /docs /redoc expose the API surface; disable in production.
     enable_openapi: bool = True
 
@@ -402,6 +402,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_cookie_and_cors(self) -> "Settings":
+        if self.env == "production" and self.enable_first_run_setup:
+            raise ValueError(
+                "MALGUARD_ENABLE_FIRST_RUN_SETUP=true is refused in production. "
+                "Create the first administrator with "
+                "'python -m malguard.security.create_admin'."
+            )
         if self.env == "production" and not self.cookie_secure:
             raise ValueError(
                 "MALGUARD_COOKIE_SECURE=false is refused in production: session "
