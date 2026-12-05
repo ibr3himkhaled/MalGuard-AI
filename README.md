@@ -1,8 +1,8 @@
 # MalGuard AI
 
 Static malware triage and risk-analysis service. Upload a sample, get a verdict,
-a risk score, per-factor contributions and a report. Single Python process, single
-SQLite file, no external services required.
+a risk score, per-factor contributions and a report. One Python API process with
+supervised analysis workers, a single SQLite file, and no external services required.
 
 **Status: pre-release.** Not production-hardened. The known gaps are listed in
 [`docs/audit/RECOVERY_ROADMAP.md`](docs/audit/RECOVERY_ROADMAP.md) and in
@@ -21,10 +21,13 @@ SQLite file, no external services required.
 - Serves an operator dashboard, an OpenAPI surface (off by default), and PDF
   reports.
 
-Analysis of untrusted binaries is the risk that dominates this project. It is
-discussed honestly in [`docs/deployment/SECURITY_LIMITATIONS.md`](docs/deployment/SECURITY_LIMITATIONS.md):
-**the parsers are in-process in this build**, so a malicious sample can attack
-the service, not just the sandboxed helper.
+Analysis of untrusted binaries is the risk that dominates this project. Parsers run
+inside a dedicated worker process, separate from the API. In the Linux production
+Compose profile, that worker is additionally isolated by Bubblewrap with a
+read-only filesystem view, hidden application data, and no network namespace.
+This is not a VM boundary. Native Windows development keeps process supervision
+but does not receive the Linux OS sandbox; see
+[docs/deployment/SECURITY_LIMITATIONS.md](docs/deployment/SECURITY_LIMITATIONS.md).
 
 ---
 
@@ -34,12 +37,14 @@ the service, not just the sandboxed helper.
 
 ```bash
 export MALGUARD_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+export MALGUARD_SECRETS_ENCRYPTION_KEY="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
 
 docker compose up --build
 ```
 
-Serves on `127.0.0.1:8000`. The compose file **refuses to render** without
-`MALGUARD_SECRET_KEY` rather than starting a service with no authentication.
+Serves on `127.0.0.1:8000`. The compose file **refuses to render** without both
+`MALGUARD_SECRET_KEY` and `MALGUARD_SECRETS_ENCRYPTION_KEY`. The latter encrypts
+SMTP/webhook credentials stored in SQLite; back it up separately from the database.
 
 Create the first user — a separate, explicit step, never automatic:
 
@@ -105,7 +110,11 @@ database incident, so the names matter.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `MALGUARD_SECRET_KEY` | *(empty)* | **Set this.** Empty means sessions do not survive a restart. |
+| `MALGUARD_SECRET_KEY` | *(empty)* | **Set this.** Signs browser sessions and CSRF tokens. |
+| `MALGUARD_SECRETS_ENCRYPTION_KEY` | *(empty)* | **Set this in Docker.** Fernet key for SMTP/webhook credentials; back it up separately from the database. |
+| `MALGUARD_ENABLE_FIRST_RUN_SETUP` | `true` in development | Must be `false` in production; create the first administrator with the CLI. |
+| `MALGUARD_WORKER_OS_SANDBOX_ENABLED` | `false` | Required `true` in Linux production; Compose enables Bubblewrap isolation. |
+| `MALGUARD_TRUSTED_PROXIES` | *(empty)* | Explicit proxy IPs only; forwarded headers are ignored when empty. |
 | `MALGUARD_DATA_DIR` | *(platform default)* | Database and credential stores live here. On Windows the default is `%LOCALAPPDATA%\MalGuard\database`, used by `run_gui.bat`, direct module startup and the packaged desktop app alike; on Linux and macOS it is `<repo>/data`. Relative values resolve against the repository root, not the working directory. |
 | `MALGUARD_DATASET_DIR` | `./datasets` | **Relative by default.** In the container it is `/srv/datasets`; left relative it resolves under a read-only working directory and dataset registration fails at import. |
 | `MALGUARD_DATABASE_URL` | *(empty)* | Stronger than `DATA_DIR` and overrides it. Resolved by `config.database.resolve_database()`. |
