@@ -20,6 +20,15 @@ _INFO = b"smtp-and-notification-config-secrets"
 
 
 def _cipher() -> Fernet:
+    # Development creates a fresh session key on each process start when the
+    # operator has not supplied one. Never persist credentials with that
+    # ephemeral key: they would become undecryptable after the next restart.
+    if settings.secret_key_is_ephemeral:
+        raise RuntimeError(
+            "SMTP credentials cannot be stored while MALGUARD_SECRET_KEY is "
+            "ephemeral. Set a stable random MALGUARD_SECRET_KEY (at least 32 "
+            "characters) before configuring email notifications."
+        )
     secret = (settings.secret_key or "").encode("utf-8")
     if len(secret) < 32:
         raise RuntimeError(
@@ -69,4 +78,32 @@ def decrypt_secret(value: str) -> str:
     return plaintext.decode("utf-8")
 
 
-__all__ = ["encrypt_secret", "decrypt_secret", "is_encrypted_secret"]
+def migrate_legacy_notification_secrets() -> int:
+    """Encrypt legacy plaintext SMTP secrets in one idempotent transaction.
+
+    This runs after database bootstrap and before notification delivery starts.
+    A development process with an ephemeral session key is refused by
+    :func:`encrypt_secret`, leaving legacy values untouched until a stable
+    key is configured.
+    """
+    from sqlalchemy import select
+
+    from malguard.db.models.watchlist_alert import NotificationConfigSecret
+    from malguard.db.session import session_scope
+
+    migrated = 0
+    with session_scope() as db:
+        rows = db.execute(select(NotificationConfigSecret)).scalars().all()
+        for row in rows:
+            if not is_encrypted_secret(row.encrypted_value):
+                row.encrypted_value = encrypt_secret(row.encrypted_value)
+                migrated += 1
+    return migrated
+
+
+__all__ = [
+    "encrypt_secret",
+    "decrypt_secret",
+    "is_encrypted_secret",
+    "migrate_legacy_notification_secrets",
+]
