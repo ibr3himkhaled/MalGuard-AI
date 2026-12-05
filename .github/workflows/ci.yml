@@ -266,6 +266,17 @@ jobs:
             exit 1
           fi
           echo "runtime uid=$uid"
+      - name: Linux worker OS sandbox preflight
+        run: |
+          docker run --rm --entrypoint python \
+            -e MALGUARD_SECRET_KEY=ci-verify-0123456789abcdef0123456789ab \
+            -e MALGUARD_ENABLE_FIRST_RUN_SETUP=false \
+            -e MALGUARD_WORKER_OS_SANDBOX_ENABLED=true \
+            malguard:ci -c "
+          from malguard.execution.pool import _verify_sandbox_available
+          _verify_sandbox_available()
+          print('Bubblewrap user, mount, PID and network namespace preflight passed')
+          "
       - name: Feature extraction still produces a full vector
         run: |
           python - <<'PY'

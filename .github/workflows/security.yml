@@ -53,6 +53,17 @@ jobs:
 
       - name: Build production container
         run: docker build -t malguard:security -f Dockerfile .
+      - name: Verify the production worker sandbox
+        run: |
+          docker run --rm --entrypoint python \
+            -e MALGUARD_SECRET_KEY=ci-security-0123456789abcdef0123456789ab \
+            -e MALGUARD_ENABLE_FIRST_RUN_SETUP=false \
+            -e MALGUARD_WORKER_OS_SANDBOX_ENABLED=true \
+            malguard:security -c "
+          from malguard.execution.pool import _verify_sandbox_available
+          _verify_sandbox_available()
+          print('production worker sandbox verified')
+          "
 
       - name: Scan source tree for vulnerabilities, misconfiguration and secrets
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
