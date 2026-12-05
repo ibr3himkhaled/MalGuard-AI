@@ -409,7 +409,8 @@ class WorkerPool:
                 )
                 self._reaper.start()
         logger.info(
-            "analysis worker pool armed (max_workers=%d, timeout=%.0fs, memory<=%dMB, os_sandbox=%s)",
+            "analysis worker pool armed "
+            "(max_workers=%d, timeout=%.0fs, memory<=%dMB, os_sandbox=%s)",
             self.max_workers,
             self.timeout_seconds,
             self.memory_limit_bytes // (1024 * 1024),

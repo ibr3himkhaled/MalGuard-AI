@@ -21,9 +21,9 @@ impact but are not a VM boundary and do not protect against kernel vulnerabiliti
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import sys
 import traceback
+from pathlib import Path
 
 # PE is currently the only analyzer with a cross-stage shared context
 # (M17/M18): the worker hands one context to extraction and the same bytes to
