@@ -321,6 +321,14 @@ class TestSessionInvalidation:
     def test_password_change_revokes_every_session(self, client: TestClient) -> None:
         from malguard.api.server import app
 
+        from malguard.security.api_tokens import api_token_store
+
+        user_id = user_store.get_by_username(ADMIN_USERNAME)["id"]
+        raw_token, _ = api_token_store.issue(
+            user_id, "password-change-regression", scopes=["read"]
+        )
+        assert api_token_store.verify(raw_token) is not None
+
         new_password = "a-brand-new-passphrase-9"
         response = client.post(
             "/api/v1/auth/password",
@@ -328,6 +336,8 @@ class TestSessionInvalidation:
         )
         assert response.status_code == 200
         assert response.json()["sessions_revoked"] >= 1
+        assert response.json()["api_tokens_revoked"] == 1
+        assert api_token_store.verify(raw_token) is None
         # Including the caller's own: the client must sign in again.
         assert client.get("/api/v1/auth/me").status_code == 401
 
