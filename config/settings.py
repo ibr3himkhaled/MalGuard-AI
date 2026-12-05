@@ -456,6 +456,13 @@ class Settings(BaseSettings):
                 "MALGUARD_TRUSTED_PROXIES must contain literal IPv4/IPv6 addresses; "
                 f"invalid entr(y/ies): {', '.join(sorted(invalid_proxies))}"
             )
+        if self.env == "production" and (
+            not sys.platform.startswith("linux") or not self.worker_os_sandbox_enabled
+        ):
+            raise ValueError(
+                "production mode requires Linux and "
+                "MALGUARD_WORKER_OS_SANDBOX_ENABLED=true."
+            )
         if self.worker_os_sandbox_enabled and not sys.platform.startswith("linux"):
             raise ValueError(
                 "MALGUARD_WORKER_OS_SANDBOX_ENABLED requires Linux and bubblewrap."

@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from cryptography.fernet import Fernet
-
 import pytest
+from cryptography.fernet import Fernet
 from sqlalchemy import select
 
 from config.settings import settings
@@ -91,9 +90,9 @@ def test_startup_secret_check_refuses_an_encryption_key_mismatch(client, monkeyp
     with pytest.raises(SecretEncryptionError, match="could not be decrypted"):
         migrate_legacy_notification_secrets()
 
+
 def test_legacy_plaintext_notification_secrets_migrate_before_service_use(client, monkeypatch):
     from cryptography.fernet import Fernet
-    from sqlalchemy import select
 
     from malguard.db.models.watchlist_alert import NotificationConfig
     from malguard.security.secret_encryption import (

@@ -62,7 +62,12 @@ def _csv_safe_text(value: object) -> str:
     operator, including values hidden behind tabs or a UTF-8 BOM.
     """
     raw = "" if value is None else str(value)
-    probe = raw.lstrip("\ufeff\x00").lstrip()
+    index = 0
+    while index < len(raw) and (
+        raw[index].isspace() or raw[index] in {"\ufeff", "\x00"}
+    ):
+        index += 1
+    probe = raw[index:]
     if probe.startswith(("=", "+", "-", "@")):
         return "'" + raw
     return raw

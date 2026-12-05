@@ -4,7 +4,6 @@ import hashlib
 import hmac
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import patch
 from uuid import uuid4
 
 from malguard.security_intelligence import notifications as module
