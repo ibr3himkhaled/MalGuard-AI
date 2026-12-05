@@ -151,6 +151,29 @@ class ApiTokenStore:
 
     # --------------------------------------------------------------- queries
 
+    def revoke_all_for_user(self, user_id: str) -> int:
+        """Revoke every currently-live token belonging to the supplied user.
+
+        Password changes and account-recovery flows use this to invalidate
+        bearer credentials as well as browser sessions. Token hashes remain in
+        the store as revoked audit records until normal trimming.
+        """
+        revoked_at = _iso(_now())
+        count = 0
+
+        def _revoke(document: dict[str, Any]) -> bool:
+            nonlocal count
+            for record in document.get("tokens", {}).values():
+                if record.get("user_id") != user_id or record.get("revoked"):
+                    continue
+                record["revoked"] = True
+                record["revoked_at"] = revoked_at
+                count += 1
+            return count > 0
+
+        self._store.mutate(_revoke)
+        return count
+
     def verify(self, raw: str) -> dict[str, Any] | None:
         """Return the live token record for a raw bearer value, else ``None``."""
         if not raw or not isinstance(raw, str):
