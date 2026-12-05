@@ -407,6 +407,17 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_cookie_and_cors(self) -> "Settings":
+        if self.notification_encryption_key:
+            if len(self.notification_encryption_key) < MIN_SECRET_LENGTH:
+                raise ValueError(
+                    "MALGUARD_NOTIFICATION_ENCRYPTION_KEY must contain at least "
+                    f"{MIN_SECRET_LENGTH} characters."
+                )
+            if self.notification_encryption_key == self.secret_key:
+                raise ValueError(
+                    "MALGUARD_NOTIFICATION_ENCRYPTION_KEY must be distinct from "
+                    "MALGUARD_SECRET_KEY."
+                )
         for proxy in self.trusted_proxy_set:
             try:
                 ipaddress.ip_network(proxy, strict=False)
