@@ -229,8 +229,9 @@ class YaraRuleSet(Base, TimestampMixin, UUIDMixin):
     """One active ruleset version.
 
     Only one row should exist at a time (the current active ruleset).
-    ``manifest_digest`` is the SHA-256 of the serialized ruleset manifest, so
-    rollback can restore the exact previous rule set.
+    ``manifest_digest`` is the SHA-256 of the serialized current ruleset.
+    Historical snapshots are not yet persisted, so rollback is unavailable
+    until an immutable snapshot ledger is added.
     """
 
     __tablename__ = "yara_rule_sets"
