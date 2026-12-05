@@ -172,6 +172,11 @@ CI mirrors this and verifies:
 ## 7. Network and exposure
 
 - Default bind is `127.0.0.1:8000` (loopback only).
+- Before first startup on a Linux Docker host, install the nested Bubblewrap policies:
+  `sudo apt-get install -y apparmor apparmor-utils`, then
+  `bash docker/install-sandbox-profiles.sh`. Compose requires the named
+  AppArmor profile and the repository's custom seccomp profile; it does not
+  fall back to an unconfined container.
 - Forwarded headers are ignored unless the actual proxy IP is explicitly listed
   in MALGUARD_TRUSTED_PROXIES. The proxy must overwrite incoming forwarding headers.
 - CORS defaults to empty set (same-origin only). Configure deliberately via
