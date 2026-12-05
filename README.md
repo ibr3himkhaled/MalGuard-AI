@@ -106,6 +106,9 @@ database incident, so the names matter.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `MALGUARD_SECRET_KEY` | *(empty)* | **Set this.** Empty means sessions do not survive a restart. |
+| `MALGUARD_NOTIFICATION_ENCRYPTION_KEY` | *(empty)* | Set a stable, separate random key (at least 32 characters) before saving SMTP credentials. Production can temporarily fall back to its stable session key, but rotation then requires re-entering the SMTP password. |
+| `MALGUARD_TRUSTED_PROXIES` | *(empty)* | Comma-separated IPs/CIDRs of the actual reverse proxy. Hostnames and `*` are rejected; empty trusts loopback only. |
+| `MALGUARD_ENABLE_FIRST_RUN_SETUP` | `false` | HTTP first-run administrator creation is off by default and cannot be enabled in production. Use the CLI bootstrap command. |
 | `MALGUARD_DATA_DIR` | *(platform default)* | Database and credential stores live here. On Windows the default is `%LOCALAPPDATA%\MalGuard\database`, used by `run_gui.bat`, direct module startup and the packaged desktop app alike; on Linux and macOS it is `<repo>/data`. Relative values resolve against the repository root, not the working directory. |
 | `MALGUARD_DATASET_DIR` | `./datasets` | **Relative by default.** In the container it is `/srv/datasets`; left relative it resolves under a read-only working directory and dataset registration fails at import. |
 | `MALGUARD_DATABASE_URL` | *(empty)* | Stronger than `DATA_DIR` and overrides it. Resolved by `config.database.resolve_database()`. |
