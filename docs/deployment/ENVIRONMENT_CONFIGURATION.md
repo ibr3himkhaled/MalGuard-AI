@@ -16,6 +16,11 @@ important thing on this page.
 | --- | --- | --- |
 | `MALGUARD_SECRET_KEY` | — | **Required in production.** Signs session cookies and CSRF tokens. Must be ≥ 32 characters and not a known placeholder. In production, missing/weak/placeholder → **startup fails** with an actionable error. In development, a random per-process key is generated and logged (sessions die on restart). |
 
+SMTP notification passwords are encrypted at rest using a key derived from
+`MALGUARD_SECRET_KEY`. Development generates an ephemeral key when this
+setting is empty; that ephemeral key is intentionally refused for persistent
+SMTP credentials. Set a stable random key and back it up with the database.
+
 ```bash
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
@@ -72,6 +77,20 @@ See `DATABASE_OPERATIONS.md` §2.
 
 ---
 
+## Secrets and first-run bootstrap
+
+`MALGUARD_SECRET_KEY` must be a stable random value for production and must
+remain available with database backups. It also derives the key used to encrypt
+SMTP passwords at rest. In development, the generated per-process key is
+intentionally considered ephemeral: SMTP password configuration returns HTTP
+503 until a stable key is supplied.
+
+The HTTP first-run administrator endpoint is disabled by default and is forced
+off in production. Create the initial administrator with the one-shot CLI
+bootstrap command.
+
+---
+
 ## Worker pool
 
 | Variable | Default |
@@ -97,7 +116,7 @@ See `DATABASE_OPERATIONS.md` §2.
 | `MALGUARD_COOKIE_SECURE` | `true` | Set false only for local HTTP development. **`env=production` + false → startup fails;** terminate TLS in front of the application and leave this true. |
 | `MALGUARD_CORS_ALLOWED_ORIGINS` | `http://127.0.0.1:8000,http://localhost:8000` | Comma-separated. Empty string = same-origin only. |
 | `MALGUARD_CORS_ALLOW_CREDENTIALS` | `true` | `*` origin with credentials → **startup fails**. |
-| `MALGUARD_TRUSTED_PROXIES` | *(empty)* | Comma-separated proxy IPs/CIDRs. Uvicorn trusts loopback only when empty; `*` is rejected in production. Only list proxies that overwrite forwarded headers. |
+| `MALGUARD_TRUSTED_PROXIES` | *(empty)* | Comma-separated IP addresses/CIDRs only. Hostnames and `*` are rejected in all environments. Uvicorn trusts loopback only when empty. Only list proxies that overwrite forwarded headers. |
 
 The CORS default is **not** empty: it permits the two local development origins.
 Set it deliberately in production.
