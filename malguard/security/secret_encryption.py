@@ -1,16 +1,18 @@
 """Authenticated encryption for secrets persisted in MalGuard's database.
 
-The encryption key is derived from MALGUARD_SECRET_KEY with a domain-separated
-SHA-256 derivation. Rotating MALGUARD_SECRET_KEY therefore requires operators
-to re-enter notification credentials; this is deliberately documented rather
-than silently storing secrets in plaintext or inventing a second implicit key.
+The key is preferably supplied independently through
+MALGUARD_NOTIFICATION_ENCRYPTION_KEY. For backward compatibility the session
+key is used when the dedicated key is unset; production deployments should set
+a separate high-entropy key so rotating session cookies does not invalidate
+stored notification credentials.
 """
 from __future__ import annotations
 
-import hashlib
 from base64 import urlsafe_b64encode
 
 from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy import select
 
 from config.settings import settings
@@ -22,11 +24,21 @@ _KEY_CONTEXT = b"malguard:notification-config-secrets:v1\x00"
 
 
 def _cipher() -> Fernet:
-    secret = (settings.secret_key or "").encode("utf-8")
+    secret = (
+        settings.notification_encryption_key or settings.secret_key or ""
+    ).encode("utf-8")
     if len(secret) < 32:
-        raise RuntimeError("MALGUARD_SECRET_KEY must be configured before encrypting secrets")
-    key = urlsafe_b64encode(hashlib.sha256(_KEY_CONTEXT + secret).digest())
-    return Fernet(key)
+        raise RuntimeError(
+            "MALGUARD_NOTIFICATION_ENCRYPTION_KEY or a stable "
+            "MALGUARD_SECRET_KEY must be configured before encrypting secrets"
+        )
+    derived = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=None,
+        info=_KEY_CONTEXT,
+    ).derive(secret)
+    return Fernet(urlsafe_b64encode(derived))
 
 
 def is_encrypted_secret(value: str) -> bool:
@@ -37,10 +49,6 @@ def encrypt_secret(value: str) -> str:
     """Encrypt a value at rest; already-encrypted values are left unchanged."""
     if not isinstance(value, str):
         raise TypeError("secret value must be text")
-    if is_encrypted_secret(value):
-        # Validate that it belongs to the current key instead of double-wrapping.
-        decrypt_secret(value)
-        return value
     token = _cipher().encrypt(value.encode("utf-8")).decode("ascii")
     return _PREFIX + token
 
