@@ -87,6 +87,8 @@ RUN pip install --no-cache-dir -r requirements.lock.txt
 COPY malguard/ malguard/
 COPY config/ config/
 RUN pip install --no-cache-dir --no-deps -e .
+COPY patches/patch_thrember_signify_api.py ./patches/
+RUN python patches/patch_thrember_signify_api.py
 
 # thrember -> signify -> oscrypto 1.3.0 cannot parse OpenSSL 3.0.22's version
 # string on Linux, so every PE feature vector came back empty instead of

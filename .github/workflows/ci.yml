@@ -38,6 +38,10 @@ jobs:
       # without this the ratchet's `python -m ruff` dies with ModuleNotFoundError.
       - run: python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
       - run: python -m pip install -e ".[dev]" --no-deps
+      - name: Patch vendored thrember for Signify 0.9
+        run: python patches/patch_thrember_signify_api.py
+      - name: Verify thrember compatibility patch
+        run: python patches/patch_thrember_signify_api.py --check
       - name: Ruff ratchet (malguard)
         run: python scripts/quality/check_python_ratchet.py --tool ruff --baseline docs/quality/ratchets/ruff_malguard.json --target malguard
       - name: Ruff ratchet (config, main.py)
@@ -62,6 +66,10 @@ jobs:
       - run: python -m pip install --require-virtualenv -r requirements-toolchain.txt
       - run: python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
       - run: python -m pip install -e ".[dev]" --no-deps
+      - name: Patch vendored thrember for Signify 0.9
+        run: python patches/patch_thrember_signify_api.py
+      - name: Verify thrember compatibility patch
+        run: python patches/patch_thrember_signify_api.py --check
       - name: Mypy ratchet (malguard)
         run: python scripts/quality/check_python_ratchet.py --tool mypy --baseline docs/quality/ratchets/mypy_malguard.json --target malguard
       - name: Mypy ratchet (config, main.py, informational)
@@ -87,6 +95,10 @@ jobs:
       - run: python -m pip install --require-virtualenv -r requirements-toolchain.txt
       - run: python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
       - run: python -m pip install -e ".[dev]" --no-deps
+      - name: Patch vendored thrember for Signify 0.9
+        run: python patches/patch_thrember_signify_api.py
+      - name: Verify thrember compatibility patch
+        run: python patches/patch_thrember_signify_api.py --check
 
       - name: Risk-level classes survive the Tailwind build
         run: python scripts/check_risk_level_classes.py
@@ -142,6 +154,10 @@ jobs:
       - run: python -m pip install --require-virtualenv -r requirements-toolchain.txt
       - run: python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
       - run: python -m pip install -e ".[dev]" --no-deps
+      - name: Patch vendored thrember for Signify 0.9
+        run: python patches/patch_thrember_signify_api.py
+      - name: Verify thrember compatibility patch
+        run: python patches/patch_thrember_signify_api.py --check
       - name: Isolation environment
         run: |
           echo "MALGUARD_REQUIRE_DISPOSABLE_DB=1" >> "$GITHUB_ENV"
@@ -190,6 +206,10 @@ jobs:
       - run: python -m pip install --require-virtualenv -r requirements-toolchain.txt
       - run: python -m pip install -r requirements-toolchain.txt -r requirements.lock.txt
       - run: python -m pip install -e ".[dev]" --no-deps
+      - name: Patch vendored thrember for Signify 0.9
+        run: python patches/patch_thrember_signify_api.py
+      - name: Verify thrember compatibility patch
+        run: python patches/patch_thrember_signify_api.py --check
       - name: Verify the vendored thrember wheel
         run: |
           expected=412109e22110a1a5dbf8aeee5f667dc2a2cb3b1326307f3709321609dcaf3265
