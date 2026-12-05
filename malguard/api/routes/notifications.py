@@ -6,7 +6,7 @@ Endpoints:
 * ``POST /api/v1/notifications/config`` -- create/update notification configuration
 
 These are administrative endpoints: only administrators may configure
-notifications. Secrets (SMTP password, webhook secret) are never returned
+notifications. SMTP passwords are stored separately and never returned
 by the API.
 """
 
@@ -94,8 +94,8 @@ async def create_notification_config(
 ):
     """Create or update notification configuration.
 
-    Only administrators may call this endpoint. Secrets (SMTP password,
-    webhook secret) are stored separately and never returned by the API.
+    Only administrators may call this endpoint. SMTP credentials are encrypted,
+    stored separately, and never returned by the API.
     """
     owner = _require_principal(request)
     config_type = payload.config_type
@@ -135,7 +135,7 @@ async def create_notification_config(
             existing.from_address = payload.from_address
             existing.to_addresses = list(payload.to_addresses or [])
             # Store secrets separately.
-            if payload.smtp_password:
+            if encrypted_smtp_password is not None:
                 secret = (
                     db.execute(
                         select(NotificationConfigSecret).where(
@@ -172,7 +172,7 @@ async def create_notification_config(
             )
             db.add(row)
             db.flush()
-            if payload.smtp_password:
+            if encrypted_smtp_password is not None:
                 db.add(
                     NotificationConfigSecret(
                         config_id=row.id,
