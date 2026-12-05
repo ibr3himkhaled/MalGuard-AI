@@ -213,7 +213,7 @@ def test_export_csv_neutralizes_spreadsheet_formulas(client):
     import io
 
     analysis_id = _make_analysis(client)
-    formula = "\\t=HYPERLINK(\"https://attacker.example\",\"open\")"
+    formula = "\t=HYPERLINK(\"https://attacker.example\",\"open\")"
     payload = dict(VALID_FEEDBACK)
     payload["reason"] = formula
     created = client.post(
