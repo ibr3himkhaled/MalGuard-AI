@@ -52,6 +52,7 @@ services:
       # --- identity of the process, not of the machine
       MALGUARD_ENV: production
       MALGUARD_DEBUG: "false"
+      MALGUARD_ENABLE_FIRST_RUN_SETUP: "false"
       MALGUARD_LOG_LEVEL: ${MALGUARD_LOG_LEVEL:-INFO}
 
       # --- where writable state lives. These are the Settings field names
