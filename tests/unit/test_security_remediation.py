@@ -105,7 +105,13 @@ def test_notification_secrets_are_authenticated_ciphertext(monkeypatch: pytest.M
     assert plaintext not in encrypted
     assert decrypt_secret(encrypted) == plaintext
 
-    tampered = encrypted[: len("fernet:v1:") + 4] + "A" + encrypted[len("fernet:v1:") + 5 :]
+    tamper_index = len("fernet:v1:") + 4
+    replacement = "A" if encrypted[tamper_index] != "A" else "B"
+    tampered = (
+        encrypted[:tamper_index]
+        + replacement
+        + encrypted[tamper_index + 1 :]
+    )
     with pytest.raises(ValueError, match="cannot be decrypted"):
         decrypt_secret(tampered)
 
