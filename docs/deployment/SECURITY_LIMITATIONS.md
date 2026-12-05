@@ -129,8 +129,8 @@ hashes. Pip --require-hashes therefore cannot be used with the current lock.
 Version reproducibility is not artifact integrity verification.
 
 The thrember wheel has a separately recorded SHA-256 digest that is checked
-by the Docker build. The other Python distributions are now checked by
-pip-audit in the CI quality gate (the local thrember wheel is excluded from
+by the Docker build. The runtime Python lock and the separate pinned build toolchain are checked
+by pip-audit in the CI quality gate (the local thrember wheel is excluded from
 PyPI advisory lookup). Production npm dependencies are checked with
 npm audit at the high-severity threshold. A finding makes the quality gate
 fail and must be fixed or explicitly assessed before merge. Dependabot also
