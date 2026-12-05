@@ -102,7 +102,7 @@ See `DATABASE_OPERATIONS.md` §2.
 | `MALGUARD_COOKIE_SECURE` | `true` | Set false only for local HTTP development. **`env=production` + false → startup fails;** terminate TLS in front of the application and leave this true. |
 | `MALGUARD_CORS_ALLOWED_ORIGINS` | `http://127.0.0.1:8000,http://localhost:8000` | Comma-separated. Empty string = same-origin only. |
 | `MALGUARD_CORS_ALLOW_CREDENTIALS` | `true` | `*` origin with credentials → **startup fails**. |
-| `MALGUARD_TRUSTED_PROXIES` | *(empty)* | Comma-separated proxy IPs/CIDRs. Uvicorn trusts loopback only when empty; `*` is rejected in production. Only list proxies that overwrite forwarded headers. |
+| `MALGUARD_TRUSTED_PROXIES` | *(empty)* | Comma-separated IP addresses/CIDRs only. Hostnames and `*` are rejected in all environments. Uvicorn trusts loopback only when empty. Only list proxies that overwrite forwarded headers. |
 
 The CORS default is **not** empty: it permits the two local development origins.
 Set it deliberately in production.
