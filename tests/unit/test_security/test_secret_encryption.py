@@ -25,9 +25,14 @@ def test_secret_encryption_round_trips_and_never_stores_plaintext(monkeypatch) -
     assert decrypt_secret(encrypted) == plaintext
     assert is_encrypted_secret(encrypted)
 
+    # Session-key changes invalidate ciphertext by design; deployments must
+    # retain this key for as long as encrypted notification credentials exist.
+
 
 def test_encryption_is_stable_across_repeated_uses_of_the_same_key(monkeypatch) -> None:
-    monkeypatch.setattr(settings, "secret_key", "test-secret-key-for-encryption-1234567890")
+    monkeypatch.setattr(
+        settings, "secret_key", "test-secret-key-for-encryption-1234567890"
+    )
     monkeypatch.setattr(settings, "_secret_key_ephemeral", False)
     encrypted = encrypt_secret("smtp-password")
 
@@ -81,10 +86,14 @@ def test_literal_password_may_start_with_the_encryption_prefix(monkeypatch) -> N
 
 
 def test_wrong_master_key_cannot_decrypt_a_secret(monkeypatch) -> None:
-    monkeypatch.setattr(settings, "secret_key", "first-test-secret-key-for-encryption-123456")
+    monkeypatch.setattr(
+        settings, "secret_key", "first-test-secret-key-for-encryption-123456"
+    )
     monkeypatch.setattr(settings, "_secret_key_ephemeral", False)
     encrypted = encrypt_secret("smtp-password")
-    monkeypatch.setattr(settings, "secret_key", "second-test-secret-key-for-encryption-12345")
+    monkeypatch.setattr(
+        settings, "secret_key", "second-test-secret-key-for-encryption-12345"
+    )
     monkeypatch.setattr(settings, "_secret_key_ephemeral", False)
 
     with pytest.raises(ValueError, match="could not be authenticated"):
