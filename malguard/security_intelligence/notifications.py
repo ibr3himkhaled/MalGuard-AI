@@ -284,19 +284,30 @@ class NotificationAdapter:
 
         # Retrieve SMTP password from secrets table.
         smtp_password = None
-        with session_scope() as db:
-            secret_row = (
-                db.execute(
-                    select(NotificationConfigSecret).where(
-                        NotificationConfigSecret.config_id == config.id,
-                        NotificationConfigSecret.secret_key == "smtp_password",
+        try:
+            with session_scope() as db:
+                secret_row = (
+                    db.execute(
+                        select(NotificationConfigSecret).where(
+                            NotificationConfigSecret.config_id == config.id,
+                            NotificationConfigSecret.secret_key == "smtp_password",
+                        )
                     )
+                    .scalars()
+                    .first()
                 )
-                .scalars()
-                .first()
+                if secret_row:
+                    smtp_password = decrypt_secret(secret_row.encrypted_value)
+        except Exception as exc:  # noqa: BLE001 - never break the analysis path
+            logger.warning(
+                "SMTP credential unavailable; configure a stable notification "
+                "encryption key and re-save or migrate the credential (%s)",
+                type(exc).__name__,
             )
-            if secret_row:
-                smtp_password = decrypt_secret(secret_row.encrypted_value)
+            delivery.status = "failed"
+            delivery.error_message = "SMTP credential unavailable or cannot be decrypted"
+            delivery.attempt_count = 1
+            return delivery
 
         msg = EmailMessage()
         subject = f"[MalGuard Alert] {alert.severity.upper()}: {alert.matched_indicator_type} match"
