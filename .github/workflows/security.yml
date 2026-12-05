@@ -53,15 +53,15 @@ jobs:
       - name: Audit PyPI dependencies
         run: |
           python - <<'PY'
+          import os
           from pathlib import Path
           source = Path("requirements.lock.txt").read_text(encoding="utf-8").splitlines()
           filtered = [
               line for line in source
               if not line.strip().lower().startswith("thrember @ file:")
           ]
-          Path("$RUNNER_TEMP/requirements-audit.txt").write_text(
-              "\\n".join(filtered) + "\\n", encoding="utf-8"
-          )
+          audit_file = Path(os.environ["RUNNER_TEMP"]) / "requirements-audit.txt"
+          audit_file.write_text("\n".join(filtered) + "\n", encoding="utf-8")
           PY
           pip-audit --strict --desc --no-deps -r "$RUNNER_TEMP/requirements-audit.txt"
 
