@@ -84,18 +84,29 @@ def migrate_legacy_notification_secrets() -> int:
             .scalars()
             .all()
         )
-        legacy = [row for row in rows if not is_encrypted_secret(row.encrypted_value)]
-        if not legacy:
+        if not rows:
             return 0
-        # Resolve/validate the encryption key before mutating any row.
+        # Resolve the key whenever secrets exist, even if they already carry
+        # ciphertext. A stale/missing key must fail startup rather than leave
+        # notifications silently unusable until the first delivery attempt.
         cipher = _fernet()
-        for row in legacy:
-            plaintext = row.encrypted_value
-            if not plaintext:
+        for row in rows:
+            stored = row.encrypted_value
+            if is_encrypted_secret(stored):
+                token = stored[len(_PREFIX):]
+                try:
+                    cipher.decrypt(token.encode("ascii")).decode("utf-8")
+                except (InvalidToken, ValueError, UnicodeEncodeError) as exc:
+                    raise SecretEncryptionError(
+                        "stored notification secret could not be decrypted; verify "
+                        "the MALGUARD_SECRETS_ENCRYPTION_KEY backup"
+                    ) from exc
+                continue
+            if not stored:
                 raise SecretEncryptionError(
                     "an empty legacy notification secret cannot be migrated safely"
                 )
-            token = cipher.encrypt(plaintext.encode("utf-8")).decode("ascii")
+            token = cipher.encrypt(stored.encode("utf-8")).decode("ascii")
             row.encrypted_value = _PREFIX + token
             migrated += 1
     return migrated
