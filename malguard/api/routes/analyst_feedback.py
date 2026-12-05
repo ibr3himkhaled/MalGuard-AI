@@ -51,6 +51,23 @@ from malguard.security.authorization import AuthorizationError, authorize_analys
 
 logger = get_logger("routes.analyst_feedback")
 
+def _csv_safe_cell(value: Any) -> Any:
+    """Neutralise spreadsheet formula prefixes without altering numeric cells.
+
+    CSV quoting protects the file structure, not the spreadsheet formula
+    interpreter. Prefix dangerous textual values (including values with
+    leading whitespace/control characters) with an apostrophe before export.
+    """
+    if not isinstance(value, str):
+        return value
+    probe = value.lstrip(" \t\r\n")
+    if value.startswith(("\t", "\r", "\n")) or (
+        probe and probe[0] in ("=", "+", "-", "@")
+    ):
+        return "'" + value
+    return value
+
+
 router = APIRouter(tags=["analyst-feedback"])
 
 
@@ -448,7 +465,8 @@ async def export_feedback(
         now = datetime.now(timezone.utc).isoformat()
         for f in all_feedback:
             writer.writerow(
-                [
+                _csv_safe_cell(value)
+                for value in [
                     export_id,
                     now,
                     f.analysis_id,
