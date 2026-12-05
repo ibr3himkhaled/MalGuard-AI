@@ -286,36 +286,6 @@ jobs:
           assert not missing, sorted(missing)
           "
 
-
-  dependency_audit:
-    name: Python and npm dependency audit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Prepare the pinned Python lock for advisory scanning
-        run: |
-          # thrember is a local, SHA-256-verified wheel and is intentionally
-          # excluded from PyPI advisory resolution.
-          grep -v '^thrember @ file:' requirements.lock.txt > /tmp/requirements-audit.txt
-      - name: Install pinned pip-audit
-        run: python -m pip install --disable-pip-version-check pip-audit==2.10.1
-      - name: Audit runtime and build-tool Python dependencies
-        run: |
-          cat requirements-toolchain.txt >> /tmp/requirements-audit.txt
-          pip-audit --requirement /tmp/requirements-audit.txt --no-deps
-      - name: Audit all frontend dependencies
-        working-directory: frontend
-        run: npm audit --audit-level=high
-
-
       # Initial image findings are retained for operator review. Once a stable
       # baseline exists, promote agreed severities to a blocking gate.
       - name: Scan container image for known vulnerabilities
@@ -350,6 +320,36 @@ jobs:
             malguard-image-sbom.cdx.json
           if-no-files-found: warn
           retention-days: 30
+
+  dependency_audit:
+    name: Python and npm dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Prepare the pinned Python lock for advisory scanning
+        run: |
+          # thrember is a local, SHA-256-verified wheel and is intentionally
+          # excluded from PyPI advisory resolution.
+          grep -v '^thrember @ file:' requirements.lock.txt > /tmp/requirements-audit.txt
+      - name: Install pinned pip-audit
+        run: python -m pip install --disable-pip-version-check pip-audit==2.10.1
+      - name: Audit runtime and build-tool Python dependencies
+        run: |
+          cat requirements-toolchain.txt >> /tmp/requirements-audit.txt
+          pip-audit --requirement /tmp/requirements-audit.txt --no-deps
+      - name: Audit all frontend dependencies
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+
 
   gate:
     name: Quality gate
