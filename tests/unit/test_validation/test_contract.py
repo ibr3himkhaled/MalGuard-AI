@@ -184,17 +184,17 @@ class TestIllegalStateCombinations:
     def test_not_checked_must_not_carry_checks(self) -> None:
         with pytest.raises(ValueError, match="NOT_CHECKED"):
             StructuralValidationResult(
-                file_type="rtf",
+                file_type="unknown",
                 status=StructuralStatus.NOT_CHECKED,
                 validator=VALIDATOR,
                 checks=(CheckOutcome("header", True, "ok"),),
             )
 
     def test_not_checked_helper_sets_exactly_that(self) -> None:
-        result = not_checked("rtf", VALIDATOR, "no structural validator for rtf")
+        result = not_checked("unknown", VALIDATOR, "no structural validator for unknown")
         assert result.status is StructuralStatus.NOT_CHECKED
         assert result.downstream_eligible is False
-        assert result.reason == "no structural validator for rtf"
+        assert result.reason == "no structural validator for unknown"
         assert result.checks == ()
 
     def test_identity_and_file_type_are_required(self) -> None:

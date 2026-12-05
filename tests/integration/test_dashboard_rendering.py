@@ -170,10 +170,10 @@ class TestTheUploadPageListsSupportedTypes:
             assert label in html, f"group {label!r} is missing"
 
     def test_document_formats_are_planned_inputs(self, html: str) -> None:
-        """The office/RTF/ODF/ELF/MSI names all graduated into accepted,
+        """The office/ELF/MSI names all graduated into accepted,
         analysed groups; nothing remains planned."""
         chips = set(self._chips(html))
-        for graduated in (".doc", ".docx", ".rtf", ".odt", ".elf", ".so", ".msi"):
+        for graduated in (".doc", ".docx", ".elf", ".so", ".msi"):
             assert graduated in chips
         assert ".pdf" in chips
         assert "Planned (not analysable yet)" not in html

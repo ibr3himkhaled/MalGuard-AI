@@ -20,6 +20,7 @@ from __future__ import annotations
 import io
 import zipfile
 
+import pytest
 from fastapi.testclient import TestClient
 
 from malguard.common.types import MLResult
@@ -182,8 +183,10 @@ class TestInferenceGate:
     def test_active_universal_model_still_supports_apk_and_pdf(self) -> None:
         # A route-level assertion: the compatibility contracts are unchanged, so
         # the compatible production paths remain eligible without a model run.
-        # Universal is PE-only; pdf is served by its own dedicated family.
+        # Universal is retired (supports no format); pdf and apk are served by
+        # their own dedicated families.
         service = InferenceService()
-        assert service.check("pe", target_analyzer="universal").supports("pe") is True
+        with pytest.raises(UnsupportedFileType):
+            service.check("pe", target_analyzer="universal")
         assert service.check("apk", target_analyzer="apk").supports("apk") is True
         assert service.check("pdf", target_analyzer="pdf").supports("pdf") is True

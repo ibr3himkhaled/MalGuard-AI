@@ -29,7 +29,16 @@ EMBER_PE_SCHEMA: FeatureSchema = FeatureSchema(
     extractor_version=EXTRACTOR_VERSION,
     preprocessing="no-imputation",
     missing_value_policy="must-predict",
-    compatible_models=("xgboost",),
+    # The three-algorithm PE candidates are trained on this exact EMBER2024
+    # 2,568-column contract (not the 373-column engineered ``pe`` contract).
+    # Declaring them explicitly keeps the engine from silently permuting
+    # features when they declare ``target_analyzer='pe'`` for route discovery.
+    compatible_models=(
+        "xgboost",
+        "pe_random_forest_unified_candidate",
+        "pe_xgboost_unified_candidate",
+        "pe_lightgbm_unified_candidate",
+    ),
 )
 
 #: The order-sensitive contract digest.

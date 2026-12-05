@@ -44,12 +44,15 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import requires_model_artifacts
 from tests.model_lifecycle_fixtures import (
+    WIN64_ARTIFACT,
     WIN64_ARTIFACT_SHA256,
     WIN64_CONTRACT_SCHEMA_ID,
     WIN64_FEATURE_COUNT,
     WIN64_NAME,
     WIN64_SCHEMA_ID,
+    WIN64_SIDECAR,
     WIN64_VERSION,
     build_isolated_deployment,
     copy_reviewed_candidate,
@@ -58,7 +61,10 @@ from tests.model_lifecycle_fixtures import (
 )
 from tests.win64_pe_fixture import build_win64_pe
 
-pytestmark = pytest.mark.skipif(os.name != "nt", reason="native Windows API-process rehearsal")
+pytestmark = [
+    pytest.mark.skipif(os.name != "nt", reason="native Windows API-process rehearsal"),
+    requires_model_artifacts(str(WIN64_ARTIFACT), str(WIN64_SIDECAR)),
+]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -417,8 +423,14 @@ def test_win64_rollback_rehearsal_through_real_api_process(tmp_path: Path) -> No
         assert active_result["pe_subtype"] == "win64"
         assert active_result["model_name"] == WIN64_NAME
         assert active_result["model_version"] == WIN64_VERSION
-        assert active_result["verdict"] in {"benign", "malicious"}
-        assert active_result["is_malicious"] in {True, False}
+        # The candidate is experimental without explicit enforcement approval:
+        # it answers, but the answer stays advisory.
+        if active_result["ml_enforcement_eligible"]:
+            assert active_result["verdict"] in {"benign", "malicious"}
+            assert active_result["is_malicious"] in {True, False}
+        else:
+            assert active_result["verdict"] == "inconclusive"
+            assert active_result["is_malicious"] is None
         assert active_result["ml_prediction"] is not None
         assert active_result["ml_confidence"] is not None
         assert 0.0 <= float(active_result["ml_confidence"]) <= 1.0
@@ -482,7 +494,10 @@ def test_win64_rollback_rehearsal_through_real_api_process(tmp_path: Path) -> No
         assert restored_result["status"] == "completed", restored_result
         assert restored_result["model_name"] == WIN64_NAME
         assert restored_result["model_version"] == WIN64_VERSION
-        assert restored_result["verdict"] in {"benign", "malicious"}
+        if restored_result["ml_enforcement_eligible"]:
+            assert restored_result["verdict"] in {"benign", "malicious"}
+        else:
+            assert restored_result["verdict"] == "inconclusive"
         assert restored_result["ml_error"] is None
 
         # ----------------------------------------------- final clean restore

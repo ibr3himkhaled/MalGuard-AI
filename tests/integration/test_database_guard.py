@@ -54,7 +54,7 @@ def test_refuses_the_in_process_fallback_to_the_protected_file() -> None:
 
 
 def test_refuses_a_relative_url_that_resolves_to_the_protected_file(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Scenario 3: ``./data/malguard.db`` is production, not ``D:/data``.
 
@@ -63,7 +63,15 @@ def test_refuses_a_relative_url_that_resolves_to_the_protected_file(
     made the guard compare against the wrong file. The engine boundary shares
     the canonical resolver, so it inherits that correction.
     """
-    assert (REPO_ROOT / "data" / "malguard.db").exists()
+    protected = tmp_path / "data" / "malguard.db"
+    protected.parent.mkdir(parents=True, exist_ok=True)
+    protected.write_bytes(b"SQLite format 3\x00")
+    monkeypatch.setattr("config.database.REPO_ROOT", tmp_path)
+    monkeypatch.setattr("config.database.PRODUCTION_DB", protected.resolve())
+    monkeypatch.setattr(
+        "config.database._protected_targets",
+        frozenset({os.path.normcase(str(protected.resolve()))}),
+    )
     with pytest.raises(UnsafeDatabaseTargetError):
         assert_test_database_target_disposable(
             "sqlite:///./data/malguard.db", purpose="re-point the engine"
@@ -201,14 +209,27 @@ def test_a_conflicting_production_environment_url_is_refused(tmp_path: Path) -> 
 # --- scenario 18: migration-capable path against the protected file ---
 
 
-def test_migration_run_against_the_protected_file_is_refused() -> None:
+def test_migration_run_against_the_protected_file_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """``assert_disposable_run`` is Alembic's gate; the engine guard agrees."""
     from config.database import assert_disposable_run, resolve_database
 
+    protected = tmp_path / "data" / "malguard.db"
+    protected.parent.mkdir(parents=True, exist_ok=True)
+    protected.write_bytes(b"SQLite format 3\x00")
+    monkeypatch.setattr("config.database.REPO_ROOT", tmp_path)
+    monkeypatch.setattr("config.database.PRODUCTION_DB", protected.resolve())
+    monkeypatch.setattr(
+        "config.database._protected_targets",
+        frozenset({os.path.normcase(str(protected.resolve()))}),
+    )
     with pytest.raises(UnsafeDatabaseTargetError) as excinfo:
         assert_disposable_run(
             "run alembic migrations",
-            resolved=resolve_database(environ={"MALGUARD_DATABASE_URL": PROD_URL}),
+            resolved=resolve_database(
+                environ={"MALGUARD_DATABASE_URL": f"sqlite:///{protected.as_posix()}"}
+            ),
         )
     assert "protected production database" in str(excinfo.value)
 

@@ -34,7 +34,6 @@ import pytest
 
 from malguard.ml.engine import MLEngine
 from malguard.ml.inference import (
-    ExperimentalCandidateInactive,
     InferenceService,
     PESubtypeIndeterminate,
     PESubtypeNotValidated,

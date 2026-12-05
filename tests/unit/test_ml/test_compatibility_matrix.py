@@ -26,8 +26,6 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
             "unknown",
             "ooxml",
             "legacy_office",
-            "rtf",
-            "odf",
             "elf",
             "msi",
         ),
@@ -43,8 +41,7 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
             "unknown",
             "ooxml",
             "legacy_office",
-            "rtf",
-            "odf",
+
             "elf",
             "msi",
         ),
@@ -60,8 +57,7 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
             "unknown",
             "ooxml",
             "legacy_office",
-            "rtf",
-            "odf",
+
             "elf",
             "msi",
         ),
@@ -77,8 +73,7 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
             "archive",
             "ooxml",
             "legacy_office",
-            "rtf",
-            "odf",
+
             "msi",
             "unknown",
         ),
@@ -93,8 +88,7 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
             "archive",
             "ooxml",
             "legacy_office",
-            "rtf",
-            "odf",
+
             "elf",
             "msi",
             "unknown",
@@ -110,8 +104,7 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
             "archive",
             "ooxml",
             "legacy_office",
-            "rtf",
-            "odf",
+
             "elf",
             "msi",
             "unknown",
@@ -127,8 +120,7 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
             "script",
             "archive",
             "ooxml",
-            "rtf",
-            "odf",
+
             "elf",
             "msi",
             "unknown",
@@ -144,8 +136,7 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
             "script",
             "archive",
             "ooxml",
-            "rtf",
-            "odf",
+
             "elf",
             "msi",
             "unknown",
@@ -161,8 +152,7 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
             "script",
             "archive",
             "ooxml",
-            "rtf",
-            "odf",
+
             "elf",
             "msi",
             "unknown",
@@ -178,8 +168,7 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
             "script",
             "archive",
             "legacy_office",
-            "rtf",
-            "odf",
+
             "elf",
             "msi",
             "unknown",
@@ -198,8 +187,7 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
             "archive",
             "ooxml",
             "legacy_office",
-            "rtf",
-            "odf",
+
             "elf",
             "unknown",
         ),
@@ -219,8 +207,7 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
                 "script",
                 "archive",
                 "legacy_office",
-                "rtf",
-                "odf",
+
                 "elf",
                 "msi",
                 "unknown",
@@ -243,8 +230,7 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
                 "unknown",
                 "ooxml",
                 "legacy_office",
-                "rtf",
-                "odf",
+
                 "elf",
                 "msi",
             ),
@@ -350,6 +336,8 @@ class TestCompatibilityEndpoint:
 
     def test_dashboard_models_page_shows_the_matrix(self, client: TestClient) -> None:
         html = client.get("/dashboard/models").text
-        assert "Scores:" in html
-        assert "Not scored:" in html
-        assert "script" in html
+        assert "Route selection matrix" in html
+        assert "Selected candidate" in html
+        assert "Enforcement" in html
+        assert "pdf" in html
+        assert "zip" in html

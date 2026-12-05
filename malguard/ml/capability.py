@@ -206,6 +206,61 @@ def _format_list(
     return tuple(sorted({str(i).strip().lower() for i in items if str(i).strip()}))
 
 
+# Keys that point at a record a reader could check outside the sidecar. An artifact
+# digest is deliberately absent: it binds bytes to the sidecar, but says nothing
+# about which population was measured. A bare metrics table is not enough either;
+# one of its entries must name the record the number came from.
+_EVIDENCE_KEYS = frozenset({
+    "evidence",
+    "evidence_ref",
+    "evidence_reference",
+    "evaluation_evidence",
+    "evaluation_record",
+    "evaluation_report",
+    "training_record_sha256",
+    "paired_evaluation_sha256",
+    "split_manifest_digest",
+    "dataset_digest",
+    "dataset_manifest_digest",
+    "metrics_digest",
+})
+
+
+def _reference_text(value: Any) -> str | None:
+    """Return a non-empty reference from a string or a path-bearing mapping."""
+    if isinstance(value, str):
+        return value.strip() or None
+    if isinstance(value, Mapping):
+        for key in ("path", "evidence", "reference", "ref", "digest", "sha256"):
+            found = _reference_text(value.get(key))
+            if found:
+                return found
+    return None
+
+
+def _has_independent_evidence(
+    sidecar: Mapping[str, Any], prov: Mapping[str, Any]
+) -> bool:
+    """Whether the sidecar names a checkable evidence record or digest."""
+    for source in (sidecar, prov):
+        for key in _EVIDENCE_KEYS:
+            if _reference_text(source.get(key)):
+                return True
+    metrics = prov.get("metrics")
+    if isinstance(metrics, Mapping):
+        for entry in metrics.values():
+            if isinstance(entry, Mapping) and _reference_text(entry.get("evidence")):
+                return True
+    return False
+
+
+def _claim_state(values: Any, *, evidence: bool) -> EvidenceState:
+    """A recorded list is validated by evidence, otherwise merely unvalidated."""
+    if not values:
+        return EvidenceState.UNKNOWN
+    return EvidenceState.VALIDATED if evidence else EvidenceState.UNVALIDATED
+
+
 class InvalidActivationMetadata(ValueError):
     """Raised when activation metadata is invalid or malformed."""
 
@@ -282,11 +337,11 @@ def _normalize_experimental_flag(sidecar: Mapping[str, Any]) -> bool:
                 f"Conflicting experimental metadata: "
                 f"experimental={exp_val}, experimental_candidate={exp_cand_val}"
             )
-        return exp_val
+        return bool(exp_val)
     elif has_exp:
-        return exp_val
+        return bool(exp_val)
     elif has_cand:
-        return exp_cand_val
+        return bool(exp_cand_val)
     else:
         return False
 
@@ -454,15 +509,17 @@ class ModelCapability:
     def trained_on(self) -> CapabilityAxis:
         """The population the model was fitted on."""
         formats = self.trained_formats or self.declared_formats
+        if self.trained_formats:
+            formats_state = self.trained_formats_state
+        elif self.supported_subtypes:
+            formats_state = self.supported_subtypes_state
+        else:
+            formats_state = EvidenceState.UNKNOWN
         return CapabilityAxis(
             name=AXIS_TRAINED,
             formats=formats,
             derived_formats=not self.trained_formats,
-            formats_state=(
-                EvidenceState.VALIDATED
-                if self.trained_formats or self.supported_subtypes
-                else EvidenceState.UNKNOWN
-            ),
+            formats_state=formats_state,
             subtypes=self.supported_subtypes,
             subtypes_state=(
                 EvidenceState.VALIDATED
@@ -488,12 +545,16 @@ class ModelCapability:
         declared = self.declared_evaluated_formats or self.evaluated_formats
         derived = tuple(sorted({fmt for fmt, _metric, _cls in self.per_format_metrics}))
         formats = declared or derived
+        if declared:
+            formats_state = self.evaluated_formats_state
+        elif derived:
+            formats_state = EvidenceState.VALIDATED
+        else:
+            formats_state = EvidenceState.UNKNOWN
         return CapabilityAxis(
             name=AXIS_EVALUATED,
             formats=formats,
-            formats_state=(
-                EvidenceState.VALIDATED if formats else EvidenceState.UNKNOWN
-            ),
+            formats_state=formats_state,
             subtypes=self.evaluation_subtypes,
             subtypes_state=self.evaluation_subtypes_state,
             source=(
@@ -707,6 +768,11 @@ class ModelCapability:
         :meth:`can_score` reads as "scores nothing", the correct reading of an
         artifact that never measured PE subtypes.
 
+        A list that is present but carries no independently checkable evidence
+        reference or digest becomes :data:`EvidenceState.UNVALIDATED`, never
+        ``VALIDATED``. The digest of the model artifact alone is not such evidence:
+        it binds bytes to the sidecar, not a measurement to a population.
+
         ``permitted_formats`` is the one thing this method will accept from a caller
         rather than read, and it is deliberately *policy* rather than evidence: the
         compatibility matrix states which formats a feature contract may hand to a
@@ -715,6 +781,7 @@ class ModelCapability:
         so a report cannot print one as the other.
         """
         prov = dict(sidecar.get(provenance_key) or {})
+        has_evidence = _has_independent_evidence(sidecar, prov)
         declared = sidecar.get("supported_pe_subtypes", prov.get("supported_pe_subtypes"))
         subtypes = parse_supported_subtypes(declared)
         # Also read which subtypes the artifact says it was *evaluated* on.
@@ -763,17 +830,15 @@ class ModelCapability:
         else:
             supported_format = contract
 
+        training_datasets = tuple(prov.get("training_datasets") or ())
+        declared_evaluated = _format_list(sidecar, prov, ("evaluation_formats",))
         return cls(
             supported_format=supported_format,
             supported_subtypes=subtypes,
-            supported_subtypes_state=(
-                EvidenceState.VALIDATED if subtypes else EvidenceState.UNKNOWN
-            ),
-            training_datasets=tuple(prov.get("training_datasets") or ()),
-            training_datasets_state=(
-                EvidenceState.UNKNOWN
-                if not prov.get("training_datasets")
-                else EvidenceState.VALIDATED
+            supported_subtypes_state=_claim_state(subtypes, evidence=has_evidence),
+            training_datasets=training_datasets,
+            training_datasets_state=_claim_state(
+                training_datasets, evidence=has_evidence
             ),
             permitted_formats=permitted,
             permitted_formats_source=(
@@ -782,12 +847,11 @@ class ModelCapability:
                 else "no compatibility record for this contract"
             ),
             trained_formats=trained_formats,
-            trained_formats_state=(
-                EvidenceState.VALIDATED if trained_formats else EvidenceState.UNKNOWN
-            ),
+            trained_formats_state=_claim_state(trained_formats, evidence=has_evidence),
             metrics_table=metrics_table,
-            declared_evaluated_formats=_format_list(
-                sidecar, prov, ("evaluation_formats",)
+            declared_evaluated_formats=declared_evaluated,
+            evaluated_formats_state=_claim_state(
+                declared_evaluated, evidence=has_evidence
             ),
             name=str(sidecar.get("name") or ""),
             version=str(sidecar.get("version") or ""),
@@ -807,9 +871,7 @@ class ModelCapability:
             experimental=_normalize_experimental_flag(sidecar),
             limitations=tuple(str(d) for d in (prov.get("defects") or ())),
             evaluation_subtypes=evaluated,
-            evaluation_subtypes_state=(
-                EvidenceState.VALIDATED if evaluated else EvidenceState.UNKNOWN
-            ),
+            evaluation_subtypes_state=_claim_state(evaluated, evidence=has_evidence),
             evaluation_provenance=EvaluationProvenance.from_sidecar(prov),
         )
 

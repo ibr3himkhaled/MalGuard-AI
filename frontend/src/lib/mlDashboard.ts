@@ -108,6 +108,15 @@ export function fallbackSummary(result: AnalysisResult): string | null {
 
 /** Never infer enforcement from model presence alone. */
 export function enforcementSummary(result: AnalysisResult): string {
+  // Prefer the backend's explicit decision; the basis/model-signal heuristic
+  // remains only for records written before those fields existed.
+  if (result.ml_enforcement_eligible === false) {
+    const reason = result.ml_enforcement_reason ? ` — ${result.ml_enforcement_reason}` : ''
+    return `Advisory - prediction recorded, not enforced${reason}`
+  }
+  if (result.ml_enforcement_eligible === true) {
+    return 'Enforced - an approved model prediction may set the system verdict'
+  }
   const basis = result.risk_score_basis ?? ''
   const hasModelSignal = (result.breakdown ?? []).some(
     (finding) => finding.evidence === 'model_signal',

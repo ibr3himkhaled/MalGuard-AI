@@ -320,7 +320,7 @@ def acquire_malwarebazaar(
             continue
         if sha256 in existing_hashes or sha256 in manifest_hashes:
             continue
-        
+
         # Verify actual file type is APK
         if verify_sample_is_apk(auth_key, sha256):
             verified_samples.append(sample)
@@ -335,23 +335,22 @@ def acquire_malwarebazaar(
             actual_type = "unknown"
             # Quick check via get_info for logging
             try:
-                headers = {"Auth-Key": auth_key}
                 data = {"query": "get_info", "hash": sha256}
                 resp = requests.post(MALWAREBAZAAR_API, data=data, headers={"Auth-Key": auth_key}, timeout=10)
                 if resp.ok:
                     result = resp.json()
                     if result.get("query_status") == "ok" and result.get("data"):
                         actual_type = result["data"][0].get("file_type", "unknown")
-            except:
+            except Exception:
                 pass
             fname = sample.get('file_name', sha256[:16])
             try:
                 print(f"  Skipping non-APK ({actual_type}): {fname}")
             except UnicodeEncodeError:
                 print(f"  Skipping non-APK ({actual_type}): {sha256[:16]}...")
-        
+
         time.sleep(0.5)  # Rate limiting for verification calls
-    
+
     samples = verified_samples
     print(f"  Verified {len(samples)} APK samples")
     downloaded = 0

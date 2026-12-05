@@ -216,10 +216,16 @@ class TestShippedSidecars:
         return d
 
     def test_every_shipped_sidecar_carries_provenance(self, models_dir: Path) -> None:
+        from malguard.ml.discovery import is_sidecar_name
+
         for path in sorted(models_dir.glob("*.json")):
+            if not is_sidecar_name(path):
+                continue
             data = json.loads(path.read_text())
             assert "provenance" in data, f"{path.name} has no M8 provenance block"
-            assert data["provenance"].get("schema_id")
+            assert data["provenance"].get("schema_id") or data["provenance"].get(
+                "contract_schema_id"
+            ), f"{path.name} has no schema identifier in provenance"
             assert data["provenance"].get("artifact_sha256")
 
     def test_stamping_did_not_alter_recorded_metrics(self, models_dir: Path) -> None:
@@ -314,12 +320,23 @@ class TestShippedSidecars:
     ) -> None:
         from malguard.ml.universal_schema import FEATURE_NAMES
 
+        expected_schema_id = __import__("hashlib").sha256(
+            "\n".join(FEATURE_NAMES).encode("utf-8")
+        ).hexdigest()[:16]
+        # Only sidecars that declare the universal schema are checked against
+        # it. Archive, PE, ELF, and legacy-Office formats each have their own
+        # schema and feature count; they must not be measured against the
+        # 231-feature EMBER2024 universal contract.
         for path in sorted(models_dir.glob("*.json")):
             data = json.loads(path.read_text())
-            assert data["provenance"]["n_features"] == len(FEATURE_NAMES)
-            assert data["provenance"]["schema_id"] == __import__("hashlib").sha256(
-                "\n".join(FEATURE_NAMES).encode("utf-8")
-            ).hexdigest()[:16]
+            prov = data.get("provenance") or {}
+            schema_id = prov.get("schema_id")
+            if schema_id != expected_schema_id:
+                continue
+            assert data["provenance"]["n_features"] == len(FEATURE_NAMES), (
+                f"{path.name} declares the universal schema but records "
+                f"{data['provenance']['n_features']} features"
+            )
 
     def test_registry_report_does_not_load_models(self, models_dir: Path) -> None:
         """The report must stay cheap; the random forest is 1.4 GB."""
@@ -327,10 +344,18 @@ class TestShippedSidecars:
 
         registry = ModelRegistry(models_dir)
         report = registry.provenance_report()
+        assert "route_selections.json" not in registry.verify_bindings()
+        assert all(entry["name"] != "route_selections" for entry in report)
         assert report
         for entry in report:
-            assert entry["worst_evidence_class"] in {"A", "B", "C", "D"}
-            assert entry["n_features"] == 231
+            assert entry["worst_evidence_class"] in {"A", "B", "C", "D", "unprovenanced"}, (
+                f"{entry['name']} v{entry['version']}: unexpected evidence class "
+                f"{entry['worst_evidence_class']!r}"
+            )
+            assert isinstance(entry["n_features"], int) and entry["n_features"] > 0, (
+                f"{entry['name']} v{entry['version']}: invalid feature count "
+                f"{entry['n_features']}"
+            )
 
 
 # ---------------------------------------------------------------------------

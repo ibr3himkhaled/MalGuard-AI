@@ -32,8 +32,62 @@ LIMIT_KEYS: tuple[str, ...] = (
     "max_decompression_ratio",
     "max_archive_entries",
     "max_total_extracted_mb",
+    "max_zip_central_directory_bytes",
     "archive_time_budget_seconds",
 )
+
+#: Explicit terminal states for one worker run. ``error`` is a result the
+#: worker itself reported; the rest are pool outcomes. The executor keys its
+#: no-fallback decision on these instead of guessing from an empty feature map.
+WORKER_STATE_OK = "ok"
+WORKER_STATE_ERROR = "error"
+WORKER_STATE_TIMEOUT = "timeout"
+WORKER_STATE_MEMORY = "memory"
+WORKER_STATE_MEMORY_SUPERVISION_UNAVAILABLE = "memory_supervision_unavailable"
+WORKER_STATE_CRASH = "crash"
+WORKER_STATE_UNAVAILABLE = "unavailable"
+WORKER_STATE_IDENTITY_MISMATCH = "identity_mismatch"
+WORKER_STATE_PROTOCOL_ERROR = "protocol_error"
+WORKER_STATES = frozenset(
+    {
+        WORKER_STATE_OK,
+        WORKER_STATE_ERROR,
+        WORKER_STATE_TIMEOUT,
+        WORKER_STATE_MEMORY,
+        WORKER_STATE_MEMORY_SUPERVISION_UNAVAILABLE,
+        WORKER_STATE_CRASH,
+        WORKER_STATE_UNAVAILABLE,
+        WORKER_STATE_IDENTITY_MISMATCH,
+        WORKER_STATE_PROTOCOL_ERROR,
+    }
+)
+
+
+def interpret_result_frame(frame: dict[str, Any]) -> tuple[str, str | None]:
+    """Return ``(state, error_kind)`` for one result frame.
+
+    The explicit ``state`` is authoritative; a frame without one is a legacy
+    frame and is interpreted from ``ok``. A state outside :data:`WORKER_STATES`
+    or a state that contradicts ``ok`` is a protocol violation, not a result
+    that can be guessed at.
+    """
+    ok = bool(frame.get("ok"))
+    declared = frame.get("state")
+    if declared is None:
+        state = WORKER_STATE_OK if ok else WORKER_STATE_ERROR
+    elif not isinstance(declared, str) or declared not in WORKER_STATES:
+        raise ValueError(f"unknown worker result state: {declared!r}")
+    else:
+        state = declared
+    if (state == WORKER_STATE_OK) != ok:
+        raise ValueError(
+            f"worker result state {state!r} disagrees with ok={ok}"
+        )
+    kind = frame.get("error_kind")
+    error_kind = (
+        kind if isinstance(kind, str) and kind else (None if ok else WORKER_STATE_ERROR)
+    )
+    return state, error_kind
 
 
 def limits_from_settings(settings: Any) -> dict[str, Any]:
@@ -99,6 +153,9 @@ class WorkerOutcome:
     """Terminal result of one supervised worker run."""
 
     ok: bool
+    #: One of :data:`WORKER_STATES`. ``ok`` is the only state whose features
+    #: may be used; every other state is terminal and forbids a re-parse.
+    state: str = WORKER_STATE_OK
     features: dict[str, Any] = field(default_factory=dict)
     stages: list[str] = field(default_factory=list)
     error: str | None = None
@@ -112,6 +169,13 @@ class WorkerOutcome:
     structural: dict[str, Any] | None = None
     #: Serialized feature-extraction provenance envelope, or ``None``.
     extraction: dict[str, Any] | None = None
+    #: PE-only Authenticode verification evidence (presence, integrity,
+    #: reason, signer), or ``None``. Display/evidence only; never a model input.
+    authenticode: dict[str, Any] | None = None
+    #: PE-only real import/section facts behind the aggregate risk indicators
+    #: (matched suspicious API names and per-section entropy), or ``None``.
+    #: Display/evidence only; never a model input or a scoring input.
+    pe_indicators: dict[str, Any] | None = None
 
 
 def read_exact(stream: IO[bytes], size: int) -> bytes | None:

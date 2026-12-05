@@ -28,13 +28,12 @@ from __future__ import annotations
 import io
 import math
 import re
-import struct
 import zipfile
 from typing import Sequence
 
 from malguard.ml.powerpoint_schema import (
-    PPTX_FEATURES,
     PPT_FEATURES,
+    PPTX_FEATURES,
 )
 
 ANALYSIS_WINDOW = 16 * 1024 * 1024
@@ -71,9 +70,9 @@ def _log1p(count: int) -> float:
     return _safe_float(math.log1p(max(0, count)))
 
 
-def _count_tokens(region: bytes, tokens: Sequence[bytes]) -> int:
+def _count_tokens(region: bytes, tokens: Sequence[bytes]) -> float:
     if not region:
-        return 0
+        return 0.0
     return _safe_float(sum(region.count(t) for t in tokens))
 
 
@@ -592,7 +591,6 @@ def extract_pptx_features(data: bytes) -> dict[str, float]:
     # encryption marker (OLE EncryptedPackage or strong crypto flag)
     out["pptx_encrypted_marker"] = 1.0 if any("encryptedpackage" in n for n in names) else 0.0
 
-    joined = "\n".join(names)
     out["pptx_has_presentation_part"] = 1.0 if any(n.endswith("ppt/presentation.xml") for n in names) else 0.0
     out["pptx_slide_count"] = _log1p(sum(1 for n in names if n.startswith(_SLIDE_PREFIX) and n.endswith(".xml")))
     out["pptx_slide_layout_count"] = _log1p(sum(1 for n in names if n.startswith(_LAYOUT_PREFIX)))
@@ -697,8 +695,8 @@ def extract_pptx_features(data: bytes) -> dict[str, float]:
 def feature_vector(data: bytes, branch: str) -> list[float]:
     """The contract vector in FEATURE_NAMES order for the format branch."""
     from malguard.ml.powerpoint_schema import (
-        PPTX_SCHEMA,
         PPT_SCHEMA,
+        PPTX_SCHEMA,
     )
 
     if branch == "ppt":

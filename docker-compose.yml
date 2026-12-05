@@ -60,6 +60,8 @@ services:
       MALGUARD_DATA_DIR: /srv/data
       MALGUARD_UPLOAD_DIR: /srv/data/uploads
       MALGUARD_QUARANTINE_DIR: /srv/data/quarantine
+      # SEC-20 retention is opt-in: the default keeps no copy of malicious files.
+      MALGUARD_QUARANTINE_MALICIOUS: ${MALGUARD_QUARANTINE_MALICIOUS:-false}
       MALGUARD_REPORT_DIR: /srv/data/reports
       MALGUARD_MODEL_DIR: /srv/models
       # Experimental candidates are discovered, never served from here. The value
@@ -88,7 +90,7 @@ services:
       # --- exposure. The default is the safe one: loopback only, and no CORS
       # origins at all, so the dashboard's own same-origin requests are the only
       # ones the browser will make. Set these deliberately or not at all.
-      MALGUARD_CORS_ORIGINS: ${MALGUARD_CORS_ORIGINS:-}
+      MALGUARD_CORS_ALLOWED_ORIGINS: ${MALGUARD_CORS_ALLOWED_ORIGINS:-}
       MALGUARD_ENABLE_OPENAPI: ${MALGUARD_ENABLE_OPENAPI:-false}
 
       # --- the hard refusal. Both flags together make any code path that tries

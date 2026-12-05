@@ -5,7 +5,11 @@ from pathlib import Path
 
 from malguard.common.types import FeatureAccumulator, FeatureVector
 from malguard.common.utils.logger import get_logger
-from malguard.security.limits import ArchiveBudget, is_within_archive_depth
+from malguard.security.limits import (
+    ArchiveBudget,
+    inspect_zip_metadata,
+    is_within_archive_depth,
+)
 
 logger = get_logger("archive_features")
 
@@ -46,6 +50,7 @@ class _Scan:
         self.suspicious_files: list[str] = []
         self.exts: set[str] = set()
         self.largest = 0
+        self.file_count = 0
 
     def mark_started(self) -> None:
         """Record that the format handler actually began enumerating."""
@@ -58,6 +63,16 @@ class _Scan:
         if not budget.count_entry(name, size):
             return False
         self.observe(name, size)
+        self.file_count += 1
+        return True
+
+    def account_directory(self, name: str, budget: ArchiveBudget) -> bool:
+        """Account for a directory entry: it costs budget but holds no bytes."""
+        if not budget.within_time_budget():
+            return False
+        if not budget.count_entry(name, 0):
+            return False
+        self.features["num_dirs"] += 1
         return True
 
     def observe(self, name: str, size: int) -> None:
@@ -187,7 +202,7 @@ def extract_archive_features(
         logger.warning(f"Archive analysis error for {file_path}: {e}")
 
     scan.finish()
-    features["num_files"] = budget.entries
+    features["num_files"] = scan.file_count
     features["total_uncompressed_size"] = budget.total_uncompressed
     features["limits_truncated"] = budget.truncated
     features["truncated_reason"] = budget.reason
@@ -209,27 +224,54 @@ def extract_archive_features(
 
 
 def _analyze_zip(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
+    # ``zipfile`` materialises every declared central-directory record on
+    # construction. Refuse an over-budget declaration before that happens.
+    metadata = inspect_zip_metadata(path)
+    if metadata.truncated:
+        budget.truncated = True
+        budget.reason = metadata.reason
+        return
     with zipfile.ZipFile(path, "r") as zf:
         scan.mark_started()
         for info in zf.infolist():
             if info.is_dir():
-                scan.features["num_dirs"] += 1
+                if not scan.account_directory(info.filename, budget):
+                    break
                 continue
             if not scan.account(info.filename, info.file_size, budget):
                 break
 
 
+class _BudgetStop(Exception):
+    """Raised from the RAR info callback when the budget is spent."""
+
+
 def _analyze_rar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
     try:
         import rarfile
-        with rarfile.RarFile(path) as rf:
+
+        # ``rarfile`` parses every header inside ``RarFile.__init__`` and has no
+        # incremental iterator. Charging from ``info_callback`` bounds that
+        # parse: the callback raises as soon as the entry/byte/ratio/time budget
+        # is spent, so a padded header list is never fully materialised.
+        def charge(info) -> None:
+            if not budget.within_time_budget():
+                raise _BudgetStop
+            if info.is_dir():
+                if not scan.account_directory(info.filename, budget):
+                    raise _BudgetStop
+                return
+            if not scan.account(info.filename, info.file_size or 0, budget):
+                raise _BudgetStop
+
+        try:
+            rf = rarfile.RarFile(path, info_callback=charge)
+        except _BudgetStop:
+            # The parser stopped mid-walk; the budget already records why.
             scan.mark_started()
-            for info in rf.infolist():
-                if info.is_dir():
-                    scan.features["num_dirs"] += 1
-                    continue
-                if not scan.account(info.filename, info.file_size, budget):
-                    break
+            return
+        with rf:
+            scan.mark_started()
     except ImportError:
         logger.warning("rarfile not installed; skipping RAR analysis")
     except Exception as e:
@@ -239,10 +281,30 @@ def _analyze_rar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
 def _analyze_7z(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
     try:
         import py7zr
+        # Library limit: ``py7zr`` decodes and materialises the whole 7z header
+        # in ``SevenZipFile.__init__`` and exposes no incremental member
+        # iterator, so a strict pre-materialisation bound is not available.
+        # The container itself is bounded by the worker's per-format size
+        # preflight and this function runs inside the supervised analysis
+        # worker; the member walk below is budget-charged.
         with py7zr.SevenZipFile(path, "r") as szf:
             scan.mark_started()
-            for name in szf.getnames():
-                if not scan.account(name, 0, budget):
+            # ``list()`` carries each member's declared uncompressed size, so
+            # 7z is charged against the same entry/size/ratio budget as every
+            # other format instead of counting names with a zero size.
+            for info in szf.list():
+                if not budget.within_time_budget():
+                    break
+                if info.is_directory:
+                    if not scan.account_directory(info.filename, budget):
+                        break
+                    continue
+                # Every non-directory member costs entry/byte budget. 7z has
+                # link and special entries too; skipping them made a padded
+                # listing look complete.
+                if not scan.account(
+                    info.filename, int(getattr(info, "uncompressed", 0) or 0), budget
+                ):
                     break
     except ImportError:
         logger.warning("py7zr not installed; skipping 7z analysis")
@@ -257,10 +319,12 @@ def _analyze_tar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
             scan.mark_started()
             for member in tf:
                 if member.isdir():
-                    scan.features["num_dirs"] += 1
+                    if not scan.account_directory(member.name, budget):
+                        break
                     continue
-                if not member.isfile():
-                    continue
+                # TAR carries symlinks, hard links, devices and FIFOs as well
+                # as regular files. Every one is a member the listing can pad
+                # with, so every one is charged to the same budget.
                 if not scan.account(member.name, member.size, budget):
                     break
     except Exception as e:

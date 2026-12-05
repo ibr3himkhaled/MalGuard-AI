@@ -19,7 +19,7 @@ DANGEROUS_POWERSHELL_CMDLETS: set[str] = {
     "start-process", "saps",
     "new-object",
     "get-wmiobject", "gwmi",
-    "add-type", "add-type",
+    "add-type",
     "get-process", "gps",
     "stop-process", "spps",
     "remove-item", "ri", "rm", "del",

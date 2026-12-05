@@ -1,5 +1,5 @@
-import urllib.request
 import re
+import urllib.request
 
 # Check CICMalDroid-2020 official page for any direct download links
 urls = [
@@ -20,7 +20,7 @@ for url in urls:
             all_links = apk_links + zip_links + tar_links
             print(f"Found {len(apk_links)} .apk links, {len(zip_links)} .zip links, {len(tar_links)} tar links")
             if apk_links:
-                print(f"APK links: {apk_files[:10]}")
+                print(f"APK links: {apk_links[:10]}")
             if zip_links:
                 print(f"Zip links: {zip_links[:10]}")
             if tar_links:

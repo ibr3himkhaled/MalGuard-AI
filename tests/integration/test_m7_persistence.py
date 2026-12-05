@@ -601,6 +601,9 @@ class TestSchemaLifecycle:
                 upgrade_schema()
             message = str(excinfo.value)
             assert "alembic_version" in message
+            assert str(target) in message, (
+                "the refusal must name the file the process actually opened"
+            )
             assert "migrate_legacy" in message, (
                 "the refusal must point at the recovery step, not just complain"
             )

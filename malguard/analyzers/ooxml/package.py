@@ -21,8 +21,9 @@ from pathlib import Path
 
 from defusedxml import ElementTree
 
+from config.settings import settings
 from malguard.analyzers.archive.features import SUSPICIOUS_ARCHIVE_EXTS
-from malguard.security.limits import ArchiveBudget, is_safe_archive_member_name
+from malguard.security.limits import ArchiveBudget, inspect_zip_metadata
 
 #: Bytes read from any single structural member. ``[Content_Types].xml`` and
 #: every ``.rels`` part are far below this in every real Office package; a
@@ -146,6 +147,16 @@ def inspect_package(file_path: Path) -> PackageSummary:
     summary.raw_size = raw_size
     budget = ArchiveBudget(raw_size)
 
+    # Bound the declaration before ``zipfile.ZipFile`` materialises the whole
+    # central directory (including a ZIP64 one). The package is still a valid
+    # OPC container; the inspection is what is truncated, and that fact is
+    # carried so no ML vector is built from a partial walk.
+    metadata = inspect_zip_metadata(file_path)
+    if metadata.truncated:
+        summary.limits_truncated = True
+        summary.truncated_reason = metadata.reason
+        return summary
+
     try:
         archive = zipfile.ZipFile(file_path)
     except (zipfile.BadZipFile, NotImplementedError, OSError, ValueError, RuntimeError):
@@ -153,23 +164,37 @@ def inspect_package(file_path: Path) -> PackageSummary:
         return summary
 
     with archive:
-        info_map = {info.filename: info for info in archive.infolist()}
+        # Bound our own view of the central directory. ``zipfile`` materialises
+        # its own list when ``infolist()`` is called, but from here on every
+        # collection, classification walk and digest works on at most the
+        # configured entry budget instead of an attacker-sized listing.
+        info_map: dict[str, zipfile.ZipInfo] = {}
         for info in archive.infolist():
+            if len(info_map) >= settings.max_archive_entries:
+                budget.truncated = True
+                budget.reason = "max_archive_entries"
+                break
             name = (info.filename or "").replace("\\", "/")
+            info_map[name] = info
             lower = name.lower()
-            summary.entry_count += 1
+            if not budget.within_time_budget():
+                break
             if name.endswith("/"):
+                # A directory is an entry too: it costs entry budget and time,
+                # so a package padded with directories cannot bypass the bound.
+                if not budget.count_entry(name, 0):
+                    break
+                summary.entry_count += 1
                 summary.directory_count += 1
                 continue
             if info.flag_bits & 0x1:
                 summary.encrypted_members += 1
             if not budget.count_entry(name, int(info.file_size)):
                 break
-            summary.file_count = budget.entries
+            summary.entry_count += 1
+            summary.file_count += 1
             summary.total_uncompressed = budget.total_uncompressed
-            if not is_safe_archive_member_name(name):
-                summary.unsafe_paths += 1
-            if int(info.compress_size) > 0:
+            if int(info.compress_size) > 0 and int(info.file_size) >= 0:
                 ratio = float(info.file_size) / float(info.compress_size)
                 summary.max_member_ratio = max(summary.max_member_ratio, ratio)
 

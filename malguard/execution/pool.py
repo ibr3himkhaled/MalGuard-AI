@@ -14,6 +14,11 @@ Design constraints (milestone M4):
   re-execution (which would relaunch the server).
 * Killing one worker can only ever affect that worker: no worker shares memory
   or threads with the API process or with its peers.
+
+Process isolation is not an OS sandbox: workers have no OS-level memory,
+filesystem or network confinement. The pool supervises RSS and wall clock and
+kills the process tree; a parser with a native memory-corruption bug still runs
+with the service account's ordinary privileges.
 """
 
 from __future__ import annotations
@@ -31,8 +36,12 @@ from config.settings import settings
 from malguard.common.utils.logger import get_logger
 from malguard.core.exceptions import WorkerUnavailable
 from malguard.execution.contracts import (
+    WORKER_STATE_OK,
+    WORKER_STATE_PROTOCOL_ERROR,
+    WORKER_STATE_UNAVAILABLE,
     AnalysisJob,
     WorkerOutcome,
+    interpret_result_frame,
     read_frame,
     write_frame,
 )
@@ -84,21 +93,38 @@ def _signal_tree(pid: int, action: str) -> bool:
     return True
 
 
-def _rss_bytes(pid: int) -> int | None:
-    """Resident bytes of a worker **and its children**, or ``None``."""
+def _rss_bytes(pid: int) -> int:
+    """Resident bytes of a worker **and its children**.
+
+    Raises RuntimeError if psutil is not available, since memory limiting
+    is a required safety feature and cannot be silently disabled.
+    """
     try:
         import psutil
+    except ImportError as exc:
+        raise RuntimeError(
+            "psutil is required for worker memory supervision but is not installed. "
+            "Install psutil>=5.9 or ensure it is in the environment."
+        ) from exc
 
+    try:
         process = psutil.Process(pid)
-        total = int(process.memory_info().rss)
-        for child in process.children(recursive=True):
-            try:
-                total += int(child.memory_info().rss)
-            except Exception:  # pragma: no cover - vanished mid-read
-                pass
-        return total
-    except Exception:  # pragma: no cover - psutil optional / process gone
-        return None
+    except Exception:  # noqa: BLE001 - process may have exited mid-check
+        # A vanished process has no resident memory to measure; its exit is
+        # handled by the liveness check in ``_supervise``. Never turn a race
+        # in the supervisor itself into an unhandled analysis error.
+        return 0
+    total = int(process.memory_info().rss)
+    for child in process.children(recursive=True):
+        try:
+            total += int(child.memory_info().rss)
+        except Exception:  # pragma: no cover - vanished mid-read
+            pass
+    return total
+
+
+#: Frame type the pump emits when the stream itself could not be decoded.
+_PROTOCOL_VIOLATION_FRAME = "__protocol_violation__"
 
 
 def _pump(stream: Any, inbox: stdlib_queue.Queue) -> None:
@@ -112,6 +138,14 @@ def _pump(stream: Any, inbox: stdlib_queue.Queue) -> None:
             inbox.put(frame)
     except Exception as exc:  # noqa: BLE001 - a broken pipe is a worker death
         logger.debug("worker frame pump stopped: %s", exc)
+        # A stream that cannot be decoded is a protocol violation. Passing it
+        # on as a plain EOF would report it as an unexplained crash.
+        inbox.put(
+            {
+                "type": _PROTOCOL_VIOLATION_FRAME,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+        )
     finally:
         inbox.put(sentinel)
 
@@ -182,6 +216,9 @@ class WorkerPool:
         self._jobs_failed = 0
         self._terminations = 0
         self._spawn_count = 0
+        #: A spawn in progress owns a capacity slot without holding the pool
+        #: condition, so a slow worker startup cannot block other callers.
+        self._spawning = False
         self._reaper: threading.Thread | None = None
 
     # ------------------------------------------------------------------ config
@@ -204,6 +241,10 @@ class WorkerPool:
 
     @property
     def worker_command(self) -> list[str]:
+        if getattr(sys, "frozen", False):
+            # Frozen builds have no `-m`; the packaged backend executable
+            # re-enters its worker role through this flag instead.
+            return [sys.executable, "--malguard-worker"]
         return [sys.executable, "-u", "-m", "malguard.execution.worker"]
 
     # ------------------------------------------------------------- lifecycle
@@ -271,11 +312,18 @@ class WorkerPool:
 
     def _spawn(self) -> _Worker:
         env = os.environ.copy()
-        existing = env.get("PYTHONPATH")
-        repo_root = str(REPO_ROOT)
-        src_root = str(REPO_ROOT / "src")
-        new_path = os.pathsep.join([repo_root, src_root] + ([existing] if existing else []))
-        env["PYTHONPATH"] = new_path
+        if getattr(sys, "frozen", False):
+            # Frozen: the executable's directory is the bundle root; there is
+            # no source tree to prepend to PYTHONPATH.
+            repo_root = Path(sys.executable).resolve().parent
+            cwd = Path(os.environ.get("MALGUARD_WORKER_CWD", repo_root))
+        else:
+            existing = env.get("PYTHONPATH")
+            repo_root = REPO_ROOT
+            src_root = str(REPO_ROOT / "src")
+            new_path = os.pathsep.join([str(repo_root), src_root] + ([existing] if existing else []))
+            env["PYTHONPATH"] = new_path
+            cwd = REPO_ROOT
         env["PYTHONUNBUFFERED"] = "1"
 
         # Popen[bytes] rather than bare Popen: the unparameterised form defaults
@@ -289,7 +337,7 @@ class WorkerPool:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            cwd=str(REPO_ROOT),
+            cwd=str(cwd),
             env=env,
         )
         assert proc.stdin is not None  # noqa: S101 - PIPE was requested above
@@ -334,11 +382,18 @@ class WorkerPool:
                         worker.dead_since = None
                         self._jobs_started += 1
                         return worker
-                if len(self._workers) < limit:
+                if len(self._workers) < limit and not self._spawning:
+                    self._spawning = True
+                    # Spawn outside the condition: Popen + the ready handshake
+                    # can take a second, and holding the lock that whole time
+                    # stalls every other analysis and the idle reaper.
+                    self._cond.release()
                     try:
                         worker = self._spawn()
-                    except WorkerUnavailable:
-                        raise
+                    finally:
+                        self._cond.acquire()
+                        self._spawning = False
+                        self._cond.notify_all()
                     worker.busy = True
                     worker.dead_since = None
                     self._jobs_started += 1
@@ -418,6 +473,7 @@ class WorkerPool:
             self._jobs_failed += 1
         return WorkerOutcome(
             ok=False,
+            state=kind,
             error=message,
             error_kind=kind,
             elapsed_seconds=time.monotonic() - started,
@@ -431,8 +487,13 @@ class WorkerPool:
     def _supervise(
         self, worker: _Worker, started: float, stages: list[str] | None = None
     ) -> WorkerOutcome | None:
-        """Called only while the worker is silent. Returns a failure if it must
-        be terminated; ``None`` means keep waiting."""
+        """Check one worker's deadline, RSS and liveness.
+
+        Called both while the worker is silent and as frames arrive: a worker
+        that streams stages forever must not evade the wall-clock and memory
+        caps. Returns a failure if it must be terminated; ``None`` means the
+        job may continue.
+        """
         now = time.monotonic()
         timeout = self.timeout_seconds
         if worker.deadline is not None and now > worker.deadline:
@@ -445,8 +506,18 @@ class WorkerPool:
             )
 
         limit = self.memory_limit_bytes
-        rss = _rss_bytes(worker.pid)
-        if rss is not None and rss > limit:
+        try:
+            rss = _rss_bytes(worker.pid)
+        except RuntimeError as exc:
+            logger.error("Memory supervision unavailable: %s", exc)
+            return self._failure(
+                worker,
+                "memory_supervision_unavailable",
+                f"Worker memory supervision failed: {exc}",
+                started,
+                stages,
+            )
+        if rss > limit:
             return self._failure(
                 worker,
                 "memory",
@@ -531,12 +602,48 @@ class WorkerPool:
             stages,
         )
 
+    def _protocol_failure(
+        self,
+        worker: _Worker,
+        message: str,
+        started: float,
+        stages: list[str] | None = None,
+    ) -> WorkerOutcome:
+        """Terminate a worker whose frame stream cannot be trusted.
+
+        The stream is a single ordered protocol. Once a frame is unreadable,
+        carries an unknown type, or contradicts its own explicit state, every
+        later frame is suspect too, so the worker is stopped and the run ends
+        in ``protocol_error`` rather than being guessed at.
+        """
+        logger.warning(
+            "worker protocol violation on analysis %s (pid=%s): %s",
+            worker.analysis_id,
+            worker.pid,
+            message,
+        )
+        return self._failure(
+            worker,
+            WORKER_STATE_PROTOCOL_ERROR,
+            f"Worker protocol violation: {message}",
+            started,
+            stages,
+        )
+
     def run_job(
         self,
         job: AnalysisJob,
         on_stage: Callable[[str], None] | None = None,
+        *,
+        op: str = "run",
+        enrich: bool = False,
     ) -> WorkerOutcome:
-        """Run one job in a worker process. Blocking; call from a thread."""
+        """Run one job in a worker process. Blocking; call from a thread.
+
+        ``op`` and ``enrich`` extend the framed dispatch without changing the
+        worker's result schema. Worker-produced enrichment is attached to the
+        returned :class:`WorkerOutcome` as ``enrichment`` when present.
+        """
         started = time.monotonic()
         try:
             worker = self._acquire(timeout=self.timeout_seconds)
@@ -545,6 +652,7 @@ class WorkerPool:
                 self._jobs_failed += 1
             return WorkerOutcome(
                 ok=False,
+                state=WORKER_STATE_UNAVAILABLE,
                 error=str(exc),
                 error_kind="unavailable",
                 elapsed_seconds=time.monotonic() - started,
@@ -554,11 +662,11 @@ class WorkerPool:
         worker.deadline = time.monotonic() + self.timeout_seconds
         stages: list[str] = []
 
+        dispatch: dict[str, Any] = {"op": op, "job": job.to_payload()}
+        if enrich:
+            dispatch["enrich"] = True
         try:
-            write_frame(
-                worker.stdin,
-                {"op": "run", "job": job.to_payload()},
-            )
+            write_frame(worker.stdin, dispatch)
         except Exception as exc:
             return self._failure(
                 worker,
@@ -577,7 +685,6 @@ class WorkerPool:
                     return failure
                 continue
 
-            worker.dead_since = None
             if frame is None:
                 return self._failure(
                     worker,
@@ -586,6 +693,13 @@ class WorkerPool:
                     started,
                     stages,
                 )
+
+            worker.dead_since = None
+            # A chatty worker is not an exempt worker: re-check the caps as
+            # frames arrive instead of only in the gap between them.
+            failure = self._supervise(worker, started, stages)
+            if failure is not None:
+                return failure
 
             kind = frame.get("type")
             if kind == "stage":
@@ -604,19 +718,30 @@ class WorkerPool:
                             logger.exception("stage callback failed for %s", job.analysis_id)
                 continue
 
+            if kind == _PROTOCOL_VIOLATION_FRAME:
+                detail = frame.get("error")
+                return self._protocol_failure(
+                    worker,
+                    f"unreadable result stream: {detail}" if detail else "unreadable result stream",
+                    started,
+                    stages,
+                )
+
             if kind == "result":
                 mismatch = self._frame_identity_failure(
                     frame, worker, job, started, stages
                 )
                 if mismatch is not None:
                     return mismatch
-                ok = bool(frame.get("ok"))
+                try:
+                    state, worker_kind = interpret_result_frame(frame)
+                except ValueError as exc:
+                    return self._protocol_failure(worker, str(exc), started, stages)
                 error = frame.get("error")
                 structural = frame.get("structural")
                 extraction = frame.get("extraction")
-                worker_kind = frame.get("error_kind")
                 worker_traceback = frame.get("traceback")
-                if not ok and worker_traceback:
+                if state != WORKER_STATE_OK and worker_traceback:
                     # Internal diagnostic only: a worker's own traceback is
                     # never surfaced to users; it lands in the operator log at
                     # debug level and in no API surface.
@@ -624,26 +749,49 @@ class WorkerPool:
                         "worker traceback for %s:\n%s", job.analysis_id, worker_traceback
                     )
                 self._release(worker)
-                return WorkerOutcome(
-                    ok=ok,
-                    features=dict(frame.get("features") or {}),
+                outcome = WorkerOutcome(
+                    ok=state == WORKER_STATE_OK,
+                    state=state,
+                    features=(
+                        dict(frame.get("features") or {})
+                        if state == WORKER_STATE_OK
+                        else {}
+                    ),
                     stages=stages,
-                    error=None if ok else (str(error) or "analysis failed"),
+                    error=None if state == WORKER_STATE_OK else (str(error) or "analysis failed"),
                     # The worker's own classification (M11 WS-D) is honest
                     # and finer-grained than a generic "analysis"; fall
                     # back only when it is absent or unusable.
-                    error_kind=(
-                        worker_kind
-                        if isinstance(worker_kind, str) and worker_kind
-                        else ("analysis" if not ok else None)
-                    ),
+                    error_kind=worker_kind,
                     elapsed_seconds=time.monotonic() - started,
                     worker_pid=worker.pid,
                     structural=structural if isinstance(structural, dict) else None,
                     extraction=extraction if isinstance(extraction, dict) else None,
+                    authenticode=(
+                        frame.get("authenticode")
+                        if isinstance(frame.get("authenticode"), dict)
+                        else None
+                    ),
+                    pe_indicators=(
+                        frame.get("pe_indicators")
+                        if isinstance(frame.get("pe_indicators"), dict)
+                        else None
+                    ),
                 )
+                enrichment = frame.get("enrichment")
+                if isinstance(enrichment, dict):
+                    # Kept off WorkerOutcome's declared schema: the framed
+                    # result is unchanged and callers that only need features
+                    # and structural evidence see exactly what they did before.
+                    outcome.enrichment = enrichment  # type: ignore[attr-defined]
+                return outcome
 
-            logger.debug("ignoring unknown frame type %r from worker", kind)
+            return self._protocol_failure(
+                worker,
+                f"unknown frame type {kind!r}",
+                started,
+                stages,
+            )
 
     # ------------------------------------------------------------------ stats
 

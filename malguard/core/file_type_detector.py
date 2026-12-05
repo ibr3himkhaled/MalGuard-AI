@@ -239,6 +239,12 @@ class FileTypeDetector:
         ``source`` is a path or a seekable byte stream. Only the ZIP central
         directory is read; nothing is extracted or executed.
         """
+        from malguard.security.limits import inspect_zip_metadata
+
+        if inspect_zip_metadata(source).truncated:
+            # The structure cannot be confirmed inside the metadata budget, so
+            # it is not promoted to APK; it stays an archive.
+            return FileType.ARCHIVE
         try:
             with zipfile.ZipFile(source) as archive:
                 names = archive.namelist()
@@ -257,6 +263,10 @@ class FileTypeDetector:
         or ``ppt/`` members), so a generic or other-format ZIP renamed
         ``.docx`` stays an archive and never reaches the OOXML analyzer.
         """
+        from malguard.security.limits import inspect_zip_metadata
+
+        if inspect_zip_metadata(source).truncated:
+            return FileType.ARCHIVE
         try:
             with zipfile.ZipFile(source) as archive:
                 names = archive.namelist()

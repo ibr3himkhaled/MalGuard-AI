@@ -63,6 +63,12 @@ Thumbs.db
 # Distribution
 /dist/
 /build/
+
+# Desktop build output and local build logs
+/desktop/target/
+/pyinstaller.log
+/pip-*.log
+/npm-*.log
 *.egg-info/
 
 # ML artifacts

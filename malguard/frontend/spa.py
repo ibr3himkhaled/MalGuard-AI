@@ -8,13 +8,18 @@ again; nothing in the analysis backend changes either way.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
+def _dist_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent)) / "frontend" / "dist"
+    return Path(__file__).resolve().parents[2] / "frontend" / "dist"
 _PAGE_PATHS = (
     "/login",
     "/signup",
@@ -24,6 +29,9 @@ _PAGE_PATHS = (
     "/dashboard/reports",
     "/dashboard/history",
     "/dashboard/about",
+    "/dashboard/threat-intel",
+    "/dashboard/attack-coverage",
+    "/dashboard/attribution",
     "/dashboard/analysis/{analysis_id}",
     "/dashboard/yara",
     "/dashboard/watchlist",
@@ -36,12 +44,13 @@ def register_spa(app: FastAPI) -> bool:
     """Register same-origin SPA routes when a production build exists."""
     if os.getenv("MALGUARD_FRONTEND_LEGACY") == "1":
         return False
-    index = _DIST / "index.html"
+    dist = _dist_dir()
+    index = dist / "index.html"
     if not index.is_file():
         return False
     document = index.read_text(encoding="utf-8")
 
-    assets = _DIST / "assets"
+    assets = dist / "assets"
     if assets.is_dir():
         app.mount("/assets", StaticFiles(directory=str(assets)), name="react-assets")
 

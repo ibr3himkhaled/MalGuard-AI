@@ -99,7 +99,6 @@ export default function AttackCoverage() {
 
   const report = reportQuery.data
   const metrics = report.metrics
-  const gapRows = report.gaps
 
   return (
     <Stagger className="space-y-6">

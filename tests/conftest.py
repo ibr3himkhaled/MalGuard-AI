@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 import hashlib
-import io
 import json
 import os
 import struct
 import sys
 import time
-import zipfile
 from pathlib import Path
 from typing import Any, Generator
 
@@ -484,6 +482,54 @@ def build_msi_bytes(  # noqa: ANN201 - small typed aliases below
 
 
 
+@pytest.fixture
+def yara_trust_registry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Generator[str, Any, None]:
+    """Install a one-entry server-controlled YARA trust registry.
+
+    Returns the source digest the evidence must carry. The provenance tag is
+    still present in these fixtures so the tests prove trust comes from the
+    registry, not from the label.
+    """
+    import json
+
+    from config.settings import settings
+    from malguard.security_intelligence.yara.trust import (
+        reset_trust_registry,
+        rule_source_sha256,
+    )
+
+    source = (
+        'rule VENDOR_EMOTET_LOADER { strings: $a = "emotet-loader" '
+        "condition: $a }"
+    )
+    digest = rule_source_sha256(source)
+    path = tmp_path / "yara_trusted_rules.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "rules": [
+                    {
+                        "rule_id": "VENDOR_EMOTET_LOADER",
+                        "source_sha256": digest,
+                        "provenance": "vendor_signature",
+                        "approved_by": "test",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(settings, "yara_trusted_rules_path", str(path))
+    reset_trust_registry()
+    try:
+        yield digest
+    finally:
+        reset_trust_registry()
+
+
 def _build_minimal_pe() -> bytes:
     """Build a structurally valid PE32 image (DOS + COFF + optional + 1 section).
 
@@ -723,8 +769,17 @@ def per_test_job_isolation(
             os.environ["MALGUARD_UPLOAD_DIR"] = original_env_upload
         # Back to the session database, and drop the per-test file.
         use_database(isolated_test_storage_database_url)
+        import gc
+
+        gc.collect()
         for suffix in ("", "-wal", "-shm"):
-            Path(str(database) + suffix).unlink(missing_ok=True)
+            target = Path(str(database) + suffix)
+            for _ in range(10):
+                try:
+                    target.unlink(missing_ok=True)
+                    break
+                except PermissionError:
+                    time.sleep(0.05)
 
 
 @pytest.fixture(scope="session", autouse=True)

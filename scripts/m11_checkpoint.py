@@ -64,12 +64,14 @@ DATASET_SUFFIXES = (
 #: head (``b2d84c1af307``) and the operator's own app usage. On 2026-10-22 one
 #: accidental stray row from M13 development tooling was removed (incident
 #: preserved at ``.incident/20261022/``); the digest was re-stamped under
-#: documented event 3 in tests/integration/test_database_isolation.py. The
-#: models/*.json values are the 2026-10-07 universal-rebaseline re-stamps.
-#: Provenance is in tests/integration/test_database_isolation.py -- the
-#: authority this copy must mirror.
+#: documented event 3 in tests/integration/test_database_isolation.py. M39
+#: (commit 9471472) re-baselined the database digest again, and M40 (commit
+#: 4524c67) re-baselined the xgboost sidecar after the universal-model work;
+#: this mirror had been left at the pre-M39/M40 values. It now matches the
+#: authority exactly. On-disk drift after those commits is operational state,
+#: not authority: the checkpoint reports it and exits non-zero by design.
 PROTECTED: dict[str, str] = {
-    "data/malguard.db": ("54ae7ae1558a8710e066dffb488fdf704722a859f80af1cf7ca83a746a0a00f2"),
+    "data/malguard.db": ("cc0d34131f32cfe84cbabbfb5169fada53d9407cc40cbd34f3cf244e9f88930f"),
     "data/analyses.json": ("74dbd433eb08f341f8e1d951d978715f400143fcfcf633ded1db34d38d4401ea"),
     "models/xgboost_v1.0.joblib": (
         "a763c06f3bc03798d6916c335422baa17e650c7a3889a110cf706e7fc58c7ab8"
@@ -81,7 +83,7 @@ PROTECTED: dict[str, str] = {
         "9925e613ed71f1e01e8462af0d953597afaf3410d9034e0f0d1cee28e0d19ebd"
     ),
     "models/xgboost_v1.0.json": (
-        "77ada6cbeb4d92f0dd4c21d572f990c38d819a95c3b53f68538a3a61f4780769"
+        "e640fc070cbd6c1ca2021fbf93a4070e18b38a0c825f632e8895f889ee846023"
     ),
     "models/lightgbm_v1.0.json": (
         "590d3e8c1f4450d95845e4775551e02a1c888b38104cb65ebb2f76d9ecbf91f7"

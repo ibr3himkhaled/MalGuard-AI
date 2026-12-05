@@ -84,18 +84,25 @@ def _enum_value(value: Any) -> Any:
     return getattr(value, "value", value)
 
 
+def _is_yara_finding(source: Any, finding_type: Any) -> bool:
+    return source == "yara_engine" or finding_type == "yara_match"
+
+
 def _authoritative_finding(item: Any) -> str | None:
     """Name the evidence that may confirm malware, or ``None``.
 
     A generic indicator (entropy, a bare import, an unsigned file) never
-    qualifies. Either the confidence is ``confirmed``, or a named rule matched
-    the file's bytes with strong static confidence. Model output is never
+    qualifies. Either the confidence is ``confirmed``, or a trusted named
+    signature matched the file's bytes with strong static confidence.
+    MalGuard's own YARA heuristics are explicitly not vendor signatures and
+    can never confirm malware on their own. Model output is never
     authoritative, even when it is copied into the evidence list: an advisory
     prediction must not become a malware confirmation through a derived
     finding.
     """
     engine = str(_field(item, "engine") or "")
     source = _enum_value(_field(item, "source"))
+    finding_type = _field(item, "finding_type")
     tags = _field(item, "tags") or ()
     if engine == "ml_engine" or source == "ml_engine" or "model_opinion" in tags:
         return None
@@ -104,11 +111,31 @@ def _authoritative_finding(item: Any) -> str | None:
     severity = _field(item, "severity")
     if confidence not in _AUTHORITATIVE_CONFIDENCE or severity not in _SEVERE:
         return None
-    if confidence == "strong_static":
-        matched = _field(item, "matched_rule")
-        finding_type = _field(item, "finding_type")
-        if not matched and source != "yara_engine" and finding_type != "yara_match":
+
+    if _is_yara_finding(source, finding_type):
+        # Imported lazily: this module is itself imported while
+        # ``malguard.common.types`` is still initializing, and reaching into
+        # the security-intelligence package at module import time would pull
+        # ``risk_engine`` back through the partially built types module.
+        from malguard.security_intelligence.yara.trust import get_trust_registry
+
+        # Trust is a registry decision over the rule identity and its source
+        # digest. The provenance tag is self-asserted display metadata and is
+        # deliberately not consulted.
+        if (
+            get_trust_registry().trusted_provenance(
+                _field(item, "matched_rule"),
+                _field(item, "rule_source_sha256"),
+            )
+            is None
+        ):
             return None
+        if not _field(item, "matched_rule"):
+            return None
+    elif confidence == "strong_static" and not _field(item, "matched_rule"):
+        # A severe static observation without a named signature is still an
+        # indicator, not a confirmation.
+        return None
     return str(
         _field(item, "description")
         or _field(item, "matched_rule")

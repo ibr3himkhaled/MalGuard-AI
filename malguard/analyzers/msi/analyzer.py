@@ -41,4 +41,6 @@ class MSIAnalyzer(BaseAnalyzer):
     ) -> FeatureVector:
         # No universal/contract layer: provenance stays uncaptured here, so
         # the worker must treat these names' origins as unknown (M13 WS-C).
-        return extract_msi_features(file_path)
+        # MSI features include nested structures (lists/dicts) for static analysis;
+        # they are not used by ML models. Cast to satisfy FeatureVector type.
+        return extract_msi_features(file_path)  # type: ignore[return-value]

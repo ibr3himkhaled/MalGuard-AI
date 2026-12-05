@@ -98,7 +98,11 @@ def test_checkpoint_never_copies_an_artifact(tmp_path: Path) -> None:
     operator-run checkpoint and compared by ``--verify``.
     """
     out = _out(tmp_path)
-    assert m11_checkpoint.main(["--out", str(out), "--fast"]) == 0
+    # 0 = every protected artifact matches the pinned baseline; 1 = the
+    # checkpoint was written but reports drift. Both are successful *writes*;
+    # this test is about what a checkpoint puts on disk, so either is valid.
+    # Any other code is a tool failure.
+    assert m11_checkpoint.main(["--out", str(out), "--fast"]) in (0, 1)
     written = list(out.rglob("*"))
     assert written, "the checkpoint wrote nothing at all"
     assert all(p.is_file() for p in written), f"checkpoint wrote directories: {written}"
@@ -111,7 +115,8 @@ def test_checkpoint_never_copies_an_artifact(tmp_path: Path) -> None:
 def test_fast_mode_skips_the_corpora_and_says_so(tmp_path: Path) -> None:
     """A checkpoint that quietly omits the corpus must not look like one that did not."""
     out = _out(tmp_path)
-    assert m11_checkpoint.main(["--out", str(out), "--fast"]) == 0
+    # 0 = baseline match, 1 = drift reported; the record is written either way.
+    assert m11_checkpoint.main(["--out", str(out), "--fast"]) in (0, 1)
     record = json.loads(next(out.glob("checkpoint-*.json")).read_text(encoding="utf-8"))
     assert record["corpus_datasets"] == {"present": False, "skipped": "--fast"}
     assert "10 GB" in record["note"]

@@ -25,7 +25,12 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 # Make the repository importable when Alembic is invoked from a clean shell.
-REPO_ROOT = Path(__file__).resolve().parents[3]
+# Frozen desktop builds bundle source modules under sys._MEIPASS; the executable
+# sits in dist/backend and its package root is _MEIPASS.
+if getattr(sys, "frozen", False):
+    REPO_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+else:
+    REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 

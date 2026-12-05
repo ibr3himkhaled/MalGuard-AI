@@ -1,73 +1,116 @@
 {% extends "base.html" %}
+{% from "_macros.html" import page_header, status_pill %}
 {% block title %}Upload File{% endblock %}
 {% block nav_upload %}active{% endblock %}
 {% block content %}
 <div class="max-w-3xl mx-auto space-y-6">
-    <div>
-        <h1 class="text-3xl font-bold text-surface-900">Upload File</h1>
-        <p class="text-surface-500 mt-1">Submit a file for static analysis and risk scoring</p>
-    </div>
+    {{ page_header(
+        "File analysis",
+        "Upload a file",
+        "Choose one file to analyse. Static-analysis support and ML scoring are shown separately below."
+    ) }}
 
-    <div class="card p-6">
-        <form id="uploadForm" enctype="multipart/form-data">
-            <div class="border-2 border-dashed border-surface-300 rounded-xl p-12 text-center hover:border-brand-400 transition-colors cursor-pointer bg-surface-50/50" id="dropZone">
-                <svg class="w-12 h-12 text-surface-400 mx-auto mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
-                <p class="text-surface-700 font-medium text-lg">Drag &amp; drop your file here</p>
-                <p class="text-surface-500 mt-1">or <span class="text-brand-600 font-medium">click to browse</span></p>
-                {#
-                  The input stays in the tab order. It is visually hidden with
-                  the sr-only class rather than `display: none`, because a
-                  display:none input is unreachable by keyboard: the drop zone's
-                  click handler is not a control a keyboard or screen-reader user
-                  can operate, so "click to browse" would have been the only way
-                  in and it was not a button.
-                #}
-                <label for="fileInput" class="sr-only">Choose a file to analyse</label>
-                <input type="file" name="file" id="fileInput" class="sr-only" required>
+    <section class="mg-card p-6" aria-labelledby="supported-formats-heading">
+        <h2 id="supported-formats-heading" class="font-semibold text-surface-900">Supported File Types</h2>
+        <p class="text-sm text-surface-500 mt-1">
+            A format can have static analysis without having ML scoring. Only a selected model is used for scoring.
+        </p>
+
+        <div class="overflow-x-auto mt-4">
+            <table class="mg-table">
+                <caption class="sr-only">Static analysis and ML scoring availability by file format</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Format</th>
+                        <th scope="col">Static analysis</th>
+                        <th scope="col">ML scoring</th>
+                        <th scope="col">Model in use</th>
+                        <th scope="col">Note</th>
+                    </tr>
+                </thead>
+                {% for format in capabilities["formats"] %}
+                <tbody>
+                    <tr data-format-id="{{ format.id }}" data-static-analysis="{{ format.static_analysis | lower }}" data-ml-state="{{ format.ml_state }}">
+                        <th scope="rowgroup" aria-label="{{ format.category }}" class="font-medium text-surface-900">
+                            {{ format.label }}
+                            <span class="flex flex-wrap gap-2 mt-2">
+                                {% for extension in format.extensions %}
+                                <span class="px-3 py-1.5 bg-surface-100 text-surface-700 rounded-lg text-sm font-medium border border-surface-200">{{ extension }}</span>
+                                {% endfor %}
+                            </span>
+                        </th>
+                        <td class="text-sm text-surface-700">
+                            {% if format.static_analysis %}Available{% else %}Not available{% endif %}
+                        </td>
+                        <td class="text-sm">
+                            {{ status_pill(
+                                "insufficient" if format.ml_state == "insufficient_evidence" else format.ml_state,
+                                label=format.ml_state.replace("_", " ").title()
+                            ) }}
+                        </td>
+                        <td class="text-sm text-surface-700">
+                            {% if format.ml_state == "selected" %}
+                            <span class="block font-medium text-surface-900">{{ format.ml_candidate }}</span>
+                            <span class="block text-xs text-surface-500">{{ format.ml_algorithm }} · v{{ format.ml_version }}</span>
+                            {% else %}
+                            <span class="text-surface-400">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-xs text-surface-500">
+                            {% if format.static_analysis and format.ml_state != "selected" %}
+                            <span class="block font-medium text-surface-700">Static analysis available, ML scoring unavailable for this format.</span>
+                            {% endif %}
+                            {{ format.note }}
+                        </td>
+                    </tr>
+                </tbody>
+                {% endfor %}
+            </table>
+        </div>
+
+        <p class="text-xs text-surface-500 mt-4">Maximum file size: {{ max_upload_mb }} MB. Uploaded samples are deleted after analysis; analysis metadata is retained in history.</p>
+    </section>
+
+    <section class="mg-card p-6" aria-labelledby="select-file-heading">
+        <h2 id="select-file-heading" class="font-semibold text-surface-900">Select a file</h2>
+        <form id="uploadForm" enctype="multipart/form-data" class="mt-4">
+            <div id="dropZone" class="mg-dropzone" role="button" tabindex="0" aria-label="Choose a file to analyse" aria-describedby="dropzone-help">
+                <label for="fileInput" class="block cursor-pointer p-6">
+                    <svg class="w-12 h-12 text-surface-400 mx-auto mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+                    <span class="block text-surface-700 font-medium text-lg">Drag & drop your file here</span>
+                    <span class="block text-surface-500 mt-1">or <span class="text-brand-600 font-medium">click to browse</span></span>
+                </label>
+                <input type="file" id="fileInput" class="sr-only" required name="file">
+                <p id="dropzone-help" class="text-xs text-surface-500 mt-3 px-6">
+                    Choose a file up to {{ max_upload_mb }} MB. Press Enter or Space to open the file picker.
+                </p>
             </div>
 
-            <div id="fileInfo" class="hidden mt-4 bg-surface-50 rounded-xl p-4 border border-surface-200">
+            <div id="fileInfo" class="hidden mt-4 bg-surface-50 rounded-xl p-4 border border-surface-200" aria-live="polite">
                 <div class="flex items-center justify-between">
                     <div class="flex items-center gap-3">
-                        <svg class="w-5 h-5 text-brand-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                        <svg class="w-5 h-5 text-brand-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                         <div>
                             <div class="font-medium text-surface-900" id="fileName"></div>
                             <div class="text-xs text-surface-500" id="fileSize"></div>
                         </div>
                     </div>
-                    {# No inline onclick: script-src carries a nonce and no
-                       'unsafe-inline', so an inline handler is refused by the
-                       browser and the button silently did nothing. #}
                     <button type="button" id="clearBtn" class="text-surface-400 hover:text-surface-600" aria-label="Remove the selected file">
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M6 18L18 6M6 6l12 12"/></svg>
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 18L18 6M6 6l12 12"/></svg>
                     </button>
                 </div>
             </div>
 
-            {# Analysis mode: Static only - no dynamic/hybrid execution implemented #}
-            <div id="modeSelection" class="mt-6 hidden">
-                <div class="flex items-center gap-2 px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg">
-                    <svg class="w-5 h-5 text-brand-600 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                    <span class="text-sm font-medium text-surface-700">Static Analysis Only</span>
-                    <span class="px-2 py-0.5 text-xs font-medium bg-brand-100 text-brand-700 rounded-full">No Dynamic Execution</span>
-                </div>
-                <p class="text-xs text-surface-500 mt-1">Files are analysed statically. No sandbox execution, no behavioural monitoring, no dynamic analysis is performed.</p>
-            </div>
+            <div id="fileNotice" class="mg-alert mg-alert-error hidden mt-4" role="alert" tabindex="-1"></div>
 
-            <button type="submit" id="submitBtn" class="w-full mt-6 bg-gradient-to-r from-brand-500 to-brand-600 hover:from-brand-600 hover:to-brand-700 text-white py-3.5 rounded-xl font-semibold text-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-sm">
+            <button type="submit" id="submitBtn" class="w-full mt-6 bg-gradient-to-r from-brand-500 to-brand-600 hover:from-brand-600 hover:to-brand-700 text-white py-3.5 rounded-xl font-semibold text-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-sm" aria-busy="false" disabled>
                 <span id="btnText">Analyze File</span>
-                <svg id="btnSpinner" class="hidden animate-spin mx-auto h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                <svg id="btnSpinner" class="hidden animate-spin mx-auto h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
             </button>
         </form>
-    </div>
+    </section>
 
-    {#
-      role="status" with aria-live: the stage text and badge are rewritten by
-      script as the analysis advances. Without a live region a screen reader
-      announces nothing, so there was no way to learn the analysis had finished
-      short of hunting for the change.
-    #}
-    <div id="progressSection" class="hidden card p-6" role="status" aria-live="polite" aria-atomic="true">
+    <div id="progressSection" class="hidden mg-card p-6" role="status" aria-live="polite" aria-atomic="true">
         <div class="space-y-3">
             <div class="flex items-center justify-between">
                 <span class="text-sm font-medium text-surface-700" id="progressStage">Queued</span>
@@ -80,42 +123,12 @@
         </div>
     </div>
 
-    <div class="card p-5">
-        <div class="flex items-center gap-2 mb-4">
-            <svg class="w-5 h-5 text-brand-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-            <h3 class="font-semibold text-surface-900">Supported File Types</h3>
-        </div>
-        <div class="space-y-4 mb-4">
-            {% for label, types in supported_types %}
-            <div>
-                <p class="text-xs font-semibold text-surface-500 uppercase tracking-wide mb-1.5">{{ label }}</p>
-                <div class="flex flex-wrap gap-2">
-                    {% for fmt in types %}
-                    <span class="px-3 py-1.5 bg-surface-100 text-surface-700 rounded-lg text-sm font-medium border border-surface-200">{{ fmt }}</span>
-                    {% endfor %}
-                </div>
-            </div>
-            {% endfor %}
-        </div>
-        <p class="text-xs text-surface-500">Recognised input types. Extensions in the accepted groups are analysed statically; PDF and APK are also scored by the active production model, and the PE model signal is withheld until a PE-capable model is active - an analysis without a compatible model is inconclusive, never a verdict. Office Open XML packages (.docx/.docm/.xlsx/.xlsm/.pptx/.pptm) receive static package analysis - macros, embedded objects and ActiveX parts are counted, never executed - but ML classification is unavailable for them. Legacy Office documents (.doc/.xls/.ppt) receive the same static-only treatment: their compound-file directory is inspected by name and nothing is executed, and ML classification is unavailable for them. Rich Text Format documents (.rtf) receive the same static-only treatment: markup structure, objects, fields and URL references are counted by a bounded scan, and ML classification is unavailable for them. OpenDocument packages (.odt/.ods/.odp) receive the same static-only treatment: their declared mimetype, script libraries and listeners, embedded objects and external references are counted in a bounded in-memory inspection, and ML classification is unavailable for them. Linux ELF binaries (.elf/.so) receive the same static-only treatment: their ELF header is structurally validated beyond the magic bytes, program and section tables are read within explicit bounds, and dynamic-linking string observations are recorded, but nothing is ever executed and ML classification is unavailable for them - the ELF model candidate stays inactive. Windows Installer packages (.msi) receive the same static-only treatment: their compound-file directory is inspected by name and the database's system and table streams are recognised, but no table row is decoded, no stream body is read, nothing is ever installed or executed (Custom Actions included) and ML classification is unavailable for them.</p>
-        <p class="text-xs text-surface-500 mt-1">Maximum file size: {{ max_upload_mb }} MB. Uploaded samples are deleted after analysis; analysis metadata is retained in history.</p>
-    </div>
-
     <div id="resultSection" class="hidden"></div>
 </div>
 {% endblock %}
 
-﻿{% block extra_scripts %}
+{% block extra_scripts %}
 <script nonce="{{ csp_nonce(request) }}">
-/* Upload and progress flow.
- *
- * The polling itself lives in window.MalGuard.trackAnalysis so it can be
- * exercised without a browser; this block is only the presentation around it.
- * Every outcome it reports is one the server actually observed. The previous
- * version redirected to the result page after a fixed number of attempts
- * regardless of state, and swallowed every poll error, so a network failure was
- * indistinguishable from a slow analysis and a timeout was presented as though
- * the work had finished. */
 (function () {
     'use strict';
 
@@ -123,6 +136,7 @@
     var dropZone = document.getElementById('dropZone');
     var fileInput = document.getElementById('fileInput');
     var fileInfo = document.getElementById('fileInfo');
+    var fileNotice = document.getElementById('fileNotice');
     var clearBtn = document.getElementById('clearBtn');
     var submitBtn = document.getElementById('submitBtn');
     var btnText = document.getElementById('btnText');
@@ -130,20 +144,12 @@
     var uploadForm = document.getElementById('uploadForm');
     var progressSection = document.getElementById('progressSection');
     var resultSection = document.getElementById('resultSection');
-    var modeOptions = document.getElementById('modeOptions');
-    var modeSelection = document.getElementById('modeSelection');
-    var modeHelpText = document.getElementById('modeHelpText');
 
-    /* Capability data injected from template (JSON-serialized). */
-    var CAPABILITIES = {{ capabilities | tojson }};
-
+    var MAX_UPLOAD_MB = {{ max_upload_mb }};
+    var MAX_UPLOAD_BYTES = {{ max_upload_mb }} * 1024 * 1024;
     var POLL_INTERVAL_MS = 700;
     var MAX_POLLS = 180;
 
-    /* Latches on the first submit. Disabling the button is not enough on its
-     * own: the form still has its own submit path, and a double click that
-     * lands before the browser applies :disabled would queue two analyses and
-     * leave the user watching one of them with no way to tell which. */
     var submissionInFlight = false;
     var activeAnalysisId = null;
 
@@ -158,81 +164,85 @@
         failed: 'badge badge-malware'
     };
 
+    function selectedFile() {
+        return fileInput.files && fileInput.files.length ? fileInput.files[0] : null;
+    }
+
+    function updateSubmitState() {
+        var file = selectedFile();
+        submitBtn.disabled = submissionInFlight || !file || file.size > MAX_UPLOAD_BYTES;
+    }
+
     function setBusy(busy) {
-        submitBtn.disabled = busy;
+        submitBtn.setAttribute('aria-busy', String(busy));
         btnText.classList.toggle('hidden', busy);
         btnSpinner.classList.toggle('hidden', !busy);
         dropZone.classList.toggle('opacity-50', busy);
         dropZone.classList.toggle('pointer-events-none', busy);
+        updateSubmitState();
     }
 
-    function formatBytes(b) {
-        if (!b) return '0 B';
+    function formatBytes(bytes) {
+        if (!bytes) return '0 B';
         var k = 1024, units = ['B', 'KB', 'MB', 'GB'];
-        var i = Math.floor(Math.log(b) / Math.log(k));
-        return parseFloat((b / Math.pow(k, i)).toFixed(1)) + ' ' + units[i];
+        var i = Math.floor(Math.log(bytes) / Math.log(k));
+        return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + units[i];
+    }
+
+    function showFileSizeError() {
+        fileNotice.textContent = 'This file exceeds the ' + MAX_UPLOAD_MB + ' MB upload limit. Choose a smaller file.';
+        fileNotice.classList.remove('hidden');
+        fileNotice.focus();
     }
 
     function handleFileSelect() {
-        var file = fileInput.files[0];
-        if (!file) { clearFile(); return; }
+        var file = selectedFile();
+        if (!file) {
+            clearFile();
+            return;
+        }
+
         document.getElementById('fileName').textContent = file.name;
-        document.getElementById('fileSize').textContent = formatBytes(file.size);
+        document.getElementById('fileSize').textContent = formatBytes(file.size) + ' (limit: ' + MAX_UPLOAD_MB + ' MB)';
         fileInfo.classList.remove('hidden');
-        submitBtn.disabled = false;
 
-        /* Determine file type from extension and show relevant mode options. */
-        var ext = file.name.split('.').pop().toLowerCase();
-        var detectedType = '';
-        for (var i = 0; i < CAPABILITIES.length; i++) {
-            var cap = CAPABILITIES[i];
-            if (cap.static_analysis && cap.static_analysis.available) {
-                var exts = [];
-                if (cap.file_type === 'pe') exts = ['.exe', '.dll', '.sys', '.scr', '.cpl', '.ocx', '.com'];
-                else if (cap.file_type === 'apk') exts = ['.apk'];
-                else if (cap.file_type === 'pdf') exts = ['.pdf'];
-                else if (cap.file_type === 'script') exts = ['.ps1', '.bat', '.cmd', '.js', '.jse', '.vbs', '.wsf'];
-                else if (cap.file_type === 'archive') exts = ['.zip', '.rar', '.7z', '.tar', '.gz'];
-                else if (cap.file_type === 'ooxml') exts = ['.docx', '.docm', '.xlsx', '.xlsm', '.pptx', '.pptm'];
-                else if (cap.file_type === 'legacy_office') exts = ['.doc', '.xls', '.ppt'];
-                else if (cap.file_type === 'rtf') exts = ['.rtf'];
-                else if (cap.file_type === 'odf') exts = ['.odt', '.ods', '.odp'];
-                else if (cap.file_type === 'elf') exts = ['.elf', '.so'];
-                else if (cap.file_type === 'msi') exts = ['.msi'];
-                if (exts.indexOf('.' + ext) !== -1) {
-                    detectedType = cap.file_type;
-                    break;
-                }
-            }
-        }
-
-        if (detectedType) {
-            modeSelection.classList.remove('hidden');
+        if (file.size > MAX_UPLOAD_BYTES) {
+            showFileSizeError();
         } else {
-            modeSelection.classList.add('hidden');
+            fileNotice.textContent = '';
+            fileNotice.classList.add('hidden');
         }
+        updateSubmitState();
     }
 
     function clearFile() {
         fileInput.value = '';
         fileInfo.classList.add('hidden');
-        if (!submissionInFlight) submitBtn.disabled = true;
-        modeSelection.classList.add('hidden');
+        document.getElementById('fileName').textContent = '';
+        document.getElementById('fileSize').textContent = '';
+        fileNotice.textContent = '';
+        fileNotice.classList.add('hidden');
+        updateSubmitState();
     }
 
-    dropZone.addEventListener('click', function () { fileInput.click(); });
-    dropZone.addEventListener('dragover', function (e) {
-        e.preventDefault();
-        dropZone.classList.add('border-brand-500', 'bg-brand-50');
+    dropZone.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            fileInput.click();
+        }
+    });
+    dropZone.addEventListener('dragover', function (event) {
+        event.preventDefault();
+        dropZone.classList.add('mg-dropzone-active');
     });
     dropZone.addEventListener('dragleave', function () {
-        dropZone.classList.remove('border-brand-500', 'bg-brand-50');
+        dropZone.classList.remove('mg-dropzone-active');
     });
-    dropZone.addEventListener('drop', function (e) {
-        e.preventDefault();
-        dropZone.classList.remove('border-brand-500', 'bg-brand-50');
-        if (e.dataTransfer.files.length > 0) {
-            fileInput.files = e.dataTransfer.files;
+    dropZone.addEventListener('drop', function (event) {
+        event.preventDefault();
+        dropZone.classList.remove('mg-dropzone-active');
+        if (event.dataTransfer.files.length > 0) {
+            fileInput.files = event.dataTransfer.files;
             handleFileSelect();
         }
     });
@@ -250,8 +260,6 @@
             box.textContent = '';
             details.forEach(function (line) {
                 var row = document.createElement('div');
-                /* textContent, not an HTML sink: file_name is attacker-supplied
-                 * and this is the one place on the page it is echoed back. */
                 row.textContent = line;
                 box.appendChild(row);
             });
@@ -260,17 +268,12 @@
 
     function resultUrl(analysisId) { return '/dashboard/analysis/' + analysisId; }
 
-    /* Every non-success state is announced with role="alert" so it interrupts a
-     * screen reader, and carries a real control rather than only a link: a user
-     * who cannot see the page still needs a way forward. */
     function showNotice(options) {
         resultSection.textContent = '';
         resultSection.classList.remove('hidden');
 
         var box = document.createElement('div');
-        box.className = options.tone === 'warn'
-            ? 'bg-amber-50 border border-amber-200 rounded-xl p-5'
-            : 'bg-red-50 border border-red-200 rounded-xl p-5';
+        box.className = options.tone === 'warn' ? 'mg-alert mg-alert-warn' : 'mg-alert mg-alert-error';
         box.setAttribute('role', 'alert');
 
         var title = document.createElement('div');
@@ -301,9 +304,6 @@
         }
 
         resultSection.appendChild(box);
-        /* Move focus to the notice. Without this a keyboard or screen-reader
-         * user gets no indication that anything happened, because the progress
-         * region is polite and may be ignored mid-update. */
         box.setAttribute('tabindex', '-1');
         box.focus();
     }
@@ -346,9 +346,6 @@
         }
 
         if (outcome.outcome === MG.OUTCOME.FAILED) {
-            /* The worker reached a terminal state. Show why, and keep the
-             * pending id so the link survives; the result page renders the
-             * failure properly. */
             showNotice({
                 title: 'Analysis failed',
                 message: outcome.error
@@ -383,8 +380,6 @@
             return;
         }
 
-        /* SLOW. Deliberately not a success and not a failure: the budget ran
-         * out while the server was still reporting work in progress. */
         showNotice({
             tone: 'warn',
             title: 'Still running',
@@ -395,14 +390,21 @@
         });
     }
 
-    uploadForm.addEventListener('submit', async function (e) {
-        e.preventDefault();
+    uploadForm.addEventListener('submit', async function (event) {
+        event.preventDefault();
         if (submissionInFlight) return;
-        if (!fileInput.files || fileInput.files.length === 0) {
+
+        var file = selectedFile();
+        if (!file) {
             showNotice({
                 title: 'No file selected',
                 message: 'Choose a file before starting an analysis.'
             });
+            return;
+        }
+        if (file.size > MAX_UPLOAD_BYTES) {
+            showFileSizeError();
+            updateSubmitState();
             return;
         }
 
@@ -423,10 +425,7 @@
         } catch (err) {
             submissionInFlight = false;
             setBusy(false);
-            if (err && err.message === 'session_expired') {
-                /* csrfFetch has already sent the browser to /login. */
-                return;
-            }
+            if (err && err.message === 'session_expired') return;
             progressSection.classList.add('hidden');
             showNotice({
                 title: 'Analysis could not be started',
@@ -435,9 +434,6 @@
         }
     });
 
-    /* Refresh recovery: an analysis accepted before the reload is still
-     * running, and the user would otherwise come back to a blank form with no
-     * indication that anything was in flight. */
     (function resumeAfterRefresh() {
         var pending = MG.recallPending();
         if (!pending) return;

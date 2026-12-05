@@ -9,7 +9,6 @@ pytestmark = requires_model_artifacts
 
 import json
 
-import pytest
 
 from malguard.ml.unified_matrix import (
     PRIMARY_ALGORITHMS,

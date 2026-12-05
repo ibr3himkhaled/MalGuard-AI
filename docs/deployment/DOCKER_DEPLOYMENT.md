@@ -170,7 +170,7 @@ CI mirrors this and verifies:
 - `proxy_headers=True` trusts forwarded headers from the proxy. Do not expose
   directly to the internet without a reverse proxy that overwrites those headers.
 - CORS defaults to empty set (same-origin only). Configure deliberately via
-  `MALGUARD_CORS_ORIGINS`.
+  `MALGUARD_CORS_ALLOWED_ORIGINS`.
 
 ---
 

@@ -130,6 +130,12 @@ class TestRateLimiting:
         assert shipped.admin_rate_limit_per_minute < shipped.rate_limit_per_minute
         # A login budget above a handful would not slow guessing meaningfully.
         assert shipped.login_rate_limit_per_minute <= 10
+        # Security ceilings in the template operators copy must not undo the
+        # hardened Settings defaults (SEC-008, SEC-009, M5, SEC-20).
+        assert shipped.cookie_secure is True
+        assert shipped.max_archive_entries <= 1_000
+        assert shipped.max_decompression_ratio <= 20
+        assert shipped.quarantine_malicious is False
 
     def test_limits_are_configurable(self, monkeypatch) -> None:
         from config.settings import settings
@@ -423,13 +429,13 @@ class TestSecretConfiguration:
         cookie = build_csrf_cookie("tok")
         # The CSRF cookie must stay readable by the dashboard's JavaScript.
         assert "HttpOnly" not in cookie
-        assert "SameSite=Lax" in cookie
-        assert "Secure" not in cookie
+        assert f"SameSite={settings.cookie_same_site.capitalize()}" in cookie
+        assert ("Secure" in cookie) is settings.cookie_secure
         # The session cookie is always HttpOnly.
         session = SecurityMiddleware.build_session_cookie("sid", 60)
         assert "HttpOnly" in session
         assert "Max-Age=60" in session
-        assert settings.cookie_same_site == "lax"
+        assert ("Secure" in session) is settings.cookie_secure
 
     def test_same_site_none_requires_secure(self) -> None:
         from config.settings import Settings
@@ -439,6 +445,18 @@ class TestSecretConfiguration:
                 _env_file=None,
                 secret_key="k" * 48,
                 cookie_same_site="none",
+                cookie_secure=False,
+            )
+
+    def test_production_refuses_cleartext_session_cookies(self) -> None:
+        """TLS termination is outside the app, but insecure cookies are not."""
+        from config.settings import Settings
+
+        with pytest.raises(ValueError, match="MALGUARD_COOKIE_SECURE"):
+            Settings(
+                _env_file=None,
+                env="production",
+                secret_key="k" * 48,
                 cookie_secure=False,
             )
 

@@ -238,13 +238,16 @@ class TestWin32Adapter:
             def __exit__(self, *a):
                 return False
 
+            def infolist(self):
+                return []
+
             def extractall(self, dest):
                 return None
 
         # Nothing is pre-created: the adapter skips an archive whose file already exists, which
         # would hide one of the two requests this test exists to observe.
         monkeypatch.setattr("shutil.copy2", lambda *a, **k: None)
-        monkeypatch.setattr(zipfile, "ZipFile", lambda path, mode: FakeZip())
+        monkeypatch.setattr(zipfile, "ZipFile", lambda *a, **k: FakeZip())
         monkeypatch.setattr(
             "huggingface_hub.hf_hub_download",
             lambda **kw: requested.append(kw["filename"]) or Path("x"))
@@ -270,11 +273,14 @@ class TestWin32Adapter:
             def __exit__(self, *a):
                 return False
 
+            def infolist(self):
+                return []
+
             def extractall(self, dest):
                 return None
 
         monkeypatch.setattr("shutil.copy2", lambda *a, **k: None)
-        monkeypatch.setattr(zipfile, "ZipFile", lambda path, mode: FakeZip())
+        monkeypatch.setattr(zipfile, "ZipFile", lambda *a, **k: FakeZip())
         monkeypatch.setattr(
             "huggingface_hub.hf_hub_download",
             lambda **kw: requested.append(kw["filename"]) or Path("x"))
@@ -862,7 +868,11 @@ class TestFeatureSchemaCompatibility:
 
 class TestResourceAndPathSafety:
     def test_default_destination_is_not_on_the_repository_volume(self):
-        assert volume_of(DEFAULT_DEST) != volume_of(REPO_ROOT)
+        try:
+            dest_volume = volume_of(DEFAULT_DEST)
+        except StorageError:
+            pytest.skip("external E: dataset volume is not available")
+        assert dest_volume != volume_of(REPO_ROOT)
 
     def test_repo_volume_is_refused_by_default(self):
         with pytest.raises(StorageError, match="refusing"):
@@ -876,8 +886,10 @@ class TestResourceAndPathSafety:
         assert "allow-repo-volume" in message
 
     def test_a_different_volume_is_allowed(self):
-        if volume_of(Path("C:/")) == volume_of(REPO_ROOT):
-            pytest.skip("repository is on C:")
+        try:
+            volume_of(Path("E:/somewhere"))
+        except StorageError:
+            pytest.skip("external E: dataset volume is not available")
         assert refuse_repo_volume(Path("E:/somewhere"), REPO_ROOT, allow=False)
 
     def test_override_allows_the_repo_volume(self):
@@ -888,18 +900,24 @@ class TestResourceAndPathSafety:
         with pytest.raises(StorageError, match="Short by|free"):
             plan_space(tmp_path, 10**12, 10**12, 10**9)
 
-    def test_space_plan_reports_peak_not_just_the_total(self):
+    def test_space_plan_reports_peak_not_just_the_total(self, tmp_path, monkeypatch):
         """Peak is archive and extraction coexisting, because the archive is kept until verified."""
+        import scripts.datasets.fetch_win32_train as fetch
+
+        monkeypatch.setattr(fetch, "free_bytes", lambda _: 10**15)
         archive, projected = 1000, 4000
-        plan = plan_space(DEFAULT_DEST.parent, archive, projected, 0)
+        plan = fetch.plan_space(tmp_path, archive, projected, 0)
         assert plan["archive_bytes"] == archive
         assert plan["projected_extracted_bytes"] == projected
         assert plan["peak_required_bytes"] == archive + projected
         assert plan["free_after_projected"] == plan["free_before"] - plan["peak_required_bytes"]
 
-    def test_space_plan_refuses_a_plan_larger_than_the_volume(self):
+    def test_space_plan_refuses_a_plan_larger_than_the_volume(self, tmp_path, monkeypatch):
+        import scripts.datasets.fetch_win32_train as fetch
+
+        monkeypatch.setattr(fetch, "free_bytes", lambda _: 1)
         with pytest.raises(StorageError, match="Short by"):
-            plan_space(DEFAULT_DEST.parent, 10**14, 10**14, 0)
+            fetch.plan_space(tmp_path, 10**14, 10**14, 0)
 
     def test_free_bytes_resolves_through_missing_ancestors(self, tmp_path):
         assert free_bytes(tmp_path / "does" / "not" / "exist" / "yet") > 0

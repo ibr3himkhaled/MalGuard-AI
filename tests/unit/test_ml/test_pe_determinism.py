@@ -37,7 +37,6 @@ from malguard.ml.pe_constants import (
     RESERVED_BAND_START,
     SUBSYSTEM_CODES,
     machine_code,
-    subsystem_code,
 )
 from malguard.ml.pe_features import flatten_pe_features
 from malguard.ml.pe_schema import (

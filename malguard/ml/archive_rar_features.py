@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from malguard.common.types import FeatureAccumulator, FeatureVector
+from malguard.security.limits import ArchiveBudget, ArchiveExtractionStatus
 
 SUSPICIOUS_FILENAMES: tuple[str, ...] = (
     "password",
@@ -47,11 +48,30 @@ def _suspicious_score(stem: str) -> int:
     return sum(1 for keyword in SUSPICIOUS_FILENAMES if keyword in stem_lower)
 
 
+class _BudgetStop(Exception):
+    """Raised from ``rarfile``'s info callback when the budget is spent."""
+
+
 def extract_rar_features(file_path: Path) -> FeatureVector:
     """Extract bounded RAR features from header metadata.
 
     Returns a dict matching ``RAR_FEATURE_NAMES`` exactly, in order. Every
     value is a finite float.
+    """
+    return extract_rar_features_with_status(file_path)[0]
+
+
+def extract_rar_features_with_status(
+    file_path: Path,
+) -> tuple[FeatureVector, ArchiveExtractionStatus]:
+    """Extract RAR features plus the authoritative completeness status.
+
+    ``rarfile`` parses headers inside ``RarFile.__init__`` and exposes no
+    incremental iterator, so the shared :class:`ArchiveBudget` is charged from
+    its ``info_callback``: the callback stops the header parse as soon as the
+    entry/byte/ratio/time budget is spent. The archive's own size is bounded by
+    the worker's preflight, so this is a bounded walk over an already bounded
+    container. A spent budget is reported as ``truncated`` with its reason.
     """
     features: FeatureAccumulator = {name: 0.0 for name in _FEATURE_NAMES}
     try:
@@ -60,124 +80,148 @@ def extract_rar_features(file_path: Path) -> FeatureVector:
         raw_size = 0
     features["rar_file_size_log1p"] = _log1p(raw_size)
     features["rar_archive_readable"] = 0.0
+    features["rar_version_rar5"] = 1.0 if _is_rar5(file_path) else 0.0
+    status = ArchiveExtractionStatus()
+    budget = ArchiveBudget(raw_size)
+
+    state: dict[str, Any] = {
+        "entry_count": 0,
+        "directory_count": 0,
+        "file_count": 0,
+        "encrypted_count": 0,
+        "max_compressed": 0,
+        "max_declared": 0,
+        "total_declared": 0,
+        "total_compressed": 0,
+        "duplicate_filename_count": 0,
+        "absolute_path_count": 0,
+        "path_traversal_count": 0,
+        "suspicious_score": 0,
+        "executable_count": 0,
+        "script_count": 0,
+        "seen_names": set(),
+    }
+
+    def charge(info) -> None:
+        if not budget.within_time_budget():
+            raise _BudgetStop
+        is_dir = bool(getattr(info, "is_dir", lambda: False)())
+        declared = 0 if is_dir else int(getattr(info, "file_size", 0) or 0)
+        if not budget.count_entry(info.filename, declared):
+            raise _BudgetStop
+
+        state["entry_count"] += 1
+        if is_dir:
+            state["directory_count"] += 1
+            return
+        is_file = bool(getattr(info, "is_file", lambda: not is_dir)())
+        if not is_file:
+            return
+
+        name = info.filename
+        stem = Path(name).stem
+        ext = Path(name).suffix.lower()
+        state["file_count"] += 1
+
+        try:
+            if getattr(info, "encrypted", False):
+                state["encrypted_count"] += 1
+        except Exception:
+            pass
+        if ext in EXECUTABLE_EXTS:
+            state["executable_count"] += 1
+        if ext in SCRIPT_EXTS:
+            state["script_count"] += 1
+
+        comp_size = int(getattr(info, "compress_size", 0) or 0)
+        dec_size = int(getattr(info, "file_size", 0) or 0)
+        state["max_compressed"] = max(state["max_compressed"], comp_size)
+        state["max_declared"] = max(state["max_declared"], dec_size)
+        state["total_declared"] += dec_size
+        state["total_compressed"] += comp_size
+
+        if name.startswith("/") or (len(name) > 1 and name[1] == ":"):
+            state["absolute_path_count"] += 1
+        if ".." in Path(name).parts:
+            state["path_traversal_count"] += 1
+        state["suspicious_score"] += _suspicious_score(stem)
+        if name in state["seen_names"]:
+            state["duplicate_filename_count"] += 1
+        state["seen_names"].add(name)
 
     try:
         import rarfile  # type: ignore
 
-        with rarfile.RarFile(file_path) as rf:
+        rf = None
+        try:
+            rf = rarfile.RarFile(file_path, info_callback=charge)
+        except _BudgetStop:
             features["rar_archive_readable"] = 1.0
-            # RAR5 detection: version byte >= 50
-            try:
-                version = rf.needs_volume or 0
-            except Exception:
-                version = 0
-            features["rar_version_rar5"] = 1.0 if version >= 50 else 0.0
-
-            infolist = rf.infolist()
-            entry_count = 0
-            directory_count = 0
-            file_count = 0
-            encrypted_count = 0
-            solid_archive = 0
-            header_encrypted = 0
-            max_compressed = 0
-            max_declared = 0
-            total_declared = 0
-            total_compressed = 0
-            recovery_record_present = 0
-            duplicate_filename_count = 0
-            absolute_path_count = 0
-            path_traversal_count = 0
-            suspicious_score = 0
-            executable_count = 0
-            script_count = 0
-            seen_names: set[str] = set()
-
-            # RAR archive-level flags (best effort; rarfile may not expose all).
-            try:
-                if getattr(rf, "solid", False):
-                    solid_archive = 1
-            except Exception:
-                pass
-            try:
-                if getattr(rf, "encrypted", False):
-                    header_encrypted = 1
-            except Exception:
-                pass
-
-            for info in infolist:
-                entry_count += 1
-                name = info.filename
-                stem = Path(name).stem
-                ext = Path(name).suffix.lower()
-
-                if getattr(info, "isdir", lambda: False)():
-                    directory_count += 1
-                    continue
-                file_count += 1
-
+            status = ArchiveExtractionStatus(
+                readable=True, truncated=True, reason=budget.reason
+            )
+        else:
+            features["rar_archive_readable"] = 1.0
+            status = ArchiveExtractionStatus(readable=True)
+            with rf:
                 try:
-                    if getattr(info, "encrypted", False):
-                        encrypted_count += 1
+                    if getattr(rf, "solid", False):
+                        features["rar_solid_archive"] = 1.0
                 except Exception:
                     pass
-                if ext in EXECUTABLE_EXTS:
-                    executable_count += 1
-                if ext in SCRIPT_EXTS:
-                    script_count += 1
-
-                comp_size = getattr(info, "compress_size", 0) or 0
-                dec_size = getattr(info, "file_size", 0) or 0
-                if comp_size > max_compressed:
-                    max_compressed = comp_size
-                if dec_size > max_declared:
-                    max_declared = dec_size
-                total_declared += dec_size
-                total_compressed += comp_size
-
-                if name.startswith("/") or (len(name) > 1 and name[1] == ":"):
-                    absolute_path_count += 1
-                if ".." in Path(name).parts:
-                    path_traversal_count += 1
-                suspicious_score += _suspicious_score(stem)
-                if name in seen_names:
-                    duplicate_filename_count += 1
-                seen_names.add(name)
-
-            try:
-                if getattr(rf, "recovery_record", False):
-                    recovery_record_present = 1
-            except Exception:
-                pass
-
-            features["rar_entry_count"] = float(entry_count)
-            features["rar_directory_count"] = float(directory_count)
-            features["rar_file_count"] = float(file_count)
-            features["rar_encrypted_entry_count"] = float(encrypted_count)
-            features["rar_solid_archive"] = float(solid_archive)
-            features["rar_header_encrypted"] = float(header_encrypted)
-            features["rar_max_compressed_size"] = float(max_compressed)
-            features["rar_max_declared_size"] = float(max_declared)
-            features["rar_total_declared_size_log1p"] = _log1p(total_declared)
-            features["rar_total_compressed_size_log1p"] = _log1p(total_compressed)
-            if raw_size > 0:
-                features["rar_compression_ratio"] = round(
-                    total_compressed / max(raw_size, 1), 4
-                )
-            features["rar_recovery_record_present"] = float(recovery_record_present)
-            features["rar_duplicate_filename_count"] = float(duplicate_filename_count)
-            features["rar_absolute_path_count"] = float(absolute_path_count)
-            features["rar_path_traversal_count"] = float(path_traversal_count)
-            features["rar_suspicious_filename_score"] = float(suspicious_score)
-            features["rar_has_executable"] = 1.0 if executable_count > 0 else 0.0
-            features["rar_has_script"] = 1.0 if script_count > 0 else 0.0
+                try:
+                    if getattr(rf, "encrypted", False):
+                        features["rar_header_encrypted"] = 1.0
+                except Exception:
+                    pass
+                try:
+                    if getattr(rf, "recovery_record", False):
+                        features["rar_recovery_record_present"] = 1.0
+                except Exception:
+                    pass
     except ImportError:
         features["rar_archive_readable"] = 0.0
     except Exception:
-        pass
+        status = ArchiveExtractionStatus(
+            readable=status.readable, truncated=True, reason="rar_read_error"
+        )
 
-    features["rar_limits_truncated"] = 0.0
-    return _finalize(features)
+    for key in (
+        "entry_count",
+        "directory_count",
+        "file_count",
+        "encrypted_count",
+        "max_compressed",
+        "max_declared",
+        "duplicate_filename_count",
+        "absolute_path_count",
+        "path_traversal_count",
+        "suspicious_score",
+    ):
+        features["rar_" + key] = float(state[key])
+    features["rar_total_declared_size_log1p"] = _log1p(state["total_declared"])
+    features["rar_total_compressed_size_log1p"] = _log1p(state["total_compressed"])
+    if raw_size > 0:
+        features["rar_compression_ratio"] = round(
+            state["total_compressed"] / max(raw_size, 1), 4
+        )
+    features["rar_has_executable"] = 1.0 if state["executable_count"] > 0 else 0.0
+    features["rar_has_script"] = 1.0 if state["script_count"] > 0 else 0.0
+
+    features["rar_limits_truncated"] = 1.0 if budget.truncated else 0.0
+    if budget.truncated and not status.truncated:
+        status = ArchiveExtractionStatus(
+            readable=True, truncated=True, reason=budget.reason
+        )
+    return _finalize(features), status
+
+
+def _is_rar5(file_path: Path) -> bool:
+    try:
+        with open(file_path, "rb") as handle:
+            return handle.read(8).startswith(b"Rar!\x1a\x07\x01")
+    except OSError:
+        return False
 
 
 def _finalize(features: FeatureAccumulator) -> FeatureVector:

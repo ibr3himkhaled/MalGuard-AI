@@ -240,11 +240,22 @@ class TestShippedModelsUnaffected:
         assert sha256_file(path) == digest
 
     def test_shipped_sidecars_still_parse(self) -> None:
+        from malguard.ml.discovery import is_sidecar_name
+
         models = Path(__file__).resolve().parents[2] / "models"
         for meta in sorted(models.glob("*.json")):
+            if not is_sidecar_name(meta):
+                continue
             data = json.loads(meta.read_text())
-            assert data["provenance"]["artifact_sha256"]
-            assert data["provenance"]["schema_id"]
+            prov = data.get("provenance") or {}
+            # Every shipped sidecar carries a provenance block with a binding
+            # digest and a schema identifier (either the M8 ``schema_id`` or
+            # the older ``contract_schema_id`` field used by archive-format
+            # candidates registered before the provenance block was normalized).
+            assert prov.get("artifact_sha256"), f"{meta.name} has no artifact binding digest"
+            assert prov.get("schema_id") or prov.get(
+                "contract_schema_id"
+            ), f"{meta.name} has no schema identifier in provenance"
 
 
 class TestModelPayloadLoading:

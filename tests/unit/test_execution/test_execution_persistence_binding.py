@@ -13,14 +13,13 @@ The evidence, each item asserted by a test below:
 2. An added ``execution_id`` column would be a 1:1 duplicate of
    ``external_id`` for every row the system can produce; the milestone rule
    "no redundant identifier without a demonstrated need" resolves against it.
-3. The evidence that is NOT in the schema (trace, envelope, provenance,
-   diagnostics, consistency report) is deliberately in-memory and is already
-   bound to execution identity at the object level and re-attached through an
-   overlay keyed by the same external id; M15's checks (frame echo, identity
-   findings) close the boundaries that were open, without a new column.
+3. The observability evidence (trace, envelope, provenance, diagnostics,
+   consistency report) now rides in the ``analyses.observability`` JSON
+   column, bound to the same external id; M15's checks (frame echo, identity
+   findings) close the boundaries that were open.
 4. Retrieval never returns another execution's evidence: lookups are keyed
-   and scoped, never insertion-order dependent, and the overlay re-attach is
-   per-key with no cross-key read.
+   and scoped, never insertion-order dependent, and the observability
+   re-attach is per-row with no cross-row read.
 
 No migration is created, applied or tested against any copy of the protected
 production database; these tests run against the isolated per-test database
@@ -31,10 +30,7 @@ from __future__ import annotations
 
 import pytest
 
-from malguard.api.analysis_store import (
-    _observability_overlay,
-    analysis_store,
-)
+from malguard.api.analysis_store import analysis_store
 from malguard.common.constants import AnalysisStatus
 from malguard.common.types import AnalysisResult, MLResult, RiskResult
 from malguard.evidence.envelope import AnalysisEvidence
@@ -51,15 +47,6 @@ _OVERLAY_FIELDS = (
     "analysis_evidence",
     "consistency_report",
 )
-
-
-@pytest.fixture(autouse=True)
-def _clean_overlay():
-    """The observability overlay is process state; a test that proves
-    per-key isolation must start from an empty one."""
-    _observability_overlay.clear()
-    yield
-    _observability_overlay.clear()
 
 
 @pytest.fixture()
@@ -187,6 +174,8 @@ def test_the_durable_schema_carries_no_second_identity_column() -> None:
         "completed_at",
         "duration_ms",
         "interrupted",
+        "observability",
+        "system_outcome",
     }
 
 
@@ -207,11 +196,10 @@ def test_scoped_read_returns_own_record_from_either_insertion_order(stored) -> N
     assert b.analysis_evidence["analysis_id"] == _ID_B
 
 
-def test_overlay_re_attach_survives_the_order_and_never_crosses_keys(stored) -> None:
-    """The observability overlay is the memory of evidence-on-read. Store
-    evidence under A, then run B (which records nothing), in both orders:
-    each read-back gets exactly its own payload, and A's trace/envelope never
-    appear under B's key."""
+def test_observability_re_attach_survives_the_order_and_never_crosses_keys(stored) -> None:
+    """Observability is re-attached from each row on read. Store evidence
+    under A, then run B, in either order: each read-back gets exactly its own
+    payload, and A's trace/envelope never appear under B's key."""
     stored(_ID_A)
     stored(_ID_B)
     analysis_store.save(_ID_A, _completed_result(_ID_A))
@@ -226,16 +214,14 @@ def test_overlay_re_attach_survives_the_order_and_never_crosses_keys(stored) -> 
     assert b.analysis_trace["analysis_id"] == _ID_B
 
 
-def test_a_failed_execution_writes_no_overlay_payload_for_other_keys(stored) -> None:
-    """A save whose observability payload is empty pops its own overlay key
-    and never touches others: evidence cannot become recordable under a
-    different execution's key."""
+def test_a_payloadless_execution_leaves_other_keys_untouched(stored) -> None:
+    """A save whose observability payload is empty stores nothing for its own
+    row and never touches another row's payload."""
     stored(_ID_A)
     stored(_ID_B)
     analysis_store.save(_ID_A, _completed_result(_ID_A))
-    assert _ID_A in _observability_overlay
-    # A result with nothing recorded pops its own key and never touches
-    # others: simulate with a stub-rebuilt result object for B.
+    assert analysis_store.get(_ID_A).analysis_trace is not None
+    # A result with nothing recorded stores nothing for B.
     failed = _completed_result(_ID_B)
     failed.consistency_report = None  # type: ignore[assignment]
     failed.analysis_trace = None  # type: ignore[assignment]
@@ -244,15 +230,20 @@ def test_a_failed_execution_writes_no_overlay_payload_for_other_keys(stored) -> 
     failed.structural_validation = None  # type: ignore[assignment]
     failed.feature_diagnostics = None  # type: ignore[assignment]
     analysis_store.save(_ID_B, failed)
-    assert _ID_B not in _observability_overlay
-    assert _ID_A in _observability_overlay
+    stored_b = analysis_store.get(_ID_B)
+    assert stored_b is not None
+    assert stored_b.analysis_trace is None
+    assert stored_b.analysis_evidence is None
+    stored_a = analysis_store.get(_ID_A)
+    assert stored_a is not None
+    assert stored_a.analysis_trace["analysis_id"] == _ID_A
 
 
 def test_records_without_observability_stay_honest_on_readback(stored) -> None:
-    """A durable row with no in-memory payload (an imported or legacy
+    """A durable row with no observability payload (an imported or legacy
     analysis built outside this process) reads back without fabrication."""
     stored(_ID_A)
-    # Nothing was saved yet, so no overlay entry exists for this key.
+    # Nothing was saved yet, so the row carries no observability payload.
     rebuilt = analysis_store.get(_ID_A)
     assert rebuilt is not None
     for field in _OVERLAY_FIELDS:

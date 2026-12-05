@@ -104,8 +104,17 @@ class ResolvedDatabase:
 
     @property
     def is_production_default(self) -> bool:
-        """True when this resolves to the protected ``<project>/data`` database."""
-        return self.path is not None and _canonical(self.path) == PRODUCTION_DB
+        """True when this resolves to a database a normal launch uses.
+
+        That is the repository ``<project>/data`` file and, on Windows, the
+        platform default ``%LOCALAPPDATA%\\MalGuard\\database`` -- the file every
+        normal Windows startup opens. Treating only the repository path as
+        protected would let a destructive tool rewrite the durable user database.
+        """
+        if self.path is None:
+            return False
+        protected = {PRODUCTION_DB, _platform_default_db()} - {None}
+        return _canonical(self.path) in protected
 
     @property
     def is_protected_existing(self) -> bool:
@@ -148,10 +157,62 @@ def _canonical(path: Path) -> Path:
 PRODUCTION_DB: Path = _canonical(REPO_ROOT / "data" / DB_FILENAME)
 
 
+def default_data_dir(environ: Mapping[str, str] | None = None) -> Path:
+    """The platform default data directory, independent of the CWD.
+
+    Windows uses ``%LOCALAPPDATA%\\MalGuard\\database`` -- the same directory the
+    packaged desktop app and ``run_gui.bat`` use, so every normal Windows launch
+    opens one database. Other platforms keep the repository-local ``data/``
+    convention this project has always had.
+
+    ``LOCALAPPDATA`` is required rather than guessed: falling back to the
+    repository or a temp directory would produce exactly the split-database
+    behaviour this function exists to prevent.
+    """
+    env = os.environ if environ is None else environ
+    if sys.platform == "win32":
+        local = env.get("LOCALAPPDATA", "").strip()
+        if not local:
+            raise UnsafeDatabaseTargetError(
+                "LOCALAPPDATA is not set, so the default Windows data directory "
+                "(%LOCALAPPDATA%\\MalGuard\\database) cannot be resolved. Set "
+                "MALGUARD_DATA_DIR or MALGUARD_DATABASE_URL explicitly."
+            )
+        return Path(local).expanduser() / "MalGuard" / "database"
+    return REPO_ROOT / "data"
+
+
+def _platform_default_db() -> Path | None:
+    """The platform default database file, or ``None`` when it cannot resolve."""
+    try:
+        return _canonical(default_data_dir() / DB_FILENAME)
+    except UnsafeDatabaseTargetError:
+        return None
+
+
 def _sqlite_url(path: Path) -> str:
     # Absolute, so the URL does not depend on the process working directory.
     # A relative URL is how "same command, different target" surprises happen.
     return f"sqlite:///{_canonical(path).as_posix()}"
+
+
+def _data_dir_path(raw: str) -> Path:
+    """Absolute data directory. Relative values resolve against the repo root.
+
+    ``MALGUARD_DATA_DIR=./data`` used to resolve against the process working
+    directory, so the same configuration opened different files depending on
+    where it was launched. The documented convention is repo-relative, so that
+    is what a relative value means here.
+    """
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        path = REPO_ROOT / path
+    return path
+
+
+def resolve_engine_url(url: str) -> ResolvedDatabase:
+    """Describe an already-built engine URL, for startup diagnostics."""
+    return _from_url(url, "engine URL")
 
 
 def resolve_database(
@@ -180,9 +241,10 @@ def resolve_database(
     # 2. explicit data directory typed into the process environment
     env_data_dir = env.get("MALGUARD_DATA_DIR", "").strip()
     if env_data_dir:
+        data_dir = _data_dir_path(env_data_dir)
         return ResolvedDatabase(
-            url=_sqlite_url(Path(env_data_dir) / DB_FILENAME),
-            path=_canonical(Path(env_data_dir) / DB_FILENAME),
+            url=_sqlite_url(data_dir / DB_FILENAME),
+            path=_canonical(data_dir / DB_FILENAME),
             source="MALGUARD_DATA_DIR (process environment)",
             is_sqlite=True,
         )
@@ -197,16 +259,24 @@ def resolve_database(
     # 4/5. data_dir, then the built-in default
     data_dir = str(getattr(settings, "data_dir", "") or "").strip()
     if data_dir:
+        resolved_dir = _data_dir_path(data_dir)
         return ResolvedDatabase(
-            url=_sqlite_url(Path(data_dir) / DB_FILENAME),
-            path=_canonical(Path(data_dir) / DB_FILENAME),
+            url=_sqlite_url(resolved_dir / DB_FILENAME),
+            path=_canonical(resolved_dir / DB_FILENAME),
             source="MALGUARD_DATA_DIR (settings)",
             is_sqlite=True,
         )
+    # 5. the platform default, independent of the process working directory
+    fallback = default_data_dir(env)
+    source = (
+        "platform default (%LOCALAPPDATA%\\MalGuard\\database)"
+        if sys.platform == "win32"
+        else "built-in default (<repo>/data)"
+    )
     return ResolvedDatabase(
-        url=_sqlite_url(REPO_ROOT / "data" / DB_FILENAME),
-        path=PRODUCTION_DB,
-        source="built-in default",
+        url=_sqlite_url(fallback / DB_FILENAME),
+        path=_canonical(fallback / DB_FILENAME),
+        source=source,
         is_sqlite=True,
     )
 
@@ -401,8 +471,10 @@ def require_disposable_stores(
         settings = settings_singleton
 
     out = stream if stream is not None else sys.stderr
-    data_dir = Path(str(getattr(settings, "data_dir", "") or "."))
-    data_dir = _canonical(data_dir)
+    resolved_data = getattr(settings, "data_path", None)
+    if resolved_data is None:
+        resolved_data = getattr(settings, "data_dir", "") or "."
+    data_dir = _canonical(Path(resolved_data))
     production_dir = _canonical(REPO_ROOT / "data")
 
     if data_dir == production_dir:
@@ -517,8 +589,15 @@ def protected_database_targets() -> frozenset[str]:
 
 def _compute_protected_targets() -> frozenset[str]:
     targets = {os.path.normcase(str(PRODUCTION_DB))}
+    # The ambient environment is kept (LOCALAPPDATA decides the Windows
+    # default) but the two isolation overrides are emptied, so this describes
+    # the production configuration rather than a redirected test run.
     resolved = resolve_database(
-        environ={name: "" for name in ("MALGUARD_DATABASE_URL", "MALGUARD_DATA_DIR")}
+        environ={
+            **os.environ,
+            "MALGUARD_DATABASE_URL": "",
+            "MALGUARD_DATA_DIR": "",
+        }
     )
     if resolved.path is not None:
         targets.add(os.path.normcase(str(_canonical(resolved.path))))

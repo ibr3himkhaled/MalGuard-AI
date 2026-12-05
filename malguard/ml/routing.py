@@ -377,7 +377,7 @@ def select(
         key=functools.cmp_to_key(
             lambda a, b: compare_candidates(a, b, file_type=file_type, subtype=subtype)
         ),
-    )
+    )  # type: ignore[arg-type]
     return ranked, skipped
 
 
@@ -506,7 +506,7 @@ def _route_ooxml(
         key=functools.cmp_to_key(
             lambda a, b: compare_candidates(a, b, file_type=fmt, subtype=None)
         ),
-    )
+    )  # type: ignore[arg-type]
     winner = ranked[0]
     if len(ranked) > 1:
         reasons.append(

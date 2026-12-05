@@ -3,9 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from malguard.analyzers.base import BaseAnalyzer
+from malguard.analyzers.deobfuscation import run_static_deobfuscation
 from malguard.analyzers.script.features import extract_script_features
 from malguard.common.constants import SCRIPT_EXTENSIONS
-from malguard.common.types import FeatureVector, ValidationResult
+from malguard.common.types import AnalysisResult, FeatureVector, ValidationResult
 from malguard.core.file_type_detector import file_type_detector
 from malguard.security.limits import get_max_size_for_analyzer
 
@@ -45,3 +46,11 @@ class ScriptAnalyzer(BaseAnalyzer):
         # No universal/contract layer exists here (M13 WS-C); what this
         # extractor can classify honestly is its own fallback fills.
         return extract_script_features(file_path, defaults_out=defaults_out)
+
+    def analyze(self, file_path: Path) -> AnalysisResult:
+        result = super().analyze(file_path)
+        deob = run_static_deobfuscation(file_path, file_type=self.file_type)
+        if isinstance(deob, dict):
+            result.deobfuscation = deob
+            result.analysis_evidence = {"deobfuscation": deob}
+        return result

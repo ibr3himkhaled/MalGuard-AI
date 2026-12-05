@@ -13,13 +13,20 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from malguard.eval.model_contract import CURRENT_CONTRACT, contract_digest
+import pytest
+
 from malguard.eval.dataset_admission import CANDIDATE_REGISTRY
 from malguard.eval.dataset_compatibility import (
     CompatibilityResult,
     evaluate_candidate_compatibility,
 )
+from malguard.eval.model_contract import CURRENT_CONTRACT
 from malguard.eval.preflight import preflight_assessment
+
+pytestmark = pytest.mark.skipif(
+    not Path("datasets/MANIFEST.json").exists(),
+    reason="local EMBER dataset manifest not present in clean checkout",
+)
 
 
 def _manifest_path() -> Path:
@@ -41,7 +48,10 @@ def test_manifest_exists_and_is_readable() -> None:
 def test_pe_raw_files_missing_so_mode_a_unsupported() -> None:
     # Mode A requires original files in the dataset root / permitted root.
     # MANIFEST confirms ember2024_pe has 0 files; only .dat + JSONL present.
-    assert True  # evidence from MANIFEST inspection below
+    data = json.loads(_manifest_path().read_text())
+    pe = data["sources"]["ember2024_pe"]
+    assert pe["files"] == 0
+    assert pe["state"] == "missing"
 
 
 def test_ember2024_apk_has_binary_feature_arrays() -> None:
@@ -61,7 +71,10 @@ def test_feature_contract_mismatch_for_mode_b() -> None:
     assert result.mode == "B"
     # After M33 correction: full contract is thrember flattened vector,
     # not 77-pattern inventory. EMBER arrays mismatch.
-    assert any(check in result.checks for check in ("MODE_B_SCHEMA_UNVERIFIED", "MODE_B_DIMENSION_MISMATCH"))
+    assert any(
+        check in result.checks
+        for check in ("MODE_B_SCHEMA_UNVERIFIED", "MODE_B_DIMENSION_MISMATCH")
+    )
 
 
 def test_admission_registry_includes_ember_candidates() -> None:

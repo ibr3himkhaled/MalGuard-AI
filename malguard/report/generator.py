@@ -246,6 +246,19 @@ class ReportGenerator:
                     self.styles["Normal"],
                 )
             )
+            if result.ml_result.configured_enforcement_mode:
+                story.append(
+                    Paragraph(
+                        "Configured enforcement mode: "
+                        + (
+                            "Report-only"
+                            if result.ml_result.configured_enforcement_mode
+                            == "report_only"
+                            else "Enforced"
+                        ),
+                        self.styles["Normal"],
+                    )
+                )
             story.append(
                 Paragraph(
                     "Effective enforcement mode: "

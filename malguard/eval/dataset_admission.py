@@ -186,7 +186,7 @@ class AdmissionRecord:
 
     dataset_id: str
     dataset_candidate_id: str
-    representaiton: Literal["raw_files", "precomputed_features"]
+    representation: Literal["raw_files", "precomputed_features"]
     intended_mode: Literal["A", "B"]
     external_approval: str
     model_artifact_digest: str
@@ -200,7 +200,7 @@ class AdmissionRecord:
         return {
             "dataset_id": self.dataset_id,
             "dataset_candidate_id": self.dataset_candidate_id,
-            "representation": self.representaiton,
+            "representation": self.representation,
             "intended_mode": self.intended_mode,
             "external_approval": self.external_approval,
             "model_artifact_digest": self.model_artifact_digest,

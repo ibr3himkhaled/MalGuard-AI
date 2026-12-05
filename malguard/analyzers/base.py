@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,6 +9,7 @@ from malguard.common.types import AnalysisResult, FeatureVector, ValidationResul
 from malguard.common.utils.hash_utils import sha256_file
 from malguard.risk.engine import risk_engine
 from malguard.risk.explainer import risk_explainer
+from malguard.security.limits import enforce_size_limit
 
 
 class BaseAnalyzer(ABC):
@@ -24,6 +26,27 @@ class BaseAnalyzer(ABC):
     file_type: str
     supported_extensions: set[str]
     max_file_size: int
+
+    def __init_subclass__(cls, **kwargs):
+        """Enforce the per-format ceiling on every concrete extractor.
+
+        Wrapping here rather than in each parser means a direct
+        ``Analyzer().extract_features(path)`` call is bounded exactly like the
+        worker path. The declared analyzer type is the routed family, which is
+        already decided from content by the file-type detector.
+        """
+        super().__init_subclass__(**kwargs)
+        original = cls.__dict__.get("extract_features")
+        if original is None or getattr(original, "_malguard_size_checked", False):
+            return
+
+        @functools.wraps(original)
+        def checked(self, file_path, *args, **kwargs):
+            enforce_size_limit(Path(file_path).stat().st_size, self.file_type)
+            return original(self, file_path, *args, **kwargs)
+
+        checked._malguard_size_checked = True
+        cls.extract_features = checked
 
     @abstractmethod
     def validate(self, file_path: Path) -> ValidationResult:
@@ -60,6 +83,9 @@ class BaseAnalyzer(ABC):
         :class:`malguard.ml.inference.InferenceService`. Without a prediction
         the record's verdict is ``inconclusive``, never ``benign``.
         """
+        # Reject before hashing: the digest would otherwise read the whole
+        # oversized file just to discard it.
+        enforce_size_limit(file_path.stat().st_size, self.file_type)
         started_at = datetime.now(timezone.utc)
         sha256 = sha256_file(file_path)
         features = self.extract_features(file_path)

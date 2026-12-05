@@ -70,7 +70,7 @@ CHROME_CANDIDATES = (
 STAGED_SAMPLES = Path("E:/MalGuard-data/real_file_validation/samples")
 
 SESSION_COOKIE = "malguard_session"
-AUTH_MARKER = "Files Analyzed"
+AUTH_MARKER = "Files analysed"
 
 #: (id, label, staged key, upload name, expected detected family, expected path)
 CASE_SPECS: tuple[tuple[str, str, str, str, str, str], ...] = (

@@ -56,6 +56,7 @@ EXTREME_MAGNITUDE = 1e12
 WARNING_KEYS = (
     "missing_required_features",
     "unexpected_feature_names",
+    "policy_filled_features",
     "non_finite_values",
     "type_mismatches",
     "extreme_values_heuristic",
@@ -83,6 +84,10 @@ class FeatureDiagnosticsReport:
     source: str = "feature_diagnostics"
     diagnostics_version: str = DIAGNOSTICS_VERSION
     observed_count: int = 0
+    #: Contract keys whose value was actually extracted. Excludes policy-filled
+    #: defaults and unexpected names: those are present in the vector but are
+    #: not measurements. ``None`` when no contract was supplied.
+    measured_count: int | None = None
     contract_id: str | None = None
     contract_version: str | None = None
     expected_contracts: int | None = None
@@ -90,6 +95,21 @@ class FeatureDiagnosticsReport:
     missing_required: tuple[str, ...] = ()
     unexpected_count: int = 0
     unexpected_names: tuple[str, ...] = ()
+    #: Names a format-specific analyzer adds *outside* the contract on purpose
+    #: (for example APK static metadata alongside the universal vector). They
+    #: are declared by the extractor, so they are extensions rather than an
+    #: unexpected contract violation. They are never part of the model input.
+    extended_count: int = 0
+    extended_names: tuple[str, ...] = ()
+    #: Present names whose numeric value came from a policy default rather than
+    #: a measurement (extraction provenance ``default_value_names`` and
+    #: ``contract_default_value_names``). They look like observations in the
+    #: vector; this is the only place that distinguishes them.
+    policy_filled_count: int = 0
+    policy_filled: tuple[str, ...] = ()
+    #: ``complete`` / ``partial`` / ``failed`` / ``unknown``, copied from the
+    #: extraction envelope. ``unknown`` means no envelope was supplied.
+    model_input_status: str = "unknown"
     non_finite_count: int = 0
     non_finite_names: tuple[str, ...] = ()
     type_mismatch_count: int = 0
@@ -113,6 +133,7 @@ class FeatureDiagnosticsReport:
             "diagnostics_version": self.diagnostics_version,
             "source": self.source,
             "observed_count": self.observed_count,
+            "measured_count": self.measured_count,
             "contract_id": self.contract_id,
             "contract_version": self.contract_version,
             "expected_count": self.expected_contracts,
@@ -120,6 +141,11 @@ class FeatureDiagnosticsReport:
             "missing_required_names": list(self.missing_required),
             "unexpected_count": self.unexpected_count,
             "unexpected_names": list(self.unexpected_names),
+            "extended_count": self.extended_count,
+            "extended_names": list(self.extended_names),
+            "policy_filled_count": self.policy_filled_count,
+            "policy_filled_names": list(self.policy_filled),
+            "model_input_status": self.model_input_status,
             "non_finite_count": self.non_finite_count,
             "non_finite_names": list(self.non_finite_names),
             "type_mismatch_count": self.type_mismatch_count,
@@ -153,6 +179,11 @@ class FeatureDiagnosticsReport:
                     data.get("diagnostics_version", DIAGNOSTICS_VERSION)
                 ),
                 observed_count=int(data.get("observed_count", 0)),
+                measured_count=(
+                    int(data["measured_count"])
+                    if data.get("measured_count") is not None
+                    else None
+                ),
                 contract_id=data.get("contract_id"),
                 contract_version=data.get("contract_version"),
                 expected_contracts=data.get("expected_count"),
@@ -160,6 +191,11 @@ class FeatureDiagnosticsReport:
                 missing_required=tuple(data.get("missing_required_names", ())),
                 unexpected_count=int(data.get("unexpected_count", 0)),
                 unexpected_names=tuple(data.get("unexpected_names", ())),
+                extended_count=int(data.get("extended_count", 0)),
+                extended_names=tuple(data.get("extended_names", ())),
+                policy_filled_count=int(data.get("policy_filled_count", 0)),
+                policy_filled=tuple(data.get("policy_filled_names", ())),
+                model_input_status=str(data.get("model_input_status", "unknown")),
                 non_finite_count=int(data.get("non_finite_count", 0)),
                 non_finite_names=tuple(data.get("non_finite_names", ())),
                 type_mismatch_count=int(data.get("type_mismatch_count", 0)),
@@ -193,6 +229,7 @@ def diagnose_features(
     *,
     contract: Any | None = None,
     extraction: Any | None = None,
+    extended_names: Any | None = None,
 ) -> FeatureDiagnosticsReport:
     """Build the diagnostics report for one extracted feature dict.
 
@@ -202,11 +239,17 @@ def diagnose_features(
     envelope dict (M10), used only to carry through its recorded extraction
     error and to draw the structural-missing-validation warning.
 
+    ``extended_names`` declares format-specific keys the extractor adds beside
+    the contract. Declared extensions are counted apart from ``unexpected``:
+    an APK's static metadata is intentional, while an undeclared key is a real
+    contract surprise. Neither kind is part of the contract model input.
+
     ``features`` (when a dict) is observed read-only: every access is a plain
     lookup, no key is written, deleted or reordered.
     """
     warning_flags: set[str] = set()
     observed = features if isinstance(features, dict) else {}
+    extensions = {str(name) for name in (extended_names or ())}
     required: list[str] = []
     optional: list[str] = []
     contract_id = None
@@ -216,13 +259,18 @@ def diagnose_features(
 
     missing_required: list[str] = []
     unexpected: list[str] = []
+    extended: list[str] = []
     contract_ids = set(required) | set(optional)
     for name in required:
         if name not in observed:
             missing_required.append(name)
     if contract is not None:
         for name in observed:
-            if name not in contract_ids:
+            if name in contract_ids:
+                continue
+            if str(name) in extensions:
+                extended.append(str(name))
+            else:
                 unexpected.append(str(name))
 
     non_finite: list[str] = []
@@ -234,6 +282,11 @@ def diagnose_features(
 
     for name, value in observed.items():
         key = str(name)
+        if key in extensions and key not in contract_ids:
+            # Declared format metadata (APK archive details, permission records)
+            # is not a feature value and is never fed to a model. Judging its
+            # type as a feature would manufacture a mismatch.
+            continue
         is_bool = isinstance(value, bool)
         # Booleans are legal, coercible FeatureVector values (the schema gate
         # treats them the same way); dicts, lists and arbitrary objects are not.
@@ -300,14 +353,39 @@ def diagnose_features(
         warning_flags.add("zero_valued_coverage_heuristic")
 
     extraction_error = None
+    policy_filled: list[str] = []
+    model_input_status = "unknown"
     if isinstance(extraction, dict):
+        raw_status = extraction.get("status")
+        if raw_status:
+            model_input_status = str(raw_status)
         raw_error = extraction.get("extraction_error")
         if raw_error:
             extraction_error = str(raw_error)
             warning_flags.add("extraction_error")
+        # Both collectors are guaranteed by the envelope to name only observed
+        # features; intersect with the vector so a stale/corrupt record cannot
+        # claim a fill for a value that is not present.
+        for key in ("default_value_names", "contract_default_value_names"):
+            raw_names = extraction.get(key)
+            if isinstance(raw_names, (list, tuple)):
+                policy_filled.extend(
+                    str(name) for name in raw_names if name in observed
+                )
+    # A key can appear in both provenance lists; count it once.
+    policy_filled = list(dict.fromkeys(policy_filled))
+    if policy_filled:
+        warning_flags.add("policy_filled_features")
+
+    # Present but policy-filled is not measured, and an unexpected name is not
+    # part of this contract. Report only the keys that were really extracted.
+    measured_count = None
+    if contract is not None:
+        measured_count = max(0, observed_contract_keys - len(policy_filled))
 
     return FeatureDiagnosticsReport(
         observed_count=len(observed),
+        measured_count=measured_count,
         contract_id=str(contract_id) if contract_id else None,
         contract_version=str(contract_version) if contract_version else None,
         expected_contracts=len(contract_ids) or None,
@@ -315,6 +393,11 @@ def diagnose_features(
         missing_required=tuple(_bounded(missing_required)),
         unexpected_count=len(unexpected),
         unexpected_names=tuple(_bounded(unexpected)),
+        extended_count=len(extended),
+        extended_names=tuple(_bounded(extended)),
+        policy_filled_count=len(policy_filled),
+        policy_filled=tuple(_bounded(policy_filled)),
+        model_input_status=model_input_status,
         non_finite_count=len(non_finite),
         non_finite_names=tuple(_bounded(non_finite)),
         type_mismatch_count=len(type_mismatch),

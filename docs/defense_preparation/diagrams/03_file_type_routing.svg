@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="440" viewBox="0 0 980 440" font-family="Arial, sans-serif">
+  <style>
+    .box{fill:#f7fafc;stroke:#334155;stroke-width:1.5;rx:10;ry:10}
+    .title{font-size:16px;font-weight:700;fill:#0f172a}
+    .text{font-size:13px;fill:#1e293b}
+    .small{font-size:11px;fill:#475569}
+    .arrow{stroke:#334155;stroke-width:1.8;fill:none;marker-end:url(#arrow)}
+    .note{fill:#fff7ed;stroke:#c2410c;stroke-width:1.2;rx:8;ry:8}
+    .good{fill:#ecfdf5;stroke:#047857}
+    .warn{fill:#fff7ed;stroke:#ea580c}
+    .info{fill:#eff6ff;stroke:#2563eb}
+  </style>
+  <defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#334155"/></marker></defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  
+<text x="40" y="40" class="title">File-Type Detection and Analyzer Routing</text>
+<rect x="40" y="80" width="200" height="70" class="box info"/><text x="60" y="110" class="text">Upload bytes/path</text><text x="60" y="130" class="small">file_type_detector.detect()</text>
+<rect x="290" y="70" width="260" height="250" class="box"/><text x="310" y="100" class="text" font-weight="700">Content-first checks</text>
+<text x="310" y="125" class="small">Magic/header + structural confirmation</text>
+<text x="310" y="145" class="small">APK: ZIP + AndroidManifest.xml + classes.dex</text>
+<text x="310" y="165" class="small">OOXML: ZIP + [Content_Types].xml + Office parts</text>
+<text x="310" y="185" class="small">Legacy Office: OLE/CFB + Word/PPT/Excel markers</text>
+<text x="310" y="205" class="small">MSI: CFB + MSI tables/streams</text>
+<text x="310" y="225" class="small">ELF: ELF magic + parse sanity</text>
+<text x="310" y="245" class="small">PE/PDF/script/archive signatures</text>
+<text x="310" y="265" class="small">Mismatch/ambiguous => refuse (UNSUPPORTED/UNKNOWN)</text>
+<rect x="620" y="70" width="300" height="330" class="box"/><text x="640" y="100" class="text" font-weight="700">AnalyzerRouter dispatch</text>
+<text x="640" y="125" class="small">PE -> PEAnalyzer (native/dotnet treated by subtype)</text>
+<text x="640" y="145" class="small">APK -> APKAnalyzer</text>
+<text x="640" y="165" class="small">PDF -> PDFAnalyzer</text>
+<text x="640" y="185" class="small">SCRIPT -> ScriptAnalyzer</text>
+<text x="640" y="205" class="small">ARCHIVE -> ArchiveAnalyzer</text>
+<text x="640" y="225" class="small">ELF -> ELFAnalyzer (static-only)</text>
+<text x="640" y="245" class="small">OOXML -> OOXMLAnalyzer (static-only)</text>
+<text x="640" y="265" class="small">LEGACY_OFFICE -> LegacyOfficeAnalyzer</text>
+<text x="640" y="285" class="small">MSI -> MSIAnalyzer</text>
+<text x="640" y="305" class="small">UNKNOWN/unsupported -> AnalysisResult.failed/refusal</text>
+<text x="640" y="330" class="small">Analyzer contract: extract/validate/provenance only;</text>
+<text x="640" y="346" class="small">no model inference inside analyzer</text>
+<path d="M240 115 L290 115" class="arrow"/><path d="M550 190 L620 190" class="arrow"/>
+<rect x="40" y="200" width="200" height="110" class="note"><text x="60" y="225" class="small" font-weight="700">Refusal reasons are first-class</text><text x="60" y="245" class="small">extension_mismatch, ambiguous,</text><text x="60" y="262" class="small">unsupported_signature, empty,</text><text x="60" y="279" class="small">too_large etc. surfaced to result.</text></rect>
+
+</svg>

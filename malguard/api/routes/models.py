@@ -1,23 +1,52 @@
 from __future__ import annotations
 
+import math
 from typing import NoReturn
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from malguard.common.utils.logger import get_logger
 from malguard.core.capability_registry import capability_registry
 from malguard.execution.executor import analysis_executor
 from malguard.ml import metric_display
 from malguard.ml.compatibility import compatibility_matrix
+from malguard.ml.model_selection import (
+    PRIMARY_ALGORITHM_FAMILIES,
+    ROUTE_FILE_TYPES,
+    SELECTION_POLICY_VERSION,
+    ModelSelectionManager,
+    _algorithm,
+)
 from malguard.ml.registry.model_registry import (
     ModelIdentity,
     ModelLifecycleError,
     ModelRegistry,
     experimental_registry,
 )
+from malguard.ml.unified_matrix import build_matrix
+from malguard.security.authorization import is_admin
 
 router = APIRouter(tags=["models"])
 registry = ModelRegistry()
+
+logger = get_logger("routes.models")
+
+
+def _json_safe(value):
+    """Replace non-finite floats with ``None`` so the response is valid JSON.
+
+    Historical sidecars record NaN for metrics that could not be computed for a
+    source with no samples. Those values are meaningful internally but are not
+    JSON-compliant, and one of them used to fail the whole model list.
+    """
+    if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
+        return None
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    return value
 
 
 class ActivateRequest(BaseModel):
@@ -102,7 +131,7 @@ async def list_models():
     models = registry.list_models()
     for model in models:
         model["display"] = metric_display.display_block(model)
-    return {
+    return _json_safe({
         "models": models,
         "caveat": (
             "Raw 'metrics' are recorded at training time and are NOT verified. "
@@ -110,7 +139,7 @@ async def list_models():
             "have not been independently reproduced. Per-metric evidence is at "
             "/api/v1/models/provenance."
         ),
-    }
+    })
 
 
 @router.get("/compatibility")
@@ -158,7 +187,7 @@ async def model_metric_provenance():
                 "metrics": prov.get("metrics") or {},
             }
         )
-    return {"records": records}
+    return _json_safe({"records": records})
 
 
 @router.get("/provenance/verify")
@@ -174,6 +203,403 @@ async def verify_model_binding():
     }
 
 
+# ------------------------------------------------------------------ selection
+# Literal paths must be declared BEFORE the {target_analyzer} wildcard below,
+# otherwise FastAPI matches "algorithms", "routes", "selection" etc. as a
+# target_analyzer value instead of the literal route.
+
+
+def _selection_manager() -> ModelSelectionManager:
+    """A per-request model selection manager (read-only side)."""
+    return ModelSelectionManager()
+
+
+def _routes() -> tuple[str, ...]:
+    """The authoritative, discovered route inventory."""
+    return _selection_manager().discover_routes()
+
+
+def _require_admin(request: Request) -> None:
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    if principal is None or not is_admin(principal):
+        raise HTTPException(status_code=403, detail="Administrator role required.")
+
+
+@router.get("/algorithms")
+async def list_algorithms():
+    """Exactly three supported ML algorithm families.
+
+    Returns, for each family, how many production routes have compatible
+    candidates, how many have validated evaluation evidence, and how many
+    routes currently select this family. No pooled/global metrics are
+    reported -- every figure is per-route and evidence-backed.
+    """
+    report = build_matrix()
+    summary = {row["algorithm"]: row for row in report.summary()}
+    result = []
+    for family in PRIMARY_ALGORITHM_FAMILIES:
+        row = summary[family]
+        result.append(
+            {
+                "name": family,
+                "compatible_routes": row["compatible_routes"],
+                "technically_available_routes": row["technically_available_routes"],
+                "production_routes": row["production_routes"],
+                "model_route_combinations": row["model_route_combinations"],
+                "validated_routes": row["validated_routes"],
+                "selected_routes": row["selected_routes"],
+                "candidate_records": row["candidate_records"],
+                "training_coverage": row["training_coverage"],
+                "total_routes": row["total_routes"],
+            }
+        )
+    return {
+        "algorithms": result,
+        "total": len(PRIMARY_ALGORITHM_FAMILIES),
+        "legacy_baselines": report.legacy_baselines,
+    }
+
+
+@router.get("/matrix")
+async def get_unified_matrix():
+    """Complete route × {Random Forest, XGBoost, LightGBM} matrix.
+
+    Every route has exactly one cell per primary family, including an explicit
+    state and reason when no real candidate exists. Historical versions stay in
+    ``historical_version_count`` and never become extra coverage.
+    """
+    report = build_matrix()
+    return _json_safe(
+        {
+            "cells": [vars(c) for c in report.cells],
+            "routes": [
+                {
+                    "route": route,
+                    "file_type": ROUTE_FILE_TYPES.get(route, "unknown"),
+                }
+                for route in _routes()
+            ],
+            "algorithms": report.summary(),
+            "legacy_baselines": report.legacy_baselines,
+            "policy_version": report.policy_version,
+        }
+    )
+
+
+@router.get("/routes")
+async def list_routes():
+    """Authoritative production format routes served by the model registry."""
+    return {
+        "routes": [
+            {
+                "route": route,
+                "file_type": ROUTE_FILE_TYPES.get(route, "unknown"),
+            }
+            for route in _routes()
+        ]
+    }
+
+
+@router.get("/selection")
+async def list_selection():
+    """Full per-route selection matrix: selected candidate, algorithm, evidence
+    class, and enforcement mode for every production route."""
+    matrix = []
+    for route in _routes():
+        mgr = _selection_manager()
+        rs = mgr.evaluate_candidates(route)
+        entry = {
+            "route": route,
+            "file_type": rs.file_type,
+            "selected_candidate": rs.selection.selected_candidate
+            if rs.selection
+            else None,
+            "version": rs.selection.version if rs.selection else None,
+            "algorithm": rs.selection.algorithm if rs.selection else None,
+            "evidence_class": rs.selection.evidence_class if rs.selection else None,
+            "selection_status": (
+                "selected" if rs.selection else "unavailable"
+            ),
+            "enforcement_mode": rs.enforcement_mode,
+            "effective_enforcement_mode": rs.effective_enforcement_mode,
+            "enforcement_eligible": rs.enforcement_eligible,
+            "enforcement_reason": rs.enforcement_reason,
+            "candidate_count": len(rs.candidates),
+            "eligible_count": len(rs.eligible_candidates),
+        }
+        matrix.append(entry)
+    return {"matrix": matrix, "policy_version": SELECTION_POLICY_VERSION}
+
+
+@router.get("/selection/history")
+async def get_selection_history():
+    """Append-only selection/override history (most recent first)."""
+    mgr = _selection_manager()
+    history = mgr.get_selection_history()
+    history.reverse()
+    return {"history": history}
+
+
+@router.get("/selection/{route}")
+async def get_route_selection(route: str):
+    """Selection detail for one route: the winner, all candidates considered,
+    and the selection explanation."""
+    if route not in _routes():
+        raise HTTPException(status_code=404, detail=f"unknown route {route!r}")
+    mgr = _selection_manager()
+    return mgr.explain_selection(route)
+
+
+class OverrideRequest(BaseModel):
+    candidate: str
+    version: str
+    reason: str | None = None
+
+
+@router.post("/selection/{route}/override")
+async def override_selection(route: str, req: OverrideRequest, request: Request):
+    """Administrator override: select a specific candidate for a route.
+
+    The candidate must exist for the route and pass artifact/contract
+    verification. The override is persisted atomically and recorded in
+    selection history. Automatic selection remains the default; this is an
+    explicit operator decision.
+    """
+    _require_admin(request)
+    if route not in _routes():
+        raise HTTPException(status_code=404, detail=f"unknown route {route!r}")
+    mgr = _selection_manager()
+    try:
+        name, _, version = req.candidate.rpartition(" v")
+        if not version:
+            name = req.candidate
+            version = req.version
+        selection = mgr.activate_selection(
+            route,
+            name,
+            version,
+            actor=getattr(
+                getattr(request.state, "principal", None), "username", None
+            ),
+            override=True,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except ModelLifecycleError as exc:
+        _http_error(exc)
+    return {"selection": selection.as_dict() if hasattr(selection, "as_dict") else selection}
+
+
+class AlgorithmSelectionRequest(BaseModel):
+    algorithm: str
+    reason: str | None = None
+
+
+@router.post("/selection/{route}/algorithm")
+async def select_algorithm_for_route(
+    route: str, req: AlgorithmSelectionRequest, request: Request
+):
+    """Select the exact candidate for one (production route, primary family).
+
+    This is a genuine operator choice, not a display toggle: it resolves the
+    candidate registered under that algorithm, requires its artifact to exist,
+    and persists the selection through the same audited override path used by
+    ``/selection/{route}/override``. If the family has no candidate for the
+    route, or its artifact is missing, the request fails with an explicit
+    reason. There is no substitution with a different family.
+    """
+    _require_admin(request)
+    if route not in _routes():
+        raise HTTPException(status_code=404, detail=f"unknown route {route!r}")
+    if req.algorithm not in PRIMARY_ALGORITHM_FAMILIES:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"unsupported algorithm {req.algorithm!r}; "
+                f"expected one of {list(PRIMARY_ALGORITHM_FAMILIES)}"
+            ),
+        )
+    mgr = _selection_manager()
+    # Resolve from the candidate registry, not from the matrix cell: the cell
+    # for a family depends on which family is currently selected, so a prior
+    # selection could otherwise redirect this request to a different family.
+    family = [
+        meta
+        for meta in mgr.discover_candidates(route)
+        if _algorithm(meta) == req.algorithm
+    ]
+    if not family:
+        raise HTTPException(
+            status_code=404,
+            detail=f"no {req.algorithm} candidate is registered for route {route!r}",
+        )
+    recorded = mgr.get_route_selection(route)
+    current = next(
+        (
+            meta
+            for meta in family
+            if recorded
+            and str(meta.get("name")) == recorded.selected_candidate
+            and str(meta.get("version")) == recorded.version
+        ),
+        None,
+    )
+    if current is None:
+        current = max(
+            family,
+            key=lambda meta: tuple(
+                int(part) if part.isdigit() else 0
+                for part in str(meta.get("version") or "").split(".")
+            ),
+        )
+    name = str(current.get("name") or "")
+    version = str(current.get("version") or "")
+    from pathlib import Path
+
+    from config.settings import settings
+
+    artifact = Path(settings.model_dir) / f"{name}_v{version}.joblib"
+    if not artifact.is_file():
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{name} v{version} is registered for {route!r} but its artifact "
+                "file is missing; refusing to select it"
+            ),
+        )
+    try:
+        selection = mgr.activate_selection(
+            route,
+            name,
+            version,
+            actor=getattr(
+                getattr(request.state, "principal", None), "username", None
+            ),
+            override=True,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ModelLifecycleError as exc:
+        _http_error(exc)
+    return _json_safe(
+        {
+            "selection": selection.as_dict()
+            if hasattr(selection, "as_dict")
+            else selection,
+            "algorithm": req.algorithm,
+            "candidate": name,
+            "version": version,
+            "artifact_sha256": selection.artifact_sha256,
+            "enforcement_mode": selection.enforcement_mode,
+            "note": req.reason or "",
+        }
+    )
+
+
+@router.get("/candidates/{name}/{version}/verify")
+async def verify_candidate_artifact(name: str, version: str):
+    """Load one exact candidate and report whether it can actually be executed.
+
+    Used by the GUI's 'verify' action. A failure names the real reason instead
+    of silently falling back to another model.
+    """
+    from pathlib import Path
+
+    from config.settings import settings
+
+    base = Path(settings.model_dir)
+    artifact = base / f"{name}_v{version}.joblib"
+    sidecar = base / f"{name}_v{version}.json"
+    if not artifact.is_file():
+        raise HTTPException(status_code=404, detail=f"artifact for {name} v{version} not found")
+    if not sidecar.is_file():
+        raise HTTPException(status_code=404, detail=f"sidecar for {name} v{version} not found")
+    try:
+        import json
+
+        import joblib
+
+        meta = json.loads(sidecar.read_text(encoding="utf-8-sig"))
+        model = joblib.load(artifact)
+        # Some XGBoost artifacts are stored as a {"estimator": ...} envelope.
+        if isinstance(model, dict):
+            model = model.get("estimator") or model
+        expected = len(meta.get("feature_names") or [])
+        vector = (
+            len(model.feature_names)
+            if getattr(model, "feature_names", None)
+            else getattr(model, "n_features_in_", None)
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{name} v{version} could not be loaded: {type(exc).__name__}: {exc}",
+        )
+    return {
+        "name": name,
+        "version": version,
+        "loadable": True,
+        "feature_count": expected,
+        "estimator_feature_count": int(vector) if vector is not None else None,
+        "schema_matches": vector is None or int(vector) == expected,
+        "report_only": bool(meta.get("report_only") or False),
+    }
+
+
+@router.post("/selection/reevaluate")
+async def reevaluate_selection(request: Request):
+    """Re-run automatic selection for all routes and persist any changes.
+
+    Admin-only. Clears the per-instance cache and re-evaluates every route
+    from current sidecar evidence. Selection decisions that differ from the
+    persisted file are written through ``activate_selection``.
+    """
+    _require_admin(request)
+    mgr = _selection_manager()
+    mgr._route_cache.clear()
+    changed = []
+    for route in _routes():
+        rs = mgr.evaluate_candidates(route)
+        if rs.selection:
+            payload = mgr._load_persisted()
+            existing = payload.get(route)
+            desired = {
+                "selected_candidate": rs.selection.selected_candidate,
+                "version": rs.selection.version,
+                "algorithm": rs.selection.algorithm,
+                "artifact_sha256": rs.selection.artifact_sha256,
+                "schema_id": rs.selection.schema_id,
+                "selection_policy_version": rs.selection.selection_policy_version,
+                "selection_reason": rs.selection.selection_reason,
+                "selected_at": rs.selection.selected_at,
+                "evidence_class": rs.selection.evidence_class,
+                "enforcement_mode": rs.selection.enforcement_mode,
+                "override": rs.selection.override,
+            }
+            if existing != desired:
+                candidate = rs.selection.selected_candidate
+                version = rs.selection.version
+                if candidate is None or version is None:
+                    logger.warning(
+                        "Skipping activation for %s: selected_candidate=%s, version=%s",
+                        route,
+                        candidate,
+                        version,
+                    )
+                else:
+                    mgr.activate_selection(
+                        route,
+                        candidate,
+                        version,
+                        actor=getattr(
+                            getattr(request.state, "principal", None), "username", None
+                        ),
+                        override=False,
+                    )
+                    changed.append(route)
+    return {"reevaluated": changed, "policy_version": SELECTION_POLICY_VERSION}
+
+
 @router.get("/{target_analyzer}")
 async def list_models_for_analyzer(target_analyzer: str):
     all_models = registry.list_models()
@@ -181,14 +607,14 @@ async def list_models_for_analyzer(target_analyzer: str):
     for model in filtered:
         model["display"] = metric_display.display_block(model)
     active = registry.get_active_name(target_analyzer)
-    return {
+    return _json_safe({
         "models": filtered,
         "active": active,
         "caveat": (
             "Raw 'metrics' are recorded at training time and are NOT verified. "
             "Use 'display' for anything user-facing."
         ),
-    }
+    })
 
 
 @router.post("/activate")
@@ -302,3 +728,5 @@ async def refresh_models():
             "Each API process must be refreshed or restarted; parse workers hold no models."
         ),
     }
+
+

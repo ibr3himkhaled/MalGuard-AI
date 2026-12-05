@@ -30,6 +30,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from malguard.api.analysis_store import analysis_store
 from malguard.api.schemas import (
     AnalystFeedbackCreateRequest,
     AnalystFeedbackSchema,
@@ -46,6 +47,7 @@ from malguard.db.models.detection_result import DetectionResult
 from malguard.db.models.risk_assessment import RiskAssessment
 from malguard.db.session import session_scope
 from malguard.forensics.analyst_feedback import analyst_feedback_store
+from malguard.security.authorization import AuthorizationError, authorize_analysis
 
 logger = get_logger("routes.analyst_feedback")
 
@@ -70,6 +72,20 @@ def _require_analyst_or_admin(request: Request):
             status_code=403, detail="analyst or administrator role required"
         )
     return principal
+
+
+def _authorize_feedback_analysis(principal, analysis_id: str):
+    """Refuse feedback on analyses the caller cannot see (404, not 403)."""
+    if principal is None:
+        raise HTTPException(status_code=401, detail="authentication required")
+    try:
+        authorize_analysis(
+            principal,
+            analysis_id,
+            owner_id=analysis_store.owner_identity_of(analysis_id),
+        )
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=404, detail="Analysis not found") from exc
 
 
 def _snapshot_analysis_context(db: Session, analysis_id: str) -> dict[str, Any]:
@@ -160,6 +176,7 @@ async def submit_feedback(
     analyst -- duplicates are rejected rather than silently overwritten.
     """
     analyst = _require_analyst_or_admin(request)
+    _authorize_feedback_analysis(analyst, analysis_id)
 
     with session_scope() as db:
         context = _snapshot_analysis_context(db, analysis_id)
@@ -202,6 +219,7 @@ async def get_feedback_for_analysis(
 ):
     """Get all feedback for one analysis."""
     analyst = _require_principal(request)
+    _authorize_feedback_analysis(analyst, analysis_id)
     feedback = analyst_feedback_store.get_feedback_for_analysis(
         analysis_id, analyst=analyst
     )

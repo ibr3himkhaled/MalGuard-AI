@@ -20,7 +20,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import wait_for_analysis
+from tests.conftest import (
+    requires_external_corpus,
+    requires_model_artifacts,
+    selected_model,
+)
 
 CIC = Path(r"I:\dataset CIC_Trap4Phish_2025_Dataset\Source Files\PDF")
 PE_DIRS = [
@@ -69,23 +73,28 @@ def _analyze(client: TestClient, name: str, data: bytes) -> dict:
     return detail.json()
 
 
+@requires_model_artifacts
+@requires_external_corpus("I:/dataset CIC_Trap4Phish_2025_Dataset/Source Files/PDF/PDF_Benign")
 def test_benign_pdf_routed_to_dedicated_pdf_model(client: TestClient) -> None:
     p = _first_pdf(CIC / "PDF_Benign")
     if p is None:
         pytest.skip("no CIC benign PDF available")
     data = p.read_bytes()
     done = _analyze(client, p.name, data)
+    expected_name, expected_version = selected_model("pdf")
     assert done["file_type"] == "pdf", done["file_type"]
-    assert done["model_name"] == "pdf_candidate", done["model_name"]
-    assert done["model_version"] == "0.3.0"
+    assert done["model_name"] == expected_name, done["model_name"]
+    assert done["model_version"] == expected_version
     assert done["ml_prediction"] in (0, 1)
     assert done["ml_confidence"] is not None
     # dashboard shows the model identity
     page = client.get(f"/dashboard/analysis/{done['analysis_id']}")
     assert page.status_code == 200
-    assert "pdf_candidate" in page.text
+    assert expected_name in page.text
 
 
+@requires_model_artifacts
+@requires_external_corpus("I:/dataset CIC_Trap4Phish_2025_Dataset/Source Files/PDF/Malicious_PDF")
 def test_malicious_pdf_routed_to_dedicated_pdf_model(client: TestClient) -> None:
     p = _first_pdf(CIC / "Malicious_PDF")
     if p is None:
@@ -93,19 +102,21 @@ def test_malicious_pdf_routed_to_dedicated_pdf_model(client: TestClient) -> None
     data = p.read_bytes()
     done = _analyze(client, p.name, data)
     assert done["file_type"] == "pdf"
-    assert done["model_name"] == "pdf_candidate"
+    assert done["model_name"] == selected_model("pdf")[0]
     assert done["ml_prediction"] in (0, 1)
     assert done["ml_confidence"] is not None
 
 
+@requires_model_artifacts
 def test_corrupted_pdf_completes_without_silent_benign_ml(client: TestClient) -> None:
     corrupted = b"%PDF-1.7\n" + b"\x00" * 512 + b"not-a-real-xref-trailer%%EOF"
     done = _analyze(client, "corrupted_test.pdf", corrupted)
     assert done["file_type"] in ("pdf", "unknown"), done["file_type"]
-    # If ML ran, it must be the dedicated model; if it could not run, ML must be
-    # withheld/unavailable/absent — never a confident benign from a wrong model.
+    # If ML ran, it must be the recorded pdf selection; if it could not run, ML
+    # must be withheld/unavailable/absent -- never a confident benign from a
+    # wrong model.
     if done.get("model_name"):
-        assert done["model_name"] == "pdf_candidate", done["model_name"]
+        assert done["model_name"] == selected_model("pdf")[0], done["model_name"]
     else:
         assert done.get("ml_prediction") is None
 
@@ -127,6 +138,7 @@ def test_pe_upload_does_not_reach_the_pdf_model(client: TestClient,
     assert done["model_name"] != "pdf_candidate", done.get("model_name")
 
 
+@requires_model_artifacts
 def test_dashboard_lists_pdf_model_active(client: TestClient) -> None:
     r = client.get("/api/v1/models/pdf")
     assert r.status_code == 200

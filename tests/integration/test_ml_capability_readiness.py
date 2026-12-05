@@ -11,7 +11,8 @@ D. unknown / ambiguous type -> no ML runs; inconclusive / unsupported.
 E. document inputs -> no document model is ever connected to production.
 F. ELF signals handed to a PE model -> rejected / inconclusive, never scored.
 G. APK handed to a document model -> rejected (document contracts serve nothing).
-H. archive with no ML candidate -> heuristic / inconclusive per contract.
+H. archive candidate in report-only mode -> heuristic score recorded,
+   enforcement withheld.
 I. feature-schema mismatch -> rejected before the model is called.
 J. malformed input -> safe failure, never a fabricated verdict.
 
@@ -48,7 +49,11 @@ from malguard.ml.routing import ModelCandidate, route
 from malguard.ml.schema import FeatureSchemaMismatch
 from malguard.ml.universal_features import required_feature_keys
 from malguard.ml.universal_schema import FEATURE_NAMES as UNIVERSAL_NAMES
-from tests.conftest import requires_models, wait_for_analysis
+from tests.conftest import (
+    requires_model_artifacts,
+    requires_models,
+    wait_for_analysis,
+)
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 
@@ -395,10 +400,11 @@ class TestEndToEndSafeFallbacks:
         assert "verdict" not in body
         assert "ml_confidence" not in body
 
-    def test_h_an_archive_with_no_ml_candidate_is_inconclusive(
+    @requires_model_artifacts
+    def test_h_an_archive_is_scored_report_only(
         self, client: TestClient, sample_archive_bytes: bytes
     ) -> None:
-        """H: archive has no ML candidate; the heuristic contract holds."""
+        """H: the archive candidate is report-only; nothing is enforced."""
         created = client.post(
             "/api/v1/analyze/upload",
             files={"file": ("bundle.zip", sample_archive_bytes, "application/zip")},
@@ -407,10 +413,13 @@ class TestEndToEndSafeFallbacks:
         payload = wait_for_analysis(client, created.json()["analysis_id"])
 
         assert payload["file_type"] == "archive"
-        assert payload["verdict"] == "inconclusive"
-        assert payload["ml_confidence"] is None
-        assert payload["ml_prediction"] is None
-        assert "was not trained on 'archive' files" in payload["ml_error"]
+        assert payload["ml_prediction"] in (0, 1)
+        assert payload["ml_confidence"] is not None
+        assert payload["model_name"] is not None
+        assert payload["verdict"] == (
+            "malicious" if payload["ml_prediction"] == 1 else "benign"
+        )
+        assert "report-only" in payload["risk_score_basis"]
 
     @requires_models
     def test_b3_a_pe_upload_uses_active_win32_production_model(

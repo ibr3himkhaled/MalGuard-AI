@@ -47,7 +47,6 @@ from malguard.analyzers.pdf.analyzer import PDFAnalyzer
 from malguard.analyzers.pe.analyzer import PEAnalyzer
 from malguard.core.file_type_detector import file_type_detector
 from malguard.ml.inference import (
-    ExperimentalCandidateInactive,
     InferenceService,
     PESubtypeIndeterminate,
     UnsupportedFileType,

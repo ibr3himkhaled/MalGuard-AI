@@ -32,12 +32,12 @@ from pathlib import Path
 
 import pytest
 
-from malguard.analyzers.msi.package import inspect_msi_bytes, inspect_msi_file
+from malguard.analyzers.msi.package import inspect_msi_file
 from malguard.analyzers.msi.features import extract_msi_features
-from malguard.common.constants import FileType, MSI_EXTENSIONS
+from malguard.common.constants import FileType
 from malguard.core.file_type_detector import file_type_detector
 from malguard.ml.compatibility import get_compatibility, is_supported
-from malguard.ml.engine import _registered_schemas, MLEngine
+from malguard.ml.engine import _registered_schemas
 from malguard.ml.msi_document_features import extract_msi_ml_features, extract_msi_ml_features_v2
 from malguard.ml.msi_document_schema import (
     DERIVED_FEATURE_NAMES,
@@ -46,7 +46,6 @@ from malguard.ml.msi_document_schema import (
     MSI_SCHEMA,
     MSI_SCHEMA_V2,
 )
-from malguard.ml.registry.model_registry import ModelRegistry
 from tests.conftest import (
     MSI_MANGLED_STRING_DATA,
     MSI_MANGLED_STRING_POOL,

@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from malguard.api.analysis_store import _observability_overlay, analysis_store
+from malguard.api.analysis_store import analysis_store
 from malguard.common.types import MLResult
 from malguard.evidence.consistency import MAX_DETAIL, check_consistency
 from malguard.evidence.identity import MAX_EXECUTION_ID_LENGTH, execution_identity_state
@@ -47,13 +47,6 @@ class _Pool:
         outcome = self.outcomes[min(self.calls, len(self.outcomes) - 1)]
         self.calls += 1
         return outcome
-
-
-@pytest.fixture(autouse=True)
-def _clean_overlay():
-    _observability_overlay.clear()
-    yield
-    _observability_overlay.clear()
 
 
 @pytest.fixture()
@@ -347,7 +340,7 @@ def test_diagnostics_crash_logs_failure_of_diagnostics_not_of_the_analysis(
         payload = executor._execute(job, _context(analysis_id), queue_module.SimpleQueue())
     assert payload["status"] == "completed"
     saved = analysis_store.get(analysis_id)
-    assert saved is not None and saved.verdict == "benign"
+    assert saved is not None and saved.verdict == "low_risk"
     assert not any(
         f"Analysis {analysis_id} failed" in str(call) for call in warning.call_args_list
     ), "a diagnostics failure is not an analysis failure"

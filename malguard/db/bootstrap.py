@@ -27,6 +27,7 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import inspect
 
+from config.database import resolve_engine_url
 from config.settings import settings
 from malguard.common.utils.logger import get_logger
 
@@ -115,9 +116,11 @@ def upgrade_schema() -> str | None:
 
     current = _current_revision()
     if current is None:
+        target = resolve_engine_url(effective_url())
+        where = f" at {target.path}" if target.path is not None else ""
         raise SchemaTooOld(
-            "the database has application tables but no alembic_version row, so it "
-            "predates the migration history. Back it up, then either import the "
+            f"the database{where} has application tables but no alembic_version row, "
+            "so it predates the migration history. Back it up, then either import the "
             "legacy history with 'python -m malguard.db.migrate_legacy' or drop it "
             "and start again. Refusing to stamp a populated database."
         )

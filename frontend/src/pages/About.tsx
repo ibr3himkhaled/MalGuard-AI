@@ -94,8 +94,27 @@ export default function About() {
   }
 
   function formatBadge(state: string | null) {
-    const tone = state === 'selected' ? 'success' : state === 'unavailable' ? 'neutral' : 'info'
+    const tone = state === 'selected' || state === 'dedicated' ? 'success' : state === 'partial' || state === 'candidate' ? 'warning' : state === 'unavailable' ? 'neutral' : 'info'
     return <StatusBadge tone={tone}>{state ?? '—'}</StatusBadge>
+  }
+
+  function enforcementLabel(mode: string | null | undefined): string {
+    if (!mode) return ''
+    const normalized = mode.toLowerCase()
+    if (normalized === 'report_only') return 'Report only'
+    if (normalized === 'enforced') return 'Enforced'
+    return mode
+  }
+
+  function formatVersion(version: string | null | undefined): string {
+    if (!version) return '—'
+    let stripped = version.replace(/^0\./, '')
+    const parts = stripped.split('.')
+    while (parts.length < 3) {
+      stripped += '.0'
+      parts.push('0')
+    }
+    return stripped
   }
 
   return (
@@ -230,11 +249,13 @@ export default function About() {
               <TableHeader>
                 <TableRow>
                   <TableHead scope="col">Format</TableHead>
-                  <TableHead scope="col">Extensions</TableHead>
-                  <TableHead scope="col" className="w-20">Static analysis</TableHead>
-                  <TableHead scope="col" className="w-20">ML state</TableHead>
-                  <TableHead scope="col">Model in use</TableHead>
-                  <TableHead scope="col">Note</TableHead>
+                  <TableHead scope="col">Supported Extensions</TableHead>
+                  <TableHead scope="col" className="w-20">Static Analysis</TableHead>
+                  <TableHead scope="col" className="w-20">ML Scoring</TableHead>
+                  <TableHead scope="col">Model in Use</TableHead>
+                  <TableHead scope="col">Algorithm / Version</TableHead>
+                  <TableHead scope="col">Enforcement Mode</TableHead>
+                  <TableHead scope="col">Model Maturity</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -262,20 +283,33 @@ export default function About() {
                       {formatBadge(format.ml_state ?? 'unavailable')}
                     </TableCell>
                     <TableCell className="mg-mono min-w-0">
-                      {format.ml_state === 'selected' ? (
-                        <>
-                          <div>{format.ml_candidate ?? '—'}</div>
-                          {format.ml_algorithm && format.ml_version && (
-                            <div className="mt-0.5 text-[10px] font-normal text-text-subtle">
-                              {format.ml_algorithm} · v{format.ml_version}
-                            </div>
-                          )}
-                        </>
+                      {format.ml_state === 'selected' || format.ml_state === 'dedicated' || format.ml_state === 'partial' ? (
+                        <div>{format.ml_candidate ?? '—'}</div>
                       ) : (
                         '—'
                       )}
                     </TableCell>
-                    <TableCell className="text-[12px] text-text-subtle">{format.note}</TableCell>
+                    <TableCell className="mg-mono min-w-0">
+                      {format.ml_state === 'selected' || format.ml_state === 'dedicated' || format.ml_state === 'partial' ? (
+                        <div className="text-[10px] font-normal text-text-subtle">
+                          {format.ml_algorithm ?? '—'} · v{formatVersion(format.ml_version)}
+                        </div>
+                      ) : (
+                        '—'
+                      )}
+                    </TableCell>
+                    <TableCell className="text-[12px] text-text-subtle">
+                      {format.enforcement_mode ? enforcementLabel(format.enforcement_mode) : '—'}
+                    </TableCell>
+                    <TableCell className="text-[12px] text-text-subtle">
+                      {format.experimental ? (
+                        <span className="text-warning">Experimental</span>
+                      ) : format.experimental === false ? (
+                        <span className="text-muted-foreground">Production</span>
+                      ) : (
+                        <span className="text-muted-foreground">Not specified</span>
+                      )}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>

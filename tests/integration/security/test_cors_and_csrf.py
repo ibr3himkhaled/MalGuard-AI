@@ -188,7 +188,7 @@ class TestCsrfEnforcement:
     def test_stale_token_from_before_login_is_refused(self, raw_client: TestClient) -> None:
         # Bootstrap a pre-session token, then sign in (which rotates the token
         # to the session-bound value), then try to reuse the old one.
-        anonymous = TestClient(raw_client.app)
+        anonymous = TestClient(raw_client.app, base_url="https://testserver")
         pre_login = anonymous.get("/api/v1/auth/csrf").json()["csrf_token"]
         _login(raw_client)
         response = raw_client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": pre_login})

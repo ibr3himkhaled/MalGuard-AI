@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="450" viewBox="0 0 1020 450" font-family="Arial, sans-serif">
+  <style>
+    .box{fill:#f7fafc;stroke:#334155;stroke-width:1.5;rx:10;ry:10}
+    .title{font-size:16px;font-weight:700;fill:#0f172a}
+    .text{font-size:13px;fill:#1e293b}
+    .small{font-size:11px;fill:#475569}
+    .arrow{stroke:#334155;stroke-width:1.8;fill:none;marker-end:url(#arrow)}
+    .note{fill:#fff7ed;stroke:#c2410c;stroke-width:1.2;rx:8;ry:8}
+    .good{fill:#ecfdf5;stroke:#047857}
+    .warn{fill:#fff7ed;stroke:#ea580c}
+    .info{fill:#eff6ff;stroke:#2563eb}
+  </style>
+  <defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#334155"/></marker></defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  
+<text x="40" y="35" class="title">Extraction / Feature Process by File Type</text>
+<text x="40" y="58" class="small">All analyzers follow StaticAnalyzer contract: analyze() -> extract_features + structural validation + extraction_provenance; no in-analyzer ML.</text>
+<rect x="40" y="80" width="300" height="95" class="box"/><text x="55" y="102" class="text" font-weight="700">PE</text><text x="55" y="120" class="small">pefile/lief parsing, headers/sections/imports/exports</text><text x="55" y="136" class="small">entropy, strings, suspicious APIs, resources, .NET hints</text><text x="55" y="152" class="small">PE subtype (.NET/Win32/Win64) affects ML routing only</text>
+<rect x="360" y="80" width="300" height="95" class="box"/><text x="375" y="102" class="text" font-weight="700">APK</text><text x="375" y="120" class="small">manifest/components/permissions/intents/services</text><text x="375" y="136" class="small">DEX/native indicators, certificate/signing metadata</text><text x="375" y="152" class="small">APK ML uses dedicated contract/service, not universal PE model</text>
+<rect x="680" y="80" width="300" height="95" class="box"/><text x="695" y="102" class="text" font-weight="700">PDF</text><text x="695" y="120" class="small">objects/streams/JS/actions/embedded files</text><text x="695" y="136" class="small">suspicious keywords, encoding/obfuscation indicators</text><text x="695" y="152" class="small">PDF route has dedicated model selection/compatibility</text>
+<rect x="40" y="195" width="300" height="95" class="box"/><text x="55" y="217" class="text" font-weight="700">Script</text><text x="55" y="235" class="small">JS/PS/VBS/BAT/Shell lexical + structural indicators</text><text x="55" y="251" class="small">obfuscation, dangerous commands, encoded payload cues</text><text x="55" y="267" class="small">Script ML has dedicated schema/engine path</text>
+<rect x="360" y="195" width="300" height="95" class="box"/><text x="375" y="217" class="text" font-weight="700">Archive</text><text x="375" y="235" class="small">ZIP/TAR/RAR/7z/GZIP metadata, members, nesting, bombs</text><text x="375" y="251" class="small">path traversal, suspicious names, encrypted entries</text><text x="375" y="267" class="small">per-format archive schemas/models; no execution</text>
+<rect x="680" y="195" width="300" height="95" class="box"/><text x="695" y="217" class="text" font-weight="700">ELF</text><text x="695" y="235" class="small">headers/segments/sections/symbols/dynamic/imports</text><text x="695" y="251" class="small">packing/hardening indicators, static-only</text><text x="695" y="267" class="small">experimental ML candidate; not default production verdict path</text>
+<rect x="40" y="310" width="300" height="95" class="box"/><text x="55" y="332" class="text" font-weight="700">OOXML</text><text x="55" y="350" class="small">ZIP OPC parts, macros, external rels, embedded objects</text><text x="55" y="366" class="small">active content indicators, package structure</text><text x="55" y="382" class="small">static analysis; ML routes may be report-only/experimental per policy</text>
+<rect x="360" y="310" width="300" height="95" class="box"/><text x="375" y="332" class="text" font-weight="700">Legacy Office (OLE)</text><text x="375" y="350" class="small">OLE streams, macro/VBA indicators, objects, metadata</text><text x="375" y="366" class="small">suspicious document actions/embedded content cues</text><text x="375" y="382" class="small">static analysis; no Office execution</text>
+<rect x="680" y="310" width="300" height="95" class="box"/><text x="695" y="332" class="text" font-weight="700">MSI</text><text x="695" y="350" class="small">CFB MSI tables/streams, CustomAction/script indicators</text><text x="695" y="366" class="small">embedded binaries/cab references, install-time risk cues</text><text x="695" y="382" class="small">static analysis only; no installer execution</text>
+
+</svg>

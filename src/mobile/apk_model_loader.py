@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -37,13 +38,20 @@ VERIFIED_ARTIFACT_PROFILES = {
 #: The five original feature indices removed for v0.3.0 (4,561 -> 4,556).
 V030_REMOVED_INDICES = [3074, 3102, 3975, 4087, 4415]
 
+if getattr(sys, "frozen", False):
+    _PACKAGE_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+else:
+    _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+
 #: Default location of the active experimental APK candidate artifacts.
-DEFAULT_ARTIFACT_DIR = Path("experiments")
+DEFAULT_ARTIFACT_DIR = _PACKAGE_ROOT / "experiments"
 #: Preserved originals, used as a fallback when the active copies are absent.
-PRESERVED_ARTIFACT_DIR = Path("experiments/apk_candidate/v030")
+PRESERVED_ARTIFACT_DIR = _PACKAGE_ROOT / "experiments" / "apk_candidate" / "v030"
 
 #: Default LAMDA vocabulary path (used to map removed feature names to indices).
-DEFAULT_VOCABULARY_PATH = Path("experiments/apk_lamda_parity/sources/vocabulary_selected.txt")
+DEFAULT_VOCABULARY_PATH = (
+    _PACKAGE_ROOT / "experiments" / "apk_lamda_parity" / "sources" / "vocabulary_selected.txt"
+)
 
 
 class ApkModelLoadError(RuntimeError):

@@ -281,4 +281,54 @@ export const api = {
       )
     },
   },
+  attribution: {
+    get: (analysisId: string, refresh = false) =>
+      apiFetch<import('./types').AttributionResponse>(
+        `/api/v1/analyze/${encodeURIComponent(analysisId)}/attribution${refresh ? '?refresh=true' : ''}`
+      ),
+    review: (analysisId: string, attributionId: string, body: { decision: string; corrected_name?: string; corrected_kind?: string; notes?: string }) =>
+      apiFetch<import('./types').AttributionReview>(
+        `/api/v1/analyze/${encodeURIComponent(analysisId)}/attribution/${encodeURIComponent(attributionId)}/review`,
+        { method: 'POST', body: JSON.stringify(body) }
+      ),
+    families: (params: Record<string, string | number | undefined> = {}) => {
+      const query = new URLSearchParams()
+      for (const [k, v] of Object.entries(params)) if (v !== undefined) query.set(k, String(v))
+      const suffix = query.toString()
+      return apiFetch<{ items: Array<Record<string, unknown>>; total: number; limit: number; offset: number }>(
+        `/api/v1/attribution/families${suffix ? `?${suffix}` : ''}`
+      )
+    },
+    campaigns: (params: Record<string, string | number | undefined> = {}) => {
+      const query = new URLSearchParams()
+      for (const [k, v] of Object.entries(params)) if (v !== undefined) query.set(k, String(v))
+      const suffix = query.toString()
+      return apiFetch<{ items: Array<Record<string, unknown>>; total: number; limit: number; offset: number }>(
+        `/api/v1/attribution/campaigns${suffix ? `?${suffix}` : ''}`
+      )
+    },
+  },
+  rescan: {
+    config: () => apiFetch<Record<string, unknown>>('/api/v1/rescan/config'),
+    eligibility: (params: Record<string, string | undefined> = {}) => {
+      const query = new URLSearchParams()
+      for (const [k, v] of Object.entries(params)) if (v) query.set(k, v)
+      return apiFetch<import('./types').RescanPreview>(`/api/v1/rescan/eligibility?${query.toString()}`)
+    },
+    createJob: (body: { criteria_type: string; criteria?: Record<string, unknown>; job_type?: string }) =>
+      apiFetch<import('./types').RescanJob>('/api/v1/rescan/jobs', { method: 'POST', body: JSON.stringify(body) }),
+    jobs: (limit = 50, offset = 0) =>
+      apiFetch<import('./types').RescanJobList>(`/api/v1/rescan/jobs?limit=${limit}&offset=${offset}`),
+    job: (id: string) => apiFetch<import('./types').RescanJob>(`/api/v1/rescan/jobs/${encodeURIComponent(id)}`),
+    cancel: (id: string) => apiFetch<import('./types').RescanJob>(`/api/v1/rescan/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+    records: (id: string, limit = 100, offset = 0) =>
+      apiFetch<import('./types').RescanRecords>(`/api/v1/rescan/jobs/${encodeURIComponent(id)}/records?limit=${limit}&offset=${offset}`),
+    analysisHistory: (analysisId: string) =>
+      apiFetch<import('./types').RescanRecords>(`/api/v1/analyses/${encodeURIComponent(analysisId)}/rescans`),
+    schedules: () => apiFetch<import('./types').RescanSchedule[]>('/api/v1/rescan/schedules'),
+    createSchedule: (body: Record<string, unknown>) =>
+      apiFetch<import('./types').RescanSchedule>('/api/v1/rescan/schedules', { method: 'POST', body: JSON.stringify(body) }),
+    updateSchedule: (id: string, body: Record<string, unknown>) =>
+      apiFetch<import('./types').RescanSchedule>(`/api/v1/rescan/schedules/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  },
 }

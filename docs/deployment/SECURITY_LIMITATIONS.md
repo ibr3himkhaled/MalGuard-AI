@@ -57,47 +57,34 @@ and they apply to the whole container, not per analysis.
 
 ---
 
-## 2. Quarantine is not enforced (SEC-20)
+## 2. Quarantine is opt-in and copy-only (SEC-20)
 
-**Status: unresolved policy gap. No trigger policy is implemented.**
+**Status: wired, disabled by default by an explicit retention policy.**
 
-`malguard/security/quarantine.py` defines a `QuarantineManager` that can hash a
-file, copy it into the quarantine directory, and delete the original. **Nothing
-imports or calls it.** Verified by search: `quarantine_manager` and
-`quarantine_file` have no references outside their own module.
+`malguard/security/quarantine.py` defines a `QuarantineManager` that copies a
+file into `MALGUARD_QUARANTINE_DIR` under its SHA-256 and returns the stored
+path. It does **not** delete the original. The analysis pipeline calls it only
+when the verdict is `malicious` and `MALGUARD_QUARANTINE_MALICIOUS=true`, and
+the `file_samples.quarantined` flag is set only after the copy succeeds.
 
-The consequence, stated plainly: **a file classified as malicious is not
-quarantined, and is not removed from the upload area.** Verdicts are recorded;
-containment of the sample itself does not happen.
+The default is off because retaining malware is a storage and retention
+decision, not a detection behaviour. It needs disk sizing, access control,
+backup exclusion and a deletion policy. What happens either way:
 
-Two further problems in the module, recorded because the module will be wired up
-at some point and these should not be carried forward unexamined:
+- **Flag off (default):** every upload, benign or malicious, is deleted by
+  `cleanup_upload()` when the analysis finishes. The verdict is recorded; the
+  sample is not retained.
+- **Flag on:** the same cleanup still removes the upload area copy, and one
+  copy of a malicious upload remains in the quarantine directory. Benign
+  uploads are unaffected.
 
-- `quarantine_file()` **deletes the original** after copying. Without an
-  explicit retention policy that is destructive: the uploaded evidence
-  disappears, and analysis history references a file that no longer exists.
-- `get_quarantine_path()` and `is_quarantined()` take a bare filename and join it
-  to the quarantine directory with no containment check. That is a path
-  traversal primitive if either is ever reachable from a request. They are not
-  currently exposed by any route, which is the only reason this is a note rather
-  than a vulnerability.
-- `quarantine_manager = QuarantineManager()` at module scope creates the
-  directory as an import side effect.
+`get_quarantine_path()`, `is_quarantined()` and `remove_from_quarantine()` reject
+any name that is not a bare filename inside the quarantine directory, so none of
+them is a path-traversal primitive.
 
-**Decision required, not taken here.** A trigger policy is a product decision
-with real consequences in both directions:
-
-| Option | Consequence |
-| --- | --- |
-| Quarantine every `malicious` verdict | Samples that are false positives are moved away and their originals deleted, destroying evidence an analyst needed. |
-| Quarantine nothing (today) | Uploaded samples persist in the upload area for their retention period, including known-bad files. |
-| Quarantine a copy, retain the original | No evidence loss; the upload area still accumulates known-bad files. |
-| Quarantine on verdict **and** notify an external sink | Solves retention, but adds an integration and a new outbound-connection surface. |
-| Time-box quarantine with automatic release | Needs a reaper job and a retention policy to be meaningful. |
-
-No option was selected in M11. Choosing one without the retention and false-
-positive requirements is the kind of decision that produces a worse system than
-the current explicit gap.
+**Not implemented:** automatic expiry of quarantined copies, and an external
+sink (MISP/webhook). Both depend on the retention policy above; until one
+exists, an operator who enables the flag owns cleanup.
 
 ---
 
@@ -258,6 +245,36 @@ one resolved path**.
 - A process that does not consult them is unaffected.
 - They protect against accidents and against code paths that opt in. They are
   not a security boundary and should not be described as one.
+
+---
+
+## 11. Rate limits are per process
+
+**Status: architectural, unresolved for multi-worker deployments.**
+
+The sliding-window limiter in `malguard/security/middleware.py` lives in the
+process that handles the request. With one worker, limits behave as documented.
+With multiple workers or replicas, each process keeps its own counters, so the
+effective allowance is the per-process limit multiplied by the worker count.
+Deployments that need a hard global abuse limit must add a shared limiter (for
+example, Redis-backed) or pin the service to a single worker.
+
+---
+
+## 12. Historical case links and custody ledgers are not fully backfilled
+
+**Status: known data-integrity limitation.**
+
+`case_analyses.analysis_id` is not backed by a foreign key, and older rows can
+refer to analyses that were deleted before the relationship was introduced.
+Adding the constraint requires a destructive batch table rebuild on SQLite, so
+this remediation leaves the schema unchanged and reports the gap instead of
+silently dropping historical cases.
+
+Custody events are reconstructed from durable analysis rows. Very old cases
+with incomplete provenance can therefore produce a short ledger whose chain
+check is trivially valid. Treat the ledger as a replay of available evidence,
+not as proof of an unbroken physical chain of custody.
 
 ---
 

@@ -5367,11 +5367,13 @@ def _decode_upgrade(
             code_status = "invalid"
             inventory.upgrade_codes_invalid += 1
 
-        def bound_text(column: str) -> tuple[str | None, str | None]:
+        def bound_text(
+            column: str, _row_index: int = row_index
+        ) -> tuple[str | None, str | None]:
             if column not in widths:
                 return None, None
             try:
-                raw = _string_cell(cells[column][row_index], strings)
+                raw = _string_cell(cells[column][_row_index], strings)
             except ValueError:
                 return None, "unavailable"
             if raw is None:
@@ -11324,10 +11326,10 @@ def _decode_file_inventory(
         entry: dict[str, object] = {"name": name, "extension": extension}
         if short_name is not None and short_name != name:
             entry["short_name"] = short_name
-        declared: int | None = None
+        declared_size: int | None = None
         if size_cells is not None:
-            declared = _int_cell(size_cells[row_index], size_width)
-        entry["declared_size_bytes"] = declared
+            declared_size = _int_cell(size_cells[row_index], size_width)
+        entry["declared_size_bytes"] = declared_size
 
         component_state = "unchecked"
         if component_ref_known and component_refs is not None:
@@ -11354,8 +11356,8 @@ def _decode_file_inventory(
             if sequence_cells is not None
             else None
         )
-        if declared is not None and not inventory.declared_size_capped:
-            size_total += declared
+        if declared_size is not None and not inventory.declared_size_capped:
+            size_total += declared_size
             if size_total > _MAX_DECLARED_SIZE_TOTAL:
                 size_total = _MAX_DECLARED_SIZE_TOTAL
                 inventory.declared_size_capped = True

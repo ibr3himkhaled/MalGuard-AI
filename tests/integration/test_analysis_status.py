@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -137,6 +139,11 @@ def test_startup_sweeps_orphaned_uploads(tmp_path: Path, monkeypatch) -> None:
 
     orphan = tmp_path / "abandoned_sample.bin"
     orphan.write_bytes(b"MZ leftover")
+    # Startup keeps uploads younger than one analysis timeout plus a grace
+    # window (another worker may still hold them), so an orphan from an
+    # interrupted run is an old file. Backdate it to model that.
+    old = time.time() - 3600
+    os.utime(orphan, (old, old))
     keep_dir = tmp_path / "subdir"
     keep_dir.mkdir()
 
@@ -152,7 +159,7 @@ def test_startup_sweeps_orphaned_uploads(tmp_path: Path, monkeypatch) -> None:
 
     monkeypatch.setattr(server_module, "settings", _SettingsShim())
 
-    with TestClient(app) as probe:
+    with TestClient(app, base_url="https://testserver") as probe:
         # /api/v1/health/live is the public liveness probe: it needs no
         # session, so this raw client (which never signs in) can use it. The
         # detailed /health is authenticated as of M5.

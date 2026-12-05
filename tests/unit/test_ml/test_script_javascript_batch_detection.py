@@ -8,8 +8,6 @@ from pathlib import Path
 from malguard.analyzers.script import (
     analyze_javascript_file,
     analyze_batch_file,
-    JSDetectorResult,
-    BatchDetectorResult,
 )
 
 
@@ -278,7 +276,6 @@ class TestAIRoutingIsolation:
 
     def test_javascript_never_calls_powershell_ai(self):
         """JavaScript samples should never have AI probability."""
-        from malguard.ml.script_features import detect_script_type
         from malguard.analyzers.script import analyze_script_file
 
         with tempfile.NamedTemporaryFile(suffix='.js', delete=False, mode='w') as f:

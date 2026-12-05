@@ -7,6 +7,11 @@ from typing import Literal
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+#: The repository root. ``.env`` is loaded from here regardless of the process
+#: working directory, matching how ``alembic_ini_path`` and the database
+#: resolver already treat relative paths.
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
 #: Values that are shipped anywhere in the tree and are therefore public
 #: knowledge. Treat them exactly like a missing secret.
 PLACEHOLDER_SECRETS = frozenset(
@@ -27,7 +32,10 @@ MIN_SECRET_LENGTH = 32
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        # Absolute: a stray .env in the launch directory must not redirect the
+        # database, and the repo's .env must be found from any working
+        # directory. A relative env_file was resolved against the CWD.
+        env_file=str(REPO_ROOT / ".env"),
         env_prefix="MALGUARD_",
         case_sensitive=False,
     )
@@ -77,6 +85,25 @@ class Settings(BaseSettings):
 
     upload_dir: str = "./uploads"
     quarantine_dir: str = "./quarantine"
+    #: Keep a copy of an upload whose verdict is ``malicious`` (SEC-20).
+    #: Off by default: retaining malware is a storage and retention decision
+    #: (disk sizing, access control, backup exclusion, expiry), not a detection
+    #: behaviour. The upload itself is deleted after analysis either way.
+    quarantine_malicious: bool = False
+
+    # --- Phase 12: managed retention / retro-hunt / rescan --------------
+    #: Default-off managed retention. When disabled, samples follow the existing
+    #: delete-after-analysis policy and previously deleted samples cannot be rescanned.
+    retention_enabled: bool = False
+    retention_dir: str = "./data/retention"
+    retention_days: int = 30
+    retention_max_total_mb: int = 2048
+    retention_max_sample_mb: int = 100
+    rescan_max_concurrent_jobs: int = 1
+    rescan_max_samples_per_job: int = 100
+    rescan_timeout_seconds: int = 300
+    scheduler_enabled: bool = False
+    scheduler_poll_seconds: int = 60
     model_dir: str = "./models"
     #: Explicit root for experimental candidates. Empty means the historical
     #: ``<model_dir>/../experiments``. In a container this is mounted read-only;
@@ -92,13 +119,31 @@ class Settings(BaseSettings):
     #: Prevents excessive I/O when polling for cross-process refresh.
     refresh_poll_interval_seconds: float = 5.0
     dataset_dir: str = "./datasets"
+    #: Pinned MITRE ATT&CK Enterprise STIX 2.1 bundle. Empty means the
+    #: repository's verification copy is used when present; otherwise ATT&CK
+    #: mapping reports external_service_unavailable rather than guessing.
+    attack_dataset_path: str = ""
     report_dir: str = "./reports"
-    data_dir: str = "./data"
+    #: Empty means the platform default: %LOCALAPPDATA%\MalGuard\database on
+    #: Windows, <repo>/data elsewhere. A configured value still wins.
+    data_dir: str = ""
 
     max_upload_size_mb: int = 200
+    #: Concurrent multipart uploads admitted before the framework parses the
+    #: body. Separate from analysis capacity: a slow upload must not hold a
+    #: worker slot, and a queued analysis must not hold an upload slot.
+    max_concurrent_uploads: int = 4
     max_archive_depth: int = 5
-    max_decompression_ratio: int = 100
+    max_decompression_ratio: int = 20
+    #: Upper bound on the ZIP central directory a parser may materialise.
+    #: Checked from the EOCD/ZIP64 records before ``zipfile.ZipFile`` is built.
+    max_zip_central_directory_bytes: int = 16 * 1024 * 1024
     analysis_timeout_seconds: int = 300
+
+    #: Optional server-controlled YARA trust registry. Empty means the
+    #: repository ``config/yara_trusted_rules.json`` when present, otherwise an
+    #: empty (fail-closed) registry.
+    yara_trusted_rules_path: str = ""
 
     # --- M4: bounded execution (see docs/security/EXECUTION_ISOLATION.md) ---
     # Worker processes running untrusted parsers. Sized for a 16 GB dev box:
@@ -113,7 +158,7 @@ class Settings(BaseSettings):
     worker_idle_timeout_seconds: int = 300
 
     # --- M4: archive inspection budgets (truncating, never unbounded) ---
-    max_archive_entries: int = 10_000
+    max_archive_entries: int = 1_000
     max_total_extracted_mb: int = 512
     archive_time_budget_seconds: float = 15.0
 
@@ -125,8 +170,9 @@ class Settings(BaseSettings):
     session_cookie_name: str = "malguard_session"
     csrf_cookie_name: str = "malguard_csrf"
     cookie_same_site: Literal["lax", "strict", "none"] = "lax"
-    #: Must be true for any HTTPS deployment. Development is plain HTTP.
-    cookie_secure: bool = False
+    #: Must be true for any HTTPS deployment. Default True for security; set
+    #: False only for local HTTP development.
+    cookie_secure: bool = True
 
     # --- M5: CORS ------------------------------------------------------
     #: Explicit allow-list, comma separated. "*" with credentials is refused.
@@ -184,6 +230,18 @@ class Settings(BaseSettings):
         return Path(self.quarantine_dir)
 
     @property
+    def retention_path(self) -> Path:
+        return Path(self.retention_dir)
+
+    @property
+    def retention_max_total_bytes(self) -> int:
+        return self.retention_max_total_mb * 1024 * 1024
+
+    @property
+    def retention_max_sample_bytes(self) -> int:
+        return self.retention_max_sample_mb * 1024 * 1024
+
+    @property
     def model_path(self) -> Path:
         return Path(self.model_dir)
 
@@ -210,7 +268,23 @@ class Settings(BaseSettings):
 
     @property
     def data_path(self) -> Path:
-        return Path(self.data_dir)
+        """Absolute data directory; empty means the platform default.
+
+        A relative setting resolves against the repo, and the Windows default is
+        ``%LOCALAPPDATA%\\MalGuard\\database`` -- the same choice
+        :func:`config.database.resolve_database` makes. The credential stores
+        follow this property, so they stay next to the database regardless of
+        the launch method or working directory.
+        """
+        raw = (self.data_dir or "").strip()
+        if not raw:
+            from config.database import default_data_dir
+
+            return default_data_dir()
+        path = Path(raw).expanduser()
+        if not path.is_absolute():
+            path = REPO_ROOT / path
+        return path.resolve()
 
     @property
     def database_path(self) -> Path:
@@ -328,6 +402,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_cookie_and_cors(self) -> "Settings":
+        if self.env == "production" and not self.cookie_secure:
+            raise ValueError(
+                "MALGUARD_COOKIE_SECURE=false is refused in production: session "
+                "cookies would travel over cleartext. Terminate TLS in front of "
+                "the application and leave cookie_secure enabled."
+            )
         if self.cookie_same_site == "none" and not self.cookie_secure:
             raise ValueError(
                 "MALGUARD_COOKIE_SAME_SITE=none requires MALGUARD_COOKIE_SECURE=true; "

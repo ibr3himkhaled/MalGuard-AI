@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "MalGuard Desktop",
+  "mainBinaryName": "MalGuard",
+  "version": "0.1.0",
+  "identifier": "com.malguard.desktop",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "windows": [],
+    "withGlobalTauri": false,
+    "security": {
+      "csp": null,
+      "capabilities": []
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ],
+    "publisher": "MalGuard AI",
+    "copyright": "MIT",
+    "category": "DeveloperTool",
+    "shortDescription": "Static malware triage and risk analysis",
+    "longDescription": "MalGuard AI is a static malware triage and risk-analysis desktop application. It starts its own backend on loopback and stores user data in %LOCALAPPDATA%\\MalGuard.",
+    "resources": {
+      "../dist/backend/": "backend/",
+      "../dist/desktop-models/": "models/",
+      "../alembic.ini": "alembic.ini"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

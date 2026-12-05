@@ -19,7 +19,13 @@ def setup_logging() -> None:
         "%(asctime)s | %(levelname)-8s | %(name)s:%(funcName)s:%(lineno)d | %(message)s"
     )
 
-    file_handler = logging.FileHandler(str(log_path))
+    # Bounded on purpose: a desktop install runs for months without a log
+    # rotation job, so an unbounded handler eventually fills the user's disk.
+    from logging.handlers import RotatingFileHandler
+
+    file_handler = RotatingFileHandler(
+        str(log_path), maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8"
+    )
     file_handler.setFormatter(formatter)
     file_handler.setLevel(getattr(logging, settings.log_level.upper()))
 

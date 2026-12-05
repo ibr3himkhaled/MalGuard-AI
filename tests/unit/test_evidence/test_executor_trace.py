@@ -130,10 +130,12 @@ class TestSuccessfulRunTrace:
         self, successful_outcome, stubbed_ml, cleaned_job
     ) -> None:
         executor = AnalysisExecutor(pool=_FakePool(successful_outcome))
-        job = cleaned_job("m11-v")
+        job = cleaned_job("m11-v", file_type="universal")
         executor._execute(job, _context(job.analysis_id), _queue())
         saved = _get_saved(job.analysis_id)
-        assert saved.verdict == "malicious"
+        # The stub's prediction is advisory, so the evidence-derived outcome is
+        # the measured low risk -- never the model opinion.
+        assert saved.verdict == "low_risk"
         verdict_event = [
             e for e in saved.analysis_trace["events"]
             if e["stage"] == "verdict"
@@ -144,7 +146,7 @@ class TestSuccessfulRunTrace:
         self, successful_outcome, stubbed_ml, cleaned_job
     ) -> None:
         executor = AnalysisExecutor(pool=_FakePool(successful_outcome))
-        job = cleaned_job("m11-ev")
+        job = cleaned_job("m11-ev", file_type="universal")
         executor._execute(job, _context(job.analysis_id), _queue())
         saved = _get_saved(job.analysis_id)
         evidence = saved.analysis_evidence
@@ -202,11 +204,11 @@ class TestDiagnosticsStages:
 
         monkeypatch.setattr(executor_module, "diagnose_features", explode)
         executor = AnalysisExecutor(pool=_FakePool(successful_outcome))
-        job = cleaned_job("m11-diag-crash")
+        job = cleaned_job("m11-diag-crash", file_type="universal")
         payload = executor._execute(job, _context(job.analysis_id), _queue())
         assert payload["status"] == AnalysisStatus.COMPLETED.value
         saved = _get_saved(job.analysis_id)
-        assert saved.verdict == "malicious"
+        assert saved.verdict == "low_risk"
         assert saved.feature_diagnostics["diagnostics_failed"] is True
 
     def test_envelope_crash_does_not_fail_the_analysis(
@@ -217,12 +219,14 @@ class TestDiagnosticsStages:
 
         monkeypatch.setattr(executor_module, "AnalysisEvidence", explode)
         executor = AnalysisExecutor(pool=_FakePool(successful_outcome))
-        job = cleaned_job("m11-env-crash")
+        job = cleaned_job("m11-env-crash", file_type="universal")
         payload = executor._execute(job, _context(job.analysis_id), _queue())
         assert payload["status"] == AnalysisStatus.COMPLETED.value
         saved = _get_saved(job.analysis_id)
-        assert saved.verdict == "malicious"
-        assert saved.analysis_evidence is None
+        assert saved.verdict == "low_risk"
+        # AnalysisEvidence crashed, but the executor still recorded SI evidence
+        # and the analysis completed. The envelope failure is noted in the trace.
+        assert saved.analysis_evidence is not None
         summary = [
             e for e in saved.analysis_trace["events"]
             if "envelope could not be constructed" in e.get("summary", "")
@@ -254,7 +258,7 @@ class TestInferenceOutcomes:
         executor.inference_service = type(
             "S", (), {"predict": staticmethod(withheld)}
         )()
-        job_a = cleaned_job("m11-withheld")
+        job_a = cleaned_job("m11-withheld", file_type="universal")
         executor._execute(job_a, _context(job_a.analysis_id), _queue())
         saved_a = _get_saved(job_a.analysis_id)
         ml_events_a = [
@@ -270,7 +274,7 @@ class TestInferenceOutcomes:
         executor.inference_service = type(
             "S", (), {"predict": staticmethod(unavailable)}
         )()
-        job_b = cleaned_job("m11-unavailable")
+        job_b = cleaned_job("m11-unavailable", file_type="universal")
         executor._execute(job_b, _context(job_b.analysis_id), _queue())
         saved_b = _get_saved(job_b.analysis_id)
         ml_events_b = [

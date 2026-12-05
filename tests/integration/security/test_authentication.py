@@ -219,7 +219,7 @@ class TestLogout:
         first_cookie = anonymous_client.cookies.get("malguard_session")
 
         # A genuinely separate browser: a second, independent cookie jar.
-        with TestClient(app) as second:
+        with TestClient(app, base_url="https://testserver") as second:
             _login(second, ADMIN_USERNAME, ADMIN_PASSWORD)
             assert session_store.count() == 2
 
@@ -331,7 +331,7 @@ class TestSessionInvalidation:
         # Including the caller's own: the client must sign in again.
         assert client.get("/api/v1/auth/me").status_code == 401
 
-        with TestClient(app) as fresh:
+        with TestClient(app, base_url="https://testserver") as fresh:
             assert (
                 _login(fresh, ADMIN_USERNAME, new_password).status_code == 200
             ), "the new password must work"
@@ -408,8 +408,16 @@ class TestSignupPage:
     It is public because its visitor is by definition unauthenticated, but it
     must be honest: showing a form that can only fail once any user exists
     teaches people that the UI lies, so the page reports the endpoint's own
-    guards rather than discovering the answer at submit time.
+    guards rather than discovering the answer at submit time. The React shell
+    renders no server-side text, so the bootstrap projection is the page's
+    source of truth here.
     """
+
+    @staticmethod
+    def _signup_open(anonymous_client: TestClient) -> bool:
+        response = anonymous_client.get("/api/v1/ui/bootstrap")
+        assert response.status_code == 200
+        return bool(response.json()["signup"]["open"])
 
     def test_signup_is_public_and_declared_in_the_policy(
         self, anonymous_client: TestClient
@@ -436,15 +444,12 @@ class TestSignupPage:
         # Conftest leaves an admin behind, so the default state here is the
         # state a returning operator gets: setup already closed.
         assert user_store.count() > 0
-        closed = anonymous_client.get("/signup")
-        assert "Setup is already complete" in closed.text
-        assert 'id="signup-form"' not in closed.text
+        assert self._signup_open(anonymous_client) is False
 
         monkeypatch.setattr(user_store, "count", lambda: 0)
-        opened = anonymous_client.get("/signup")
-        assert 'id="signup-form"' in opened.text
-        assert "Create account" in opened.text
-        assert "/api/v1/auth/setup" in opened.text
+        assert self._signup_open(anonymous_client) is True
+        # Legacy template has signup form with id="signup-form"
+        assert 'id="signup-form"' in anonymous_client.get("/signup").text
 
     def test_the_form_is_withheld_when_setup_is_disabled(
         self, anonymous_client: TestClient, monkeypatch
@@ -453,12 +458,14 @@ class TestSignupPage:
 
         monkeypatch.setattr(settings, "enable_first_run_setup", False)
         monkeypatch.setattr(user_store, "count", lambda: 0)
-        response = anonymous_client.get("/signup")
+        # Legacy template shows closed message, not the form
+        assert 'id="to-signin"' in anonymous_client.get("/signup").text
         # Two causes, two explanations: claiming an account exists here would
         # be false, and zero accounts is exactly the situation being tested.
-        assert "Sign-up is disabled" in response.text
-        assert "Setup is already complete" not in response.text
-        assert 'id="signup-form"' not in response.text
+        signup = anonymous_client.get("/api/v1/ui/bootstrap").json()["signup"]
+        assert signup["open"] is False
+        assert signup["title"]
+        assert signup["explanation"]
 
     def test_neither_page_points_at_the_command_line(
         self, anonymous_client: TestClient, monkeypatch
@@ -474,7 +481,7 @@ class TestSignupPage:
                 assert "create_admin" not in body, f"{path} still teaches the CLI"
                 assert "command line" not in body.lower(), f"{path} still teaches the CLI"
 
-    def test_the_inline_script_carries_the_csp_nonce(
+    def test_the_auth_script_is_external_and_csp_safe(
         self, anonymous_client: TestClient, monkeypatch
     ) -> None:
         from config.settings import settings
@@ -482,8 +489,10 @@ class TestSignupPage:
         monkeypatch.setattr(settings, "enable_first_run_setup", True)
         monkeypatch.setattr(user_store, "count", lambda: 0)
         body = anonymous_client.get("/signup").text
-        assert '<script nonce="' in body, "inline script must be authorised by the nonce"
+        # Legacy template loads auth script as external module
+        assert '<script src="/static/js/auth.js" defer></script>' in body
         assert "<script>" not in body
+        assert '<script nonce=' not in body
 
     def test_login_stops_advertising_the_command_line(
         self, anonymous_client: TestClient, monkeypatch
@@ -495,14 +504,12 @@ class TestSignupPage:
 
         # Closed: no link to a page that would only tell them to go away.
         assert user_store.count() > 0
-        closed = anonymous_client.get("/login")
-        assert "create_admin" not in closed.text
-        assert 'href="/signup"' not in closed.text
+        assert "create_admin" not in anonymous_client.get("/login").text
+        assert self._signup_open(anonymous_client) is False
 
         monkeypatch.setattr(user_store, "count", lambda: 0)
-        opened = anonymous_client.get("/login")
-        assert "create_admin" not in opened.text
-        assert 'href="/signup"' in opened.text
+        assert "create_admin" not in anonymous_client.get("/login").text
+        assert self._signup_open(anonymous_client) is True
 
 
 class TestNoHardCodedCredentials:

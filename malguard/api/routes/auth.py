@@ -12,6 +12,7 @@ a probe for which accounts exist.
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -20,9 +21,15 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from config.settings import settings
+from malguard.db.models.audit_event import AUDIT_ACTIONS, AuditEvent
+from malguard.db.session import session_scope
 from malguard.common.utils.logger import get_logger
 from malguard.security.access_control import Principal
-from malguard.security.api_tokens import DEFAULT_TTL_DAYS, api_token_store
+from malguard.security.api_tokens import (
+    DEFAULT_TTL_DAYS,
+    api_token_store,
+    normalise_scopes,
+)
 from malguard.security.middleware import (
     SecurityMiddleware,
     build_csrf_cookie,
@@ -60,11 +67,38 @@ class PasswordChangeRequest(BaseModel):
 class TokenRequest(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     ttl_days: int | None = Field(default=DEFAULT_TTL_DAYS, ge=1, le=365)
+    scopes: list[str] | None = None
 
 
 # ------------------------------------------------------------------ helpers
 
 _GENERIC_LOGIN_FAILURE = "Invalid username or password"
+
+
+def _audit(
+    action: str,
+    *,
+    username: str | None = None,
+    subject_type: str | None = None,
+    subject_id: str | None = None,
+    detail: str | None = None,
+) -> None:
+    """Append a small structured security event; never block auth."""
+    if action not in AUDIT_ACTIONS:
+        return
+    try:
+        with session_scope() as db:
+            db.add(
+                AuditEvent(
+                    action=action,
+                    actor_username=username,
+                    subject_type=subject_type,
+                    subject_id=subject_id,
+                    detail=detail,
+                )
+            )
+    except Exception:  # noqa: BLE001 - auditing must not break login
+        logger.warning("audit event %s could not be recorded", action, exc_info=True)
 
 
 def _principal(request: Request) -> Principal:
@@ -131,11 +165,13 @@ async def login(payload: LoginRequest, request: Request) -> Response:
     )
     if user is None:
         logger.info("failed login for %r", payload.username[:64])
+        _audit("auth.login_failed", username=payload.username[:64])
         return JSONResponse(
             status_code=401,
             content={"detail": _GENERIC_LOGIN_FAILURE, "error": "invalid_credentials"},
         )
 
+    _audit("auth.login", username=str(user.get("username", "")))
     sid, csrf = await asyncio.to_thread(
         session_store.create,
         str(user["id"]),
@@ -165,6 +201,7 @@ async def logout(request: Request) -> Response:
     revoked = 0
     if principal is not None and principal.session_id:
         revoked = 1 if await asyncio.to_thread(session_store.revoke, principal.session_id) else 0
+    _audit("auth.logout", username=principal.username)
     result = JSONResponse(
         status_code=200,
         content={"status": "logged_out", "sessions_revoked": revoked},
@@ -251,6 +288,7 @@ async def change_password(payload: PasswordChangeRequest, request: Request) -> R
         await asyncio.to_thread(user_store.set_password, principal.user_id, payload.new_password)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    _audit("auth.password_changed", username=principal.username)
 
     # A password change must not leave stolen sessions alive. The caller's own
     # session is revoked too, so the client is forced to log in again.
@@ -319,13 +357,28 @@ async def create_token(payload: TokenRequest, request: Request) -> dict[str, Any
         raise HTTPException(
             status_code=403, detail="This operation requires the administrator role."
         )
+    scopes = normalise_scopes(["read", "write"] if payload.scopes is None else payload.scopes)
+    if not scopes:
+        raise HTTPException(status_code=400, detail="at least one valid scope is required")
     raw, record = await asyncio.to_thread(
-        api_token_store.issue, principal.user_id, payload.name, ttl_days=payload.ttl_days
+        api_token_store.issue,
+        principal.user_id,
+        payload.name,
+        ttl_days=payload.ttl_days,
+        scopes=list(scopes),
+    )
+    _audit(
+        "token.created",
+        username=principal.username,
+        subject_type="api_token",
+        subject_id=record["id"],
+        detail=json.dumps({"scopes": list(scopes)}),
     )
     return {
         "token": raw,
         "id": record["id"],
         "name": record["name"],
+        "scopes": list(scopes),
         "expires_at": record["expires_at"],
         "warning": (
             "Store this value now: only a hash is kept, so it cannot be shown again."
@@ -341,6 +394,13 @@ async def revoke_token(token_id: str, request: Request) -> dict[str, Any]:
             status_code=403, detail="This operation requires the administrator role."
         )
     ok = await asyncio.to_thread(api_token_store.revoke, token_id)
+    if ok:
+        _audit(
+            "token.revoked",
+            username=principal.username,
+            subject_type="api_token",
+            subject_id=token_id,
+        )
     if not ok:
         raise HTTPException(status_code=404, detail="Token not found")
     return {"status": "revoked", "id": token_id}

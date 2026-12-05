@@ -40,6 +40,8 @@ class RiskEngine:
         self,
         features: FeatureVector,
         ml_result: MLResult | None,
+        *,
+        pe_evidence: dict | None = None,
     ) -> RiskResult:
         if not features:
             return RiskResult(
@@ -54,30 +56,39 @@ class RiskEngine:
                 model_version=ml_result.model_version if ml_result else None,
             )
 
-        factors = self._collect_factors(features, ml_result)
+        factors = self._collect_factors(features, ml_result, pe_evidence)
         final_score = min(sum(f.contribution for f in factors), 100.0)
         level = self._determine_level(final_score)
 
         has_model_signal = any(f.evidence == EVIDENCE_MODEL_SIGNAL for f in factors)
-        if ml_result is not None and ml_result.report_only:
-            # Report-only scores are recorded but never enforced. The risk
-            # engine must not describe the absence of a signal as if the model
-            # had cleared the file: the shadow verdict lives beside this score
-            # and is deliberately not folded into it.
-            basis = (
-                "static analysis indicators only; the model score is report-only "
-                "and was not enforced"
-            )
-        else:
-            basis = (
-                "static analysis indicators plus one bounded model signal"
-                if has_model_signal
-                else (
-                    "static analysis indicators only; the model produced no malicious signal"
-                    if ml_result is not None
-                    else "static analysis indicators only; no model prediction was available"
+        if ml_result is not None and (
+            ml_result.report_only or not ml_result.enforcement_eligible
+        ):
+            # An advisory prediction is recorded and shown, but it is not a
+            # threat signal in this score. Saying "no malicious signal" would be
+            # false when the model predicted malicious: name the advisory
+            # prediction and the governance state that kept it out of the score.
+            if ml_result.prediction == 1:
+                basis = (
+                    "static analysis indicators only; the model separately "
+                    "produced an advisory malicious prediction that was not enforced"
                 )
-            )
+            elif ml_result.report_only:
+                basis = (
+                    "static analysis indicators only; the model score is report-only "
+                    "and was not enforced"
+                )
+            else:
+                basis = (
+                    "static analysis indicators only; the model separately "
+                    "produced an advisory prediction that was not enforced"
+                )
+        elif has_model_signal:
+            basis = "static analysis indicators plus one bounded model signal"
+        elif ml_result is not None:
+            basis = "static analysis indicators only; the model produced no malicious signal"
+        else:
+            basis = "static analysis indicators only; no model prediction was available"
 
         return RiskResult(
             score=round(final_score, 1),
@@ -90,7 +101,10 @@ class RiskEngine:
         )
 
     def _collect_factors(
-        self, features: FeatureVector, ml_result: MLResult | None
+        self,
+        features: FeatureVector,
+        ml_result: MLResult | None,
+        pe_evidence: dict | None = None,
     ) -> list[RiskFinding]:
         factors: list[RiskFinding] = []
 
@@ -121,14 +135,83 @@ class RiskEngine:
                 )
             )
 
+        pe = pe_evidence if isinstance(pe_evidence, dict) else {}
         entropy = features.get("entropy", 0)
-        if isinstance(entropy, (int, float)) and entropy > 6.0:
+        if features.get("apk_entropy_basis") == "container":
+            # An APK's whole-file entropy is mostly the entropy of a compressed
+            # ZIP container. It is preserved for reference but is not a
+            # malicious structural signal. Only individually flagged entries
+            # (encrypted or over-compressed) are scored, and ordinary
+            # compressed DEX/resource/asset entries never are.
+            archive = features.get("apk_archive")
+            suspicious = (
+                archive.get("suspicious_entries")
+                if isinstance(archive, dict)
+                else None
+            )
+            suspicious_count = (
+                archive.get("suspicious_entry_count")
+                if isinstance(archive, dict)
+                else None
+            )
+            if not isinstance(suspicious_count, int):
+                suspicious_count = len(suspicious) if isinstance(suspicious, list) else 0
+            if isinstance(suspicious, list) and suspicious_count > 0:
+                names = []
+                for entry in suspicious[:8]:
+                    if isinstance(entry, dict):
+                        names.append(str(entry.get("name") or "?"))
+                if suspicious_count > len(names):
+                    names.append(f"(+{suspicious_count - len(names)} more)")
+                container = features.get("apk_container_entropy")
+                container_text = (
+                    f"container entropy {float(container):.2f} is informational"
+                    if isinstance(container, (int, float))
+                    else "container entropy is informational"
+                )
+                factors.append(
+                    RiskFinding(
+                        factor_name="Suspicious APK Entries",
+                        contribution=min(suspicious_count * 5.0, 20.0),
+                        description=(
+                            f"{suspicious_count} archive entry(ies) are encrypted or "
+                            f"over-compressed ({container_text}; whole-file entropy "
+                            "is not a malicious signal): "
+                            + ", ".join(names)
+                        ),
+                        severity=Severity.MEDIUM,
+                        category="structural",
+                    )
+                )
+        elif isinstance(entropy, (int, float)) and entropy > 6.0:
             contrib = min((entropy - 6.0) / 2.0 * 20.0, 20.0)
+            # Name the measurements the factor is derived from: whole-file
+            # Shannon entropy, plus the highest section entropy when the
+            # extractor measured it. The factor stays an aggregate, but a
+            # reader can now locate the value in the extraction output.
+            detail = f"File entropy is {entropy:.2f} (threshold: 6.0)"
+            section_max = features.get("section_max_entropy")
+            if isinstance(section_max, (int, float)) and section_max > 0:
+                detail += f"; highest section entropy is {section_max:.2f}"
+            sections = pe.get("section_entropy")
+            if isinstance(sections, list):
+                named = [
+                    item
+                    for item in sections
+                    if isinstance(item, dict)
+                    and item.get("name")
+                    and isinstance(item.get("entropy"), (int, float))
+                ]
+                if named:
+                    detail += "; sections: " + ", ".join(
+                        f"{item['name']}={float(item['entropy']):.2f}"
+                        for item in named[:4]
+                    )
             factors.append(
                 RiskFinding(
                     factor_name="High Entropy",
                     contribution=round(contrib, 1),
-                    description=f"File entropy is {entropy:.2f} (threshold: 6.0)",
+                    description=detail,
                     severity=Severity.HIGH if entropy > 7.0 else Severity.MEDIUM,
                     category="structural",
                 )
@@ -137,11 +220,60 @@ class RiskEngine:
         suspicious_apis = features.get("suspicious_api_count", 0)
         if isinstance(suspicious_apis, (int, float)) and suspicious_apis > 0:
             contrib = min(suspicious_apis * 2.5, 25.0)
+            # The count is import-table matches from a fixed keyword list.
+            # A name like GetProcAddress or WriteFile is routine in ordinary
+            # software, so this is an indicator, not proof of malice. Render
+            # the exact matched names plus the rule that matched them, so the
+            # number in the sentence is reproducible from the evidence.
+            detail = (
+                f"Import table matched {int(suspicious_apis)} suspicious "
+                "indicator(s) from the fixed API/DLL keyword list "
+                "(indicator, not proof of malicious behavior)"
+            )
+            records = pe.get("suspicious_api_matches")
+            if isinstance(records, list) and records:
+                rendered = []
+                duplicates = 0
+                for record in records:
+                    if not isinstance(record, dict):
+                        continue
+                    occurrences = record.get("occurrences", 1)
+                    if isinstance(occurrences, int) and occurrences > 1:
+                        duplicates += occurrences - 1
+                    suffix = f" x{occurrences}" if occurrences and occurrences > 1 else ""
+                    # A DLL match is the module itself, not a ``dll!api`` import.
+                    if record.get("kind") == "dll":
+                        match_name = str(record.get("dll", "?"))
+                    else:
+                        match_name = (
+                            f"{record.get('dll', '?')}!{record.get('name', '?')}"
+                        )
+                    rendered.append(
+                        f"{match_name} [{record.get('rule', '?')}]{suffix}"
+                    )
+                detail += "; exact matches: " + ", ".join(rendered[:8])
+                if len(rendered) > 8:
+                    detail += f" (+{len(rendered) - 8} more)"
+                if duplicates:
+                    detail += f"; {duplicates} duplicate import(s) counted once"
+            else:
+                dlls = pe.get("suspicious_dlls")
+                if isinstance(dlls, list) and dlls:
+                    detail += "; suspicious DLLs: " + ", ".join(
+                        str(name) for name in dlls[:6]
+                    )
+                apis = pe.get("suspicious_apis")
+                if isinstance(apis, list) and apis:
+                    detail += "; matched imports: " + ", ".join(
+                        str(name) for name in apis[:8]
+                    )
+                    if len(apis) > 8:
+                        detail += f" (+{len(apis) - 8} more)"
             factors.append(
                 RiskFinding(
                     factor_name="Suspicious API Calls",
                     contribution=round(contrib, 1),
-                    description=f"Found {int(suspicious_apis)} suspicious API calls",
+                    description=detail,
                     severity=Severity.HIGH if suspicious_apis > 5 else Severity.MEDIUM,
                     category="behavioral",
                 )
@@ -160,13 +292,61 @@ class RiskEngine:
             )
 
         dangerous_perms = features.get("dangerous_permissions", 0)
-        if isinstance(dangerous_perms, (int, float)) and dangerous_perms > 0:
+        permission_details = features.get("permission_details")
+        if isinstance(permission_details, list) and permission_details:
+            # Structured path: one record per unique declared permission. The
+            # count is derived from the records (never from a second count), so
+            # a duplicate declaration cannot be scored twice.
+            dangerous = []
+            seen: set[str] = set()
+            for record in permission_details:
+                if not isinstance(record, dict):
+                    continue
+                name = str(record.get("name") or "")
+                if not name or name in seen or not record.get("dangerous"):
+                    continue
+                seen.add(name)
+                dangerous.append(record)
+            if dangerous:
+                contribution = min(len(dangerous) * 5.0, 20.0)
+                rendered = []
+                for record in dangerous[:8]:
+                    label = str(record.get("name"))
+                    suffix = f" [{record.get('category')}]"
+                    max_sdk = record.get("max_sdk_version")
+                    if max_sdk is not None:
+                        suffix += f" (maxSdkVersion={max_sdk})"
+                    rendered.append(f"{label}{suffix}")
+                if len(dangerous) > 8:
+                    rendered.append(f"(+{len(dangerous) - 8} more)")
+                factors.append(
+                    RiskFinding(
+                        factor_name="Dangerous Permissions",
+                        contribution=round(contribution, 1),
+                        description=(
+                            f"Manifest declares {len(dangerous)} sensitive "
+                            f"permission(s), contributing {contribution:.1f} "
+                            "points (5.0 each, capped at 20.0): "
+                            + "; ".join(rendered)
+                            + ". A manifest declaration is not evidence that a "
+                            "permission was granted or used at runtime."
+                        ),
+                        severity=Severity.MEDIUM,
+                        category="permissions",
+                    )
+                )
+        elif isinstance(dangerous_perms, (int, float)) and dangerous_perms > 0:
             contrib = min(dangerous_perms * 5.0, 20.0)
             factors.append(
                 RiskFinding(
                     factor_name="Dangerous Permissions",
                     contribution=round(contrib, 1),
-                    description=f"Requested {int(dangerous_perms)} dangerous permissions",
+                    description=(
+                        f"Manifest declares {int(dangerous_perms)} sensitive "
+                        "permissions (count only; names unavailable). A manifest "
+                        "declaration is not evidence that a permission was "
+                        "granted or used at runtime."
+                    ),
                     severity=Severity.MEDIUM,
                     category="permissions",
                 )

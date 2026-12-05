@@ -38,6 +38,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import requires_model_artifacts
+
 from malguard.analyzers.apk.analyzer import APKAnalyzer
 from malguard.analyzers.apk.features import extract_apk_features
 from malguard.analyzers.pdf.analyzer import PDFAnalyzer
@@ -213,6 +215,7 @@ def test_flatten_produces_a_contract_shaped_vector_from_any_nonempty_raw() -> No
         minimal_valid_pdf(),
     ],
 )
+@requires_model_artifacts
 def test_every_pdf_signature_claim_reaches_inference(
     scored, blob: bytes
 ) -> None:

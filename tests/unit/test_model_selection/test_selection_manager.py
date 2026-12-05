@@ -10,7 +10,6 @@ pytestmark = requires_model_artifacts
 from pathlib import Path
 
 from malguard.ml.model_selection import (
-    CandidateEvaluation,
     ModelSelectionManager,
     PRODUCTION_ROUTES,
     ROUTE_FILE_TYPES,
@@ -18,8 +17,6 @@ from malguard.ml.model_selection import (
     RouteSelection,
     SELECTION_POLICY_VERSION,
     PRIMARY_ALGORITHM_FAMILIES,
-    route_selections_path,
-    selection_history_path,
 )
 
 MODEL_DIR = Path(__file__).resolve().parent.parent.parent.parent / "models"

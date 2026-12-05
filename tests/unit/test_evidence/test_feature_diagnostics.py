@@ -76,6 +76,65 @@ class TestCoverage:
         assert report.unexpected_count == 1
         assert "unexpected_feature_names" in report.warnings
 
+    def test_declared_extensions_are_not_unexpected(self) -> None:
+        report = diagnose_features(
+            {"dangerous_permissions": 2.0, "totally_unknown": 1.0},
+            contract=UNIVERSAL_SCHEMA,
+            extended_names=("dangerous_permissions",),
+        )
+        assert report.extended_names == ("dangerous_permissions",)
+        assert report.extended_count == 1
+        assert report.unexpected_names == ("totally_unknown",)
+        assert report.unexpected_count == 1
+        # Extensions are not contract measurements.
+        assert report.measured_count == 0
+        assert report.observed_count == 2
+
+    def test_extensions_are_not_judged_as_feature_values(self) -> None:
+        report = diagnose_features(
+            {"apk_archive": {"entries": []}, "permission_details": []},
+            contract=UNIVERSAL_SCHEMA,
+            extended_names=("apk_archive", "permission_details"),
+        )
+        assert report.type_mismatch_count == 0
+        assert report.unexpected_count == 0
+        assert report.extended_count == 2
+
+    def test_extensions_round_trip_without_becoming_unexpected(self) -> None:
+        report = diagnose_features(
+            {"dangerous_permissions": 2.0},
+            contract=UNIVERSAL_SCHEMA,
+            extended_names=("dangerous_permissions",),
+        )
+        restored = FeatureDiagnosticsReport.from_dict(report.as_dict())
+        assert restored is not None
+        assert restored.extended_count == 1
+        assert restored.unexpected_count == 0
+
+    def test_policy_filled_and_unexpected_are_not_counted_as_measured(self) -> None:
+        keys = sorted(UNIVERSAL_SCHEMA.required_keys)[:3]
+        vector = dict.fromkeys(keys, 1.0)
+        vector["totally_unknown_feature"] = 1.0
+        report = diagnose_features(
+            vector,
+            contract=UNIVERSAL_SCHEMA,
+            extraction={
+                "status": "partial",
+                "default_value_names": [keys[0]],
+                # The same key in both provenance lists is still one fill.
+                "contract_default_value_names": [keys[0]],
+            },
+        )
+        assert report.model_input_status == "partial"
+        assert report.observed_count == 4
+        assert report.policy_filled_count == 1
+        assert report.unexpected_count == 1
+        # Only keys[1] and keys[2] were really extracted.
+        assert report.measured_count == 2
+        assert report.missing_required_count == len(
+            UNIVERSAL_SCHEMA.required_keys
+        ) - 3
+
     def test_no_contract_names_expected_count_is_none(self) -> None:
         report = diagnose_features({"entropy": 5.0})
         assert report.expected_contracts is None
@@ -190,6 +249,34 @@ class TestExtractionCoupling:
             {"entropy": 5.0}, extraction={"extraction_error": None}
         )
         assert "extraction_error" not in report.warnings
+
+    def test_policy_filled_values_are_named_separately_from_observations(self) -> None:
+        # A policy fill is present in the vector and looks measured; only the
+        # extraction provenance can say it was not.
+        extraction = {
+            "status": "partial",
+            "default_value_names": ["entropy"],
+            "contract_default_value_names": ["timestamp", "not_in_vector"],
+        }
+        report = diagnose_features(
+            {"entropy": 5.0, "timestamp": 0.0},
+            contract=None,
+            extraction=extraction,
+        )
+
+        assert report.policy_filled_count == 2
+        assert report.policy_filled == ("entropy", "timestamp")
+        assert report.model_input_status == "partial"
+        assert "policy_filled_features" in report.warnings
+        assert FeatureDiagnosticsReport.from_dict(report.as_dict()) == report
+
+    def test_policy_fill_is_not_claimed_for_an_absent_name(self) -> None:
+        report = diagnose_features(
+            {"entropy": 5.0},
+            extraction={"default_value_names": ["never_observed"]},
+        )
+        assert report.policy_filled_count == 0
+        assert report.model_input_status == "unknown"
 
 
 class TestDiagnosticsAreNotEnforcement:

@@ -30,6 +30,7 @@ from malguard.db.models.user import User
 from malguard.db.session import session_scope
 from malguard.forensics.case_store import case_store
 from malguard.forensics.similarity import similarity_store
+from malguard.forensics.attribution import attribution_store
 from malguard.security.access_control import Principal
 from malguard.security_intelligence.ioc.models import (
     IOC,
@@ -114,8 +115,10 @@ class IOCObservationStore:
         Returns ``0`` when the analysis is not visible to ``owner`` or has no
         IOC-shaped evidence.
         """
+        # Internal indexing is a system projection; it must not be blocked by
+        # caller ownership. The source analysis existence is the only gate.
         owner_user_id = owner.user_id if owner else None
-        include_all = bool(owner and owner.is_admin)
+        include_all = True if owner is None else bool(owner.is_admin)
         if not analysis_store.visible_to(
             analysis_id,
             owner_user_id=owner_user_id,
@@ -642,6 +645,39 @@ class IOCObservationStore:
                     break
 
             # ------------------------------------------------------------------
+            # Attribution links for seed analyses (evidence-backed, conservative)
+            # ------------------------------------------------------------------
+            for aid in list(nodes):
+                if nodes[aid]["type"] != "analysis":
+                    continue
+                if len(nodes) >= max_nodes:
+                    truncated = True
+                    break
+                try:
+                    attr = attribution_store.get_current(aid)
+                except Exception:
+                    attr = {}
+                for kind in ("family", "campaign"):
+                    rec = (attr or {}).get(kind) or {}
+                    name = rec.get("name")
+                    status = rec.get("status")
+                    if not name or name == "Unknown" or status in {None, "unknown", "Unknown"}:
+                        continue
+                    nid = f"{kind}:{str(name).strip().lower()}"
+                    add_node(
+                        nid,
+                        "malware_family" if kind == "family" else "campaign",
+                        str(name),
+                        attribution_status=status,
+                        confidence_level=rec.get("confidence_level"),
+                        method=rec.get("method"),
+                    )
+                    rel = "possibly_belongs_to_family" if kind == "family" else "possibly_associated_with_campaign"
+                    add_edge(aid, nid, rel, attribution_status=status, evidence_id=(rec.get("supporting_evidence") or [{}])[0].get("evidence_id"))
+                if truncated:
+                    break
+
+            # ------------------------------------------------------------------
             # Similarity links for seed analyses
             # ------------------------------------------------------------------
             for aid in list(nodes):
@@ -706,6 +742,50 @@ class IOCObservationStore:
                     add_edge(sim_match_node, aid, "similar_to", similarity=match["similarity"])
                 if truncated:
                     break
+
+            # Final pass: attach attribution nodes for any analysis nodes present.
+            for aid in list(nodes):
+                if nodes[aid]["type"] != "analysis" or len(nodes) >= max_nodes:
+                    if len(nodes) >= max_nodes:
+                        truncated = True
+                    continue
+                try:
+                    attr = attribution_store.get_current(aid)
+                except Exception:
+                    continue
+                for kind in ("family", "campaign"):
+                    rec = (attr or {}).get(kind) or {}
+                    name = rec.get("name")
+                    status = rec.get("status")
+                    if not name or name == "Unknown" or status in {None, "unknown", "Unknown"}:
+                        continue
+                    nid = f"{kind}:{str(name).strip().lower()}"
+                    add_node(
+                        nid,
+                        "malware_family" if kind == "family" else "campaign",
+                        str(name),
+                        attribution_status=status,
+                        confidence_level=rec.get("confidence_level"),
+                        confidence_score=rec.get("confidence_score"),
+                        method=rec.get("method"),
+                        method_version=rec.get("method_version"),
+                    )
+                    rel = "possibly_belongs_to_family" if kind == "family" else "possibly_associated_with_campaign"
+                    ev = (rec.get("supporting_evidence") or [{}])[0]
+                    add_edge(aid, nid, rel, attribution_status=status, evidence_id=ev.get("evidence_id"), confidence_level=rec.get("confidence_level"))
+                    # Evidence-backed context edges; only from attributed/candidate records.
+                    if kind == "campaign":
+                        for ioc in (rec.get("related_iocs") or [])[:10]:
+                            itype = ioc.get("indicator_type"); ival = ioc.get("indicator_value")
+                            if not itype or not ival:
+                                continue
+                            inode = f"ioc:{itype}:{ival}"
+                            add_node(inode, str(itype), str(ival), normalized_value=str(ival))
+                            add_edge(nid, inode, "shares_ioc", attribution_status=status, evidence_id=ioc.get("evidence_id"))
+                    for tech in (rec.get("related_techniques") or [])[:10]:
+                        tnode = f"attck:{tech}"
+                        add_node(tnode, "attack_technique", str(tech))
+                        add_edge(nid, tnode, "associated_with_attack_technique", attribution_status=status)
 
         return {
             "nodes": list(nodes.values()),

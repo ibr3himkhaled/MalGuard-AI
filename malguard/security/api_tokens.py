@@ -23,6 +23,7 @@ from config.settings import settings
 from malguard.security.store import SecureJsonStore
 
 TOKEN_PREFIX = "mg_"
+VALID_SCOPES = ("read", "write", "admin")
 _STORE_VERSION = 1
 #: Lifetime applied when the caller does not choose one. ``None`` means never.
 DEFAULT_TTL_DAYS = 90
@@ -53,6 +54,18 @@ def _parse(value: str | None) -> datetime | None:
 
 def digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def normalise_scopes(scopes: object) -> tuple[str, ...]:
+    """Return only known scopes, in canonical order.
+
+    An empty, malformed or unknown-only scope set stays empty: the middleware
+    treats that as insufficient rather than as unrestricted access.
+    """
+    if not isinstance(scopes, (list, tuple, set, frozenset)):
+        return ()
+    known = set(VALID_SCOPES)
+    return tuple(scope for scope in VALID_SCOPES if scope in scopes and scope in known)
 
 
 class ApiTokenStore:
@@ -87,6 +100,9 @@ class ApiTokenStore:
         label = (name or "").strip()[:64] or "unnamed"
         if ttl_days is not None and not 1 <= int(ttl_days) <= MAX_TTL_DAYS:
             raise ValueError(f"ttl_days must be between 1 and {MAX_TTL_DAYS}, or null")
+        normalised = normalise_scopes(["read", "write"] if scopes is None else scopes)
+        if not normalised:
+            raise ValueError("at least one valid scope is required")
 
         raw = TOKEN_PREFIX + secrets.token_urlsafe(32)
         key = digest(raw)
@@ -96,7 +112,7 @@ class ApiTokenStore:
             "id": uuid.uuid4().hex,
             "user_id": user_id,
             "name": label,
-            "scopes": list(scopes) if scopes else ["read", "write"],
+            "scopes": list(normalised),
             "created_at": _iso(created),
             "expires_at": _iso(expires) if expires else None,
             "last_used_at": None,

@@ -553,8 +553,9 @@ def test_provenance_lost_at_the_worker_handoff_is_visible(
     # in-memory result (which still had the vector).
     report = saved.consistency_report
     assert report is not None
-    # The verdict is untouched by the missing evidence.
-    assert saved.verdict == "malicious"
+    # The verdict is untouched by the missing evidence: the advisory stub
+    # cannot turn low static risk into a terminal malicious verdict.
+    assert saved.verdict == "low_risk"
 
 
 def test_evidence_bound_to_another_analysis_is_detected(

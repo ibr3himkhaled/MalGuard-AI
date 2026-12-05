@@ -191,8 +191,15 @@ def test_explain_endpoint_explains_the_same_stored_evidence(client):
     assert {"yara", "ioc_extractor"} <= {f["engine"] for f in findings}
     assert any("MALGUARD_SCRIPT_001" in f["description"] for f in findings)
     # The stored risk assessment is returned, not a recomputation that would
-    # silently drop the security-intelligence evidence.
-    assert body["risk_assessment"]["verdict"] == "inconclusive"
+    # silently drop the security-intelligence evidence. The extended
+    # assessment is a separate advisory dimension: it cannot occupy the
+    # authoritative ``verdict`` slot.
+    assessment = body["risk_assessment"]
+    assert body["verdict"] == "inconclusive"
+    assert assessment["stored_risk"]["level"] == "inconclusive"
+    assert assessment["advisory_verdict"] == "inconclusive"
+    assert assessment["verdict_dimension"] == "extended_advisory"
+    assert "verdict" not in assessment
 
 
 def test_yara_and_ioc_endpoints_scan_uploaded_bytes(client):

@@ -25,6 +25,7 @@ from typing import Literal
 from config.settings import settings
 
 Access = Literal["public", "authenticated", "admin"]
+Scope = Literal["read", "write", "admin"]
 RateBucket = Literal["default", "login", "upload", "analysis", "report", "admin", "none"]
 
 #: Prefixes that are never public, whatever the table says.
@@ -33,7 +34,15 @@ PROTECTED_PREFIXES = ("/api/", "/dashboard")
 #: Paths that are public by design and are served by the ASGI stack or the
 #: browser rather than by a FastAPI route, so the route-inventory test cannot
 #: discover them.
-AUXILIARY_PATHS: tuple[str, ...] = ("/static", "/favicon.ico")
+AUXILIARY_PATHS: tuple[str, ...] = (
+    "/static",
+    "/favicon.ico",
+    # SPA deep links exist only when the production bundle is present; policy
+    # still declares them so a built deployment is never deny-by-default 404.
+    "/dashboard/threat-intel",
+    "/dashboard/attack-coverage",
+    "/dashboard/attribution",
+)
 
 
 @dataclass(frozen=True)
@@ -135,6 +144,17 @@ POLICY: tuple[Rule, ...] = (
     _rule("POST", "/api/v1/auth/setup", "public", "login", "first-run setup", csrf_required=True),
     # -- public: liveness only (no version, paths, counts or model names) --
     _rule("GET", "/api/v1/health/live", "public", "none", "minimal liveness"),
+    # Desktop host lifecycle. The route 404s unless MALGUARD_DESKTOP_TOKEN is
+    # set, and the token header is compared in constant time. Loopback bind
+    # plus the token is the boundary; a browser cannot set the header
+    # cross-origin without passing the CSRF-free preflight, which CORS denies.
+    _rule(
+        "POST",
+        "/__desktop/shutdown",
+        "public",
+        "none",
+        "desktop host graceful shutdown",
+    ),
     # -- browser assets and the root redirect ---------------------------
     _rule("GET", "/static", "public", "none", "static assets"),
     _rule("GET", "/favicon.ico", "public", "none", "favicon"),
@@ -388,6 +408,48 @@ POLICY: tuple[Rule, ...] = (
     ),
     _rule(
         "GET",
+        "/api/v1/security-intelligence/attck/coverage",
+        "authenticated",
+        "report",
+        "ATT&CK detection coverage report",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/security-intelligence/attck/coverage/techniques",
+        "authenticated",
+        "report",
+        "ATT&CK coverage technique rows",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/security-intelligence/attck/coverage/gaps",
+        "authenticated",
+        "report",
+        "ATT&CK coverage gaps",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/security-intelligence/attck/coverage/mappings",
+        "authenticated",
+        "report",
+        "ATT&CK detector mappings",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/security-intelligence/attck/coverage/techniques/{technique_id}",
+        "authenticated",
+        "report",
+        "ATT&CK coverage detail for one technique",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/security-intelligence/attck/coverage/export",
+        "authenticated",
+        "report",
+        "export ATT&CK Navigator layer",
+    ),
+    _rule(
+        "GET",
         "/api/v1/security-intelligence/explain/{analysis_id}",
         "authenticated",
         "default",
@@ -482,6 +544,34 @@ POLICY: tuple[Rule, ...] = (
         "default",
         "evidence-backed threat relationship graph",
     ),
+    _rule(
+        "GET",
+        "/api/v1/analyze/{analysis_id}/attribution",
+        "authenticated",
+        "default",
+        "analysis attribution",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/analyze/{analysis_id}/attribution/{attribution_id}/review",
+        "authenticated",
+        "default",
+        "review analysis attribution",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/attribution/families",
+        "authenticated",
+        "default",
+        "attributed malware families",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/attribution/campaigns",
+        "authenticated",
+        "default",
+        "attributed campaigns",
+    ),
     # -- authenticated: YARA rule management -------------------------------
     _rule(
         "GET",
@@ -563,23 +653,23 @@ POLICY: tuple[Rule, ...] = (
     _rule(
         "POST",
         "/api/v1/yara/rules/{rule_id}/activate",
-        "authenticated",
-        "default",
-        "activate YARA rule",
+        "admin",
+        "admin",
+        "activate YARA rule (global detection policy)",
     ),
     _rule(
         "POST",
         "/api/v1/yara/rules/{rule_id}/deactivate",
-        "authenticated",
-        "default",
-        "deactivate YARA rule",
+        "admin",
+        "admin",
+        "deactivate YARA rule (global detection policy)",
     ),
     _rule(
         "POST",
         "/api/v1/yara/ruleset/rollback",
-        "authenticated",
-        "default",
-        "rollback YARA ruleset",
+        "admin",
+        "admin",
+        "rollback YARA ruleset (global detection policy)",
     ),
     # -- authenticated: watchlist management ----------------------------------
     _rule(
@@ -683,6 +773,91 @@ POLICY: tuple[Rule, ...] = (
         "default",
         "list similarity clusters",
     ),
+    # -- rescan: user-owned jobs, admin-only policy and destructive cleanup --
+    _rule(
+        "GET",
+        "/api/v1/rescan/eligibility",
+        "authenticated",
+        "analysis",
+        "preview rescan eligibility",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/rescan/jobs",
+        "authenticated",
+        "analysis",
+        "create owned rescan job",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/rescan/jobs",
+        "authenticated",
+        "default",
+        "list owned rescan jobs",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/rescan/jobs/{job_id}",
+        "authenticated",
+        "default",
+        "owned rescan job detail",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/rescan/jobs/{job_id}/cancel",
+        "authenticated",
+        "analysis",
+        "cancel owned rescan job",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/rescan/jobs/{job_id}/records",
+        "authenticated",
+        "default",
+        "owned rescan job records",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/analyses/{analysis_id}/rescans",
+        "authenticated",
+        "default",
+        "rescans for an owned analysis",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/rescan/schedules",
+        "admin",
+        "admin",
+        "list global rescan schedules",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/rescan/schedules",
+        "admin",
+        "admin",
+        "create global rescan schedule",
+    ),
+    _rule(
+        "PUT",
+        "/api/v1/rescan/schedules/{schedule_id}",
+        "admin",
+        "admin",
+        "update global rescan schedule",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/rescan/config",
+        "authenticated",
+        "default",
+        "rescan and retention configuration",
+    ),
+    _rule(
+        "POST",
+        "/api/v1/rescan/retention/cleanup",
+        "admin",
+        "admin",
+        "managed retention cleanup",
+    ),
     # -- authenticated: dashboard pages ----------------------------------
     _rule("GET", "/dashboard", "authenticated", "default", "dashboard"),
     _rule("GET", "/dashboard/upload", "authenticated", "default", "upload page"),
@@ -696,6 +871,16 @@ POLICY: tuple[Rule, ...] = (
     ),
     _rule("GET", "/dashboard/about", "authenticated", "default", "about page"),
     _rule("GET", "/dashboard/models", "authenticated", "default", "models page"),
+    _rule("GET", "/dashboard/yara", "authenticated", "default", "YARA workbench page"),
+    _rule(
+        "GET", "/dashboard/threat-intel", "authenticated", "default", "threat intelligence page"
+    ),
+    _rule(
+        "GET", "/dashboard/attack-coverage", "authenticated", "default", "ATT&CK coverage page"
+    ),
+    _rule(
+        "GET", "/dashboard/attribution", "authenticated", "default", "attribution explorer page"
+    ),
     _rule("GET", "/dashboard/analysis/{analysis_id}", "authenticated", "default", "analysis page"),
     _rule(
         "POST",
@@ -840,6 +1025,31 @@ def is_protected_path(path: str) -> bool:
 
 def requires_admin(rule: Rule | None) -> bool:
     return bool(rule and rule.access == "admin")
+
+
+def required_scope(rule: Rule | None) -> Scope | None:
+    """Scope a bearer token needs for this rule.
+
+    Derived from the existing access level and method so every route inherits
+    the policy instead of declaring a second, drift-prone scope table. Roles
+    are still checked separately: scopes restrict tokens, they never grant a
+    role the token holder does not have.
+    """
+    if rule is None or rule.access == "public":
+        return None
+    if rule.access == "admin":
+        return "admin"
+    if rule.method in ("GET", "HEAD", "OPTIONS"):
+        return "read"
+    return "write"
+
+
+def bearer_scope_allowed(principal: Principal | None, rule: Rule | None) -> bool:
+    """Fail closed for bearer tokens with absent, partial or malformed scopes."""
+    if principal is None or not principal.is_bearer:
+        return True
+    needed = required_scope(rule)
+    return needed is None or needed in principal.scopes
 
 
 def bucket_limit(bucket: RateBucket) -> int:

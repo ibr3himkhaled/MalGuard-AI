@@ -94,6 +94,128 @@ def test_stix_bundle_is_valid_21_and_sanitization_preserves_observables():
     assert url_obj["value"] == "http://malguard-test.invalid/payload"
 
 
+def test_attack_mapping_inherits_capa_failure(tmp_path):
+    """The reference case: capa errored, so ATT&CK must not look clean."""
+    from types import SimpleNamespace
+
+    from malguard.security_intelligence.models import EngineStatus
+    from malguard.security_intelligence.pipeline import EngineVerdict
+
+    service = SecurityIntelligenceService()
+    verdict, mappings, layer = service._run_attack(
+        SimpleNamespace(all=lambda: ()),
+        None,
+        None,
+        "test-analysis",
+        capa_verdict=EngineVerdict(
+            engine="capa",
+            status=EngineStatus.ERROR.value,
+            evidence_count=0,
+            error="AttributeError: broken",
+        ),
+    )
+
+    assert verdict.status == "skipped_dependency_failed"
+    assert "no capability input" in verdict.error
+    assert "broken" in verdict.error
+    assert mappings == []
+    assert layer is None
+
+
+def test_attack_mapping_inherits_capa_timeout(tmp_path):
+    """A capa timeout is partial coverage, not a clean ATT&CK run."""
+    from types import SimpleNamespace
+
+    from malguard.security_intelligence.models import EngineStatus
+    from malguard.security_intelligence.pipeline import EngineVerdict
+
+    service = SecurityIntelligenceService()
+    verdict, mappings, layer = service._run_attack(
+        SimpleNamespace(all=lambda: ()),
+        None,
+        None,
+        "test-analysis",
+        capa_verdict=EngineVerdict(
+            engine="capa",
+            status=EngineStatus.TIMEOUT.value,
+            evidence_count=0,
+            error="capa timed out after 60.0s",
+        ),
+    )
+
+    assert verdict.status == "skipped_dependency_failed"
+    assert "capa timeout" in verdict.error
+    assert "60.0s" in verdict.error
+    assert mappings == []
+    assert layer is None
+
+
+def test_pipeline_keeps_completed_no_findings_engines_in_engine_results(tmp_path):
+    """An engine that ran and found nothing is a result, not an absence."""
+    path = tmp_path / "ordinary.txt"
+    path.write_bytes(b"ordinary text with no indicators at all")
+
+    service = SecurityIntelligenceService()
+    service.yara_scanner = YaraScanner(rule_manager=build_demo_rule_manager())
+
+    result = service.analyze(
+        analysis_id="test-no-findings",
+        file_sha256="c" * 64,
+        file_type="txt",
+        storage_path=str(path),
+        features={},
+        ml_result=None,
+        baseline_risk_result=RiskEngine().compute({}, None),
+    )
+
+    assert result.engine_verdicts["yara"].status == "completed_no_findings"
+    assert result.extended_risk.engine_results["yara"]["status"] == "completed_no_findings"
+    assert result.extended_risk.engine_results["yara"]["evidence"] == []
+    assert result.extended_risk.coverage["engines_completed"] >= 1
+    assert "yara" in result.extended_risk.coverage["engine_states"]
+    serialized = result.to_dict()["extended_risk"]
+    assert serialized["engine_results"]["yara"]["status"] == "completed_no_findings"
+
+
+def test_apk_inventory_keeps_unsupported_and_not_applicable_states(tmp_path):
+    """An APK run has no deobfuscation slot, and CAPA/ATT&CK are stated honestly."""
+    import zipfile
+
+    path = tmp_path / "sample.apk"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("AndroidManifest.xml", "<manifest/>")
+        archive.writestr("classes.dex", "dex\n035\0")
+
+    service = SecurityIntelligenceService()
+    service.yara_scanner = YaraScanner(rule_manager=build_demo_rule_manager())
+
+    result = service.analyze(
+        analysis_id="test-apk-inventory",
+        file_sha256="e" * 64,
+        file_type="apk",
+        storage_path=str(path),
+        features={},
+        ml_result=None,
+        baseline_risk_result=RiskEngine().compute({}, None),
+    )
+
+    verdicts = {name: v.status for name, v in result.engine_verdicts.items()}
+    assert verdicts["yara"] == "completed_no_findings"
+    assert verdicts["capa"] == "unsupported_input"
+    assert verdicts["attck"] == "not_applicable"
+    assert verdicts["misp"] == "not_configured"
+
+    states = result.extended_risk.coverage["engine_states"]
+    assert set(states) == {"yara", "ioc", "capa", "attck", "misp"}
+    assert "deobfuscator" not in states
+
+    serialized = result.to_dict()["extended_risk"]
+    assert serialized["engine_results"]["yara"]["status"] == "completed_no_findings"
+    assert serialized["engine_results"]["capa"]["status"] == "unsupported_input"
+    assert serialized["engine_results"]["attck"]["status"] == "not_applicable"
+    assert serialized["engine_results"]["misp"]["status"] == "not_configured"
+
+
 def test_pipeline_reports_each_engine_status_honestly(tmp_path):
     path = tmp_path / "demo.txt"
     path.write_bytes(b"beacon malguard-test.invalid 192.0.2.10")
@@ -116,10 +238,25 @@ def test_pipeline_reports_each_engine_status_honestly(tmp_path):
     assert verdicts["ioc"] == "completed_with_findings"
     assert verdicts["capa"] in {"unsupported_input", "external_service_unavailable", "not_configured"}
     assert verdicts["misp"] == "not_configured"
-    assert verdicts["attck"] in {"completed_no_findings", "external_service_unavailable", "not_configured"}
+    # ATT&CK maps capa's explicit references. When capa does not accept this
+    # input the mapping is not applicable; otherwise it is an explicit
+    # dependency skip. Neither claims it ran and found nothing.
+    expected_attck = (
+        "not_applicable"
+        if verdicts["capa"] == "unsupported_input"
+        else "skipped_dependency_failed"
+    )
+    assert verdicts["attck"] == expected_attck
+    assert "ATT&CK mapping has no capability input" in (
+        result.engine_verdicts["attck"].error or ""
+    )
 
     assert result.evidence_store is not None
     assert result.evidence_store.count() >= 3
+    # IOC evidence is grouped under the ``ioc`` slot; the producer name must
+    # not become a second engine in coverage or the engine map.
+    assert "ioc" in result.extended_risk.engine_results
+    assert "ioc_extractor" not in result.extended_risk.engine_results
     serialized = result.to_dict()
     assert serialized["engine_verdicts"]["misp"]["status"] == "not_configured"
     assert serialized["evidence"]["evidence_count"] == result.evidence_store.count()

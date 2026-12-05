@@ -12,11 +12,11 @@ from __future__ import annotations
 import gzip
 import math
 import struct
-import zlib
 from pathlib import Path
 from typing import Any
 
 from malguard.common.types import FeatureAccumulator, FeatureVector
+from malguard.security.limits import ArchiveExtractionStatus
 
 SUSPICIOUS_FILENAMES: tuple[str, ...] = (
     "password",
@@ -142,6 +142,17 @@ def extract_gzip_features(file_path: Path) -> FeatureVector:
     Returns a dict matching ``GZIP_FEATURE_NAMES`` exactly, in order. Every
     value is a finite float.
     """
+    return extract_gzip_features_with_status(file_path)[0]
+
+
+def extract_gzip_features_with_status(
+    file_path: Path,
+) -> tuple[FeatureVector, ArchiveExtractionStatus]:
+    """Extract GZIP features plus the authoritative completeness status.
+
+    The walk is a fixed-size header/footer read; there is no member list, so a
+    valid header is always a complete extraction for this contract.
+    """
     features: FeatureAccumulator = {name: 0.0 for name in _FEATURE_NAMES}
     try:
         raw_size = file_path.stat().st_size
@@ -152,8 +163,11 @@ def extract_gzip_features(file_path: Path) -> FeatureVector:
 
     header = _read_gzip_header(file_path)
     if not header["valid"]:
-        return _finalize(features)
+        return _finalize(features), ArchiveExtractionStatus(
+            readable=False, reason=header.get("header_error") or "not_a_gzip"
+        )
 
+    status = ArchiveExtractionStatus(readable=True)
     features["gzip_archive_readable"] = 1.0
     features["gzip_decompresses"] = 0.0
     features["gzip_inner_is_tar"] = 0.0
@@ -186,7 +200,7 @@ def extract_gzip_features(file_path: Path) -> FeatureVector:
     stem = Path(fname).stem if fname else ""
     features["gzip_suspicious_filename_score"] = float(_suspicious_filename_score(stem))
 
-    return _finalize(features)
+    return _finalize(features), status
 
 
 def _finalize(features: FeatureAccumulator) -> FeatureVector:

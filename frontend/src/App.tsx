@@ -14,6 +14,7 @@ const History = lazy(() => import('@/pages/History'))
 const About = lazy(() => import('@/pages/About'))
 const ThreatIntel = lazy(() => import('@/pages/ThreatIntel'))
 const AttackCoverage = lazy(() => import('@/pages/AttackCoverage'))
+const AttributionExplorer = lazy(() => import('@/pages/AttributionExplorer'))
 const Login = lazy(() => import('@/pages/Login'))
 const Signup = lazy(() => import('@/pages/Signup'))
 
@@ -68,6 +69,7 @@ export function App() {
         <Route path="/dashboard/about" element={<RequireAuth><About /></RequireAuth>} />
         <Route path="/dashboard/threat-intel" element={<RequireAuth><ThreatIntel /></RequireAuth>} />
         <Route path="/dashboard/attack-coverage" element={<RequireAuth><AttackCoverage /></RequireAuth>} />
+        <Route path="/dashboard/attribution" element={<RequireAuth><AttributionExplorer /></RequireAuth>} />
         <Route path="/dashboard/analysis/:id" element={<RequireAuth><AnalysisDetail /></RequireAuth>} />
         <Route path="*" element={<NotFound />} />
       </Routes>

@@ -49,7 +49,7 @@ M10 = "f1a7c93be204"
 #: means "wherever the chain currently ends" has to name HEAD, not the newest
 #: revision this test happened to be written against -- otherwise every future
 #: migration breaks four assertions here instead of adding to the chain.
-HEAD = "d5a1e7c3b9f2"
+HEAD = "q13o1b2s3e4r5v6a7"
 
 NOW = "2026-09-01 10:00:00"
 

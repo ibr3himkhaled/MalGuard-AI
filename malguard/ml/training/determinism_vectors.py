@@ -82,7 +82,7 @@ PARITY_HASH_SEEDS: tuple[str, ...] = ("0", "1", "12345", "99999", "random")
 #: this table is checkable against any PE reference rather than against a
 #: previous run of this code. That is the point: golden values that only encode
 #: "what we did last time" cannot detect a wrong-but-stable encoding.
-GOLDEN_ENUM_VECTORS: tuple[tuple[str, str, float], ...] = (
+GOLDEN_ENUM_VECTORS: tuple[tuple[str, str | int, float], ...] = (
     # Machine types, specification Machine Types table.
     ("machine", "IMAGE_FILE_MACHINE_UNKNOWN", 0.0),
     ("machine", "IMAGE_FILE_MACHINE_I386", 332.0),  # 0x014C

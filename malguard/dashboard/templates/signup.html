@@ -10,15 +10,16 @@
         base.html loads are referenced; there is no CDN dependency and no
         third copy of anything. -#}
     <link rel="stylesheet" href="/static/css/app.css">
+    <link rel="stylesheet" href="/static/css/malguard.components.css">
 </head>
-<body class="min-h-screen flex items-center justify-center px-4 py-12">
+<body class="min-h-screen flex items-center justify-center px-4 py-12"{% if setup_open %} data-auth-mode="signup"{% endif %}>
     <div class="w-full max-w-md">
         <div class="flex items-center justify-center gap-2.5 mb-8">
             <svg class="w-9 h-9 text-brand-600" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/></svg>
             <span class="text-2xl font-bold text-surface-900">MalGuard AI</span>
         </div>
 
-        <div class="bg-white rounded-2xl border border-surface-200 shadow-sm p-8">
+        <div class="mg-card rounded-2xl shadow-sm p-8 bg-white border border-surface-200">
             {%- if setup_open %}
             <h1 class="text-xl font-bold text-surface-900">Create account</h1>
             <p class="text-sm text-surface-500 mt-1">
@@ -26,7 +27,7 @@
                 closes permanently as soon as one exists.
             </p>
 
-            <div id="banner" class="hidden mt-5 rounded-lg border px-4 py-3 text-sm"></div>
+            <div id="banner" role="alert" class="hidden mt-5 rounded-lg border px-4 py-3 text-sm"></div>
 
             <form id="signup-form" class="mt-6 space-y-4" autocomplete="on" novalidate>
                 <div>
@@ -40,11 +41,11 @@
                 <div>
                     <label for="password" class="block text-sm font-medium text-surface-700 mb-1.5">Password</label>
                     <input id="password" name="password" type="password" required autocomplete="new-password"
-                           maxlength="1024"
+                           maxlength="1024" aria-describedby="password-hint"
                            class="w-full rounded-lg border border-surface-300 px-3 py-2.5 text-sm
                                   focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500
                                   disabled:bg-surface-100 disabled:text-surface-400">
-                    <p class="mt-1.5 text-xs text-surface-500">At least 12 characters, and not only digits.</p>
+                    <p id="password-hint" class="mt-1.5 text-xs text-surface-500">At least 12 characters, and not only digits.</p>
                 </div>
                 <div>
                     <label for="confirm" class="block text-sm font-medium text-surface-700 mb-1.5">Confirm password</label>
@@ -55,7 +56,7 @@
                                   disabled:bg-surface-100 disabled:text-surface-400">
                 </div>
                 <button id="submit" type="submit"
-                        class="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white
+                        class="w-full rounded-lg mg-btn-primary px-4 py-2.5 text-sm font-semibold text-white
                                hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500
                                focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed">
                     Create account
@@ -89,196 +90,6 @@
         </p>
     </div>
 
-    {%- if setup_open %}
-    <script nonce="{{ csp_nonce(request) }}">
-        (function () {
-            'use strict';
-
-            var form = document.getElementById('signup-form');
-            var banner = document.getElementById('banner');
-            var submit = document.getElementById('submit');
-            var username = document.getElementById('username');
-            var password = document.getElementById('password');
-            var confirm = document.getElementById('confirm');
-
-            var params = new URLSearchParams(window.location.search);
-            var next = params.get('next') || '/dashboard';
-            // Same-origin only: ?next= must not become an open redirect.
-            if (next.charAt(0) !== '/' || next.charAt(1) === '/') {
-                next = '/dashboard';
-            }
-
-            function showBanner(message, tone) {
-                banner.textContent = message;
-                banner.className = 'mt-5 rounded-lg border px-4 py-3 text-sm ' + tone;
-                banner.classList.remove('hidden');
-            }
-
-            var TONES = {
-                error: 'bg-red-50 text-red-700 border-red-200',
-                info: 'bg-brand-50 text-brand-700 border-brand-200',
-                warn: 'bg-amber-50 text-amber-800 border-amber-200'
-            };
-
-            function setBusy(busy, label) {
-                submit.disabled = busy;
-                username.disabled = busy;
-                password.disabled = busy;
-                confirm.disabled = busy;
-                submit.textContent = label;
-            }
-
-            function readCsrf() {
-                var prefix = 'malguard_csrf=';
-                var parts = document.cookie ? document.cookie.split(';') : [];
-                for (var i = 0; i < parts.length; i++) {
-                    var part = parts[i].trim();
-                    if (part.indexOf(prefix) === 0) {
-                        return decodeURIComponent(part.substring(prefix.length));
-                    }
-                }
-                return null;
-            }
-
-            function csrfHeaders() {
-                var headers = { 'Content-Type': 'application/json' };
-                var token = readCsrf();
-                if (token) { headers['X-CSRF-Token'] = token; }
-                return headers;
-            }
-
-            /* Already signed in? Go straight through. */
-            fetch('/api/v1/auth/me', { credentials: 'same-origin' })
-                .then(function (r) { if (r.ok) { window.location.replace(next); } })
-                .catch(function () { /* not signed in: stay here */ });
-
-            function parse(response) {
-                return response.json().catch(function () { return {}; })
-                    .then(function (body) {
-                        return { status: response.status, body: body };
-                    });
-            }
-
-            /* Set once the account exists, so a click that follows a failed
-               auto-login goes to sign-in instead of POSTing /setup again --
-               which would only produce a 409. */
-            var created = false;
-
-            /* Setup creates the account but does not start a session, so sign in
-               with the credentials just proved to work rather than asking for the
-               password a second time. */
-            function signInThen(user, pass) {
-                fetch('/api/v1/auth/login', {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: csrfHeaders(),
-                    body: JSON.stringify({ username: user, password: pass })
-                }).then(parse).then(function (result) {
-                    if (result.status === 200) {
-                        if (result.body.csrf_token) {
-                            document.cookie = 'malguard_csrf=' +
-                                encodeURIComponent(result.body.csrf_token) +
-                                '; path=/; SameSite=Lax';
-                        }
-                        setBusy(true, 'Signed in — redirecting…');
-                        window.location.replace(next);
-                        return;
-                    }
-                    // Created, but auto-login did not follow (rate limit, a
-                    // race). Say so plainly rather than silently landing them
-                    // somewhere they did not expect.
-                    created = true;
-                    setBusy(false, 'Continue to sign in');
-                    showBanner(
-                        'Account created. It could not sign you in automatically — ' +
-                        'continue on the sign-in page.',
-                        TONES.info
-                    );
-                });
-            }
-
-            form.addEventListener('submit', function (event) {
-                event.preventDefault();
-                banner.classList.add('hidden');
-
-                if (created) {
-                    window.location.replace('/login?next=' + encodeURIComponent(next));
-                    return;
-                }
-
-                var user = username.value.trim();
-                var pass = password.value;
-
-                if (!user || !pass) {
-                    showBanner('Enter both a username and a password.', TONES.error);
-                    return;
-                }
-                if (pass.length < 12) {
-                    showBanner('The password must be at least 12 characters.', TONES.error);
-                    password.focus();
-                    return;
-                }
-                if (pass === pass.trim() && /^\d+$/.test(pass)) {
-                    showBanner('The password must not be only digits.', TONES.error);
-                    password.focus();
-                    return;
-                }
-                if (pass !== confirm.value) {
-                    showBanner('The passwords do not match.', TONES.error);
-                    confirm.focus();
-                    return;
-                }
-
-                setBusy(true, 'Creating account…');
-
-                fetch('/api/v1/auth/setup', {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: csrfHeaders(),
-                    body: JSON.stringify({ username: user, password: pass })
-                }).then(parse).then(function (result) {
-                    if (result.status === 201) {
-                        signInThen(user, pass);
-                        return;
-                    }
-                    setBusy(false, 'Create account');
-
-                    if (result.status === 409) {
-                        showBanner(
-                            'Setup is already complete. Sign in instead.',
-                            TONES.warn
-                        );
-                        return;
-                    }
-                    if (result.status === 429) {
-                        showBanner(
-                            'Too many attempts. Wait a minute and try again.',
-                            TONES.warn
-                        );
-                        return;
-                    }
-                    if (result.status === 422) {
-                        showBanner(result.body.detail || 'That account could not be created.', TONES.error);
-                        password.value = '';
-                        confirm.value = '';
-                        password.focus();
-                        return;
-                    }
-                    // 403 covers both "setup disabled" and a CSRF rejection;
-                    // the server's own detail is the useful part either way.
-                    showBanner(
-                        result.body.detail || 'Sign-up is blocked. Reload the page and try again.',
-                        TONES.error
-                    );
-                }).catch(function () {
-                    setBusy(false, 'Create account');
-                    showBanner('Could not reach the server. Check that it is running.', TONES.error);
-                });
-            });
-
-            username.focus();
-        })();
-    </script>
-    {%- endif %}
+    <script src="/static/js/auth.js" defer></script>
 </body>
 </html>

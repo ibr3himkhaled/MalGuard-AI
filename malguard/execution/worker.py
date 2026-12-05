@@ -7,9 +7,15 @@ Runs in a dedicated OS process started by :mod:`malguard.execution.pool` with
 * parse the file with the analyzer router (the CPU-heavy, untrusted-input part),
 * reply with stage frames and exactly one terminal result frame.
 
-It never imports the FastAPI application, never touches ``data/analyses.json``
-and never performs model inference -- inference stays in the API process so
-there is exactly one :class:`malguard.ml.inference.InferenceService`.
+It never imports the FastAPI application and never touches ``data/analyses.json``.
+The central :class:`malguard.ml.inference.InferenceService` stays in the API
+process; the experimental APK candidate is an exception handled by the
+``apk_infer`` op so its external decoder is supervised by the same pool.
+
+This is process isolation, not an OS sandbox: the worker has no OS-level memory,
+filesystem or network confinement. The pool supervises RSS and wall clock and
+kills the process tree; a parser with a native memory-corruption bug still runs
+with the service account's ordinary privileges.
 """
 
 from __future__ import annotations
@@ -52,7 +58,7 @@ def _open_protocol_streams(proto: int):
     return reader, writer
 
 
-def run_job(job: AnalysisJob, send) -> None:
+def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
     """Extract features for one job and emit the terminal result frame.
 
     Every frame this function emits echoes ``job.analysis_id`` (M15 WS-B):
@@ -69,9 +75,17 @@ def run_job(job: AnalysisJob, send) -> None:
     try:
         from malguard.core.analyzer_router import analyzer_router
 
-        path = Path(job.storage_path)
+        # Canonical, cwd-independent path: the worker's own cwd and the
+        # engines' restricted subprocess cwd are different, so a relative
+        # ``uploads\...`` path would only resolve for the first.
+        path = Path(job.storage_path).expanduser().resolve()
         if not path.is_file():
             raise FileNotFoundError(f"upload no longer exists: {path.name}")
+        # Enforce the per-format ceiling from filesystem metadata, using the
+        # content-detected family rather than the name the upload arrived with.
+        from malguard.security.limits import enforce_path_size_limit
+
+        enforce_path_size_limit(path, detected_type=job.file_type)
         analyzer = analyzer_router.get_analyzer(job.file_type)
         # M18: one immutable byte snapshot per analysis, for the one analyzer
         # that supports it (PE today). Extraction and the structural-validation
@@ -94,12 +108,16 @@ def run_job(job: AnalysisJob, send) -> None:
         # receive feature *names* that are already part of that vector.
         defaults_out: set[str] = set()
         contract_defaults_out: set[str] = set()
+        #: PE-only, display-only evidence (Authenticode), carried beside the
+        #: vector. Empty for every other format.
+        evidence: dict = {}
         if shared_context is not None:
             features = analyzer.extract_features(
                 path,
                 defaults_out=defaults_out,
                 contract_defaults_out=contract_defaults_out,
                 context=shared_context,  # type: ignore[misc]  # pe-only kwarg
+                evidence_out=evidence,  # type: ignore[misc]  # pe-only kwarg
             )
         else:
             features = analyzer.extract_features(
@@ -127,14 +145,204 @@ def run_job(job: AnalysisJob, send) -> None:
                 "analysis_id": job.analysis_id,
             }
         )
+        payload = {
+            "type": "result",
+            "ok": True,
+            "state": "ok",
+            "analysis_id": job.analysis_id,
+            "features": features,
+            "structural": structural,
+            "extraction": extraction,
+            "authenticode": evidence.get("authenticode"),
+            "pe_indicators": evidence.get("pe_indicators"),
+        }
+        if enrich:
+            # The upload is read here, once, inside the supervised process;
+            # engine failures stay explicit and never become clean findings.
+            payload["enrichment"] = _enrichment(job, path, features, send)
+        send(payload)
+    except Exception as exc:  # noqa: BLE001 - reported, never propagated
+        send(
+            {
+                "type": "result",
+                "ok": False,
+                "state": "error",
+                "analysis_id": job.analysis_id,
+                "error_kind": _classify_worker_failure(exc),
+                "error": f"{type(exc).__name__}: {exc}",
+                "traceback": traceback.format_exc(limit=6),
+            }
+        )
+
+
+def _enrichment(job: AnalysisJob, path: Path, features: dict, send=None) -> dict:
+    """Run the file-touching, stateless SI engines inside this worker.
+
+    YARA is deliberately absent: its active ruleset and rule metadata live in
+    the API's database-backed store, which workers never open. The API reports
+    that engine itself; no YARA verdict is invented here.
+    """
+    from malguard.security_intelligence.models import EngineStatus
+
+    result: dict = {
+        "ioc": {},
+        "capa": {},
+        "deobfuscation": None,
+        "apk": None,
+        "secondary": None,
+    }
+
+    # The format-dedicated model extractors and the similarity fingerprinter
+    # used to reread this upload in the API process. Build them beside the
+    # analyzer instead; each section records its own failure.
+    try:
+        from malguard.execution.secondary_features import collect_with_errors
+
+        result["secondary"] = collect_with_errors(
+            path, job.file_name, job.file_type, features
+        )
+    except Exception as exc:  # noqa: BLE001 - secondary artifacts are best-effort
+        result["secondary"] = {"_error": f"{type(exc).__name__}: {exc}"}
+
+    # APK inference launches apktool as a child of this process. Running it
+    # here puts that child under the pool's timeout/RSS/tree-kill supervision
+    # instead of leaving it unguarded in the API process.
+    if job.file_type == "apk":
+        try:
+            result["apk"] = _apk_result(job, path)
+        except Exception as exc:  # noqa: BLE001
+            result["apk"] = {
+                "status": "failed",
+                "prediction": "Inconclusive",
+                "file_name": path.name,
+                "sha256": job.sha256,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+
+    try:
+        deob = _bounded_deobfuscation(job, path)
+    except Exception as exc:  # noqa: BLE001 - best-effort evidence stage
+        deob = {
+            "analysis_id": job.analysis_id,
+            "file_type": job.file_type,
+            "status": "error",
+            "errors": [f"{type(exc).__name__}: {exc}"],
+        }
+    result["deobfuscation"] = deob
+
+    try:
+        from malguard.security_intelligence.ioc import ExtractionSource, IOCExtractor
+
+        source = ExtractionSource(
+            analyzer="file_scanner",
+            file_path=str(path),
+            file_sha256=job.sha256,
+        )
+        with open(path, "rb") as fh:
+            data = fh.read(4 * 1024 * 1024)
+        iocs = IOCExtractor().extract_from_bytes(data, source)
+        result["ioc"] = {
+            "status": EngineStatus.COMPLETED_WITH_FINDINGS.value
+            if iocs
+            else EngineStatus.COMPLETED_NO_FINDINGS.value,
+            "iocs": [ioc.to_dict() for ioc in iocs],
+        }
+    except Exception as exc:  # noqa: BLE001
+        result["ioc"] = {
+            "status": EngineStatus.ERROR.value,
+            "iocs": [],
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+
+    try:
+        from malguard.security_intelligence.capa.runner import CapaRunner
+
+        runner = CapaRunner()
+        if not runner.is_available():
+            result["capa"] = {
+                "status": EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
+                "matches": [],
+                "error": "capa binary not installed",
+            }
+        elif not runner.is_format_supported(job.file_type):
+            result["capa"] = {
+                "status": EngineStatus.UNSUPPORTED_INPUT.value,
+                "matches": [],
+                "error": f"capa does not support {job.file_type}",
+            }
+        else:
+            if send is not None:
+                send({"type": "stage", "stage": "capa", "analysis_id": job.analysis_id})
+            result["capa"] = runner.run(str(path), job.file_type, job.sha256).to_dict()
+    except Exception as exc:  # noqa: BLE001
+        result["capa"] = {
+            "status": EngineStatus.ERROR.value,
+            "matches": [],
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+    return result
+
+
+def _apk_result(job: AnalysisJob, path: Path) -> dict:
+    """Run the experimental APK service here so apktool is pool-supervised."""
+    import sys
+
+    if not getattr(sys, "frozen", False):
+        src = str(Path(__file__).resolve().parents[2] / "src")
+        if src not in sys.path:
+            sys.path.insert(0, src)
+    from mobile.apk_inference import ApkInferenceService
+
+    if not path.is_file():
+        raise FileNotFoundError(f"upload no longer exists: {path.name}")
+    return ApkInferenceService().analyze(path).as_dict()
+
+
+def _bounded_deobfuscation(job: AnalysisJob, path: Path) -> dict | None:
+    """Bounded static deobfuscation, with the same caps the API used to apply."""
+    from config.settings import settings
+    from malguard.analyzers.deobfuscation import DeobfuscationEngine, DeobfuscationLimits
+
+    limits = DeobfuscationLimits(
+        max_input_bytes=min(int(getattr(settings, "deobfuscation_max_input_bytes", 1024 * 1024)), 4 * 1024 * 1024),
+        max_decoded_bytes=min(int(getattr(settings, "deobfuscation_max_decoded_bytes", 256 * 1024)), 1024 * 1024),
+        max_depth=min(int(getattr(settings, "deobfuscation_max_depth", 4)), 8),
+        max_processing_seconds=min(float(getattr(settings, "deobfuscation_max_processing_seconds", 2.0)), 5.0),
+        max_extracted_strings=min(int(getattr(settings, "deobfuscation_max_extracted_strings", 64)), 256),
+        max_decode_attempts=min(int(getattr(settings, "deobfuscation_max_decode_attempts", 32)), 128),
+    )
+    outcome = DeobfuscationEngine(limits).deobfuscate_file(
+        path, file_type=job.file_type, analysis_id=job.analysis_id
+    )
+    if outcome is None:
+        return None
+    payload = outcome.to_dict()
+    decoded = payload.get("decoded_content")
+    if isinstance(decoded, str) and len(decoded.encode("utf-8", errors="replace")) > limits.max_decoded_bytes:
+        payload["decoded_content"] = decoded.encode("utf-8", errors="replace")[
+            : limits.max_decoded_bytes
+        ].decode("utf-8", errors="replace")
+        payload["warnings"] = list(payload.get("warnings") or []) + ["decoded content truncated for storage"]
+        payload["partially_decoded"] = True
+    return payload
+
+
+def run_apk_inference(job: AnalysisJob, send) -> None:
+    """Score one APK under the pool's timeout/RSS/tree-kill supervision.
+
+    The external decoder (apktool) runs as a child of this process, so killing
+    the worker tree also kills it. A failed or inconclusive service result is
+    reported as such; it is never turned into a verdict.
+    """
+    try:
+        payload = _apk_result(job, Path(job.storage_path))
         send(
             {
                 "type": "result",
                 "ok": True,
+                "state": "ok",
                 "analysis_id": job.analysis_id,
-                "features": features,
-                "structural": structural,
-                "extraction": extraction,
+                "apk": payload,
             }
         )
     except Exception as exc:  # noqa: BLE001 - reported, never propagated
@@ -142,6 +350,7 @@ def run_job(job: AnalysisJob, send) -> None:
             {
                 "type": "result",
                 "ok": False,
+                "state": "error",
                 "analysis_id": job.analysis_id,
                 "error_kind": _classify_worker_failure(exc),
                 "error": f"{type(exc).__name__}: {exc}",
@@ -231,13 +440,34 @@ def _structural_validation_evidence(
             module_name, _, attr = entry.partition(":")
             try:
                 validator = getattr(importlib.import_module(module_name), attr)
-            except (ImportError, AttributeError):
-                # Validator module or function doesn't exist yet.
+            except AttributeError:
                 from malguard.validation.result import not_checked
 
                 result = not_checked(
                     file_type, "m10_uncovered", "no structural validator for this format"
                 )
+            except ImportError as exc:
+                # A declared validator that cannot import a parser is an
+                # unavailable capability, not a clean "not checked" and never
+                # a statement about the uploaded file.
+                from malguard.validation.result import StructuralStatus, StructuralValidationResult
+
+                missing = getattr(exc, "name", None) or module_name
+                if missing == module_name or missing.startswith(module_name + "."):
+                    from malguard.validation.result import not_checked
+
+                    result = not_checked(
+                        file_type, "m10_uncovered", "no structural validator for this format"
+                    )
+                else:
+                    result = StructuralValidationResult(
+                        file_type=file_type,
+                        status=StructuralStatus.UNSUPPORTED,
+                        validator=module_name,
+                        parser_available=False,
+                        reason=f"validator dependency unavailable: {missing}",
+                        complete=False,
+                    )
             else:
                 if context is not None:
                     result = validator(path, context=context)
@@ -283,7 +513,20 @@ def _extraction_provenance(
     from malguard.validation.result import StructuralValidationResult
 
     validation = StructuralValidationResult.from_dict(structural)
-    contract = UNIVERSAL_SCHEMA if file_type in _CONTRACT_TYPES else None
+    contract = None
+    if file_type in _CONTRACT_TYPES:
+        contract = UNIVERSAL_SCHEMA
+        if file_type == "pe":
+            # The PE analyzer emits the PE contract (a superset of the
+            # universal one) plus static indicators. Measuring completeness
+            # against the universal subset reported every PE-only feature as
+            # "extra" and every PE-only required key as defaulted.
+            try:
+                from malguard.ml.pe_schema import PE_SCHEMA
+
+                contract = PE_SCHEMA
+            except Exception:  # pragma: no cover - broken install
+                pass
     return build_extraction_record(
         analyzer_type,
         features,
@@ -325,10 +568,24 @@ def serve(proto: int) -> int:
             send({"type": "pong", "pid": os.getpid()})
             continue
         if op == "run":
-            run_job(AnalysisJob.from_payload(frame.get("job") or {}), send)
+            run_job(
+                AnalysisJob.from_payload(frame.get("job") or {}),
+                send,
+                enrich=bool(frame.get("enrich")),
+            )
+            continue
+        if op == "apk_infer":
+            run_apk_inference(AnalysisJob.from_payload(frame.get("job") or {}), send)
             continue
 
-        send({"type": "result", "ok": False, "error": f"unknown op: {op!r}"})
+        send(
+            {
+                "type": "result",
+                "ok": False,
+                "state": "error",
+                "error": f"unknown op: {op!r}",
+            }
+        )
 
 
 def main() -> int:

@@ -1,4 +1,4 @@
-"""Focused tests for the canonical evaluation script (M43/M43.1).
+﻿"""Focused tests for the canonical evaluation script (M43/M43.1).
 
 These tests are synthetic contract tests: they never touch the real EMBER
 dataset, never load the production model, and never run inference on samples.
@@ -23,10 +23,32 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from malguard.ml.compatibility import ModelCompatibility
 from malguard.ml.universal_schema import FEATURE_NAMES
 from scripts import run_canonical_evaluation as canonical
 
 FILE_SIZE_INDEX = FEATURE_NAMES.index("file_size")
+
+
+@pytest.fixture(autouse=True)
+def _harness_model_is_compatible(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These synthetic tests exercise evaluation logic, not routing policy.
+
+    The committed universal compatibility record serves no formats (PE is
+    routed to dedicated subtype models), which makes the offline harness
+    refuse every dataset. Declare a compatible stand-in here so dedup, label
+    validation, metrics and batching stay covered without changing routing.
+    """
+    monkeypatch.setattr(
+        canonical,
+        "get_compatibility",
+        lambda _target: ModelCompatibility(
+            target_analyzer="universal",
+            supported_file_types=("pe", "apk", "pdf"),
+            schema_version="test-harness",
+            rationale="synthetic offline evaluation harness",
+        ),
+    )
 
 
 class RecordingModel:

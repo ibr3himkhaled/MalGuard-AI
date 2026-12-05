@@ -27,9 +27,21 @@ def _rule_payload(**overrides) -> dict:
 
 
 def test_list_rules_empty(client):
+    """Start-up seeds the shipped heuristics, so the store is not empty.
+
+    Operator-created rules still start disabled; the shipped ones are stored
+    enabled and valid because they are part of the product's detection logic.
+    """
+    from malguard.security_intelligence.yara.rules import MALGUARD_CUSTOM_RULES
+
     r = client.get("/api/v1/yara/rules")
     assert r.status_code == 200, r.text
-    assert r.json() == []
+    body = r.json()
+    expected = sorted(rule.metadata.rule_name for rule in MALGUARD_CUSTOM_RULES)
+    assert sorted(rule["name"] for rule in body) == expected
+    assert all(rule["is_builtin"] is True for rule in body)
+    assert all(rule["enabled"] == "enabled" for rule in body)
+    assert all(rule["validation_status"] == "valid" for rule in body)
 
 
 def test_create_rule(client):
@@ -172,8 +184,15 @@ def test_get_test_not_found(client):
 
 
 def test_get_ruleset_before_activation(client):
+    """The seeded shipped rules form an active ruleset at start-up."""
+    from malguard.security_intelligence.yara.rules import MALGUARD_CUSTOM_RULES
+
     r = client.get("/api/v1/yara/ruleset")
-    assert r.status_code == 404, r.text
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["manifest_digest"] is not None
+    assert len(body["manifest_digest"]) == 64
+    assert body["rule_count"] >= len(MALGUARD_CUSTOM_RULES)
 
 
 def test_activate_then_get_ruleset(client):

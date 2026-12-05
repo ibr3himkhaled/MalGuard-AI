@@ -87,21 +87,21 @@ def cleaned_job(tmp_path):
     upload acceptance, before the executor can save the terminal result.
     """
 
-    def make(analysis_id: str = "m11-trace-1", **job_overrides: Any) -> AnalysisJob:
+    def make(analysis_id: str = "m11-trace-1", file_type: str = "pdf", **job_overrides: Any) -> AnalysisJob:
         from malguard.api.analysis_store import analysis_store
 
         analysis_store.create(
             analysis_id,
-            file_name=analysis_id + ".pdf",
-            file_type="pdf",
+            file_name=analysis_id + f".{file_type}",
+            file_type=file_type,
             sha256="a" * 64,
             file_size=1024,
         )
         return AnalysisJob(
             analysis_id=analysis_id,
-            storage_path=str(tmp_path / f"{analysis_id}.pdf"),
-            file_name=analysis_id + ".pdf",
-            file_type="pdf",
+            storage_path=str(tmp_path / f"{analysis_id}.{file_type}"),
+            file_name=analysis_id + f".{file_type}",
+            file_type=file_type,
             sha256="a" * 64,
             file_size=1024,
             **job_overrides,

@@ -18,6 +18,9 @@ MODEL_PATHS = [
     Path("experiments/apk_candidate/apk_candidate_v0.1.0.joblib"),
     Path("experiments/apk_candidate/apk_candidate_v0.2.0.joblib"),
 ]
+for _p in MODEL_PATHS:
+    if not _p.exists():
+        pytest.skip(f"APK candidate artifact not present: {_p}", allow_module_level=True)
 THRESHOLDS = {MODEL_PATHS[0]: 0.21490493416786194, MODEL_PATHS[1]: 0.22638675570487976}
 
 def csr_from_indices(indices, n_feats=4561):

@@ -86,13 +86,29 @@ class _NoDefaultDatabase:
 # --- scenario 1 ---------------------------------------------------------------
 
 
-def test_no_explicit_path_falls_through_to_the_protected_default() -> None:
-    """With nothing configured, resolution lands on the built-in protected path.
+def test_no_explicit_path_falls_through_to_the_platform_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With nothing configured, resolution lands on the platform default.
 
-    The resolution itself is descriptive; a destructive use of the result is
-    what is refused. ``require_disposable`` is the reference gate, so it must
-    refuse here -- the file exists and holds real history.
+    The test pins that default onto a temporary protected file so the guard's
+    refusal can be asserted without touching the real platform directory. The
+    resolution is descriptive; a destructive use of the result is what is
+    refused. ``require_disposable`` is the reference gate.
     """
+    protected = tmp_path / "data" / "malguard.db"
+    protected.parent.mkdir(parents=True, exist_ok=True)
+    protected.write_bytes(b"SQLite format 3\x00")
+    monkeypatch.setattr("config.database.REPO_ROOT", tmp_path)
+    monkeypatch.setattr("config.database.PRODUCTION_DB", protected.resolve())
+    monkeypatch.setattr(
+        "config.database.default_data_dir",
+        lambda environ=None: protected.parent,
+    )
+    monkeypatch.setattr(
+        "config.database._protected_targets",
+        frozenset({os.path.normcase(str(protected.resolve()))}),
+    )
     resolved = resolve_database(environ={}, settings=_NoDefaultDatabase())
     assert resolved.is_production_default
     with pytest.raises(UnsafeDatabaseTargetError):

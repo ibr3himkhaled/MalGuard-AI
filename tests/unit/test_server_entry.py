@@ -32,10 +32,15 @@ from malguard.api import server_entry
 @pytest.fixture(autouse=True)
 def _isolated_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every test starts from a known environment, never the developer's."""
+    from config.settings import settings
+
     monkeypatch.setenv("MALGUARD_ENV", "test")
     monkeypatch.setenv("MALGUARD_DATA_DIR", "unused-by-these-tests")
     monkeypatch.delenv("MALGUARD_MIGRATE_ON_STARTUP", raising=False)
     monkeypatch.setenv("MALGUARD_SECRET_KEY", "test-secret-key-0123456789abcdef0123")
+    # main() forces this off on the process-wide singleton. Restore it afterwards
+    # or every later test in the same session inherits the entrypoint's policy.
+    monkeypatch.setattr(settings, "migrate_on_startup", settings.migrate_on_startup)
 
 
 class TestMigrationRefusal:

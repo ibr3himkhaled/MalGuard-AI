@@ -62,7 +62,7 @@ PAGES = (
 #: signal: after a successful login the URL can still read /login while the
 #: dashboard is rendered. Asserting on server-rendered content is what actually
 #: proves the session works.
-AUTHENTICATED_MARKER = "Files Analyzed"
+AUTHENTICATED_MARKER = "Files analysed"
 
 #: Schemes that are not network requests and are therefore not "external".
 LOCAL_SCHEMES = ("data:", "blob:", "about:")

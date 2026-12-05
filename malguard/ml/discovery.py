@@ -84,7 +84,8 @@ SIDECAR_KEYS = frozenset(
 #:     Accepted. Underscores are legal in a model name, and a multi-part version is
 #:     written by the registry as-is -- restricting the name to alphanumerics would
 #:     have excluded the one real PE sidecar in the repository.
-_SIDECAR_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*_v[0-9][0-9A-Za-z.]*$")
+#: A leading digit is legal: the 7Z candidate is named ``7z_candidate``.
+_SIDECAR_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_]*_v[0-9][0-9A-Za-z.]*$")
 
 #: Rejection reasons, as stable strings. Callers and tests match on these, so they
 #: are part of this module's contract rather than free-form prose.

@@ -15,13 +15,16 @@ from malguard.api.routes import (
     alerts,
     analyst_feedback,
     analyze,
+    attribution,
     auth,
     cases,
     datasets,
+    desktop,
     health,
     models,
     notifications,
     reports,
+    rescan,
     security_intelligence,
     similarity,
     threat_intel,
@@ -42,6 +45,7 @@ from malguard.execution.pool import analysis_pool
 from malguard.frontend.spa import register_spa
 from malguard.security.headers import SecurityHeadersMiddleware
 from malguard.security.middleware import SecurityMiddleware
+from malguard.security.upload_admission import UploadAdmissionMiddleware
 
 logger = get_logger("server")
 
@@ -66,13 +70,38 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # rather than a request-time error on the first upload, and recovery runs
     # only once the schema is known good.
     await run_in_threadpool(bootstrap_database)
-    removed = cleanup_orphaned_uploads(settings.upload_path)
+    # Shipped heuristic rules live in the database-backed store the scanner
+    # reads. Seeding is idempotent and never re-enables a rule an operator
+    # disabled.
+    try:
+        from malguard.forensics.yara_rules import seed_shipped_yara_rules
+
+        await run_in_threadpool(seed_shipped_yara_rules)
+    except Exception:
+        logger.exception("shipped YARA rule seeding failed")
+    # Keep one analysis timeout plus a grace window: another worker may have a
+    # live upload with this same path, and startup must not delete it.
+    removed = cleanup_orphaned_uploads(
+        settings.upload_path,
+        max_age_seconds=settings.analysis_timeout_seconds + 60,
+    )
     if removed:
         logger.info("Removed %d orphaned upload(s) on startup", removed)
     analysis_pool.start()
     try:
+        from malguard.forensics.rescan_store import rescan_store
+        rescan_store.recover_interrupted()
+        rescan_store.start_scheduler()
+    except Exception:
+        logger.exception("rescan startup recovery/scheduler failed")
+    try:
         yield
     finally:
+        try:
+            from malguard.forensics.rescan_store import rescan_store
+            rescan_store.stop_scheduler()
+        except Exception:
+            logger.exception("rescan scheduler stop failed")
         # Shutdown order is load-bearing. Jobs that are already running are
         # allowed to finish *first*, while the worker pool is still up and the
         # engine is still open, so a result cannot be written through a pool
@@ -111,11 +140,15 @@ def create_app() -> FastAPI:
 
     # Registration order matters: ``add_middleware`` inserts at position 0, so
     # the LAST registration ends up outermost. The desired outside-in order is
-    #   SecurityHeaders -> CORS -> Security -> app
+    #   SecurityHeaders -> CORS -> Security -> UploadAdmission -> app
     # so CORS must be registered second: otherwise preflight OPTIONS requests
     # hit the deny-by-default policy (which has no OPTIONS rules) and every
     # cross-origin call fails before it starts. Security headers go on last so
-    # that even a CORS or policy rejection carries them.
+    # that even a CORS or policy rejection carries them. Upload admission is
+    # registered first (innermost): authentication and rate limiting decide
+    # *who* may upload before a body slot is spent, and the body gate still runs
+    # before FastAPI parses the multipart stream.
+    app.add_middleware(UploadAdmissionMiddleware)
     app.add_middleware(SecurityMiddleware)
     app.add_middleware(
         CORSMiddleware,
@@ -178,6 +211,7 @@ def create_app() -> FastAPI:
     app.include_router(dashboard_router)
 
     app.include_router(health.router, prefix="/api/v1", tags=["health"])
+    app.include_router(desktop.router, tags=["desktop"])
     app.include_router(ui.router, prefix="/api/v1", tags=["ui"])
     app.include_router(auth.router)
     app.include_router(analyze.router, prefix="/api/v1/analyze", tags=["analyze"])
@@ -193,9 +227,6 @@ def create_app() -> FastAPI:
     app.include_router(
         yara_rules.router, prefix="/api/v1/yara", tags=["threat-intel"]
     )
-    # Direct route registration (include_router has issues with this router)
-    for route in yara_rules.router.routes:
-        app.routes.append(route)
     app.include_router(
         watchlist.router, prefix="/api/v1/watchlist", tags=["watchlist"]
     )
@@ -206,29 +237,9 @@ def create_app() -> FastAPI:
     app.include_router(
         analyst_feedback.router, prefix="/api/v1/analyst-feedback", tags=["analyst-feedback"]
     )
-    # Direct route registration (include_router has issues with this router)
-    from fastapi.routing import APIRoute
-    for route in analyst_feedback.router.routes:
-        if isinstance(route, APIRoute):
-            app.routes.append(
-                APIRoute(
-                    path="/api/v1/analyst-feedback" + route.path,
-                    endpoint=route.endpoint,
-                    methods=route.methods,
-                    name=route.name,
-                    response_model=route.response_model,
-                    status_code=route.status_code,
-                    tags=route.tags,
-                    dependencies=route.dependencies,
-                    summary=route.summary,
-                    description=route.description,
-                    response_description=route.response_description,
-                    deprecated=route.deprecated,
-                    operation_id=route.operation_id,
-                    response_class=route.response_class,
-                )
-            )
     app.include_router(cases.router, prefix="/api/v1/cases", tags=["investigation"])
+    app.include_router(attribution.router, prefix="/api/v1", tags=["attribution"])
+    app.include_router(rescan.router, prefix="/api/v1", tags=["rescan"])
     app.include_router(
         security_intelligence.router,
         prefix="/api/v1/security-intelligence",

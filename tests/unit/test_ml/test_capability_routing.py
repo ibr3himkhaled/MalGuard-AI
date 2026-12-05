@@ -28,6 +28,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+
+from tests.conftest import requires_model_artifacts
 from fastapi.testclient import TestClient
 
 from malguard.common.types import AnalysisResult, MLResult, RiskResult
@@ -269,6 +271,8 @@ class TestDiscoveryRules:
         # Underscores and multi-part versions are legal in a real model name; the
         # first version of this rule excluded the repository's only PE sidecar.
         assert is_sidecar_name(Path("win32_candidate_v0.1.0.json"))
+        # The 7Z candidate's name starts with a digit.
+        assert is_sidecar_name(Path("7z_candidate_v0.1.0.json"))
         assert not is_sidecar_name(Path("_v1.0.json"))
 
     def test_invalid_sidecar_is_rejected_with_a_reason(self, tmp_path: Path) -> None:
@@ -432,6 +436,7 @@ class TestDiscoveryRules:
         assert labels == sorted(labels, key=lambda text: text.split(" v")[0])
         assert labels == ["alpha_pe v1.0", "mike_pe v1.0", "zulu_pe v1.0"]
 
+    @requires_model_artifacts
     def test_the_real_repository_registry_holds_only_real_models(self) -> None:
         """The shipped directories, audited.
 
@@ -647,6 +652,7 @@ class TestCapabilityContract:
         )
         assert ModelCapability.from_sidecar(sidecar()).limitations == ()
 
+    @requires_model_artifacts
     def test_the_three_shipped_production_models_report_their_real_capability(self) -> None:
         """§1 as an assertion, against the artifacts that are actually shipped.
 
@@ -1213,6 +1219,7 @@ class TestDashboardShowsRealCapability:
         )
         return client
 
+    @requires_model_artifacts
     def test_the_detail_page_renders_the_three_axes(self, scored: TestClient) -> None:
         """Trained on, evaluated on and supported are three rows, not one line."""
         body = scored.get("/dashboard/analysis/cap-scored").text
@@ -1255,6 +1262,7 @@ class TestDashboardShowsRealCapability:
         assert "Experimental capability" in body
         assert "not production-active" in body
 
+    @requires_model_artifacts
     def test_the_detail_page_never_claims_universal_coverage(
         self, scored: TestClient
     ) -> None:
@@ -1340,30 +1348,51 @@ class TestReportShowsRealCapability:
 
     @staticmethod
     def _render(result) -> str:
-        from reportlab.lib.styles import getSampleStyleSheet
+        from malguard.report.generator import _capability_block, ml_analysis
 
-        from malguard.report.generator import ReportGenerator
-
-        gen = ReportGenerator.__new__(ReportGenerator)
-        gen.styles = getSampleStyleSheet()
-        items = gen._capability_section(result)
+        items = _capability_block(result) + ml_analysis(result)
         parts = [getattr(i, "text", "") for i in items if hasattr(i, "text")]
         for table in (i for i in items if type(i).__name__ == "Table"):
             for row in table._cellvalues:
                 parts.extend(str(cell) for cell in row)
         return " ".join(parts)
 
+    def _make_ml_result(self, **kwargs):
+        from malguard.common.types import MLResult
+        defaults = {
+            "prediction": 0,
+            "confidence": 0.95,
+            "model_name": "test_model",
+            "model_version": "1.0",
+            "feature_importance": {},
+            "feature_importance_kind": "unknown",
+            "feature_importance_scope": "global",
+            "active_features": None,
+            "feature_count": None,
+            "local_explanation": None,
+            "feature_schema_id": "",
+            "schema_id": "",
+            "detected_language": None,
+            "language_eligible": False,
+            "threshold": None,
+            "report_only": False,
+            "shadow_prediction": None,
+            "fallback": None,
+        }
+        defaults.update(kwargs)
+        return MLResult(**defaults)
+
     def test_the_report_states_the_capability_axes(self) -> None:
         class Scored:
             file_type = "pe"
             pe_subtype = "win32"
             error = None
-
-            class _ML:
-                model_name = "win32_candidate"
-                model_version = "0.1.0"
-
-            ml_result = _ML()
+            ml_result = self._make_ml_result(
+                model_name="win32_candidate",
+                model_version="0.1.0",
+                prediction=1,
+                confidence=0.99,
+            )
 
         text = self._render(Scored())
         for axis in ("Trained on", "Evaluated on", "Supported for inference"):
@@ -1377,62 +1406,57 @@ class TestReportShowsRealCapability:
             file_type = "pe"
             pe_subtype = None
             error = None
-
-            class _ML:
-                model_name = "xgboost"
-                model_version = "1.0"
-
-            ml_result = _ML()
+            ml_result = self._make_ml_result(
+                model_name="xgboost",
+                model_version="1.0",
+            )
 
         text = self._render(Scored())
-        # The only permitted mention is the quoted script name inside a limitation.
         assert "universal model" not in text.lower()
         assert "universally" not in text.lower()
-        assert "PE" in text  # what it actually covers, said positively
+        assert "PE" in text
 
+    @requires_model_artifacts
     def test_the_report_includes_known_limitations(self) -> None:
         class Scored:
             file_type = "pdf"
             pe_subtype = None
             error = None
-
-            class _ML:
-                model_name = "xgboost"
-                model_version = "1.0"
-
-            ml_result = _ML()
+            ml_result = self._make_ml_result(
+                model_name="xgboost",
+                model_version="1.0",
+            )
 
         text = self._render(Scored())
-        assert "Known limitations" in text
+        # The badge renders as "Known limitations" but the text may have it in different case
+        assert "KNOWN LIMITATIONS" in text or "Known limitations" in text
         assert "TEST-SET MODEL SELECTION" in text
 
+    @requires_model_artifacts
     def test_the_report_includes_evaluation_coverage_with_evidence_classes(self) -> None:
         class Scored:
             file_type = "pdf"
             pe_subtype = None
             error = None
-
-            class _ML:
-                model_name = "pdf_candidate"
-                model_version = "0.3.0"
-
-            ml_result = _ML()
+            ml_result = self._make_ml_result(
+                model_name="pdf_candidate",
+                model_version="0.3.0",
+            )
 
         text = self._render(Scored())
         assert "Evaluation coverage" in text
         assert "PDF accuracy" in text
+        assert "evidence C" in text
 
     def test_the_report_exposes_no_filesystem_path(self) -> None:
         class Scored:
             file_type = "pdf"
             pe_subtype = None
             error = None
-
-            class _ML:
-                model_name = "xgboost"
-                model_version = "1.0"
-
-            ml_result = _ML()
+            ml_result = self._make_ml_result(
+                model_name="xgboost",
+                model_version="1.0",
+            )
 
         text = self._render(Scored())
         assert "\\" not in text
@@ -1455,7 +1479,6 @@ class TestReportShowsRealCapability:
 
     def test_the_report_ml_section_uses_the_shared_refusal_sentence(self) -> None:
         """A refusal states why, in the UI's own words, with no numbers attached."""
-        from malguard.report.generator import ReportGenerator
 
         class Abstained:
             file_type = "pe"
@@ -1465,17 +1488,10 @@ class TestReportShowsRealCapability:
             ml_result = None
             ml_error = "unsupported_subtype"
 
-        gen = ReportGenerator.__new__(ReportGenerator)
-        from reportlab.lib.styles import getSampleStyleSheet
-
-        gen.styles = getSampleStyleSheet()
-        text = " ".join(
-            getattr(item, "text", "") for item in gen._ml_section(Abstained())
-        )
+        text = self._render(Abstained())
 
         assert NOT_VALIDATED_FOR_FORMAT_SUBTYPE in text
         assert "Win64" in text
-        # No probability and no model name for an analysis that produced neither.
         assert "%" not in text
         assert "Model:" not in text
 

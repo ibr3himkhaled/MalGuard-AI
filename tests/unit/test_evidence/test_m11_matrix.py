@@ -193,7 +193,7 @@ class TestLifecycleWithoutFabrication:
 
 
 class TestSyntheticVectorHostility:
-    def _run(self, features: dict, job_id: str, cleaned_job, stubbed_ml, monkeypatch=None):
+    def _run(self, features: dict, job_id: str, cleaned_job, stubbed_ml, file_type: str = "pdf"):
         outcome = _outcome(
             ok=True,
             features=features,
@@ -207,7 +207,7 @@ class TestSyntheticVectorHostility:
             },
         )
         executor = AnalysisExecutor(pool=_FakePool(outcome))
-        job = cleaned_job(job_id)
+        job = cleaned_job(job_id, file_type=file_type)
         payload = executor._execute(job, _context(job.analysis_id), _queue())
         return payload, _fetch(job.analysis_id)
 
@@ -225,12 +225,12 @@ class TestSyntheticVectorHostility:
     ) -> None:
         """P: NaN/inf/extremes hostile to the math but not to the pipeline."""
         features = {"entropy": float("nan"), "plus_inf": float("inf")}
-        payload, saved = self._run(features, "m11-p-nan", cleaned_job, stubbed_ml)
+        payload, saved = self._run(features, "m11-p-nan", cleaned_job, stubbed_ml, file_type="universal")
         assert payload["status"] == "completed"
         assert saved.feature_diagnostics["non_finite_count"] >= 1
-        # The verdict came from the (stubbed) model input, and the diagnostics
-        # stage changed nothing about it.
-        assert saved.verdict == "malicious"
+        # The evidence-derived outcome is unchanged by the hostile vector; the
+        # advisory stub cannot make it malicious.
+        assert saved.verdict == "low_risk"
 
     def test_inference_failure_after_extraction_keeps_static_risk(
         self, stubbed_ml, cleaned_job, monkeypatch
@@ -242,7 +242,7 @@ class TestSyntheticVectorHostility:
             lambda *a, **k: 1 / 0,  # any unexpected failure
         )
         features = {"entropy": 7.5}
-        payload, saved = self._run(features, "m11-q-infer", cleaned_job, stubbed_ml)
+        payload, saved = self._run(features, "m11-q-infer", cleaned_job, stubbed_ml, file_type="universal")
         assert payload["status"] == "completed"
         assert saved.ml_result is None
         assert saved.risk_result.score == 15.0

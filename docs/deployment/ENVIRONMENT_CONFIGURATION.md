@@ -27,7 +27,7 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `MALGUARD_DATABASE_URL` | *(unset)* | SQLite file URL. Takes precedence over `MALGUARD_DATA_DIR`. |
-| `MALGUARD_DATA_DIR` | `./data` | Directory holding `malguard.db` when `DATABASE_URL` is unset. |
+| `MALGUARD_DATA_DIR` | *(platform default)* | Directory holding `malguard.db` when `DATABASE_URL` is unset. Defaults to `%LOCALAPPDATA%\MalGuard\database` on Windows and `<repo>/data` elsewhere. Relative values resolve against the repo. |
 | `MALGUARD_DATABASE_BUSY_TIMEOUT_MS` | `5000` | SQLite busy timeout. |
 | `MALGUARD_DATABASE_SQLITE_WAL` | `true` | Enable WAL. |
 | `MALGUARD_MIGRATE_ON_STARTUP` | `true` (forced to `false` by the container entrypoint) | Whether startup migrates a populated database. The entrypoint overrides it. |
@@ -50,7 +50,8 @@ See `DATABASE_OPERATIONS.md` §2.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `MALGUARD_UPLOAD_DIR` | `./uploads` | Upload staging area. |
-| `MALGUARD_QUARANTINE_DIR` | `./quarantine` | Quarantine area. **Note:** enforcement is not implemented; see `SECURITY_LIMITATIONS.md` §2. |
+| `MALGUARD_QUARANTINE_DIR` | `./quarantine` | Quarantine area. |
+| `MALGUARD_QUARANTINE_MALICIOUS` | `false` | Copy a `malicious` upload into the quarantine directory before `cleanup_upload` removes the upload-area copy. Opt-in retention policy; see `SECURITY_LIMITATIONS.md` §2. |
 | `MALGUARD_MODEL_DIR` | `./models` | Model binaries (mounted read-only in Compose). |
 | `MALGUARD_DATASET_DIR` | `./datasets` | Dataset root. |
 | `MALGUARD_REPORT_DIR` | `./reports` | Generated reports. |
@@ -64,9 +65,9 @@ See `DATABASE_OPERATIONS.md` §2.
 | --- | --- |
 | `MALGUARD_MAX_UPLOAD_SIZE_MB` | `200` |
 | `MALGUARD_MAX_ARCHIVE_DEPTH` | `5` |
-| `MALGUARD_MAX_ARCHIVE_ENTRIES` | `10000` |
+| `MALGUARD_MAX_ARCHIVE_ENTRIES` | `1000` |
 | `MALGUARD_MAX_TOTAL_EXTRACTED_MB` | `512` |
-| `MALGUARD_MAX_DECOMPRESSION_RATIO` | `100` |
+| `MALGUARD_MAX_DECOMPRESSION_RATIO` | `20` |
 | `MALGUARD_ARCHIVE_TIME_BUDGET_SECONDS` | `15.0` |
 
 ---
@@ -92,7 +93,7 @@ See `DATABASE_OPERATIONS.md` §2.
 | `MALGUARD_SESSION_COOKIE_NAME` | `malguard_session` | |
 | `MALGUARD_CSRF_COOKIE_NAME` | `malguard_csrf` | |
 | `MALGUARD_COOKIE_SAME_SITE` | `lax` | `none` requires `MALGUARD_COOKIE_SECURE=true`. |
-| `MALGUARD_COOKIE_SECURE` | `false` | **Set true behind TLS.** |
+| `MALGUARD_COOKIE_SECURE` | `true` | Set false only for local HTTP development. **`env=production` + false → startup fails;** terminate TLS in front of the application and leave this true. |
 | `MALGUARD_CORS_ALLOWED_ORIGINS` | `http://127.0.0.1:8000,http://localhost:8000` | Comma-separated. Empty string = same-origin only. |
 | `MALGUARD_CORS_ALLOW_CREDENTIALS` | `true` | `*` origin with credentials → **startup fails**. |
 | `MALGUARD_TRUSTED_PROXIES` | *(empty)* | |

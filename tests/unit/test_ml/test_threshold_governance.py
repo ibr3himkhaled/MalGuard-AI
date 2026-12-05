@@ -37,7 +37,13 @@ def _ml(**overrides) -> MLResult:
     return MLResult(**values)
 
 
-def _result(ml: MLResult | None, *, stored_verdict: str | None = None) -> AnalysisResult:
+def _result(
+    ml: MLResult | None,
+    *,
+    stored_verdict: str | None = None,
+    risk_level: str = "medium",
+    risk_score: float = 29.9,
+) -> AnalysisResult:
     return AnalysisResult(
         file_name="TreeSize.exe",
         file_type="pe",
@@ -45,7 +51,7 @@ def _result(ml: MLResult | None, *, stored_verdict: str | None = None) -> Analys
         file_size=1,
         is_malicious=None,
         ml_result=ml,
-        risk_result=RiskResult(score=29.9, level="medium"),
+        risk_result=RiskResult(score=risk_score, level=risk_level),
         explanation="",
         features={},
         started_at=datetime.now(timezone.utc),
@@ -268,24 +274,39 @@ def test_apply_decision_marks_an_advisory_prediction_without_erasing_it() -> Non
 # ------------------------------------------------------------------ verdict
 
 
-def test_an_advisory_benign_prediction_is_inconclusive_not_benign() -> None:
+def test_an_advisory_benign_prediction_does_not_become_benign() -> None:
     result = _result(_ml(prediction=0))
-    assert result.verdict == "inconclusive"
+    # The medium static risk stands on its own; the advisory model neither
+    # clears it nor is consulted to decide it.
+    assert result.verdict == "suspicious"
+    assert result.verdict != "benign"
     assert result.ml_result is not None
     assert result.ml_result.prediction == 0
     assert result.verdict_reason
 
 
-def test_an_advisory_malicious_prediction_is_inconclusive_not_malicious() -> None:
+def test_an_advisory_malicious_prediction_does_not_become_malicious() -> None:
     result = _result(_ml(prediction=1))
-    assert result.verdict == "inconclusive"
+    # Evidence-derived outcome (medium static risk), never the model opinion.
+    assert result.verdict == "suspicious"
+    assert result.verdict != "malicious"
     assert result.ml_result is not None
     assert result.ml_result.prediction == 1
 
 
-def test_an_enforced_prediction_sets_the_system_verdict() -> None:
+def test_an_enforced_prediction_is_governed_by_evidence() -> None:
+    # An enforced malicious answer is terminal; an enforced benign answer
+    # still cannot clear measured medium-risk static evidence.
     assert _result(_ml(prediction=1, enforcement_eligible=True)).verdict == "malicious"
-    assert _result(_ml(prediction=0, enforcement_eligible=True)).verdict == "benign"
+    assert _result(_ml(prediction=0, enforcement_eligible=True)).verdict == "suspicious"
+    assert (
+        _result(
+            _ml(prediction=0, enforcement_eligible=True),
+            risk_level="low",
+            risk_score=5.0,
+        ).verdict
+        == "benign"
+    )
 
 
 def test_a_stored_inconclusive_verdict_survives_a_reload() -> None:
@@ -333,7 +354,7 @@ def test_governance_and_verdict_survive_a_database_reload() -> None:
     assert restored is not None
     # The stored system verdict is what was decided at analysis time, not a
     # verdict re-derived from the persisted advisory prediction on read.
-    assert restored.verdict == "inconclusive"
+    assert restored.verdict == "suspicious"
     assert restored.ml_result is not None
     assert restored.ml_result.prediction == 1
     assert restored.ml_result.threshold == 0.4173818315437171
@@ -341,6 +362,37 @@ def test_governance_and_verdict_survive_a_database_reload() -> None:
     assert restored.ml_result.enforcement_eligible is False
     assert restored.ml_result.effective_enforcement_mode == "report_only"
     assert restored.ml_result.experimental is True
+
+
+def test_incomplete_governance_metadata_cannot_redecide_the_stored_outcome() -> None:
+    """A reload with an incomplete governance dictionary is still governed by
+    the outcome recorded at analysis time: the advisory prediction stays
+    visible, but no reconstructed eligibility can turn low risk into benign."""
+    from uuid import uuid4
+
+    from malguard.api.analysis_store import AnalysisStore, analysis_store
+
+    analysis_id = str(uuid4())
+    result = _result(_ml(prediction=0, confidence=0.02), risk_level="low", risk_score=5.0)
+    # Missing threshold, eligibility and maturity keys: exactly the legacy /
+    # truncated shape a partially written sidecar produces.
+    result.ml_governance = {"effective_enforcement_mode": "report_only"}
+    analysis_store.create(
+        analysis_id,
+        file_name=result.file_name,
+        file_type=result.file_type,
+        sha256=result.sha256,
+        file_size=result.file_size,
+    )
+    analysis_store.save(analysis_id, result)
+
+    restored = AnalysisStore().get(analysis_id)
+    assert restored is not None
+    assert restored.verdict == "low_risk"
+    assert restored.verdict != "benign"
+    assert restored.ml_result is not None
+    assert restored.ml_result.prediction == 0
+    assert restored.ml_result.effective_enforcement_mode == "report_only"
 
 
 def test_the_api_response_exposes_threshold_and_enforcement_separately() -> None:
@@ -360,7 +412,7 @@ def test_the_api_response_exposes_threshold_and_enforcement_separately() -> None
     assert response.ml_calibration_status == "not_recorded"
     assert response.ml_enforcement_eligible is False
     assert response.ml_configured_enforcement_mode == ""
-    assert response.verdict == "inconclusive"
+    assert response.verdict == "suspicious"
     assert response.verdict_reason
 
 

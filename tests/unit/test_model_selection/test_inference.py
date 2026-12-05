@@ -9,7 +9,6 @@ pytestmark = requires_model_artifacts
 
 from unittest.mock import patch
 
-import pytest
 
 from malguard.execution.executor import AnalysisExecutor
 from malguard.ml.model_selection import ModelSelectionManager

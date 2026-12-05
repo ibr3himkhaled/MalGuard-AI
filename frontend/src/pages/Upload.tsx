@@ -34,6 +34,8 @@ function sleep(ms: number): Promise<void> {
 function mlScoringLabel(format: CapabilityFormat): string {
   switch (format.ml_state) {
     case 'selected': return 'Selected'
+    case 'dedicated': return 'Dedicated service'
+    case 'partial': return 'Partial — PowerShell only'
     case 'eligible': return 'Eligible — no model selected'
     case 'candidate': return 'Report only'
     case 'insufficient_evidence': return 'Static analysis only'
@@ -47,6 +49,8 @@ function mlScoringLabel(format: CapabilityFormat): string {
 function mlTone(state: string): 'neutral' | 'success' | 'warning' {
   switch (state) {
     case 'selected': return 'success'
+    case 'dedicated': return 'success'
+    case 'partial': return 'warning'
     case 'candidate': return 'warning'
     default: return 'neutral'
   }
@@ -66,6 +70,17 @@ function enforcementLabel(mode: string | null | undefined): string {
   if (normalized === 'report_only') return 'Report only'
   if (normalized === 'enforced') return 'Enforced'
   return mode
+}
+
+function formatVersion(version: string | null | undefined): string {
+  if (!version) return '—'
+  let stripped = version.replace(/^0\./, '')
+  const parts = stripped.split('.')
+  while (parts.length < 3) {
+    stripped += '.0'
+    parts.push('0')
+  }
+  return stripped
 }
 
 function uploadErrorMessage(error: unknown, maxUploadMb: number | undefined): string {
@@ -303,11 +318,13 @@ export default function Upload() {
                 <thead>
                   <tr>
                     <th scope="col">Format</th>
-                    <th scope="col">Extensions</th>
-                    <th scope="col">Static analysis</th>
-                    <th scope="col">ML scoring</th>
-                    <th scope="col">Model in use</th>
-                    <th scope="col" className="text-right w-24">Enforcement</th>
+                    <th scope="col">Supported Extensions</th>
+                    <th scope="col">Static Analysis</th>
+                    <th scope="col">ML Scoring</th>
+                    <th scope="col">Model in Use</th>
+                    <th scope="col">Algorithm / Version</th>
+                    <th scope="col">Enforcement Mode</th>
+                    <th scope="col">Model Maturity</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -333,24 +350,31 @@ export default function Upload() {
                           <span className="text-muted-foreground">Not available</span>
                         )}
                       </td>
-                      <td>
+                      <td
+                        title={
+                          format.ml_state === 'partial'
+                            ? 'ML scoring available for PowerShell scripts only; other script extensions are static-analysis only.'
+                            : format.ml_state === 'dedicated'
+                              ? 'ML scoring through a dedicated inference service outside the central model registry.'
+                              : undefined
+                        }
+                      >
                         <StatusBadge tone={mlTone(format.ml_state)}>
                           {mlScoringLabel(format)}
                         </StatusBadge>
                       </td>
                       <td className="min-w-0">
-                        {format.ml_state === 'selected' ? (
-                          <>
-                            <div className="font-medium text-foreground">{format.ml_candidate ?? '—'}</div>
-                            <div className="text-[11px] font-mono text-text-subtle">
-                              {format.ml_algorithm ?? '—'} · v{format.ml_version ?? '—'}
-                            </div>
-                            {format.enforcement_mode && (
-                              <div className="text-[11px] text-text-subtle">
-                                Enforcement: {enforcementLabel(format.enforcement_mode)}
-                              </div>
-                            )}
-                          </>
+                        {format.ml_state === 'selected' || format.ml_state === 'dedicated' || format.ml_state === 'partial' ? (
+                          <div className="font-medium text-foreground">{format.ml_candidate ?? '—'}</div>
+                        ) : (
+                          <span className="text-text-subtle">—</span>
+                        )}
+                      </td>
+                      <td className="min-w-0">
+                        {format.ml_state === 'selected' || format.ml_state === 'dedicated' || format.ml_state === 'partial' ? (
+                          <div className="text-[11px] font-mono text-text-subtle">
+                            {format.ml_algorithm ?? '—'} · v{formatVersion(format.ml_version)}
+                          </div>
                         ) : (
                           <span className="text-text-subtle">—</span>
                         )}
@@ -358,11 +382,20 @@ export default function Upload() {
                       <td className="text-right text-[12px] text-text-subtle">
                         {format.enforcement_mode ? enforcementLabel(format.enforcement_mode) : '—'}
                       </td>
+                      <td className="text-[12px] text-text-subtle">
+                        {format.experimental ? (
+                          <span className="text-warning">Experimental</span>
+                        ) : format.experimental === false ? (
+                          <span className="text-muted-foreground">Production</span>
+                        ) : (
+                          <span className="text-muted-foreground">Not specified</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                   {formats.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="text-text-subtle">
+                      <td colSpan={8} className="text-text-subtle">
                         No supported formats recorded.
                       </td>
                     </tr>

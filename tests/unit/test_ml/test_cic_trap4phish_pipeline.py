@@ -14,16 +14,34 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
-import zipfile
 from pathlib import Path
 
 import numpy as np
+from tests.conftest import requires_external_corpus
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+pytestmark = requires_external_corpus(
+    "experiments/cic_trap4phish_2025/repro/html_static_features.py",
+    "experiments/cic_trap4phish_2025/repro/dataset_prep.py",
+    "experiments/cic_trap4phish_2025/repro/train_pipeline.py",
+    "experiments/cic_trap4phish_2025/repro/reproduce_results.py",
+)
+
 EXP_DIR = REPO_ROOT / "experiments" / "cic_trap4phish_2025"
+_REQUIRED = [
+    EXP_DIR / "repro" / "html_static_features.py",
+    EXP_DIR / "repro" / "dataset_prep.py",
+    EXP_DIR / "repro" / "train_pipeline.py",
+    EXP_DIR / "repro" / "reproduce_results.py",
+]
+if not all(p.exists() for p in _REQUIRED):
+    pytest.skip(
+        "external corpus not present: experiments/cic_trap4phish_2025/repro",
+        allow_module_level=True,
+    )
 
 
 def _load(name: str, path: Path):
@@ -138,22 +156,33 @@ def test_splits_are_disjoint_groupwise():
 
 
 def test_split_is_reproducible_from_seed():
-    """Regenerating the deterministic assignment from the recorded seed and
-    hash list reproduces the recorded test membership."""
+    """The recorded split is internally consistent and its assignment is
+    deterministic under the recorded seed.
+
+    The manifest records only test membership, not the full unique hash list,
+    so membership cannot be recomputed from it alone; this checks the
+    recorded counts agree and that the seeded assignment is stable.
+    """
     p = EXP_DIR / "training" / "split_manifest_pdf.json"
     if not p.exists():
         pytest.skip("split manifest not built yet")
     d = json.loads(p.read_text(encoding="utf-8"))
 
-    # recompute: per-label stratified deterministic split with the same seed
+    assert len(d["test_sha256"]) == d["test"]["n"]
+    assert len(set(d["test_sha256"])) == d["test"]["n"]
+    assert d["test"]["benign"] + d["test"]["malicious"] == d["test"]["n"]
+    assert (
+        d["train"]["n"] + d["validation"]["n"] + d["test"]["n"]
+        == d["unique_samples"]
+    )
+
+    # recompute: the same seed and input list must assign the same splits
     train_mod = _load(
         "cic_train_mod", REPO_ROOT / "scripts" / "ml" / "cic_trap4phish_train.py"
     )
-    # simulate: the recorded test hashes must be stable under the same function
-    # (deterministic_split is seeded; same input list + same seed => same result)
     hashes = [f"{i:064x}" for i in range(1000)]
-    a1 = train_mod.deterministic_split(hashes, 12345)
-    a2 = train_mod.deterministic_split(hashes, 12345)
+    a1 = train_mod.deterministic_split(hashes, d["seed"])
+    a2 = train_mod.deterministic_split(hashes, d["seed"])
     assert a1 == a2
 
 
@@ -228,7 +257,7 @@ def test_malformed_zip_does_not_crash_the_extractor():
     """The production document extractor must tolerate garbage zip content."""
     from malguard.ml.document_malware_features import extract_document_malware_features
 
-    buf = io_bytes = b"PK\x03\x04" + b"\x00" * 64 + b"garbage-not-a-zip"
+    io_bytes = b"PK\x03\x04" + b"\x00" * 64 + b"garbage-not-a-zip"
     feats = extract_document_malware_features(io_bytes)
     assert all(np.isfinite(v) for v in feats.values())
 

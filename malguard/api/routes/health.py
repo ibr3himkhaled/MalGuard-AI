@@ -8,12 +8,25 @@ from fastapi import APIRouter, Response
 from config.settings import settings
 from malguard.api.analysis_store import analysis_store
 from malguard.common.utils.file_utils import safe_ensure_dir
+from malguard.common.utils.logger import get_logger
 from malguard.db.bootstrap import database_status
 from malguard.ml.registry.model_registry import ModelRegistry
 
 router = APIRouter(tags=["health"])
 
-SERVICE_VERSION = "0.1.0"
+logger = get_logger("routes.health")
+
+SERVICE_VERSION = "3.0.0"
+
+
+def _failed(check: str, exc: Exception) -> dict:
+    """Log the failure and return only its class name.
+
+    Exception messages routinely contain absolute paths or DSNs, and the
+    detailed health payload is designed to be safe to republish.
+    """
+    logger.exception("health check failed: %s", check)
+    return {"ok": False, "detail": type(exc).__name__}
 
 
 def _check_model() -> dict:
@@ -34,7 +47,7 @@ def _check_model() -> dict:
             if record.get("is_active")
         ]
     except Exception as exc:
-        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
+        return _failed("model", exc)
     if not active:
         return {"ok": False, "detail": "no active model registered in the production registry"}
     return {
@@ -52,7 +65,7 @@ def _check_storage(upload_dir: Path) -> dict:
         probe.write_bytes(b"ok")
         probe.unlink()
     except Exception as exc:
-        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
+        return _failed("storage", exc)
     # No path. The write probe above is what proves the directory is usable, and
     # ``/health`` is authenticated today but is also the payload most likely to
     # be republished on a status page -- where "/srv/data/uploads is fine" is
@@ -68,7 +81,7 @@ def _check_history() -> dict:
             "in_flight_analyses": analysis_store.pending_count(),
         }
     except Exception as exc:
-        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
+        return _failed("history", exc)
 
 
 def _check_database() -> dict:
@@ -84,7 +97,7 @@ def _check_database() -> dict:
     try:
         return database_status()
     except Exception as exc:  # pragma: no cover - database_status catches its own
-        return {"ok": False, "backend": "unknown", "detail": f"{type(exc).__name__}: {exc}"}
+        return {**_failed("database", exc), "backend": "unknown"}
 
 
 def _check_reports() -> dict:
@@ -97,7 +110,7 @@ def _check_reports() -> dict:
         report_dir = settings.report_path
         return {"ok": True, "persisted": report_dir.is_dir()}
     except Exception as exc:
-        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
+        return _failed("reports", exc)
 
 
 def _build_checks() -> dict[str, dict]:

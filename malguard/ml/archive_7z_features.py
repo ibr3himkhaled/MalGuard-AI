@@ -10,10 +10,12 @@ bytes.
 from __future__ import annotations
 
 import math
+import struct
+import zlib
 from pathlib import Path
-from typing import Any
 
 from malguard.common.types import FeatureAccumulator, FeatureVector
+from malguard.security.limits import ArchiveBudget, ArchiveExtractionStatus
 
 SUSPICIOUS_FILENAMES: tuple[str, ...] = (
     "password",
@@ -54,6 +56,22 @@ def extract_sevenzip_features(file_path: Path) -> FeatureVector:
     Returns a dict matching ``SEVENZIP_FEATURE_NAMES`` exactly, in order.
     Every value is a finite float.
     """
+    return extract_sevenzip_features_with_status(file_path)[0]
+
+
+def extract_sevenzip_features_with_status(
+    file_path: Path,
+) -> tuple[FeatureVector, ArchiveExtractionStatus]:
+    """Extract 7Z features plus the authoritative completeness status.
+
+    ``py7zr`` decodes and materialises the whole header inside
+    ``SevenZipFile.__init__`` and exposes no incremental member iterator, so a
+    strict pre-materialisation bound is not available from the library. What is
+    bounded is the container itself (the worker's per-format size preflight)
+    and this walk: every decoded member is charged to the shared
+    :class:`ArchiveBudget` before its metadata is used. A spent budget is
+    reported as ``truncated`` with its reason.
+    """
     features: FeatureAccumulator = {name: 0.0 for name in _FEATURE_NAMES}
     try:
         raw_size = file_path.stat().st_size
@@ -61,15 +79,16 @@ def extract_sevenzip_features(file_path: Path) -> FeatureVector:
         raw_size = 0
     features["sevenzip_file_size_log1p"] = _log1p(raw_size)
     features["sevenzip_archive_readable"] = 0.0
+    status = ArchiveExtractionStatus()
+    budget = ArchiveBudget(raw_size)
 
     try:
         import py7zr  # type: ignore
 
         with py7zr.SevenZipFile(file_path, "r") as szf:
             features["sevenzip_archive_readable"] = 1.0
-            names = list(szf.getnames())
-            entry_count = len(names)
-
+            status = ArchiveExtractionStatus(readable=True)
+            entry_count = 0
             directory_count = 0
             file_count = 0
             encrypted_count = 0
@@ -111,37 +130,53 @@ def extract_sevenzip_features(file_path: Path) -> FeatureVector:
             except Exception:
                 pass
 
-            # Iterate members for entry-level stats. py7zr may not expose
-            # per-member sizes without listing; use getnames()+archiveinfo.
             try:
                 archive_info = szf.archiveinfo
-                if archive_info is not None:
-                    start_header_size = getattr(archive_info, "start_header_size", 0) or 0
-                    # Compressed size bounds are not always available; use
-                    # declared sizes where present.
-                    if getattr(archive_info, "is_solid", False):
-                        solid_archive = 1
+                if archive_info is not None and getattr(archive_info, "is_solid", False):
+                    solid_archive = 1
             except Exception:
                 pass
 
-            for name in names:
-                stem = Path(name).stem
-                ext = Path(name).suffix.lower()
+            # The header is already materialised by the constructor; this loop
+            # is the bounded part. Every member is charged, including
+            # directories and symlinks, so a padded listing cannot look
+            # complete.
+            for info in szf.list():
+                if not budget.within_time_budget():
+                    break
+                is_dir = bool(getattr(info, "is_directory", False))
+                is_file = bool(getattr(info, "is_file", False))
+                declared = (
+                    int(getattr(info, "uncompressed", 0) or 0) if is_file else 0
+                )
+                if not budget.count_entry(info.filename, declared):
+                    break
+                entry_count += 1
 
-                # py7zr getnames() returns all entries including dirs; treat
-                # names ending in / as directories.
-                if name.endswith("/"):
+                name = info.filename
+                if is_dir:
                     directory_count += 1
+                    continue
+                if not is_file:
+                    # Symlink/special member: charged, but no content stats.
                     continue
                 file_count += 1
 
-                # Encryption: best effort via py7zr member metadata where
-                # available; otherwise unknown (counted as not encrypted to
-                # avoid fabricating evidence).
+                stem = Path(name).stem
+                ext = Path(name).suffix.lower()
                 if ext in EXECUTABLE_EXTS:
                     executable_count += 1
                 if ext in SCRIPT_EXTS:
                     script_count += 1
+
+                comp_size = int(getattr(info, "compressed", 0) or 0)
+                dec_size = declared
+                if comp_size > max_compressed:
+                    max_compressed = comp_size
+                if dec_size > max_declared:
+                    max_declared = dec_size
+                total_declared += dec_size
+                total_compressed += comp_size
 
                 if name.startswith("/") or (len(name) > 1 and name[1] == ":"):
                     absolute_path_count += 1
@@ -152,8 +187,6 @@ def extract_sevenzip_features(file_path: Path) -> FeatureVector:
                     duplicate_filename_count += 1
                 seen_names.add(name)
 
-            # Declare observed archive-level stats even when per-member sizes
-            # are unavailable (0s are honest measurements of "not reported").
             features["sevenzip_entry_count"] = float(entry_count)
             features["sevenzip_directory_count"] = float(directory_count)
             features["sevenzip_file_count"] = float(file_count)
@@ -179,10 +212,48 @@ def extract_sevenzip_features(file_path: Path) -> FeatureVector:
     except ImportError:
         features["sevenzip_archive_readable"] = 0.0
     except Exception:
-        pass
+        # An encrypted 7z header is still a genuine 7z container. The 32-byte
+        # start header is not encrypted, so its CRC and bounds are verifiable
+        # without a password or any unpacking. Member-level features are
+        # genuinely unavailable, so the status withholds the model instead of
+        # letting it score fabricated zeros.
+        if _start_header_valid(file_path):
+            features["sevenzip_archive_readable"] = 1.0
+            status = ArchiveExtractionStatus(
+                readable=True,
+                truncated=True,
+                reason="sevenzip_header_encrypted_or_unreadable",
+            )
+        else:
+            status = ArchiveExtractionStatus()
 
-    features["sevenzip_limits_truncated"] = 0.0
-    return _finalize(features)
+    features["sevenzip_limits_truncated"] = 1.0 if budget.truncated else 0.0
+    if budget.truncated:
+        status = ArchiveExtractionStatus(
+            readable=True, truncated=True, reason=budget.reason
+        )
+    return _finalize(features), status
+
+
+def _start_header_valid(file_path: Path) -> bool:
+    """Validate the unencrypted 7z start header within fixed bounds."""
+    try:
+        with open(file_path, "rb") as handle:
+            head = handle.read(32)
+        if len(head) < 32 or head[:6] != b"7z\xbc\xaf\x27\x1c":
+            return False
+        start_crc = struct.unpack("<I", head[8:12])[0]
+        calculated = zlib.crc32(head[12:32]) & 0xFFFFFFFF
+        next_offset = struct.unpack("<Q", head[12:20])[0]
+        next_size = struct.unpack("<Q", head[20:28])[0]
+        file_size = file_path.stat().st_size
+        return (
+            start_crc == calculated
+            and 0 < next_size <= 16 * 1024 * 1024
+            and 32 + next_offset + next_size <= file_size
+        )
+    except Exception:
+        return False
 
 
 def _finalize(features: FeatureAccumulator) -> FeatureVector:

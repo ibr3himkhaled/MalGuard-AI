@@ -44,4 +44,4 @@ class ELFEmberAnalyzer(BaseAnalyzer):
         # Extract EMBER2024 ELF features
         features = extract_ember_elf_features(data)
 
-        return features
+        return features  # type: ignore[return-value]

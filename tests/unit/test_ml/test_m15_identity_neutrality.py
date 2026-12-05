@@ -284,7 +284,9 @@ def test_same_file_two_executions_two_identities_identical_outcomes(
     assert short.risk_result.score == long.risk_result.score
     assert short.risk_result.level == long.risk_result.level
     assert short.risk_result.breakdown == long.risk_result.breakdown
-    assert short.verdict == long.verdict == "benign"
+    # The stub model is advisory, so low static risk stays ``low_risk``: the
+    # point is that both identities get the same outcome, not that it is clean.
+    assert short.verdict == long.verdict == "low_risk"
 
     # -- extraction provenance classes identical
     assert (

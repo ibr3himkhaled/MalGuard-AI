@@ -1,5 +1,6 @@
 # Suspicious Python - download, write, execute chain
 import base64
+import os
 import subprocess
 import urllib.request
 

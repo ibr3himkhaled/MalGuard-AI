@@ -15,7 +15,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CSS = ROOT / "malguard/dashboard/static/css/app.css"
+STYLESHEETS: tuple[Path, ...] = (
+    ROOT / "malguard/dashboard/static/css/app.css",
+    ROOT / "malguard/dashboard/static/css/malguard.components.css",
+)
+CSS = STYLESHEETS[0]
 TEMPLATES = ROOT / "malguard/dashboard/templates"
 SCRIPTS = ROOT / "malguard/dashboard/static/js"
 
@@ -117,7 +121,12 @@ def main() -> int:
     if not CSS.exists():
         print(f"FAIL  {CSS} does not exist -- build the stylesheet first")
         return 1
-    built = selectors_in(CSS.read_text(encoding="utf-8"))
+    built: set[str] = set()
+    for sheet in STYLESHEETS:
+        if sheet.exists():
+            built |= selectors_in(sheet.read_text(encoding="utf-8"))
+    if len(STYLESHEETS) > 1:
+        print(f"  sheets checked: {len(STYLESHEETS)}")
 
     used: set[str] = set()
     for path in sorted(TEMPLATES.glob("*.html")):

@@ -23,8 +23,8 @@ from malguard.ml.model_selection import PRODUCTION_ROUTES
 
 REPO_ROOT = _repo_root()
 
-APK_ARTIFACT = REPO_ROOT / "experiments" / "apk_candidate" / "v030" / "apk_candidate_v0.3.0.joblib"
-APK_SIDECAR = REPO_ROOT / "experiments" / "apk_candidate" / "v030" / "apk_candidate_v0.3.0.json"
+APK_ARTIFACT = REPO_ROOT / "experiments" / "apk_candidate_v0.3.0.joblib"
+APK_SIDECAR = REPO_ROOT / "experiments" / "apk_candidate_v0.3.0.json"
 SCRIPT_ARTIFACT = (
     REPO_ROOT / "experiments" / "exp-009-script-model" / "powershell_candidate_v0.1.0.joblib"
 )
@@ -82,6 +82,25 @@ def test_apk_capability_static_analysis_independent():
     # the capability registry in build_capabilities. The note must not claim
     # static analysis is unavailable.
     assert "static analysis only" not in cap.note.lower() or "static analysis always available" in cap.note.lower()
+
+
+@needs_artifacts
+def test_apk_model_capability_feeds_the_report_renderer():
+    """The APK model that scored the file is the one the report describes."""
+    from malguard.ml.capability_view import capability_view
+    from malguard.ml.dedicated_inference import apk_model_capability
+    from malguard.ml.inference import model_capability
+
+    capability = apk_model_capability()
+    assert capability is not None
+    assert capability.artifact_state == "verified"
+    assert capability.is_experimental is True
+
+    via_name = model_capability("apk_candidate_v0.3.0", "0.3.0")
+    assert via_name is not None
+    view = capability_view(via_name)
+    assert "APK" in view.headline or "apk" in view.coverage_scope.lower()
+    assert view.model
 
 
 # ---------------------------------------------------------------------------

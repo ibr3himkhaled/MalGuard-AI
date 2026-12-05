@@ -65,6 +65,21 @@ def _log_startup() -> None:
     )
     print(resolved.describe(), flush=True)
 
+    # One schema line for every startup method, so a run against the wrong file
+    # shows up before it serves. A missing SQLite file is reported, not created:
+    # --check-only is a diagnostic, not a first run.
+    target_missing = bool(
+        resolved.is_sqlite and resolved.path is not None and not resolved.path.exists()
+    )
+    status: dict[str, object] = {}
+    if target_missing:
+        print(f"database schema    : missing ({resolved.path}); not created", flush=True)
+    else:
+        status = database_status()
+        revision = status.get("schema_revision") or "(unstamped)"
+        current = "yes" if status.get("schema_current") else "no"
+        print(f"database schema    : revision={revision} current={current}", flush=True)
+
     if not settings.secret_key:
         # Not fatal: the app generates an ephemeral one and logs loudly, so an
         # operator can still reach the health endpoint and diagnose. Sessions
@@ -73,7 +88,7 @@ def _log_startup() -> None:
             "MALGUARD_SECRET_KEY is not set; sessions and CSRF tokens will not "
             "survive a restart. Set it before serving real traffic."
         )
-    if not settings.migrate_on_startup:
+    if not settings.migrate_on_startup and status and not status.get("schema_current", True):
         status = database_status()
         if not status.get("schema_current", True):
             logger.warning(

@@ -376,6 +376,7 @@ def _build_capabilities_uncached() -> dict[str, Any]:
                 "ineligible_reason": candidate.ineligible_reason,
                 "report_only": candidate.report_only,
                 "status": candidate.status,
+                "experimental": candidate.experimental,
                 "display_status": _display_status(
                     candidate, selected_candidate_id
                 ),
@@ -404,6 +405,11 @@ def _build_capabilities_uncached() -> dict[str, Any]:
                 ),
                 "comparison_status": selection.comparison_status if selection else None,
                 "enforcement_mode": selection.enforcement_mode if selection else None,
+                "effective_enforcement_mode": (
+                    route_selection.effective_enforcement_mode
+                ),
+                "enforcement_eligible": route_selection.enforcement_eligible,
+                "enforcement_reason": route_selection.enforcement_reason,
                 "candidate_count": len(route_selection.candidates),
                 "eligible_count": len(route_selection.eligible_candidates),
                 "selection_reason": (
@@ -485,6 +491,10 @@ def _build_capabilities_uncached() -> dict[str, Any]:
         version: str | None = None
         evidence_class: str | None = None
         enforcement_mode: str | None = None
+        effective_enforcement_mode: str | None = None
+        enforcement_eligible: bool | None = None
+        enforcement_reason: str | None = None
+        experimental: bool | None = None
         report_only = False
         note: str
 
@@ -496,6 +506,20 @@ def _build_capabilities_uncached() -> dict[str, Any]:
                 version = route_info["version"]
                 evidence_class = route_info["evidence_class"]
                 enforcement_mode = route_info["enforcement_mode"]
+                effective_enforcement_mode = route_info.get(
+                    "effective_enforcement_mode"
+                )
+                enforcement_eligible = route_info.get("enforcement_eligible")
+                enforcement_reason = route_info.get("enforcement_reason")
+                selected_cand = next(
+                    (
+                        c
+                        for c in route_info["candidates"]
+                        if c["name"] == candidate_name and c["version"] == version
+                    ),
+                    None,
+                )
+                experimental = selected_cand["experimental"] if selected_cand else None
             elif route_info["eligible_count"] > 0:
                 state = "eligible"
             elif route_info["candidates"]:
@@ -517,7 +541,9 @@ def _build_capabilities_uncached() -> dict[str, Any]:
             algorithm_name = dedicated.algorithm
             version = dedicated.model_version
             evidence_class = dedicated.evidence_class
-            enforcement_mode = dedicated.enforcement_mode
+            enforcement_mode = dedicated.configured_enforcement_mode
+            effective_enforcement_mode = dedicated.enforcement_mode
+            experimental = dedicated.experimental
             report_only = dedicated.report_only
             route_name = None  # no central route for dedicated services
 
@@ -529,7 +555,7 @@ def _build_capabilities_uncached() -> dict[str, Any]:
             note = _format_note(
                 state,
                 candidate_name,
-                enforcement_mode,
+                effective_enforcement_mode or enforcement_mode,
                 report_only=report_only,
             )
 
@@ -547,6 +573,10 @@ def _build_capabilities_uncached() -> dict[str, Any]:
                 "ml_version": version,
                 "evidence_class": evidence_class,
                 "enforcement_mode": enforcement_mode,
+                "effective_enforcement_mode": effective_enforcement_mode,
+                "enforcement_eligible": enforcement_eligible,
+                "enforcement_reason": enforcement_reason,
+                "experimental": experimental,
                 "note": note,
             }
         )

@@ -86,7 +86,7 @@ def _features_from_summary(summary: PackageSummary) -> FeatureVector:
         "relationships_parsed": summary.relationships_parsed,
         "xml_parse_warning_count": summary.xml_parse_warnings,
         "entry_count": summary.entry_count,
-        "file_count": summary.file_count,
+        "file_count": summary.file_count,  # type: ignore[dict-item]
         "directory_count": summary.directory_count,
         "total_uncompressed_size": summary.total_uncompressed,
         "max_member_compression_ratio": round(summary.max_member_ratio, 2),
@@ -95,4 +95,4 @@ def _features_from_summary(summary: PackageSummary) -> FeatureVector:
         # ------ risk-engine mapping (observations the engine already scores) ------
         "num_embedded_files": embedded_total,
         "network_indicators": summary.external_relationship_count,
-    }
+    }  # type: ignore[return-value]

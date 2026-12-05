@@ -213,7 +213,12 @@ class TestWorkerRunsJobs:
     def test_unknown_op_is_reported_rather_than_ignored(self, worker: WorkerProc) -> None:
         worker.send({"op": "teleport"})
         reply = worker.recv()
-        assert reply == {"type": "result", "ok": False, "error": "unknown op: 'teleport'"}
+        assert reply == {
+            "type": "result",
+            "ok": False,
+            "state": "error",
+            "error": "unknown op: 'teleport'",
+        }
 
     def test_per_job_limits_are_applied_and_do_not_break_the_worker(
         self, worker: WorkerProc, tmp_path: Path

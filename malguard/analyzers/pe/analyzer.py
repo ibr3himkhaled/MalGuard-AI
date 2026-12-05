@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Any
 
 from malguard.analyzers.base import BaseAnalyzer
 from malguard.analyzers.pe.context import PEExtractionContext
@@ -44,6 +45,7 @@ class PEAnalyzer(BaseAnalyzer):
         defaults_out: set[str] | None = None,
         contract_defaults_out: set[str] | None = None,
         context: PEExtractionContext | None = None,
+        evidence_out: dict[str, Any] | None = None,
     ) -> FeatureVector:
         """Static PE features, the EMBER2024 features, and the PE 1.2.0 contract.
 
@@ -108,6 +110,10 @@ class PEAnalyzer(BaseAnalyzer):
             pe_contract_features = dict(zip(PE_FEATURE_NAMES, row))
             if contract_defaults_out is not None:
                 contract_defaults_out.update(zero_filled)
+            # Display-only signature evidence (M29), handed to the caller as a
+            # side channel: the model vector is unchanged.
+            if evidence_out is not None and isinstance(_raw, dict):
+                evidence_out["authenticode"] = _raw.get("authenticode")
         except PEFeatureExtractionError as exc:
             logger.info(
                 "PE contract features unavailable for %s: %s", file_path.name, exc
@@ -134,7 +140,9 @@ class PEAnalyzer(BaseAnalyzer):
                     raw_bytes = None
             if raw_bytes:
                 try:
-                    ember_pe_features = extract_ember_pe_features(raw_bytes)
+                    ember_pe_features = extract_ember_pe_features(
+                        raw_bytes, context=context
+                    )
                 except ValueError:
                     # Not a PE buffer (no MZ signature) -- silently skip Win64 features
                     ember_pe_features = {}
@@ -230,7 +238,9 @@ class PEAnalyzer(BaseAnalyzer):
         )
 
         # Layer 3: Static analyzer indicators (30 features)
-        static_features = extract_pe_features(file_path, context=context)
+        static_features = extract_pe_features(
+            file_path, context=context, evidence_out=evidence_out
+        )
 
         # Merge all layers in precedence order (highest first):
         # 1. Win64 EMBER features (highest precedence for WIN64)

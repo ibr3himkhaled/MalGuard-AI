@@ -175,6 +175,20 @@ class UserStore:
             self._store.mutate(lambda doc: self._bump(doc, user_id, {"role": role}))
         )
 
+    def set_disabled(self, user_id: str, disabled: bool = True) -> bool:
+        """Enable or disable an account without deleting its history.
+
+        Authentication already refuses a disabled record (and the middleware
+        rejects its sessions/tokens), so this is the non-destructive way to
+        retire an account while keeping the id that owns existing analyses.
+        Callers should also revoke the account's sessions and API tokens.
+        """
+        return bool(
+            self._store.mutate(
+                lambda doc: self._bump(doc, user_id, {"disabled": bool(disabled)})
+            )
+        )
+
     def public_view(self, user: dict[str, Any]) -> dict[str, Any]:
         return {
             "id": user.get("id"),

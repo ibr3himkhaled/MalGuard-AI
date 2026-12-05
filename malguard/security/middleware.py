@@ -29,8 +29,13 @@ from starlette.types import ASGIApp, Message, Receive, Send
 from config.settings import settings
 from malguard.common.utils.logger import get_logger
 from malguard.security import csrf as csrf_module
-from malguard.security.access_control import Principal, bucket_limit, match_rule
-from malguard.security.api_tokens import api_token_store
+from malguard.security.access_control import (
+    Principal,
+    bearer_scope_allowed,
+    bucket_limit,
+    match_rule,
+)
+from malguard.security.api_tokens import api_token_store, normalise_scopes
 from malguard.security.csrf import CSRF_HEADER
 from malguard.security.rate_limit import rate_limiter
 from malguard.security.session_store import session_store, sign_sid, unsign_sid
@@ -132,6 +137,21 @@ class SecurityMiddleware:
                         "This operation requires the administrator role.",
                     ),
                 )
+            return
+
+        # Token scopes restrict bearer credentials only. Role checks above still
+        # decide what the identity may do; scopes cannot promote a role.
+        if principal is not None and not bearer_scope_allowed(principal, rule):
+            await self._send(
+                scope,
+                receive,
+                send,
+                self._error(
+                    403,
+                    "insufficient_scope",
+                    "This API token does not have the required scope.",
+                ),
+            )
             return
 
         # ---- 5. CSRF for state-changing cookie-auth requests
@@ -239,7 +259,7 @@ class SecurityMiddleware:
                 role=str(user.get("role", "analyst")),
                 auth_method="bearer",
                 token_id=str(record.get("id", "")),
-                scopes=tuple(record.get("scopes") or ()),
+                scopes=normalise_scopes(record.get("scopes")),
                 ip=client_ip,
             )
 

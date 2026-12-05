@@ -24,6 +24,9 @@ dependencies = [
     "lightgbm>=4.3.0",
     "shap>=0.44.0",
     "reportlab>=4.0.0",
+    # PDF report: ReportLab has no bidi/GSUB shaping, so Arabic runs need these.
+    "python-bidi>=0.4.2",
+    "arabic-reshaper>=3.0.0",
     "jinja2>=3.1.2",
     "python-multipart>=0.0.6",
     "argon2-cffi>=23.1.0",
@@ -32,6 +35,19 @@ dependencies = [
     "rarfile>=4.1",
     "aiofiles>=23.2.1",
     "python-dotenv>=1.0.0",
+
+    # PE / .NET structural parsing imported directly by shipped analyzers.
+    # Declared here because they are not guaranteed to arrive transitively.
+    "pefile>=2024.8.26",
+    "dnfile>=0.18.0",
+    # Authenticode verification of PE uploads (signify.authenticode).
+    "signify>=0.7.1",
+
+    # Security-intelligence layer. All three are imported by shipped code:
+    # YARA scanning, STIX 2.1 export/validation, and optional MISP lookups.
+    "yara-python>=4.5.4",
+    "stix2>=3.0.2",
+    "pymisp>=3.0.0",
 
     # M11: these four were imported by shipped code but declared nowhere.
     #
@@ -50,6 +66,9 @@ dependencies = [
     "numpy>=1.26",
     "joblib>=1.3",
     "pandas>=2.0",
+    # The dataset balancer imports imblearn at module load; training only, but
+    # still shipped code, so it is declared rather than left implicit.
+    "imbalanced-learn>=0.12.0",
     # psutil is imported inside a try/except in pool.py and degrades to "no
     # memory supervision" when absent. It is declared anyway: the fallback is
     # silent, so an undeclared psutil turns off worker memory limiting without
@@ -67,6 +86,8 @@ dev = [
     "httpx>=0.26.0",
     "factory-boy>=3.3.0",
     "hypothesis>=6.97.0",
+    # PDF layout assertions open the rendered report with PyMuPDF.
+    "pymupdf>=1.24.0",
 ]
 
 [build-system]
@@ -110,11 +131,17 @@ select = ["E", "F", "I", "W"]
 # are the shape the work was done in, and splitting them changes the notebook
 # rather than fixing it. F-class findings in notebooks stay enforced.
 "*.ipynb" = ["E501", "E402", "E702"]
+# This module re-exports the ``corpus_dir`` fixture from test_pe_sprint2; test
+# functions then take a parameter of the same name, which F811 reports as a
+# redefinition. The re-export is deliberate (it registers the fixture here).
+"tests/unit/test_ml/test_experiment_protocol.py" = ["F811"]
 
 [tool.mypy]
 python_version = "3.11"
 strict = false
 ignore_missing_imports = true
+# Tracked file is UTF-16LE-garbled binary text; mypy cannot decode it.
+exclude = ["scripts/ml/analyze_diffs\\.py$"]
 
 # Measured 2026-10-01 on 1354 tests: 80% statements, 77% branches.
 # fail_under is set at the M11 gate of 70 rather than at the measured number, so
@@ -147,3 +174,7 @@ exclude_also = [
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 addopts = "--strict-markers"
+markers = [
+    "requires_model_artifacts: needs the provisioned model deployment under models/ (Profile 2; skipped automatically when it is absent)",
+    "requires_external_corpus: needs a corpus mounted outside the repository (Profile 3; skipped automatically when the paths are absent)",
+]

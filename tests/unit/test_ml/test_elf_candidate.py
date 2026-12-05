@@ -40,6 +40,8 @@ import joblib
 import numpy as np
 import pytest
 
+from tests.conftest import requires_model_artifacts
+
 from malguard.ml.elf_features import (
     ELF_FEATURE_NAMES,
     detect_elf,
@@ -272,6 +274,7 @@ def test_foundation_record_integrity() -> None:
         assert token not in text
 
 
+@requires_model_artifacts
 def test_discovery_accepts_candidate_and_no_one_else_claims_elf() -> None:
     import malguard.ml.discovery as discovery
 

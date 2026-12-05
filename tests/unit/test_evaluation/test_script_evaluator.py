@@ -5,11 +5,10 @@ Uses small synthetic record sets for testing.
 
 import pytest
 import csv
-import json
 import tempfile
 import os
 from scripts.evaluation.script_engine_evaluator import (
-    ScriptEngineEvaluator, EvaluationConfig, SampleRecord
+    ScriptEngineEvaluator
 )
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import os
 import pickle
 import time
 from pathlib import Path
@@ -16,14 +17,34 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import wait_for_analysis
 
-REPO = Path(r"D:\MalGuard")
+REPO = Path(__file__).resolve().parents[2]
 EVID = REPO / "experiments/govdocs1_macro_robustness/final_office_integration_2026-11-13"
 
-inv = {r["sha256"]: r for r in csv.DictReader(
-    open(r"E:\MalGuard_Datasets\Govdocs1_Pilot_10GiB\manifests\file_inventory.csv", encoding="utf-8"))}
-idx = pickle.load(open(REPO / "experiments/govdocs1_macro_robustness/repair_v2/cache/cic_path_index.pkl", "rb"))
+# Both inputs are external to this checkout. Opening them at module level used to
+# abort collection of the *whole* suite (and CI's test job) on any machine without
+# the E: dataset volume. Skip the module instead, matching the
+# REAL_SAMPLE_NOT_AVAILABLE convention used by the other dataset-backed tests.
+# Override the corpus root with MALGUARD_GOVDOCS_DIR; it is never auto-downloaded.
+_GOVDOCS = Path(os.environ.get("MALGUARD_GOVDOCS_DIR", r"E:\MalGuard_Datasets\Govdocs1_Pilot_10GiB"))
+_INV_PATH = _GOVDOCS / "manifests/file_inventory.csv"
+_IDX_PATH = REPO / "experiments/govdocs1_macro_robustness/repair_v2/cache/cic_path_index.pkl"
+
+if not _INV_PATH.is_file():
+    pytest.skip(
+        "REAL_SAMPLE_NOT_AVAILABLE: Govdocs1 inventory on the E: volume is absent",
+        allow_module_level=True,
+    )
+if not _IDX_PATH.is_file():
+    pytest.skip(
+        "REAL_SAMPLE_NOT_AVAILABLE: CIC path index cache is absent",
+        allow_module_level=True,
+    )
+
+with open(_INV_PATH, encoding="utf-8") as _fh:
+    inv = {r["sha256"]: r for r in csv.DictReader(_fh)}
+with open(_IDX_PATH, "rb") as _fh:
+    idx = pickle.load(_fh)
 
 
 def _sha(path: str) -> str:

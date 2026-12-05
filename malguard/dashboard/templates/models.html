@@ -1,283 +1,412 @@
 {% extends "base.html" %}
+{% from "_macros.html" import evidence_badge, metric_cell, page_header, status_pill %}
+
 {% block title %}AI Models{% endblock %}
 {% block nav_models %}active{% endblock %}
+
 {% block content %}
-{#-
-    Renders the evidence class behind a metric. A number the reader cannot
-    qualify is a number they will over-trust, so every figure carries its class:
-    A independently reproduced, B reproduced on the original split, C recorded at
-    training time only, D unsupported or mislabelled.
--#}
-{% macro evidence_label(pm, name) -%}
-    {%- set entry = pm.get(name) -%}
-    {%- if not entry -%}
-        <span class="text-surface-300">evidence unrecorded</span>
-    {%- elif entry.get('evidence_class') == 'A' -%}
-        <span class="text-emerald-600 font-medium" title="{{ entry.get('note', '') }}">class A · reproduced</span>
-    {%- elif entry.get('evidence_class') == 'B' -%}
-        <span class="text-sky-600 font-medium" title="{{ entry.get('note', '') }}">class B · original split</span>
-    {%- elif entry.get('evidence_class') == 'C' -%}
-        <span class="text-amber-600 font-medium" title="{{ entry.get('note', '') }}">class C · recorded only</span>
-    {%- else -%}
-        <span class="text-rose-600 font-medium" title="{{ entry.get('note', '') }}">class D · not a valid claim</span>
-    {%- endif -%}
-{%- endmacro %}
-<div class="space-y-6">
-    <div class="flex items-center justify-between">
-        <div>
-            <h1 class="text-3xl font-bold text-surface-900">AI Models</h1>
-            <p class="text-surface-500 mt-1">Each metric is shown with the scope it was measured on and the evidence behind it.
-                Pooled figures cover all six training formats and are <strong>not</strong> a per-format result.</p>
+<div class="space-y-8">
+    {{ page_header(
+        "Model selection",
+        "AI Models",
+        "Every production route records its own selected candidate. Performance metrics belong to individual candidates and are never pooled across routes."
+    ) }}
+
+    <section data-section="families" aria-labelledby="family-heading">
+        <h2 id="family-heading" class="text-2xl font-bold text-surface-900">Algorithm families</h2>
+        <p class="mt-1 text-surface-500">
+            These are the three advertised primary model families. The counts below
+            describe route coverage and candidate availability, not aggregate performance.
+        </p>
+
+        <div class="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3">
+            {% for family_name, family in family_stats.items() %}
+            <article class="mg-card p-6" data-family="{{ family_name }}">
+                <h3 class="text-lg font-semibold text-surface-900">{{ family_name }}</h3>
+                <p class="mt-1 text-sm text-surface-500">
+                    {% if family_name == "Random Forest" %}
+                    Robust tree-ensemble family for broad route decisions.
+                    {% elif family_name == "XGBoost" %}
+                    Gradient-boosted tree family for ranked route signals.
+                    {% else %}
+                    Leaf-wise boosted tree family for efficient route comparison.
+                    {% endif %}
+                </p>
+
+                <dl class="mt-6 grid grid-cols-2 gap-4">
+                    <div class="bg-surface-50 rounded p-3">
+                        <dt class="text-xs text-surface-500">Selected routes</dt>
+                        <dd class="mt-1 text-xl font-bold text-surface-900">{{ family.selected }}</dd>
+                    </div>
+                    <div class="bg-surface-50 rounded p-3">
+                        <dt class="text-xs text-surface-500">Compatible routes</dt>
+                        <dd class="mt-1 text-xl font-bold text-surface-900">{{ family.compatible }}</dd>
+                    </div>
+                    <div class="bg-surface-50 rounded p-3">
+                        <dt class="text-xs text-surface-500">Validated routes</dt>
+                        <dd class="mt-1 text-xl font-bold text-surface-900">{{ family.validated }}</dd>
+                    </div>
+                    <div class="bg-surface-50 rounded p-3">
+                        <dt class="text-xs text-surface-500">Candidate records</dt>
+                        <dd class="mt-1 text-xl font-bold text-surface-900">{{ family.candidate_count }}</dd>
+                    </div>
+                </dl>
+            </article>
+            {% endfor %}
         </div>
-    </div>
+    </section>
 
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {% for m in models %}
-        <div class="card overflow-hidden transition-all {% if m.is_active %}ring-2 ring-brand-500 shadow-md{% endif %}">
-            <div class="h-1.5 {% if m.is_active %}bg-gradient-to-r from-brand-500 to-brand-600{% else %}bg-surface-200{% endif %}"></div>
-            <div class="p-6">
-                <div class="flex items-center justify-between mb-4">
-                    <div class="flex items-center gap-3">
-                        <div class="w-10 h-10 rounded-xl flex items-center justify-center
-                            {% if m.name == 'xgboost' %}bg-orange-50 text-orange-600
-                            {% elif m.name == 'lightgbm' %}bg-blue-50 text-blue-600
-                            {% else %}bg-green-50 text-green-600{% endif %}">
-                            {% if m.name == 'xgboost' %}
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                            {% elif m.name == 'lightgbm' %}
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
-                            {% else %}
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg>
-                            {% endif %}
-                        </div>
-                        <div>
-                            <h3 class="font-semibold text-surface-900 capitalize">{{ m.name }}</h3>
-                            <span class="text-xs text-surface-500">v{{ m.version }}</span>
-                        </div>
-                    </div>
-                    {% if m.is_active %}
-                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 text-xs font-semibold border border-brand-200">
-                        <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
-                        Active
-                    </span>
-                    {% else %}
-                    {# The server enforces this too (POST /api/v1/models/activate is
-                       admin-only); hiding it just avoids offering a control that
-                       would only return 403. #}
-                    {% set viewer = current_user(request) if request is defined else none %}
-                    {% if viewer is not none and viewer.is_admin %}
-                    <button type="button" data-activate-model
-                        data-model-name="{{ m.name }}"
-                        data-model-version="{{ m.version }}"
-                        data-target-analyzer="{{ m.target_analyzer }}"
-                        class="text-sm text-brand-600 hover:text-brand-700 font-medium border border-brand-200 rounded-lg px-3 py-1.5 hover:bg-brand-50 transition-colors">
-                        Activate
-                    </button>
-                    {% else %}
-                    <span class="text-xs text-surface-400">Administrator only</span>
-                    {% endif %}
-                    {% endif %}
-                </div>
+    <section aria-labelledby="other-algorithms-heading">
+        <h2 id="other-algorithms-heading" class="text-2xl font-bold text-surface-900">Other algorithms (non-family)</h2>
+        <p class="mt-1 text-surface-500">
+            Non-family algorithms are shown transparently rather than hidden behind
+            the three advertised families.
+        </p>
 
-                <div class="grid grid-cols-2 gap-3 mb-4">
-                    {% set metrics = m.get('metrics', {}) %}
-                    {% set prov = m.get('provenance') or {} %}
-                    {% set pm = prov.get('metrics') or {} %}
-                    <div class="bg-surface-50 rounded-lg p-3">
-                        <div class="text-xs text-surface-500 mb-1">Accuracy <span class="text-surface-400">(pooled, 6 formats)</span></div>
-                        <div class="text-lg font-bold text-surface-900">{{ ('%.2f'|format(metrics['test_accuracy'] * 100) ~ '%') if metrics.get('test_accuracy') is not none else '—' }}</div>
-                        <div class="text-xs text-surface-400 mt-1">{{ evidence_label(pm, 'test_accuracy') }}</div>
-                    </div>
-                    <div class="bg-surface-50 rounded-lg p-3">
-                        <div class="text-xs text-surface-500 mb-1">AUC-ROC <span class="text-surface-400">(pooled)</span></div>
-                        <div class="text-lg font-bold text-surface-900">{{ '%.4f'|format(metrics['test_auc_roc']) if metrics.get('test_auc_roc') is not none else '—' }}</div>
-                        <div class="text-xs text-surface-400 mt-1">{{ evidence_label(pm, 'test_auc_roc') }}</div>
-                    </div>
-                    <div class="bg-surface-50 rounded-lg p-3">
-                        <div class="text-xs text-surface-500 mb-1">F1 Score <span class="text-surface-400">(pooled)</span></div>
-                        <div class="text-lg font-bold text-surface-900">{{ '%.4f'|format(metrics['test_f1']) if metrics.get('test_f1') is not none else '—' }}</div>
-                        <div class="text-xs text-surface-400 mt-1">{{ evidence_label(pm, 'test_f1') }}</div>
-                    </div>
-                    {#
-                        The sidecar field is named inference_speed_ms_per_sample but was
-                        measured as batch throughput, so "0.00 ms" was both wrong and
-                        useless. Labelled for what it is, and flagged class D.
-                    #}
-                    <div class="bg-surface-50 rounded-lg p-3">
-                        <div class="text-xs text-surface-500 mb-1">Throughput <span class="text-surface-400">(batch, not latency)</span></div>
-                        <div class="text-lg font-bold text-surface-900">
-                            {%- set spd = metrics.get('inference_speed_ms_per_sample') -%}
-                            {%- if spd is not none and spd > 0 -%}
-                                {{ '{:,.0f}'.format(1.0 / spd) }} samples/s
-                            {%- else -%}
-                                —
-                            {%- endif -%}
-                        </div>
-                        <div class="text-xs text-surface-400 mt-1">{{ evidence_label(pm, 'inference_speed_ms_per_sample') }}</div>
-                    </div>
-                </div>
+        {% if not capabilities["other_algorithms"] %}
+        <div class="mg-empty mt-6">
+            <p>No non-family algorithms are currently selected.</p>
+        </div>
+        {% else %}
+        <div class="mt-6 space-y-4">
+            {% for algorithm, details in capabilities["other_algorithms"].items() %}
+            <article class="mg-card p-5" data-other-algorithm="{{ algorithm }}">
+                <h4 class="text-lg font-semibold text-surface-900">{{ algorithm.replace("_", " ") }}</h4>
+                <p class="mt-1 text-xs text-surface-500">Backend key: {{ algorithm }}</p>
+                <p class="mt-3 text-sm text-surface-700">
+                    This is a trainable model type, but it is not one of the three
+                    advertised families.
+                </p>
+                <p class="mt-1 text-sm text-surface-700">
+                    {{ details["candidate_count"] }} candidate record{{ "" if details["candidate_count"] == 1 else "s" }}
+                    across the production route inventory.
+                </p>
 
-                {# Reproduced per-format figures, shown only where the evidence exists. #}
-                {% if pm.get('pdf_test_accuracy') or pm.get('apk_test_accuracy') %}
-                <div class="border-t border-surface-100 pt-3">
-                    <div class="text-xs font-semibold text-surface-700 mb-2">Independently reproduced (per format)</div>
-                    <div class="grid grid-cols-2 gap-2 text-center text-xs">
-                        {% for fmt in ['pdf', 'apk'] %}
-                        {% if pm.get(fmt ~ '_test_accuracy') %}
-                        <div class="bg-surface-50 rounded p-2">
-                            <div class="text-surface-500 uppercase">{{ fmt }}</div>
-                            <div class="font-semibold text-surface-900">
-                                {%- if pm[fmt ~ '_test_accuracy'].get('value') is not none -%}
-                                    {{ '%.2f'|format(pm[fmt ~ '_test_accuracy']['value'] * 100) }}%
-                                {%- else -%}—{%- endif -%}
-                            </div>
-                            <div class="text-surface-400">
-                                {%- if pm.get(fmt ~ '_test_auc_roc') and pm[fmt ~ '_test_auc_roc'].get('value') is not none -%}
-                                    AUC {{ '%.4f'|format(pm[fmt ~ '_test_auc_roc']['value']) }}
-                                {%- else -%}AUC —{%- endif -%}
-                            </div>
-                            <div class="text-surface-400">{{ evidence_label(pm, fmt ~ '_test_accuracy') }}</div>
-                        </div>
+                {% if details["routes"] %}
+                {% set report_only_routes = [] %}
+                <div class="mt-4">
+                    <strong class="text-sm text-surface-900">Selected routes</strong>
+                    <ul class="mt-2 space-y-1 text-sm text-surface-700">
+                        {% for route_name in details["routes"] %}
+                        {% set route_record = namespace(value=none) %}
+                        {% for route_entry in route_matrix %}
+                        {% if route_entry["route"] == route_name %}
+                        {% set route_record.value = route_entry %}
                         {% endif %}
                         {% endfor %}
-                    </div>
-                </div>
-                {% endif %}
-
-                {# Pooled figures. Each one carries its own evidence label: these are
-                   class C, measured on 1,212,000 pooled rows that are not on this
-                   machine, and rendering them bare next to the class-A per-format
-                   numbers above made the two look equally trustworthy. #}
-                {% if metrics.get('test_precision') is not none
-                      or metrics.get('test_recall') is not none
-                      or metrics.get('test_mcc') is not none %}
-                <div class="border-t border-surface-100 pt-3">
-                    <div class="text-xs font-semibold text-surface-700 mb-2">
-                        Pooled six-format figures
-                        <span class="font-normal text-surface-400">— not independently reproduced</span>
-                    </div>
-                    <div class="grid grid-cols-3 gap-2 text-center text-xs">
-                        {% for name, key in [('Precision', 'test_precision'), ('Recall', 'test_recall'), ('MCC', 'test_mcc')] %}
-                        {% set entry = pm.get(key) %}
-                        {% set is_pooled = entry and 'pooled' in (entry.get('scope') or '') %}
-                        <div>
-                            <span class="text-surface-500">{{ name }}</span>
-                            {% if is_pooled %}
-                            <div class="font-semibold text-surface-400 line-through decoration-surface-300">
-                                {{ '%.4f'|format(metrics.get(key)) }}
-                            </div>
-                            <div class="text-surface-400">{{ evidence_label(pm, key) }}</div>
-                            {% else %}
-                            <div class="font-semibold text-surface-700">
-                                {%- if metrics.get(key) is not none -%}
-                                    {{ '%.4f'|format(metrics.get(key)) }}
-                                {%- else -%}—{%- endif -%}
-                            </div>
-                            <div class="text-surface-400">{{ evidence_label(pm, key) }}</div>
+                        <li>
+                            {{ route_name }}
+                            {% if route_record.value %}
+                            — {{ route_record.value["enforcement_mode"] }}
                             {% endif %}
-                        </div>
-                        {% endfor %}
-                    </div>
-                    <p class="text-surface-400 text-xs mt-2">
-                        Struck through: measured on a pooled split across six file
-                        formats, none of which are fully present in this repository.
-                        The per-format figures above are the reproduced ones.
-                    </p>
-                </div>
-                {% endif %}
-                {% if m.get('feature_names') %}
-                <div class="border-t border-surface-100 pt-3 text-xs text-surface-500">
-                    Model input features: {{ m.feature_names|length }}
-                    {% if prov.get('schema_id') %}
-                    <span class="text-surface-400">(contract {{ prov.schema_id }})</span>
-                    {% endif %}
-                </div>
-                {% endif %}
-                {# Surface the known methodological defects rather than burying them. #}
-                {% if prov.get('defects') %}
-                <div class="border-t border-surface-100 pt-3 text-xs">
-                    <div class="font-semibold text-amber-700 mb-1">Known defects in these metrics</div>
-                    <ul class="list-disc list-inside text-surface-500 space-y-1">
-                        {% for d in prov.defects %}
-                        <li>{{ d }}</li>
+                        </li>
+                        {% if route_record.value and route_record.value["enforcement_mode"] == "report_only" %}
+                        {% set _ = report_only_routes.append(route_name) %}
+                        {% endif %}
                         {% endfor %}
                     </ul>
                 </div>
+                {% if report_only_routes and report_only_routes|length == details["routes"]|length %}
+                <p class="mt-3 text-sm text-surface-700">
+                    On every listed route, it is selected in report-only mode: its
+                    score is recorded, but its verdict is not enforced.
+                </p>
                 {% endif %}
-                {#
-                    Per-model compatibility, resolved from the model's own
-                    target_analyzer rather than one shared record.
-                #}
-                {% set compat = compatibility.get(m.target_analyzer) %}
-                {% if compat %}
-                <div class="border-t border-surface-100 pt-3 text-xs text-surface-500">
-                    <div>
-                        <span class="font-semibold text-surface-700">Scores:</span>
-                        {{ compat.supported_file_types|join(', ') if compat.supported_file_types else '(nothing — retired from scoring)' }}
-                    </div>
-                    <div class="mt-1">
-                        <span class="font-semibold text-surface-700">Not scored:</span>
-                        {{ compat.unsupported_file_types|join(', ') }}
+                {% else %}
+                <p class="mt-4 text-sm text-surface-700">
+                    No non-family algorithms are currently selected.
+                </p>
+                {% endif %}
+            </article>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </section>
+
+    <section aria-labelledby="route-selection-heading">
+        <h2 id="route-selection-heading" class="text-2xl font-bold text-surface-900">Route selection matrix</h2>
+        <p class="mt-1 text-surface-500">
+            Each row shows the candidate recorded for that route, the policy that
+            made the selection, and whether its score affects the verdict.
+        </p>
+
+        <div class="mt-6 overflow-x-auto">
+            <table class="mg-table min-w-full">
+                <caption class="sr-only">Recorded model selection for every production route</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Route</th>
+                        <th scope="col">File type</th>
+                        <th scope="col">Selected candidate</th>
+                        <th scope="col">Version</th>
+                        <th scope="col">Algorithm</th>
+                        <th scope="col">Evidence</th>
+                        <th scope="col">Enforcement</th>
+                        <th scope="col">Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for entry in route_matrix %}
+                    {% set selected_candidate = namespace(value=none) %}
+                    {% for candidate in entry["candidates"] %}
+                    {% if candidate["candidate_id"] == entry["selected_candidate_id"] %}
+                    {% set selected_candidate.value = candidate %}
+                    {% endif %}
+                    {% endfor %}
+                    <tr data-route="{{ entry['route'] }}">
+                        <th scope="row" class="font-medium text-surface-900">
+                            {{ entry["route"] }}
+                            <div class="mt-1 text-xs font-normal text-surface-500">
+                                <strong>Selection reason:</strong> {{ entry["selection_reason"] }}
+                            </div>
+                            {% if entry["selection_status"] != "unavailable" %}
+                            <div class="mt-1 text-xs font-normal text-surface-500">
+                                Selection policy: {{ entry["selection_policy_version"] or "not recorded" }}
+                            </div>
+                            <div class="mt-1 text-xs font-normal text-surface-500">
+                                Selected at: {{ entry["selected_at"] or "not recorded" }}
+                            </div>
+                            {% else %}
+                            <div class="mt-1 text-xs font-normal text-surface-500">
+                                Selection provenance: no selection recorded.
+                            </div>
+                            {% endif %}
+                            {% if entry["selection_status"] == "unavailable" %}
+                            <div class="mt-2 space-y-1 text-xs font-normal text-surface-600">
+                                <strong>Candidate ineligibility:</strong>
+                                {% for candidate in entry["candidates"] %}
+                                <div>
+                                    {{ candidate["name"] }} v{{ candidate["version"] }}:
+                                    {{ candidate["ineligible_reason"] or "No ineligible reason was recorded." }}
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </th>
+                        <td>{{ entry["file_type"] }}</td>
+                        <td>
+                            {% if selected_candidate.value %}
+                            {{ selected_candidate.value["name"] }}
+                            {% else %}
+                            —
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if selected_candidate.value %}
+                            {{ selected_candidate.value["version"] }}
+                            {% else %}
+                            —
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if selected_candidate.value %}
+                            {{ selected_candidate.value["algorithm"] }}
+                            {% else %}
+                            —
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if selected_candidate.value %}
+                            {{ evidence_badge(selected_candidate.value["evidence_class"]) }}
+                            {% else %}
+                            —
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if entry["enforcement_mode"] %}
+                            {{ entry["enforcement_mode"] }}
+                            {% if entry["enforcement_mode"] == "report_only" %}
+                            <div class="mt-1 text-xs text-surface-500">
+                                The model score is recorded but not enforced; it does not affect the verdict or risk score.
+                            </div>
+                            {% endif %}
+                            {% else %}
+                            —
+                            {% endif %}
+                        </td>
+                        <td>{{ status_pill(entry["selection_status"]) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section aria-labelledby="route-comparison-heading">
+        <h2 id="route-comparison-heading" class="text-2xl font-bold text-surface-900">Per-route comparison</h2>
+        <p class="mt-1 text-surface-500">
+            Open a route to compare its actual candidates. Missing validation
+            metrics remain missing; they are never derived or replaced.
+        </p>
+
+        <div class="mt-6 space-y-4">
+            {% for entry in route_matrix %}
+            <details class="mg-expander mg-card" data-kind="comparison-{{ entry['route'] }}">
+                <summary class="px-4 py-3 border-b border-surface-200">
+                    <span class="font-semibold text-surface-900">{{ entry["route"] }}</span>
+                    <span class="ml-2 text-sm text-surface-500">
+                        {{ entry["file_type"] }} · {{ entry["candidate_count"] }} candidate{{ "" if entry["candidate_count"] == 1 else "s" }}
+                    </span>
+                </summary>
+                <div class="p-4">
+                    {% if entry["enforcement_mode"] == "report_only" %}
+                    <p class="mb-4 text-sm text-surface-700">
+                        The model score is recorded but not enforced; it does not affect the verdict or risk score.
+                    </p>
+                    {% endif %}
+                    <div class="overflow-x-auto">
+                        <table class="mg-table min-w-full">
+                            <caption class="sr-only">Candidate comparison for {{ entry["route"] }}</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Candidate</th>
+                                    <th scope="col">Version</th>
+                                    <th scope="col">Algorithm</th>
+                                    <th scope="col">Accuracy</th>
+                                    <th scope="col">F1</th>
+                                    <th scope="col">MCC</th>
+                                    <th scope="col">AUC-ROC</th>
+                                    <th scope="col">Evidence</th>
+                                    <th scope="col">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for candidate in entry["candidates"] %}
+                                <tr data-candidate-id="{{ candidate['candidate_id'] }}">
+                                    <th scope="row" class="font-medium text-surface-900">
+                                        {{ candidate["name"] }}
+                                        {% if candidate["ineligible_reason"] %}
+                                        <div class="mt-1 text-xs font-normal text-surface-500">
+                                            {{ candidate["ineligible_reason"] }}
+                                        </div>
+                                        {% endif %}
+                                    </th>
+                                    <td>{{ candidate["version"] }}</td>
+                                    <td>{{ candidate["algorithm"] }}</td>
+                                    <td>{{ metric_cell(candidate["validation_metrics"].get("accuracy"), candidate["evidence_class"]) }}</td>
+                                    <td>{{ metric_cell(candidate["validation_metrics"].get("f1"), candidate["evidence_class"]) }}</td>
+                                    <td>{{ metric_cell(candidate["validation_metrics"].get("mcc"), candidate["evidence_class"]) }}</td>
+                                    <td>{{ metric_cell(candidate["validation_metrics"].get("roc_auc"), candidate["evidence_class"]) }}</td>
+                                    <td>{{ evidence_badge(candidate["evidence_class"]) }}</td>
+                                    <td>
+                                        {% if candidate["candidate_id"] == entry["selected_candidate_id"] %}
+                                        {{ status_pill("selected") }}
+                                        {% elif candidate["eligible"] %}
+                                        {{ status_pill("eligible") }}
+                                        {% elif candidate["display_status"] == "insufficient_evidence" %}
+                                        {{ status_pill(
+                                            "insufficient",
+                                            label=candidate["display_status"].replace("_", " ").title()
+                                        ) }}
+                                        {% else %}
+                                        {{ status_pill(candidate["display_status"]) }}
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
                     </div>
                 </div>
-                {% endif %}
-            </div>
+            </details>
+            {% endfor %}
         </div>
-        {% endfor %}
-    </div>
+    </section>
 
-    {% if not models %}
-    <div class="card p-12 text-center">
-        <svg class="w-12 h-12 text-surface-300 mx-auto mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
-        <h3 class="text-lg font-semibold text-surface-900 mb-1">No Models Found</h3>
-        <p class="text-surface-500">No models are registered yet, so every analysis will report an inconclusive verdict for machine-learning results.</p>
-    </div>
-    {% endif %}
+    <section aria-labelledby="version-history-heading">
+        <h2 id="version-history-heading" class="text-2xl font-bold text-surface-900">Version history</h2>
+        <p class="mt-1 text-surface-500">
+            Historical, retired, and candidate versions are retained for review.
+            This page does not provide activation controls.
+        </p>
+
+        <div class="mt-6 space-y-4">
+            {% for entry in route_matrix %}
+            <details class="mg-expander mg-card" data-kind="history-{{ entry['route'] }}">
+                <summary class="px-4 py-3 border-b border-surface-200">
+                    <span class="font-semibold text-surface-900">Version history · {{ entry["route"] }}</span>
+                </summary>
+                <div class="p-4">
+                    {% set history_items = [] %}
+                    {% for candidate in entry["candidates"] %}
+                    {% set history_state = candidate["display_status"] %}
+                    {% if candidate["status"] == "inactive_superseded" %}
+                    {% set history_state = "historical" %}
+                    {% elif candidate["status"] == "retired" %}
+                    {% set history_state = "retired" %}
+                    {% elif candidate["status"] in ["candidate", "production_candidate", "trained_pending_activation"] %}
+                    {% set history_state = "candidate" %}
+                    {% endif %}
+                    {% if candidate["candidate_id"] != entry["selected_candidate_id"] and history_state in ["historical", "retired", "candidate"] %}
+                    {% set _ = history_items.append({"candidate": candidate, "state": history_state}) %}
+                    {% endif %}
+                    {% endfor %}
+
+                    {% if history_items %}
+                    <ul class="space-y-3">
+                        {% for item in history_items %}
+                        <li class="flex justify-between gap-4">
+                            <div>
+                                <div class="text-sm font-medium text-surface-900">
+                                    {{ item["candidate"]["name"] }} v{{ item["candidate"]["version"] }}
+                                </div>
+                                <div class="text-xs text-surface-500">
+                                    {{ item["candidate"]["algorithm"] }} · {{ item["candidate"]["evidence_class"] }} evidence
+                                </div>
+                            </div>
+                            {{ status_pill(item["state"]) }}
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    {% else %}
+                    <p class="text-sm text-surface-500">No historical versions are recorded for this route.</p>
+                    {% endif %}
+                </div>
+            </details>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section aria-labelledby="status-legend-heading">
+        <h2 id="status-legend-heading" class="text-2xl font-bold text-surface-900">Status legend</h2>
+        <p class="mt-1 text-surface-500">
+            The same status labels are used throughout the models page and API.
+        </p>
+
+        <ul class="mt-6 grid grid-cols-1 gap-3 md:grid-cols-4">
+            <li class="rounded border border-surface-200 bg-surface-50 p-3">
+                {{ status_pill("selected") }}
+                <p class="mt-2 text-xs text-surface-500">The candidate production inference uses for this route.</p>
+            </li>
+            <li class="rounded border border-surface-200 bg-surface-50 p-3">
+                {{ status_pill("eligible") }}
+                <p class="mt-2 text-xs text-surface-500">Passes capability and contract verification and could be selected.</p>
+            </li>
+            <li class="rounded border border-surface-200 bg-surface-50 p-3">
+                {{ status_pill("candidate") }}
+                <p class="mt-2 text-xs text-surface-500">Registered as a candidate but not yet selected.</p>
+            </li>
+            <li class="rounded border border-surface-200 bg-surface-50 p-3">
+                {{ status_pill("historical") }}
+                <p class="mt-2 text-xs text-surface-500">A superseded version retained for review.</p>
+            </li>
+            <li class="rounded border border-surface-200 bg-surface-50 p-3">
+                {{ status_pill("retired") }}
+                <p class="mt-2 text-xs text-surface-500">Retired from scoring and no longer selectable.</p>
+            </li>
+            <li class="rounded border border-surface-200 bg-surface-50 p-3">
+                {{ status_pill("insufficient", label="Insufficient Evidence") }}
+                <p class="mt-2 text-xs text-surface-500">No trustworthy evaluation evidence supports selection.</p>
+            </li>
+            <li class="rounded border border-surface-200 bg-surface-50 p-3">
+                {{ status_pill("incompatible") }}
+                <p class="mt-2 text-xs text-surface-500">The feature contract does not match this route.</p>
+            </li>
+            <li class="rounded border border-surface-200 bg-surface-50 p-3">
+                {{ status_pill("unavailable") }}
+                <p class="mt-2 text-xs text-surface-500">No eligible candidate is available for this route.</p>
+            </li>
+        </ul>
+    </section>
 </div>
-{% endblock %}
-
-{% block extra_scripts %}
-<script nonce="{{ csp_nonce(request) }}">
-/* Admin-only model activation.
- *
- * Wired with data attributes and a delegated listener rather than an inline
- * onclick: script-src carries a per-request nonce and no 'unsafe-inline', so an
- * inline handler is refused by the browser. The button rendered, looked right,
- * and did nothing.
- *
- * The values travel as data-* attributes rather than being interpolated into a
- * script string, so a model name can never close the attribute or the string. */
-document.addEventListener('click', function (event) {
-    var button = event.target.closest ? event.target.closest('[data-activate-model]') : null;
-    if (button) {
-        activateModel(
-            button.getAttribute('data-model-name'),
-            button.getAttribute('data-model-version'),
-            button.getAttribute('data-target-analyzer')
-        );
-    }
-});
-
-async function activateModel(name, version, analyzer) {
-    try {
-        // Admin-only endpoint; csrfFetch adds the CSRF header and sends an
-        // expired session to /login rather than reporting a bare 401.
-        const res = await window.MalGuard.csrfFetch('/api/v1/models/activate', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({name, version, target_analyzer: analyzer})
-        });
-        const data = await res.json();
-        if (res.ok) {
-            window.location.reload();
-        } else if (res.status === 403) {
-            alert('Administrator role required to change the active model.');
-        } else {
-            alert('Failed: ' + (data.detail || 'Unknown error'));
-        }
-    } catch(e) {
-        alert('Error: ' + e.message);
-    }
-}
-</script>
 {% endblock %}

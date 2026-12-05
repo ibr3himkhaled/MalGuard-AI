@@ -33,9 +33,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from malguard.analyzers.script.batch import analyze_batch_file
+from malguard.analyzers.script.javascript import analyze_javascript_file
 from malguard.common.types import Severity
-from malguard.analyzers.script.javascript import analyze_javascript_file, JSDetectorResult
-from malguard.analyzers.script.batch import analyze_batch_file, BatchDetectorResult
 
 #: Severity levels for heuristic findings.
 #: Informational = single weak indicator

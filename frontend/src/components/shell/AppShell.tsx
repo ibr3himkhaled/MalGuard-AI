@@ -40,6 +40,7 @@ const NAV: NavItem[] = [
   { to: '/dashboard/about', label: 'About', icon: Info, index: '06' },
   { to: '/dashboard/threat-intel', label: 'Threat Intel', icon: Globe, index: '07' },
   { to: '/dashboard/attack-coverage', label: 'ATT&CK Coverage', icon: ShieldCheck, index: '08' },
+  { to: '/dashboard/attribution', label: 'Attribution', icon: Radar, index: '09' },
 ]
 
 function contextFor(pathname: string): { label: string; index: string } {

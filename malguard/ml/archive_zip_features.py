@@ -14,9 +14,9 @@ from __future__ import annotations
 import math
 import zipfile
 from pathlib import Path
-from typing import Any
 
 from malguard.common.types import FeatureAccumulator, FeatureVector
+from malguard.security.limits import ArchiveExtractionStatus, inspect_zip_metadata
 
 SUSPICIOUS_FILENAMES: tuple[str, ...] = (
     "password",
@@ -60,6 +60,18 @@ def extract_zip_features(file_path: Path) -> FeatureVector:
     value is a finite float. Missing/unreadable structures yield measured
     zeros.
     """
+    return extract_zip_features_with_status(file_path)[0]
+
+
+def extract_zip_features_with_status(
+    file_path: Path,
+) -> tuple[FeatureVector, ArchiveExtractionStatus]:
+    """Extract ZIP features plus the authoritative completeness status.
+
+    The EOCD declaration is refused before ``zipfile`` materialises it, so a
+    truncated result is never a partial directory walk: the vector is all
+    zeros and the status carries the refusal reason.
+    """
     features: FeatureAccumulator = {name: 0.0 for name in _FEATURE_NAMES}
     try:
         raw_size = file_path.stat().st_size
@@ -68,8 +80,20 @@ def extract_zip_features(file_path: Path) -> FeatureVector:
     features["zip_file_size_log1p"] = _log1p(raw_size)
     features["zip_archive_readable"] = 0.0
 
+    # Do not let an attacker-sized declaration make ``zipfile`` materialise the
+    # whole central directory. A refused declaration stays unreadable so the
+    # executor withholds the model instead of scoring a partial vector.
+    metadata = inspect_zip_metadata(file_path)
+    if metadata.truncated or metadata.error:
+        return _finalize(features), ArchiveExtractionStatus(
+            readable=False,
+            truncated=True,
+            reason=metadata.reason or metadata.error,
+        )
+
+    status = ArchiveExtractionStatus()
     try:
-        with zipfile.ZipFile(path := file_path, "r") as zf:
+        with zipfile.ZipFile(file_path, "r") as zf:
             features["zip_archive_readable"] = 1.0
             infolist = zf.infolist()
             entry_count = 0
@@ -163,7 +187,11 @@ def extract_zip_features(file_path: Path) -> FeatureVector:
         pass
 
     features["zip_limits_truncated"] = 0.0  # bounded central-directory walk never truncates
-    return _finalize(features)
+    status = ArchiveExtractionStatus(
+        readable=bool(features["zip_archive_readable"]),
+        reason=None if features["zip_archive_readable"] else "zip_structure_unreadable",
+    )
+    return _finalize(features), status
 
 
 def _finalize(features: FeatureAccumulator) -> FeatureVector:

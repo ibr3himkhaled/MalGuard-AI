@@ -48,7 +48,7 @@ from malguard.evidence.trace import (
     TraceStage,
     failure_trace,
 )
-from malguard.execution.contracts import AnalysisJob, WorkerOutcome
+from malguard.execution.contracts import WORKER_STATE_OK, AnalysisJob, WorkerOutcome
 from malguard.execution.pool import WorkerPool, analysis_pool
 from malguard.forensics.similarity import SimilarityFingerprinter
 from malguard.forensics.watchlist_alerts import alert_store, watchlist_store
@@ -75,6 +75,7 @@ from malguard.risk import outcome as outcome_policy
 from malguard.risk.engine import risk_engine
 from malguard.risk.explainer import risk_explainer
 from malguard.risk.outcome import determine_system_outcome
+from malguard.security.limits import enforce_path_size_limit
 from malguard.security.quarantine import QuarantineManager
 from malguard.security_intelligence.ioc.models import IOC
 from malguard.security_intelligence.ioc.normalizer import IOCNormalizer
@@ -113,30 +114,6 @@ def _apk_inference_service():
     return _APK_INFERENCE_SERVICE
 
 
-def _is_presentationml_package(raw: bytes) -> bool:
-    """Whether raw bytes are an OPC package that is actually a PowerPoint deck.
-
-    In-memory and bytes-only: the ``ooxml`` analyzer serves Word, Excel and
-    PowerPoint packages alike, so the PowerPoint branch sniffs the package
-    itself instead of trusting an extension. ``False`` for anything unreadable.
-    """
-    if not raw.startswith(b"PK\x03\x04"):
-        return False
-    import io
-    import zipfile
-
-    try:
-        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
-            names = zf.namelist()
-            if "[Content_Types].xml" in names:
-                content_types = zf.read("[Content_Types].xml")
-                if b"presentationml" in content_types:
-                    return True
-            return any(n.startswith("ppt/") for n in names)
-    except Exception:  # noqa: BLE001 - unreadable packages are withheld, not scored
-        return False
-
-
 def _script_inference_service():
     """Lazily build the script v0.1.0 inference service.
 
@@ -160,10 +137,13 @@ def _script_inference_service():
 
 logger = get_logger("execution.executor")
 
-#: Legacy PowerPoint family extensions routed to the dedicated ppt model.
-#: (.ppt presentations, .pps shows, .ppa/.ppam add-ins, .pot templates)
-_LEGACY_PPT_SUFFIXES = frozenset(
-    {".ppt", ".pps", ".ppa", ".ppam", ".pot"}
+#: Legacy PowerPoint family extensions and the PresentationML sniff are shared
+#: with the worker's secondary-extraction module; imported under their historic
+#: names so existing callers keep working.
+from malguard.execution.secondary_features import (  # noqa: E402 - after logger
+    LEGACY_PPT_SUFFIXES as _LEGACY_PPT_SUFFIXES,
+    is_presentationml_package as _is_presentationml_package,
+    precomputed_section,
 )
 
 #: Hard upper bound on relay threads. Real analysis concurrency is governed by
@@ -671,6 +651,10 @@ class AnalysisExecutor:
     ) -> dict[str, Any]:
         trace = DecisionTrace(job.analysis_id)
         progress = 0
+        # The central per-format ceiling, checked from filesystem metadata
+        # against the content-detected type before a worker parses anything.
+        # A mismatch between the declared type and content is caught here.
+        enforce_path_size_limit(job.storage_path, detected_type=job.file_type)
         outcome: WorkerOutcome | None = None
         ml_result = None
         ml_error: str | None = None
@@ -747,7 +731,9 @@ class AnalysisExecutor:
             elif ml_outcome == "unavailable":
                 record_prediction_error("inference_unavailable")
 
-            risk_result, explanation = self._score(features, ml_result)
+            risk_result, explanation = self._score(
+                features, ml_result, outcome.pe_indicators
+            )
             self._record_risk(trace, risk_result)
             stages.put({"event": "stage", "stage": "risk_assessment"})
             progress = 5
@@ -768,6 +754,7 @@ class AnalysisExecutor:
                     baseline_risk_result=risk_result,
                     deobfuscation_result=deobfuscation_result,
                     worker_enrichment=worker_enrichment,
+                    extraction=outcome.extraction,
                 )
             except Exception:  # noqa: BLE001 - never fail analysis on SI
                 logger.exception(
@@ -825,38 +812,51 @@ class AnalysisExecutor:
                 )
 
             # --- Similarity fingerprints ---
-            # Generate while the sample file still exists (before cleanup).
-            # Fingerprint failure is logged and skipped; it never fails the
-            # analysis.
-            try:
-                storage_path = Path(job.storage_path)
-                if storage_path.is_file():
-                    data = storage_path.read_bytes()
-                    fps = SimilarityFingerprinter().fingerprint(
-                        data=data,
-                        features=features,
-                        file_type=job.file_type,
-                        file_subtype=pe_subtype,
-                    )
-                    result_fingerprints = [
-                        {
-                            "algorithm": fp.algorithm,
-                            "algorithm_version": fp.algorithm_version,
-                            "fingerprint_value": fp.fingerprint_value,
-                            "similarity_threshold": fp.similarity_threshold,
-                            "feature_summary": fp.feature_summary,
-                        }
-                        for fp in fps
-                    ]
-                else:
-                    result_fingerprints = None
-            except Exception:  # noqa: BLE001 - fingerprinting must not fail analysis
-                logger.exception(
-                    "Fingerprinting failed for %s", job.analysis_id
+            # The worker already read and fingerprinted the upload under pool
+            # supervision. Only an injected/legacy worker that sends no
+            # secondary bundle falls back to computing here.
+            secondary = (
+                worker_enrichment.get("secondary")
+                if isinstance(worker_enrichment, dict)
+                else None
+            )
+            if isinstance(secondary, dict):
+                fingerprints = secondary.get("fingerprints")
+                result_fingerprints = (
+                    fingerprints if isinstance(fingerprints, list) else None
                 )
-                result_fingerprints = None
+            else:
+                try:
+                    storage_path = Path(job.storage_path)
+                    if storage_path.is_file():
+                        data = storage_path.read_bytes()
+                        fps = SimilarityFingerprinter().fingerprint(
+                            data=data,
+                            features=features,
+                            file_type=job.file_type,
+                            file_subtype=pe_subtype,
+                        )
+                        result_fingerprints = [
+                            {
+                                "algorithm": fp.algorithm,
+                                "algorithm_version": fp.algorithm_version,
+                                "fingerprint_value": fp.fingerprint_value,
+                                "similarity_threshold": fp.similarity_threshold,
+                                "feature_summary": fp.feature_summary,
+                            }
+                            for fp in fps
+                        ]
+                    else:
+                        result_fingerprints = None
+                except Exception:  # noqa: BLE001 - fingerprinting must not fail analysis
+                    logger.exception(
+                        "Fingerprinting failed for %s", job.analysis_id
+                    )
+                    result_fingerprints = None
 
-            diagnostics = self._diagnose(features, job.file_type, outcome.extraction)
+            diagnostics = self._diagnose(
+                features, job.file_type, outcome.extraction, ml_result
+            )
             self._record_diagnostics(trace, diagnostics)
             progress = 6
         except _AnalysisFailure:
@@ -1089,7 +1089,9 @@ class AnalysisExecutor:
                 outcome.worker_pid,
             )
             return outcome.features
-        kind = outcome.error_kind or "analysis"
+        kind = outcome.error_kind or (
+            outcome.state if outcome.state != WORKER_STATE_OK else "analysis"
+        )
         logger.warning(
             "analysis %s rejected by the worker (%s): %s",
             job.analysis_id,
@@ -1225,6 +1227,15 @@ class AnalysisExecutor:
         with the frozen v0.3.0 XGBoost booster. Every other file type uses the
         universal contract.
         """
+        if storage_path is not None:
+            enforce_path_size_limit(storage_path, detected_type=file_type)
+        secondary = (
+            worker_enrichment.get("secondary")
+            if isinstance(worker_enrichment, dict)
+            else None
+        )
+        if not isinstance(secondary, dict):
+            secondary = None
         if file_type == "apk":
             apk_payload = (worker_enrichment or {}).get("apk")
             return self._predict_apk(
@@ -1234,13 +1245,13 @@ class AnalysisExecutor:
         if file_type == "script":
             return self._predict_script(storage_path, file_name)
         if file_type == "legacy_office":
-            return self._predict_legacy_office(storage_path, file_name)
+            return self._predict_legacy_office(storage_path, file_name, secondary)
         if file_type == "ooxml":
-            return self._predict_ooxml_document(storage_path, file_name)
+            return self._predict_ooxml_document(storage_path, file_name, secondary)
         if file_type == "msi":
-            return self._predict_msi(storage_path, file_name)
+            return self._predict_msi(storage_path, file_name, secondary)
         if file_type == "archive":
-            return self._predict_archive(storage_path, file_name)
+            return self._predict_archive(storage_path, file_name, secondary)
         if file_type == "pdf":
             return self._predict_pdf(features, file_name)
         if file_type == "macho":
@@ -1509,7 +1520,10 @@ class AnalysisExecutor:
         return None, ml_error, outcome
 
     def _predict_legacy_office(
-        self, storage_path: str | None, file_name: str
+        self,
+        storage_path: str | None,
+        file_name: str,
+        secondary: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Route a legacy Office upload to its dedicated model, or withhold.
 
@@ -1536,13 +1550,18 @@ class AnalysisExecutor:
         """
         suffix = Path(file_name or "").suffix.lower()
         if suffix == ".doc":
-            return self._predict_legacy_word(storage_path, file_name)
+            return self._predict_legacy_word(storage_path, file_name, secondary)
         if suffix == ".xls":
             return self._score_legacy_document(
-                storage_path, file_name, ".xls", "legacy_office", "legacy Excel"
+                storage_path,
+                file_name,
+                ".xls",
+                "legacy_office",
+                "legacy Excel",
+                secondary,
             )
         if suffix in _LEGACY_PPT_SUFFIXES:
-            return self._predict_legacy_ppt(storage_path, file_name)
+            return self._predict_legacy_ppt(storage_path, file_name, secondary)
         # Extension-level gate: the approved Excel model is .xls-only.
         # Anything else (and .ppt-family failures inside the dedicated branch)
         # remains static-only and must never reach either legacy model.
@@ -1560,7 +1579,10 @@ class AnalysisExecutor:
         )
 
     def _predict_legacy_word(
-        self, storage_path: str | None, file_name: str
+        self,
+        storage_path: str | None,
+        file_name: str,
+        secondary: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score a legacy Word (.doc) upload with the active legacy-word model.
 
@@ -1587,7 +1609,7 @@ class AnalysisExecutor:
                 "withheld",
             )
         return self._score_legacy_document(
-            storage_path, file_name, ".doc", "legacy_word", "legacy Word"
+            storage_path, file_name, ".doc", "legacy_word", "legacy Word", secondary
         )
 
     def _score_legacy_document(
@@ -1597,6 +1619,7 @@ class AnalysisExecutor:
         allowed_ext: str,
         target_analyzer: str,
         label: str,
+        secondary: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Shared legacy-document scoring core (Excel and Word models).
 
@@ -1614,13 +1637,21 @@ class AnalysisExecutor:
             maybe_refresh_on_generation_change(self.inference_service)
             # Compatibility gate (raises UnsupportedFileType without a record).
             self.inference_service.check("legacy_office", target_analyzer)
-            from malguard.ml.document_malware_features import (
-                extract_document_malware_features,
+            precomputed, section_problem = precomputed_section(
+                secondary, "legacy_document", label
             )
+            if section_problem:
+                return None, section_problem, "unavailable"
+            if precomputed is not None:
+                features = precomputed
+            else:
+                from malguard.ml.document_malware_features import (
+                    extract_document_malware_features,
+                )
 
-            features = extract_document_malware_features(
-                Path(storage_path).read_bytes()
-            )
+                features = extract_document_malware_features(
+                    Path(storage_path).read_bytes()
+                )
             resolved = self._resolve_selected_model(target_analyzer)
             if resolved is None:
                 logger.info("no eligible %s model; ML withheld for %s", label, file_name)
@@ -1685,7 +1716,10 @@ class AnalysisExecutor:
             return None, f"{type(exc).__name__}: {exc}", "unavailable"
 
     def _predict_legacy_ppt(
-        self, storage_path: str | None, file_name: str
+        self,
+        storage_path: str | None,
+        file_name: str,
+        secondary: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score a legacy PowerPoint (.ppt family) upload with the ppt model.
 
@@ -1707,9 +1741,17 @@ class AnalysisExecutor:
             maybe_refresh_on_generation_change(self.inference_service)
             # Compatibility gate (raises UnsupportedFileType without a record).
             self.inference_service.check("legacy_office", "legacy_powerpoint")
-            from malguard.ml.powerpoint_features import extract_ppt_features
+            precomputed, section_problem = precomputed_section(
+                secondary, "legacy_ppt", "legacy PowerPoint"
+            )
+            if section_problem:
+                return None, section_problem, "unavailable"
+            if precomputed is not None:
+                features = precomputed
+            else:
+                from malguard.ml.powerpoint_features import extract_ppt_features
 
-            features = extract_ppt_features(Path(storage_path).read_bytes())
+                features = extract_ppt_features(Path(storage_path).read_bytes())
             resolved = self._resolve_selected_model("legacy_powerpoint")
             if resolved is None:
                 logger.info("no eligible legacy PowerPoint model; ML withheld for %s", file_name)
@@ -1757,7 +1799,10 @@ class AnalysisExecutor:
             return None, f"{type(exc).__name__}: {exc}", "unavailable"
 
     def _predict_ooxml_document(
-        self, storage_path: str | None, file_name: str
+        self,
+        storage_path: str | None,
+        file_name: str,
+        secondary: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Route one OOXML package to exactly one dedicated contract.
 
@@ -1778,30 +1823,75 @@ class AnalysisExecutor:
             logger.warning("OOXML analysis has no storage path: %s", file_name)
             return None, "no storage path for OOXML analysis", "unavailable"
         try:
-            from pathlib import Path as _Path
-
-            from malguard.analyzers.ooxml.package import inspect_package
             from malguard.ml.ooxml_document_features import features_from_summary
             from malguard.ml.ooxml_document_schema import TARGET_BY_SUBTYPE
 
-            path = _Path(storage_path)
+            # The worker already ran the structural inspection. Once a worker
+            # bundle exists, a missing or failed section is unavailability, not
+            # an invitation to re-read the untrusted upload in the API process.
+            precomputed, section_problem = precomputed_section(
+                secondary, "ooxml", "OOXML"
+            )
+            if section_problem:
+                return None, section_problem, "unavailable"
+            if precomputed is not None:
+                summary = None
+                subtype = (precomputed.get("subtype") or "").strip().lower()
+                package_readable = precomputed.get("package_readable")
+                has_content_types = precomputed.get("has_content_types")
+                content_types_readable = precomputed.get("content_types_readable")
+                root_part_present = precomputed.get("root_part_present")
+                presentationml = bool(precomputed.get("is_presentationml"))
+                features = precomputed.get("features")
+                limits_truncated = bool(precomputed.get("limits_truncated"))
+                truncated_reason = precomputed.get("truncated_reason")
+            else:
+                from malguard.analyzers.ooxml.package import inspect_package
+
+                path = Path(storage_path)
+                summary = inspect_package(path)
+                subtype = (summary.subtype or "").strip().lower()
+                package_readable = summary.package_readable
+                has_content_types = summary.has_content_types
+                content_types_readable = summary.content_types_readable
+                root_part_present = summary.root_part_present
+                presentationml = _is_presentationml_package(path.read_bytes())
+                features = None
+                limits_truncated = summary.limits_truncated
+                truncated_reason = summary.truncated_reason
+
+            # A walk that stopped at the metadata/entry/byte budget saw only
+            # part of the package. Counts and absence-of-part observations from
+            # a partial walk are not a complete structural vector, so no
+            # Word/Excel model may score it.
+            if limits_truncated:
+                logger.info(
+                    "OOXML ML withheld for %s: package inspection truncated (%s)",
+                    file_name,
+                    truncated_reason or "unknown reason",
+                )
+                return (
+                    None,
+                    "OOXML package inspection was truncated at the metadata/entry "
+                    f"budget ({truncated_reason or 'unknown reason'}); structural "
+                    "features are incomplete",
+                    "withheld",
+                )
+
             # PresentationML keeps its existing, separately tested serving
             # branch. The content-type/part sniff is bytes-only and identical to
             # the pre-mission behaviour.
-            raw = path.read_bytes()
-            if _is_presentationml_package(raw):
-                return self._predict_pptx_ooxml(storage_path, file_name)
+            if presentationml:
+                return self._predict_pptx_ooxml(storage_path, file_name, secondary)
 
-            summary = inspect_package(path)
-            subtype = (summary.subtype or "").strip().lower()
-            if not summary.package_readable:
+            if not package_readable:
                 logger.info(
                     "OOXML ML withheld for %s: package is not readable as an OPC "
                     "archive",
                     file_name,
                 )
                 return None, "OOXML package is not readable as an OPC archive", "withheld"
-            if not summary.has_content_types or not summary.content_types_readable:
+            if not has_content_types or not content_types_readable:
                 logger.info(
                     "OOXML ML withheld for %s: package has no readable "
                     "[Content_Types].xml",
@@ -1817,15 +1907,15 @@ class AnalysisExecutor:
                     "OOXML ML withheld for %s: structural subtype %r has no "
                     "dedicated Word/Excel contract",
                     file_name,
-                    summary.subtype,
+                    subtype,
                 )
                 return (
                     None,
-                    f"OOXML structural subtype {summary.subtype or 'undetermined'!r} "
+                    f"OOXML structural subtype {subtype or 'undetermined'!r} "
                     "has no dedicated Word/Excel model",
                     "withheld",
                 )
-            if not summary.root_part_present:
+            if not root_part_present:
                 logger.info(
                     "OOXML ML withheld for %s: package does not contain its "
                     "canonical %s main part",
@@ -1839,7 +1929,17 @@ class AnalysisExecutor:
                 )
 
             target = TARGET_BY_SUBTYPE[subtype]
-            features = features_from_summary(summary, subtype)
+            if features is None:
+                if precomputed is not None:
+                    # A worker bundle that carries the package section but no
+                    # feature vector is incomplete; never re-derive or re-parse
+                    # in the API process.
+                    return (
+                        None,
+                        "worker did not provide OOXML structural features",
+                        "unavailable",
+                    )
+                features = features_from_summary(summary, subtype)
             from malguard.ml.model_refresh import maybe_refresh_on_generation_change
 
             maybe_refresh_on_generation_change(self.inference_service)
@@ -1956,7 +2056,10 @@ class AnalysisExecutor:
             return None, f"{type(exc).__name__}: {exc}", "unavailable"
 
     def _predict_msi(
-        self, storage_path: str | None, file_name: str
+        self,
+        storage_path: str | None,
+        file_name: str,
+        secondary: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score an MSI upload with the dedicated msi_candidate.
 
@@ -1973,22 +2076,34 @@ class AnalysisExecutor:
             logger.warning("MSI analysis has no storage path: %s", file_name)
             return None, "no storage path for MSI analysis", "unavailable"
         try:
-            from pathlib import Path as _Path
+            precomputed, section_problem = precomputed_section(
+                secondary, "msi", "MSI"
+            )
+            if section_problem:
+                return None, section_problem, "unavailable"
+            if precomputed is not None:
+                inventory_readable = precomputed.get("inventory_readable")
+                confirmed = precomputed.get("confirmed")
+                features = precomputed.get("features")
+            else:
+                from pathlib import Path as _Path
 
-            from malguard.analyzers.msi.package import inspect_msi_file
-            from malguard.ml.msi_document_features import extract_msi_ml_features
+                from malguard.analyzers.msi.package import inspect_msi_file
 
-            path = _Path(storage_path)
-            # Structural identification: confirm the package is a genuine MSI
-            # database. The extension alone is never sufficient.
-            summary = inspect_msi_file(path)
-            if not summary.inventory_readable:
+                path = _Path(storage_path)
+                # Structural identification: confirm the package is a genuine
+                # MSI database. The extension alone is never sufficient.
+                summary = inspect_msi_file(path)
+                inventory_readable = summary.inventory_readable
+                confirmed = summary.confirmed
+                features = None
+            if not inventory_readable:
                 logger.info(
                     "MSI ML withheld for %s: package is not readable as a CFB "
                     "archive", file_name
                 )
                 return None, "MSI package is not readable as a CFB archive", "withheld"
-            if not summary.confirmed:
+            if not confirmed:
                 logger.info(
                     "MSI ML withheld for %s: no MSI database evidence "
                     "(structural identification failed)", file_name
@@ -1999,7 +2114,19 @@ class AnalysisExecutor:
                     "withheld",
                 )
 
-            features = extract_msi_ml_features(path)
+            if features is None:
+                if precomputed is not None:
+                    # The worker declined to build MSI features even though the
+                    # package passed identification; re-reading it in the API
+                    # process would defeat the isolation boundary.
+                    return (
+                        None,
+                        "worker did not provide MSI features",
+                        "unavailable",
+                    )
+                from malguard.ml.msi_document_features import extract_msi_ml_features
+
+                features = extract_msi_ml_features(Path(storage_path))
             from malguard.ml.model_refresh import maybe_refresh_on_generation_change
 
             maybe_refresh_on_generation_change(self.inference_service)
@@ -2080,7 +2207,10 @@ class AnalysisExecutor:
         return "sevenzip" if fmt == "7z" else fmt
 
     def _predict_archive(
-        self, storage_path: str | None, file_name: str
+        self,
+        storage_path: str | None,
+        file_name: str,
+        secondary: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score an archive upload with the dedicated format-specific candidate.
 
@@ -2104,12 +2234,7 @@ class AnalysisExecutor:
         try:
             from pathlib import Path as _Path
 
-            from malguard.ml.archive_7z_features import extract_sevenzip_features
-            from malguard.ml.archive_gzip_features import extract_gzip_features
-            from malguard.ml.archive_rar_features import extract_rar_features
             from malguard.ml.archive_schemas import FORMAT_BY_TARGET, TARGET_BY_FORMAT
-            from malguard.ml.archive_tar_features import extract_tar_features
-            from malguard.ml.archive_zip_features import extract_zip_features
 
             path = _Path(storage_path)
             fmt = self._identify_archive_format(path)
@@ -2125,25 +2250,105 @@ class AnalysisExecutor:
             # analyzer instead of raising KeyError at serving time.
             target = TARGET_BY_FORMAT[FORMAT_BY_TARGET[fmt]]
 
-            # Extract format-specific features.
-            if fmt == "zip":
-                features = extract_zip_features(path)
-            elif fmt == "rar":
-                features = extract_rar_features(path)
-            elif fmt == "sevenzip":
-                features = extract_sevenzip_features(path)
-            elif fmt == "tar":
-                features = extract_tar_features(path)
-            elif fmt == "gzip":
-                features = extract_gzip_features(path)
-            else:  # pragma: no cover - unreachable given TARGET_BY_FORMAT keys
-                return None, "unsupported archive format: " + fmt, "withheld"
+            # Prefer the worker's feature bundle (already extracted beside the
+            # analyzer). A bundle that exists but lacks this section is an
+            # explicit unavailability: the API process never re-parses the
+            # untrusted upload after the worker already declined to.
+            precomputed, section_problem = precomputed_section(
+                secondary, "archive", "archive"
+            )
+            if section_problem:
+                return None, section_problem, "unavailable"
+            extraction: dict[str, Any] | None = None
+            if precomputed is not None:
+                if precomputed.get("format") != fmt:
+                    return (
+                        None,
+                        f"worker extracted {precomputed.get('format')!r} features "
+                        f"for a {fmt} upload",
+                        "unavailable",
+                    )
+                features = precomputed.get("features")
+                if not isinstance(features, dict):
+                    return None, "worker archive features are missing", "unavailable"
+                raw_status = precomputed.get("extraction")
+                if isinstance(raw_status, dict):
+                    extraction = raw_status
+            else:
+                from malguard.ml.archive_7z_features import (
+                    extract_sevenzip_features_with_status,
+                )
+                from malguard.ml.archive_gzip_features import (
+                    extract_gzip_features_with_status,
+                )
+                from malguard.ml.archive_rar_features import (
+                    extract_rar_features_with_status,
+                )
+                from malguard.ml.archive_tar_features import (
+                    extract_tar_features_with_status,
+                )
+                from malguard.ml.archive_zip_features import (
+                    extract_zip_features_with_status,
+                )
+
+                # Extract format-specific features.
+                if fmt == "zip":
+                    features, status = extract_zip_features_with_status(path)
+                elif fmt == "rar":
+                    features, status = extract_rar_features_with_status(path)
+                elif fmt == "sevenzip":
+                    features, status = extract_sevenzip_features_with_status(path)
+                elif fmt == "tar":
+                    features, status = extract_tar_features_with_status(path)
+                elif fmt == "gzip":
+                    features, status = extract_gzip_features_with_status(path)
+                else:  # pragma: no cover - unreachable given TARGET_BY_FORMAT keys
+                    return None, "unsupported archive format: " + fmt, "withheld"
+                extraction = status.to_dict()
 
             if not features.get(fmt + "_archive_readable", 0.0):
                 logger.info(
                     "Archive ML withheld for %s: %s structure not readable", file_name, fmt
                 )
                 return None, fmt + " archive structure not readable", "withheld"
+
+            if extraction is not None and not (
+                extraction.get("readable") and not extraction.get("truncated")
+            ):
+                reason = extraction.get("reason") or "incomplete extraction"
+                logger.info(
+                    "Archive ML withheld for %s: %s extraction incomplete (%s)",
+                    file_name, fmt, reason,
+                )
+                return None, f"{fmt} extraction incomplete: {reason}", "withheld"
+            # Older worker bundles predate the explicit status; the numeric
+            # truncation flag is still authoritative for them.
+            if extraction is None and features.get(fmt + "_limits_truncated", 0.0):
+                logger.info(
+                    "Archive ML withheld for %s: %s extraction truncated",
+                    file_name, fmt,
+                )
+                return None, f"{fmt} extraction incomplete: limits_truncated", "withheld"
+
+            from malguard.ml.archive_schemas import ARCHIVE_SCHEMAS
+
+            contract = next(
+                (schema for schema in ARCHIVE_SCHEMAS if schema.label == fmt), None
+            )
+            if contract is not None:
+                missing = sorted(contract.required_keys.difference(features))
+                if missing:
+                    logger.info(
+                        "Archive ML withheld for %s: %s feature contract is "
+                        "incomplete (%s)",
+                        file_name, fmt, ", ".join(missing[:5]),
+                    )
+                    return (
+                        None,
+                        f"{fmt} feature contract is incomplete: "
+                        + ", ".join(missing[:5]),
+                        "withheld",
+                    )
 
             from malguard.ml.model_refresh import maybe_refresh_on_generation_change
 
@@ -2214,7 +2419,10 @@ class AnalysisExecutor:
             return None, f"{type(exc).__name__}: {exc}", "unavailable"
 
     def _predict_pptx_ooxml(
-        self, storage_path: str | None, file_name: str
+        self,
+        storage_path: str | None,
+        file_name: str,
+        secondary: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score OOXML uploads that are actually PowerPoint packages.
 
@@ -2234,7 +2442,28 @@ class AnalysisExecutor:
             logger.warning("OOXML analysis has no storage path: %s", file_name)
             return None, "no storage path for OOXML analysis", "unavailable"
         try:
-            if not _is_presentationml_package(Path(storage_path).read_bytes()):
+            precomputed, section_problem = precomputed_section(
+                secondary, "ooxml", "PowerPoint OOXML"
+            )
+            if section_problem:
+                return None, section_problem, "unavailable"
+            if precomputed is not None:
+                if precomputed.get("limits_truncated"):
+                    return (
+                        None,
+                        "OOXML package inspection was truncated at the metadata/"
+                        "entry budget; PowerPoint structural features are "
+                        "incomplete",
+                        "withheld",
+                    )
+                presentationml = bool(precomputed.get("is_presentationml"))
+                pptx_features = precomputed.get("pptx_features")
+            else:
+                presentationml = _is_presentationml_package(
+                    Path(storage_path).read_bytes()
+                )
+                pptx_features = None
+            if not presentationml:
                 logger.info(
                     "OOXML ML withheld for %s: package is not PresentationML "
                     "(Word/Excel packages stay outside the PowerPoint model's "
@@ -2251,9 +2480,29 @@ class AnalysisExecutor:
             maybe_refresh_on_generation_change(self.inference_service)
             # Compatibility gate (raises UnsupportedFileType without a record).
             self.inference_service.check("ooxml", "powerpoint_ooxml")
-            from malguard.ml.powerpoint_features import extract_pptx_features
+            from malguard.execution.secondary_features import section_error
 
-            features = extract_pptx_features(Path(storage_path).read_bytes())
+            error = section_error(pptx_features)
+            if error:
+                return (
+                    None,
+                    f"PowerPoint OOXML feature extraction failed: {error}",
+                    "unavailable",
+                )
+            if isinstance(pptx_features, dict):
+                features = pptx_features
+            elif precomputed is not None:
+                # A worker bundle that carries the package section but no
+                # feature vector is incomplete; never re-parse here.
+                return (
+                    None,
+                    "worker did not provide PowerPoint OOXML features",
+                    "unavailable",
+                )
+            else:
+                from malguard.ml.powerpoint_features import extract_pptx_features
+
+                features = extract_pptx_features(Path(storage_path).read_bytes())
             resolved = self._resolve_selected_model("powerpoint_ooxml")
             if resolved is None:
                 logger.info("no eligible PowerPoint OOXML model; ML withheld for %s", file_name)
@@ -2378,8 +2627,8 @@ class AnalysisExecutor:
             return None
 
     @staticmethod
-    def _score(features: dict[str, Any], ml_result):
-        risk_result = risk_engine.compute(features, ml_result)
+    def _score(features: dict[str, Any], ml_result, pe_evidence: dict | None = None):
+        risk_result = risk_engine.compute(features, ml_result, pe_evidence=pe_evidence)
         return risk_result, risk_explainer.explain(risk_result)
 
     # --------------------------------------------------- trace recording
@@ -2526,28 +2775,75 @@ class AnalysisExecutor:
             kind,
             "feature diagnostics produced",
             observed_count=diagnostics.observed_count,
+            measured_count=diagnostics.measured_count,
+            policy_filled_count=diagnostics.policy_filled_count,
+            unexpected_count=diagnostics.unexpected_count,
+            extended_count=diagnostics.extended_count,
+            missing_required_count=diagnostics.missing_required_count,
+            model_input_status=diagnostics.model_input_status,
             **detail,
         )
 
     # --------------------------------------------------- diagnostics/envelope
 
     @staticmethod
-    def _diagnose(features: dict[str, Any], file_type: str, extraction):
+    def _diagnose(features: dict[str, Any], file_type: str, extraction, ml_result=None):
         """Feature-quality diagnostics for one extracted vector.
 
         Read-only over the vector. A diagnostics failure is captured as an
         explicit failed report; it cannot fail the analysis.
+
+        The contract is the one the routed model actually scored against, not
+        a generic per-file-type contract: a PE model's 373-name schema must not
+        be reported as 165 "unexpected" names just because the universal
+        contract is smaller. When no model ran, the current contract for the
+        file type is used as the best available declaration.
         """
         try:
             contract = None
             if file_type in _CONTRACT_TYPES:
-                from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
+                contract = AnalysisExecutor._diagnostic_contract(
+                    file_type, ml_result
+                )
+            extended_names = None
+            if file_type == "apk":
+                from malguard.analyzers.apk.features import (
+                    APK_STATIC_FEATURE_NAMES,
+                )
 
-                contract = UNIVERSAL_SCHEMA
-            return diagnose_features(features, contract=contract, extraction=extraction)
+                extended_names = APK_STATIC_FEATURE_NAMES
+            return diagnose_features(
+                features,
+                contract=contract,
+                extraction=extraction,
+                extended_names=extended_names,
+            )
         except Exception as exc:  # noqa: BLE001 - diagnostics, not enforcement
             logger.exception("feature diagnostics failed for this analysis")
             return failed_diagnostics(exc)
+
+    @staticmethod
+    def _diagnostic_contract(file_type: str, ml_result=None):
+        """Resolve the schema the model input was built against."""
+        schema_id = str(getattr(ml_result, "schema_id", "") or "")
+        if schema_id:
+            from malguard.ml.engine import _registered_schemas
+
+            for schema in _registered_schemas():
+                if getattr(schema, "schema_id", None) == schema_id:
+                    return schema
+        if file_type == "pe":
+            try:
+                from malguard.ml.pe_schema import PE_SCHEMA
+
+                return PE_SCHEMA
+            except Exception:  # pragma: no cover - broken install
+                pass
+        if file_type in _CONTRACT_TYPES:
+            from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
+
+            return UNIVERSAL_SCHEMA
+        return None
 
     @staticmethod
     def _build_evidence(

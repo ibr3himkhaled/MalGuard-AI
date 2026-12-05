@@ -25,11 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from malguard.api.analysis_store import (
-    _overlay_load,
-    _overlay_store,
-    analysis_store,
-)
+from malguard.api.analysis_store import OBSERVABILITY_FIELDS, analysis_store
 from malguard.common.constants import AnalysisStatus
 from malguard.common.types import AnalysisResult, MLResult, RiskResult
 from malguard.execution.contracts import AnalysisJob, WorkerOutcome
@@ -89,10 +85,11 @@ def _result(**overrides) -> AnalysisResult:
 # ---------------------------------------------------------------------------
 
 
-def test_observability_payload_is_in_memory_only() -> None:
+def test_observability_payload_is_persisted_separately() -> None:
     """The M14 persistence boundary, stated as an executable fact: the
-    observability fields ride on the result object and the in-memory
-    overlay, and the database carries none of them."""
+    observability fields ride on the result object and the durable
+    ``analyses.observability`` payload, while detection and risk live in
+    their own durable records -- observability is never the verdict."""
     result = _result(
         extraction_provenance={"envelope_version": "1", "status": "complete"},
         analysis_trace={"trace_version": "1", "events": []},
@@ -110,7 +107,7 @@ def test_observability_payload_is_in_memory_only() -> None:
     analysis_store.save("m14-persist-1", result)
     saved = analysis_store.get("m14-persist-1")
     assert saved is not None
-    # In the same process the overlay re-attaches them.
+    # A detail read re-attaches them from the durable payload.
     assert saved.extraction_provenance is not None
     assert saved.analysis_trace is not None
     # The durable record carries the detection and the risk, not the
@@ -121,11 +118,11 @@ def test_observability_payload_is_in_memory_only() -> None:
     assert saved.verdict == "malicious"
 
 
-def test_observability_does_not_survive_a_restart() -> None:
-    """The other half of the boundary: a restart drops the overlay, because
-    the overlay is process memory. The durable detection record survives;
-    the observability payload does not, and its absence is reported as
-    absence -- never as empty evidence."""
+def test_observability_survives_a_restart() -> None:
+    """A restart keeps the observability payload: it is a column now, not
+    process memory. Detection and risk are unchanged across the restart."""
+    from malguard.db.session import dispose_database, effective_url, use_database
+
     analysis_store.create(
         "m14-persist-2",
         file_name="sample.pdf",
@@ -140,58 +137,89 @@ def test_observability_does_not_survive_a_restart() -> None:
             analysis_trace={"trace_version": "1", "events": []},
         ),
     )
-    # Simulate the restart: the process-local overlay is gone.
-    from malguard.api import analysis_store as store_module
-
-    with store_module._overlay_lock:
-        store_module._observability_overlay.clear()
+    # A new engine over the same database is the test-visible restart.
+    url = effective_url()
+    dispose_database()
+    use_database(url)
     saved = analysis_store.get("m14-persist-2")
     assert saved is not None
-    assert saved.extraction_provenance is None
-    assert saved.analysis_trace is None
+    assert saved.extraction_provenance is not None
+    assert saved.analysis_trace is not None
     # The durable history is intact.
     assert saved.verdict == "malicious"
     assert saved.risk_result.score == 12.5
 
 
-def test_overlay_replaces_the_previous_payload_wholesale() -> None:
-    """Invariant: an overlay entry is replaced, never merged. A result
+def test_observability_replaces_the_previous_payload_wholesale() -> None:
+    """Invariant: the stored payload is replaced, never merged. A result
     without observability fields cannot inherit them from an earlier run."""
     analysis_id = "m14-persist-3"
-    first = _result(
-        extraction_provenance={"envelope_version": "1", "status": "complete"},
-        analysis_trace={"trace_version": "1", "events": []},
+    analysis_store.create(
+        analysis_id,
+        file_name="sample.pdf",
+        file_type="pdf",
+        sha256="c" * 64,
+        file_size=2048,
     )
-    _overlay_store(analysis_id, first)
-    assert _overlay_load(analysis_id)["extraction_provenance"] is not None
+    analysis_store.save(
+        analysis_id,
+        _result(
+            extraction_provenance={"envelope_version": "1", "status": "complete"},
+            analysis_trace={"trace_version": "1", "events": []},
+        ),
+    )
+    assert analysis_store.get(analysis_id).extraction_provenance is not None
 
     # A later result carries no observability payload at all.
-    _overlay_store(analysis_id, _result())
-    assert _overlay_load(analysis_id) == {}
+    analysis_store.save(analysis_id, _result())
+    saved = analysis_store.get(analysis_id)
+    assert saved is not None
+    assert saved.extraction_provenance is None
+    assert saved.analysis_trace is None
 
 
-def test_overlay_entry_is_dropped_for_a_result_with_no_payload() -> None:
-    """Invariant: an empty payload removes the stale entry instead of
-    leaving the previous run's evidence to resurface."""
+def test_observability_entry_is_dropped_for_a_result_with_no_payload() -> None:
+    """Invariant: an empty payload leaves no stale entry to resurface."""
     analysis_id = "m14-persist-4"
-    _overlay_store(
+    analysis_store.create(
+        analysis_id,
+        file_name="sample.pdf",
+        file_type="pdf",
+        sha256="c" * 64,
+        file_size=2048,
+    )
+    analysis_store.save(
         analysis_id,
         _result(analysis_trace={"trace_version": "1", "events": []}),
     )
-    assert analysis_id in _overlay_load(analysis_id) or True
-    _overlay_store(analysis_id, _result())
-    assert _overlay_load(analysis_id) == {}
+    assert analysis_store.get(analysis_id).analysis_trace is not None
+
+    analysis_store.save(analysis_id, _result())
+    saved = analysis_store.get(analysis_id)
+    assert saved is not None
+    assert saved.analysis_trace is None
 
 
-def test_overlay_is_bounded() -> None:
-    """Invariant: the overlay cannot grow without bound."""
-    from malguard.api import analysis_store as store_module
-
-    store_module._overlay_store("m14-persist-5", _result(analysis_trace={"e": 1}))
-    store_module._overlay_store("m14-persist-5b", _result(analysis_trace={"e": 1}))
-    with store_module._overlay_lock:
-        size = len(store_module._observability_overlay)
-    assert size <= store_module.MAX_OVERLAY_RESULTS
+def test_observability_is_scoped_to_its_analysis() -> None:
+    """Invariant: each analysis re-attaches only its own payload; one row's
+    evidence never appears under another row's key."""
+    for analysis_id in ("m14-persist-5", "m14-persist-5b"):
+        analysis_store.create(
+            analysis_id,
+            file_name="sample.pdf",
+            file_type="pdf",
+            sha256="c" * 64,
+            file_size=2048,
+        )
+    analysis_store.save(
+        "m14-persist-5", _result(analysis_trace={"trace_version": "1", "events": [1]})
+    )
+    analysis_store.save("m14-persist-5b", _result())
+    first = analysis_store.get("m14-persist-5")
+    second = analysis_store.get("m14-persist-5b")
+    assert first is not None and second is not None
+    assert first.analysis_trace == {"trace_version": "1", "events": [1]}
+    assert second.analysis_trace is None
 
 
 def test_execution_scoped_versus_durable_history() -> None:
@@ -343,23 +371,12 @@ def test_production_database_is_not_modified_by_the_suite(
     )
 
 
-@pytest.mark.parametrize(
-    "field",
-    [
-        "structural_validation",
-        "extraction_provenance",
-        "feature_diagnostics",
-        "analysis_trace",
-        "analysis_evidence",
-        "consistency_report",
-    ],
-)
-def test_overlay_fields_are_exactly_the_observability_set(field: str) -> None:
-    """Invariant: the overlay carries exactly the observability fields and
-    nothing else -- a durable field can never ride through it."""
-    from malguard.api import analysis_store as store_module
-
-    assert field in store_module._OVERLAY_FIELDS
-    assert "features" not in store_module._OVERLAY_FIELDS
-    assert "ml_result" not in store_module._OVERLAY_FIELDS
-    assert "risk_result" not in store_module._OVERLAY_FIELDS
+@pytest.mark.parametrize("field", OBSERVABILITY_FIELDS)
+def test_observability_fields_exclude_durable_detection(field: str) -> None:
+    """Invariant: the observability payload is exactly the non-detection set;
+    a durable field can never ride through it."""
+    assert field in OBSERVABILITY_FIELDS
+    assert "features" not in OBSERVABILITY_FIELDS
+    assert "ml_result" not in OBSERVABILITY_FIELDS
+    assert "risk_result" not in OBSERVABILITY_FIELDS
+    assert "verdict" not in OBSERVABILITY_FIELDS

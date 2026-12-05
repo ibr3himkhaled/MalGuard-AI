@@ -521,7 +521,16 @@
                 <div class="mt-3 text-sm">
                     <span class="text-surface-600">Feature diagnostics:</span>
                     <span class="text-surface-900">
+                        {% if result.feature_diagnostics.measured_count is not none %}
+                        {{ result.feature_diagnostics.measured_count }} of
+                        {{ result.feature_diagnostics.expected_count or 0 }} measured,
+                        {% else %}
                         {{ result.feature_diagnostics.observed_count }} observed names,
+                        {% endif %}
+                        {{ result.feature_diagnostics.policy_filled_count }} policy-filled,
+                        {{ result.feature_diagnostics.missing_required_count }} missing,
+                        {{ result.feature_diagnostics.unexpected_count }} unexpected;
+                        model input {{ result.feature_diagnostics.model_input_status }},
                         {{ result.feature_diagnostics.warnings | length }} warning(s)
                     </span>
                     {% if result.feature_diagnostics.warnings %}
@@ -615,6 +624,7 @@
                     'unsupported_input': 'Unsupported input',
                     'disabled': 'Disabled',
                     'external_service_unavailable': 'External service unavailable',
+                    'skipped_dependency_failed': 'Skipped (dependency failed)',
                     'partial_analysis': 'Partial analysis',
                 } %}
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">

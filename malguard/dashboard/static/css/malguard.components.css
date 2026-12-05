@@ -1,0 +1,361 @@
+/* MalGuard design-system layer. Plain CSS, no Tailwind directives.
+   Loads after app.css; defines the utilities app.css cannot recompile
+   (md:*, brackets, space-*, mt-1.5, etc.) plus the reusable mg-* component
+   inventory the later template rewrites build on. */
+
+:root {
+    --mg-primary: #1E40AF;
+    --mg-primary-strong: #1E3A8A;
+    --mg-accent: #D97706;
+    --mg-danger: #DC2626;
+    --mg-bg: #F8FAFC;
+    --mg-surface: #FFFFFF;
+    --mg-border: #E2E8F0;
+    --mg-fg: #1E293B;
+    --mg-muted: #475569;
+    --mg-sev-low: #16A34A;
+    --mg-sev-medium: #D97706;
+    --mg-sev-high: #EA580C;
+    --mg-sev-critical: #DC2626;
+}
+
+/* Visible focus on every interactive element. */
+:focus-visible {
+    outline: 2px solid var(--mg-primary);
+    outline-offset: 2px;
+}
+
+/* ---------- semantic component inventory ---------- */
+
+.mg-skip-link {
+    position: absolute;
+    left: -9999px;
+    top: auto;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+.mg-skip-link:focus {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    padding: 0.5rem 1rem;
+    background: var(--mg-bg);
+    border: 1px solid var(--mg-border);
+    color: var(--mg-fg);
+    text-decoration: none;
+}
+
+.mg-page-header {
+    margin-bottom: 1.5rem;
+}
+.mg-eyebrow {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--mg-muted);
+    margin-bottom: 0.25rem;
+}
+
+.mg-card {
+    background: var(--mg-surface);
+    border: 1px solid var(--mg-border);
+    border-radius: 0.5rem;
+}
+
+.mg-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    padding: 0.5rem 1rem;
+    border: none;
+    cursor: pointer;
+    text-decoration: none;
+}
+.mg-btn-primary {
+    background: var(--mg-primary);
+    color: #fff;
+}
+.mg-btn-primary:hover {
+    background: var(--mg-primary-strong);
+}
+.mg-btn-secondary {
+    background: #F1F5F9;
+    color: var(--mg-fg);
+    border: 1px solid var(--mg-border);
+}
+.mg-btn-secondary:hover {
+    background: #E2E8F0;
+}
+.mg-btn-danger {
+    background: var(--mg-danger);
+    color: #fff;
+}
+.mg-btn-danger:hover {
+    opacity: 0.9;
+}
+.mg-btn-ghost {
+    background: transparent;
+    color: var(--mg-muted);
+}
+.mg-btn-ghost:hover {
+    background: #F1F5F9;
+    color: var(--mg-fg);
+}
+
+.mg-pill {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 9999px;
+    border: 1px solid;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1;
+    padding: 0.1875rem 0.625rem;
+}
+.mg-pill-selected {
+    background: #EFF6FF;
+    color: var(--mg-primary);
+    border-color: #DBEAFE;
+}
+.mg-pill-eligible {
+    background: #F0FDF4;
+    color: #15803D;
+    border-color: #BBF7D0;
+}
+.mg-pill-candidate {
+    background: #F8FAFC;
+    color: #1E3A8A;
+    border-color: #BFDBFE;
+}
+.mg-pill-historical {
+    background: #F8FAFC;
+    color: #475569;
+    border-color: #E2E8F0;
+}
+.mg-pill-retired {
+    background: #FDF2F8;
+    color: #9D174D;
+    border-color: #FECACA;
+}
+.mg-pill-insufficient {
+    background: #FFFBEB;
+    color: #713F12;
+    border-color: #FDE68A;
+}
+.mg-pill-incompatible {
+    background: #F8FAFC;
+    color: #475569;
+    border-color: #E2E8F0;
+}
+.mg-pill-unavailable {
+    background: #F1F5F9;
+    color: #475569;
+    border-color: #CBD5E1;
+}
+
+.mg-severity {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    border-radius: 0.25rem;
+    border-left-width: 4px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1;
+    padding: 0.25rem 0.5rem;
+}
+.mg-severity-low {
+    background: #F0FDF4;
+    color: #15803D;
+    border-left-color: #16A34A;
+}
+.mg-severity-medium {
+    background: #FFFBEB;
+    color: #713F12;
+    border-left-color: #D97706;
+}
+.mg-severity-high {
+    background: #FEF2F2;
+    color: #991B1B;
+    border-left-color: #EA580C;
+}
+.mg-severity-critical {
+    background: #FEF2F2;
+    color: #991B1B;
+    border-left-color: #DC2626;
+}
+
+.mg-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+}
+.mg-table th,
+.mg-table td {
+    border-bottom: 1px solid var(--mg-border);
+    padding: 0.5rem 0.75rem;
+}
+
+.mg-metric {
+    font-variant-numeric: tabular-nums;
+}
+
+.mg-dropzone {
+    border: 2px dashed var(--mg-border);
+    border-radius: 0.5rem;
+    background: #F8FAFC;
+    padding: 1.5rem;
+    text-align: center;
+}
+.mg-dropzone:focus {
+    outline: 2px solid var(--mg-primary);
+    outline-offset: 2px;
+}
+.mg-dropzone-active {
+    border-color: var(--mg-primary);
+    background: #EFF6FF;
+}
+
+.mg-expander > summary {
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    list-style: none;
+}
+.mg-expander > summary::-webkit-details-marker,
+.mg-expander > summary::marker {
+    display: none;
+}
+
+.mg-empty {
+    padding: 2rem;
+    text-align: center;
+    color: var(--mg-muted);
+}
+
+.mg-alert {
+    border-radius: 0.5rem;
+    border: 1px solid;
+    font-size: 0.875rem;
+    padding: 0.75rem 1rem;
+}
+.mg-alert-error {
+    background: #FEF2F2;
+    color: #991B1B;
+    border-color: #FECACA;
+}
+.mg-alert-warn {
+    background: #FFFBEB;
+    color: #713F12;
+    border-color: #FDE68A;
+}
+.mg-alert-info {
+    background: #EFF6FF;
+    color: #1E3A8A;
+    border-color: #BFDBFE;
+}
+.mg-alert-success {
+    background: #F0FDF4;
+    color: #14532D;
+    border-color: #BBF7D0;
+}
+
+.mg-kv {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem 1rem;
+    font-size: 0.875rem;
+}
+.mg-kv-key {
+    color: var(--mg-muted);
+}
+.mg-kv-value {
+    color: var(--mg-fg);
+    font-weight: 500;
+}
+
+.mg-chart-fallback {
+    padding: 1rem;
+    border: 1px dashed var(--mg-border);
+    border-radius: 0.5rem;
+    background: #F8FAFC;
+    color: var(--mg-muted);
+    font-size: 0.875rem;
+    text-align: center;
+}
+
+/* ---------- legacy utilities app.css cannot recompile ---------- */
+
+.border-amber-100 {
+    border-color: #FEF3C7;
+}
+.border-l-2 {
+    border-left-width: 2px;
+}
+.divide-surface-200 > * + * {
+    border-top-width: 1px;
+    border-top-color: #E2E8F0;
+}
+.hover\:underline:hover {
+    text-decoration: underline;
+}
+.max-w-\[120px\] {
+    max-width: 120px;
+}
+.min-w-full {
+    min-width: 100%;
+}
+.ml-2 {
+    margin-left: 0.5rem;
+}
+.ml-auto {
+    margin-left: auto;
+}
+.mt-1\.5 {
+    margin-top: 0.375rem;
+}
+.pr-3 {
+    padding-right: 0.75rem;
+}
+.pt-6 {
+    padding-top: 1.5rem;
+}
+.px-1 {
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+}
+.space-y-0\.5 > * + * {
+    margin-top: 0.125rem;
+}
+.text-base {
+    font-size: 1rem;
+    line-height: 1.5rem;
+}
+.transform {
+    transform: translate(var(--tw-translate-x), var(--tw-translate-y))
+        rotate(var(--tw-rotate)) skewx(var(--tw-skew-x)) skewy(var(--tw-skew-y))
+        scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}
+.transition-transform {
+    transition-property: transform;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+    transition-duration: 0.15s;
+}
+
+/* Responsive grid utilities (768px breakpoint = Tailwind md). */
+@media (min-width: 768px) {
+    .md\:grid-cols-2 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .md\:grid-cols-4 {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}

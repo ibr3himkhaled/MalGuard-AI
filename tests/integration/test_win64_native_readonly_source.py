@@ -24,17 +24,22 @@ from pathlib import Path
 import pytest
 
 from malguard.ml.registry.model_registry import ModelIdentity, ModelRegistry
+from tests.conftest import requires_model_artifacts
 from tests.model_lifecycle_fixtures import (
+    WIN64_ARTIFACT,
     WIN64_ARTIFACT_SHA256,
     WIN64_CONTRACT_SCHEMA_ID,
     WIN64_FEATURE_COUNT,
     WIN64_NAME,
     WIN64_SCHEMA_ID,
+    WIN64_SIDECAR,
     WIN64_VERSION,
     copy_reviewed_candidate,
     read_sidecar,
     sha256,
 )
+
+pytestmark = requires_model_artifacts(str(WIN64_ARTIFACT), str(WIN64_SIDECAR))
 
 
 def _identity() -> ModelIdentity:

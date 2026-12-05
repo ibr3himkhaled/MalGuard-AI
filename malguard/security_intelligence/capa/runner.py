@@ -1,0 +1,506 @@
+"""Mandiant capa integration for MalGuard Security Intelligence Layer.
+
+capa identifies capabilities present in supported executable files. It is an
+independent analysis engine — not a replacement for the existing PE, ELF, or
+.NET analyzers.
+
+Supported formats (static analysis only): PE, ELF.
+Unsupported formats: PDF, DOCX, XLSX, MSI, ZIP, RAR, 7Z, TAR, GZIP, scripts.
+No arbitrary format conversion or extraction is performed to make capa
+process a file.
+
+Execution is isolated: explicit executable path, argument arrays (no shell=
+True), restricted working directory, timeout, output-size limits.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+from typing import Any
+
+import psutil
+
+
+class CapaStatus(str, Enum):
+    """capa execution status."""
+
+    COMPLETED_WITH_FINDINGS = "completed_with_findings"
+    COMPLETED_NO_FINDINGS = "completed_no_findings"
+    UNSUPPORTED_INPUT = "unsupported_input"
+    DISABLED = "disabled"
+    TIMEOUT = "timeout"
+    ERROR = "error"
+    EXTERNAL_SERVICE_UNAVAILABLE = "external_service_unavailable"
+
+
+@dataclass
+class CapaMatch:
+    """One capa capability match."""
+
+    rule_name: str
+    namespace: str | None = None
+    capability_description: str | None = None
+    mbc_references: list[str] = field(default_factory=list)
+    attck_references: list[str] = field(default_factory=list)
+    scope: str | None = None  # e.g., "function", "file", "basic block"
+    match_details: dict[str, Any] = field(default_factory=dict)
+    file_offset: int | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_name": self.rule_name,
+            "namespace": self.namespace,
+            "capability_description": self.capability_description,
+            "mbc_references": self.mbc_references,
+            "attck_references": self.attck_references,
+            "scope": self.scope,
+            "match_details": self.match_details,
+            "file_offset": self.file_offset,
+        }
+
+
+@dataclass
+class CapaResult:
+    """Result of running capa on one file."""
+
+    status: CapaStatus = CapaStatus.DISABLED
+    file_path: str | None = None
+    file_format: str | None = None
+    file_sha256: str | None = None
+    capa_version: str | None = None
+    ruleset_version: str | None = None
+    matches: list[CapaMatch] = field(default_factory=list)
+    error: str | None = None
+    runtime_ms: float | None = None
+    limitations: list[str] = field(default_factory=list)
+
+    @property
+    def has_matches(self) -> bool:
+        return len(self.matches) > 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status.value,
+            "file_path": self.file_path,
+            "file_format": self.file_format,
+            "file_sha256": self.file_sha256,
+            "capa_version": self.capa_version,
+            "ruleset_version": self.ruleset_version,
+            "matches": [m.to_dict() for m in self.matches],
+            "error": self.error,
+            "runtime_ms": self.runtime_ms,
+            "limitations": self.limitations,
+            "has_matches": self.has_matches,
+        }
+
+    def to_evidence(self, collector, analysis_id: str, file_sha256: str):
+        """Convert capa results to :class:`Evidence` objects."""
+        evidence = []
+        for match in self.matches:
+            evidence.append(
+                collector.capa_finding(
+                    engine="capa",
+                    component="capa_runner",
+                    finding_type="capa_capability",
+                    description=match.capability_description or f"capa rule {match.rule_name} matched",
+                    severity="informational",
+                    matched_rule=match.rule_name,
+                    matched_rule_version=None,
+                    confidence=None,
+                    source_reference=match.namespace,
+                    attck_technique_id=match.attck_references[0] if match.attck_references else None,
+                    limitations=[
+                        "capa capability indicates software behavior, which may be legitimate",
+                        "static analysis only; execution not observed",
+                    ],
+                    tags=["capa"] + match.mbc_references,
+                    raw_evidence_reference=f"{match.namespace}:{match.rule_name}" if match.namespace else match.rule_name,
+                )
+            )
+        return evidence
+
+
+class CapaRunner:
+    """Runs capa in isolated mode on supported executable formats.
+
+    Only PE and ELF files are supported. Other formats return
+    ``unsupported_input`` without attempting execution.
+    """
+
+    SUPPORTED_FORMATS = frozenset({"pe", "elf"})
+
+    #: Discovered capa binary and rules directory (set at import time).
+    CAPA_BINARY: str | None = None
+    CAPA_RULES_DIR: str | None = None
+
+    @classmethod
+    def _discover_capa(cls) -> tuple[str | None, str | None]:
+        """Locate the capa binary and rules directory.
+
+        Prefers the MalGuard-bundled capa v10.0.0 (downloaded from
+        https://github.com/mandiant/capa/releases/tag/v10.0.0) with its
+        accompanying capa-rules checkout, then falls back to a PATH lookup.
+        Paths are resolved relative to the repository root so the checkout is
+        portable across machines.
+        """
+        import shutil
+        from pathlib import Path
+
+        if getattr(sys, "frozen", False):
+            repo_root = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+            # Short root-level paths keep the generated NSIS source path under
+            # the Windows 260-character limit.
+            bundled_binary = repo_root / "capa" / "capa.exe"
+            bundled_rules = repo_root / "capa-rules"
+        else:
+            repo_root = Path(__file__).resolve().parents[3]
+            verification_dir = (
+                repo_root
+                / "experiments"
+                / "security_intelligence"
+                / "operational_verification"
+            )
+            bundled_binary = verification_dir / "capa-v10.0.0" / "capa.exe"
+            bundled_rules = (
+                verification_dir / "capa-rules-master" / "capa-rules-master"
+            )
+        if bundled_binary.is_file() and bundled_rules.is_dir():
+            return str(bundled_binary), str(bundled_rules)
+
+        binary = shutil.which("capa")
+        if binary:
+            return binary, None
+
+        candidates = [
+            "/usr/local/bin/capa",
+            "/usr/bin/capa",
+            "C:\\Program Files\\capa\\capa.exe",
+            "C:\\capa\\capa.exe",
+        ]
+        for c in candidates:
+            if os.path.isfile(c):
+                return c, None
+        return None, None
+
+    def __init__(
+        self,
+        capa_binary: str | None = None,
+        rules_dir: str | None = None,
+        timeout_seconds: float = 60.0,
+        max_output_bytes: int = 10 * 1024 * 1024,
+        work_dir: str | None = None,
+    ) -> None:
+        detected_binary, detected_rules = self._discover_capa()
+        self.capa_binary = capa_binary or detected_binary
+        self.rules_dir = rules_dir or detected_rules
+        self.timeout_seconds = timeout_seconds
+        self.max_output_bytes = max_output_bytes
+        self.work_dir = work_dir or tempfile.gettempdir()
+
+    def is_available(self) -> bool:
+        return self.capa_binary is not None and os.path.isfile(self.capa_binary)
+
+    def is_format_supported(self, file_format: str) -> bool:
+        """Whether capa supports this file format."""
+        return file_format.lower() in self.SUPPORTED_FORMATS
+
+    def _ruleset_fingerprint(self) -> str | None:
+        """Stable SHA-256 over the rule files actually loaded by capa.
+
+        capa's JSON does not report a ruleset version, so the fingerprint is
+        computed from the rule tree itself and cached for the process.
+        """
+        if not self.rules_dir or not os.path.isdir(self.rules_dir):
+            return None
+        cached = getattr(type(self), "_RULESET_FINGERPRINT", None)
+        if cached:
+            return cached
+        import hashlib
+        from pathlib import Path
+
+        digest = hashlib.sha256()
+        root = Path(self.rules_dir)
+        paths = sorted(
+            p for p in root.rglob("*.yml") if p.is_file()
+        )
+        for path in paths:
+            digest.update(str(path.relative_to(root)).replace("\\", "/").encode())
+            digest.update(b"\0")
+            digest.update(path.read_bytes())
+            digest.update(b"\0")
+        value = f"sha256:{digest.hexdigest()}"
+        type(self)._RULESET_FINGERPRINT = value
+        return value
+
+    def run(
+        self,
+        file_path: str,
+        file_format: str,
+        file_sha256: str | None = None,
+    ) -> CapaResult:
+        """Run capa on one file.
+
+        Only PE and ELF formats are supported. Returns an unsupported_input
+        result for other formats without attempting execution.
+        """
+        result = CapaResult(
+            status=CapaStatus.DISABLED,
+            file_path=file_path,
+            file_format=file_format,
+            file_sha256=file_sha256,
+        )
+
+        # Format check.
+        if not self.is_format_supported(file_format):
+            result.status = CapaStatus.UNSUPPORTED_INPUT
+            result.limitations.append(
+                f"capa does not support {file_format} format; only PE and ELF are supported"
+            )
+            return result
+
+        # Binary availability.
+        if not self.is_available():
+            result.status = CapaStatus.EXTERNAL_SERVICE_UNAVAILABLE
+            result.error = "capa binary not found"
+            result.limitations.append("capa not installed; capability analysis skipped")
+            return result
+
+        # The sample path must be absolute before it is handed to a subprocess
+        # with a different working directory. Resolve it here, in the process
+        # that owns the file, and refuse a missing sample rather than letting
+        # capa report an opaque exit code.
+        sample = Path(file_path).expanduser()
+        try:
+            sample = sample.resolve(strict=True)
+        except OSError:
+            result.status = CapaStatus.ERROR
+            result.error = f"capa sample path does not exist: {sample}"
+            result.limitations.append("sample unavailable at capa execution time")
+            return result
+        if not sample.is_file():
+            result.status = CapaStatus.ERROR
+            result.error = f"capa sample path is not a file: {sample}"
+            result.limitations.append("sample unavailable at capa execution time")
+            return result
+
+        # Execute capa with isolated constraints.
+        try:
+            result = self._execute_capa(str(sample), file_sha256)
+        except Exception as exc:  # noqa: BLE001
+            result.status = CapaStatus.ERROR
+            result.error = f"{type(exc).__name__}: {exc}"
+            result.limitations.append("capa execution failed")
+
+        # _execute_capa builds a fresh result; keep the caller's format and
+        # digest so the evidence names what was actually scanned.
+        result.file_format = file_format
+        result.file_sha256 = result.file_sha256 or file_sha256
+        return result
+
+    def _execute_capa(
+        self,
+        file_path: str,
+        file_sha256: str | None = None,
+    ) -> CapaResult:
+        """Execute capa binary with isolated constraints.
+
+        Uses argument arrays (never shell=True), a restricted working
+        directory, timeout, and output-size limits.
+
+        On timeout, the entire process tree (capa.exe plus any Java child
+        processes it spawned) is killed so the parent can regain control
+        instead of blocking forever on ``Popen.communicate()``.
+        """
+        import time
+
+        start = time.time()
+
+        # Build argument array - never shell=True.
+        cmd = [
+            self.capa_binary,
+            "--json",
+            "--quiet",
+        ]
+        if self.rules_dir:
+            cmd.extend(("-r", self.rules_dir))
+        cmd.append(file_path)
+
+        # Restricted environment: only the variables capa needs to run.
+        env = {
+            key: os.environ[key]
+            for key in (
+                "PATH",
+                "SYSTEMROOT",
+                "SYSTEMDRIVE",
+                "WINDIR",
+                "TEMP",
+                "TMP",
+                "HOME",
+                "USERPROFILE",
+                "USERNAME",
+                "LOCALAPPDATA",
+                "PROGRAMDATA",
+            )
+            if key in os.environ
+        }
+
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                cwd=self.work_dir,
+                env=env,
+            )
+        except FileNotFoundError:
+            return CapaResult(
+                status=CapaStatus.EXTERNAL_SERVICE_UNAVAILABLE,
+                file_path=file_path,
+                error="capa binary not found at execution time",
+                limitations=["capa binary missing"],
+            )
+
+        try:
+            stdout, stderr = proc.communicate(timeout=self.timeout_seconds)
+        except subprocess.TimeoutExpired:
+            # Kill the entire process tree: capa.exe plus any Java child
+            # processes it spawned.  subprocess.run() / Popen.kill() only
+            # kills the direct child, so Java can survive and keep stdout
+            # open, which would block communicate() forever.
+            try:
+                parent = psutil.Process(proc.pid)
+                children = parent.children(recursive=True)
+                for child in children:
+                    try:
+                        child.kill()
+                    except psutil.NoSuchProcess:
+                        pass
+                parent.kill()
+            except psutil.NoSuchProcess:
+                pass
+            # Drain any remaining output so the pipe closes cleanly.
+            try:
+                stdout, stderr = proc.communicate(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                stdout, stderr = "", ""
+
+            runtime_ms = (time.time() - start) * 1000
+            return CapaResult(
+                status=CapaStatus.TIMEOUT,
+                file_path=file_path,
+                error=f"capa timed out after {self.timeout_seconds}s",
+                runtime_ms=round(runtime_ms, 2),
+                limitations=["capa execution timed out"],
+            )
+
+        runtime_ms = (time.time() - start) * 1000
+
+        # Check output size. ``stdout`` is the text returned by communicate();
+        # ``proc.stdout`` is the (closed) TextIOWrapper, not the content.
+        if len(stdout.encode("utf-8")) > self.max_output_bytes:
+            return CapaResult(
+                status=CapaStatus.ERROR,
+                file_path=file_path,
+                error="capa output exceeded size limit",
+                runtime_ms=round(runtime_ms, 2),
+                limitations=["capa output truncated: too large"],
+            )
+
+        if proc.returncode != 0:
+            return CapaResult(
+                status=CapaStatus.ERROR,
+                file_path=file_path,
+                error=f"capa exited with code {proc.returncode}: {stderr[:500]}",
+                runtime_ms=round(runtime_ms, 2),
+                limitations=["capa non-zero exit code"],
+            )
+
+        # Parse JSON output.
+        try:
+            data = json.loads(stdout)
+        except json.JSONDecodeError as exc:
+            return CapaResult(
+                status=CapaStatus.ERROR,
+                file_path=file_path,
+                error=f"capa output is not valid JSON: {exc}",
+                runtime_ms=round(runtime_ms, 2),
+                limitations=["capa output parse error"],
+            )
+
+        # Extract metadata.
+        meta = data.get("meta", {})
+        rules = data.get("rules", {})
+
+        capa_version = meta.get("version", "unknown")
+        ruleset_version = self._ruleset_fingerprint()
+
+        matches: list[CapaMatch] = []
+        for rule_id, rule_data in rules.items():
+            if not isinstance(rule_data, dict):
+                continue
+            rule_meta = rule_data.get("meta")
+            if not isinstance(rule_meta, dict):
+                rule_meta = {}
+            attack_refs = [
+                str(a["id"])
+                for a in rule_meta.get("attack", [])
+                if isinstance(a, dict) and a.get("id")
+            ]
+            mbc_refs = [
+                str(m["id"])
+                for m in rule_meta.get("mbc", [])
+                if isinstance(m, dict) and m.get("id")
+            ]
+            scopes = rule_meta.get("scopes")
+            scope = scopes.get("static") if isinstance(scopes, dict) else None
+            rule_matches = rule_data.get("matches")
+            matches.append(
+                CapaMatch(
+                    rule_name=rule_meta.get("name") or rule_id,
+                    namespace=rule_meta.get("namespace"),
+                    capability_description=rule_meta.get("description") or None,
+                    mbc_references=mbc_refs,
+                    attck_references=attack_refs,
+                    scope=scope,
+                    match_details={
+                        "match_count": len(rule_matches)
+                        if isinstance(rule_matches, list)
+                        else 0
+                    },
+                )
+            )
+
+        status = (
+            CapaStatus.COMPLETED_WITH_FINDINGS
+            if matches
+            else CapaStatus.COMPLETED_NO_FINDINGS
+        )
+
+        return CapaResult(
+            status=status,
+            file_path=file_path,
+            file_sha256=file_sha256,
+            capa_version=capa_version,
+            ruleset_version=ruleset_version,
+            matches=matches,
+            runtime_ms=round(runtime_ms, 2),
+        )
+
+
+__all__ = [
+    "CapaStatus",
+    "CapaMatch",
+    "CapaResult",
+    "CapaRunner",
+]

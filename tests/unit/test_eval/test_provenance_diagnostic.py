@@ -8,7 +8,9 @@ Covers:
 - Contract compatibility assessment.
 - No fabrication of provenance.
 """
+
 from __future__ import annotations
+
 
 from pathlib import Path
 
@@ -16,6 +18,10 @@ from malguard.eval.provenance_diagnostic import (
     run_provenance_diagnostic,
 )
 from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
+from tests.conftest import requires_model_artifacts
+
+pytestmark = requires_model_artifacts
+
 
 
 def _repo_root() -> Path:

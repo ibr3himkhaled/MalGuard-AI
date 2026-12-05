@@ -40,6 +40,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import requires_model_artifacts
+
 from malguard.analyzers.archive.analyzer import ArchiveAnalyzer
 from malguard.analyzers.archive.features import extract_archive_features
 from malguard.common.constants import ARCHIVE_EXTENSIONS, FileType
@@ -59,8 +61,6 @@ from malguard.ml.archive_schemas import (
     TARGET_BY_FORMAT,
     ZIP_FEATURE_NAMES,
 )
-from malguard.ml.compatibility import get_compatibility
-from malguard.ml.engine import _registered_schemas
 
 
 # ---------------------------------------------------------------------------
@@ -245,6 +245,22 @@ class TestFormatSpecificFeatureExtraction:
         for name in SEVENZIP_FEATURE_NAMES:
             assert name in feats, f"missing 7Z feature: {name}"
 
+    def test_header_encrypted_sevenzip_counts_as_readable(self, tmp_path: Path) -> None:
+        """A header-encrypted 7z is genuine; its unencrypted start header verifies."""
+        import struct
+        import zlib
+
+        next_header = struct.pack("<QQI", 0, 4, 0)
+        start_header = struct.pack("<I", zlib.crc32(next_header) & 0xFFFFFFFF) + next_header
+        p = tmp_path / "encrypted.7z"
+        p.write_bytes(b"7z\xBC\xAF\x27\x1C" + b"\x00\x04" + start_header + b"\x00" * 16)
+        assert extract_sevenzip_features(p)["sevenzip_archive_readable"] == 1.0
+
+    def test_truncated_sevenzip_is_not_readable(self, tmp_path: Path) -> None:
+        p = tmp_path / "truncated.7z"
+        p.write_bytes(b"7z\xBC\xAF\x27\x1C" + b"\x00" * 10)
+        assert extract_sevenzip_features(p)["sevenzip_archive_readable"] == 0.0
+
     def test_tar_features_match_contract(self, tmp_path: Path) -> None:
         p = tmp_path / "test.tar"
         _write_tar(p, {"a.txt": b"hello"})
@@ -330,7 +346,6 @@ class TestDedicatedModelRegistrySelection:
 
 class TestNoCrossFormatRouting:
     def test_zip_features_rejected_by_rar_schema(self, tmp_path: Path) -> None:
-        from malguard.ml.schema import FeatureSchemaMismatch
         from malguard.ml.archive_schemas import RAR_SCHEMA
 
         p = tmp_path / "test.zip"
@@ -371,6 +386,7 @@ class TestExecutorInference:
         assert hasattr(e, "_predict_archive")
         assert hasattr(e, "_identify_archive_format")
 
+    @requires_model_artifacts
     def test_archive_withheld_when_no_active_model(self, tmp_path: Path) -> None:
         """RAR has no active model (no benign samples acquired), so inference
         is withheld, not fabricated."""
@@ -383,6 +399,20 @@ class TestExecutorInference:
         assert result is None
         assert outcome == "withheld"
         assert "no active" in (error or "")
+
+    def test_sevenzip_routing_resolves_target_analyzer(self, tmp_path: Path) -> None:
+        """A 7-Zip upload must resolve to the ``sevenzip`` analyzer.
+
+        Identification returns the target name ("sevenzip") while the format
+        map is keyed by "7z"; the old direct lookup raised KeyError and
+        degraded every 7-Zip upload to "unavailable".
+        """
+        e = AnalysisExecutor()
+        p = tmp_path / "broken.7z"
+        p.write_bytes(b"7z\xBC\xAF\x27\x1C" + b"\x00" * 500)
+        result, error, outcome = e._predict_archive(str(p), p.name)
+        assert outcome == "withheld"
+        assert "not readable" in (error or "")
 
     def test_zip_with_active_model(self, tmp_path: Path) -> None:
         """When a ZIP candidate is installed, inference produces a report-only

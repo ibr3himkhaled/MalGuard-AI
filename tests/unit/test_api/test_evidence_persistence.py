@@ -4,9 +4,9 @@ The in-memory overlay is a best-effort cache for the *whole* observability
 payload; it was never the storage for evidence. These tests pin the properties
 that make the database the durable source instead:
 
-* a stored result reads back through a fresh process with the same
-  ``analysis_evidence["security_intelligence"]`` shape;
-* the evidence survives eviction past the overlay's 256-entry bound;
+* a stored result reads back from a new store over the same database with the
+  same ``analysis_evidence["security_intelligence"]`` shape;
+* the evidence survives many later analyses being written;
 * retrieval is bounded, paginated, and scoped to the analysis owner;
 * a projection failure is reported, never silently traded for a clean-looking
   result, and never rolls back the detection itself.
@@ -20,7 +20,6 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from malguard.api import analysis_store as analysis_store_module
 from malguard.api.analysis_store import (
     MAX_EVIDENCE_PAGE,
     AnalysisStore,
@@ -139,31 +138,35 @@ def _save(analysis_id: str, si: dict | None, owner_username: str | None = None) 
     return analysis_id
 
 
-def test_security_intelligence_round_trips_from_the_database(monkeypatch) -> None:
+def test_security_intelligence_round_trips_from_the_database() -> None:
     analysis_id = f"si-{uuid.uuid4().hex}"
     payload = _si_payload(analysis_id)
     _save(analysis_id, payload)
 
-    # What a restarted process sees: no overlay, a new store object.
-    monkeypatch.setattr(analysis_store_module, "_overlay_load", lambda _analysis_id: {})
+    # A new store object over the same database, as a restarted process has.
     restored = AnalysisStore().get(analysis_id)
 
     assert restored is not None
     assert restored.analysis_evidence is not None
-    assert restored.analysis_evidence["security_intelligence"] == payload
+    stored = restored.analysis_evidence["security_intelligence"]
+    # Current attribution is attached on read, so the stored payload is a
+    # subset; everything the pipeline wrote must come back unchanged.
+    assert set(payload) <= set(stored)
+    assert set(stored) - set(payload) <= {"attribution"}
+    for key, value in payload.items():
+        assert stored[key] == value, key
     assert restored.verdict == "inconclusive", "core detection is unchanged"
 
 
-def test_evidence_outlives_the_overlay_bound(monkeypatch) -> None:
+def test_evidence_survives_many_later_writes() -> None:
     analysis_id = f"si-{uuid.uuid4().hex}"
     _save(analysis_id, _si_payload(analysis_id))
 
-    filler = _completed(_sha())
-    filler.analysis_evidence = {"security_intelligence": _si_payload("filler")}
-    for index in range(analysis_store_module.MAX_OVERLAY_RESULTS + 1):
-        analysis_store_module._overlay_store(f"overlay-filler-{index}", filler)
+    # The old in-memory overlay held a bounded number of results; the database
+    # has no such bound, and later analyses must not displace this one.
+    for _ in range(64):
+        _save(f"si-{uuid.uuid4().hex}", None)
 
-    assert analysis_store_module._overlay_load(analysis_id) == {}
     restored = AnalysisStore().get(analysis_id)
 
     assert restored is not None
@@ -221,8 +224,6 @@ def test_projection_failure_is_explicit_and_keeps_the_detection(monkeypatch) -> 
 
     monkeypatch.setattr(AnalysisStore, "_write_security_intelligence", _fail)
     _save(analysis_id, payload)
-
-    monkeypatch.setattr(analysis_store_module, "_overlay_load", lambda _analysis_id: {})
     restored = analysis_store.get(analysis_id)
 
     assert restored is not None
@@ -235,15 +236,13 @@ def test_projection_failure_is_explicit_and_keeps_the_detection(monkeypatch) -> 
     assert analysis_store.count() == 1
 
 
-def test_duplicate_projection_rows_degrade_to_an_explicit_error(monkeypatch) -> None:
+def test_duplicate_projection_rows_degrade_to_an_explicit_error() -> None:
     analysis_id = f"si-{uuid.uuid4().hex}"
     payload = _si_payload(analysis_id, count=2)
     payload["evidence"]["evidence"][1]["evidence_id"] = payload["evidence"]["evidence"][0][
         "evidence_id"
     ]
     _save(analysis_id, payload)
-
-    monkeypatch.setattr(analysis_store_module, "_overlay_load", lambda _analysis_id: {})
     restored = analysis_store.get(analysis_id)
 
     assert restored is not None
@@ -259,9 +258,7 @@ def test_duplicate_projection_rows_degrade_to_an_explicit_error(monkeypatch) -> 
     assert page["persistence_error"] == "evidence projection could not be persisted"
 
 
-def test_optional_engine_unavailable_is_a_limitation_not_a_failed_analysis(
-    monkeypatch,
-) -> None:
+def test_optional_engine_unavailable_is_a_limitation_not_a_failed_analysis() -> None:
     analysis_id = f"si-{uuid.uuid4().hex}"
     payload = _si_payload(analysis_id, count=0)
     payload["engine_verdicts"]["yara"].update(
@@ -269,8 +266,6 @@ def test_optional_engine_unavailable_is_a_limitation_not_a_failed_analysis(
     )
     payload["limitations"] = ["yara: engine not installed"]
     _save(analysis_id, payload)
-
-    monkeypatch.setattr(analysis_store_module, "_overlay_load", lambda _analysis_id: {})
     restored = analysis_store.get(analysis_id)
 
     assert restored is not None
@@ -287,11 +282,9 @@ def test_optional_engine_unavailable_is_a_limitation_not_a_failed_analysis(
     assert "persistence_error" not in page
 
 
-def test_analysis_without_security_intelligence_still_persists(monkeypatch) -> None:
+def test_analysis_without_security_intelligence_still_persists() -> None:
     analysis_id = f"si-{uuid.uuid4().hex}"
     _save(analysis_id, None)
-
-    monkeypatch.setattr(analysis_store_module, "_overlay_load", lambda _analysis_id: {})
     restored = analysis_store.get(analysis_id)
 
     assert restored is not None
@@ -299,18 +292,16 @@ def test_analysis_without_security_intelligence_still_persists(monkeypatch) -> N
     assert restored.analysis_evidence is None
 
 
-def test_stored_shape_keeps_correlation_links_and_existing_keys(monkeypatch) -> None:
+def test_stored_shape_keeps_correlation_links_and_existing_keys() -> None:
     analysis_id = f"si-{uuid.uuid4().hex}"
     payload = _si_payload(analysis_id)
     _save(analysis_id, payload)
-
-    monkeypatch.setattr(analysis_store_module, "_overlay_load", lambda _analysis_id: {})
     restored = analysis_store.get(analysis_id)
     assert restored is not None and restored.analysis_evidence is not None
     stored = restored.analysis_evidence["security_intelligence"]
 
     assert set(payload) <= set(stored)
-    assert set(stored) - set(payload) <= {"persistence_error"}
+    assert set(stored) - set(payload) <= {"persistence_error", "attribution"}
     assert stored["evidence"]["analysis_id"] == analysis_id
     assert stored["evidence"]["evidence"][0]["related_evidence_ids"] == []
     assert stored["evidence"]["evidence"][1]["related_evidence_ids"] == ["ev_0000"]

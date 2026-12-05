@@ -39,13 +39,15 @@ from malguard.security_intelligence.explanations import (
     SecurityExplainer,
     SecurityExplanation,
 )
-from malguard.security_intelligence.ioc import ExtractionSource, IOCExtractor
+from malguard.security_intelligence.ioc import ExtractionSource, IOC, IOCExtractor
 from malguard.security_intelligence.models import (
     ConfidenceLevel,
     EngineResult,
     EngineStatus,
     Evidence,
     EvidenceSource,
+    applicable_engines,
+    canonical_engine_name,
 )
 from malguard.security_intelligence.risk_engine import (
     ExtendedRiskAssessment,
@@ -85,6 +87,7 @@ class SecurityIntelligenceResult:
     attack_navigator_layer: dict[str, Any] | None = None
     runtime_ms: float | None = None
     limitations: list[str] = field(default_factory=list)
+    deobfuscation: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -123,6 +126,7 @@ class SecurityIntelligenceResult:
             "attack_navigator_layer": self.attack_navigator_layer,
             "runtime_ms": self.runtime_ms,
             "limitations": self.limitations,
+            "deobfuscation": self.deobfuscation,
         }
 
 
@@ -161,12 +165,17 @@ class SecurityIntelligenceService:
         features: dict[str, Any],
         ml_result: MLResult | None,
         baseline_risk_result: RiskResult,
+        deobfuscation_result: dict[str, Any] | None = None,
+        worker_enrichment: dict[str, Any] | None = None,
+        extraction: dict[str, Any] | None = None,
     ) -> SecurityIntelligenceResult:
         """Run all applicable engines and produce a complete intelligence result.
 
-        ``storage_path`` is required for YARA/capa (they scan the file on disk).
-        ``features`` and ``ml_result`` come from the existing ML pipeline.
-        ``baseline_risk_result`` is the existing RiskEngine output.
+        ``storage_path`` is required for YARA (it scans the file on disk). IOC
+        and capa use worker-produced payloads when supplied, so the API never
+        re-reads or re-parses the upload for those engines. ``features`` and
+        ``ml_result`` come from the existing ML pipeline; ``baseline_risk_result``
+        is the existing RiskEngine output.
         """
         start = time.time()
         store = EvidenceStore(
@@ -179,6 +188,9 @@ class SecurityIntelligenceService:
         )
         engine_verdicts: dict[str, EngineVerdict] = {}
         limitations: list[str] = []
+        enrichment = worker_enrichment if isinstance(worker_enrichment, dict) else {}
+        worker_ioc = enrichment.get("ioc") if isinstance(enrichment.get("ioc"), dict) else None
+        worker_capa = enrichment.get("capa") if isinstance(enrichment.get("capa"), dict) else None
 
         # ---- YARA ---------------------------------------------------------
         yara_result = self._run_yara(
@@ -190,20 +202,38 @@ class SecurityIntelligenceService:
         elif yara_result.status in (
             EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
             EngineStatus.DISABLED.value,
+            EngineStatus.NOT_CONFIGURED.value,
         ):
-            limitations.append("yara: " + yara_result.status)
+            limitations.append(
+                f"yara: {yara_result.status}"
+                + (f" ({yara_result.error})" if yara_result.error else "")
+            )
 
         # ---- IOC extraction ----------------------------------------------
         ioc_result = self._run_ioc(
-            store, collector, storage_path, file_type, file_sha256, analysis_id
+            store,
+            collector,
+            storage_path,
+            file_type,
+            file_sha256,
+            analysis_id,
+            deobfuscation_result=deobfuscation_result,
+            worker_ioc=worker_ioc,
         )
         engine_verdicts["ioc"] = ioc_result
         if ioc_result.status == EngineStatus.ERROR.value:
             limitations.append(f"ioc: {ioc_result.error}")
 
+        deob_verdict = self._deobfuscation_verdict(deobfuscation_result)
+        if deob_verdict is not None:
+            engine_verdicts["deobfuscator"] = deob_verdict
+            if deob_verdict.status in (EngineStatus.ERROR.value, EngineStatus.PARTIAL_ANALYSIS.value):
+                limitations.append(f"deobfuscator: {deob_verdict.error or deob_verdict.status}")
+
         # ---- Mandiant capa -----------------------------------------------
         capa_result = self._run_capa(
-            store, collector, storage_path, file_type, file_sha256, analysis_id
+            store, collector, storage_path, file_type, file_sha256, analysis_id,
+            worker_capa=worker_capa,
         )
         engine_verdicts["capa"] = capa_result
         if capa_result.status in (
@@ -217,12 +247,13 @@ class SecurityIntelligenceService:
 
         # ---- MITRE ATT&CK mapping ----------------------------------------
         attack_verdict, attack_mappings, attack_layer = self._run_attack(
-            store, collector, file_sha256, analysis_id
+            store, collector, file_sha256, analysis_id, capa_verdict=capa_result
         )
         engine_verdicts["attck"] = attack_verdict
         if attack_verdict.status in (
             EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
             EngineStatus.ERROR.value,
+            EngineStatus.SKIPPED_DEPENDENCY_FAILED.value,
         ):
             limitations.append(f"attck: {attack_verdict.error or attack_verdict.status}")
 
@@ -249,19 +280,12 @@ class SecurityIntelligenceService:
                 ev.confidence_basis = assessment.basis
 
         # ---- Build per-engine results for risk scoring --------------------
-        engine_results: dict[str, EngineResult] = {}
-        for ev in store.all():
-            verdict = engine_verdicts.get(ev.engine)
-            status = verdict.status if verdict else EngineStatus.COMPLETED_WITH_FINDINGS.value
-            er = engine_results.setdefault(
-                ev.engine,
-                EngineResult(
-                    engine=ev.engine,
-                    component=ev.component,
-                    status=status,
-                ),
-            )
-            er.evidence.append(ev)
+        # Every engine that ran gets a structured EngineResult, including the
+        # ones that completed without findings. Building this map from evidence
+        # alone made a completed-no-findings engine indistinguishable from one
+        # that never ran.
+        engine_results = self._build_engine_results(engine_verdicts, store)
+        effective_statuses = self._engine_status_map(engine_verdicts, file_type)
 
         # ---- Extended risk assessment ------------------------------------
         er = self.risk_engine.assess(
@@ -269,6 +293,9 @@ class SecurityIntelligenceService:
             ml_result=ml_result,
             engine_results=engine_results,
             baseline_risk_result=baseline_risk_result,
+            engine_statuses=effective_statuses,
+            extraction=extraction,
+            file_type=file_type,
         )
 
         # ---- Model explanation (Layer A) ---------------------------------
@@ -279,7 +306,7 @@ class SecurityIntelligenceService:
             analysis_id=analysis_id,
             file_sha256=file_sha256,
             evidence_list=store.all(),
-            engine_statuses={name: v.status for name, v in engine_verdicts.items()},
+            engine_statuses=effective_statuses,
         )
 
         runtime_ms = (time.time() - start) * 1000
@@ -301,11 +328,100 @@ class SecurityIntelligenceService:
             attack_navigator_layer=attack_layer,
             runtime_ms=round(runtime_ms, 2),
             limitations=limitations,
+            deobfuscation=deobfuscation_result,
         )
 
     # ------------------------------------------------------------------
     # Per-engine runners
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _build_engine_results(
+        engine_verdicts: dict[str, "EngineVerdict"], store: EvidenceStore
+    ) -> dict[str, EngineResult]:
+        """One structured result per engine that ran, with or without findings.
+
+        The previous map was assembled from evidence alone, so a
+        ``completed_no_findings`` engine vanished from ``extended_risk``. This
+        walks the evidence once for provenance and then fills every verdict
+        slot, including the empty ones.
+        """
+        results: dict[str, EngineResult] = {}
+        for ev in store.all():
+            engine_name = canonical_engine_name(ev.engine)
+            verdict = engine_verdicts.get(engine_name)
+            status = _status_value(
+                verdict.status if verdict else EngineStatus.COMPLETED_WITH_FINDINGS.value
+            )
+            result = results.setdefault(
+                engine_name,
+                EngineResult(
+                    engine=engine_name,
+                    component=ev.component,
+                    status=status,
+                ),
+            )
+            result.evidence.append(ev)
+
+        for name, verdict in engine_verdicts.items():
+            engine_name = canonical_engine_name(name)
+            result = results.get(engine_name)
+            if result is None:
+                results[engine_name] = EngineResult(
+                    engine=engine_name,
+                    component=verdict.engine,
+                    status=_status_value(verdict.status),
+                    error=verdict.error,
+                    runtime_ms=verdict.runtime_ms,
+                )
+            else:
+                result.status = _status_value(verdict.status)
+                result.error = verdict.error
+                result.runtime_ms = verdict.runtime_ms
+        return results
+
+    @staticmethod
+    def _engine_status_map(
+        engine_verdicts: dict[str, "EngineVerdict"], file_type: str | None
+    ) -> dict[str, str]:
+        """Status of every applicable engine, with ``not_run`` made explicit.
+
+        Passing only the runners that were invoked made the coverage
+        denominator shrink to the work that happened, which reads as better
+        coverage than the analysis had.
+        """
+        statuses = {
+            name: EngineStatus.NOT_RUN.value
+            for name in applicable_engines(file_type)
+        }
+        for name, verdict in engine_verdicts.items():
+            statuses[canonical_engine_name(name)] = verdict.status
+        return statuses
+
+    @staticmethod
+    def _deobfuscation_verdict(deobfuscation_result: dict[str, Any] | None) -> EngineVerdict | None:
+        if not isinstance(deobfuscation_result, dict):
+            return None
+        status = str(deobfuscation_result.get("status") or "not_detected")
+        if status == "not_detected" and not deobfuscation_result.get("obfuscation_detected"):
+            return EngineVerdict(engine="deobfuscator", status=EngineStatus.COMPLETED_NO_FINDINGS.value, evidence_count=0)
+        mapped = {
+            "success": EngineStatus.COMPLETED_WITH_FINDINGS.value,
+            "detected": EngineStatus.COMPLETED_WITH_FINDINGS.value,
+            "partial": EngineStatus.PARTIAL_ANALYSIS.value,
+            "unsupported": EngineStatus.UNSUPPORTED_INPUT.value,
+            "failed": EngineStatus.ERROR.value,
+            "error": EngineStatus.ERROR.value,
+            "limit_reached": EngineStatus.PARTIAL_ANALYSIS.value,
+        }.get(status, EngineStatus.COMPLETED_WITH_FINDINGS.value)
+        evidence_count = 1 if deobfuscation_result.get("obfuscation_detected") else 0
+        return EngineVerdict(
+            engine="deobfuscator",
+            status=mapped,
+            evidence_count=evidence_count,
+            error="; ".join(deobfuscation_result.get("errors") or []) or None,
+            runtime_ms=deobfuscation_result.get("processing_ms"),
+        )
 
     def _run_yara(
         self,
@@ -364,7 +480,15 @@ class SecurityIntelligenceService:
         file_type: str,
         file_sha256: str | None,
         analysis_id: str,
+        *,
+        deobfuscation_result: dict[str, Any] | None = None,
+        worker_ioc: dict[str, Any] | None = None,
     ) -> EngineVerdict:
+        if worker_ioc is not None:
+            return self._run_ioc_from_worker(
+                store, collector, storage_path, file_sha256, analysis_id,
+                worker_ioc, deobfuscation_result=deobfuscation_result,
+            )
         if storage_path is None:
             return EngineVerdict(
                 engine="ioc_extractor",
@@ -382,37 +506,25 @@ class SecurityIntelligenceService:
             with open(storage_path, "rb") as fh:
                 data = fh.read(4 * 1024 * 1024)
             iocs = self.ioc_extractor.extract_from_bytes(data, source)
-            for ioc in iocs:
-                # Convert IOC to Evidence.
-                from malguard.security_intelligence.models import EvidenceSource
+            self._add_ioc_evidence(store, collector, analysis_id, file_sha256, iocs)
 
-                store.add(
-                    Evidence(
-                        evidence_id=collector._next_id(),
-                        analysis_id=analysis_id,
-                        file_sha256=file_sha256,
-                        engine="ioc_extractor",
-                        component="ioc_extractor",
-                        finding_type="ioc_extracted",
-                        indicator_type=ioc.indicator_type,
-                        indicator_value=ioc.original_value,
-                        description=f"Extracted {ioc.indicator_type}: {ioc.original_value}",
-                        severity="informational",
-                        confidence=ConfidenceLevel.UNVERIFIED,
-                        confidence_basis="IOC extracted from file content",
-                        source=EvidenceSource.IOC_EXTRACTOR,
-                        source_reference=source.file_path,
-                        file_offset=ioc.file_offset,
-                        tags=["ioc"],
-                        raw_evidence_reference=f"ioc:{ioc.indicator_type}:{ioc.normalized_value}",
-                    )
+            decoded_iocs = self._extract_decoded_iocs(
+                deobfuscation_result,
+                source=source,
+            )
+            self._add_ioc_evidence(store, collector, analysis_id, file_sha256, decoded_iocs)
+            if deobfuscation_result:
+                self._add_deobfuscation_evidence(
+                    store, collector, analysis_id, file_sha256, deobfuscation_result
                 )
+
+            total = len(iocs) + len(decoded_iocs)
             return EngineVerdict(
                 engine="ioc_extractor",
                 status=EngineStatus.COMPLETED_WITH_FINDINGS.value
-                if iocs
+                if total
                 else EngineStatus.COMPLETED_NO_FINDINGS.value,
-                evidence_count=len(iocs),
+                evidence_count=total,
             )
         except Exception as exc:  # noqa: BLE001
             return EngineVerdict(
@@ -422,18 +534,199 @@ class SecurityIntelligenceService:
                 error=f"{type(exc).__name__}: {exc}",
             )
 
+    def _run_ioc_from_worker(
+        self,
+        store: EvidenceStore,
+        collector: EvidenceCollector,
+        storage_path: str | None,
+        file_sha256: str | None,
+        analysis_id: str,
+        worker_ioc: dict[str, Any],
+        *,
+        deobfuscation_result: dict[str, Any] | None,
+    ) -> EngineVerdict:
+        """Consume worker-produced IOCs without opening the uploaded file."""
+        try:
+            raw_status = str(worker_ioc.get("status") or EngineStatus.ERROR.value)
+            try:
+                status = EngineStatus(raw_status)
+            except ValueError:
+                status = EngineStatus.ERROR
+            source = ExtractionSource(
+                analyzer="file_scanner",
+                file_path=storage_path,
+                file_sha256=file_sha256,
+            )
+            completed = status in (
+                EngineStatus.COMPLETED_WITH_FINDINGS,
+                EngineStatus.COMPLETED_NO_FINDINGS,
+            )
+            iocs = (
+                [IOC.from_dict(item) for item in (worker_ioc.get("iocs") or []) if isinstance(item, dict)]
+                if completed
+                else []
+            )
+            decoded_iocs = (
+                self._extract_decoded_iocs(deobfuscation_result, source=source)
+                if completed
+                else []
+            )
+            self._add_ioc_evidence(store, collector, analysis_id, file_sha256, iocs)
+            self._add_ioc_evidence(store, collector, analysis_id, file_sha256, decoded_iocs)
+            if completed and deobfuscation_result:
+                self._add_deobfuscation_evidence(
+                    store, collector, analysis_id, file_sha256, deobfuscation_result
+                )
+            return EngineVerdict(
+                engine="ioc_extractor",
+                status=status.value,
+                evidence_count=len(iocs) + len(decoded_iocs),
+                error=str(worker_ioc.get("error")) if worker_ioc.get("error") else None,
+                runtime_ms=worker_ioc.get("runtime_ms"),
+            )
+        except Exception as exc:  # noqa: BLE001
+            return EngineVerdict(
+                engine="ioc_extractor",
+                status=EngineStatus.ERROR.value,
+                evidence_count=0,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+
+    def _extract_decoded_iocs(self, deobfuscation_result: dict[str, Any] | None, *, source: ExtractionSource):
+        if not isinstance(deobfuscation_result, dict):
+            return []
+        decoded = deobfuscation_result.get("decoded_content")
+        if not decoded or not deobfuscation_result.get("decoded"):
+            return []
+        if not isinstance(decoded, str):
+            return []
+        return self.ioc_extractor.extract_from_text(
+            decoded,
+            source,
+            max_iocs=25,
+            content_origin="decoded",
+            decoding_depth=deobfuscation_result.get("depth_reached"),
+            decoding_technique=(deobfuscation_result.get("techniques_applied") or [None])[-1],
+            transformation_sequence=list(deobfuscation_result.get("transformation_sequence") or []),
+            source_location=deobfuscation_result.get("source_location"),
+        )
+
+    @staticmethod
+    def _add_ioc_evidence(store, collector, analysis_id: str, file_sha256: str | None, iocs) -> None:
+        from malguard.security_intelligence.models import EvidenceSource
+
+        for ioc in iocs:
+            origin = getattr(ioc, "content_origin", "original")
+            tags = list(getattr(ioc, "tags", []) or [])
+            if "ioc" not in tags:
+                tags.append("ioc")
+            basis = "IOC extracted from file content"
+            if origin == "decoded":
+                basis = "IOC extracted from statically decoded content; transformation provenance recorded"
+            store.add(
+                Evidence(
+                    evidence_id=collector._next_id(),
+                    analysis_id=analysis_id,
+                    file_sha256=file_sha256,
+                    engine="ioc_extractor",
+                    component="ioc_extractor",
+                    finding_type="ioc_extracted",
+                    indicator_type=ioc.indicator_type,
+                    indicator_value=ioc.original_value,
+                    description=f"Extracted {ioc.indicator_type}: {ioc.original_value}",
+                    severity="informational",
+                    confidence=ConfidenceLevel.UNVERIFIED,
+                    confidence_basis=basis,
+                    source=EvidenceSource.IOC_EXTRACTOR,
+                    source_reference=source_location_or_ref(getattr(ioc, "source_location", None), getattr(ioc, "source_reference", None)),
+                    file_offset=ioc.file_offset,
+                    tags=tags,
+                    raw_evidence_reference=f"ioc:{origin}:{ioc.indicator_type}:{ioc.normalized_value}",
+                    limitations=(["decoded_content_only"] if origin == "decoded" else []),
+                )
+            )
+
+    @staticmethod
+    def _add_deobfuscation_evidence(store, collector, analysis_id: str, file_sha256: str | None, deob: dict[str, Any]) -> None:
+        from malguard.security_intelligence.models import EvidenceSource
+
+        status = str(deob.get("status") or "not_detected")
+        if status == "not_detected" and not deob.get("obfuscation_detected"):
+            return
+        severity = "informational"
+        if status in {"partial", "unsupported", "limit_reached"}:
+            severity = "low"
+        if status == "failed":
+            severity = "medium"
+        desc = f"Static deobfuscation status: {status}"
+        if deob.get("techniques_applied"):
+            desc += f"; techniques={','.join(deob.get('techniques_applied') or [])}"
+        store.add(
+            Evidence(
+                evidence_id=collector._next_id(),
+                analysis_id=analysis_id,
+                file_sha256=file_sha256,
+                engine="deobfuscator",
+                component="static_deobfuscation",
+                finding_type="deobfuscation",
+                description=desc,
+                severity=severity,
+                confidence=ConfidenceLevel.STRONG_STATIC if deob.get("decoded") else ConfidenceLevel.WEAK_CONTEXTUAL,
+                confidence_basis="bounded static decode/analysis; no execution performed",
+                source=EvidenceSource.STATIC_ANALYZER,
+                source_reference=deob.get("source_location"),
+                limitations=list(deob.get("warnings") or []),
+                tags=["deobfuscation", status],
+                raw_evidence_reference=f"deobfuscation:{deob.get('original_hash','')[:16]}",
+            )
+        )
+
     def _run_attack(
         self,
         store: EvidenceStore,
         collector: EvidenceCollector,
         file_sha256: str | None,
         analysis_id: str,
+        *,
+        capa_verdict: EngineVerdict | None = None,
     ) -> tuple[EngineVerdict, list[dict[str, Any]], dict[str, Any] | None]:
         """Map capa ATT&CK references to techniques using the pinned dataset.
 
         Only explicit ATT&CK references carried by capa evidence are mapped.
         No technique is inferred from keywords, categories, or ML score.
+
+        ATT&CK has no independent detector: capa is its only input. When capa
+        did not complete, "completed_no_findings" would claim the mapping ran
+        and found nothing, and "error" would blame ATT&CK for a failure it did
+        not have. The distinct dependency-skip state names the real cause.
         """
+
+        if capa_verdict is not None and capa_verdict.status not in (
+            EngineStatus.COMPLETED_WITH_FINDINGS.value,
+            EngineStatus.COMPLETED_NO_FINDINGS.value,
+        ):
+            # An engine that does not accept this input has nothing for
+            # ATT&CK to map. That is "not applicable", not a dependency
+            # failure and not a clean mapping run.
+            status = (
+                EngineStatus.NOT_APPLICABLE.value
+                if capa_verdict.status == EngineStatus.UNSUPPORTED_INPUT.value
+                else EngineStatus.SKIPPED_DEPENDENCY_FAILED.value
+            )
+            return (
+                EngineVerdict(
+                    engine="attck",
+                    status=status,
+                    evidence_count=0,
+                    error=(
+                        "ATT&CK mapping has no capability input: capa "
+                        f"{capa_verdict.status}"
+                        + (f" ({capa_verdict.error})" if capa_verdict.error else "")
+                    ),
+                ),
+                [],
+                None,
+            )
 
         hints_by_technique: dict[str, set[str]] = {}
         for ev in store.all():
@@ -705,7 +998,13 @@ class SecurityIntelligenceService:
         file_type: str,
         file_sha256: str | None,
         analysis_id: str,
+        *,
+        worker_capa: dict[str, Any] | None = None,
     ) -> EngineVerdict:
+        if worker_capa is not None:
+            return self._run_capa_from_worker(
+                store, collector, file_sha256, analysis_id, worker_capa
+            )
         if not self.capa_runner.is_available():
             return EngineVerdict(
                 engine="capa",
@@ -729,47 +1028,9 @@ class SecurityIntelligenceService:
             )
         try:
             result = self.capa_runner.run(storage_path, file_type, file_sha256)
-            # capa results are already Evidence-compatible via to_evidence, but
-            # our CapaResult doesn't expose a collector. Rebuild evidence here.
-            from malguard.security_intelligence.models import EvidenceSource
-
-            evidence: list[Evidence] = []
-            for m in result.matches:
-                evidence.append(
-                    Evidence(
-                        evidence_id=collector._next_id(),
-                        analysis_id=analysis_id,
-                        file_sha256=file_sha256,
-                        engine="capa",
-                        component="capa_runner",
-                        finding_type="capa_capability",
-                        description=m.capability_description
-                        or f"capa rule {m.rule_name} matched",
-                        severity="informational",
-                        confidence=ConfidenceLevel.UNVERIFIED,
-                        confidence_basis="capa capability rule match",
-                        source=EvidenceSource.CAPA,
-                        source_reference=m.namespace,
-                        matched_rule=m.rule_name,
-                        matched_rule_version=None,
-                        attck_technique_id=m.attck_references[0]
-                        if m.attck_references
-                        else None,
-                        limitations=[
-                            "capa capability indicates software behavior, which may be legitimate",
-                            "static analysis only; execution not observed",
-                        ],
-                        tags=["capa"]
-                        + m.mbc_references
-                        + [f"attck:{t}" for t in m.attck_references],
-                        raw_evidence_reference=(
-                            f"{m.namespace}:{m.rule_name}"
-                            if m.namespace
-                            else m.rule_name
-                        ),
-                    )
-                )
-            store.add_many(evidence)
+            evidence = self._add_capa_evidence(
+                store, collector, result.matches, analysis_id, file_sha256
+            )
             status = EngineStatus(result.status)
             return EngineVerdict(
                 engine="capa",
@@ -786,9 +1047,127 @@ class SecurityIntelligenceService:
                 error=f"{type(exc).__name__}: {exc}",
             )
 
+    def _run_capa_from_worker(
+        self,
+        store: EvidenceStore,
+        collector: EvidenceCollector,
+        file_sha256: str | None,
+        analysis_id: str,
+        worker_capa: dict[str, Any],
+    ) -> EngineVerdict:
+        """Consume worker-produced capa results without scanning in the API."""
+        try:
+            raw_status = str(worker_capa.get("status") or EngineStatus.ERROR.value)
+            try:
+                status = EngineStatus(raw_status)
+            except ValueError:
+                status = EngineStatus.ERROR
+            completed = status in (
+                EngineStatus.COMPLETED_WITH_FINDINGS,
+                EngineStatus.COMPLETED_NO_FINDINGS,
+            )
+            from types import SimpleNamespace
+
+            matches = []
+            if completed:
+                for item in worker_capa.get("matches") or []:
+                    if not isinstance(item, dict):
+                        continue
+                    matches.append(
+                        SimpleNamespace(
+                            rule_name=str(item.get("rule_name") or "capa_rule"),
+                            namespace=item.get("namespace"),
+                            capability_description=item.get("capability_description"),
+                            mbc_references=list(item.get("mbc_references") or []),
+                            attck_references=list(item.get("attck_references") or []),
+                        )
+                    )
+            evidence = (
+                self._add_capa_evidence(
+                    store, collector, matches, analysis_id, file_sha256
+                )
+                if completed
+                else []
+            )
+            return EngineVerdict(
+                engine="capa",
+                status=status.value,
+                evidence_count=len(evidence),
+                error=str(worker_capa.get("error")) if worker_capa.get("error") else None,
+                runtime_ms=worker_capa.get("runtime_ms"),
+            )
+        except Exception as exc:  # noqa: BLE001
+            return EngineVerdict(
+                engine="capa",
+                status=EngineStatus.ERROR.value,
+                evidence_count=0,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+
+    @staticmethod
+    def _add_capa_evidence(
+        store: EvidenceStore,
+        collector: EvidenceCollector,
+        matches: list[Any],
+        analysis_id: str,
+        file_sha256: str | None,
+    ) -> list[Evidence]:
+        """Build capa evidence with one code path for API and worker results."""
+        from malguard.security_intelligence.models import EvidenceSource
+
+        evidence: list[Evidence] = []
+        for m in matches:
+            evidence.append(
+                Evidence(
+                    evidence_id=collector._next_id(),
+                    analysis_id=analysis_id,
+                    file_sha256=file_sha256,
+                    engine="capa",
+                    component="capa_runner",
+                    finding_type="capa_capability",
+                    description=m.capability_description
+                    or f"capa rule {m.rule_name} matched",
+                    severity="informational",
+                    confidence=ConfidenceLevel.UNVERIFIED,
+                    confidence_basis="capa capability rule match",
+                    source=EvidenceSource.CAPA,
+                    source_reference=m.namespace,
+                    matched_rule=m.rule_name,
+                    matched_rule_version=None,
+                    attck_technique_id=m.attck_references[0]
+                    if m.attck_references
+                    else None,
+                    limitations=[
+                        "capa capability indicates software behavior, which may be legitimate",
+                        "static analysis only; execution not observed",
+                    ],
+                    tags=["capa"]
+                    + m.mbc_references
+                    + [f"attck:{t}" for t in m.attck_references],
+                    raw_evidence_reference=(
+                        f"{m.namespace}:{m.rule_name}" if m.namespace else m.rule_name
+                    ),
+                )
+            )
+        store.add_many(evidence)
+        return evidence
+
 
 __all__ = [
     "SecurityIntelligenceService",
     "SecurityIntelligenceResult",
     "EngineVerdict",
 ]
+
+
+def source_location_or_ref(loc: str | None, ref: str | None) -> str | None:
+    return loc or ref
+
+
+def _status_value(status: Any) -> EngineStatus:
+    if isinstance(status, EngineStatus):
+        return status
+    try:
+        return EngineStatus(str(status))
+    except ValueError:
+        return EngineStatus.ERROR

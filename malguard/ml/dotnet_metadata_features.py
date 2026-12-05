@@ -14,14 +14,14 @@ from __future__ import annotations
 
 import math
 import struct
-import sys
-from pathlib import Path
 
 import dnfile
 import pefile
 
 from malguard.ml.dotnet_metadata_schema import (  # noqa: E402
-    FEATURE_NAMES, N_FEATURES, _TABLE_ATTRS, missing_vector,
+    _TABLE_ATTRS,
+    FEATURE_NAMES,
+    missing_vector,
 )
 
 _LOG_CAP = 1e9  # log1p inputs are capped to keep values finite and bounded

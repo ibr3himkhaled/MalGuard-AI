@@ -243,7 +243,11 @@ def test_scenario_01_valid_extraction_with_observed_features(
     assert payload["status"] == AnalysisStatus.COMPLETED.value
     saved = analysis_store.get(analysis_id)
     assert saved is not None
-    assert saved.verdict == "malicious"
+    # The stubbed model is advisory, so the measured low static risk decides:
+    # the analysis completes with a verdict, and the model opinion does not
+    # escalate it to malicious.
+    assert saved.verdict == "low_risk"
+    assert saved.verdict != "malicious"
     assert saved.extraction_provenance["observed_names"] == sorted(
         outcome.features
     )
@@ -504,7 +508,9 @@ def test_scenario_13_diagnostics_failure_keeps_the_analysis(
     assert payload["status"] == AnalysisStatus.COMPLETED.value
     saved = analysis_store.get(analysis_id)
     assert saved is not None
-    assert saved.verdict == "malicious"
+    # Diagnostics are observability; the evidence-derived outcome is unchanged
+    # (the stubbed model is advisory, so low static risk stays low_risk).
+    assert saved.verdict == "low_risk"
     assert saved.feature_diagnostics is not None
     assert saved.feature_diagnostics["diagnostics_failed"] is True
 

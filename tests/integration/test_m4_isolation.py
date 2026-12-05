@@ -27,7 +27,7 @@ from config.settings import settings
 from malguard.execution.contracts import AnalysisJob, limits_from_settings
 from malguard.execution.executor import analysis_executor
 from malguard.execution.pool import WorkerPool, _rss_bytes, analysis_pool
-from tests.conftest import requires_models
+from tests.conftest import requires_model_artifacts, requires_models
 
 WORKERS_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "workers"
 HANGING = WORKERS_DIR / "hanging_worker.py"
@@ -138,16 +138,21 @@ class TestEventLoopResponsiveness:
         assert busy["busy"] >= 1, "expected worker processes to be mid-analysis"
 
         # Warm the template/registry caches so the sample measures blocking only.
-        assert client.get("/api/v1/health").status_code in (200, 503)
+        # Every probe is warmed: Jinja compiles the history template on first
+        # render, and counting that one-off compile as event-loop blocking is a
+        # false positive (C6 is about per-request work on the loop).
+        probes = (
+            lambda: client.get("/api/v1/health"),
+            lambda: client.get(f"/api/v1/analyze/{ids[0]}"),
+            lambda: client.get("/api/v1/models/"),
+            lambda: client.get("/dashboard/history"),
+        )
+        for probe in probes:
+            assert probe().status_code in (200, 503)
 
         samples: list[float] = []
         for _ in range(5):
-            for probe in (
-                lambda: client.get("/api/v1/health"),
-                lambda: client.get(f"/api/v1/analyze/{ids[0]}"),
-                lambda: client.get("/api/v1/models/"),
-                lambda: client.get("/dashboard/history"),
-            ):
+            for probe in probes:
                 started = time.perf_counter()
                 response = probe()
                 samples.append(time.perf_counter() - started)
@@ -442,7 +447,8 @@ class TestUploadLimits:
 
 
 class TestSafetySafeguardsSurviveIsolation:
-    def test_script_is_still_inconclusive_across_the_process_boundary(
+    @requires_model_artifacts
+    def test_script_scored_across_the_process_boundary(
         self, client: TestClient
     ) -> None:
         from tests.conftest import wait_for_analysis
@@ -451,12 +457,18 @@ class TestSafetySafeguardsSurviveIsolation:
         payload = wait_for_analysis(client, response.json()["analysis_id"], timeout=30)
 
         assert payload["status"] == "completed"
-        assert payload["verdict"] == "inconclusive"
-        assert payload["ml_confidence"] is None
-        assert payload["ml_prediction"] is None
-        assert "model_inactive" in payload["ml_error"] or "was not trained on 'script' files" in payload["ml_error"]
+        # The deployed script candidate scores it; the verdict follows that
+        # prediction and the static findings still survive worker isolation.
+        assert payload["ml_prediction"] in (0, 1)
+        assert payload["ml_confidence"] is not None
+        assert payload["ml_error"] is None
+        assert payload["verdict"] == (
+            "malicious" if payload["ml_prediction"] == 1 else "benign"
+        )
         factors = [f["factor_name"] for f in payload["breakdown"]]
-        assert factors, "static risk findings must survive worker isolation"
+        assert "Invoke-Expression (IEX)" in factors, (
+            "static risk findings must survive worker isolation"
+        )
 
     @requires_models
     def test_feature_schema_contract_is_untouched_by_isolation(

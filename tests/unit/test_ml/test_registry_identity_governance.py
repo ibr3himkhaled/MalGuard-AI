@@ -198,7 +198,10 @@ def test_an_ambiguous_identity_keeps_the_prediction_but_not_a_verdict() -> None:
     assert governed.confidence == 0.93
 
     result = _analysis(governed)
-    assert result.verdict == "inconclusive"
+    # Evidence-derived (medium static risk); the ambiguous prediction is kept
+    # but never becomes the verdict.
+    assert result.verdict == "suspicious"
+    assert result.verdict != "malicious"
     assert result.is_malicious is None
     assert "registry_identity_ambiguous" in result.verdict_reason
 
@@ -206,5 +209,5 @@ def test_an_ambiguous_identity_keeps_the_prediction_but_not_a_verdict() -> None:
     assert response.ml_prediction == 1
     assert response.ml_enforcement_eligible is False
     assert "registry_identity_ambiguous" in response.ml_enforcement_reason
-    assert response.verdict == "inconclusive"
+    assert response.verdict == "suspicious"
     assert response.is_malicious is None

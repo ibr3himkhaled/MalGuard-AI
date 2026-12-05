@@ -20,6 +20,7 @@ from malguard.db.models.analysis import Analysis
 from malguard.db.session import session_scope
 from malguard.risk.outcome import (
     BENIGN,
+    INCONCLUSIVE,
     LOW_RISK,
     MALICIOUS,
     SUSPICIOUS,
@@ -78,7 +79,9 @@ def _finding(
     )
 
 
-def _confirmed_evidence(severity: str = "critical") -> Evidence:
+def _confirmed_evidence(
+    severity: str = "critical", rule_source_sha256: str | None = None
+) -> Evidence:
     return Evidence(
         evidence_id="ev-confirmed",
         analysis_id="analysis",
@@ -89,6 +92,9 @@ def _confirmed_evidence(severity: str = "critical") -> Evidence:
         severity=severity,
         confidence=ConfidenceLevel.CONFIRMED,
         source=EvidenceSource.YARA_ENGINE,
+        matched_rule="VENDOR_EMOTET_LOADER",
+        rule_source_sha256=rule_source_sha256,
+        tags=["yara_provenance:vendor_signature"],
     )
 
 
@@ -134,12 +140,14 @@ def test_high_risk_without_authoritative_evidence_is_not_confirmed_malicious() -
     assert outcome.outcome != MALICIOUS
 
 
-def test_confirmed_authoritative_evidence_can_still_be_malicious() -> None:
+def test_confirmed_authoritative_evidence_can_still_be_malicious(
+    yara_trust_registry,
+) -> None:
     outcome = determine_system_outcome(
         status="completed",
         risk_result=_risk("low", 12.0),
         ml_result=None,
-        evidence=[_confirmed_evidence()],
+        evidence=[_confirmed_evidence(rule_source_sha256=yara_trust_registry)],
     )
 
     assert outcome.outcome == MALICIOUS
@@ -154,6 +162,21 @@ def test_incomplete_analysis_remains_inconclusive() -> None:
     )
 
     assert outcome.outcome == "inconclusive"
+
+
+def test_completed_analysis_with_no_prediction_stays_inconclusive() -> None:
+    """A missing model answer is not evidence of clean. With no prediction the
+    outcome stays inconclusive -- static risk alone never terminates benign or
+    malicious -- and the absence is visible as the outcome, not fabricated."""
+    outcome = determine_system_outcome(
+        status="completed",
+        risk_result=_risk("low", 5.0),
+        ml_result=None,
+    )
+
+    assert outcome.outcome == INCONCLUSIVE
+    assert outcome.outcome != BENIGN
+    assert "no detection model" in outcome.reason.lower()
 
 
 def test_missing_risk_measurement_does_not_fabricate_low_risk() -> None:

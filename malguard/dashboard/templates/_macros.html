@@ -1,0 +1,42 @@
+{% macro status_pill(state, label=None) -%}
+<span class="mg-pill mg-pill-{{ state }}">{{ label or state|replace('_', ' ')|title }}</span>
+{%- endmacro %}
+
+{% macro severity_chip(level, text) -%}
+<span class="mg-severity mg-severity-{{ level }}">{{ text }}</span>
+{%- endmacro %}
+
+{% macro evidence_badge(evidence_class) -%}
+<span class="mg-pill mg-pill-candidate">{{ evidence_class or 'unrecorded' }}</span>
+{%- endmacro %}
+
+{% macro metric_cell(value, evidence_class=None) -%}
+<span class="mg-metric">{% if value is none %}—{% elif value is float %}{{ '%.4f'|format(value) }}{% else %}{{ '%s'|format(value) }}{% endif %}</span>{{ evidence_badge(evidence_class) }}
+{%- endmacro %}
+
+{% macro empty_state(title, body, action_url=None, action_label=None) -%}
+<div class="mg-empty">
+    <h3>{{ title }}</h3>
+    <p>{{ body }}</p>
+    {% if action_url and action_label %}
+    <a href="{{ action_url }}" class="mg-btn mg-btn-primary">{{ action_label }}</a>
+    {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro page_header(eyebrow, title, lede=None) -%}
+<header class="mg-page-header">
+    <span class="mg-eyebrow">{{ eyebrow }}</span>
+    <h1>{{ title }}</h1>
+    {% if lede %}
+    <p>{{ lede }}</p>
+    {% endif %}
+</header>
+{%- endmacro %}
+
+{% macro alert(tone, title, body) -%}
+<div class="mg-alert mg-alert-{{ tone }}" role="alert">
+    <strong>{{ title }}</strong>
+    <p>{{ body }}</p>
+</div>
+{%- endmacro %}

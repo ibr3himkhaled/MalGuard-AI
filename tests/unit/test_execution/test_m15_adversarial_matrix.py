@@ -72,7 +72,7 @@ from config.database import (  # noqa: E402  (repo-root import, repo convention)
     require_disposable,
     resolve_database,
 )
-from malguard.api.analysis_store import _observability_overlay, analysis_store
+from malguard.api.analysis_store import analysis_store
 from malguard.api.presentation import build_analysis_response
 from malguard.common.types import AnalysisResult, MLResult, RiskResult
 from malguard.evidence.consistency import check_consistency
@@ -116,13 +116,6 @@ class _BarrierPool:
         if on_stage is not None and outcome.ok:
             on_stage("feature_extraction")
         return outcome
-
-
-@pytest.fixture(autouse=True)
-def _clean_overlay():
-    _observability_overlay.clear()
-    yield
-    _observability_overlay.clear()
 
 
 @pytest.fixture()
@@ -734,7 +727,9 @@ def test_matrix_25_m15_created_no_migration() -> None:
     head = ScriptDirectory.from_config(
         Config(str(Path(bootstrap.__file__).parents[2] / "alembic.ini"))
     ).get_current_head()
-    assert head == "d5a1e7c3b9f2", "M15 changed the schema head (Path 2 forbids it)"
+    # M15 itself added no revision (Path 2); later reviewed migrations
+    # (durable SI evidence, observability) moved the head past it.
+    assert head == "r14s2s3t4u5v6w7x8y9z0", "unreviewed schema head change"
 
 
 # ---------------------------------------------------------------------------

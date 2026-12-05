@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import uuid
 from datetime import datetime, timezone
@@ -21,7 +22,6 @@ from malguard.api.schemas import (
 from malguard.common.constants import AnalysisStatus, RiskLevel, Verdict
 from malguard.common.types import AnalysisResult, ValidationResult
 from malguard.common.utils.file_utils import safe_ensure_dir
-from malguard.common.utils.hash_utils import sha256_bytes
 from malguard.common.utils.logger import get_logger
 from malguard.core.events import event_bus
 from malguard.core.exceptions import FileTooLarge, FileTypeNotSupported, QueueAtCapacity
@@ -40,7 +40,11 @@ from malguard.security.authorization import (
     authorize_analysis,
     is_admin,
 )
-from malguard.security.upload_sanitizer import sanitize_upload
+from malguard.security.limits import enforce_size_limit
+from malguard.security.upload_sanitizer import (
+    validate_file_extension,
+    validate_filename_safe,
+)
 
 logger = get_logger("routes.analyze")
 
@@ -52,49 +56,74 @@ inference_service = analysis_executor.inference_service
 _READ_CHUNK = 1024 * 1024
 
 
-async def _read_upload_capped(file: UploadFile) -> bytes:
-    """Read the body incrementally and refuse oversized uploads immediately.
+async def _stream_upload(file: UploadFile, safe_name: str) -> tuple[Path, int, str]:
+    """Spill one upload to a private temp file with an incremental digest.
 
-    The whole file is never buffered before the size check, so a multi-gigabyte
-    body cannot be materialised in the API process.
+    The body is never accumulated in memory: each bounded chunk is written and
+    hashed in place. The temp name is random, so two concurrent uploads cannot
+    collide, and any failure (including a client disconnect) removes the partial
+    file before the exception leaves this function.
+
+    The declared extension is kept on the temp name because the detector uses
+    it only as a hint for signatureless/container formats; classification still
+    reads the content and never trusts the name over a contradicting signature.
     """
-    limit = settings.max_upload_bytes
-    chunks: list[bytes] = []
-    total = 0
-    while True:
-        chunk = await file.read(_READ_CHUNK)
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > limit:
-            raise FileTooLarge(total, limit)
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-
-def _persist(contents: bytes, safe_name: str) -> tuple[str, Path, ValidationResult]:
-    """Hash, classify and store the upload away from the event loop.
-
-    Classification runs **before** anything is written: an upload whose content
-    does not match any supported signature (a text file named ``.pdf``, a
-    zero-byte ``.pdf``, a generic ZIP named ``.apk``) is refused here rather
-    than persisted and queued for a model it was never measured for. The
-    detector is the single authoritative type decision -- routing downstream
-    consumes ``validation.file_type`` and nothing else.
-    """
-    file_hash = sha256_bytes(contents)
-    validation = file_type_detector.detect_from_bytes(contents, safe_name)
-    if not validation.valid:
-        # 422 ``file_type_not_supported``, the established contract (same as an
-        # unsupported extension). ``validation.error`` carries the reason.
-        ext = Path(safe_name).suffix.lower() or safe_name
-        reason = validation.error or "content does not match the declared extension"
-        raise FileTypeNotSupported(f"{ext} -- {reason}")
     upload_dir = safe_ensure_dir(settings.upload_path)
-    storage_name = f"{file_hash}_{uuid.uuid4().hex[:8]}{Path(safe_name).suffix}"
-    storage_path = upload_dir / storage_name
-    storage_path.write_bytes(contents)
-    return file_hash, storage_path, validation
+    suffix = Path(safe_name).suffix
+    temp_path = upload_dir / f".upload-{uuid.uuid4().hex}{suffix}"
+    digest = hashlib.sha256()
+    size = 0
+    limit = settings.max_upload_bytes
+    try:
+        with temp_path.open("wb") as handle:
+            while True:
+                chunk = await file.read(_READ_CHUNK)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > limit:
+                    raise FileTooLarge(size, limit)
+                digest.update(chunk)
+                await asyncio.to_thread(handle.write, chunk)
+        return temp_path, size, digest.hexdigest()
+    except BaseException:
+        temp_path.unlink(missing_ok=True)
+        raise
+
+
+def _finalize_upload(
+    temp_path: Path, safe_name: str, size: int, file_hash: str
+) -> tuple[Path, ValidationResult]:
+    """Classify the completed temp file and give it its content-addressed name.
+
+    Uses the on-disk path (content is the ground truth), not the extension, and
+    applies the central per-format ceiling before the file is queued. A
+    rejection removes the temp file; success is an atomic rename, never a
+    second copy of the body.
+    """
+    try:
+        # Global ceiling first, from filesystem metadata: an oversized body is
+        # refused before any content classification reads it.
+        try:
+            on_disk = temp_path.stat().st_size
+        except OSError:
+            on_disk = size
+        if on_disk > settings.max_upload_bytes:
+            raise FileTooLarge(on_disk, settings.max_upload_bytes)
+        validation = file_type_detector.detect(temp_path)
+        if not validation.valid:
+            ext = Path(safe_name).suffix.lower() or safe_name
+            reason = validation.error or "content does not match the declared extension"
+            raise FileTypeNotSupported(f"{ext} -- {reason}")
+        enforce_size_limit(on_disk, validation.file_type)
+        storage_path = temp_path.with_name(
+            f"{file_hash}_{uuid.uuid4().hex[:8]}{Path(safe_name).suffix}"
+        )
+        temp_path.replace(storage_path)
+        return storage_path, validation
+    except BaseException:
+        temp_path.unlink(missing_ok=True)
+        raise
 
 
 def principal_of(request: Request) -> Principal | None:
@@ -115,35 +144,50 @@ async def _accept_upload(
 ) -> tuple[str, str, int, str, ValidationResult, Path, datetime]:
     """Validate, persist and queue one upload.
 
+    Upload admission (request concurrency and body size) is taken by the
+    ``UploadAdmissionMiddleware`` before multipart parsing. The *analysis*
+    reservation is taken here only after the body has been fully received,
+    hashed and classified, so a slow upload never holds a worker slot. Every
+    failure path removes the staged file, and releases the analysis reservation
+    when it was acquired; only the launched job owns it after a successful
+    hand-off.
+
     Returns ``(analysis_id, safe_name, size, file_hash, validation,
     storage_path, created_at)``. Raises :class:`QueueAtCapacity`-backed 429
     when the bounded queue is full.
     """
-    contents = await _read_upload_capped(file)
-    safe_name, size, _ext = sanitize_upload(contents, file.filename or "unknown")
+    safe_name = validate_filename_safe(file.filename or "unknown")
+    validate_file_extension(safe_name)
 
-    file_hash, storage_path, validation = await asyncio.to_thread(_persist, contents, safe_name)
-
-    analysis_id = str(uuid.uuid4())
-    created_at = datetime.now(timezone.utc)
-    job = AnalysisJob(
-        analysis_id=analysis_id,
-        storage_path=str(storage_path),
-        file_name=safe_name,
-        file_type=validation.file_type,
-        sha256=file_hash,
-        file_size=size,
-        limits=limits_from_settings(settings),
-    )
-
+    cleanup_path: Path | None = None
+    reserved = False
     try:
-        analysis_executor.reserve()
-    except QueueAtCapacity as exc:
-        await asyncio.to_thread(cleanup_upload, storage_path)
-        logger.warning("refusing analysis %s: %s", analysis_id, exc)
-        raise HTTPException(status_code=429, detail=str(exc)) from exc
+        temp_path, size, file_hash = await _stream_upload(file, safe_name)
+        cleanup_path = temp_path
+        storage_path, validation = await asyncio.to_thread(
+            _finalize_upload, temp_path, safe_name, size, file_hash
+        )
+        cleanup_path = storage_path
 
-    try:
+        try:
+            analysis_executor.reserve()
+        except QueueAtCapacity as exc:
+            logger.warning("refusing analysis: %s", exc)
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        reserved = True
+
+        analysis_id = str(uuid.uuid4())
+        created_at = datetime.now(timezone.utc)
+        job = AnalysisJob(
+            analysis_id=analysis_id,
+            storage_path=str(storage_path),
+            file_name=safe_name,
+            file_type=validation.file_type,
+            sha256=file_hash,
+            file_size=size,
+            limits=limits_from_settings(settings),
+        )
+
         # The SQLite write blocks; keep it off the event loop.
         await asyncio.to_thread(
             analysis_store.create,
@@ -164,11 +208,18 @@ async def _accept_upload(
             {"event": "queued", "status": "queued", "analysis_id": analysis_id},
         )
     except BaseException:
+        if reserved:
+            analysis_executor.release()
+        if cleanup_path is not None:
+            await asyncio.to_thread(cleanup_upload, cleanup_path)
+        raise
+
+    try:
+        analysis_executor.launch(job, JobContext(safe_name, file_hash, size, created_at))
+    except BaseException:
         analysis_executor.release()
         await asyncio.to_thread(cleanup_upload, storage_path)
         raise
-
-    analysis_executor.launch(job, JobContext(safe_name, file_hash, size, created_at))
     return analysis_id, safe_name, size, file_hash, validation, storage_path, created_at
 
 

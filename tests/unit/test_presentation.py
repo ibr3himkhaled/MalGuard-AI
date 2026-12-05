@@ -64,6 +64,10 @@ def test_format_entries_expose_static_analysis_and_ml_state_separately(
             "ml_version",
             "evidence_class",
             "enforcement_mode",
+            "effective_enforcement_mode",
+            "enforcement_eligible",
+            "enforcement_reason",
+            "experimental",
             "note",
         }
         assert isinstance(entry["static_analysis"], bool)
@@ -92,6 +96,9 @@ def test_routes_match_the_selection_manager(capabilities: dict) -> None:
             "quality_gate_failures",
             "comparison_status",
             "enforcement_mode",
+            "effective_enforcement_mode",
+            "enforcement_eligible",
+            "enforcement_reason",
             "candidate_count",
             "eligible_count",
             "selection_reason",
@@ -114,6 +121,7 @@ def test_routes_match_the_selection_manager(capabilities: dict) -> None:
                 "ineligible_reason",
                 "report_only",
                 "status",
+                "experimental",
                 "display_status",
             }
 

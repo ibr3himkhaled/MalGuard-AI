@@ -68,7 +68,7 @@ SESSION_COOKIE = "malguard_session"
 
 #: Only rendered once the session cookie is accepted. The login flow swaps
 #: content in place, so the address bar is not evidence on its own.
-AUTHENTICATED_MARKER = "Files Analyzed"
+AUTHENTICATED_MARKER = "Files analysed"
 
 #: The history page's own heading, used where a login is expected to return to
 #: ``next`` rather than to the dashboard.

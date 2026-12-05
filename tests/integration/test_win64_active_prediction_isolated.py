@@ -42,6 +42,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests.conftest import requires_model_artifacts
+
 from malguard.analyzers.pe.analyzer import PEAnalyzer
 from malguard.core.exceptions import ModelNotFound
 from malguard.ml.capability import InvalidActivationMetadata
@@ -58,6 +60,8 @@ from malguard.ml.pe_subtypes import PESubtype, detect_pe_subtype
 from malguard.ml.registry.model_registry import ModelRegistry
 from malguard.ml.routing import RoutingOutcome
 from malguard.ml.schema import FeatureSchemaMismatch
+
+pytestmark = requires_model_artifacts
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -286,19 +290,21 @@ class TestIsolatedActivePrediction:
         assert tuple(record.supported_pe_subtypes) == ("win64",)
 
     def test_active_prediction_reaches_real_win64_model(
-        self, tmp_path: Path, benign_win64_features: dict
+        self, tmp_path: Path, benign_win64_features: dict, monkeypatch
     ) -> None:
         harness = _build_harness(tmp_path)
         _assert_temporary(harness, tmp_path)
 
-        # Create an isolated generation file for this test
+        # Isolate the generation file for this test. monkeypatch restores both
+        # the environment and the cached settings object: leaking either makes a
+        # later Win64 test refresh against this test's deleted tmp_path, which
+        # drops its prediction spy (and makes the API-rehearsal child write its
+        # generation file outside the temporary model directory).
         gen_file = tmp_path / "model_refresh.gen"
         gen_file.write_text("0", encoding="utf-8")
-        import os
-        os.environ["MALGUARD_REFRESH_GENERATION_FILE"] = str(gen_file)
-        # Also update settings directly since it was loaded at import time
+        monkeypatch.setenv("MALGUARD_REFRESH_GENERATION_FILE", str(gen_file))
         from config.settings import settings
-        settings.refresh_generation_file = str(gen_file)
+        monkeypatch.setattr(settings, "refresh_generation_file", str(gen_file))
 
         # Trigger initial refresh before installing spy, so the spy survives subsequent refreshes
         from malguard.ml.model_refresh import maybe_refresh_on_generation_change

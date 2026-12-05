@@ -16,17 +16,22 @@ import sys
 from pathlib import Path
 
 from malguard.ml.registry.model_registry import ModelIdentity
+from tests.conftest import requires_model_artifacts
 from tests.model_lifecycle_fixtures import (
+    WIN64_ARTIFACT,
     WIN64_ARTIFACT_SHA256,
     WIN64_CONTRACT_SCHEMA_ID,
     WIN64_FEATURE_COUNT,
     WIN64_NAME,
     WIN64_SCHEMA_ID,
+    WIN64_SIDECAR,
     WIN64_VERSION,
     build_isolated_deployment,
     copy_reviewed_candidate,
     read_sidecar,
 )
+
+pytestmark = requires_model_artifacts(str(WIN64_ARTIFACT), str(WIN64_SIDECAR))
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKER = REPO_ROOT / "tests" / "native_refresh_worker.py"

@@ -106,18 +106,26 @@ database incident, so the names matter.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `MALGUARD_SECRET_KEY` | *(empty)* | **Set this.** Empty means sessions do not survive a restart. |
-| `MALGUARD_DATA_DIR` | `./data` | Database and credential stores live here. |
+| `MALGUARD_DATA_DIR` | *(platform default)* | Database and credential stores live here. On Windows the default is `%LOCALAPPDATA%\MalGuard\database`, used by `run_gui.bat`, direct module startup and the packaged desktop app alike; on Linux and macOS it is `<repo>/data`. Relative values resolve against the repository root, not the working directory. |
 | `MALGUARD_DATASET_DIR` | `./datasets` | **Relative by default.** In the container it is `/srv/datasets`; left relative it resolves under a read-only working directory and dataset registration fails at import. |
 | `MALGUARD_DATABASE_URL` | *(empty)* | Stronger than `DATA_DIR` and overrides it. Resolved by `config.database.resolve_database()`. |
 | `MALGUARD_MIGRATE_ON_STARTUP` | `true` | The entrypoint **forces this off**. Do not rely on it. |
 | `MALGUARD_ALLOW_PRODUCTION_DB` | *(unset)* | Second signal required to write to the protected database. |
 | `MALGUARD_REQUIRE_DISPOSABLE_DB` | `false` | Fail closed unless the target is disposable. |
-| `MALGUARD_CORS_ORIGINS` | *(empty)* | Empty means no cross-origin browser calls at all. |
+| `MALGUARD_CORS_ALLOWED_ORIGINS` | *(empty in the container)* | Empty means no cross-origin browser calls at all. |
 | `MALGUARD_ENABLE_OPENAPI` | `true` | Set false in production; `/docs` documents the API. |
 | `MALGUARD_MODEL_DIR` | `./models` | Mounted read-only in the container. |
 
 Full list with defaults and rationale:
 [`docs/deployment/ENVIRONMENT_CONFIGURATION.md`](docs/deployment/ENVIRONMENT_CONFIGURATION.md).
+
+Every normal Windows startup — `run_gui.bat`, `python -m
+malguard.api.server_entry`, and the packaged desktop app — resolves the same
+durable default: `%LOCALAPPDATA%\MalGuard\database\malguard.db`. The rule lives
+in one place (`config/database.py`) and does not depend on the working
+directory. An explicit `MALGUARD_DATA_DIR` or `MALGUARD_DATABASE_URL` still
+wins, which is how tests and deployments isolate a run. On Linux and macOS the
+default stays `<repo>/data`.
 
 ---
 

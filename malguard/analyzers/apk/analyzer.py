@@ -34,10 +34,18 @@ class APKAnalyzer(BaseAnalyzer):
         extraction provenance can distinguish contract zero-fills from extractor
         fallbacks.
         """
-        static = extract_apk_features(file_path)
+        static = extract_apk_features(file_path, defaults_out=defaults_out)
         universal = extract_universal_features_complete(
             file_path,
             defaults_out=defaults_out,
             contract_defaults_out=contract_defaults_out,
         )
-        return {**static, **universal}
+        merged = {**static, **universal}
+        # The universal extractor measures whole-file entropy. For a ZIP
+        # container that number mostly describes compression, so it is carried
+        # separately and never scored as a malicious structural signal.
+        merged["apk_container_entropy"] = float(
+            universal.get("entropy", static.get("apk_container_entropy", 0.0)) or 0.0
+        )
+        merged["apk_entropy_basis"] = "container"
+        return merged

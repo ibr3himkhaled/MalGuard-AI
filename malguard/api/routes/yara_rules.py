@@ -478,6 +478,8 @@ async def activate_rule(
         rule = await _thread(
             yara_rule_store.activate_rule, rule_id, owner=owner
         )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if rule is None:
@@ -512,6 +514,8 @@ async def deactivate_rule(
         rule = await _thread(
             yara_rule_store.deactivate_rule, rule_id, owner=owner
         )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if rule is None:
@@ -544,7 +548,10 @@ async def rollback_ruleset(
     Not yet implemented; returns the current active ruleset.
     """
     owner = _require_principal(request)
-    ruleset = await _thread(yara_rule_store.rollback_ruleset, owner=owner)
+    try:
+        ruleset = await _thread(yara_rule_store.rollback_ruleset, owner=owner)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     if ruleset is None:
         raise HTTPException(status_code=404, detail="No ruleset found")
     return YaraRuleSetSchema(

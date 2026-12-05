@@ -18,7 +18,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from malguard.api.analysis_store import analysis_store
-from tests.conftest import drain_in_flight_analyses, wait_for_analysis
+from tests.conftest import (
+    drain_in_flight_analyses,
+    requires_model_artifacts,
+    selected_model,
+    wait_for_analysis,
+)
 
 SIDE_CAR = Path("experiments/exp-010-document-model/document_type_candidate.sidecar.json")
 
@@ -74,6 +79,7 @@ def _generate_pptx(tmp_path) -> bytes:
     return path.read_bytes()
 
 
+@requires_model_artifacts
 class TestGeneratedDocumentsDedicatedInference:
     """GEN: the generator-built standard documents, end to end.
 
@@ -92,8 +98,9 @@ class TestGeneratedDocumentsDedicatedInference:
         submitted, done = _upload_and_wait(client, "mg-intro.docx", data)
         assert submitted["file_type"] == "ooxml"
         assert done["status"] == "completed"
-        assert done["model_name"] == "docx_candidate"
-        assert done["model_version"] == "0.1.0"
+        expected_name, expected_version = selected_model("docx_ooxml")
+        assert done["model_name"] == expected_name
+        assert done["model_version"] == expected_version
         assert done["ml_prediction"] == 0
         assert done["is_scored"] is True
         assert done["ml_error"] is None
@@ -105,8 +112,9 @@ class TestGeneratedDocumentsDedicatedInference:
         submitted, done = _upload_and_wait(client, "mg-sheet.xlsx", data)
         assert submitted["file_type"] == "ooxml"
         assert done["status"] == "completed"
-        assert done["model_name"] == "xlsx_candidate"
-        assert done["model_version"] == "0.1.0"
+        expected_name, expected_version = selected_model("xlsx_ooxml")
+        assert done["model_name"] == expected_name
+        assert done["model_version"] == expected_version
         assert done["ml_prediction"] == 0
         assert done["ml_error"] is None
 
@@ -126,6 +134,7 @@ class TestGeneratedDocumentsDedicatedInference:
 class TestMacroFixtureIsObservationOnly:
     """FIX: the labelled structural DOCM shell -- VBA is an observation."""
 
+    @requires_model_artifacts
     def test_macro_fixture_docm_counts_vba_once_and_stays_report_only(
         self, client: TestClient
     ) -> None:
@@ -154,8 +163,9 @@ class TestMacroFixtureIsObservationOnly:
         # The dedicated DOCM candidate scored it. It is active in report-only
         # mode, so the stored prediction stays 0 and the would-be verdict is
         # carried in the shadow field that the API does not expose.
-        assert done["model_name"] == "docm_candidate"
-        assert done["model_version"] == "0.1.0"
+        expected_name, expected_version = selected_model("docm_ooxml")
+        assert done["model_name"] == expected_name
+        assert done["model_version"] == expected_version
         assert done["ml_prediction"] == 0
         assert done["ml_error"] is None
         assert "report-only" in done["risk_score_basis"]
@@ -197,7 +207,10 @@ class TestNegativeControls:
         assert submitted["file_type"] == "archive"
         assert done["file_type"] == "archive"
         health = client.get("/api/v1/health")
-        assert health.status_code == 200
+        assert health.status_code in (200, 503)
+        body = health.json()
+        assert body["status"] in ("healthy", "degraded")
+        assert all(c.get("ok") for name, c in body["checks"].items() if name != "model")
 
     def test_valid_docx_renamed_pdf_is_never_claimed_to_be_a_pdf(
         self, client: TestClient, tmp_path
@@ -230,14 +243,16 @@ class TestNegativeControls:
 class TestHonestPresentationAndCandidates:
     """HON: the detail page and the ML registry stay truthful."""
 
+    @requires_model_artifacts
     def test_detail_page_renders_dedicated_model_attribution(
         self, client: TestClient, tmp_path
     ) -> None:
         data = _generate_docx(tmp_path)
         _submitted, done = _upload_and_wait(client, "mg-intro.docx", data)
         html = client.get(f"/dashboard/analysis/{done['analysis_id']}").text
+        expected_name, expected_version = selected_model("docx_ooxml")
         assert "OOXML" in html
-        assert "docx_candidate v0.1.0" in html
+        assert f"{expected_name} v{expected_version}" in html
         # The model is experimental and report-only; the page must not present
         # its score as a confirmed verdict.
         assert "Confirmed malicious" not in html

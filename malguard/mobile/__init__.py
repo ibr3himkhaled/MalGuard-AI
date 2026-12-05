@@ -6,6 +6,8 @@ only through their dedicated capability contracts and this package's explicit
 entry points.
 """
 
+# ruff: noqa: I001 - aliased re-exports are grouped by source module on purpose.
+
 from .apk_feature_adapter import (
     EXPECTED_V030_FEATURES,
     REMOVED_INDICES,

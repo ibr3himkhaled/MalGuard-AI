@@ -8,7 +8,8 @@ Builds the ``MalGuard_Case_Export`` archive described in Phase 2:
 * ``intelligence/iocs.csv``     -- same IOCs as CSV
 * ``intelligence/threat_intelligence.stix.json`` -- STIX 2.1 bundle
 * ``evidence/security_evidence.json`` -- normalized SI evidence per analysis
-* ``evidence/custody_ledger.json``    -- chain-of-custody ledger for the case
+* ``evidence/custody_ledger.json``    -- replay of durable case actions with an
+  export-time hash chain (not a pre-existing historical custody record)
 * ``manifest.json``             -- SHA-256 and size for every artifact except itself
 
 Safety rules:
@@ -21,6 +22,9 @@ Safety rules:
 * The build happens in a temporary directory that is removed afterwards.
 * After zipping, every manifest entry is re-hashed against the packaged bytes
   so the package can be independently verified.
+* Custody events are replayed from persisted case timeline rows: no case
+  creation, linking or export action is invented at export time. The hash chain
+  itself is generated for this export, and the packaged payload says so.
 """
 
 from __future__ import annotations
@@ -36,11 +40,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from malguard.api.analysis_store import analysis_store
 from malguard.common.utils.logger import get_logger
-from malguard.db.models.case import InvestigationCase
+from malguard.db.models.case import CaseTimelineEvent, InvestigationCase
 from malguard.db.session import session_scope
 from malguard.forensics.case_store import case_store
 from malguard.report.generator import report_generator
@@ -63,6 +68,14 @@ MAX_EVIDENCE_PER_ANALYSIS = 500
 #: Characters allowed in a ZIP member name segment: server-generated ids and
 #: safe constants only.
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+
+CUSTODY_SOURCE = "case_timeline_events"
+CUSTODY_LIMITATIONS = (
+    "Only actions already persisted in case timeline events are included; "
+    "no historical custody events are reconstructed.",
+    "The SHA-256 hash chain is computed at export time from those durable "
+    "events; the chain itself is not a persisted custody record.",
+)
 
 
 def _safe_member(name: str) -> str:
@@ -124,6 +137,40 @@ def _extract_iocs(evidence_rows: list[dict[str, Any]], analysis_id: str) -> list
             }
         )
     return iocs
+
+
+def _build_custody(db: Session, row: InvestigationCase, exported_at: str) -> dict[str, Any]:
+    """Replay persisted case actions as a custody ledger for this export.
+
+    Every event comes from a ``CaseTimelineEvent`` row: the action, actor and
+    timestamp are the recorded ones. Only the hash chain is generated here.
+    """
+    events = db.execute(
+        select(CaseTimelineEvent)
+        .where(CaseTimelineEvent.case_id == row.id)
+        .order_by(CaseTimelineEvent.created_at, CaseTimelineEvent.id)
+    ).scalars().all()
+    ledger = ChainOfCustodyLedger(case_id=row.case_number)
+    for ev in events:
+        ledger.add_event(
+            evidence_id=None,
+            actor=ev.actor or "unknown",
+            action=ev.event_type,
+            input_reference=ev.reference_id,
+            timestamp=ev.created_at.isoformat() if ev.created_at else "unknown",
+        )
+    verification = ledger.verify_chain()
+    return {
+        "case_id": row.case_number,
+        "source": CUSTODY_SOURCE,
+        "generated_at": exported_at,
+        "limitations": list(CUSTODY_LIMITATIONS),
+        "chain_valid": verification["valid"],
+        "event_count": verification["event_count"],
+        "tampered_events": verification["tampered_events"],
+        "broken_links": verification["broken_links"],
+        "events": ledger.to_dict()["events"],
+    }
 
 
 class EvidencePackageBuilder:
@@ -249,38 +296,30 @@ class EvidencePackageBuilder:
             json.dumps(security_evidence, indent=2),
         )
 
-        # ---- evidence: custody ledger -------------------------------------
-        ledger = ChainOfCustodyLedger(case_id=row.case_number)
-        actor = owner.username if owner else None
-        ledger.add_event(
-            evidence_id=None,
-            actor=actor or "system",
-            action="case_created",
-            output_reference=row.case_number,
-        )
-        for analysis_id in analysis_ids:
-            ledger.add_event(
-                evidence_id=None,
-                actor=actor or "system",
-                action="analysis_linked",
-                input_reference=analysis_id,
-                output_reference=row.case_number,
+        # ---- intelligence: attribution/campaign ---------------------------
+        try:
+            from malguard.forensics.attribution import attribution_store
+
+            attribution_payload = {
+                "case_id": row.case_number,
+                "analyses": {},
+            }
+            for aid in analysis_ids:
+                try:
+                    current = attribution_store.get_current(aid)
+                    current["reviews"] = attribution_store.list_reviews(aid)
+                    attribution_payload["analyses"][aid] = current
+                except Exception:
+                    logger.exception("attribution export failed for %s", aid)
+            self._write_text(
+                "intelligence/attribution.json",
+                json.dumps(attribution_payload, indent=2),
             )
-        ledger.add_event(
-            evidence_id=None,
-            actor=actor or "system",
-            action="evidence_exported",
-            output_reference="MalGuard_Case_Export.zip",
-        )
-        verification = ledger.verify_chain()
-        custody = {
-            "case_id": row.case_number,
-            "chain_valid": verification["valid"],
-            "event_count": verification["event_count"],
-            "tampered_events": verification["tampered_events"],
-            "broken_links": verification["broken_links"],
-            "events": ledger.to_dict()["events"],
-        }
+        except Exception:
+            logger.exception("attribution export failed for case %s", row.case_number)
+
+        # ---- evidence: custody ledger -------------------------------------
+        custody = _build_custody(db, row, exported_at)
         self._write_text("evidence/custody_ledger.json", json.dumps(custody, indent=2))
 
         # ---- manifest ------------------------------------------------------
@@ -311,7 +350,9 @@ class EvidencePackageBuilder:
             "zip_path": str(zip_path),
             "manifest": manifest,
             "case": metadata,
-            "custody_chain_valid": verification["valid"],
+            "custody_chain_valid": custody["chain_valid"],
+            "custody_source": CUSTODY_SOURCE,
+            "custody_limitations": list(CUSTODY_LIMITATIONS),
         }
 
     # ---------------------------------------------------------------- internals

@@ -39,7 +39,7 @@ def test_admission_active_requires_approval_and_prerequisites() -> None:
     active = AdmissionRecord(
         dataset_id="test",
         dataset_candidate_id="fake",
-        representaiton="raw_files",
+        representation="raw_files",
         intended_mode="A",
         external_approval="approved-2026",
         model_artifact_digest="sha256:abcd",
@@ -52,7 +52,7 @@ def test_admission_active_requires_approval_and_prerequisites() -> None:
     missing_label = AdmissionRecord(
         dataset_id="test",
         dataset_candidate_id="fake2",
-        representaiton="raw_files",
+        representation="raw_files",
         intended_mode="A",
         external_approval="approved-2026",
         model_artifact_digest="",
@@ -65,7 +65,7 @@ def test_admission_active_requires_approval_and_prerequisites() -> None:
     no_approval = AdmissionRecord(
         dataset_id="test",
         dataset_candidate_id="fake3",
-        representaiton="raw_files",
+        representation="raw_files",
         intended_mode="A",
         external_approval="",
         model_artifact_digest="sha256:abcd",
@@ -85,7 +85,7 @@ def test_admission_does_not_change_authorization_default() -> None:
     record = AdmissionRecord(
         dataset_id="fake",
         dataset_candidate_id="fake",
-        representaiton="raw_files",
+        representation="raw_files",
         intended_mode="A",
         external_approval="yes",
         model_artifact_digest="m",

@@ -807,7 +807,7 @@ def flatten_pe_features(raw: Mapping[str, Any]) -> dict[str, float]:
                 continue
             category = _API_LOOKUP.get(name.lower())
             if category is not None:
-                api_counts[category] += 1.0
+                api_counts[category] += 1.0  # type: ignore[index]
     for category, count in api_counts.items():
         flat[category] = count
     flat["imports_syscall_like_count"] = syscall_like

@@ -10,7 +10,9 @@ Executor-level routing matrix through the REAL production executor:
 - The compatibility matrix: universal no longer supports pdf but still
   supports pe; the pdf family supports only pdf.
 """
+
 from __future__ import annotations
+
 
 from pathlib import Path
 
@@ -19,6 +21,10 @@ import pytest
 from malguard.execution.executor import AnalysisExecutor
 from malguard.ml.compatibility import get_compatibility, is_supported
 from malguard.ml.universal_schema import FEATURE_NAMES
+from tests.conftest import requires_model_artifacts
+
+pytestmark = requires_model_artifacts
+
 
 ZERO_FEATURES = {name: 0.0 for name in FEATURE_NAMES}
 
@@ -29,10 +35,14 @@ def executor() -> AnalysisExecutor:
 
 
 def test_pdf_routes_to_dedicated_pdf_model(executor: AnalysisExecutor) -> None:
+    selected = executor._resolve_selected_model("pdf")
+    assert selected is not None
+    expected_name, expected_version, _sidecar = selected
     result, error, outcome = executor._predict(ZERO_FEATURES, "pdf", "probe.pdf")
     assert outcome == "predicted", (outcome, error)
-    assert result.model_name == "pdf_candidate"
-    assert result.model_version == "0.3.0"
+    assert result.model_name == expected_name
+    assert result.model_version == expected_version
+    assert result.model_name.startswith("pdf_")
     assert result.threshold is not None
     assert result.prediction == int(result.confidence >= result.threshold)
 
@@ -61,33 +71,45 @@ def test_compatibility_split() -> None:
 def test_missing_active_pdf_model_is_withheld(
     executor: AnalysisExecutor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    engine = executor.inference_service.engine
+    """No eligible PDF model → ML withheld, never a silent benign.
 
-    def _no_active(target_analyzer: str):
-        if target_analyzer == "pdf":
+    The selection manager (not ``get_active_for_analyzer``) is the source of
+    truth for which model answers a route, so we simulate the manager finding
+    no eligible candidate.
+    """
+    mgr = executor.selection_manager
+
+    def _no_selection(route: str):
+        if route == "pdf":
             return None
-        return engine.registry.get_active_for_analyzer(target_analyzer)
+        return mgr.resolve_for_inference(route)
 
-    monkeypatch.setattr(engine.registry, "get_active_for_analyzer", _no_active)
+    monkeypatch.setattr(mgr, "resolve_for_inference", _no_selection)
     result, error, outcome = executor._predict(ZERO_FEATURES, "pdf", "probe.pdf")
     assert outcome == "withheld"
     assert result is None
-    assert "no active PDF model" in (error or "")
+    assert "no eligible PDF model" in (error or "")
 
 
 def test_thresholdless_pdf_model_is_withheld_fail_closed(
     executor: AnalysisExecutor, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A pdf model whose sidecar declares no usable threshold is never served."""
-    engine = executor.inference_service.engine
-    record = engine.registry.get_active_for_analyzer("pdf")
-    assert record is not None
+    import json as _json
+
+    resolved = executor._resolve_selected_model("pdf")
+    assert resolved is not None
+    model_name, model_version, sidecar_path = resolved
     real_threshold = AnalysisExecutor._legacy_threshold
 
-    def _no_threshold(rec):
-        if rec.name == "pdf_candidate":
+    def _no_threshold(sp: Path):
+        try:
+            meta = _json.loads(sp.read_text(encoding="utf-8-sig"))
+        except Exception:
+            return real_threshold(sp)
+        if str(meta.get("name") or "") == model_name:
             return None
-        return real_threshold(rec)
+        return real_threshold(sp)
 
     monkeypatch.setattr(AnalysisExecutor, "_legacy_threshold", staticmethod(_no_threshold))
     result, error, outcome = executor._predict(ZERO_FEATURES, "pdf", "probe.pdf")

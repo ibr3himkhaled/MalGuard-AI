@@ -21,7 +21,6 @@ from __future__ import annotations
 import datetime
 import json
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pytest
@@ -29,7 +28,6 @@ import pytest
 from malguard.ml.pe_schema import FEATURE_NAMES, PE_SCHEMA
 from malguard.ml.training.ablation import (
     ABLATION_ARMS,
-    AblationArm,
     arm_feature_names,
     assert_floor_rows_aligned,
     run_ablation,

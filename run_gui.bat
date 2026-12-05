@@ -12,6 +12,13 @@ REM  force-sets migrate_on_startup=False precisely because a boot-time
 REM  "alembic upgrade head" rewrote the production database on 2026-09-29.
 REM  Migration stays a separate, explicit, reversible operation - README.md.
 REM
+REM  One durable data directory: %%LOCALAPPDATA%%\MalGuard\database, the same
+REM  location the packaged desktop app uses (desktop/src/lib.rs) and the
+REM  platform default in config/database.py. It is set only when the caller has
+REM  not configured MALGUARD_DATA_DIR, so an explicit value still wins. A
+REM  configured MALGUARD_DATABASE_URL is likewise left alone: the launcher must
+REM  not silently override an operator's choice.
+REM
 REM  Usage:   run_gui.bat          start on 127.0.0.1:8000 and open a browser
 REM           run_gui.bat 9000     start on a different port
 REM
@@ -22,6 +29,26 @@ REM ============================================================================
 
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
+
+REM --- 0. the one durable data directory for every GUI launch ---------------
+if not defined LOCALAPPDATA (
+    echo  [X] LOCALAPPDATA is not set, so the durable GUI data directory cannot
+    echo      be resolved. It is: %%LOCALAPPDATA%%\MalGuard\database
+    echo.
+    pause
+    exit /b 1
+)
+if not defined MALGUARD_DATA_DIR (
+    set "MALGUARD_DATA_DIR=%LOCALAPPDATA%\MalGuard\database"
+)
+if not exist "%MALGUARD_DATA_DIR%" mkdir "%MALGUARD_DATA_DIR%" >nul 2>&1
+if not exist "%MALGUARD_DATA_DIR%" (
+    echo  [X] Could not create the data directory:
+    echo      %MALGUARD_DATA_DIR%
+    echo.
+    pause
+    exit /b 1
+)
 
 set "PORT=%~1"
 if "%PORT%"=="" set "PORT=8000"
@@ -85,8 +112,8 @@ REM  '"users": []' with a space after the colon, which is what the search
 REM  matches. With no account there is nothing to sign in to, so the browser
 REM  opens on the sign-up form instead of the sign-in form.
 set "NEEDSUSER="
-if not exist "data\users.json" set "NEEDSUSER=1"
-if not defined NEEDSUSER findstr /C:"\"users\": []" "data\users.json" >nul 2>&1 && set "NEEDSUSER=1"
+if not exist "%MALGUARD_DATA_DIR%\users.json" set "NEEDSUSER=1"
+if not defined NEEDSUSER findstr /C:"\"users\": []" "%MALGUARD_DATA_DIR%\users.json" >nul 2>&1 && set "NEEDSUSER=1"
 
 set "HOME_URL=%URL%"
 if defined NEEDSUSER set "HOME_URL=%URL%signup"

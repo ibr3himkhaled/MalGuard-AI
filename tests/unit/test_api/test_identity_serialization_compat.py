@@ -25,7 +25,7 @@ import json
 
 import pytest
 
-from malguard.api.analysis_store import _observability_overlay, analysis_store
+from malguard.api.analysis_store import analysis_store
 from malguard.api.presentation import build_analysis_response
 from malguard.common.types import AnalysisResult, MLResult, RiskResult
 from malguard.evidence.consistency import check_consistency
@@ -34,13 +34,6 @@ from malguard.execution.contracts import AnalysisJob
 
 _ID = "77ac6f01-2222-4333-8444-55555555m15g"
 _OTHER = "99988877-aaaa-bbbb-cccc-dddddddddoo0"
-
-
-@pytest.fixture(autouse=True)
-def _clean_overlay():
-    _observability_overlay.clear()
-    yield
-    _observability_overlay.clear()
 
 
 def _store_row(analysis_id: str) -> None:

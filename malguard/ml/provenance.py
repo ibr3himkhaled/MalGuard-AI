@@ -339,6 +339,6 @@ def load_record(sidecar_path: Path) -> ProvenanceRecord:
 
 
 def load_all_records(model_dir: Path) -> list[ProvenanceRecord]:
-    return [
-        load_record(p) for p in sorted(model_dir.glob("*.json")) if p.name != "MANIFEST.json"
-    ]
+    from malguard.ml.discovery import is_sidecar_name
+
+    return [load_record(p) for p in sorted(model_dir.glob("*.json")) if is_sidecar_name(p)]

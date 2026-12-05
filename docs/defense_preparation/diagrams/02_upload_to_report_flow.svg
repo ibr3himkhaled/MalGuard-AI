@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="430" viewBox="0 0 1060 430" font-family="Arial, sans-serif">
+  <style>
+    .box{fill:#f7fafc;stroke:#334155;stroke-width:1.5;rx:10;ry:10}
+    .title{font-size:16px;font-weight:700;fill:#0f172a}
+    .text{font-size:13px;fill:#1e293b}
+    .small{font-size:11px;fill:#475569}
+    .arrow{stroke:#334155;stroke-width:1.8;fill:none;marker-end:url(#arrow)}
+    .note{fill:#fff7ed;stroke:#c2410c;stroke-width:1.2;rx:8;ry:8}
+    .good{fill:#ecfdf5;stroke:#047857}
+    .warn{fill:#fff7ed;stroke:#ea580c}
+    .info{fill:#eff6ff;stroke:#2563eb}
+  </style>
+  <defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#334155"/></marker></defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  
+<text x="40" y="40" class="title">Upload to Final Report Flow</text>
+<g class="text">
+<rect x="40" y="80" width="150" height="60" class="box info"/><text x="60" y="110">User uploads file</text><text x="60" y="128" class="small">POST /api/v1/analyze/upload</text>
+<rect x="230" y="80" width="170" height="60" class="box"/><text x="245" y="105">Validate + persist temp</text><text x="245" y="123" class="small">size, sha256, ownership</text>
+<rect x="440" y="80" width="160" height="60" class="box"/><text x="455" y="105">Detect file type</text><text x="455" y="123" class="small">content-first detector</text>
+<rect x="640" y="80" width="170" height="60" class="box"/><text x="655" y="105">Create analysis record</text><text x="655" y="123" class="small">queued, external ID, owner</text>
+<rect x="850" y="80" width="170" height="60" class="box"/><text x="865" y="105">Background task</text><text x="865" y="123" class="small">_run_analysis</text>
+<rect x="850" y="190" width="170" height="60" class="box"/><text x="865" y="215">Executor.run()</text><text x="865" y="233" class="small">worker submission</text>
+<rect x="640" y="190" width="170" height="60" class="box"/><text x="655" y="215">Worker extracts</text><text x="655" y="233" class="small">features/validation/provenance</text>
+<rect x="440" y="190" width="160" height="60" class="box"/><text x="455" y="215">ML inference</text><text x="455" y="233" class="small">single authority/gates</text>
+<rect x="230" y="190" width="170" height="60" class="box"/><text x="245" y="215">Risk + explanation</text><text x="245" y="233" class="small">static + bounded ML</text>
+<rect x="40" y="190" width="150" height="60" class="box"/><text x="55" y="215">SI pipeline</text><text x="55" y="233" class="small">best-effort engines</text>
+<rect x="40" y="300" width="150" height="60" class="box"/><text x="55" y="325">Persist result</text><text x="55" y="343" class="small">analysis_store persist/finalize</text>
+<rect x="230" y="300" width="170" height="60" class="box"/><text x="245" y="325">Expose API</text><text x="245" y="343" class="small">GET /analyze/{id}, SSE</text>
+<rect x="440" y="300" width="160" height="60" class="box"/><text x="455" y="325">Frontend renders</text><text x="455" y="343" class="small">workspace/report views</text>
+<rect x="640" y="300" width="170" height="60" class="box good"/><text x="655" y="325">PDF report</text><text x="655" y="343" class="small">report/generator.py</text>
+</g>
+<path d="M190 110 L230 110" class="arrow"/><path d="M400 110 L440 110" class="arrow"/><path d="M600 110 L640 110" class="arrow"/><path d="M810 110 L850 110" class="arrow"/>
+<path d="M935 140 L935 190" class="arrow"/><path d="M850 220 L810 220" class="arrow"/><path d="M640 220 L600 220" class="arrow"/><path d="M440 220 L400 220" class="arrow"/><path d="M230 220 L190 220" class="arrow"/>
+<path d="M115 250 L115 300" class="arrow"/><path d="M190 330 L230 330" class="arrow"/><path d="M400 330 L440 330" class="arrow"/><path d="M600 330 L640 330" class="arrow"/>
+<rect x="760" y="300" width="260" height="75" class="note"/><text x="775" y="322" class="small" font-weight="700">Lifecycle note</text><text x="775" y="340" class="small">Status = lifecycle (queued/processing/completed/failed).</text><text x="775" y="356" class="small">Verdict = security conclusion; failed/inconclusive != benign.</text>
+
+</svg>

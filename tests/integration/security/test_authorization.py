@@ -42,12 +42,14 @@ class TestPolicyCoverage:
         assert rule is not None
         if rule.access == "public":
             # The only public endpoints under those prefixes are the two that
-            # must be reachable before anyone can sign in, plus liveness.
+            # must be reachable before anyone can sign in, plus liveness and
+            # the console bootstrap (capabilities and signup state, no user data).
             assert path in {
                 "/api/v1/auth/login",
                 "/api/v1/auth/csrf",
                 "/api/v1/auth/setup",
                 "/api/v1/health/live",
+                "/api/v1/ui/bootstrap",
             }, f"{method} {path} is unexpectedly public"
 
     def test_policy_paths_are_all_real_endpoints(self) -> None:
@@ -82,10 +84,37 @@ class TestPolicyCoverage:
         # authenticated, so provenance remains inspectable without admin rights.
         assert admin_paths == {
             "/api/v1/models/activate",
+            # Model lifecycle exact-identity routes: each mutates the active
+            # model set, so they carry the same privilege as activate.
+            "/api/v1/models/activate-exact",
+            "/api/v1/models/deactivate-exact",
+            "/api/v1/models/deactivate-subtype",
+            "/api/v1/models/refresh",
+            "/api/v1/models/candidates/{name}/{version}",
             "/api/v1/auth/tokens",
             "/api/v1/auth/tokens/{token_id}",
             "/api/v1/datasets/{name}/validate",
             "/api/v1/models/provenance/verify",
+            # Route-model overrides and re-evaluation change which model scores
+            # production traffic, so they are administrator-only decisions.
+            "/api/v1/models/selection/{route}/override",
+            "/api/v1/models/selection/reevaluate",
+            # Three-algorithm coverage: selecting an exact algorithm and
+            # verifying an artifact both change/inspect served model identity.
+            "/api/v1/models/selection/{route}/algorithm",
+            "/api/v1/models/candidates/{name}/{version}/verify",
+            # Global detection policy: one analyst must not be able to change
+            # what every later analysis will be matched against.
+            "/api/v1/yara/rules/{rule_id}/activate",
+            "/api/v1/yara/rules/{rule_id}/deactivate",
+            "/api/v1/yara/ruleset/rollback",
+            # Rescan schedules and destructive retention cleanup are global
+            # policy/operations, not a user's own job.
+            "/api/v1/rescan/schedules",
+            "/api/v1/rescan/schedules/{schedule_id}",
+            "/api/v1/rescan/retention/cleanup",
+            # Notification configuration is an administrator decision.
+            "/api/v1/notifications/config",
         }
 
     def test_heavy_m8_routes_are_admin_but_their_cheap_siblings_are_not(self) -> None:
@@ -134,7 +163,7 @@ class TestRoleEnforcement:
         )
         # 404 from the route, not 403 from the policy: authorization passed.
         assert response.status_code == 404
-        assert "not found" in response.json()["detail"].lower()
+        assert response.json()["detail"]["code"] == "model_not_found"
 
     def test_analyst_may_use_the_analysis_workflow(self, analyst_client: TestClient) -> None:
         assert analyst_client.get("/api/v1/models/").status_code == 200
@@ -438,10 +467,14 @@ class TestProvenanceEndpoint:
         records = client.get("/api/v1/models/provenance").json()["records"]
         assert records
         for rec in records:
-            assert rec["worst_evidence_class"] in {"A", "B", "C", "D"}
-            assert rec["schema_id"]
-            assert rec["n_features"] == 231
-            assert rec["metrics"], "per-metric evidence must be exposed"
+            # Every model must state a class. Models shipped before the M8
+            # provenance schema are explicitly labelled "unprovenanced" rather
+            # than silently omitted or given an invented grade.
+            assert rec["worst_evidence_class"] in {"A", "B", "C", "D", "unprovenanced"}
+            if rec["worst_evidence_class"] != "unprovenanced":
+                assert rec["schema_id"]
+                assert rec["n_features"] > 0
+                assert rec["metrics"], "per-metric evidence must be exposed"
 
     def test_pooled_metrics_are_labelled_pooled(self, client: TestClient) -> None:
         """A pooled 6-format average must not be presented as per-format."""
@@ -461,7 +494,14 @@ class TestProvenanceEndpoint:
 
     def test_known_defects_are_reported(self, client: TestClient) -> None:
         records = client.get("/api/v1/models/provenance").json()["records"]
-        for rec in records:
+        # The TEST-SET MODEL SELECTION defect belongs to the three universal
+        # models chosen on their own test set. Specialised per-format models
+        # were not selected that way and must not inherit a claim about it.
+        universal = [
+            rec for rec in records if rec["name"] in {"xgboost", "random_forest", "lightgbm"}
+        ]
+        assert universal
+        for rec in universal:
             assert any("TEST-SET MODEL SELECTION" in d for d in rec["defects"])
 
     def test_no_filesystem_paths_leak(self, client: TestClient) -> None:

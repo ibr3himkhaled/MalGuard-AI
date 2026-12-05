@@ -153,14 +153,9 @@ def test_extraction_oversized_lists_are_bounded_by_the_record_contract() -> None
     payload["observed_names"] = [f"f{i}" for i in range(100000)]
     payload["observed_count"] = 100000
     # The record itself has no size cap, but it must still be internally
-    # consistent and must not blow up: the load either succeeds with the
-    # same names or refuses -- never silently truncates.
-    rebuilt = ExtractionRecord.from_dict(payload)
-    if rebuilt is not None:
-        assert len(rebuilt.observed_names) == 100000
-        assert rebuilt.observed_count if hasattr(rebuilt, "observed_count") else True
-    else:  # pragma: no cover - a refusal is an acceptable outcome
-        assert True
+    # consistent and must not blow up: an oversized list is refused, never
+    # silently truncated.
+    assert ExtractionRecord.from_dict(payload) is None
 
 
 def test_extraction_non_dict_payload_is_refused() -> None:
@@ -393,10 +388,7 @@ def test_diagnostics_oversized_names_are_refused_or_bounded() -> None:
     payload["missing_required_names"] = ["n" * 5000 for _ in range(500)]
     payload["missing_required_count"] = 500
     rebuilt = FeatureDiagnosticsReport.from_dict(payload)
-    if rebuilt is not None:
-        assert len(rebuilt.missing_required) == 500
-    else:  # pragma: no cover - a refusal is acceptable
-        assert True
+    assert rebuilt is None or len(rebuilt.missing_required) == 500
 
 
 # ---------------------------------------------------------------------------

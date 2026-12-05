@@ -1,8 +1,17 @@
 from __future__ import annotations
 
+import io
+import tarfile
+import zipfile
 from pathlib import Path
 
-from malguard.common.utils.file_utils import cleanup_orphaned_uploads
+import pytest
+
+from malguard.common.utils.file_utils import (
+    cleanup_orphaned_uploads,
+    safe_extract_tar,
+    safe_extract_zip,
+)
 
 
 def test_removes_orphaned_files_but_keeps_directories(tmp_path: Path) -> None:
@@ -39,3 +48,73 @@ def test_locked_file_is_skipped(tmp_path: Path) -> None:
         assert locked.exists()
     finally:
         handle.close()
+
+
+def _zip_with(tmp_path: Path, name: str) -> Path:
+    archive = tmp_path / "archive.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr(name, b"payload")
+    return archive
+
+
+def _tar_with(tmp_path: Path, member: tarfile.TarInfo) -> Path:
+    archive = tmp_path / "archive.tar"
+    with tarfile.open(archive, "w") as tar:
+        if member.isreg():
+            member.size = len(b"payload")
+            tar.addfile(member, io.BytesIO(b"payload"))
+        else:
+            tar.addfile(member)
+    return archive
+
+
+def test_safe_extract_zip_extracts_regular_member(tmp_path: Path) -> None:
+    dest = tmp_path / "out"
+    dest.mkdir()
+    safe_extract_zip(_zip_with(tmp_path, "nested/file.txt"), dest)
+    assert (dest / "nested" / "file.txt").read_bytes() == b"payload"
+
+
+def test_safe_extract_zip_refuses_traversal(tmp_path: Path) -> None:
+    dest = tmp_path / "out"
+    dest.mkdir()
+    with pytest.raises(ValueError, match="escapes destination"):
+        safe_extract_zip(_zip_with(tmp_path, "../escape.txt"), dest)
+    assert not (tmp_path / "escape.txt").exists()
+
+
+def test_safe_extract_tar_extracts_regular_member(tmp_path: Path) -> None:
+    dest = tmp_path / "out"
+    dest.mkdir()
+    safe_extract_tar(_tar_with(tmp_path, tarfile.TarInfo("nested/file.txt")), dest)
+    assert (dest / "nested" / "file.txt").read_bytes() == b"payload"
+
+
+def test_safe_extract_tar_refuses_traversal(tmp_path: Path) -> None:
+    dest = tmp_path / "out"
+    dest.mkdir()
+    with pytest.raises(ValueError, match="escapes destination"):
+        safe_extract_tar(_tar_with(tmp_path, tarfile.TarInfo("../escape.txt")), dest)
+    assert not (tmp_path / "escape.txt").exists()
+
+
+def test_safe_extract_tar_refuses_escaping_symlink(tmp_path: Path) -> None:
+    dest = tmp_path / "out"
+    dest.mkdir()
+    link = tarfile.TarInfo("link")
+    link.type = tarfile.SYMTYPE
+    link.linkname = "../outside"
+    with pytest.raises(ValueError, match="escapes destination"):
+        safe_extract_tar(_tar_with(tmp_path, link), dest)
+    assert not (tmp_path / "outside").exists()
+
+
+def test_safe_extract_tar_refuses_escaping_hardlink(tmp_path: Path) -> None:
+    dest = tmp_path / "out"
+    dest.mkdir()
+    link = tarfile.TarInfo("link")
+    link.type = tarfile.LNKTYPE
+    link.linkname = "../outside"
+    with pytest.raises(ValueError, match="escapes destination"):
+        safe_extract_tar(_tar_with(tmp_path, link), dest)
+    assert not (tmp_path / "outside").exists()

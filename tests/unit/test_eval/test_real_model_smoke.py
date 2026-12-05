@@ -3,7 +3,9 @@
 Uses the actual configured model from ``models/`` through the M35 canonical
 boundary. No ground-truth labels; no accuracy claims.
 """
+
 from __future__ import annotations
+
 
 import numpy as np
 import pytest
@@ -12,6 +14,10 @@ from malguard.eval.inference_boundary import ContractViolationError, canonical_i
 from malguard.eval.model_contract import CURRENT_CONTRACT, contract_digest
 from malguard.ml.registry.model_registry import ModelRegistry
 from malguard.ml.universal_schema import FEATURE_NAMES
+from tests.conftest import requires_model_artifacts
+
+pytestmark = requires_model_artifacts
+
 
 
 def _synthetic_contract_vector() -> dict[str, float]:

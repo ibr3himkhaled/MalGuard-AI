@@ -838,4 +838,11 @@ def model_capability(model_name: str | None, model_version: str | None):
     for candidate_label, capability in _scan_pe_models(engine, None):
         if candidate_label == label:
             return capability
+    # APK and PowerShell scoring run through dedicated services, not the PE
+    # registry. Without this branch an APK analysis looked like a model with no
+    # capability at all, even when the verified artifact had just scored it.
+    if str(model_name).startswith("apk_candidate"):
+        from malguard.ml.dedicated_inference import apk_model_capability
+
+        return apk_model_capability()
     return None

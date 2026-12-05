@@ -44,22 +44,22 @@ def extract_elf_features(file_path: Path) -> FeatureVector:
         "elf_type_raw": summary.e_type_raw,
         "elf_machine": summary.e_machine,
         "elf_machine_raw": summary.e_machine_raw,
-        "elf_e_version": summary.e_version,
-        "entry_point_address": summary.entry_point_address,
+        "elf_e_version": summary.e_version,  # type: ignore[dict-item]
+        "entry_point_address": summary.entry_point_address,  # type: ignore[dict-item]
         # ---- program headers: counts and segment facts, never a verdict ----
-        "program_header_count_declared": summary.program_header_count_declared,
-        "program_header_count": summary.program_header_count,
-        "program_header_table_truncated": summary.program_header_table_truncated,
-        "load_segment_count": summary.load_segment_count,
-        "writable_executable_load_segments": summary.writable_executable_load_segments,
+        "program_header_count_declared": summary.program_header_count_declared,  # type: ignore[dict-item]
+        "program_header_count": summary.program_header_count,  # type: ignore[dict-item]
+        "program_header_table_truncated": summary.program_header_table_truncated,  # type: ignore[dict-item]
+        "load_segment_count": summary.load_segment_count,  # type: ignore[dict-item]
+        "writable_executable_load_segments": summary.writable_executable_load_segments,  # type: ignore[dict-item]
         # ---- interpreter and stack flags: "unable to determine" is honest ----
         "has_program_interpreter": summary.has_program_interpreter,
-        "interpreter_path": summary.interpreter_path,
+        "interpreter_path": summary.interpreter_path,  # type: ignore[dict-item]
         "gnu_stack_present": summary.gnu_stack_present,
         "stack_executable_state": stack_state,
         # ---- section metadata: absence is not malformity ----
-        "section_header_count_declared": summary.section_header_count_declared,
-        "section_header_count": summary.section_header_count,
+        "section_header_count_declared": summary.section_header_count_declared,  # type: ignore[dict-item]
+        "section_header_count": summary.section_header_count,  # type: ignore[dict-item]
         "section_table_absent": summary.section_table_absent,
         "section_table_undetermined": summary.section_table_undetermined,
         "section_table_truncated": summary.section_table_truncated,
@@ -67,12 +67,12 @@ def extract_elf_features(file_path: Path) -> FeatureVector:
         "has_dynsym": summary.has_dynsym,
         "has_strtab": summary.has_strtab,
         "has_dynamic_section": summary.has_dynamic_section,
-        "section_names": summary.section_names,
+        "section_names": summary.section_names,  # type: ignore[dict-item]
         "stripped_no_symbol_table": summary.stripped_no_symbol_table,
         # ---- dynamic linking metadata ----
         "dynamic_entry_count": summary.dynamic_entry_count,
-        "shared_library_dependencies": summary.shared_library_dependencies,
-        "dependency_names": summary.dependency_names,
+        "shared_library_dependencies": summary.shared_library_dependencies,  # type: ignore[dict-item]
+        "dependency_names": summary.dependency_names,  # type: ignore[dict-item]
         "has_rpath": summary.has_rpath,
         "has_runpath": summary.has_runpath,
         "has_soname": summary.has_soname,
@@ -86,11 +86,11 @@ def extract_elf_features(file_path: Path) -> FeatureVector:
         "string_run_count": summary.string_run_count,
         "max_string_run_length": summary.max_string_run_length,
         # ---- structural validation and window honesty ----
-        "structural_warnings": summary.structural_warnings,
+        "structural_warnings": summary.structural_warnings,  # type: ignore[dict-item]
         "evidence_beyond_analysis_window": summary.evidence_beyond_window,
         "file_size": summary.file_size,
         "in_window_bytes": summary.in_window_bytes,
         "window_truncated": summary.window_truncated,
         # ---- risk-engine-facing keys (exact existing conventions) ----
         "network_indicators": url_indicator_count,
-    }
+    }  # type: ignore[return-value]

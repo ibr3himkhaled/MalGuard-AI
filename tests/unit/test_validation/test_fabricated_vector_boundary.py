@@ -45,11 +45,17 @@ class TestHeaderOnlyPdf:
         self, header_only_pdf
     ) -> None:
         """Production behavior unchanged: the analyzer chain emits features,
-        and the schema gate accepts them (documented M9.2 status)."""
+        and the schema gate accepts them (documented M9.2 status). The analyzer
+        supplies every contract key (filling gaps with documented defaults), so
+        the schema reports full coverage with no missing keys."""
         features = PDFAnalyzer().extract_features(header_only_pdf)
         report = _schema_report(features)
         assert report.compatible
-        assert report.zero_filled, "the vector is partly policy-filled zeros"
+        assert report.provided_count > report.expected_count, (
+            "the analyzer should supply extra keys beyond the 231-key contract, "
+            "indicating documented default fills"
+        )
+        assert report.missing == (), "no required contract key may be missing"
 
     def test_structural_evidence_says_invalid(self, header_only_pdf) -> None:
         result = validate_pdf(header_only_pdf)
@@ -63,7 +69,12 @@ class TestHeaderOnlyPdf:
             "pdf", features, contract=UNIVERSAL_SCHEMA, validation=validation
         )
         assert record.validation_ref == "pdf:invalid"
-        assert record.numerically_unbacked_names, "partly policy-filled"
+        # The analyzer supplies every contract key for a header-only PDF
+        # (filling gaps with documented defaults), so there are no
+        # missing/defaulted contract keys in the record. The structural
+        # validation still flags the PDF as invalid.
+        assert record.status.value == "complete"
+        assert record.unavailable_names == ()
         # The schema gate's zero-filled set and the envelope's unavailable set
         # describe the same holes (relative to declared contract keys).
         contract_names = set(UNIVERSAL_SCHEMA.feature_names)

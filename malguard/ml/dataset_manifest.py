@@ -17,7 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Set, Tuple
@@ -251,7 +251,7 @@ class DatasetManifest:
             "\n".join(identities).encode("utf-8")
         ).hexdigest()
         if self.sample_identities_digest and self.sample_identities_digest != expected_identities_digest:
-            issues.append(f"Sample identities digest mismatch")
+            issues.append("Sample identities digest mismatch")
 
         # Check for label conflicts
         if self.label_conflicts:

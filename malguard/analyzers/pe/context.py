@@ -47,9 +47,10 @@ from __future__ import annotations
 
 import re
 import threading
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, overload
 
 import numpy as np
 
@@ -63,8 +64,100 @@ if TYPE_CHECKING:
 #: per-byte equivalence so the two can never silently drift apart.
 _PRINTABLE_RUN_RE = re.compile(rb"[\x20-\x7f]{5,}")
 
+#: numpy's ``bincount`` widens its uint8 input to intp before counting, i.e. a
+#: full-size copy at 8 bytes/element. Bound that transient with fixed chunks;
+#: the 256-bin intp accumulator is the only live result.
+_HISTOGRAM_CHUNK_BYTES = 1 * 1024 * 1024
 
-def _printable_runs(data: bytes | np.ndarray) -> list[bytes]:
+#: Boundary scan window. Large enough to amortise per-chunk numpy calls, small
+#: enough that its mask/edge arrays never dominate a 60-100 MB analysis.
+_PRINTABLE_RUN_CHUNK_BYTES = 4 * 1024 * 1024
+
+
+def _byte_histogram(flat: np.ndarray) -> np.ndarray:
+    """The 256-bin intp histogram of ``flat``, without a full-file intp copy.
+
+    Chunk boundaries cannot change a count: each chunk contributes its own
+    bins into one accumulator. The result is bit-identical to
+    ``np.bincount(flat, minlength=256)`` including dtype, for empty input too.
+    """
+    total = np.zeros(256, dtype=np.intp)
+    for start in range(0, flat.size, _HISTOGRAM_CHUNK_BYTES):
+        total += np.bincount(
+            flat[start : start + _HISTOGRAM_CHUNK_BYTES], minlength=256
+        )
+    return total
+
+
+class PrintableRuns(Sequence[bytes]):
+    """Lazy ``list[bytes]``-compatible view of one buffer's printable runs.
+
+    The run boundaries are kept as two compact integer arrays; each ``bytes``
+    slice is created only when a consumer actually asks for it. A 60 MB PE can
+    contain millions of runs, and holding all of their ``bytes`` objects (plus
+    the Python-int boundary lists used to build them) at once was the dominant
+    memory cost of the analysis worker.
+
+    Equality with a plain sequence compares the *values*, so every historical
+    caller and test that treats the result as ``list[bytes]`` keeps working.
+    """
+
+    __slots__ = ("_data", "_starts", "_ends")
+
+    def __init__(
+        self, data: bytes, starts: np.ndarray, ends: np.ndarray
+    ) -> None:
+        self._data = data
+        # Offsets into a PE upload (<4 GiB) fit int32; use the smallest dtype
+        # that can hold the largest end so the index arrays stay compact.
+        dtype = np.int32 if ends.size and ends[-1] < 2**31 else np.int64
+        self._starts = starts.astype(dtype, copy=False)
+        self._ends = ends.astype(dtype, copy=False)
+
+    def __len__(self) -> int:
+        return int(self._starts.size)
+
+    @overload
+    def __getitem__(self, index: int) -> bytes: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> list[bytes]: ...
+
+    def __getitem__(self, index: int | slice) -> bytes | list[bytes]:
+        if isinstance(index, slice):
+            return [
+                self._data[int(s) : int(e)]
+                for s, e in zip(self._starts[index], self._ends[index])
+            ]
+        position = index.__index__()  # type: ignore[attr-defined]
+        if position < 0:
+            position += len(self)
+        if position < 0 or position >= len(self):
+            raise IndexError("printable run index out of range")
+        return self._data[int(self._starts[position]) : int(self._ends[position])]
+
+    def __iter__(self) -> Iterator[bytes]:
+        data = self._data
+        for start, end in zip(self._starts, self._ends):
+            yield data[int(start) : int(end)]
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, PrintableRuns):
+            return bool(
+                np.array_equal(self._starts, other._starts)
+                and np.array_equal(self._ends, other._ends)
+            )
+        if isinstance(other, (list, tuple)):
+            return len(self) == len(other) and all(
+                ours == theirs for ours, theirs in zip(self, other)
+            )
+        return NotImplemented
+
+    def __repr__(self) -> str:
+        return f"PrintableRuns({len(self)} runs)"
+
+
+def _printable_runs(data: bytes) -> PrintableRuns:
     """Printable ``\\x20-\\x7f`` runs of :data:`data`, min length 5 (M26).
 
     The reference semantics this engine pins (the compiled
@@ -75,52 +168,90 @@ def _printable_runs(data: bytes | np.ndarray) -> list[bytes]:
     - a run is a maximal sequence of >= 5 accepted bytes, so runs shorter
       than 5 (including 0-length) never appear and adjacent accepted bytes
       group greedily left to right;
-    - runs are returned as fresh ``bytes`` copies in left-to-right order
-      (no views into ``data``), runs may end at the final input byte, and
-      empty input yields ``[]``.
+    - iterating the result yields fresh ``bytes`` copies in left-to-right
+      order (no views into ``data``), runs may end at the final input byte,
+      and empty input yields an empty sequence.
 
-    The old implementation ran the regex ``finditer`` over the whole
-    buffer (~19 ms on the 2 MB fixture). This engine derives the run
-    boundaries vectorized instead: the zero-copy ``uint8`` view feeds a
-    membership mask computed as ``(flat - 0x20) < 0x60`` -- a single wrap-
-    around subtract + compare with *no* gather table that yields exactly
-    the same predicate bit pattern (0x20..0x7F maps to 0x00..0x5F; every
-    other byte value wraps or carries to >= 0x60) -- then finds run edges
-    as the positions where the mask changes, splitting them by parity
-    (anchored on ``mask[0]``) into starts and ends. A run touching the
-    final byte has no trailing edge, so ``mask[-1]`` contributes an implicit
-    end at ``n``. Runs below the minimum length are filtered afterwards.
+    The regex ``finditer`` reference is replaced by a vectorized boundary
+    scan: the zero-copy ``uint8`` view feeds a membership mask computed as
+    ``(chunk - 0x20) < 0x60`` -- one wrap-around subtract + compare yielding
+    exactly the same predicate (0x20..0x7F -> 0x00..0x5F; every other byte
+    wraps or carries to >= 0x60) -- then run edges are the positions where
+    the mask changes, split by parity and anchored on ``mask[0]``.
 
-    Temporary memory: one ``n``-byte scratch array (the subtract) plus two
-    ``n``-byte masks, ~4x the input size transiently on 2 MB; no full-file
-    copy is made and the output is inherently sized by the run count.
+    The scan is chunked. A string-dense 60 MB PE has ~30 million mask
+    transitions but only ~1.5 million runs of length >= 5; collecting the
+    full-file edge array before filtering cost more than the whole upload.
+    Each chunk therefore emits only its qualifying runs; a run crossing a
+    chunk boundary is carried as one start offset and closed by the next
+    chunk (or the end of the buffer). Temporary memory is bounded by the
+    chunk size, and the result holds only two compact boundary arrays.
     """
     flat = np.frombuffer(data, dtype=np.uint8)
     n = flat.size
+    empty = np.empty(0, dtype=np.int64)
     if n == 0:
-        return []
-    mask = (flat - 0x20) < 0x60
-    # ``edges[i]`` is where ``mask[i]`` differs from ``mask[i+1]``: either a
-    # run start (nonprint -> print, run begins at i+1) or a run end
-    # (print -> nonprint, run ends at i+1). Which kind the first edge is is
-    # fixed by ``mask[0]``; thereafter they strictly alternate.
-    edges = np.flatnonzero(mask[:-1] != mask[1:])
-    if mask[0]:
-        starts = np.concatenate(
-            (np.zeros(1, dtype=edges.dtype), edges[1::2] + 1)
-        )
-        ends = edges[0::2] + 1
-    else:
-        starts = edges[0::2] + 1
-        ends = edges[1::2] + 1
-    if mask[-1]:
-        # The buffer ends inside a run: no final print -> nonprint edge
-        # exists, so that run's end is the buffer length itself.
-        ends = np.append(ends, n)
-    keep = (ends - starts) >= 5
-    return [
-        data[s:e] for s, e in zip(starts[keep].tolist(), ends[keep].tolist())
-    ]
+        return PrintableRuns(data, empty, empty)
+
+    starts_parts: list[np.ndarray] = []
+    ends_parts: list[np.ndarray] = []
+    pending_start: int | None = None
+
+    for offset in range(0, n, _PRINTABLE_RUN_CHUNK_BYTES):
+        chunk = flat[offset : offset + _PRINTABLE_RUN_CHUNK_BYTES]
+        mask = (chunk - 0x20) < 0x60
+        position = 0
+
+        if pending_start is not None:
+            nonprintable = np.flatnonzero(~mask)
+            if nonprintable.size == 0:
+                continue  # the carried run still has not ended
+            position = int(nonprintable[0])
+            end = offset + position
+            if end - pending_start >= 5:
+                starts_parts.append(np.array([pending_start], dtype=np.int64))
+                ends_parts.append(np.array([end], dtype=np.int64))
+            pending_start = None
+
+        segment = mask[position:]
+        if segment.size == 0:
+            continue
+        # ``edges[i]`` is where ``segment[i]`` differs from ``segment[i+1]``.
+        # Which kind the first edge is is fixed by ``segment[0]``; afterwards
+        # they strictly alternate, so parity splits starts from ends.
+        edges = np.flatnonzero(segment[:-1] != segment[1:])
+        if segment[0]:
+            starts = np.concatenate(
+                (np.zeros(1, dtype=edges.dtype), edges[1::2] + 1)
+            )
+            ends = edges[0::2] + 1
+        else:
+            starts = edges[0::2] + 1
+            ends = edges[1::2] + 1
+        if segment[-1]:
+            ends = np.append(ends, segment.size)
+
+        absolute_starts = starts + offset + position
+        absolute_ends = ends + offset + position
+        keep = (absolute_ends - absolute_starts) >= 5
+        if segment[-1]:
+            # The chunk ended inside a run: defer it, since it can still grow
+            # past the minimum in the following chunk.
+            pending_start = int(absolute_starts[-1])
+            keep[-1] = False
+        if keep.any():
+            starts_parts.append(absolute_starts[keep])
+            ends_parts.append(absolute_ends[keep])
+
+    if pending_start is not None and n - pending_start >= 5:
+        starts_parts.append(np.array([pending_start], dtype=np.int64))
+        ends_parts.append(np.array([n], dtype=np.int64))
+
+    if not starts_parts:
+        return PrintableRuns(data, empty, empty)
+    return PrintableRuns(
+        data, np.concatenate(starts_parts), np.concatenate(ends_parts)
+    )
 
 
 #: M25: chunk size of the first-seen ordering engine. Chosen by focused
@@ -312,9 +443,7 @@ class PEExtractionContext:
         writes into it -- so handing the same object around cannot drift.
         """
         def _count() -> np.ndarray:
-            return np.bincount(
-                np.frombuffer(self.data, dtype=np.uint8), minlength=256
-            )
+            return _byte_histogram(np.frombuffer(self.data, dtype=np.uint8))
 
         return self._stats_once("byte_counts", _count)  # type: ignore[return-value]
 
@@ -343,7 +472,7 @@ class PEExtractionContext:
 
         return self._stats_once("first_seen_order", _order)  # type: ignore[return-value]
 
-    def share_printable_runs(self, runs: list[bytes]) -> None:
+    def share_printable_runs(self, runs: Sequence[bytes]) -> None:
         """Donate already-extracted printable runs (first donation wins).
 
         The EMBER layer's string stage extracts the same printable runs as
@@ -356,9 +485,10 @@ class PEExtractionContext:
         """
         with self._stats_lock:  # type: ignore[attr-defined]
             if "printable_runs" not in self._stats_cache:  # type: ignore[attr-defined]
-                self._stats_cache["printable_runs"] = list(runs)  # type: ignore[attr-defined]
+                # Keep the lazy view intact; callers iterate/slice it as before.
+                self._stats_cache["printable_runs"] = runs  # type: ignore[attr-defined]
 
-    def printable_runs(self) -> list[bytes]:
+    def printable_runs(self) -> Sequence[bytes]:
         """The printable ``\\x20-\\x7f`` runs of ``data``, min length 5.
 
         Lazily computed from the snapshot with the same byte class and
@@ -372,7 +502,7 @@ class PEExtractionContext:
         (:func:`_printable_runs`) -- same runs, same order, fresh ``bytes``
         per element -- instead of the whole-buffer regex ``finditer``.
         """
-        def _extract() -> list[bytes]:
+        def _extract() -> Sequence[bytes]:
             return _printable_runs(self.data)
 
         return self._stats_once("printable_runs", _extract)  # type: ignore[return-value]
@@ -404,7 +534,7 @@ class PEExtractionContext:
         """
         def _count() -> np.ndarray:
             view = np.frombuffer(self.data, dtype=np.uint8)[start:]
-            return np.bincount(view, minlength=256)
+            return _byte_histogram(view)
 
         self._check_overlay_start(start)
         return self._stats_once(f"overlay_counts:{start}", _count)  # type: ignore[return-value]

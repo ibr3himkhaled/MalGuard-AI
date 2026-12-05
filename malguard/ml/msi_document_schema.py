@@ -180,10 +180,6 @@ MSI_SCHEMA = FeatureSchema(
     compatible_models=("msi_candidate",),
 )
 
-#: Registered schema for the engine to bind against.
-MSI_SCHEMAS: tuple[FeatureSchema, ...] = (MSI_SCHEMA,)
-
-
 #: Schema v2 derived features.  Each is computed *only* from existing v1
 #: extracted values (no new file, stream, or payload reads), is finite by
 #: construction (guarded denominators), and is a deterministic function of

@@ -183,6 +183,9 @@ class SelectionRecord:
     selected_at: str
     evidence_class: str
     enforcement_mode: str
+    effective_enforcement_mode: str = "report_only"
+    enforcement_eligible: bool = False
+    enforcement_reason: str = ""
     override: dict[str, Any] | None = None
     #: "quality_pass" (Tier 1) or "provisional" (Tier 2).
     selection_tier: str = "provisional"
@@ -204,6 +207,9 @@ class SelectionRecord:
             "selected_at": self.selected_at,
             "evidence_class": self.evidence_class,
             "enforcement_mode": self.enforcement_mode,
+            "effective_enforcement_mode": self.effective_enforcement_mode,
+            "enforcement_eligible": self.enforcement_eligible,
+            "enforcement_reason": self.enforcement_reason,
             "override": self.override,
             "selection_tier": self.selection_tier,
             "selection_status": self.selection_status,
@@ -345,13 +351,13 @@ def _evidence_class(sidecar: dict[str, Any]) -> str:
 
 
 def _enforcement_mode(sidecar: dict[str, Any]) -> str:
-    """Read the route's enforcement mode from the sidecar."""
-    ap = sidecar.get("activation_policy") or {}
-    if ap.get("mode"):
-        return str(ap["mode"])
-    if sidecar.get("report_only") is True:
-        return "report_only"
-    return "full_enforcement"
+    """The configured (requested) enforcement mode from the sidecar.
+
+    Delegates to the central decision so the recorded mode and the effective
+    mode are always read from the same fail-closed eye. Configuration is not
+    approval; the effective mode is recorded separately.
+    """
+    return decide_enforcement(sidecar).configured_mode
 
 
 def _provenance_text(meta: dict[str, Any], *keys: str) -> str:
@@ -648,6 +654,15 @@ def _restore_recorded(
     )
     if match is None:
         return None, None
+    # Governance can change without a new selection being recorded. Refresh the
+    # effective mode from the current candidate record so a stale persisted
+    # ``full_enforcement`` can never outlive a withdrawn approval.
+    record = replace(
+        record,
+        effective_enforcement_mode=match.effective_enforcement_mode,
+        enforcement_eligible=match.enforcement_eligible,
+        enforcement_reason=match.enforcement_reason,
+    )
     if not record.override and not match.eligible:
         # A provisional winner is legitimate when a primary-family artifact was
         # verified executable; it is never validated or approved. Legacy
@@ -818,6 +833,9 @@ class ModelSelectionManager:
                 selected_at=_utc_now(),
                 evidence_class=winner.evidence_class,
                 enforcement_mode=enforcement_mode,
+                effective_enforcement_mode=winner.effective_enforcement_mode,
+                enforcement_eligible=winner.enforcement_eligible,
+                enforcement_reason=winner.enforcement_reason,
                 override=None,
                 selection_tier=tier,
                 selection_status=status,
@@ -1068,6 +1086,9 @@ class ModelSelectionManager:
             selected_at=_utc_now(),
             evidence_class=cand.evidence_class,
             enforcement_mode=enforcement_mode,
+            effective_enforcement_mode=cand.effective_enforcement_mode,
+            enforcement_eligible=cand.enforcement_eligible,
+            enforcement_reason=cand.enforcement_reason,
             override={"actor": actor, "override": bool(override)}
             if override
             else None,

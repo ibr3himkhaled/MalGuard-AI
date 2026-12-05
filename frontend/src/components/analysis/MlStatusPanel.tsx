@@ -22,9 +22,37 @@ function enforcementModeLabel(value: string | null): string {
   return value.replace(/_/g, ' ')
 }
 
+function inputCount(diagnostics: Record<string, unknown> | null, key: string): string {
+  const value = diagnostics?.[key]
+  return typeof value === 'number' && Number.isFinite(value) ? String(value) : 'unknown'
+}
+
+function inputNames(diagnostics: Record<string, unknown> | null, key: string): string {
+  const value = diagnostics?.[key]
+  return Array.isArray(value) ? value.map(String).join(', ') : ''
+}
+
 export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
   const { result, ml_declined, not_validated_message, capability_label } = workspace
   const hasModel = Boolean(result.model_name)
+  const diagnostics = result.feature_diagnostics
+  const inputStatus =
+    typeof diagnostics?.model_input_status === 'string' ? diagnostics.model_input_status : null
+  const inputDetail = diagnostics
+    ? [
+        `${inputCount(diagnostics, 'measured_count')} of ${inputCount(diagnostics, 'expected_count')} measured`,
+        `${inputCount(diagnostics, 'policy_filled_count')} policy-filled`,
+        `${inputCount(diagnostics, 'unexpected_count')} unexpected`,
+        `${inputCount(diagnostics, 'missing_required_count')} missing`,
+      ].join(', ')
+    : null
+  const inputNamesTitle = [
+    inputNames(diagnostics, 'policy_filled_names'),
+    inputNames(diagnostics, 'unexpected_names'),
+    inputNames(diagnostics, 'missing_required_names'),
+  ]
+    .filter(Boolean)
+    .join(' | ')
   const candidate = hasModel ? `${result.model_name} v${result.model_version}` : '—'
   const fallback = fallbackSummary(result)
 
@@ -127,6 +155,21 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
               <span className="mg-mono">{calibrationLabel(result.ml_calibration_status)}</span>
             ),
           },
+          ...(inputStatus
+            ? [
+                {
+                  label: 'Model input',
+                  value: (
+                    <span
+                      className="text-[11px] text-text-subtle"
+                      title={inputNamesTitle || undefined}
+                    >
+                      {inputStatus}: {inputDetail}
+                    </span>
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
       {result.ml_enforcement_eligible === false && result.ml_enforcement_reason && (

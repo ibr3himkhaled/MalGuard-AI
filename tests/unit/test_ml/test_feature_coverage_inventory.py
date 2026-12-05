@@ -81,6 +81,25 @@ def test_contract_inventory_matches_the_documented_matrix(
     assert policy in schema.missing_value_policy
 
 
+def test_vectorize_ignores_unexpected_and_never_fills_required() -> None:
+    """Only contract names reach the estimator; only optionals may be filled."""
+    from malguard.ml.engine import MLEngine
+    from malguard.ml.schema import FeatureSchemaMismatch
+
+    seen = MLEngine._vectorize(
+        None, {"a": 1.0, "b": 2.0, "unexpected": 99.0}, ["a", "b"], None
+    )
+    assert seen.tolist() == [[1.0, 2.0]]
+
+    filled = MLEngine._vectorize(None, {"a": 1.0}, ["a", "b"], frozenset({"b"}))
+    assert filled.tolist() == [[1.0, 0.0]]
+
+    # A missing required key is an error, not a silent zero dressed as a
+    # measurement.
+    with pytest.raises(FeatureSchemaMismatch):
+        MLEngine._vectorize(None, {"a": 1.0}, ["a", "b"], frozenset())
+
+
 def test_no_optional_key_is_also_required() -> None:
     """The split is a partition, not a filter -- partitioning is what lets
     ``_vectorize`` zero-fill optionals only."""

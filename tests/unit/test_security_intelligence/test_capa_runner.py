@@ -1,0 +1,148 @@
+"""capa's JSON must come from communicate(), not the closed stdout wrapper.
+
+The reference analysis recorded
+``AttributeError: '_io.TextIOWrapper' object has no attribute 'encode'``:
+the adapter replaced the communicated text with ``proc.stdout`` and then
+encoded it. A valid capa run must parse its JSON payload and produce a status.
+"""
+
+from __future__ import annotations
+
+from malguard.security_intelligence.capa import runner as runner_module
+from malguard.security_intelligence.capa.runner import CapaRunner, CapaStatus
+
+
+def test_default_timeout_stays_at_sixty_seconds():
+    # The reference capa run exceeded 60 s on a large PE. Raising the bound
+    # would turn a measured timeout into a hidden one; partial coverage must
+    # stay visible instead.
+    runner = CapaRunner(capa_binary=__file__, rules_dir=None)
+    assert runner.timeout_seconds == 60.0
+
+
+def test_json_is_read_from_communicate_text(monkeypatch):
+    payload = '{"meta": {"version": "10.0.0"}, "rules": {}}'
+
+    class FakeProc:
+        pid = 4242
+        returncode = 0
+        # The real attribute is a closed TextIOWrapper by the time
+        # communicate() returns; None is the strongest stand-in for "falsy".
+        stdout = None
+
+        def communicate(self, timeout=None):
+            return payload, ""
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", lambda *a, **k: FakeProc())
+
+    runner = CapaRunner(capa_binary=__file__, rules_dir=None)
+    result = runner._execute_capa("C:/samples/benign.exe")
+
+    assert result.status is CapaStatus.COMPLETED_NO_FINDINGS
+    assert result.error is None
+    assert result.capa_version == "10.0.0"
+
+
+def test_rule_matches_keep_capa_provenance(monkeypatch):
+    payload = (
+        '{"meta": {"version": "10.0.0"}, "rules": {'
+        '"rule-1": {"meta": {"name": "run shell", "namespace": "host-interaction/process",'
+        ' "attack": [{"id": "T1059"}], "mbc": [{"id": "C0017"}],'
+        ' "scopes": {"static": "function"}}, "matches": [1, 2]}}}'
+    )
+
+    class FakeProc:
+        pid = 4242
+        returncode = 0
+        stdout = None
+
+        def communicate(self, timeout=None):
+            return payload, ""
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", lambda *a, **k: FakeProc())
+
+    result = CapaRunner(capa_binary=__file__, rules_dir=None)._execute_capa(
+        "C:/samples/benign.exe", "a" * 64
+    )
+
+    assert result.status is CapaStatus.COMPLETED_WITH_FINDINGS
+    assert result.file_sha256 == "a" * 64
+    assert result.runtime_ms is not None
+    match = result.matches[0]
+    assert match.rule_name == "run shell"
+    assert match.attck_references == ["T1059"]
+    assert match.mbc_references == ["C0017"]
+    assert match.match_details == {"match_count": 2}
+
+
+def test_timeout_is_explicit_and_kills_the_process_tree(monkeypatch):
+    killed: list[str] = []
+
+    class FakeChild:
+        def kill(self):
+            killed.append("child")
+
+    class FakeParent:
+        def children(self, recursive=True):
+            assert recursive is True
+            return [FakeChild()]
+
+        def kill(self):
+            killed.append("parent")
+
+    class FakeProc:
+        pid = 4242
+        returncode = None
+        stdout = None
+        calls = 0
+
+        def communicate(self, timeout=None):
+            self.calls += 1
+            if self.calls == 1:
+                raise runner_module.subprocess.TimeoutExpired("capa", timeout)
+            return "", ""
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", lambda *a, **k: FakeProc())
+    monkeypatch.setattr(runner_module.psutil, "Process", lambda pid: FakeParent())
+
+    result = CapaRunner(
+        capa_binary=__file__, rules_dir=None, timeout_seconds=60.0
+    )._execute_capa("C:/samples/benign.exe")
+
+    assert result.status is CapaStatus.TIMEOUT
+    assert result.error == "capa timed out after 60.0s"
+    assert killed == ["child", "parent"]
+    # A timeout is not a completed scan and must not look like one.
+    assert result.matches == []
+
+
+def test_sample_path_with_spaces_is_one_argument(tmp_path, monkeypatch):
+    captured: dict[str, object] = {}
+    payload = '{"meta": {"version": "10.0.0"}, "rules": {}}'
+
+    class FakeProc:
+        pid = 4242
+        returncode = 0
+        stdout = None
+
+        def communicate(self, timeout=None):
+            return payload, ""
+
+    def fake_popen(cmd, **kwargs):
+        captured["cmd"] = cmd
+        captured["cwd"] = kwargs.get("cwd")
+        return FakeProc()
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", fake_popen)
+
+    sample = tmp_path / "My Samples" / "sample one.exe"
+    sample.parent.mkdir()
+    sample.write_bytes(b"MZ")
+    monkeypatch.setattr(CapaRunner, "is_available", lambda self: True)
+    result = CapaRunner(capa_binary=__file__, rules_dir=None).run(
+        str(sample), "pe"
+    )
+
+    assert result.status is CapaStatus.COMPLETED_NO_FINDINGS
+    assert captured["cmd"][-1] == str(sample.resolve())
+    assert captured["cwd"] is not None

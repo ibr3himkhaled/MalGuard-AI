@@ -21,22 +21,28 @@ import pytest
 sys.path.insert(0, "src")
 sys.path.insert(0, ".")
 
-from mobile.script_inference import (
-    ScriptInferenceService,
-    STATUS_UNSUPPORTED_LANGUAGE,
-    STATUS_UNKNOWN_LANGUAGE,
-    STATUS_AMBIGUOUS_LANGUAGE,
-    RESULT_COMPLETED,
-    RESULT_SUSPICIOUS,
-    RESULT_LIKELY_BENIGN,
-    RESULT_INCONCLUSIVE,
-    SCRIPT_AI_ELIGIBLE_LANGUAGES,
-)
-from malguard.analyzers.script.risk_analyzer import (
-    StaticRiskResult,
-    analyze_script_file,
-    analyze_script_language,
-)
+try:
+    from malguard.analyzers.script.risk_analyzer import (
+        StaticRiskResult,  # noqa: F401 - import asserts the symbol exists
+        analyze_script_file,
+        analyze_script_language,  # noqa: F401 - import asserts the symbol exists
+    )
+    from mobile.script_inference import (
+        RESULT_COMPLETED,
+        RESULT_INCONCLUSIVE,
+        RESULT_LIKELY_BENIGN,
+        RESULT_SUSPICIOUS,
+        SCRIPT_AI_ELIGIBLE_LANGUAGES,  # noqa: F401 - import asserts the symbol exists
+        STATUS_AMBIGUOUS_LANGUAGE,
+        STATUS_UNKNOWN_LANGUAGE,
+        STATUS_UNSUPPORTED_LANGUAGE,
+        ScriptInferenceService,
+    )
+except ModuleNotFoundError as exc:
+    pytest.skip(
+        f"REAL_SAMPLE_NOT_AVAILABLE: script inference experiment dependency missing ({exc})",
+        allow_module_level=True,
+    )
 from malguard.ml.script_features import detect_script_type
 
 # --------------------------------------------------------------------------

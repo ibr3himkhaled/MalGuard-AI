@@ -1,0 +1,16 @@
+# Build-only dependencies and the transitive closure that the runtime lock
+# omits because it was installed with --no-deps (pymisp 3.0.0 declares an
+# impossible python-dateutil>=3.0.0 requirement, so the lock cannot resolve
+# with dependency checking enabled).
+pyinstaller==6.19.0
+dnfile==0.18.0
+tldextract==5.4.0
+requests-file==3.0.1
+arabic-reshaper==3.1.0
+python-bidi==0.6.12
+Deprecated==3.0.1
+wrapt==2.5.2
+pytz==2026.6
+simplejson==4.3.0
+stix2-patterns==2.1.2
+antlr4-python3-runtime==4.13.2

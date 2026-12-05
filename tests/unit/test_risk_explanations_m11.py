@@ -49,6 +49,16 @@ class TestGoldenEquivalence:
         result = risk_engine.compute({"entropy": 7.5}, None)
         assert result.score == 15.0
 
+    def test_entropy_finding_names_the_section_measurement(self) -> None:
+        result = risk_engine.compute(
+            {"entropy": 7.5, "section_max_entropy": 7.9}, None
+        )
+        finding = next(
+            f for f in result.breakdown if f.factor_name == "High Entropy"
+        )
+        assert "7.50" in finding.description
+        assert "highest section entropy is 7.90" in finding.description
+
     def test_suspicious_api_count_adds_twentyfive_points(self) -> None:
         result = risk_engine.compute({"suspicious_api_count": 10}, None)
         assert result.score == 25.0

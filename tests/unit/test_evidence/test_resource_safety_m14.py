@@ -253,34 +253,50 @@ def test_diagnostics_lists_are_bounded() -> None:
     assert payload["unexpected_count"] == 5000
 
 
-def test_overlay_retention_is_bounded() -> None:
-    """The in-memory overlay cannot grow without bound."""
-    from malguard.api import analysis_store as store_module
-
-    with store_module._overlay_lock:
-        store_module._observability_overlay.clear()
+def test_observability_retention_is_durable_not_a_bounded_cache() -> None:
+    """Observability is stored per analysis, not in a bounded process cache:
+    later analyses cannot evict an earlier one's payload."""
+    from malguard.api.analysis_store import analysis_store
     from datetime import datetime, timezone
 
-    from malguard.common.types import AnalysisResult
+    from malguard.common.types import AnalysisResult, RiskResult
 
-    result = AnalysisResult(
-        file_name="x.pdf",
-        file_type="pdf",
-        sha256="a" * 64,
-        file_size=1,
-        is_malicious=None,
-        ml_result=None,
-        risk_result=None,  # type: ignore[arg-type]
-        explanation="",
-        features={},
-        started_at=datetime.now(timezone.utc),
-        analysis_trace={"trace_version": "1", "events": []},
+    def _result(analysis_id: str) -> AnalysisResult:
+        return AnalysisResult(
+            file_name=f"{analysis_id}.pdf",
+            file_type="pdf",
+            sha256="a" * 64,
+            file_size=1,
+            is_malicious=None,
+            ml_result=None,
+            risk_result=RiskResult(score=0.0, level="inconclusive", breakdown=[]),
+            explanation="",
+            features={},
+            started_at=datetime.now(timezone.utc),
+            analysis_trace={"trace_version": "1", "events": [analysis_id]},
+        )
+
+    keeper = "m14-k-overlay-keeper"
+    analysis_store.create(
+        keeper, file_name=f"{keeper}.pdf", file_type="pdf", sha256="a" * 64, file_size=1
     )
-    for index in range(store_module.MAX_OVERLAY_RESULTS + 50):
-        store_module._overlay_store(f"m14-k-overlay-{index}", result)
-    with store_module._overlay_lock:
-        size = len(store_module._observability_overlay)
-    assert size == store_module.MAX_OVERLAY_RESULTS
+    analysis_store.save(keeper, _result(keeper))
+    for index in range(300):
+        analysis_id = f"m14-k-overlay-{index}"
+        analysis_store.create(
+            analysis_id,
+            file_name=f"{analysis_id}.pdf",
+            file_type="pdf",
+            sha256="a" * 64,
+            file_size=1,
+        )
+        analysis_store.save(analysis_id, _result(analysis_id))
+    stored = analysis_store.get(keeper)
+    assert stored is not None
+    assert stored.analysis_trace == {
+        "trace_version": "1",
+        "events": [keeper],
+    }
 
 
 # ---------------------------------------------------------------------------

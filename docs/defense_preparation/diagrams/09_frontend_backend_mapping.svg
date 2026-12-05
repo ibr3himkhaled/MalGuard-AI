@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="370" viewBox="0 0 1120 370" font-family="Arial, sans-serif">
+  <style>
+    .box{fill:#f7fafc;stroke:#334155;stroke-width:1.5;rx:10;ry:10}
+    .title{font-size:16px;font-weight:700;fill:#0f172a}
+    .text{font-size:13px;fill:#1e293b}
+    .small{font-size:11px;fill:#475569}
+    .arrow{stroke:#334155;stroke-width:1.8;fill:none;marker-end:url(#arrow)}
+    .note{fill:#fff7ed;stroke:#c2410c;stroke-width:1.2;rx:8;ry:8}
+    .good{fill:#ecfdf5;stroke:#047857}
+    .warn{fill:#fff7ed;stroke:#ea580c}
+    .info{fill:#eff6ff;stroke:#2563eb}
+  </style>
+  <defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#334155"/></marker></defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  
+<text x="40" y="40" class="title">Frontend - Backend Mapping</text>
+<rect x="40" y="80" width="320" height="250" class="box info"/><text x="60" y="108" class="text" font-weight="700">Frontend (React)</text>
+<text x="60" y="132" class="small">App.tsx routes: /dashboard, upload, models,</text><text x="60" y="148" class="small">analysis/:id, reports, history, about, login, signup</text>
+<text x="60" y="172" class="small">api.ts: auth/csrf/bootstrap/dashboard/history</text><text x="60" y="188" class="small">upload, analysis, analysisStatus, report URLs</text>
+<text x="60" y="212" class="small">Upload.tsx: upload, poll status, show decision/fallback</text><text x="60" y="228" class="small">AnalysisDetail.tsx: verdict/risk/ML/explain/evidence</text><text x="60" y="244" class="small">Reports/History: list, filter, pagination, download</text>
+<text x="60" y="268" class="small">Models: capabilities/matrix/selection display</text>
+<rect x="430" y="80" width="360" height="250" class="box"/><text x="450" y="108" class="text" font-weight="700">Backend API</text>
+<text x="450" y="132" class="small">/api/v1/auth/* login/logout/csrf/me/setup</text>
+<text x="450" y="152" class="small">/api/v1/analyze/upload, /analyze, /analyze/{id}</text>
+<text x="450" y="172" class="small">/api/v1/analyze/{id}/stream SSE status</text>
+<text x="450" y="192" class="small">/api/v1/analyze history page + filters</text>
+<text x="450" y="212" class="small">/api/v1/ui/bootstrap, dashboard, analysis workspace</text>
+<text x="450" y="232" class="small">/api/v1/reports/{id}/download, summary/download</text>
+<text x="450" y="252" class="small">/api/v1/models routes/capabilities/selection/verify</text>
+<text x="450" y="272" class="small">security middleware enforces authz/CSRF/rate policy</text>
+<rect x="860" y="80" width="220" height="250" class="box good"/><text x="880" y="108" class="text" font-weight="700">Backend services</text>
+<text x="880" y="132" class="small">analysis_store: persistence/ownership</text><text x="880" y="152" class="small">executor/worker: analysis lifecycle</text>
+<text x="880" y="172" class="small">inference/model selection: ML decisions</text><text x="880" y="192" class="small">risk engine: scoring/breakdown</text>
+<text x="880" y="212" class="small">security intelligence: evidence engines</text><text x="880" y="232" class="small">report generator: PDF output</text>
+<text x="880" y="252" class="small">presentation: stable UI contract</text>
+<path d="M360 205 L430 205" class="arrow"/><path d="M790 205 L860 205" class="arrow"/>
+
+</svg>

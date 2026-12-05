@@ -143,16 +143,62 @@ def _entropy_and_histogram(
     return entropy, [round((count / total) * 100, 4) for count in hist]
 
 
-def _get_suspicious_api_count(imports: dict[str, list[str]]) -> int:
-    count = 0
+def _suspicious_api_matches(imports: dict[str, list[str]]) -> list[dict[str, object]]:
+    """Every exact import-table match behind ``suspicious_api_count``.
+
+    One entry per matched DLL and one per matched API name, each carrying the
+    fixed keyword list that matched it and how many times the name occurred.
+    The count is the length of this list, so a reader can reproduce the score
+    from the evidence instead of seeing a number that includes an unexplained
+    DLL bonus. Duplicate import entries are recorded in ``occurrences`` but
+    counted once. Generic names such as ``GetProcAddress``/``WriteFile`` are
+    keyword hits, not proof of malice.
+    """
+    found: dict[tuple[str, str, str], dict[str, object]] = {}
+
+    def add(kind: str, dll: str, name: str, rule: str, occurrences: int) -> None:
+        key = (kind, dll, name)
+        entry = found.get(key)
+        if entry is None:
+            found[key] = {
+                "kind": kind,
+                "dll": dll,
+                "name": name,
+                "rule": rule,
+                "pattern": name,
+                "occurrences": occurrences,
+            }
+        else:
+            entry["occurrences"] = int(entry["occurrences"]) + occurrences
+
     for dll, apis in imports.items():
         dll_lower = dll.lower()
         if dll_lower in SUSPICIOUS_DLLS:
-            count += 2
+            add("dll", dll_lower, dll_lower, "SUSPICIOUS_DLLS", 1)
         for api in apis:
             if api in SUSPICIOUS_APIS:
-                count += 1
-    return count
+                add("api", dll_lower, api, "SUSPICIOUS_APIS", 1)
+    return [found[key] for key in sorted(found)]
+
+
+def _get_suspicious_api_count(imports: dict[str, list[str]]) -> int:
+    return len(_suspicious_api_matches(imports))
+
+
+def _suspicious_api_evidence(
+    imports: dict[str, list[str]],
+) -> tuple[list[str], list[str], list[dict[str, object]]]:
+    """Names and exact matches behind ``suspicious_api_count``.
+
+    The count equals ``len(matches)``; the DLL and API name lists are
+    presentation conveniences derived from the same records.
+    """
+    matches = _suspicious_api_matches(imports)
+    dlls = sorted({m["dll"] for m in matches if m["kind"] == "dll"})
+    apis = sorted(
+        f"{m['dll']}!{m['name']}" for m in matches if m["kind"] == "api"
+    )
+    return dlls, apis, matches
 
 
 def _basic_pe_features(*, file_size: int) -> FeatureVector:
@@ -186,6 +232,7 @@ def extract_pe_features(
     file_path: Path,
     *,
     context: "PEExtractionContext | None" = None,
+    evidence_out: dict | None = None,
 ) -> FeatureVector:
     """Static analyzer indicators for one PE file (M16 single-pass statistics).
 
@@ -255,13 +302,25 @@ def extract_pe_features(
     if hasattr(binary, "sections") and binary.sections:
         features["num_sections"] = len(binary.sections)
         entropies = []
+        section_entropy: list[dict] = []
         for section in binary.sections:
             section_data = section.content
             if section_data:
-                entropies.append(_shannon_entropy(bytes(section_data)))
+                section_value = round(_shannon_entropy(bytes(section_data)), 4)
+                entropies.append(section_value)
+                section_entropy.append(
+                    {
+                        "name": _as_text(getattr(section, "name", "")).strip("\x00"),
+                        "entropy": section_value,
+                    }
+                )
         if entropies:
             features["section_max_entropy"] = round(max(entropies), 4)
             features["section_min_entropy"] = round(min(entropies), 4)
+        if evidence_out is not None and section_entropy:
+            evidence_out.setdefault("pe_indicators", {})["section_entropy"] = sorted(
+                section_entropy, key=lambda item: item["entropy"], reverse=True
+            )
 
     if hasattr(binary, "imports") and binary.imports:
         imports_dict: dict[str, list[str]] = {}
@@ -277,6 +336,12 @@ def extract_pe_features(
             ]
         features["num_imports"] = len(imports_dict)
         features["suspicious_api_count"] = _get_suspicious_api_count(imports_dict)
+        if evidence_out is not None:
+            dlls, matches, records = _suspicious_api_evidence(imports_dict)
+            indicators = evidence_out.setdefault("pe_indicators", {})
+            indicators["suspicious_dlls"] = dlls
+            indicators["suspicious_apis"] = matches
+            indicators["suspicious_api_matches"] = records
 
     if hasattr(binary, "exported_functions") and binary.exported_functions:
         features["num_exports"] = len(binary.exported_functions)

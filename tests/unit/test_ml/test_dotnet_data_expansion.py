@@ -11,6 +11,8 @@ training, no artifact writes. The full pipeline is exercised by the
 
 from __future__ import annotations
 
+from tests.conftest import requires_model_artifacts
+
 import json
 import struct
 
@@ -228,6 +230,7 @@ def test_decide_stop_condition_ladder() -> None:
         "DOTNET_TRAINING_BLOCKED"
 
 
+@requires_model_artifacts
 def test_recorded_anchors_and_schema_identity() -> None:
     """Anchors must equal exp-006's record; schema must stay v0.1.0's."""
     ev = json.loads(EVAL006.read_text(encoding="utf-8"))

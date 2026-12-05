@@ -285,3 +285,31 @@ interactive behaviour.
 - `docs/deployment/DOCKER_DEPLOYMENT.md`
 - `docs/deployment/SECURITY_LIMITATIONS.md`
 - `docs/deployment/ENVIRONMENT_CONFIGURATION.md`
+
+---
+
+## 8. Test profiles (2026-11-24)
+
+The full suite is split into three profiles so a clean checkout can be green
+without pretending that optional deployment resources were verified.
+
+| Profile | What it proves | Command | Runs in CI |
+|---|---|---|---|
+| 1 - Core | Unit, API-contract, security, core integration and presentation tests that depend only on repository content | `python -m pytest tests/ -q -m "not requires_model_artifacts and not requires_external_corpus"` | yes, the `test` job |
+| 2 - Model artifacts | Artifact integrity, model loading, feature compatibility, real inference and route-specific model integration | `python -m pytest tests/ -q -m "requires_model_artifacts"` | no; requires the provisioned `models/` deployment |
+| 3 - External corpora | Dataset validation, dataset-backed evaluation and benchmarks | `python -m pytest tests/ -q -m "requires_external_corpus"` | no; requires the mounted corpora |
+
+The markers live in `pyproject.toml`. `tests/conftest.py` implements their skip
+policy: `requires_model_artifacts` is skipped when `models/route_selections.json`
+or every model binary is absent, and `requires_external_corpus("X", ...)` is
+skipped when any declared path is absent. A test marked with explicit artifact
+paths is skipped when *those* artifacts are missing even if the rest of the
+deployment is present.
+
+Profiles 2 and 3 are additive: a green Profile 1 result is never evidence that
+they passed. Record their pass/fail/skip counts separately, and never treat a
+skip as a pass.
+
+Current CI status is NOT VERIFIED until the workflow is executed on GitHub. The
+audit environment has no `gh` CLI and no authenticated remote, so only static
+YAML validation and equivalent local commands are evidence.

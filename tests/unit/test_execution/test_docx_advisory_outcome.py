@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 import pytest
 
 from malguard.api.analysis_store import analysis_store
-from malguard.common.constants import EVIDENCE_STATIC_INDICATOR
+from malguard.common.constants import EVIDENCE_MODEL_SIGNAL, EVIDENCE_STATIC_INDICATOR
 from malguard.common.types import AnalysisResult, MLResult, RiskFinding, RiskResult, Severity
 from malguard.risk.engine import RiskEngine
 from malguard.risk.outcome import (
@@ -135,6 +135,33 @@ def test_observed_docx_report_only_scenario_is_low_risk() -> None:
     assert outcome.outcome not in {MALICIOUS, SUSPICIOUS}
 
 
+def test_advisory_non_report_only_prediction_is_not_described_as_no_signal() -> None:
+    """The reference analysis ran this shape.
+
+    ``prediction=1`` with ``enforcement_eligible=False`` and an effective
+    ``report_only`` mode: the model did produce a malicious signal, it was just
+    not authorized to enforce it. The basis must not claim the model "produced
+    no malicious signal", and the prediction must not enter the score.
+    """
+    ml = MLResult(
+        prediction=1,
+        confidence=0.9788087010383606,
+        model_name="win32_candidate",
+        model_version="0.3.0",
+        enforcement_eligible=False,
+        enforcement_reason="model is experimental and carries no explicit enforcement approval",
+        configured_enforcement_mode="full_enforcement",
+        effective_enforcement_mode="report_only",
+        experimental=True,
+    )
+    risk = RiskEngine().compute({"entropy": 8.0, "suspicious_api_count": 4}, ml)
+
+    assert risk.score == 30.0
+    assert "advisory malicious prediction" in risk.score_basis
+    assert "no malicious signal" not in risk.score_basis
+    assert all(f.evidence != EVIDENCE_MODEL_SIGNAL for f in risk.breakdown)
+
+
 def test_report_only_malicious_would_be_prediction_cannot_escalate_low_risk() -> None:
     """High malicious-class probability is visible but not authoritative.
 
@@ -215,7 +242,7 @@ def test_missing_risk_measurement_does_not_fabricate_low_risk() -> None:
     assert outcome.outcome == INCONCLUSIVE
 
 
-def test_authoritative_evidence_still_produces_malicious() -> None:
+def test_authoritative_evidence_still_produces_malicious(yara_trust_registry) -> None:
     evidence = Evidence(
         evidence_id="ev-yara",
         analysis_id="docx-observation",
@@ -226,6 +253,9 @@ def test_authoritative_evidence_still_produces_malicious() -> None:
         severity="critical",
         confidence=ConfidenceLevel.CONFIRMED,
         source=EvidenceSource.YARA_ENGINE,
+        matched_rule="VENDOR_EMOTET_LOADER",
+        rule_source_sha256=yara_trust_registry,
+        tags=["yara_provenance:vendor_signature"],
     )
 
     outcome = determine_system_outcome(

@@ -1,8 +1,7 @@
-import sys
 import hashlib
-import json
+import sys
 from pathlib import Path
-import numpy as np
+
 import joblib
 
 sys.path.insert(0, str(Path('D:/MalGuard').resolve()))
@@ -24,7 +23,7 @@ apks = sorted(APK_DIR.glob('*.apk'))
 print(f"{'APK':<25} {'SHA-256':<16} {'Tokens':<8} {'Active Feats':<12} {'Mal Prob':<12} {'Prediction'}")
 print("-" * 100)
 
-for apk_path in sorted(apk_dir.glob('*.apk')):
+for apk_path in sorted(APK_DIR.glob('*.apk')):
     result = adapter.extract(apk_path)
     if result.extraction_ok:
         y_prob = float(model.predict_proba(result.vector.reshape(1, -1))[:, 1][0])

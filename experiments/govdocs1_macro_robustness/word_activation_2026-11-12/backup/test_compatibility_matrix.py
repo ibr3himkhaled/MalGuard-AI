@@ -1,0 +1,207 @@
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from malguard.ml.compatibility import (
+    KNOWN_FILE_TYPES,
+    MODEL_COMPATIBILITY,
+    compatibility_matrix,
+    get_compatibility,
+    is_supported,
+)
+
+#: Expected compatibility policy per target analyzer.
+#: This is the authoritative source derived from MODEL_COMPATIBILITY.
+EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
+    "universal": {
+        "supported_file_types": ("pe", "pdf"),
+        "unsupported_file_types": (
+            "apk",
+            "script",
+            "archive",
+            "unknown",
+            "ooxml",
+            "legacy_office",
+            "rtf",
+            "odf",
+            "elf",
+            "msi",
+        ),
+        "schema_version": "1.0.0",
+    },
+    "apk": {
+        "supported_file_types": ("apk",),
+        "unsupported_file_types": (
+            "pe",
+            "pdf",
+            "script",
+            "archive",
+            "unknown",
+            "ooxml",
+            "legacy_office",
+            "rtf",
+            "odf",
+            "elf",
+            "msi",
+        ),
+        "schema_version": "1.0.0",
+    },
+    "elf": {
+        "supported_file_types": ("elf",),
+        "unsupported_file_types": (
+            "pe",
+            "apk",
+            "pdf",
+            "script",
+            "archive",
+            "ooxml",
+            "legacy_office",
+            "rtf",
+            "odf",
+            "msi",
+            "unknown",
+        ),
+        "schema_version": "0.2.0",
+    },
+    "win64": {
+        "supported_file_types": ("pe",),
+        "unsupported_file_types": (
+            "apk",
+            "pdf",
+            "script",
+            "archive",
+            "ooxml",
+            "legacy_office",
+            "rtf",
+            "odf",
+            "elf",
+            "msi",
+            "unknown",
+        ),
+        "schema_version": "3.0.0",
+    },
+    "script": {
+        "supported_file_types": ("script",),
+        "unsupported_file_types": (
+            "pe",
+            "apk",
+            "pdf",
+            "archive",
+            "ooxml",
+            "legacy_office",
+            "rtf",
+            "odf",
+            "elf",
+            "msi",
+            "unknown",
+        ),
+        "schema_version": "0.1.0",
+    },
+    "legacy_office": {
+        "supported_file_types": ("legacy_office",),
+        "unsupported_file_types": (
+            "pe",
+            "apk",
+            "pdf",
+            "script",
+            "archive",
+            "ooxml",
+            "rtf",
+            "odf",
+            "elf",
+            "msi",
+            "unknown",
+        ),
+        "schema_version": "0.1.0",
+    },
+}
+
+#: Legacy SUPPORTED/UNSUPPORTED kept for universal-specific tests.
+SUPPORTED = ("pe", "pdf")
+UNSUPPORTED = (
+    "apk",
+    "script",
+    "archive",
+    "unknown",
+    "ooxml",
+    "legacy_office",
+    "rtf",
+    "odf",
+    "elf",
+    "msi",
+)
+
+
+def _ensure_all_models_have_expected_entries() -> None:
+    """Ensure every registered compatibility record has an expected entry."""
+    for target in MODEL_COMPATIBILITY:
+        assert target in EXPECTED_COMPATIBILITY, f"Missing expected compatibility for {target}"
+    for target in EXPECTED_COMPATIBILITY:
+        assert target in MODEL_COMPATIBILITY, f"Unexpected expected compatibility for {target}"
+
+
+class TestCompatibilityMatrix:
+    def test_universal_model_scores_exactly_the_training_population(self) -> None:
+        record = get_compatibility("universal")
+        assert record is not None
+        assert record.supported_file_types == SUPPORTED
+
+    def test_file_types_outside_training_are_refused(self) -> None:
+        for file_type in UNSUPPORTED:
+            assert not is_supported("universal", file_type), file_type
+
+    def test_file_types_inside_training_are_allowed(self) -> None:
+        for file_type in SUPPORTED:
+            assert is_supported("universal", file_type), file_type
+
+    def test_matrix_covers_every_known_file_type(self) -> None:
+        """Every registered compatibility record must cover all known file types
+        with an explicit supported/unsupported verdict."""
+        for row in compatibility_matrix():
+            assert set(row["file_types"]) == set(KNOWN_FILE_TYPES)
+            target = row["target_analyzer"]
+            expected = EXPECTED_COMPATIBILITY[target]
+            assert row["supported_file_types"] == list(expected["supported_file_types"]), target
+            assert set(row["unsupported_file_types"]) == set(
+                expected["unsupported_file_types"]
+            ), target
+
+    def test_matrix_records_the_schema_version(self) -> None:
+        for row in compatibility_matrix():
+            target = row["target_analyzer"]
+            expected = EXPECTED_COMPATIBILITY[target]
+            assert row["schema_version"] == expected["schema_version"], target
+
+    def test_unknown_model_family_is_not_routable(self) -> None:
+        assert get_compatibility("does-not-exist") is None
+        assert not is_supported("does-not-exist", "pe")
+
+    def test_every_registered_family_has_a_rationale(self) -> None:
+        for record in MODEL_COMPATIBILITY.values():
+            assert record.rationale.strip()
+
+
+class TestCompatibilityEndpoint:
+    def test_matrix_is_exposed_through_the_api(self, client: TestClient) -> None:
+        response = client.get("/api/v1/models/compatibility")
+        assert response.status_code == 200
+        matrix = response.json()["matrix"]
+        universal = next(row for row in matrix if row["target_analyzer"] == "universal")
+        assert universal["file_types"]["pe"] == "supported"
+        assert universal["file_types"]["apk"] == "unsupported"
+        assert universal["file_types"]["pdf"] == "supported"
+        assert universal["file_types"]["script"] == "unsupported"
+        assert universal["file_types"]["archive"] == "unsupported"
+        assert universal["file_types"]["unknown"] == "unsupported"
+        apk = next(row for row in matrix if row["target_analyzer"] == "apk")
+        assert apk["file_types"]["apk"] == "supported"
+        assert apk["file_types"]["pe"] == "unsupported"
+        assert apk["file_types"]["pdf"] == "unsupported"
+
+    def test_dashboard_models_page_shows_the_matrix(self, client: TestClient) -> None:
+        html = client.get("/dashboard/models").text
+        assert "Scores:" in html
+        assert "Not scored:" in html
+        assert "script" in html

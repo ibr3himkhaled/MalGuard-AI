@@ -51,7 +51,7 @@ class ApkFeatureAdapter:
         vocabulary_path: Path | None = None,
         apktool_jar: Path | None = None,
     ) -> None:
-        _EXP = Path("experiments/apk_lamda_parity/sources")
+        _EXP = _PACKAGE_ROOT / "experiments" / "apk_lamda_parity" / "sources"
         self.mapping_path = mapping_path or _EXP / "feature_mapping.csv"
         self.pscout_mapping_path = pscout_mapping_path or _EXP / "SmallCasePScoutPermApiDict.json"
         self.vocabulary_path = vocabulary_path or _EXP / "vocabulary_selected.txt"

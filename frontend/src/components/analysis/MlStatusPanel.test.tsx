@@ -81,6 +81,30 @@ describe('MlStatusPanel advisory predictions', () => {
     expect(rowText('Effective enforcement mode')).toContain('Enforced')
   })
 
+  it('shows which model inputs were measured rather than filled', () => {
+    render(
+      <MlStatusPanel
+        workspace={workspaceFor({
+          feature_diagnostics: {
+            model_input_status: 'partial',
+            measured_count: 289,
+            expected_count: 373,
+            policy_filled_count: 84,
+            unexpected_count: 23,
+            missing_required_count: 0,
+            policy_filled_names: ['bent_0'],
+            unexpected_names: ['has_debug'],
+            missing_required_names: [],
+          },
+        })}
+      />,
+    )
+
+    expect(rowText('Model input')).toContain(
+      'partial: 289 of 373 measured, 84 policy-filled, 23 unexpected, 0 missing',
+    )
+  })
+
   it('does not guess a class when the advisory prediction was not recorded', () => {
     render(
       <MlStatusPanel

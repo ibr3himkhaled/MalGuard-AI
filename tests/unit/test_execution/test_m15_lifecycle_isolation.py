@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from malguard.api.analysis_store import _observability_overlay, analysis_store
+from malguard.api.analysis_store import analysis_store
 from malguard.common.constants import AnalysisStatus
 from malguard.common.types import MLResult
 from malguard.evidence.consistency import check_consistency
@@ -78,13 +78,6 @@ class _BarrierPool:
         if on_stage is not None and outcome.ok:
             on_stage("feature_extraction")
         return outcome
-
-
-@pytest.fixture(autouse=True)
-def _clean_overlay():
-    _observability_overlay.clear()
-    yield
-    _observability_overlay.clear()
 
 
 @pytest.fixture()
@@ -400,7 +393,7 @@ def test_optionally_failing_diagnostics_never_fails_the_analysis(
     report = check_consistency(saved, analysis_id)
     assert "diagnostics_failed" in [f.code for f in report.findings]
     assert _identity_violations(saved) == set()
-    assert saved.verdict == "benign"  # untouched by diagnostic failure
+    assert saved.verdict == "low_risk"  # untouched by diagnostic failure
 
 
 def test_fails_during_persistence_returns_failed_and_keeps_record_honest(

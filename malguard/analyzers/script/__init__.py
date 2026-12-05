@@ -10,9 +10,27 @@ Also provides dedicated, language-specific detection engines:
 - Batch: :mod:`malguard.analyzers.script.batch`
 """
 
-from .risk_analyzer import StaticFinding, StaticRiskResult, analyze_script_file, analyze_script_language, static_result_to_dict
-from .javascript import JSDetectorResult, JSFinding, analyze_javascript_file, analyze_javascript_text, js_result_to_dict
-from .batch import BatchDetectorResult, BatchFinding, analyze_batch_file, analyze_batch_text, batch_result_to_dict
+from .batch import (
+    BatchDetectorResult,
+    BatchFinding,
+    analyze_batch_file,
+    analyze_batch_text,
+    batch_result_to_dict,
+)
+from .javascript import (
+    JSDetectorResult,
+    JSFinding,
+    analyze_javascript_file,
+    analyze_javascript_text,
+    js_result_to_dict,
+)
+from .risk_analyzer import (
+    StaticFinding,
+    StaticRiskResult,
+    analyze_script_file,
+    analyze_script_language,
+    static_result_to_dict,
+)
 
 __all__ = [
     "StaticFinding",

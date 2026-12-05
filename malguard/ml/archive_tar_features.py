@@ -11,9 +11,9 @@ from __future__ import annotations
 import math
 import tarfile
 from pathlib import Path
-from typing import Any
 
 from malguard.common.types import FeatureAccumulator, FeatureVector
+from malguard.security.limits import ArchiveBudget, ArchiveExtractionStatus
 
 SUSPICIOUS_FILENAMES: tuple[str, ...] = (
     "password",
@@ -54,6 +54,20 @@ def extract_tar_features(file_path: Path) -> FeatureVector:
     Returns a dict matching ``TAR_FEATURE_NAMES`` exactly, in order. Every
     value is a finite float.
     """
+    return extract_tar_features_with_status(file_path)[0]
+
+
+def extract_tar_features_with_status(
+    file_path: Path,
+) -> tuple[FeatureVector, ArchiveExtractionStatus]:
+    """Extract TAR features plus the authoritative completeness status.
+
+    Every member -- regular, directory, link, device or sparse -- is charged to
+    the shared :class:`ArchiveBudget` before it is classified. Only regular
+    files contribute size/content statistics. A spent budget stops the walk and
+    is reported as ``truncated`` with its reason; the caller must not score the
+    partial vector.
+    """
     features: FeatureAccumulator = {name: 0.0 for name in _FEATURE_NAMES}
     try:
         raw_size = file_path.stat().st_size
@@ -61,10 +75,13 @@ def extract_tar_features(file_path: Path) -> FeatureVector:
         raw_size = 0
     features["tar_file_size_log1p"] = _log1p(raw_size)
     features["tar_archive_readable"] = 0.0
+    status = ArchiveExtractionStatus()
+    budget = ArchiveBudget(raw_size)
 
     try:
         with tarfile.open(file_path, "r:") as tf:
             features["tar_archive_readable"] = 1.0
+            status = ArchiveExtractionStatus(readable=True)
             entry_count = 0
             directory_count = 0
             file_count = 0
@@ -85,6 +102,10 @@ def extract_tar_features(file_path: Path) -> FeatureVector:
 
             # Bounded iteration: read members one at a time, stop on error.
             for member in tf:
+                if not budget.within_time_budget():
+                    break
+                if not budget.count_entry(member.name, member.size or 0):
+                    break
                 entry_count += 1
                 name = member.name
                 stem = Path(name).stem
@@ -100,8 +121,8 @@ def extract_tar_features(file_path: Path) -> FeatureVector:
                     hardlink_count += 1
                     continue
                 if not member.isfile():
-                    # Other member types (device, fifo, etc.) counted as
-                    # non-regular entries; still tracked for structure.
+                    # Other member types (device, fifo, etc.) were charged to
+                    # the entry budget; they carry no content statistics.
                     continue
                 file_count += 1
 
@@ -151,12 +172,20 @@ def extract_tar_features(file_path: Path) -> FeatureVector:
             features["tar_has_executable"] = 1.0 if executable_count > 0 else 0.0
             features["tar_has_script"] = 1.0 if script_count > 0 else 0.0
     except tarfile.TarError:
-        pass
+        status = ArchiveExtractionStatus(
+            readable=status.readable, truncated=True, reason="tar_read_error"
+        )
     except Exception:
-        pass
+        status = ArchiveExtractionStatus(
+            readable=status.readable, truncated=True, reason="tar_extraction_error"
+        )
 
-    features["tar_limits_truncated"] = 0.0
-    return _finalize(features)
+    features["tar_limits_truncated"] = 1.0 if budget.truncated else 0.0
+    if budget.truncated:
+        status = ArchiveExtractionStatus(
+            readable=True, truncated=True, reason=budget.reason
+        )
+    return _finalize(features), status
 
 
 def _finalize(features: FeatureAccumulator) -> FeatureVector:

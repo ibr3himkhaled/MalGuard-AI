@@ -1,20 +1,15 @@
 """Behavioural tests for :class:`QuarantineManager` (SEC-20).
 
-This module was at 0% coverage because nothing imports it -- see
-``docs/deployment/SECURITY_LIMITATIONS.md`` §2, which records that quarantine is
-defined but **not enforced** anywhere in the analysis pipeline.
+Quarantine is opt-in (``MALGUARD_QUARANTINE_MALICIOUS``) and copy-only: the
+analysis pipeline calls it for a malicious verdict, while ``cleanup_upload``
+deletes the upload-area copy either way. These tests pin that property:
 
-These tests therefore pin the module's actual behaviour, including the two
-properties that make wiring it up a non-trivial decision:
+* ``quarantine_file`` copies the sample and **leaves the original in place**,
+  so quarantine cannot destroy evidence when a verdict is a false positive.
 
-* ``quarantine_file`` copies *and then deletes* the original, so quarantine is
-  destructive and the caller's file disappears;
-* ``get_quarantine_path`` / ``is_quarantined`` take a bare filename and join it
-  without containment, so they are a path-traversal primitive if ever exposed to
-  a request.
-
-Both are asserted deliberately. If either is ever changed, these tests fail, and
-the failure is the reminder to update SECURITY_LIMITATIONS.md §2.
+The filename-taking methods reject anything that escapes the quarantine
+directory; an earlier revision joined the name unchecked and pinned that as a
+known limitation. If the containment check is removed, these tests fail.
 """
 
 from __future__ import annotations
@@ -40,7 +35,7 @@ def sample(tmp_path: Path) -> Path:
 
 
 class TestQuarantineFile:
-    def test_moves_the_file_and_names_it_by_digest(
+    def test_copies_the_file_and_names_it_by_digest(
         self, manager: QuarantineManager, sample: Path
     ) -> None:
         result = manager.quarantine_file(sample)
@@ -56,10 +51,10 @@ class TestQuarantineFile:
         assert len(tag) == 8
         assert int(tag, 16) >= 0
 
-    def test_the_original_is_deleted(self, manager: QuarantineManager, sample: Path) -> None:
-        """Documented, asserted destructive behaviour: the copy is not a backup."""
+    def test_the_original_is_kept(self, manager: QuarantineManager, sample: Path) -> None:
+        """Quarantine is a copy, not a destructive move."""
         manager.quarantine_file(sample)
-        assert not sample.exists()
+        assert sample.exists()
 
     def test_digest_is_the_content_hash_of_the_original(
         self, manager: QuarantineManager, sample: Path
@@ -104,19 +99,27 @@ class TestQueries:
         path = manager.get_quarantine_path("abc.exe")
         assert path.parent == manager.quarantine_dir
 
-    def test_get_quarantine_path_has_no_containment_check(
-        self, manager: QuarantineManager, tmp_path: Path
+    def test_get_quarantine_path_rejects_names_outside_the_directory(
+        self, manager: QuarantineManager
     ) -> None:
-        """SEC-20 §2: a bare name is joined without sanitising.
+        """A bare-name query must not double as a path-traversal primitive."""
+        for name in ("..", "../outside.exe", "..\\outside.exe", "sub/inside.exe", "/outside.exe"):
+            with pytest.raises(QuarantineError):
+                manager.get_quarantine_path(name)
 
-        This is the reason the method is not safe to expose on a route. The test
-        exists so that adding containment is a deliberate, visible change.
-        """
-        outside = manager.quarantine_dir.parent.parent / "outside.exe"
-        escaped = manager.get_quarantine_path(str(Path("..") / ".." / "outside.exe"))
-        # Resolved, the path lands outside the quarantine directory entirely.
-        assert escaped.resolve() == outside.resolve()
-        assert manager.quarantine_dir.resolve() not in escaped.resolve().parents
+    def test_queries_and_removal_use_the_same_containment_check(
+        self, manager: QuarantineManager
+    ) -> None:
+        outside = manager.quarantine_dir.parent / "outside.exe"
+        outside.write_bytes(b"not quarantined")
+        try:
+            with pytest.raises(QuarantineError):
+                manager.is_quarantined("../outside.exe")
+            with pytest.raises(QuarantineError):
+                manager.remove_from_quarantine("../outside.exe")
+            assert outside.exists()
+        finally:
+            outside.unlink(missing_ok=True)
 
     def test_list_returns_every_stored_file(
         self, manager: QuarantineManager, tmp_path: Path
@@ -166,33 +169,3 @@ class TestConstruction:
         QuarantineManager(quarantine_dir=target)
         assert (target / "keep.exe").exists()
 
-
-class TestNotEnforced:
-    """The gap SEC-20 records: no pipeline stage calls this."""
-
-    def test_nothing_in_the_package_imports_the_manager(self) -> None:
-        import ast
-
-        root = Path(__file__).resolve().parents[2] / "malguard"
-        offenders: list[str] = []
-        for path in root.rglob("*.py"):
-            if path.name == "quarantine.py" or "__pycache__" in path.parts:
-                continue
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            for node in ast.walk(tree):
-                if isinstance(node, ast.ImportFrom) and (node.module or "").endswith("quarantine"):
-                    offenders.append(f"{path.relative_to(root)}:{node.lineno}")
-                elif isinstance(node, ast.ImportFrom):
-                    for alias in node.names:
-                        if alias.name in {"QuarantineManager", "quarantine_manager"}:
-                            offenders.append(f"{path.relative_to(root)}:{node.lineno}")
-                elif isinstance(node, ast.Import):
-                    for alias in node.names:
-                        if "quarantine" in alias.name:
-                            offenders.append(f"{path.relative_to(root)}:{node.lineno}")
-        # QuarantineManager is instantiated at import time in quarantine.py only.
-        assert offenders == [], (
-            "quarantine is now referenced from the pipeline; update "
-            "docs/deployment/SECURITY_LIMITATIONS.md section 2 to describe the "
-            f"trigger policy that is now enforced. Offenders: {offenders}"
-        )

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1110" height="360" viewBox="0 0 1110 360" font-family="Arial, sans-serif">
+  <style>
+    .box{fill:#f7fafc;stroke:#334155;stroke-width:1.5;rx:10;ry:10}
+    .title{font-size:16px;font-weight:700;fill:#0f172a}
+    .text{font-size:13px;fill:#1e293b}
+    .small{font-size:11px;fill:#475569}
+    .arrow{stroke:#334155;stroke-width:1.8;fill:none;marker-end:url(#arrow)}
+    .note{fill:#fff7ed;stroke:#c2410c;stroke-width:1.2;rx:8;ry:8}
+    .good{fill:#ecfdf5;stroke:#047857}
+    .warn{fill:#fff7ed;stroke:#ea580c}
+    .info{fill:#eff6ff;stroke:#2563eb}
+  </style>
+  <defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#334155"/></marker></defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  
+<text x="40" y="40" class="title">Security Intelligence Pipeline (Best-Effort)</text>
+<rect x="40" y="90" width="220" height="70" class="box info"/><text x="60" y="118" class="text" font-weight="700">Analysis inputs</text><text x="60" y="138" class="small">file, hash, features, ML, risk context</text>
+<rect x="310" y="70" width="250" height="260" class="box"/><text x="330" y="98" class="text" font-weight="700">Independent engines</text>
+<text x="330" y="125" class="small">YARA: rules/scan matches</text>
+<text x="330" y="150" class="small">IOC extractor: hashes/IP/domain/url/path</text>
+<text x="330" y="175" class="small">capa: capabilities (supported formats only)</text>
+<text x="330" y="200" class="small">MISP: optional, read-only, offline-first</text>
+<text x="330" y="225" class="small">ATT&CK: evidence-based mapping</text>
+<text x="330" y="250" class="small">STIX: structured export/import helpers</text>
+<text x="330" y="275" class="small">Unavailable engine => no negative evidence</text>
+<rect x="610" y="90" width="220" height="90" class="box"/><text x="630" y="118" class="text" font-weight="700">Correlation & confidence</text><text x="630" y="138" class="small">dedupe groups, no original deletion</text><text x="630" y="155" class="small">confidence/provenance/custody</text>
+<rect x="610" y="210" width="220" height="90" class="box"/><text x="630" y="238" class="text" font-weight="700">Extended risk/explain</text><text x="630" y="258" class="small">wraps base risk, no double counting</text><text x="630" y="275" class="small">Layer A model + Layer B evidence</text>
+<rect x="870" y="140" width="200" height="90" class="box good"/><text x="890" y="168" class="text" font-weight="700">SI result</text><text x="890" y="188" class="small">attached to analysis/report</text><text x="890" y="205" class="small">engine failures isolated</text>
+<path d="M260 125 L310 125" class="arrow"/><path d="M560 135 L610 135" class="arrow"/><path d="M560 255 L610 255" class="arrow"/><path d="M830 135 L870 170" class="arrow"/><path d="M830 255 L870 200" class="arrow"/>
+
+</svg>

@@ -26,7 +26,10 @@ EXPECTED_ORIGINAL_FEATURES = 4561
 EXPECTED_V030_FEATURES = 4556
 
 #: Resolved package root for importing the experimental extractor.
-_PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+if getattr(sys, "frozen", False):
+    _PACKAGE_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+else:
+    _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 if str(_PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(_PACKAGE_ROOT))
 
@@ -51,7 +54,7 @@ class ApkFeatureAdapter:
         vocabulary_path: Path | None = None,
         apktool_jar: Path | None = None,
     ) -> None:
-        _EXP = Path("experiments/apk_lamda_parity/sources")
+        _EXP = _PACKAGE_ROOT / "experiments" / "apk_lamda_parity" / "sources"
         self.mapping_path = mapping_path or _EXP / "feature_mapping.csv"
         self.pscout_mapping_path = pscout_mapping_path or _EXP / "SmallCasePScoutPermApiDict.json"
         self.vocabulary_path = vocabulary_path or _EXP / "vocabulary_selected.txt"

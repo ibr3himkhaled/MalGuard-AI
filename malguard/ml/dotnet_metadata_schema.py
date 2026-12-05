@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 
 SCHEMA_NAME = "dotnet_metadata_v1"
 EXTRACTOR_VERSION = "b-extractor-0.1.0"

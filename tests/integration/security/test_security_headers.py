@@ -293,11 +293,12 @@ class TestHeadersOnEveryResponseKind:
 
 
 class TestHstsIsConditional:
-    def test_absent_over_plain_http(self, client: TestClient) -> None:
+    def test_absent_over_plain_http(self, monkeypatch) -> None:
         from config.settings import settings
 
-        assert settings.cookie_secure is False
-        assert "strict-transport-security" not in client.get("/login").headers
+        monkeypatch.setattr(settings, "cookie_secure", False)
+        headers = dict(build_headers("test-nonce"))
+        assert b"strict-transport-security" not in headers
 
     def test_present_once_https_is_configured(self, monkeypatch) -> None:
         from config.settings import settings

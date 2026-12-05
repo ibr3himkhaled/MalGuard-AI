@@ -26,6 +26,7 @@ from malguard.ml.capability import ModelCapability
 from malguard.ml.discovery import discover
 from malguard.ml.engine import MLEngine
 from malguard.ml.registry.model_registry import ModelRegistry
+from tests.conftest import requires_model_artifacts
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -38,6 +39,8 @@ WIN64_ARTIFACT_SHA256 = (
 WIN64_SIDECAR_SHA256 = (
     "66585be05a73548bd6d32d064d0b38d2feb3f1699e8e29ec2a637a2df6a2630f"
 )
+
+pytestmark = requires_model_artifacts(str(WIN64_ARTIFACT), str(WIN64_SIDECAR))
 
 
 def _sha256(path: Path) -> str:

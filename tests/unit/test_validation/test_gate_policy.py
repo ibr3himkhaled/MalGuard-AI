@@ -89,7 +89,7 @@ class TestDecisions:
 
     def test_unsupported_is_never_a_refusal(self) -> None:
         validation = StructuralValidationResult(
-            file_type="rtf",
+            file_type="unknown",
             status=StructuralStatus.UNSUPPORTED,
             validator=VALIDATOR,
             parser_available=False,
@@ -97,7 +97,7 @@ class TestDecisions:
             complete=False,
         )
         decision = evaluate_structural_gate(
-            validation, schema_accepted=False, file_type="rtf"
+            validation, schema_accepted=False, file_type="unknown"
         )
         assert decision.action == ACTION_NOT_EVALUABLE
         assert decision.reason != ""
@@ -145,7 +145,7 @@ class TestDeterminism:
                 {"parser_available": False} if status is StructuralStatus.UNSUPPORTED else {}
             )
             validation = StructuralValidationResult(
-                file_type="rtf",
+                file_type="unknown",
                 status=status,
                 validator=VALIDATOR,
                 reason=reason,
@@ -154,7 +154,7 @@ class TestDeterminism:
                 **kwargs,
             )
             decision = evaluate_structural_gate(
-                validation, schema_accepted=True, file_type="rtf"
+                validation, schema_accepted=True, file_type="unknown"
             )
             assert decision.action in (
                 ACTION_ALLOW,

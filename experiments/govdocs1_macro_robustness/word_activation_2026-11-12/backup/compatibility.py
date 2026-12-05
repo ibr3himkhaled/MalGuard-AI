@@ -1,0 +1,231 @@
+"""Explicit model-to-file-type compatibility matrix.
+
+A model may only be handed file types whose feature distribution it was
+trained and validated on. Anything outside that population is refused before
+any feature vector is built, so a probability can never be invented for a
+format the model has never seen.
+
+The matrix is the single source of truth for routing: the API, the dashboard
+and :class:`malguard.ml.inference.InferenceService` all read it from here.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from malguard.common.constants import FileType
+from malguard.ml.universal_schema import SCHEMA_VERSION
+
+#: The formats the capability contract and the router name. Re-exported from
+#: :mod:`malguard.common.constants` rather than redeclared, so a format can never
+#: mean one thing to the router and another to the detector.
+FileFormat = FileType
+
+#: Every file type MalGuard's detector can return.
+KNOWN_FILE_TYPES: tuple[str, ...] = (
+    FileType.PE.value,
+    FileType.APK.value,
+    FileType.PDF.value,
+    FileType.SCRIPT.value,
+    FileType.ARCHIVE.value,
+    FileType.OOXML.value,
+    FileType.LEGACY_OFFICE.value,
+    FileType.RTF.value,
+    FileType.ODF.value,
+    FileType.ELF.value,
+    FileType.MSI.value,
+    FileType.UNKNOWN.value,
+)
+
+
+@dataclass(frozen=True)
+class ModelCompatibility:
+    """Which file types a model family is allowed to score."""
+
+    target_analyzer: str
+    supported_file_types: tuple[str, ...]
+    schema_version: str
+    rationale: str
+
+    @property
+    def unsupported_file_types(self) -> tuple[str, ...]:
+        return tuple(ft for ft in KNOWN_FILE_TYPES if ft not in self.supported_file_types)
+
+    def supports(self, file_type: str) -> bool:
+        return file_type in self.supported_file_types
+
+    def refusal_reason(self, file_type: str) -> str:
+        return (
+            f"model {self.target_analyzer!r} (schema {self.schema_version}) was not "
+            f"trained on {file_type!r} files; supported file types: "
+            f"{', '.join(self.supported_file_types)}"
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "target_analyzer": self.target_analyzer,
+            "schema_version": self.schema_version,
+            "supported_file_types": list(self.supported_file_types),
+            "unsupported_file_types": list(self.unsupported_file_types),
+            "rationale": self.rationale,
+        }
+
+
+UNIVERSAL_RATIONALE = (
+    "train_universal.py read EMBER2024 Win32/Win64/.NET and PDF rows through "
+    "the byte-level thrember extractor, so pe and pdf map onto that population. "
+    "APK uploads are served exclusively by the dedicated `apk` contract "
+    "(apk_candidate v0.3.0) and are therefore refused here. `script` was never "
+    "part of the training set, and an archive is not an ELF, so neither may be "
+    "scored. `ooxml` packages, `legacy_office` compound files, `rtf` documents "
+    "and `odf` packages are analysed statically only: no Office, RTF or ODF "
+    "model is trained, registered or active, and the document candidates stay "
+    "experimental and inactive. `elf` uploads are analysed statically only as "
+    "well: the experimental ELF candidate (ember_elf_candidate) holds its own "
+    "ELF-only contract, so a structural verdict must never be mistaken for that "
+    "candidate's output. `msi` packages join the static-only families the same "
+    "way: no MSI model is trained, registered or active, so an MSI database "
+    "inspection never produces a model verdict."
+)
+
+ELF_RATIONALE = (
+    "ember_elf_candidate trained on EMBER2024 ELF rows through the official "
+    "EMBER2024 feature extractor (general, histogram, byteentropy, strings). "
+    "Only ELF files are supported. Other formats (pe, apk, pdf, script, archive, "
+    "ooxml, legacy_office, rtf, odf, msi, unknown) are not supported by this "
+    "model family. The original experimental ELF candidate (elf_malware_candidate) "
+    "remains inactive and is not affected by this compatibility record."
+)
+
+WIN64_RATIONALE = (
+    "win64_candidate v0.3.0 was trained and evaluated on official EMBER2024 "
+    "Win64 rows through the 2,568-column EMBER2024 PE Feature Version 3 "
+    "extractor. The contract may only score PE uploads, and only the 'win64' "
+    "subtype is validated; Win32 and .NET uploads stay with their own models. "
+    "The candidate is experimental and inactive, so this record permits routing "
+    "to consider it while activation still gates invocation."
+)
+
+APK_RATIONALE = (
+    "apk_candidate v0.3.0 was trained and evaluated on LAMDA Android malware dataset "
+    "through the official LAMDA-compatible apktool feature extractor (4,561 binary features). "
+    "The contract only scores APK uploads. The candidate is experimental and active, "
+    "so this record permits routing to consider it for APK files while "
+    "activation gates invocation."
+)
+
+SCRIPT_RATIONALE = (
+    "script_candidate v0.1.0 was trained and evaluated on the "
+    "wwe123/Benign_and_malicious_PowerShell_scripts corpus (30,595 rows, "
+    "26,242 after deduplication and label-conflict exclusion) through the "
+    "malguard.ml.script_features static lexical extractor (55 features). "
+    "The contract only scores script uploads (.ps1, .psm1, .psd1, .py, "
+    ".js, .mjs, .cjs, .bat, .cmd, .vbs, .vbe). The candidate is experimental "
+    "and inactive, so this record permits routing to consider it for script "
+    "files while activation gates invocation. Only PowerShell has training "
+    "coverage; other script languages are detected by the static analyzer "
+    "but receive no ML verdict from this candidate."
+)
+
+LEGACY_OFFICE_RATIONALE = (
+    "legacy_excel_macro_robust_candidate v0.3.0 was trained and validated on "
+    "Govdocs1 legacy Excel (.xls, OLE CFB) data through the static "
+    "document-malware extractor (document_malware schema 0.1.0, id "
+    "21ea8c11811f05a1; the artifact consumes FEATURE_NAMES[:88]). The contract "
+    "may only score legacy_office uploads, and only the .xls extension is "
+    "routed to it: .doc and .ppt are .xls-model out-of-population formats and "
+    "are refused by the routing branch, staying statically analysed only. "
+    "Validation selection used validation data only (validation MCC 0.9846); "
+    "the macro holdout evaluation (141/4,218 = 3.34%) was measured against "
+    "provisional benign-candidate labels, not independently confirmed benign "
+    "ground truth. Legacy Word AI remains inactive and is unaffected."
+)
+
+MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {
+    "universal": ModelCompatibility(
+        target_analyzer="universal",
+        supported_file_types=(
+            FileType.PE.value,
+            FileType.PDF.value,
+        ),
+        schema_version=SCHEMA_VERSION,
+        rationale=UNIVERSAL_RATIONALE,
+    ),
+    "apk": ModelCompatibility(
+        target_analyzer="apk",
+        supported_file_types=(
+            FileType.APK.value,
+        ),
+        schema_version="1.0.0",
+        rationale=APK_RATIONALE,
+    ),
+    "elf": ModelCompatibility(
+        target_analyzer="elf",
+        supported_file_types=(
+            FileType.ELF.value,
+        ),
+        schema_version="0.2.0",
+        rationale=ELF_RATIONALE,
+    ),
+    "win64": ModelCompatibility(
+        target_analyzer="win64",
+        supported_file_types=(
+            FileType.PE.value,
+        ),
+        schema_version="3.0.0",
+        rationale=WIN64_RATIONALE,
+    ),
+    "script": ModelCompatibility(
+        target_analyzer="script",
+        supported_file_types=(
+            FileType.SCRIPT.value,
+        ),
+        schema_version="0.1.0",
+        rationale=SCRIPT_RATIONALE,
+    ),
+    "legacy_office": ModelCompatibility(
+        target_analyzer="legacy_office",
+        supported_file_types=(
+            FileType.LEGACY_OFFICE.value,
+        ),
+        schema_version="0.1.0",
+        rationale=LEGACY_OFFICE_RATIONALE,
+    ),
+}
+
+
+def get_compatibility(target_analyzer: str) -> ModelCompatibility | None:
+    """Return the compatibility record for ``target_analyzer``, if any."""
+    return MODEL_COMPATIBILITY.get(target_analyzer)
+
+
+def permitted_formats(target_analyzer: str) -> tuple[str, ...]:
+    """Formats ``target_analyzer``'s contract is permitted to score.
+
+    The single accessor the capability contract reads, so there is exactly one
+    statement of "which formats may this contract serve" and no second copy to
+    drift. Returns the empty tuple for an unknown contract, which the capability
+    layer maps to *no* permitted formats -- an unlabelled contract serves nothing
+    rather than everything.
+    """
+    record = MODEL_COMPATIBILITY.get(target_analyzer)
+    return record.supported_file_types if record else ()
+
+
+def is_supported(target_analyzer: str, file_type: str) -> bool:
+    record = MODEL_COMPATIBILITY.get(target_analyzer)
+    return bool(record and record.supports(file_type))
+
+
+def compatibility_matrix() -> list[dict[str, Any]]:
+    """Full matrix, including explicit per-file-type verdicts."""
+    rows: list[dict[str, Any]] = []
+    for record in MODEL_COMPATIBILITY.values():
+        row = record.as_dict()
+        row["file_types"] = {
+            file_type: ("supported" if record.supports(file_type) else "unsupported")
+            for file_type in KNOWN_FILE_TYPES
+        }
+        rows.append(row)
+    return rows

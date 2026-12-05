@@ -1,0 +1,433 @@
+from __future__ import annotations
+
+import hashlib
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+from .limits import LimitGuard
+from .models import (
+    DecodingLayer,
+    DeobfuscationFinding,
+    DeobfuscationLimits,
+    DeobfuscationResult,
+    DeobfuscationStatus,
+)
+from . import javascript, powershell, vbscript, vba
+
+
+_LANG_MODULES = {
+    "powershell": powershell,
+    "javascript": javascript,
+    "vbscript": vbscript,
+    "vba": vba,
+}
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
+
+
+def _sha256_of_file(path: Path, max_bytes: int) -> str:
+    h = hashlib.sha256()
+    try:
+        with path.open("rb") as fh:
+            remaining = max_bytes
+            while remaining > 0:
+                chunk = fh.read(min(65536, remaining))
+                if not chunk:
+                    break
+                h.update(chunk)
+                remaining -= len(chunk)
+    except OSError:
+        return ""
+    return h.hexdigest()
+
+
+def _safe_text(value: bytes | str, max_bytes: int) -> tuple[str | None, bool]:
+    if isinstance(value, bytes):
+        raw = value[:max_bytes]
+        truncated = len(value) > max_bytes
+    else:
+        encoded = value.encode("utf-8", errors="replace")
+        truncated = len(encoded) > max_bytes
+        raw = encoded[:max_bytes]
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        text = raw.decode("latin-1", errors="replace")
+    return text, truncated
+
+
+_SCRIPT_LANG_BY_EXT = {
+    ".ps1": "powershell",
+    ".psm1": "powershell",
+    ".psd1": "powershell",
+    ".js": "javascript",
+    ".jse": "javascript",
+    ".vbs": "vbscript",
+    ".vbe": "vbscript",
+    ".wsf": "javascript",  # WSF may contain JS/VBS; we detect by content below.
+}
+
+
+class DeobfuscationEngine:
+    def __init__(self, limits: DeobfuscationLimits | None = None):
+        self.limits = (limits or DeobfuscationLimits()).clamp()
+
+    def deobfuscate_file(
+        self,
+        file_path: Path,
+        *,
+        file_type: str,
+        analysis_id: str | None = None,
+    ) -> DeobfuscationResult | None:
+        suffix = file_path.suffix.lower()
+        if file_type == "script" or suffix in _SCRIPT_LANG_BY_EXT:
+            return self._deobfuscate_script_file(file_path, file_type=file_type, analysis_id=analysis_id)
+        if file_type in {"ooxml", "legacy_office"} or suffix in {".docm", ".xlsm", ".pptm", ".doc", ".xls", ".ppt"}:
+            return self._deobfuscate_office_file(file_path, file_type=file_type, analysis_id=analysis_id)
+        return None
+
+    def _deobfuscate_script_file(self, file_path: Path, *, file_type: str, analysis_id: str | None) -> DeobfuscationResult:
+        suffix = file_path.suffix.lower()
+        lang = _SCRIPT_LANG_BY_EXT.get(suffix)
+        try:
+            data = file_path.read_bytes()[: self.limits.max_input_bytes]
+        except OSError as exc:
+            return DeobfuscationResult(
+                analysis_id=analysis_id,
+                file_type=file_type,
+                detected_language=lang,
+                original_hash="",
+                status=DeobfuscationStatus.FAILED,
+                errors=[f"read failed: {type(exc).__name__}"],
+            )
+        text, _ = _safe_text(data, self.limits.max_input_bytes)
+        if lang == "javascript" and suffix == ".wsf":
+            # WSF can host VBScript or JScript; pick by simple markers.
+            lower = (text or "").lower()
+            if "vbscript" in lower or "wscript" in lower and "createobject" in lower:
+                lang = "vbscript"
+        if lang is None:
+            lang = self._detect_script_language(text or "")
+        return self.deobfuscate_content(
+            data,
+            file_type=file_type,
+            detected_language=lang,
+            analysis_id=analysis_id,
+            source_location=file_path.name,
+        )
+
+    def _detect_script_language(self, text: str) -> str | None:
+        lower = text.lower()
+        if "powershell" in lower or "-encodedcommand" in lower or "invoke-expression" in lower:
+            return "powershell"
+        if "wscript." in lower or "vbscript" in lower or re.search(r"\bsub\b|\bend sub\b", lower):
+            return "vbscript"
+        if "function" in lower or "var " in lower or "=>" in lower:
+            return "javascript"
+        return None
+
+    def _deobfuscate_office_file(self, file_path: Path, *, file_type: str, analysis_id: str | None) -> DeobfuscationResult:
+        original_hash = _sha256_of_file(file_path, self.limits.max_input_bytes)
+        result = DeobfuscationResult(
+            analysis_id=analysis_id,
+            file_type=file_type,
+            detected_language="vba",
+            original_hash=original_hash,
+        )
+        start = time.monotonic()
+        try:
+            streams = vba.extract_ooxml_vba(file_path) if file_type == "ooxml" else vba.extract_legacy_office_vba(file_path)
+        except Exception as exc:  # noqa: BLE001
+            result.status = DeobfuscationStatus.FAILED
+            result.errors.append(f"vba extraction failed: {type(exc).__name__}")
+            result.processing_ms = (time.monotonic() - start) * 1000
+            return result
+        if not streams:
+            result.processing_ms = (time.monotonic() - start) * 1000
+            return result
+
+        # Analyze each macro stream independently with shared limits budget.
+        guard = LimitGuard(self.limits)
+        guard.state.started_at = start
+        aggregate_decoded = []
+        for loc, code in streams:
+            if not guard.check_time() or guard.state.attempts >= self.limits.max_decode_attempts:
+                guard.state.limit_reached = guard.state.limit_reached or "time"
+                break
+            sub = self.deobfuscate_content(
+                code,
+                file_type=file_type,
+                detected_language="vba",
+                analysis_id=analysis_id,
+                source_location=loc,
+            )
+            # Merge sub result into aggregate
+            result.obfuscation_detected = result.obfuscation_detected or sub.obfuscation_detected
+            result.decoded = result.decoded or sub.decoded
+            result.partially_decoded = result.partially_decoded or sub.partially_decoded
+            result.depth_reached = max(result.depth_reached, sub.depth_reached)
+            result.techniques_applied.extend(sub.techniques_applied)
+            result.transformation_sequence.extend([f"{loc}:{t}" for t in sub.transformation_sequence])
+            result.layers.extend(sub.layers)
+            result.findings.extend(sub.findings)
+            result.warnings.extend(sub.warnings)
+            result.errors.extend(sub.errors)
+            result.decode_attempts += sub.decode_attempts
+            if sub.decoded_content:
+                aggregate_decoded.append(f"/* {loc} */\n{sub.decoded_content}")
+            if sub.limit_reached:
+                result.limit_reached = sub.limit_reached
+                guard.state.limit_reached = sub.limit_reached
+                break
+        if aggregate_decoded:
+            joined = "\n\n".join(aggregate_decoded)
+            joined, trunc = _safe_text(joined, self.limits.max_decoded_bytes)
+            result.decoded_content = joined
+            result.decoded_hash = _sha256_text(joined or "")
+            result.decoded_size = len((joined or "").encode("utf-8", errors="replace"))
+            if trunc:
+                result.partially_decoded = True
+                result.limit_reached = result.limit_reached or "decoded_size"
+                result.warnings.append("aggregated decoded VBA output truncated to max_decoded_bytes")
+        if result.limit_reached and (result.decoded or result.partially_decoded):
+            result.status = DeobfuscationStatus.PARTIAL
+        elif result.limit_reached:
+            result.status = DeobfuscationStatus.LIMIT_REACHED
+        elif result.decoded:
+            result.status = DeobfuscationStatus.SUCCESS if not result.partially_decoded else DeobfuscationStatus.PARTIAL
+        elif any(f.status == DeobfuscationStatus.UNSUPPORTED for f in result.findings):
+            result.status = DeobfuscationStatus.UNSUPPORTED
+        elif result.obfuscation_detected:
+            result.status = DeobfuscationStatus.DETECTED
+        result.processing_ms = (time.monotonic() - start) * 1000
+        return result
+
+    def deobfuscate_content(
+        self,
+        content: bytes | str,
+        *,
+        file_type: str,
+        detected_language: str | None,
+        analysis_id: str | None = None,
+        source_location: str | None = None,
+    ) -> DeobfuscationResult:
+        guard = LimitGuard(self.limits)
+        text, truncated = _safe_text(content, self.limits.max_input_bytes)
+        original_hash = _sha256_text(text or "")
+        result = DeobfuscationResult(
+            analysis_id=analysis_id,
+            file_type=file_type,
+            detected_language=detected_language,
+            original_hash=original_hash,
+            source_location=source_location,
+        )
+        start = time.monotonic()
+        if text is None:
+            result.status = DeobfuscationStatus.FAILED
+            result.errors.append("input could not be decoded as text")
+            result.processing_ms = (time.monotonic() - start) * 1000
+            return result
+        if truncated:
+            result.warnings.append("input truncated to max_input_bytes")
+            result.limit_reached = "input_size"
+            result.status = DeobfuscationStatus.PARTIAL
+            result.obfuscation_detected = True
+            result.partially_decoded = True
+
+        lang = (detected_language or "").lower()
+        mod = _LANG_MODULES.get(lang)
+        if mod is None:
+            result.processing_ms = (time.monotonic() - start) * 1000
+            return result
+
+        try:
+            techniques = list(mod.detect(text))
+        except Exception as exc:  # noqa: BLE001 - never crash analysis
+            result.status = DeobfuscationStatus.FAILED
+            result.errors.append(f"detection failed: {type(exc).__name__}")
+            result.processing_ms = (time.monotonic() - start) * 1000
+            return result
+
+        if not techniques:
+            result.processing_ms = (time.monotonic() - start) * 1000
+            return result
+
+        result.obfuscation_detected = True
+        result.status = DeobfuscationStatus.DETECTED
+        result.findings.append(
+            DeobfuscationFinding(
+                finding_type="obfuscation_detected",
+                severity="informational",
+                description=f"Obfuscation indicators detected: {', '.join(sorted(set(techniques)))}",
+                technique=sorted(set(techniques))[0],
+                status=DeobfuscationStatus.DETECTED,
+                source="original",
+                location=source_location,
+                details={"techniques": sorted(set(techniques))},
+            )
+        )
+
+        current = text
+        seen_hashes = {original_hash}
+        depth = 0
+        while depth < self.limits.max_depth and guard.check_time():
+            if guard.depth_reached(depth + 1):
+                break
+            try:
+                decodes = list(mod.decode(current, guard))
+            except Exception as exc:  # noqa: BLE001
+                result.errors.append(f"decode failed: {type(exc).__name__}")
+                result.status = DeobfuscationStatus.FAILED if not result.decoded else DeobfuscationStatus.PARTIAL
+                break
+            if not decodes:
+                break
+            progressed = False
+            for technique, output, status, loc, warnings in decodes:
+                if status == DeobfuscationStatus.UNSUPPORTED:
+                    result.findings.append(
+                        DeobfuscationFinding(
+                            finding_type="unsupported_expression",
+                            severity="low",
+                            description=f"Detected {technique} but expression is not safely resolvable statically",
+                            technique=technique,
+                            status=status,
+                            source="original" if depth == 0 else "decoded",
+                            location=loc or source_location,
+                        )
+                    )
+                    result.warnings.extend(warnings)
+                    result.layers.append(
+                        DecodingLayer(
+                            technique=technique,
+                            status=status,
+                            input_hash=_sha256_text(current),
+                            output_hash=None,
+                            input_size=len(current.encode("utf-8", errors="replace")),
+                            depth=depth + 1,
+                            source_location=loc or source_location,
+                            details="unsupported or non-literal expression",
+                            warnings=list(warnings),
+                        )
+                    )
+                    continue
+
+                if status != DeobfuscationStatus.SUCCESS:
+                    continue
+                out_text, out_trunc = _safe_text(output, self.limits.max_decoded_bytes)
+                if out_text is None:
+                    continue
+                out_hash = _sha256_text(out_text)
+                if out_hash in seen_hashes:
+                    result.warnings.append(f"repeated decoded content blocked at depth {depth + 1}")
+                    result.limit_reached = result.limit_reached or "repeated_content"
+                    continue
+                if guard.output_too_large(len(out_text.encode("utf-8", errors="replace"))):
+                    result.warnings.append("decoded output exceeded max_decoded_bytes")
+                    result.partially_decoded = True
+                    break
+                if out_trunc:
+                    result.warnings.append("decoded output truncated to max_decoded_bytes")
+                    result.partially_decoded = True
+                    result.limit_reached = result.limit_reached or "decoded_size"
+
+                depth += 1
+                result.depth_reached = depth
+                result.decoded = True
+                result.techniques_applied.append(technique)
+                result.transformation_sequence.append(technique)
+                result.layers.append(
+                    DecodingLayer(
+                        technique=technique,
+                        status=DeobfuscationStatus.SUCCESS,
+                        input_hash=_sha256_text(current),
+                        output_hash=out_hash,
+                        input_size=len(current.encode("utf-8", errors="replace")),
+                        output_size=len(out_text.encode("utf-8", errors="replace")),
+                        depth=depth,
+                        source_location=loc or source_location,
+                        details="static decode",
+                        warnings=list(warnings),
+                    )
+                )
+                result.findings.append(
+                    DeobfuscationFinding(
+                        finding_type="content_decoded",
+                        severity="informational",
+                        description=f"Decoded content using {technique}",
+                        technique=technique,
+                        status=DeobfuscationStatus.SUCCESS,
+                        source="decoded",
+                        location=loc or source_location,
+                        details={"depth": depth, "output_hash": out_hash},
+                    )
+                )
+                current = out_text
+                seen_hashes.add(out_hash)
+                progressed = True
+                if guard.depth_reached(depth + 1):
+                    break
+                # Recurse on the new current content.
+                break
+            if not progressed:
+                break
+            if guard.state.limit_reached:
+                break
+
+        if result.decoded:
+            result.decoded_content = current
+            result.decoded_hash = _sha256_text(current)
+            result.decoded_size = len(current.encode("utf-8", errors="replace"))
+        if guard.state.limit_reached:
+            result.limit_reached = guard.state.limit_reached
+            if result.decoded:
+                result.status = DeobfuscationStatus.PARTIAL
+                result.partially_decoded = True
+            elif result.partially_decoded or truncated:
+                result.status = DeobfuscationStatus.LIMIT_REACHED
+                result.partially_decoded = True
+            else:
+                result.status = DeobfuscationStatus.LIMIT_REACHED
+            result.findings.append(
+                DeobfuscationFinding(
+                    finding_type="safety_limit_reached",
+                    severity="low",
+                    description=f"Deobfuscation stopped at safety limit: {result.limit_reached}",
+                    status=DeobfuscationStatus.LIMIT_REACHED,
+                    source="original",
+                    location=source_location,
+                    details={"limit": result.limit_reached},
+                )
+            )
+        elif result.decoded:
+            result.status = DeobfuscationStatus.SUCCESS if not result.partially_decoded else DeobfuscationStatus.PARTIAL
+        elif any(f.status == DeobfuscationStatus.UNSUPPORTED for f in result.findings):
+            result.status = DeobfuscationStatus.UNSUPPORTED
+        elif result.obfuscation_detected:
+            result.status = DeobfuscationStatus.DETECTED
+
+        result.decode_attempts = guard.state.attempts
+        result.extracted_strings_count = guard.state.extracted_strings
+        result.processing_ms = (time.monotonic() - start) * 1000
+        return result
+
+
+def deobfuscate_content(
+    content: bytes | str,
+    *,
+    file_type: str,
+    detected_language: str | None,
+    analysis_id: str | None = None,
+    source_location: str | None = None,
+    limits: DeobfuscationLimits | None = None,
+) -> DeobfuscationResult:
+    return DeobfuscationEngine(limits).deobfuscate_content(
+        content,
+        file_type=file_type,
+        detected_language=detected_language,
+        analysis_id=analysis_id,
+        source_location=source_location,
+    )

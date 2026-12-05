@@ -3,8 +3,8 @@
 Two distinct things live here, kept separate on purpose:
 
 **Bounds** (hard, deterministic assertions):
-* the store's in-memory observability overlay never grows past
-  ``MAX_OVERLAY_RESULTS`` entries and evicts oldest-first (FIFO);
+* history listings never load each row's observability payload, so a page
+  stays bounded no matter how many analyses exist;
 * a decision trace serialised at its cap stays within its documented size
   envelope (event count and per-event detail length).
 
@@ -26,11 +26,7 @@ from __future__ import annotations
 
 import time
 
-from malguard.api.analysis_store import (
-    MAX_OVERLAY_RESULTS,
-    _observability_overlay,
-    _overlay_store,
-)
+from malguard.api.analysis_store import analysis_store
 from malguard.common.types import AnalysisResult
 from malguard.evidence.diagnostics import MAX_LISTED_NAMES, diagnose_features
 from malguard.evidence.envelope import EVIDENCE_VERSION, AnalysisEvidence
@@ -48,29 +44,44 @@ from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
 # --------------------------------------------------------------------------
 
 
-class TestOverlayBounds:
-    def test_overlay_evicts_oldest_fifo_and_never_exceeds_max(self) -> None:
-        _observability_overlay.clear()
-        try:
-            for index in range(MAX_OVERLAY_RESULTS + 25):
-                _overlay_store(
-                    f"m11-bench-{index}", _result_with_trace(f"m11-bench-{index}")
-                )
-                assert len(_observability_overlay) <= MAX_OVERLAY_RESULTS
-            # The oldest 25 were evicted; the newest survive.
-            assert "m11-bench-24" not in _observability_overlay
-            assert f"m11-bench-{MAX_OVERLAY_RESULTS + 24}" in _observability_overlay
-        finally:
-            _observability_overlay.clear()
+class TestObservabilityBounds:
+    def test_history_pages_do_not_load_each_rows_payload(self) -> None:
+        """The per-row payload is ~40 KB; a history page must not read one
+        blob per row, while each row's own detail read still returns it."""
+        ids = [f"m11-bench-{index}" for index in range(25)]
+        for analysis_id in ids:
+            analysis_store.create(
+                analysis_id,
+                file_name=f"{analysis_id}.pdf",
+                file_type="pdf",
+                sha256="a" * 64,
+                file_size=1,
+            )
+            analysis_store.save(
+                analysis_id, _result_with_trace(analysis_id)
+            )
+        history = dict(analysis_store.list())
+        for analysis_id in ids:
+            assert history[analysis_id].analysis_trace is None
+        detail = analysis_store.get(ids[0])
+        assert detail is not None
+        assert detail.analysis_trace is not None
 
-    def test_overlay_entry_for_a_result_without_payload_is_dropped(self) -> None:
-        _observability_overlay.clear()
-        try:
-            _overlay_store("m11-bench-empty", _result_with_trace("m11-bench-empty",
-                                                                with_trace=False))
-            assert "m11-bench-empty" not in _observability_overlay
-        finally:
-            _observability_overlay.clear()
+    def test_result_without_payload_stores_no_observability(self) -> None:
+        analysis_id = "m11-bench-empty"
+        analysis_store.create(
+            analysis_id,
+            file_name=f"{analysis_id}.pdf",
+            file_type="pdf",
+            sha256="a" * 64,
+            file_size=1,
+        )
+        analysis_store.save(
+            analysis_id, _result_with_trace(analysis_id, with_trace=False)
+        )
+        stored = analysis_store.get(analysis_id)
+        assert stored is not None
+        assert stored.analysis_trace is None
 
 
 def _result_with_trace(analysis_id: str, *, with_trace: bool = True) -> AnalysisResult:

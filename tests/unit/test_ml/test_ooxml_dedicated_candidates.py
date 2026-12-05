@@ -36,7 +36,6 @@ from pathlib import Path
 import pytest
 
 from malguard.analyzers.ooxml.package import inspect_package
-from malguard.core.analyzer_router import AnalyzerRouter
 from malguard.execution.executor import AnalysisExecutor
 from malguard.ml.inference import InferenceService
 from malguard.ml.model_selection import ModelSelectionManager

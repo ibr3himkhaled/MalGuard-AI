@@ -18,7 +18,10 @@ never be used to score PE uploads.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from malguard.analyzers.pe.context import PEExtractionContext
 
 #: Extractor identity recorded in the schema contract.
 EXTRACTOR_NAME = "thrember.features.PEFeatureExtractor"
@@ -47,6 +50,26 @@ FEATURE_GROUP_DIMS: tuple[tuple[str, int], ...] = (
 )
 
 _EXTRACTOR: Any | None = None
+#: The application-owned extractor (M20-M28 substitutions) used inside a shared
+#: analysis. It emits the identical 2,568-dim vector but streams string runs
+#: instead of materialising the whole file several times over.
+_SHARED_EXTRACTOR: Any | None = None
+
+
+def _shared_extractor() -> Any:
+    """The context-aware extractor, with the same schema check as :func:`_extractor`."""
+    global _SHARED_EXTRACTOR
+    if _SHARED_EXTRACTOR is None:
+        from malguard.ml.universal_features import _get_extractor
+
+        extractor = _get_extractor()
+        actual = tuple((feature.name, feature.dim) for feature in extractor.features)
+        if actual != FEATURE_GROUP_DIMS:
+            raise AssertionError(
+                f"shared thrember extractor contract changed: {actual!r}"
+            )
+        _SHARED_EXTRACTOR = extractor
+    return _SHARED_EXTRACTOR
 
 
 def _extractor() -> Any:
@@ -96,19 +119,41 @@ def detect_pe(data: bytes | bytearray | memoryview) -> bool:
 
 def extract_ember_pe_features(
     data: bytes | bytearray | memoryview,
+    *,
+    context: "PEExtractionContext | None" = None,
 ) -> dict[str, float]:
     """Extract the ordered EMBER2024 PE v3 vector from raw bytes.
 
     Raises ``ValueError`` for a buffer without an ``MZ`` signature so a
     non-PE upload can never be assigned a Win64 probability.  Deterministic:
     the same bytes produce the same vector on any platform.
+
+    With ``context`` the shared, parity-tested extractor substitutes streamed
+    byte statistics for the whole-buffer passes.  The emitted vector is
+    bit-identical to the standalone thrember extractor; only peak memory and
+    runtime differ.  Without a context every call behaves exactly as before.
     """
     raw = bytes(data)
     if not detect_pe(raw):
         raise ValueError("not a PE buffer (missing MZ signature)")
 
-    extractor = _extractor()
-    vector = extractor.feature_vector(raw)
+    if context is None:
+        vector = _extractor().feature_vector(raw)
+    else:
+        # The substitutions consult a thread-local published only for the
+        # duration of one synchronous call (same pattern as
+        # ``extract_universal_features``). Restore the previous value so a
+        # nested or failed call cannot leak state into later analyses.
+        from malguard.ml.universal_features import _CURRENT_ANALYSIS
+
+        previous = getattr(_CURRENT_ANALYSIS, "context", None)
+        _CURRENT_ANALYSIS.context = context
+        try:
+            # Let the shared pefile/byte statistics recognise the snapshot.
+            snapshot = context.data if context.data is raw else raw
+            vector = _shared_extractor().feature_vector(snapshot)
+        finally:
+            _CURRENT_ANALYSIS.context = previous
     if vector.shape != (len(EMBER_PE_FEATURE_NAMES),):
         raise AssertionError(
             f"EMBER PE extractor returned {vector.shape}; expected "

@@ -44,18 +44,26 @@ from __future__ import annotations
 
 import io
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pefile
 from signify.authenticode import SignedPEFile
+from signify.exceptions import (
+    AuthenticodeCounterSignerError,
+    AuthenticodeInconsistentDigestAlgorithmError,
+    AuthenticodeInvalidDigestError,
+    AuthenticodeNotSignedError,
+    AuthenticodeParseError,
+    AuthenticodeVerificationError,
+)
 
 from malguard.analyzers.pe.context import PEExtractionContext
 from malguard.common.utils.logger import get_logger
 from malguard.ml.pe_features import (
     DOS_HEADER_FIELDS,
-    OPTIONAL_HEADER_SCALARS,
 )
 
 logger = get_logger("pe_raw_record")
@@ -373,7 +381,9 @@ def _keyword_counts(joined: bytes) -> dict[str, int]:
     return counts
 
 
-def _strings(data: bytes, *, runs: list[bytes] | None = None) -> dict[str, Any]:
+def _strings(
+    data: bytes, *, runs: Sequence[bytes] | None = None
+) -> dict[str, Any]:
     """Printable-run statistics.
 
     ``printabledist`` is a 96-bin histogram over byte codes 0x20-0x7F, so it
@@ -388,16 +398,24 @@ def _strings(data: bytes, *, runs: list[bytes] | None = None) -> dict[str, Any]:
     ``avlength = printables / numstrings`` -- is exactly this function's own
     arithmetic, unchanged. Without ``runs`` the original local pass runs.
     """
+    segments: Sequence[bytes]
     if runs is None:
         segments = [m.group() for m in _STRING_RE.finditer(data)]
     else:
-        segments = list(runs)
+        # ``PrintableRuns`` is a lazy list[bytes]-compatible view; iterating it
+        # yields the same ``bytes`` slices without holding them all at once.
+        segments = runs
     if segments:
         joined = b"".join(segments)
-        printable = np.bincount(
-            np.frombuffer(joined, dtype=np.uint8).astype(np.int64) - PRINTABLE_LOW,
-            minlength=PRINTABLE_BINS,
-        )[:PRINTABLE_BINS]
+        # Chunked accumulation: the historical ``astype(np.int64)`` made an
+        # 8-byte-per-byte copy of the whole printable corpus before counting.
+        printable = np.zeros(PRINTABLE_BINS, dtype=np.int64)
+        flat = np.frombuffer(joined, dtype=np.uint8)
+        for start in range(0, flat.size, 1 << 20):
+            chunk = flat[start : start + (1 << 20)]
+            printable += np.bincount(
+                chunk - PRINTABLE_LOW, minlength=PRINTABLE_BINS
+            )[:PRINTABLE_BINS]
     else:
         joined = b""
         printable = np.zeros(PRINTABLE_BINS, dtype=np.int64)
@@ -434,6 +452,34 @@ def _flag_names(value: int, table: dict[str, int]) -> list[str]:
             if value & bit]
 
 
+#: Contract name -> ``pefile.OPTIONAL_HEADER`` attribute. pefile exposes the
+#: PascalCase specification names while the contract uses thrember's lowercase
+#: keys. Reading the contract names off the pefile object returned the ``0``
+#: default for every one of them, so every optional-header scalar (linker/OS/
+#: subsystem version, code and image sizes, entry point) was reported as zero --
+#: a PE that cannot exist, and not the vector the model was trained on.
+_OPTIONAL_HEADER_ATTRS: dict[str, str] = {
+    "sizeof_code": "SizeOfCode",
+    "sizeof_initialized_data": "SizeOfInitializedData",
+    "sizeof_uninitialized_data": "SizeOfUninitializedData",
+    "sizeof_stack_reserve": "SizeOfStackReserve",
+    "sizeof_stack_commit": "SizeOfStackCommit",
+    "sizeof_heap_reserve": "SizeOfHeapReserve",
+    "sizeof_heap_commit": "SizeOfHeapCommit",
+    "address_of_entrypoint": "AddressOfEntryPoint",
+    "base_of_code": "BaseOfCode",
+    "number_of_rvas_and_sizes": "NumberOfRvaAndSizes",
+    "major_linker_version": "MajorLinkerVersion",
+    "minor_linker_version": "MinorLinkerVersion",
+    "major_operating_system_version": "MajorOperatingSystemVersion",
+    "minor_operating_system_version": "MinorOperatingSystemVersion",
+    "major_subsystem_version": "MajorSubsystemVersion",
+    "minor_subsystem_version": "MinorSubsystemVersion",
+    "major_image_version": "MajorImageVersion",
+    "minor_image_version": "MinorImageVersion",
+}
+
+
 def _header(pe: pefile.PE) -> dict[str, Any]:
     """``dos``/``coff``/``optional`` blocks with thrember's value conventions."""
     dos = pe.DOS_HEADER
@@ -463,13 +509,20 @@ def _header(pe: pefile.PE) -> dict[str, Any]:
             "image_base": int(opt.ImageBase),
             "section_alignment": int(opt.SectionAlignment),
             "file_alignment": int(opt.FileAlignment),
-            "size_of_image": int(opt.SizeOfImage),
-            "size_of_headers": int(opt.SizeOfHeaders),
+            # thrember's key names: flatten_pe_features reads ``sizeof_image``
+            # and ``sizeof_headers``, not ``size_of_*``.
+            "sizeof_image": int(opt.SizeOfImage),
+            "sizeof_headers": int(opt.SizeOfHeaders),
             "checksum": int(opt.CheckSum),
             "dll_characteristics": _flag_names(
                 int(opt.DllCharacteristics), DLL_CHARACTERISTIC_BITS
             ),
-            **{field: int(getattr(opt, field, 0)) for field in OPTIONAL_HEADER_SCALARS},
+            **{
+                # ``getattr(..., 0)`` for odd optional headers; the attribute
+                # names themselves are fixed by the map above.
+                field: int(getattr(opt, attr, 0))
+                for field, attr in _OPTIONAL_HEADER_ATTRS.items()
+            },
         },
     }
 
@@ -678,7 +731,12 @@ def _chain_depth(certificates: list[Any]) -> int:
 def _authenticode(
     file_path: Path, coff_timestamp: int, data: bytes | None = None
 ) -> dict[str, Any]:
-    """The 8 Authenticode fields, parsed with :mod:`signify`.
+    """The 8 contract Authenticode fields, parsed with :mod:`signify`.
+
+    ``signature_integrity``, ``signature_reason``, ``signer_name`` and
+    ``program_name`` are display-only evidence added beside the contract
+    fields; the model's 8-field ``authenticode`` group is flattened from the
+    original keys and is unchanged.
 
     A file with no embedded signature yields an all-zero block, which is a
     *measured* absence -- the corpus carries exactly such records -- and not a
@@ -692,6 +750,24 @@ def _authenticode(
     M17: when the caller carries a bytes snapshot of the file (shared context),
     parsing reads from it in memory instead of reopening the file; the parse
     semantics of :class:`~signify.authenticode.SignedPEFile` are unchanged.
+
+    In addition to certificate metadata, this function verifies the
+    Authenticode signature against the file contents via
+    :meth:`signify.authenticode.SignedPEFile.verify`. Signature *presence*
+    (certificates embedded) and signature *integrity* (cryptographic digest
+    matches) are reported separately: a file may carry embedded certificates
+    yet have an invalid signature.
+
+    Verification results:
+
+    * ``valid`` -- ``SignedPEFile.verify()`` succeeded; every embedded
+      signature verifies against the file contents.
+    * ``invalid`` -- verification failed; the signature does not match the
+      file contents. ``signature_reason`` carries the specific reason
+      (e.g. ``invalid_digest``, ``certificate_error``).
+    * ``unverifiable`` -- verification could not complete due to an
+      unexpected error; ``signature_reason`` names the exception class.
+    * ``not_applicable`` -- no embedded signature was found.
     """
     unsigned = {
         "num_certs": 0,
@@ -702,6 +778,10 @@ def _authenticode(
         "chain_max_depth": 0,
         "latest_signing_time": 0,
         "signing_time_diff": 0,
+        "signature_integrity": "not_applicable",
+        "signature_reason": "not_applicable",
+        "signer_name": None,
+        "program_name": None,
     }
 
     try:
@@ -711,7 +791,39 @@ def _authenticode(
         else:
             handle = io.BytesIO(data)
         with handle:
-            signed_datas = list(SignedPEFile(handle).iter_signed_datas())
+            signed = SignedPEFile(handle)
+            signed_datas = list(signed.iter_signed_datas())
+
+            # Verify signature integrity against the file contents while the
+            # file handle is still open: SignedPEFile.verify() re-reads from
+            # the handle, so it must be called before the `with` block exits.
+            signature_integrity = "not_applicable"
+            signature_reason = "not_applicable"
+
+            try:
+                verified = signed.verify()
+                if verified:
+                    signature_integrity = "valid"
+                    signature_reason = "successful"
+            except AuthenticodeInvalidDigestError:
+                signature_integrity = "invalid"
+                signature_reason = "invalid_digest"
+            except AuthenticodeVerificationError:
+                signature_integrity = "invalid"
+                signature_reason = "certificate_error"
+            except AuthenticodeCounterSignerError:
+                signature_integrity = "invalid"
+                signature_reason = "countersigner_error"
+            except AuthenticodeInconsistentDigestAlgorithmError:
+                signature_integrity = "invalid"
+                signature_reason = "inconsistent_digest_algorithm"
+            except AuthenticodeParseError:
+                signature_integrity = "unverifiable"
+                signature_reason = "parse_error"
+            except Exception as exc:  # noqa: BLE001 - unexpected signify errors
+                signature_integrity = "unverifiable"
+                signature_reason = type(exc).__name__
+
     except Exception as exc:  # noqa: BLE001 - signify raises a wide range
         raise PEFeatureExtractionError(
             f"Authenticode could not be parsed for {file_path.name}: "
@@ -727,6 +839,8 @@ def _authenticode(
     no_countersigner = 0
     max_depth = 0
     latest = 0.0
+    program_names: list[str] = []
+    signer_names: list[str] = []
 
     for signed_data in signed_datas:
         certificates = list(getattr(signed_data, "certificates", []) or [])
@@ -739,10 +853,19 @@ def _authenticode(
                 self_signed = 1
 
         for signer in getattr(signed_data, "signer_infos", []) or []:
-            if not str(getattr(signer, "program_name", "") or ""):
+            program_name = str(getattr(signer, "program_name", "") or "")
+            if not program_name:
                 empty_program_name = 1
+            else:
+                program_names.append(program_name)
             if not _attr(signer, "countersigner"):
                 no_countersigner = 1
+
+            # The signer identity comes from the certificate named by the
+            # SignerInfo, never from the program name or chain position.
+            signer_cn = _common_name(_signer_subject(signed_data, signer) or "")
+            if signer_cn:
+                signer_names.append(signer_cn)
 
             for stamp in _signing_times(signer):
                 latest = max(latest, stamp)
@@ -758,7 +881,42 @@ def _authenticode(
         "chain_max_depth": max_depth,
         "latest_signing_time": latest,
         "signing_time_diff": (latest - coff_timestamp) if latest else 0,
+        "signature_integrity": signature_integrity,
+        "signature_reason": signature_reason,
+        # Display-only metadata, never model features, and never a guess:
+        # ``signer_name`` is the certificate CN of the actual signer,
+        # ``program_name`` is SpcSpOpusInfo's program description.
+        "signer_name": signer_names[0] if signer_names else None,
+        "program_name": program_names[0] if program_names else None,
     }
+
+
+def _signer_subject(signed_data: Any, signer: Any) -> str | None:
+    """Subject DN of the certificate that signed ``signer``'s data.
+
+    PKCS#7 ``SignerInfo`` names its certificate by issuer + serial number, so
+    that pair is matched against the embedded certificates. Position in the
+    chain is never assumed: the first embedded certificate is usually the root
+    CA, not the signer.
+    """
+    issuer = getattr(signer, "issuer", None)
+    serial = getattr(signer, "serial_number", None)
+    if issuer is None or serial is None:
+        return None
+    for cert in getattr(signed_data, "certificates", []) or []:
+        if (
+            getattr(cert, "serial_number", None) == serial
+            and getattr(cert, "issuer", None) == issuer
+        ):
+            subject = str(getattr(cert, "subject", "") or "")
+            return subject or None
+    return None
+
+
+def _common_name(subject: str) -> str | None:
+    """The ``CN=`` value of a formatted certificate subject, if any."""
+    match = re.search(r"(?:^|,\s*)CN=([^,]+)", subject)
+    return match.group(1).strip() if match else None
 
 
 def _signing_times(signer: Any) -> list[float]:
@@ -840,17 +998,17 @@ def build_pe_raw_record(
             ) from exc
 
     counts: np.ndarray | None = None
-    runs: list[bytes] | None = None
+    runs: Sequence[bytes] | None = None
     # Shared only when the snapshot matches the context's own bytes: shared
     # statistics and the shared pefile parse are context-owned and must never
     # mix with a different explicit snapshot.
     shared_ownership = context is not None and data is context.data
-    if shared_ownership:
+    if shared_ownership and context is not None:
         counts = context.byte_counts()
         runs = context.printable_runs()
 
     try:
-        if shared_ownership:
+        if shared_ownership and context is not None:
             pe = context.pefile_binary()
         else:
             pe = pefile.PE(data=data, fast_load=False)

@@ -17,10 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from malguard.analyzers.msi.package import inspect_msi_file
-from malguard.analyzers.msi.database import (
-    EXTENSION_STATUSES,
-    SHORTCUT_TARGET_CATEGORIES,
-)
+
 
 #: Log1p helper for unbounded counts.
 def _log1p(value: int | float) -> float:
@@ -46,12 +43,6 @@ def _bool_from_status(status: str | None) -> float:
 def _attempted_from_status(status: str | None) -> float:
     """1.0 when attempted (status not 'not_attempted'), else 0.0."""
     return 0.0 if status in (None, "not_attempted") else 1.0
-
-
-def _decode_bool(summary_attr: str) -> float:
-    """1.0 when the summary attribute indicates decoded, else 0.0."""
-    val = getattr(summary_attr, None) if False else None  # placeholder
-    return 0.0
 
 
 def extract_msi_ml_features(file_path: Path) -> dict[str, float]:

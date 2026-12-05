@@ -1,0 +1,1188 @@
+"""Bounded, asynchronous orchestration of analysis jobs.
+
+The API process keeps everything that is cheap and central -- status
+transitions, ML inference through the single
+:class:`malguard.ml.inference.InferenceService`, risk scoring and history
+persistence -- while the expensive, untrusted parsing is delegated to a
+supervised worker process (see :mod:`malguard.execution.pool`).
+
+Only this module submits work to the pool, so there is exactly one place where
+the bounded queue is enforced and exactly one place where an analysis can
+leave ``queued``.
+
+The blocking pipeline runs on a dedicated relay thread pool rather than on the
+event loop or on ``asyncio``'s default executor. That matters for two reasons:
+the event loop stays responsive (defect C6), and history writes, upload cleanup
+and capacity release still happen if the event loop goes away while a job is
+in flight -- a leaked reservation would otherwise wedge the queue.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import queue
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from config.settings import settings
+from malguard.api.analysis_store import analysis_store
+from malguard.common.constants import AnalysisStatus
+from malguard.common.types import AnalysisResult
+from malguard.common.utils.logger import get_logger
+from malguard.core.events import event_bus
+from malguard.core.exceptions import QueueAtCapacity
+from malguard.core.task_queue import task_queue
+from malguard.evidence.diagnostics import diagnose_features, failed_diagnostics
+from malguard.evidence.envelope import AnalysisEvidence
+from malguard.evidence.trace import (
+    DecisionTrace,
+    EventKind,
+    TraceStage,
+    failure_trace,
+)
+from malguard.execution.contracts import AnalysisJob, WorkerOutcome
+from malguard.execution.pool import WorkerPool, analysis_pool
+from malguard.ml.inference import InferenceService, UnsupportedFileType
+from malguard.ml.pe_subtypes import detect_pe_subtype
+from malguard.ml.schema import FeatureSchemaMismatch
+from malguard.monitoring.metrics import (
+    record_analysis_completed,
+    record_analysis_failed,
+    record_analysis_request,
+    record_feature_extraction_duration,
+    record_model_inference_duration,
+    record_prediction_error,
+    record_routing,
+)
+from malguard.risk.engine import risk_engine
+from malguard.risk.explainer import risk_explainer
+
+#: APK static inference through the experimental v0.3.0 candidate.
+#: The ``src`` directory is not a package, so it is added to sys.path lazily
+#: when the APK service is first needed. This keeps the executor importable
+#: without the experimental module on the path.
+_APK_INFERENCE_SERVICE = None
+
+#: Script static inference through the experimental v0.1.0 candidate.
+_SCRIPT_INFERENCE_SERVICE = None
+
+
+def _apk_inference_service():
+    """Lazily build the APK v0.3.0 inference service.
+
+    Kept as a module-level function rather than a constructor argument so the
+    executor can be constructed without pulling in the experimental module for
+    deployments that never scan APKs.
+    """
+    global _APK_INFERENCE_SERVICE
+    if _APK_INFERENCE_SERVICE is None:
+        import sys
+        from pathlib import Path
+
+        _src = str(Path(__file__).resolve().parents[3] / "src")
+        if _src not in sys.path:
+            sys.path.insert(0, _src)
+        from mobile.apk_inference import ApkInferenceService
+
+        _APK_INFERENCE_SERVICE = ApkInferenceService()
+    return _APK_INFERENCE_SERVICE
+
+
+def _script_inference_service():
+    """Lazily build the script v0.1.0 inference service.
+
+    Kept as a module-level function rather than a constructor argument so the
+    executor can be constructed without pulling in the experimental module for
+    deployments that never scan scripts.
+    """
+    global _SCRIPT_INFERENCE_SERVICE
+    if _SCRIPT_INFERENCE_SERVICE is None:
+        import sys
+        from pathlib import Path
+
+        _src = str(Path(__file__).resolve().parents[3] / "src")
+        if _src not in sys.path:
+            sys.path.insert(0, _src)
+        from mobile.script_inference import ScriptInferenceService
+
+        _SCRIPT_INFERENCE_SERVICE = ScriptInferenceService()
+    return _SCRIPT_INFERENCE_SERVICE
+
+logger = get_logger("execution.executor")
+
+#: Hard upper bound on relay threads. Real analysis concurrency is governed by
+#: :meth:`AnalysisExecutor.reserve`, which is capped by
+#: ``settings.max_concurrent_analyses + settings.max_queued_analyses``.
+MAX_RELAY_THREADS = 64
+
+#: How often the event loop picks up stage events emitted by a worker.
+STAGE_DRAIN_INTERVAL = 0.02
+
+#: File types whose analyzers produce universal-contract (EMBER2024) features;
+#: kept in step with the worker's own set.
+_CONTRACT_TYPES = frozenset({"pdf", "apk", "pe"})
+
+#: Worker stage-frame names this executor recognises, mapped to trace stages.
+_WORKER_STAGE_EVENTS = {"feature_extraction": TraceStage.FEATURE_EXTRACTION}
+
+#: Order of trace stages the executor is responsible for recording after the
+#: worker stages. Used only to mark stages a failed analysis never reached.
+_EXECUTOR_ORDER = (
+    TraceStage.FEATURE_EXTRACTION,
+    TraceStage.STRUCTURAL_VALIDATION,
+    TraceStage.EXTRACTION_PROVENANCE,
+    TraceStage.ML_PREDICTION,
+    TraceStage.RISK_ASSESSMENT,
+    TraceStage.FEATURE_DIAGNOSTICS,
+    TraceStage.VERDICT,
+)
+
+
+class _AnalysisFailure(Exception):
+    """Carries the in-flight decision trace out of a failed analysis.
+
+    The terminal failure payload is byte-identical to the pre-M11 one; this
+    only lets the already-recorded observations travel with it instead of
+    being lost at exactly the point where they matter most.
+    """
+
+    def __init__(self, cause: BaseException, trace: DecisionTrace) -> None:
+        super().__init__(str(cause))
+        self.cause = cause
+        self.trace = trace
+
+
+def _failure_kind(exc: BaseException) -> str:
+    """Stable classification of a pipeline failure for trace detail only."""
+    if isinstance(exc, _WorkerRejection):
+        # Preserve the stage that classified it (pool supervision code or the
+        # worker's own catch-all): used for observability only.
+        return exc.worker_error_kind
+    if isinstance(exc, FileNotFoundError):
+        return "missing_upload"
+    return type(exc).__name__
+
+
+class _WorkerRejection(RuntimeError):
+    """A worker outcome the executor could not turn into features.
+
+    Carries the *supervising stage's own* classification so the failed
+    record can say whether the upload vanished (``missing_upload``), the
+    routed type has no analyzer (``unsupported``), the analyzer crashed
+    (``analyzer_error``), or pool supervision ended the job (``timeout`` /
+    ``memory`` / ``crash`` / ``unavailable``) -- instead of collapsing every
+    case into one opaque runtime error string.
+    """
+
+    def __init__(self, message: str, worker_error_kind: str | None) -> None:
+        super().__init__(message)
+        self.worker_error_kind = worker_error_kind or "analysis"
+
+
+def _derived_verdict(ml_result) -> str:
+    """The verdict the result-about-to-be-saved will carry.
+
+    Mirrors ``AnalysisResult.verdict`` arithmetic (completed + prediction).
+    Named "derived" deliberately: the trace records what is already decided,
+    and this field must never feed back into the decision.
+    """
+    if ml_result is None:
+        return "inconclusive"
+    return "malicious" if ml_result.prediction == 1 else "benign"
+
+
+def _record_skipped_stages(trace: DecisionTrace, progress: int) -> None:
+    """Record stages a failed analysis honestly never reached.
+
+    Everything after ``progress`` in the executor's own stage order gets a
+    ``not_run`` event with the observed failure as its reason context. This
+    is derived metadata about the *pipeline*, labelled as such, never a
+    fabricated stage outcome. Stages that already carry an event (e.g. an
+    extraction whose stage frame arrived before a pool-level kill) are left
+    alone: the trace must not contradict its own earlier observations.
+    """
+    already_recorded = {event.stage for event in trace.events}
+    for stage in _EXECUTOR_ORDER[progress:]:
+        if stage in already_recorded:
+            continue
+        trace.stage_not_run(stage, "analysis ended earlier", after_stage="failure")
+
+
+def cleanup_upload(path: Path) -> None:
+    """Best-effort removal of an uploaded file. Never raises."""
+    try:
+        if path.exists():
+            path.unlink()
+        logger.debug("Cleaned up %s", path)
+    except Exception:
+        logger.warning("Failed to delete %s", path)
+
+
+@dataclass(frozen=True)
+class JobContext:
+    safe_name: str
+    file_hash: str
+    size: int
+    started_at: datetime
+
+
+class AnalysisExecutor:
+    def __init__(self, pool: WorkerPool | None = None) -> None:
+        self._pool = pool or analysis_pool
+        self._lock = threading.Lock()
+        self._in_flight = 0
+        self._relay = ThreadPoolExecutor(
+            max_workers=MAX_RELAY_THREADS, thread_name_prefix="malguard-relay"
+        )
+        self.inference_service = InferenceService()
+
+    def refresh_models(self) -> None:
+        """Make this API process observe a lifecycle change it just made.
+
+        Inference runs in this process (``self.inference_service``); analysis
+        workers only parse and never hold a model. A second API process still
+        needs the same call or a restart -- see ``InferenceService.refresh``.
+        """
+        try:
+            self.inference_service.refresh()
+            # Increment the generation counter to notify other API processes
+            from malguard.ml.model_refresh import increment_generation
+
+            new_generation = increment_generation()
+            # Record the generation change
+            from malguard.monitoring.metrics import record_refresh_generation_change
+
+            record_refresh_generation_change(new_generation)
+        except Exception:  # noqa: BLE001 - refresh failures shouldn't break the API
+            from malguard.monitoring.metrics import record_registry_refresh_failure
+
+            record_registry_refresh_failure()
+            logger.exception("Model refresh failed")
+            raise
+
+    # ------------------------------------------------------------- capacity
+
+    @property
+    def capacity(self) -> int:
+        workers = max(1, settings.max_concurrent_analyses)
+        queued = max(0, settings.max_queued_analyses)
+        return workers + queued
+
+    @property
+    def in_flight(self) -> int:
+        with self._lock:
+            return self._in_flight
+
+    def reserve(self) -> None:
+        """Claim a slot. Raises :class:`QueueAtCapacity` when the queue is full."""
+        with self._lock:
+            if self._in_flight >= self.capacity:
+                raise QueueAtCapacity(self._in_flight, self.capacity)
+            self._in_flight += 1
+
+    def release(self) -> None:
+        with self._lock:
+            if self._in_flight > 0:
+                self._in_flight -= 1
+
+    async def wait_idle(self, timeout: float = 30.0) -> bool:
+        """Wait, bounded, for every reserved job to reach a terminal state.
+
+        Called during application shutdown, and *before* the database engine is
+        disposed. The ordering matters: a job that is mid-write when the engine
+        is disposed is a job whose result may be lost or written through a pool
+        that is being torn down, and on Windows it also leaves the database file
+        locked, which stops the file from being removed or replaced.
+
+        Bounded rather than unbounded on purpose -- a wedged sample must not be
+        able to stop the process from exiting. Returns whether the executor
+        actually went idle, so the caller can disclose it rather than assume it.
+        """
+        deadline = time.monotonic() + timeout
+        while self.in_flight > 0:
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(0.05)
+        return True
+
+    # -------------------------------------------------------------- dispatch
+
+    def launch(self, job: AnalysisJob, context: JobContext) -> asyncio.Task:
+        """Schedule ``job``. ``reserve()`` must already have been called."""
+        return asyncio.get_running_loop().create_task(
+            self._run(job, context), name=f"analysis:{job.analysis_id}"
+        )
+
+    async def _run(self, job: AnalysisJob, context: JobContext) -> None:
+        """Publish the lifecycle start, then relay the blocking pipeline.
+
+        Stage events are drained from a thread-safe queue so that no coroutine
+        is ever created off the event loop.
+        """
+        topic = f"analysis:{job.analysis_id}"
+        stages: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
+
+        try:
+            await task_queue.start_task(job.analysis_id)
+            analysis_store.set_status(job.analysis_id, AnalysisStatus.PROCESSING.value)
+            await event_bus.publish(
+                topic,
+                {"event": "started", "status": "processing", "analysis_id": job.analysis_id},
+            )
+            future = self._relay.submit(self._execute, job, context, stages)
+        except BaseException:
+            self.release()
+            await asyncio.get_running_loop().run_in_executor(
+                self._relay, cleanup_upload, Path(job.storage_path)
+            )
+            raise
+
+        payload_future = asyncio.wrap_future(future)
+        while True:
+            await self._drain_stages(topic, stages)
+            done, _ = await asyncio.wait({payload_future}, timeout=STAGE_DRAIN_INTERVAL)
+            if done:
+                break
+        await self._drain_stages(topic, stages)
+
+        payload = payload_future.result()
+        if payload.get("status") == AnalysisStatus.COMPLETED.value:
+            await task_queue.complete_task(job.analysis_id)
+        else:
+            await task_queue.fail_task(job.analysis_id)
+        await event_bus.publish(topic, payload)
+
+    async def _drain_stages(self, topic: str, stages: queue.SimpleQueue[dict[str, Any]]) -> None:
+        while True:
+            try:
+                payload = stages.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                await event_bus.publish(topic, payload)
+            except Exception:  # pragma: no cover - bus is in-process only
+                logger.debug("stage event dropped for %s", topic)
+
+    # ------------------------------------------------------------- pipeline
+
+    def _execute(
+        self,
+        job: AnalysisJob,
+        context: JobContext,
+        stages: queue.SimpleQueue[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Blocking analysis pipeline. Never raises; always releases capacity."""
+        try:
+            return self._analyze(job, context, stages)
+        except _AnalysisFailure as failure:
+            logger.warning("Analysis %s failed: %s", job.analysis_id, failure.cause)
+            return self._terminal_failure(job, context, failure.cause, failure.trace)
+        except Exception as exc:  # noqa: BLE001 - one job must never kill a thread
+            logger.exception("Analysis %s failed", job.analysis_id)
+            return self._terminal_failure(job, context, exc, failure_trace(job.analysis_id, exc))
+        finally:
+            cleanup_upload(Path(job.storage_path))
+            self.release()
+
+    def _terminal_failure(
+        self,
+        job: AnalysisJob,
+        context: JobContext,
+        exc: BaseException,
+        trace: DecisionTrace,
+    ) -> dict[str, Any]:
+        """The failed-terminal payload, with the failure recorded honestly."""
+        payload = {
+            "event": "done",
+            "status": AnalysisStatus.FAILED.value,
+            "analysis_id": job.analysis_id,
+            "error": str(exc) or type(exc).__name__,
+        }
+        try:
+            analysis_store.save(
+                job.analysis_id,
+                self._failed_result(job, context, exc, trace=trace),
+            )
+        except Exception:  # pragma: no cover - history write itself failed
+            logger.exception("could not persist failure for %s", job.analysis_id)
+        return payload
+
+    def _analyze(
+        self,
+        job: AnalysisJob,
+        context: JobContext,
+        stages: queue.SimpleQueue[dict[str, Any]],
+    ) -> dict[str, Any]:
+        trace = DecisionTrace(job.analysis_id)
+        progress = 0
+        outcome: WorkerOutcome | None = None
+        ml_result = None
+        ml_error: str | None = None
+        ml_outcome = "unavailable"
+        features: dict[str, Any] = {}
+        risk_result = risk_engine.compute({}, None)
+        explanation = ""
+        diagnostics = None
+        pe_subtype: str | None = None
+        try:
+            trace.record(
+                TraceStage.SUBMITTED,
+                EventKind.INFO,
+                "analysis job dispatched",
+                file_type=job.file_type,
+                file_size=job.file_size,
+            )
+            # Record analysis request
+            record_analysis_request(job.file_type)
+            start_time = time.monotonic()
+            outcome = self._pool.run_job(job, self._stage_collector(stages))
+            self._record_worker_stages(trace, outcome)
+            features = self._require_features(outcome, job)
+            progress = 3
+
+            # Record feature extraction duration
+            record_feature_extraction_duration(time.monotonic() - start_time)
+            inference_start = time.monotonic()
+
+            ml_result, ml_error, ml_outcome = self._predict(
+                features, job.file_type, job.file_name, job.storage_path
+            )
+            inference_duration = time.monotonic() - inference_start
+            self._record_ml_outcome(trace, ml_outcome, ml_result, ml_error)
+            pe_subtype = self._pe_subtype(features, job.file_type)
+            stages.put({"event": "stage", "stage": "ml_prediction"})
+            progress = 4
+
+            # Record model inference metrics. A withheld prediction is a policy
+            # outcome and is not an error; an unavailable one is, and is counted
+            # so a model/serving failure is visible instead of silently producing
+            # inconclusive verdicts.
+            if ml_result is not None:
+                record_model_inference_duration(
+                    inference_duration,
+                    ml_result.model_name,
+                    ml_result.model_version,
+                )
+                record_routing(ml_result.model_name)
+            elif ml_outcome == "unavailable":
+                record_prediction_error("inference_unavailable")
+
+            risk_result, explanation = self._score(features, ml_result)
+            self._record_risk(trace, risk_result)
+            stages.put({"event": "stage", "stage": "risk_assessment"})
+            progress = 5
+
+            diagnostics = self._diagnose(features, job.file_type, outcome.extraction)
+            self._record_diagnostics(trace, diagnostics)
+            progress = 6
+        except _AnalysisFailure:
+            raise
+        except Exception as exc:  # noqa: BLE001 - reported, never propagated
+            _record_skipped_stages(trace, progress)
+            trace.record(
+                TraceStage.ANALYSIS,
+                EventKind.FAILED,
+                "analysis failed",
+                error_kind=_failure_kind(exc),
+                reason=str(exc) or type(exc).__name__,
+            )
+            raise _AnalysisFailure(exc, trace) from exc
+
+        # The envelope is observability metadata; its failure must never turn
+        # a completed detection into a failed analysis.
+        try:
+            evidence = self._build_evidence(
+                job,
+                trace,
+                outcome,
+                ml_outcome,
+                ml_result,
+                ml_error,
+                risk_result,
+                diagnostics,
+            )
+        except Exception:  # noqa: BLE001 - metadata, detected, never fatal
+            logger.exception(
+                "evidence envelope could not be constructed for %s",
+                job.analysis_id,
+            )
+            evidence = None
+            trace.record(
+                TraceStage.ANALYSIS,
+                EventKind.FAILED,
+                "evidence envelope could not be constructed (the analysis itself is unaffected)",
+            )
+
+        trace.record(
+            TraceStage.VERDICT,
+            EventKind.COMPLETED,
+            "result constructed",
+            verdict=_derived_verdict(ml_result),
+        )
+
+        analysis_result = AnalysisResult(
+            file_name=context.safe_name,
+            file_type=job.file_type,
+            sha256=context.file_hash,
+            file_size=context.size,
+            is_malicious=ml_result.prediction == 1 if ml_result else None,
+            ml_result=ml_result,
+            risk_result=risk_result,
+            explanation=explanation,
+            features=features,
+            started_at=context.started_at,
+            completed_at=datetime.now(timezone.utc),
+            status=AnalysisStatus.COMPLETED.value,
+            ml_error=ml_error,
+            pe_subtype=pe_subtype,
+            # M10/M11 in-memory provenance: carried on the result object
+            # only, never persisted to the database schema (outstanding
+            # decision).
+            structural_validation=outcome.structural if outcome else None,
+            extraction_provenance=outcome.extraction if outcome else None,
+            feature_diagnostics=diagnostics.as_dict() if diagnostics else None,
+            analysis_trace=trace.as_dict(),
+            analysis_evidence=(evidence.as_dict() if evidence is not None else None),
+        )
+        self._attach_consistency(analysis_result, job.analysis_id)
+        analysis_store.save(job.analysis_id, analysis_result)
+        # Record successful completion metrics
+        record_analysis_completed(time.monotonic() - start_time)
+        return {
+            "event": "done",
+            "status": AnalysisStatus.COMPLETED.value,
+            "analysis_id": job.analysis_id,
+        }
+
+    def _failed_result(
+        self,
+        job: AnalysisJob,
+        context: JobContext,
+        exc: BaseException,
+        trace: DecisionTrace | None = None,
+    ) -> AnalysisResult:
+        # Record failure metrics
+        record_analysis_failed(_failure_kind(exc))
+        failed = AnalysisResult(
+            file_name=context.safe_name,
+            file_type=job.file_type,
+            sha256=context.file_hash,
+            file_size=context.size,
+            is_malicious=None,
+            ml_result=None,
+            risk_result=risk_engine.compute({}, None),
+            explanation="",
+            features={},
+            started_at=context.started_at,
+            completed_at=datetime.now(timezone.utc),
+            error=str(exc) or type(exc).__name__,
+            status=AnalysisStatus.FAILED.value,
+            ml_error=None,
+            # The failure trace travels with the failed record so an honest
+            # "why did this fail" answer is possible; no evidence sections are
+            # attached because no evidence sections were produced.
+            analysis_trace=trace.as_dict() if trace is not None else None,
+        )
+        self._attach_consistency(failed, job.analysis_id)
+        return failed
+
+    @staticmethod
+    def _attach_consistency(result: AnalysisResult, analysis_id: str) -> None:
+        """Attach the M13 WS-B consistency report (in-memory field).
+
+        Diagnostics never affect the outcome: a consistency-pass failure is
+        logged and skipped, never turned into an analysis failure.
+        """
+        try:
+            from malguard.evidence.consistency import consistency_payload
+
+            result.consistency_report = consistency_payload(result, analysis_id)
+        except Exception:  # noqa: BLE001 - metadata, detected, never fatal
+            logger.exception(
+                "consistency check failed for %s (analysis outcome unaffected)",
+                analysis_id,
+            )
+
+    # -------------------------------------------------------------- internals
+
+    @staticmethod
+    def _stage_collector(stages: queue.SimpleQueue[dict[str, Any]]):
+        def record(stage: str) -> None:
+            stages.put({"event": "stage", "stage": stage})
+
+        return record
+
+    @staticmethod
+    def _require_features(outcome: WorkerOutcome, job: AnalysisJob) -> dict[str, Any]:
+        if outcome.ok:
+            logger.debug(
+                "analysis %s finished in %.3fs (worker pid=%s)",
+                job.analysis_id,
+                outcome.elapsed_seconds,
+                outcome.worker_pid,
+            )
+            return outcome.features
+        kind = outcome.error_kind or "analysis"
+        logger.warning(
+            "analysis %s rejected by the worker (%s): %s",
+            job.analysis_id,
+            kind,
+            outcome.error,
+        )
+        raise _WorkerRejection(outcome.error or f"analysis {kind}", worker_error_kind=kind)
+
+    def _predict(
+        self,
+        features: dict[str, Any],
+        file_type: str,
+        file_name: str,
+        storage_path: str | None = None,
+    ) -> tuple[Any, str | None, str]:
+        """Score the upload, or record why ML declined to.
+
+        Returns ``(ml_result, ml_error, outcome)`` where ``outcome`` is one of
+        ``"predicted"``, ``"withheld"`` (a compatibility/policy refusal: the
+        format or subtype is outside the model's validated population, the
+        candidate is inactive, or the schema does not match) or
+        ``"unavailable"`` (an unexpected inference failure). The distinction
+        is honest trace metadata; the returned values behave exactly as
+        before.
+
+        PE uploads are routed by **subtype**, not by feature contract. The
+        historical path resolves the ``universal`` contract and answers anything
+        it was fitted against; for PE that answer was never backed by a
+        per-subtype measurement, so ``pe`` is passed explicitly and
+        :class:`~malguard.ml.inference.InferenceService` asks which registered
+        model carries a capability record covering the subtype actually detected.
+        ELF uploads are routed to the dedicated ELF model family. APK uploads
+        are routed to the experimental v0.3.0 APK inference service, which
+        performs its own LAMDA feature extraction via apktool 2.9.3 and scores
+        with the frozen v0.3.0 XGBoost booster. Every other file type uses the
+        universal contract.
+        """
+        if file_type == "apk":
+            return self._predict_apk(storage_path, file_name)
+        if file_type == "script":
+            return self._predict_script(storage_path, file_name)
+        if file_type == "legacy_office":
+            return self._predict_legacy_office(storage_path, file_name)
+        if file_type == "pe":
+            target = "pe"
+        elif file_type == "elf":
+            target = "elf"
+        else:
+            target = "universal"
+        try:
+            return (
+                self.inference_service.predict(
+                    features, file_type=file_type, target_analyzer=target
+                ),
+                None,
+                "predicted",
+            )
+        except (UnsupportedFileType, FeatureSchemaMismatch) as exc:
+            logger.info("ML prediction withheld for %s (%s): %s", file_name, file_type, exc)
+            return None, str(exc), "withheld"
+        except Exception as exc:  # noqa: BLE001 - reported as an inconclusive run
+            logger.warning(
+                "ML prediction unavailable for %s (%s): %s",
+                file_name,
+                file_type,
+                f"{type(exc).__name__}: {exc}",
+            )
+            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+
+    def _predict_apk(
+        self, storage_path: str | None, file_name: str
+    ) -> tuple[Any, str | None, str]:
+        """Score an APK upload with the experimental v0.3.0 APK inference service.
+
+        The APK service performs its own LAMDA feature extraction via apktool
+        2.9.3, so the worker's extracted features are not used for ML inference.
+        The storage path is required; without it the APK cannot be scored.
+        """
+        if not storage_path:
+            logger.warning("APK analysis has no storage path: %s", file_name)
+            return None, "no storage path for APK analysis", "unavailable"
+        try:
+            service = _apk_inference_service()
+            result = service.analyze(Path(storage_path))
+        except Exception as exc:  # noqa: BLE001 - service failure is reported
+            logger.warning(
+                "APK inference service unavailable for %s: %s", file_name, exc
+            )
+            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+
+        if result.status == "completed" and result.prediction != "Inconclusive":
+            from malguard.common.types import MLResult
+
+            ml_result = MLResult(
+                prediction=1 if result.prediction == "Suspicious" else 0,
+                confidence=result.probability,
+                model_name=result.model,
+                model_version=result.model_version,
+                feature_importance={},
+                feature_importance_kind="unknown",
+                feature_importance_scope="global",
+                local_explanation=None,
+                feature_schema_id="apk_lamda_v030",
+                schema_id="apk_lamda_v030",
+                active_features=result.active_features,
+                feature_count=result.feature_count,
+            )
+            logger.info(
+                "APK v0.3.0 scored %s: probability=%.4f threshold=%.4f prediction=%s",
+                file_name,
+                result.probability,
+                result.threshold,
+                result.prediction,
+            )
+            return ml_result, None, "predicted"
+
+        # Inconclusive (e.g. zero active features) or failed.
+        ml_error = result.error or result.ml_error or "APK analysis produced no verdict"
+        outcome = "withheld" if result.status == "completed" else "unavailable"
+        logger.info("APK v0.3.0 withheld for %s: %s", file_name, ml_error)
+        return None, ml_error, outcome
+
+    def _predict_script(
+        self, storage_path: str | None, file_name: str
+    ) -> tuple[Any, str | None, str]:
+        """Score a script upload with the experimental v0.1.0 script inference service.
+
+        The script service performs its own static feature extraction from the
+        raw bytes, so the worker's extracted features are not used for ML
+        inference. The storage path is required; without it the script cannot
+        be scored.
+        """
+        if not storage_path:
+            logger.warning("Script analysis has no storage path: %s", file_name)
+            return None, "no storage path for script analysis", "unavailable"
+        try:
+            service = _script_inference_service()
+            result = service.analyze(Path(storage_path))
+        except Exception as exc:  # noqa: BLE001 - service failure is reported
+            logger.warning(
+                "Script inference service unavailable for %s: %s", file_name, exc
+            )
+            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+
+        if result.status == "completed" and result.prediction != "Inconclusive":
+            from malguard.common.types import MLResult
+
+            ml_result = MLResult(
+                prediction=1 if result.prediction == "Suspicious" else 0,
+                confidence=result.probability,
+                model_name=result.model,
+                model_version=result.model_version,
+                feature_importance={},
+                feature_importance_kind="unknown",
+                feature_importance_scope="global",
+                local_explanation=None,
+                feature_schema_id="script_static_v0.1.0",
+                schema_id="script_static_v0.1.0",
+                active_features=result.active_features,
+                feature_count=result.feature_count,
+                detected_language=result.detected_language,
+                language_eligible=result.language_eligible,
+            )
+            logger.info(
+                "Script v0.1.0 scored %s: probability=%.4f threshold=%.4f prediction=%s language=%s",
+                file_name,
+                result.probability,
+                result.threshold,
+                result.prediction,
+                result.detected_language,
+            )
+            return ml_result, None, "predicted"
+
+        # Inconclusive or failed.
+        ml_error = result.error or result.ml_error or "Script analysis produced no verdict"
+        outcome = "withheld" if result.status == "completed" else "unavailable"
+        logger.info("Script v0.1.0 withheld for %s: %s", file_name, ml_error)
+        return None, ml_error, outcome
+
+    def _predict_legacy_office(
+        self, storage_path: str | None, file_name: str
+    ) -> tuple[Any, str | None, str]:
+        """Score a legacy Excel (.xls) upload with the active legacy-office model.
+
+        The active model is resolved through the production model registry and
+        loaded by its existing loading mechanism (hash-verified sidecar-bound
+        artifact). Features come from the existing static document-malware
+        extractor (``malguard.ml.document_malware_features``), producing exactly
+        the canonical 88 measured keys of the document_malware schema
+        (21ea8c11811f05a1) in canonical order. The model's frozen
+        validation-selected threshold is read from its own sidecar and applied
+        unchanged; it is never modified here.
+
+        Only ``.xls`` uploads are scored. ``.doc`` and ``.ppt`` are outside the
+        model's validated population and are withheld (static analysis only),
+        so they can never be routed to this model by extension confusion.
+        Inference failures degrade to ``unavailable`` / ``withheld`` outcomes;
+        they never raise out of the analysis.
+        """
+        if not storage_path:
+            logger.warning("Legacy-office analysis has no storage path: %s", file_name)
+            return None, "no storage path for legacy-office analysis", "unavailable"
+        suffix = Path(file_name).suffix.lower()
+        if suffix != ".xls":
+            # Extension-level gate: the approved model is Excel-only. .doc/.ppt
+            # remain static-only and must never reach this model.
+            logger.info(
+                "Legacy-office ML withheld for %s: extension %r is outside the "
+                "legacy Excel model's validated population (.xls only)",
+                file_name,
+                suffix,
+            )
+            return (
+                None,
+                "legacy Excel model scores .xls files only; "
+                f"{suffix or 'extensionless'} files are statically analysed only",
+                "withheld",
+            )
+        try:
+            from malguard.ml.model_refresh import maybe_refresh_on_generation_change
+
+            maybe_refresh_on_generation_change(self.inference_service)
+            # Compatibility gate (raises UnsupportedFileType without a record).
+            self.inference_service.check("legacy_office", "legacy_office")
+            from malguard.ml.document_malware_features import (
+                extract_document_malware_features,
+            )
+
+            features = extract_document_malware_features(
+                Path(storage_path).read_bytes()
+            )
+            engine = self.inference_service.engine
+            record = engine.registry.get_active_for_analyzer("legacy_office")
+            if record is None:
+                logger.info("no active legacy Excel model; ML withheld for %s", file_name)
+                return None, "no active legacy Excel model registered", "withheld"
+            threshold = self._legacy_excel_threshold(record)
+            if threshold is None:
+                # Fail closed: a model without a usable declared threshold must
+                # not fall back to the estimator's default decision rule.
+                logger.warning(
+                    "active legacy Excel model %s v%s declares no usable "
+                    "threshold; ML withheld for %s",
+                    record.name,
+                    record.version,
+                    file_name,
+                )
+                return (
+                    None,
+                    "active legacy Excel model declares no usable threshold",
+                    "withheld",
+                )
+            result = engine.predict(
+                features,
+                model_name=record.name,
+                model_version=record.version,
+                enforce_pe_subtypes=False,
+            )
+            if result.confidence is None:
+                return None, "legacy Excel model produced no probability", "unavailable"
+            # Apply the frozen validation-selected threshold, unchanged.
+            result.prediction = int(result.confidence >= threshold)
+            result.threshold = threshold
+            logger.info(
+                "Legacy Excel model %s v%s scored %s: probability=%.4f "
+                "threshold=%.4f prediction=%s",
+                record.name,
+                record.version,
+                file_name,
+                result.confidence,
+                threshold,
+                result.prediction,
+            )
+            return result, None, "predicted"
+        except (UnsupportedFileType, FeatureSchemaMismatch) as exc:
+            logger.info("ML prediction withheld for %s (legacy_office): %s", file_name, exc)
+            return None, str(exc), "withheld"
+        except Exception as exc:  # noqa: BLE001 - reported as an inconclusive run
+            logger.warning(
+                "ML prediction unavailable for %s (legacy_office): %s",
+                file_name,
+                f"{type(exc).__name__}: {exc}",
+            )
+            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+
+    @staticmethod
+    def _legacy_excel_threshold(record) -> float | None:
+        """The frozen threshold declared by the active legacy Excel model.
+
+        Read from the model's own sidecar in the production registry (the same
+        file the registry integrity-verified the artifact against), so the
+        decision rule lives with the model it belongs to and is never hardcoded
+        or adjusted at serving time.
+        """
+        import json as _json
+
+        try:
+            sidecar = Path(record.file_path).with_suffix(".json")
+            meta = _json.loads(sidecar.read_text(encoding="utf-8-sig"))
+            threshold = meta.get("threshold")
+            if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
+                return None
+            value = float(threshold)
+            return value if 0.0 <= value <= 1.0 else None
+        except Exception:  # noqa: BLE001 - fail closed on any sidecar problem
+            return None
+
+    @staticmethod
+    def _pe_subtype(features: dict[str, Any], file_type: str) -> str | None:
+        """The PE subtype of this upload, or ``None`` if it is not a PE.
+
+        Recomputed from the extracted features rather than read back from the
+        routing decision, so it is present on exactly the same inputs whether or
+        not a model was selected -- including the refusal case, where naming the
+        subtype is the most useful thing the UI can do. Returns ``None`` for a PE
+        whose subtype cannot be determined, because a UI that guesses here would
+        be the same defect this change exists to remove.
+        """
+        if file_type != "pe":
+            return None
+        try:
+            return detect_pe_subtype(features).subtype.value
+        except Exception:  # noqa: BLE001 - a naming failure must not fail the job
+            logger.debug("PE subtype detection failed for this upload", exc_info=True)
+            return None
+
+    @staticmethod
+    def _score(features: dict[str, Any], ml_result):
+        risk_result = risk_engine.compute(features, ml_result)
+        return risk_result, risk_explainer.explain(risk_result)
+
+    # --------------------------------------------------- trace recording
+
+    @staticmethod
+    def _record_worker_stages(trace: DecisionTrace, outcome: WorkerOutcome) -> None:
+        """Record what the worker actually reported, nothing more.
+
+        Worker stage frames are observed completed-stage facts. Structural and
+        provenance evidence only exist when the frame carried a decodable
+        record; anything else is recorded as absent-with-reason rather than
+        guessed into shape.
+        """
+        trace.record(
+            TraceStage.WORKER_DISPATCH,
+            EventKind.COMPLETED,
+            "worker reported a result",
+            elapsed_seconds=round(outcome.elapsed_seconds, 3),
+            ok=outcome.ok,
+            **({"error_kind": outcome.error_kind} if not outcome.ok else {}),
+        )
+        for stage_name in outcome.stages:
+            stage = _WORKER_STAGE_EVENTS.get(stage_name)
+            if stage is not None:
+                trace.record(stage, EventKind.COMPLETED, "observed worker stage frame")
+            else:
+                trace.record(
+                    TraceStage.ANALYSIS,
+                    EventKind.INFO,
+                    "observed unrecognised worker stage frame",
+                    stage_name=stage_name,
+                )
+        structural = outcome.structural
+        if structural is None:
+            trace.stage_not_run(
+                TraceStage.STRUCTURAL_VALIDATION,
+                "worker reported no structural evidence",
+                after_stage="worker",
+            )
+        elif structural.get("status") is not None:
+            trace.record(
+                TraceStage.STRUCTURAL_VALIDATION,
+                EventKind.COMPLETED,
+                "structural evidence recorded",
+                structural_status=str(structural.get("status")),
+                complete=bool(structural.get("complete", False)),
+                downstream_eligible=bool(structural.get("downstream_eligible", False)),
+            )
+        extraction = outcome.extraction
+        if extraction is None:
+            trace.stage_not_run(
+                TraceStage.EXTRACTION_PROVENANCE,
+                "worker reported no extraction provenance",
+                after_stage="worker",
+            )
+        elif extraction.get("status") is not None:
+            status = str(extraction.get("status"))
+            kind = EventKind.FAILED if status == "failed" else EventKind.COMPLETED
+            detail = {"extraction_status": status}
+            error = extraction.get("extraction_error")
+            if error:
+                detail["extraction_error"] = error
+            trace.record(
+                TraceStage.EXTRACTION_PROVENANCE,
+                kind,
+                "extraction provenance recorded",
+                **detail,
+            )
+
+    @staticmethod
+    def _record_ml_outcome(
+        trace: DecisionTrace, outcome: str, ml_result, ml_error: str | None
+    ) -> None:
+        """Record the single inference decision and its outcome.
+
+        ``withheld`` (the model's population/compatibility gate declined) is
+        deliberately distinct from ``unavailable`` (an unexpected failure) and
+        from ``not_run`` (the analysis never reached inference).
+        """
+        detail: dict[str, Any] = {}
+        if ml_result is not None:
+            detail.update(
+                {
+                    "prediction": ml_result.prediction,
+                    "confidence": round(ml_result.confidence, 6),
+                    "model_name": ml_result.model_name,
+                    "model_version": ml_result.model_version,
+                    "schema_id": ml_result.schema_id,
+                }
+            )
+        if ml_error:
+            detail["ml_error"] = ml_error
+        kind = {
+            "predicted": EventKind.COMPLETED,
+            "withheld": EventKind.WITHHELD,
+            "unavailable": EventKind.UNAVAILABLE,
+        }.get(outcome, EventKind.INFO)
+        trace.record(
+            TraceStage.ML_PREDICTION,
+            kind,
+            f"inference outcome: {outcome}",
+            **detail,
+        )
+
+    @staticmethod
+    def _record_risk(trace: DecisionTrace, risk_result) -> None:
+        """Record the risk engine's output. Arithmetic untouched by the trace.
+
+        A ``0.0`` score with an ``inconclusive`` level is recorded as exactly
+        that (an unscored analysis), never as a measured low risk.
+        """
+        trace.record(
+            TraceStage.RISK_ASSESSMENT,
+            EventKind.COMPLETED,
+            "risk assessment produced",
+            score=risk_result.score,
+            level=risk_result.level,
+            factor_count=len(risk_result.breakdown),
+            score_basis=risk_result.score_basis,
+        )
+
+    @staticmethod
+    def _record_diagnostics(trace: DecisionTrace, diagnostics) -> None:
+        """Record the diagnostics outcome; a stages crash was already caught.
+
+        ``diagnostics_failed`` in the report is the honest marker for a
+        diagnostics-generation crash, not a clean-but-empty run.
+        """
+        detail: dict[str, Any] = {"warnings": ",".join(diagnostics.warnings)}
+        if diagnostics.diagnostics_failed:
+            kind = EventKind.FAILED
+            detail["reason"] = diagnostics.diagnostics_failure
+        else:
+            kind = EventKind.COMPLETED
+        trace.record(
+            TraceStage.FEATURE_DIAGNOSTICS,
+            kind,
+            "feature diagnostics produced",
+            observed_count=diagnostics.observed_count,
+            **detail,
+        )
+
+    # --------------------------------------------------- diagnostics/envelope
+
+    @staticmethod
+    def _diagnose(features: dict[str, Any], file_type: str, extraction):
+        """Feature-quality diagnostics for one extracted vector.
+
+        Read-only over the vector. A diagnostics failure is captured as an
+        explicit failed report; it cannot fail the analysis.
+        """
+        try:
+            contract = None
+            if file_type in _CONTRACT_TYPES:
+                from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
+
+                contract = UNIVERSAL_SCHEMA
+            return diagnose_features(features, contract=contract, extraction=extraction)
+        except Exception as exc:  # noqa: BLE001 - diagnostics, not enforcement
+            logger.exception("feature diagnostics failed for this analysis")
+            return failed_diagnostics(exc)
+
+    @staticmethod
+    def _build_evidence(
+        job: AnalysisJob,
+        trace: DecisionTrace,
+        outcome: WorkerOutcome,
+        ml_outcome: str,
+        ml_result,
+        ml_error: str | None,
+        risk_result,
+        diagnostics,
+    ) -> AnalysisEvidence:
+        """Assemble the canonical evidence envelope from produced facts.
+
+        The ``evidence`` package version is stated once; section contents are
+        the producer's own serialized forms (M10 dicts, the M11 diagnostics
+        and trace payloads). No section is synthesized: an absent fact stays
+        ``recorded: false``.
+        """
+        inference: dict[str, Any] = {
+            "outcome": ml_outcome,
+            "prediction": ml_result.prediction if ml_result else None,
+            "confidence": round(ml_result.confidence, 6) if ml_result else None,
+            "model_name": ml_result.model_name if ml_result else None,
+            "model_version": ml_result.model_version if ml_result else None,
+            "schema_id": (ml_result.schema_id if ml_result else None),
+            "ml_error": ml_error,
+        }
+        risk: dict[str, Any] = {
+            "score": risk_result.score,
+            "level": risk_result.level,
+            "factor_count": len(risk_result.breakdown),
+            "score_basis": risk_result.score_basis,
+            "model_confidence": risk_result.model_confidence,
+            "model_name": risk_result.model_name,
+            "model_version": risk_result.model_version,
+            # Structured, versioned explanation of the engine's own output
+            # (M11 WS-F): derived, bounded, arithmetic-preserving.
+            "explanation": risk_explainer.explain_struct(risk_result),
+        }
+        verdict: dict[str, Any] = {
+            "verdict": _derived_verdict(ml_result),
+            "status": AnalysisStatus.COMPLETED.value,
+            "is_malicious": (ml_result.prediction == 1) if ml_result else None,
+        }
+        return AnalysisEvidence(
+            analysis_id=job.analysis_id,
+            structural=outcome.structural,
+            extraction=outcome.extraction,
+            diagnostics=diagnostics.as_dict() if diagnostics else None,
+            inference=inference,
+            risk=risk,
+            verdict=verdict,
+        )
+
+    # ------------------------------------------------------------------ stats
+
+    def stats(self) -> dict[str, Any]:
+        return {
+            "in_flight": self.in_flight,
+            "capacity": self.capacity,
+            "max_concurrent_analyses": settings.max_concurrent_analyses,
+            "max_queued_analyses": settings.max_queued_analyses,
+            "pool": self._pool.stats(),
+        }
+
+
+analysis_executor = AnalysisExecutor()

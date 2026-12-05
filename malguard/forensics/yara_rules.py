@@ -32,6 +32,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from malguard.common.utils.logger import get_logger
+from malguard.db.models.audit_event import AuditEvent
 from malguard.db.models.user import User
 from malguard.db.models.yara_rule import (
     YARA_RULE_CATEGORIES,
@@ -74,6 +75,12 @@ def _bump_version(version: str) -> str:
     except (ValueError, AttributeError):
         return f"{version}.1"
     return ".".join(parts)
+
+
+def _require_admin_owner(owner: Principal | None) -> None:
+    """Guard global detection-policy changes at the store boundary."""
+    if owner is None or not owner.is_admin:
+        raise PermissionError("administrator role required to change the active YARA ruleset")
 
 
 class YaraRuleStore:
@@ -383,6 +390,7 @@ class YaraRuleStore:
         Only validated rules can be activated. Returns the updated rule or
         ``None`` when not visible.
         """
+        _require_admin_owner(owner)
         with session_scope() as db:
             row = self._row_for_owner(db, rule_id, owner)
             if row is None:
@@ -401,6 +409,15 @@ class YaraRuleStore:
                 actor=actor,
                 details={"version": row.version},
             )
+            db.add(
+                AuditEvent(
+                    action="yara.rule_activated",
+                    actor_username=actor,
+                    subject_type="yara_rule",
+                    subject_id=str(row.id),
+                    detail=json.dumps({"version": row.version}),
+                )
+            )
             self._rebuild_ruleset(db, actor=actor)
             db.flush()
             return row
@@ -412,6 +429,7 @@ class YaraRuleStore:
         owner: Principal | None = None,
     ) -> YaraRule | None:
         """Deactivate a rule (disable it) and rebuild the active ruleset."""
+        _require_admin_owner(owner)
         with session_scope() as db:
             row = self._row_for_owner(db, rule_id, owner)
             if row is None:
@@ -428,6 +446,15 @@ class YaraRuleStore:
                 actor=actor,
                 details={"version": row.version},
             )
+            db.add(
+                AuditEvent(
+                    action="yara.rule_deactivated",
+                    actor_username=actor,
+                    subject_type="yara_rule",
+                    subject_id=str(row.id),
+                    detail=json.dumps({"version": row.version}),
+                )
+            )
             self._rebuild_ruleset(db, actor=actor)
             db.flush()
             return row
@@ -442,7 +469,7 @@ class YaraRuleStore:
         Not yet implemented (requires storing previous rulesets). Returns the
         current active ruleset.
         """
-        del owner  # unused - rollback does not yet scope by owner
+        _require_admin_owner(owner)
         with session_scope() as db:
             row = (
                 db.execute(
@@ -451,6 +478,16 @@ class YaraRuleStore:
                 .scalars()
                 .first()
             )
+            if row is not None:
+                db.add(
+                    AuditEvent(
+                        action="yara.ruleset_rolled_back",
+                        actor_username=owner.username if owner else None,
+                        subject_type="yara_ruleset",
+                        subject_id=str(row.id),
+                        detail=json.dumps({"version": row.version}),
+                    )
+                )
             return row
 
     # ------------------------------------------------------------- ruleset
@@ -573,19 +610,40 @@ class YaraRuleStore:
     def get_rule_manager(self) -> Any:
         """Build a :class:`YaraRuleManager` from active, validated rules.
 
-        Returns a manager populated with all enabled, validated rules from the
-        database. Used by the YARA scanner to scan with the active ruleset.
+        The database row id is the canonical identity. The rule's *compiled*
+        identifier is the name its own source declares, which is not required
+        to equal the row's display name; ``rule_name`` is therefore set to the
+        declared identifier so a compiled match resolves back to this row.
+        Severity/confidence/provenance are displayed when the source declares
+        them; the database schema does not persist them, so the safe defaults
+        remain in force otherwise. Trust is never decided here.
         """
+        from malguard.security_intelligence.yara.rules import (
+            INTERNAL_HEURISTIC,
+            declared_rule_names,
+            source_meta_number,
+            source_meta_string,
+        )
+
         manager = YaraRuleManager()
         for row in self.get_active_rules():
+            names = declared_rule_names(row.source)
+            severity = source_meta_string(row.source, "severity") or "medium"
+            confidence = source_meta_number(row.source, "confidence")
             metadata = YaraRuleMetadata(
                 rule_id=str(row.id),
-                rule_name=row.name,
+                rule_name=names[0] if names else row.name,
                 description=row.description,
                 author=row.author,
                 version=row.version,
-                severity="medium",
-                confidence=0.8,
+                severity=severity,
+                confidence=confidence if confidence is not None else 0.8,
+                provenance=(
+                    source_meta_string(row.source, "provenance")
+                    or INTERNAL_HEURISTIC
+                ),
+                malware_family=source_meta_string(row.source, "malware_family"),
+                source_reference=source_meta_string(row.source, "source_reference"),
             )
             rule = YaraRuleModel(
                 metadata=metadata,
@@ -801,3 +859,85 @@ class YaraRuleStore:
 
 
 yara_rule_store = YaraRuleStore()
+
+
+#: Namespace the shipped MalGuard heuristics live in. It matches
+#: ``build_default_rule_manager()`` so in-memory and database-backed scans
+#: compile the same rule set.
+SHIPPED_RULE_NAMESPACE = "MalGuard_Custom"
+
+
+def seed_shipped_yara_rules() -> dict[str, int]:
+    """Idempotently seed the shipped MalGuard heuristic rules.
+
+    The rules are project heuristics, not vendor signatures: they are stored
+    with their declared ``internal_heuristic`` provenance. Existing rows are
+    never modified, so an operator disabling a rule stays disabled across
+    restarts. A rule that does not compile is skipped rather than stored as
+    active detection logic.
+
+    Returns counts for start-up logging.
+    """
+    from malguard.security_intelligence.yara.rules import MALGUARD_CUSTOM_RULES
+
+    summary = {"created": 0, "existing": 0, "invalid": 0}
+    engine = load_yara_engine
+    with session_scope() as db:
+        existing = set(
+            db.execute(select(YaraRule.name)).scalars().all()
+        )
+        for rule in MALGUARD_CUSTOM_RULES:
+            name = rule.metadata.rule_name
+            if name in existing:
+                summary["existing"] += 1
+                continue
+            manager = YaraRuleManager()
+            manager.add_rule(rule, namespace=SHIPPED_RULE_NAMESPACE)
+            source = manager.compile_to_sources()[SHIPPED_RULE_NAMESPACE]
+            report = engine.compile_rules({SHIPPED_RULE_NAMESPACE: source})
+            if report.get("errors"):
+                summary["invalid"] += 1
+                logger.warning(
+                    "Shipped YARA rule %s did not compile: %s",
+                    name,
+                    "; ".join(str(e) for e in report.get("errors") or []),
+                )
+                continue
+
+            row = YaraRule(
+                name=name,
+                description=rule.metadata.description,
+                author=rule.metadata.author,
+                category=rule.category.value,
+                namespace=SHIPPED_RULE_NAMESPACE,
+                version=rule.metadata.version,
+                source=source,
+                source_sha256=_sha256_of_text(source),
+                enabled="enabled",
+                validation_status="valid",
+                validation_errors=None,
+                is_builtin=True,
+                owner_id=None,
+            )
+            db.add(row)
+            db.flush()
+            db.add(
+                YaraRuleVersion(
+                    rule_id=row.id,
+                    version=rule.metadata.version,
+                    source=source,
+                    source_sha256=row.source_sha256,
+                    validation_status="valid",
+                    validation_errors=None,
+                )
+            )
+            existing.add(name)
+            summary["created"] += 1
+
+        if summary["created"]:
+            YaraRuleStore._rebuild_ruleset(db, actor="system")
+        db.flush()
+
+    if summary["created"] or summary["invalid"]:
+        logger.info("Shipped YARA rules: %s", summary)
+    return summary

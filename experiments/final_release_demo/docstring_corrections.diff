@@ -1,0 +1,80 @@
+--- a/malguard/execution/executor.py (pre-P5 working tree)
++++ b/malguard/execution/executor.py (post-P5 correction)
+@@ -921,30 +921,26 @@
+     def _predict_legacy_office(
+         self, storage_path: str | None, file_name: str
+     ) -> tuple[Any, str | None, str]:
+-        """Score a legacy Excel (.xls) upload with the active legacy-office model.
+-
+-        The active model is resolved through the production model registry and
+-        loaded by its existing loading mechanism (hash-verified sidecar-bound
+-        artifact). Features come from the existing static document-malware
+-        extractor (``malguard.ml.document_malware_features``), producing exactly
+-        the canonical 88 measured keys of the document_malware schema
+-        (21ea8c11811f05a1) in canonical order. The model's frozen
+-        validation-selected threshold is read from its own sidecar and applied
+-        unchanged; it is never modified here.
+-
+-        The active model is resolved through the production model registry and
+-        loaded by its existing loading mechanism (hash-verified sidecar-bound
+-        artifact). Features come from the existing static document-malware
+-        extractor (``malguard.ml.document_malware_features``), producing exactly
+-        the canonical 88 measured keys of the document_malware schema
+-        (21ea8c11811f05a1) in canonical order. The model's frozen
+-        validation-selected threshold is read from its own sidecar and applied
+-        unchanged; it is never modified here.
+-
+-        Only ``.xls`` uploads are scored by the Excel model. ``.doc`` uploads
+-        are routed to the separate legacy Word model (``legacy_word`` analyzer),
+-        and ``.ppt`` is withheld (static analysis only), so no format can ever
+-        be routed to the wrong legacy model by extension confusion.
++        """Route a legacy Office upload to its dedicated model, or withhold.
++
++        Each supported legacy family is served by its own registered model:
++        ``.xls`` uploads are scored by the active Excel model
++        (``legacy_office``), ``.doc`` uploads by the separate legacy Word model
++        (``legacy_word``), and the ``.ppt`` family (``.ppt``/``.pps``/``.ppa``
++        /``.ppam``/``.pot``, the ``_LEGACY_PPT_SUFFIXES`` gate) by the
++        dedicated PowerPoint model (``legacy_powerpoint``). Every serving
++        gate is extension-strict, so no format can ever be routed to the
++        wrong legacy model by extension confusion.
++
++        Each active model is resolved through the production model registry
++        and loaded by its existing loading mechanism (hash-verified
++        sidecar-bound artifact). Features come from the existing static
++        document-malware extractor (``malguard.ml.document_malware_features``),
++        producing exactly the canonical 88 measured keys of the
++        document_malware schema (21ea8c11811f05a1) in canonical order. The
++        model's frozen validation-selected threshold is read from its own
++        sidecar and applied unchanged; it is never modified here.
++
+         Inference failures degrade to ``unavailable`` / ``withheld`` outcomes;
+         they never raise out of the analysis.
+         """
+
+--- a/malguard/analyzers/ooxml/analyzer.py (pre-P5 working tree)
++++ b/malguard/analyzers/ooxml/analyzer.py (post-P5 correction)
+@@ -13,13 +13,16 @@
+ class OOXMLAnalyzer(BaseAnalyzer):
+     """Office Open XML packages are analysed statically, nothing else.
+ 
+-    The ``ooxml`` family was never part of the universal model's training
+-    population and no Office malware model is active: the compatibility matrix
+-    refuses the type, so inference is withheld and the verdict stays
+-    ``inconclusive``. What this analyzer produces is the opposite of a
+-    fabricated probability -- measured, bounded observations of the package
+-    structure, with macros, embedded objects and ActiveX parts counted and
+-    never opened, parsed or executed.
++    This analyzer measures every ``ooxml`` package -- Word, Excel and
++    PowerPoint alike. Production serving is gated one level up: the executor
++    sniffs each package's own PresentationML declaration and scores only
++    PowerPoint OOXML with the dedicated ``powerpoint_ooxml`` model, while
++    Word and Excel OOXML packages stay withheld, so their verdict remains
++    ``inconclusive`` and only these measured observations are attached. What
++    this analyzer produces is the opposite of a fabricated probability --
++    measured, bounded observations of the package structure, with macros,
++    embedded objects and ActiveX parts counted and never opened, parsed or
++    executed.
+     """
+ 
+     file_type = "ooxml"

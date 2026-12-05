@@ -989,8 +989,15 @@ def _fast_string_extractor():
                     # wrap, yielding thrember's identical 96 bins (``c``
                     # int64 counts, ``csum``, float32 normalization, entropy:
                     # bit for bit, test-pinned).
-                    printable = flat[flat != 0x0A]
-                    c = np.bincount(printable - 0x20, minlength=96)
+                    # Chunked so neither the separator-stripped view nor
+                    # bincount's intp widening allocates a full-file array.
+                    # Bits are unchanged: every kept byte lies in 0x20..0x7F.
+                    c = np.zeros(96, dtype=np.intp)
+                    for start in range(0, flat.size, 1 << 20):
+                        chunk = flat[start : start + (1 << 20)]
+                        chunk = chunk[chunk != 0x0A]
+                        if chunk.size:
+                            c += np.bincount(chunk - 0x20, minlength=96)[:96]
                     csum = c.sum()
                     p = c.astype(np.float32) / csum
                     wh = np.where(c)[0]
@@ -1213,4 +1220,4 @@ def extract_universal_features_complete(
             if contract_defaults_out is not None:
                 contract_defaults_out.add(name)
 
-    return complete
+    return cast(FeatureVector, complete)

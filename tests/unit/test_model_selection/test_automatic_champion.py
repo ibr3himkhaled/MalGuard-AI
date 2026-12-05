@@ -14,7 +14,6 @@ import malguard.ml.model_selection as selection_module
 from malguard.ml.model_selection import (
     CandidateEvaluation,
     ModelSelectionManager,
-    PRIMARY_ALGORITHM_FAMILIES,
     route_selections_path,
 )
 from malguard.ml.unified_matrix import PRIMARY_ALGORITHMS, build_matrix

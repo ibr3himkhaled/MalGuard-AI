@@ -18,6 +18,7 @@ import pytest
 from malguard.ml.inference import InferenceService
 from malguard.ml.universal_features import flatten_features
 from malguard.ml.universal_schema import FEATURE_NAMES
+from tests.conftest import requires_external_corpus, requires_model_artifacts
 
 EMBER_ROOT = Path(__file__).resolve().parents[2] / "datasets" / "ember2024"
 PDF_RAW = EMBER_ROOT / "pdf" / "raw"
@@ -40,10 +41,13 @@ def _rows(subtype: str, limit: int) -> list[dict]:
     return rows
 
 
-pytestmark = pytest.mark.skipif(
-    not PDF_RAW.exists() or not list(PDF_RAW.glob("*_test.jsonl")),
-    reason="EMBER2024 PDF test split not available on this machine",
-)
+pytestmark = [
+    pytest.mark.skipif(
+        not PDF_RAW.exists() or not list(PDF_RAW.glob("*_test.jsonl")),
+        reason="EMBER2024 PDF test split not available on this machine",
+    ),
+    requires_external_corpus(str(PDF_RAW)),
+]
 
 
 class TestFlattenerMatchesTrainingOnLabelledRows:
@@ -79,6 +83,7 @@ class TestFlattenerMatchesTrainingOnLabelledRows:
             assert optional.get("subsystem") is None
 
 
+@requires_model_artifacts
 class TestModelScoresLabelledRows:
     def test_inference_on_held_out_pdf_rows_is_not_random(self) -> None:
         """A sanity floor, not a headline metric: the shipped path must beat
@@ -102,8 +107,13 @@ class TestModelScoresLabelledRows:
         # Threshold comes from the model's own sidecar, not a hard 0.5.
         from malguard.execution.executor import AnalysisExecutor
 
-        record = AnalysisExecutor().inference_service.engine.registry.get_active_for_analyzer("pdf")
-        threshold = AnalysisExecutor._legacy_threshold(record)
+        active = (
+            AnalysisExecutor()
+            .inference_service.engine.registry.get_active_for_analyzer("pdf")
+        )
+        threshold = AnalysisExecutor._legacy_threshold(
+            Path(active.file_path).with_suffix(".json")
+        )
         assert threshold is not None
         predicted = np.asarray([1 if s >= threshold else 0 for s in scores])
         accuracy = float((predicted == labels).mean())

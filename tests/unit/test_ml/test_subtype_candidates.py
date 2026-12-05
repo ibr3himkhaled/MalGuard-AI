@@ -1068,7 +1068,6 @@ class TestRealCandidatesLoadAndExplain:
             capability_view,
             unsupported_ml_message,
         )
-        from malguard.report.generator import ReportGenerator
 
         meta = json.loads(sidecar_path.read_text(encoding="utf-8"))
         subtype = meta["supported_pe_subtypes"][0]
@@ -1163,15 +1162,8 @@ class TestRealCandidatesLoadAndExplain:
             error = None
             ml_result = _make_ml_result()
 
-        from reportlab.lib.styles import getSampleStyleSheet
         from malguard.report.generator import _capability_block, ml_analysis
 
-        class MockGen:
-            def __init__(self):
-                from reportlab.lib.styles import getSampleStyleSheet
-                self.styles = getSampleStyleSheet()
-
-        gen = MockGen()
         items = _capability_block(Scored()) + ml_analysis(Scored())
         text = " ".join(getattr(i, "text", "") for i in items if hasattr(i, "text"))
         for table in (i for i in items if type(i).__name__ == "Table"):

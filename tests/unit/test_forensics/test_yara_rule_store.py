@@ -25,6 +25,10 @@ def _owner(username: str) -> Principal:
     return Principal(user_id=str(uuid.uuid4()), username=username, role="analyst")
 
 
+def _admin(username: str = "root") -> Principal:
+    return Principal(user_id=str(uuid.uuid4()), username=username, role="admin")
+
+
 def test_create_rule_returns_persisted_row():
     rule = yara_rule_store.create_rule(
         name="Test Rule",
@@ -246,12 +250,13 @@ def test_validate_rule_invalid_source_sets_compile_error():
 
 def test_activate_rule_requires_validation():
     owner = _owner("alice")
+    admin = _admin()
     rule = yara_rule_store.create_rule(
         name="Act", description="d", author="a", category="trojan",
         namespace="N", version="1.0.0", source=VALID_SOURCE, owner=owner,
     )
     try:
-        yara_rule_store.activate_rule(str(rule.id), owner=owner)
+        yara_rule_store.activate_rule(str(rule.id), owner=admin)
     except ValueError:
         return
     raise AssertionError("expected ValueError activating unvalidated rule")
@@ -259,18 +264,19 @@ def test_activate_rule_requires_validation():
 
 def test_activate_then_deactivate_rule():
     owner = _owner("alice")
+    admin = _admin()
     rule = yara_rule_store.create_rule(
         name="Toggle", description="d", author="a", category="trojan",
         namespace="N", version="1.0.0", source=VALID_SOURCE, owner=owner,
     )
     yara_rule_store.validate_rule(str(rule.id), owner=owner)
-    activated = yara_rule_store.activate_rule(str(rule.id), owner=owner)
+    activated = yara_rule_store.activate_rule(str(rule.id), owner=admin)
     assert activated.enabled == "enabled"
 
     active = yara_rule_store.get_active_rules(owner=owner)
     assert any(r.id == rule.id for r in active)
 
-    deactivated = yara_rule_store.deactivate_rule(str(rule.id), owner=owner)
+    deactivated = yara_rule_store.deactivate_rule(str(rule.id), owner=admin)
     assert deactivated.enabled == "disabled"
     active_after = yara_rule_store.get_active_rules(owner=owner)
     assert not any(r.id == rule.id for r in active_after)
@@ -278,12 +284,13 @@ def test_activate_then_deactivate_rule():
 
 def test_get_ruleset_created_on_activation():
     owner = _owner("alice")
+    admin = _admin()
     rule = yara_rule_store.create_rule(
         name="RS", description="d", author="a", category="trojan",
         namespace="N", version="1.0.0", source=VALID_SOURCE, owner=owner,
     )
     yara_rule_store.validate_rule(str(rule.id), owner=owner)
-    yara_rule_store.activate_rule(str(rule.id), owner=owner)
+    yara_rule_store.activate_rule(str(rule.id), owner=admin)
 
     ruleset = yara_rule_store.get_ruleset()
     assert ruleset is not None

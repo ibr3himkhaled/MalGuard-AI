@@ -26,6 +26,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import pytest
+from sqlalchemy import select
 
 from malguard.api.analysis_store import AnalysisStore, InvalidTransition
 from malguard.common.constants import AnalysisStatus
@@ -35,6 +36,7 @@ from malguard.common.types import (
     RiskResult,
     Severity,
 )
+from malguard.db.models import FileSample
 from malguard.db.session import session_scope
 
 
@@ -369,3 +371,57 @@ class TestOwnership:
     def test_an_unowned_analysis_records_no_owner(self, store: AnalysisStore) -> None:
         store.create("anon", file_name="a.exe", file_type="pe", sha256="6" * 64, file_size=1)
         assert store.owner_of("anon") is None
+
+
+class TestQuarantineFlag:
+    """SEC-20: the flag is recorded only after a copy was actually retained."""
+
+    @staticmethod
+    def _quarantined(sha256: str) -> bool:
+        with session_scope() as db:
+            return db.execute(
+                select(FileSample).where(FileSample.sha256 == sha256)
+            ).scalars().one().quarantined
+
+    def test_flaggable_on_save(self, store: AnalysisStore) -> None:
+        sha = "q" * 64
+        store.create("flagged", file_name="a.exe", file_type="pe", sha256=sha, file_size=1)
+        store.save("flagged", make_completed(), quarantined=True)
+        assert self._quarantined(sha) is True
+
+    def test_false_by_default(self, store: AnalysisStore) -> None:
+        sha = "r" * 64
+        store.create("plain", file_name="a.exe", file_type="pe", sha256=sha, file_size=1)
+        store.save("plain", make_completed())
+        assert self._quarantined(sha) is False
+
+    def test_a_later_analysis_does_not_clear_it(self, store: AnalysisStore) -> None:
+        """The same bytes analysed again are still the bytes we retained."""
+        sha = "s" * 64
+        store.create("first", file_name="a.exe", file_type="pe", sha256=sha, file_size=1)
+        store.save("first", make_completed(), quarantined=True)
+        store.create("second", file_name="b.exe", file_type="pe", sha256=sha, file_size=1)
+        store.save("second", make_completed())
+        assert self._quarantined(sha) is True
+
+
+def test_history_list_omits_the_large_observability_payload(store: AnalysisStore) -> None:
+    """History rows are summaries; the detail read still carries the evidence.
+
+    The payload is ~40 KB per analysis. A history page must not load one blob per
+    row, but the row's own detail request must still return it.
+    """
+    store.create("history", file_name="a.exe", file_type="pe", sha256="h" * 64, file_size=1)
+    result = make_completed()
+    result.authenticode = {"signature_status": "valid", "signer_name": "Example"}
+    result.analysis_evidence = {"evidence_version": "1", "analysis_id": "history"}
+    store.save("history", result)
+
+    detail = store.get("history")
+    assert detail is not None
+    assert detail.authenticode == {"signature_status": "valid", "signer_name": "Example"}
+    assert detail.analysis_evidence == {"evidence_version": "1", "analysis_id": "history"}
+
+    history = dict(store.list())["history"]
+    assert history.authenticode is None
+    assert history.analysis_evidence is None

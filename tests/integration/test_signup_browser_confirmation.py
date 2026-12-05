@@ -8,13 +8,15 @@ the automatic sign-in, the redirect to ``/dashboard`` and the resulting session.
 run passed 14/14 checks and found no defect.
 
 ``TestClient`` does not execute JavaScript, and the automatic sign-in lives in the
-page's script (``signInThen`` in ``signup.html``). So this file cannot re-verify the
-browser behaviour, and does not pretend to. It covers the two halves a browser run
+shared module (``signInThen`` in ``static/js/auth.js``, loaded by ``signup.html``).
+So this file cannot re-verify the browser behaviour, and does not pretend to. It
+covers the two halves a browser run
 depends on and that *can* regress inside pytest:
 
-1. **The wiring.** The rendered page must still post to ``/api/v1/auth/setup`` and,
-   on 201, follow with a post to ``/api/v1/auth/login``. Removing the auto-login, or
-   the call to it, is a one-line change that no API test would notice.
+1. **The wiring.** The page must still load the shared module, which posts to
+   ``/api/v1/auth/setup`` and, on 201, follows with a post to ``/api/v1/auth/login``.
+   Removing the auto-login, or the call to it, is a one-line change that no API test
+   would notice.
 2. **The sequence.** Setup then login, against a real store with real hashing, must
    produce a session. If login started rejecting a just-created administrator, or
    stopped issuing the CSRF cookie the rest of the app requires, a browser would be
@@ -43,6 +45,7 @@ from fastapi.testclient import TestClient
 
 NEW_ADMIN = "first-run-admin"
 NEW_PASSWORD = "browser-confirmed-passphrase"
+AUTH_JS = Path(__file__).resolve().parents[2] / "malguard" / "dashboard" / "static" / "js" / "auth.js"
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 
@@ -74,16 +77,21 @@ class TestSignupAutoLogin:
         since the API never auto-logs anyone in.
         """
         page = anonymous_client.get("/signup").text
+        assert '<script src="/static/js/auth.js"' in page
 
-        assert "fetch('/api/v1/auth/setup'" in page
-        assert "fetch('/api/v1/auth/login'" in page
+        # The behaviour moved out of the template into the shared module; the page
+        # only loads it. Pin the call site in the module that now owns it.
+        script = AUTH_JS.read_text(encoding="utf-8")
+
+        assert "fetch('/api/v1/auth/setup'" in script
+        assert "fetch('/api/v1/auth/login'" in script
 
         # On 201 the auto-login is the *only* action, and it is followed by an
         # immediate return: falling through would run the 409/422/403 banner logic
         # on a success and tell a new administrator that signup was refused.
-        start = page.index("result.status === 201")
-        end = page.index("if (result.status === 409)")
-        branch = page[start:end]
+        start = script.index("result.status === 201")
+        end = script.index("if (result.status === 409)")
+        branch = script[start:end]
         assert "signInThen(user, pass);" in branch
         assert "return;" in branch
         assert "showBanner" not in branch
@@ -171,7 +179,7 @@ class TestSignupAutoLogin:
 
         dashboard = anonymous_client.get("/dashboard")
         assert dashboard.status_code == 200
-        assert "Files Analyzed" in dashboard.text, "the post-signup landing page"
+        assert "Files analysed" in dashboard.text, "the post-signup landing page"
 
     def test_the_password_never_appears_in_the_session_store(
         self, anonymous_client: TestClient, empty_store: Path

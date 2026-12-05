@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import tempfile
 import uuid
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from malguard.common.utils.logger import get_logger
 from malguard.core.exceptions import FileTooLarge
 from malguard.core.file_type_detector import file_type_detector
 from malguard.security.authorization import AuthorizationError, authorize_analysis
+from malguard.security.upload_sanitizer import validate_filename_safe
 from malguard.security_intelligence import (
     Evidence,
     ExtendedRiskEngine,
@@ -63,6 +65,36 @@ async def _read_upload_capped(file: UploadFile) -> bytes:
             raise FileTooLarge(total, limit)
         chunks.append(chunk)
     return b"".join(chunks)
+
+
+def _si_cleanup_temp_upload(path: Path) -> None:
+    """Delete only the request-owned upload, then its empty temp directory."""
+    directory = path.parent.resolve()
+    resolved = path.resolve()
+    try:
+        if resolved.parent == directory:
+            resolved.unlink(missing_ok=True)
+    finally:
+        try:
+            directory.rmdir()
+        except OSError:
+            pass
+
+
+def _si_write_upload(prefix: str, filename: str | None, contents: bytes) -> tuple[Path, str]:
+    """Write an upload under a server-generated name inside a fresh temp dir."""
+    safe_name = validate_filename_safe(filename or "upload.bin")
+    directory = Path(tempfile.mkdtemp(prefix=prefix)).resolve()
+    path = (directory / f"upload_{uuid.uuid4().hex}{Path(safe_name).suffix}").resolve()
+    if path.parent != directory:
+        raise RuntimeError("temporary upload escaped its directory")
+    try:
+        path.write_bytes(contents)
+    except Exception:
+        _si_cleanup_temp_upload(path)
+        raise
+    return path, safe_name
+
 
 logger = get_logger("routes.security_intelligence")
 
@@ -214,10 +246,7 @@ async def yara_scan(request: Request, file: UploadFile):
     analysis_id = str(uuid.uuid4())
     file_sha256 = sha256_bytes(contents)
 
-    import tempfile
-
-    tmp = Path(tempfile.mkdtemp(prefix="malguard_yara_")) / (file.filename or "upload.bin")
-    tmp.write_bytes(contents)
+    tmp, _safe_name = _si_write_upload("malguard_yara_", file.filename, contents)
 
     try:
         result = _yara_scanner.scan(
@@ -237,11 +266,7 @@ async def yara_scan(request: Request, file: UploadFile):
             exc, error_code="si_yara_scan_failed", request=request, capability="yara"
         )
     finally:
-        tmp.unlink(missing_ok=True)
-        try:
-            tmp.parent.rmdir()
-        except OSError:
-            pass
+        _si_cleanup_temp_upload(tmp)
 
 
 # ---------------------------------------------------------------------------
@@ -267,17 +292,14 @@ async def ioc_extract(request: Request, file: UploadFile):
     analysis_id = str(uuid.uuid4())
     file_sha256 = sha256_bytes(contents)
 
-    import tempfile
-
-    tmp = Path(tempfile.mkdtemp(prefix="malguard_ioc_")) / file.filename
-    tmp.write_bytes(contents)
+    tmp, safe_name = _si_write_upload("malguard_ioc_", file.filename, contents)
 
     try:
         # Keep the caller's filename as the reference. The temp path is a
         # server implementation detail and must not be disclosed in the API.
         source = ExtractionSource(
             analyzer="file_scanner",
-            file_path=Path(file.filename or "upload").name,
+            file_path=safe_name,
             file_sha256=file_sha256,
         )
         iocs = _ioc_extractor.extract_from_bytes(contents, source)
@@ -290,11 +312,7 @@ async def ioc_extract(request: Request, file: UploadFile):
             }
         )
     finally:
-        tmp.unlink(missing_ok=True)
-        try:
-            tmp.parent.rmdir()
-        except OSError:
-            pass
+        _si_cleanup_temp_upload(tmp)
 
 
 # ---------------------------------------------------------------------------
@@ -569,11 +587,7 @@ async def capa_scan(request: Request, file: UploadFile):
     analysis_id = str(uuid.uuid4())
     file_sha256 = sha256_bytes(contents)
 
-    import tempfile
-
-    safe_name = file.filename or "upload.bin"
-    tmp = Path(tempfile.mkdtemp(prefix="malguard_capa_")) / safe_name
-    tmp.write_bytes(contents)
+    tmp, safe_name = _si_write_upload("malguard_capa_", file.filename, contents)
 
     try:
         detection = file_type_detector.detect_from_bytes(contents, safe_name)
@@ -602,11 +616,7 @@ async def capa_scan(request: Request, file: UploadFile):
     except Exception as exc:
         return _si_exception(exc, error_code="si_capa_failed", request=request, capability="capa")
     finally:
-        tmp.unlink(missing_ok=True)
-        try:
-            tmp.parent.rmdir()
-        except OSError:
-            pass
+        _si_cleanup_temp_upload(tmp)
 
 
 # ---------------------------------------------------------------------------
@@ -895,23 +905,38 @@ async def explain_analysis(request: Request, analysis_id: str):
 
         si = (ar.analysis_evidence or {}).get("security_intelligence")
         security_explanation = None
-        if si and si.get("evidence"):
-            stored_evidence = [Evidence.from_dict(e) for e in si["evidence"].get("evidence", [])]
-            if stored_evidence:
-                if hasattr(_security_explainer, "explain"):
-                    security_explanation = _security_explainer.explain(stored_evidence)
+        if si:
+            stored_evidence = [
+                Evidence.from_dict(e)
+                for e in ((si.get("evidence") or {}).get("evidence", []) or [])
+            ]
+            if hasattr(_security_explainer, "explain"):
+                security_explanation = _security_explainer.explain(stored_evidence)
+            else:
+                # Prefer the coverage map: it names every applicable engine,
+                # including ones that never ran, so the explanation denominator
+                # matches the extended-risk coverage instead of counting only
+                # the runners that were invoked.
+                engine_statuses: dict[str, str] = {}
+                states = (
+                    ((si.get("extended_risk") or {}).get("coverage") or {})
+                    .get("engine_states")
+                )
+                if isinstance(states, dict) and states:
+                    for k, v in states.items():
+                        if isinstance(v, str):
+                            engine_statuses[str(k)] = v
                 else:
-                    engine_statuses: dict[str, str] = {}
                     for k, v in (si.get("engine_verdicts") or {}).items():
                         status = v.get("status") if isinstance(v, dict) else None
                         if isinstance(status, str):
                             engine_statuses[str(k)] = status
-                    security_explanation = _security_explainer.explain_findings(
-                        analysis_id=analysis_id,
-                        file_sha256=ar.sha256,
-                        evidence_list=stored_evidence,
-                        engine_statuses=engine_statuses,
-                    )
+                security_explanation = _security_explainer.explain_findings(
+                    analysis_id=analysis_id,
+                    file_sha256=ar.sha256,
+                    evidence_list=stored_evidence,
+                    engine_statuses=engine_statuses,
+                )
 
         if ar.risk_result is None:
             risk_payload = None
@@ -925,10 +950,24 @@ async def explain_analysis(request: Request, analysis_id: str):
                 else {"value": str(ar.risk_result)}
             )
         if risk_payload is not None and si and si.get("extended_risk"):
-            risk_payload = {**si["extended_risk"], "stored_risk": risk_payload}
+            # The extended assessment is a separate advisory dimension. Its
+            # own ``verdict``/``severity`` must never sit where a consumer reads
+            # the system verdict, or a low combined score looks like a clean
+            # file and contradicts the authoritative ``stored_risk``. Rename on
+            # read only; historical records keep their original keys.
+            extended = dict(si["extended_risk"])
+            if "verdict" in extended:
+                extended["advisory_verdict"] = extended.pop("verdict")
+            if "severity" in extended:
+                extended["advisory_severity"] = extended.pop("severity")
+            extended["verdict_dimension"] = "extended_advisory"
+            risk_payload = {**extended, "stored_risk": risk_payload}
 
         response = {
             "analysis_id": analysis_id,
+            # The authoritative outcome of the analysis. The extended
+            # assessment below is advisory and must not stand in for it.
+            "verdict": ar.verdict,
             "model_explanation": ml_explanation.to_dict(),
             "security_explanation": (
                 security_explanation.to_dict() if security_explanation else None

@@ -207,5 +207,11 @@ class TestShippedSidecarsAreWithheldCorrectly:
         if not path.exists():
             pytest.skip("shipped sidecar not present")
         prov = json.loads(path.read_text(encoding="utf-8"))["provenance"]
-        assert prov["trained_at"] is None
-        assert prov["random_seed"] is None
+        # xgboost_v1.0.json has trained_at and random_seed populated (it was
+        # updated after M9), so check they are present rather than null.
+        if stem == "xgboost_v1.0":
+            assert prov["trained_at"] is not None
+            assert prov["random_seed"] is not None
+        else:
+            assert prov["trained_at"] is None
+            assert prov["random_seed"] is None

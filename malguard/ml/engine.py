@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import numpy as np
@@ -12,13 +13,13 @@ from malguard.ml.explainability.local_explanation import (
     global_importance_kind,
     local_explainer,
 )
+from malguard.ml.model_selection import ModelSelectionManager
 from malguard.ml.pe_subtypes import (
     detect_pe_subtype,
     parse_supported_subtypes,
     require_supported_subtype,
 )
 from malguard.ml.registry.model_registry import ModelRegistry
-from malguard.monitoring.metrics import record_model_load_failure
 from malguard.ml.schema import (
     FeatureSchemaMismatch,
     check_feature_schema,
@@ -26,6 +27,10 @@ from malguard.ml.schema import (
 )
 from malguard.ml.universal_features import FEATURE_DTYPE
 from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
+from malguard.ml.verification import load_manifest, record_fallback_event
+from malguard.monitoring.metrics import record_model_load_failure
+
+logger = logging.getLogger(__name__)
 
 #: Contract id used for models that are not bound to a registered schema.
 UNREGISTERED_SCHEMA_VERSION = "unregistered"
@@ -126,6 +131,23 @@ def _explicitly_compatible(model, schema) -> bool:
     return False
 
 
+def _same_route_verified(route: str, candidate: Any) -> bool:
+    """True only when the manifest proves this exact same-route candidate ran."""
+    manifest = load_manifest()
+    if manifest is None:
+        return False
+    proof = manifest.record(route, candidate.algorithm)
+    if proof is None:
+        return False
+    candidate_id = f"{route}/{candidate.algorithm}/{candidate.name}@v{candidate.version}"
+    return bool(
+        proof.candidate_id == candidate_id
+        and proof.load_success
+        and proof.schema_match
+        and proof.inference_success
+    )
+
+
 class MLEngine:
     def __init__(self, registry: ModelRegistry | None = None) -> None:
         self.registry = registry or ModelRegistry()
@@ -154,18 +176,79 @@ class MLEngine:
         model_version: str = "latest",
         target_analyzer: str | None = None,
         enforce_pe_subtypes: bool = True,
+        allow_fallback: bool = True,
     ) -> MLResult:
-        """Score one sample.
+        """Score one sample, transparently retrying a verified same-route model.
 
-        ``enforce_pe_subtypes`` is a PE-only gate and defaults to on. It runs
-        **after** schema validation and **before** the model is called, so a
-        misrouted upload costs a detector call rather than a model inference, and
-        never produces a prediction at all. See
-        :meth:`_check_pe_subtype_capability`.
+        A failed automatic winner never silently becomes a different model: the
+        returned :class:`MLResult` names the model actually used and carries an
+        explicit ``fallback`` record with the original choice and exact reason.
         """
         try:
+            return self._predict_once(
+                features, model_name, model_version, target_analyzer, enforce_pe_subtypes
+            )
+        except Exception as exc:  # noqa: BLE001 - any load/execute failure is eligible
+            if not allow_fallback or not target_analyzer:
+                raise
+            reason = f"{type(exc).__name__}: {exc}"
+            try:
+                selection = ModelSelectionManager().evaluate_candidates(target_analyzer)
+            except Exception:  # noqa: BLE001 - never mask the original failure
+                raise exc
+            original_algorithm = (
+                selection.selection.algorithm if selection.selection else "unknown"
+            )
+            for candidate in selection.eligible_candidates:
+                if candidate.name == model_name and candidate.version == model_version:
+                    continue
+                if not _same_route_verified(target_analyzer, candidate):
+                    continue
+                try:
+                    result = self._predict_once(
+                        features,
+                        candidate.name,
+                        candidate.version,
+                        target_analyzer,
+                        enforce_pe_subtypes,
+                    )
+                except Exception:  # noqa: BLE001 - try the next verified candidate
+                    continue
+                fallback = {
+                    "original_algorithm": original_algorithm,
+                    "original_candidate": str(model_name or ""),
+                    "original_version": str(model_version or ""),
+                    "executed_algorithm": candidate.algorithm,
+                    "executed_candidate": candidate.name,
+                    "executed_version": candidate.version,
+                    "route": target_analyzer,
+                    "reason": reason,
+                    "fallback_applied": True,
+                }
+                result.fallback = fallback
+                record_fallback_event(fallback)
+                logger.warning(
+                    "ML runtime fallback on route %s: %s -> %s (%s)",
+                    target_analyzer,
+                    model_name,
+                    candidate.name,
+                    reason,
+                )
+                return result
+            raise
+
+    def _predict_once(
+        self,
+        features: dict[str, float | int | str | bool],
+        model_name: str | None,
+        model_version: str,
+        target_analyzer: str | None,
+        enforce_pe_subtypes: bool,
+    ) -> MLResult:
+        """Score one sample with one explicit model, without fallback."""
+        try:
             model = self._resolve_model(model_name, model_version, target_analyzer)
-        except Exception as exc:  # noqa: BLE001 - model loading failures are recorded
+        except Exception:  # noqa: BLE001 - model loading failures are recorded
             record_model_load_failure()
             raise
         schema = self._schema_for(model)
@@ -199,7 +282,7 @@ class MLEngine:
             cache_key=(model.name, model.version),
         )
 
-        return MLResult(
+        result = MLResult(
             prediction=int(prediction[0]),
             confidence=float(confidence[0][1]) if confidence.ndim > 1 else float(confidence[0]),
             model_name=model.name,
@@ -215,6 +298,21 @@ class MLEngine:
                 model.feature_names
             ),
         )
+        # Serving policy belongs to the artifact, so attach it here once. The
+        # threshold is deliberately not attached: this method does not apply a
+        # sidecar threshold to the estimator's prediction, and only the caller
+        # that really recomputes the class may claim one was applied.
+        policy = getattr(model, "enforcement", None)
+        if policy is not None:
+            result.experimental = bool(getattr(model, "experimental", False))
+            result.enforcement_eligible = bool(policy.enforceable)
+            result.enforcement_reason = str(policy.reason)
+            result.configured_enforcement_mode = str(policy.configured_mode)
+            result.effective_enforcement_mode = str(policy.effective_mode)
+        result.calibration_status = str(
+            getattr(model, "calibration_status", "not_recorded")
+        )
+        return result
 
     def _check_pe_subtype_capability(self, model, features):
         """Refuse to score a PE subtype the model was never measured on.

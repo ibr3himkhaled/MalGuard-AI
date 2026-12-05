@@ -25,9 +25,9 @@ from malguard.core.file_type_detector import FileTypeDetector
 from malguard.ml.compatibility import MODEL_COMPATIBILITY
 from malguard.security.upload_sanitizer import sanitize_upload
 from tests.conftest import (
+    requires_model_artifacts,
     build_elf_bytes,
     build_legacy_office_cfb_fixture,
-    build_odf_package,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -127,18 +127,6 @@ LEGACY_CFB_PAYLOAD: dict[str, bytes] = {
     ".ppt": build_legacy_office_cfb_fixture("ppt"),
 }
 
-#: A harmless, valid RTF document: header at offset 0, ordinary formatting.
-RTF_PAYLOAD = (
-    b"{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}\\f0\\fs20 Harmless text.\\par}"
-)
-
-#: Harmless, valid OpenDocument packages (synthetic, structurally real).
-ODF_PAYLOAD: dict[str, bytes] = {
-    ".odt": build_odf_package("text"),
-    ".ods": build_odf_package("spreadsheet"),
-    ".odp": build_odf_package("presentation"),
-}
-
 
 class TestAcceptedGroupsMatchTheGate:
     """Windows/Scripts/Documents/Archives/Android: gate + router both agree."""
@@ -151,8 +139,6 @@ class TestAcceptedGroupsMatchTheGate:
             ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",
         ),
         "Legacy Office (static analysis)": (".doc", ".xls", ".ppt"),
-        "Rich Text (static analysis)": (".rtf",),
-        "OpenDocument (static analysis)": (".odt", ".ods", ".odp"),
         "Linux ELF (static analysis)": (".elf", ".so"),
         "Windows Installer (static analysis)": (".msi",),
         "Archives": (".zip", ".rar", ".7z", ".tar", ".gz"),
@@ -168,7 +154,7 @@ class TestAcceptedGroupsMatchTheGate:
                 ACCEPTED_PAYLOAD.get(ext)
                 or OOXML_PAYLOAD.get(ext)
                 or LEGACY_CFB_PAYLOAD.get(ext)
-                or ({"rtf": RTF_PAYLOAD}.get(ext[1:]) or ODF_PAYLOAD.get(ext, TEXT_CONTENT))
+                or TEXT_CONTENT
             )
             name, size, parsed = sanitize_upload(payload, f"probe{ext}")
             assert parsed == ext, f"{ext} must keep its extension through the gate"
@@ -199,8 +185,6 @@ class TestAcceptedGroupsMatchTheGate:
             ".pdf",
             ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",
             ".doc", ".xls", ".ppt",
-            ".rtf",
-            ".odt", ".ods", ".odp",
             ".elf", ".so",
             ".msi",
             ".zip", ".rar", ".7z", ".tar", ".gz",
@@ -212,8 +196,6 @@ class TestAcceptedGroupsMatchTheGate:
             assert analyzer_router.get_analyzer(family) is not None
         assert analyzer_router.get_analyzer("ooxml") is not None
         assert analyzer_router.get_analyzer("legacy_office") is not None
-        assert analyzer_router.get_analyzer("rtf") is not None
-        assert analyzer_router.get_analyzer("odf") is not None
         assert analyzer_router.get_analyzer("elf") is not None
         assert analyzer_router.get_analyzer("msi") is not None
 
@@ -223,21 +205,11 @@ class TestPlannedGroupMatchesTheGate:
 
     def test_no_document_format_is_planned_anymore(self) -> None:
         # The planned list emptied out as the capabilities landed
-        # (.doc/.xls/.ppt, then .rtf, then .odt/.ods/.odp, then .elf/.so, then
-        # .msi); nothing remains a planned name.
+        # (.doc/.xls/.ppt, then .elf/.so, then .msi); nothing remains a planned name.
         from malguard.dashboard.routes import PLANNED_DOCUMENT_EXTENSIONS, PLANNED_UPLOADS
 
         assert PLANNED_DOCUMENT_EXTENSIONS == ()
         assert PLANNED_UPLOADS == ()
-
-    def test_odf_extensions_are_no_longer_planned_but_genuinely_supported(self) -> None:
-        for ext in (".odt", ".ods", ".odp"):
-            payload = ODF_PAYLOAD[ext]
-            name, size, parsed = sanitize_upload(payload, f"probe{ext}")
-            assert parsed == ext
-            validation = DETECTOR.detect_from_bytes(payload, f"probe{ext}")
-            assert validation.valid
-            assert validation.file_type == FileType.ODF.value
 
     def test_elf_extensionless_naming_is_refused_but_accepted_ones_reach_the_elf_family(
         self,
@@ -332,6 +304,7 @@ class TestModelHonesty:
         assert not universal.supports(FileType.ARCHIVE.value)
         assert not universal.supports(FileType.UNKNOWN.value)
 
+    @requires_model_artifacts
     def test_the_active_production_model_is_serving_the_contract(self) -> None:
         """The universal model is retired from production (PE model
         separation task): its sidecar is inactive and its compatibility record
