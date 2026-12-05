@@ -13,49 +13,61 @@ mitigation in the code today.
 
 ---
 
-## 1. Analysis runs in-process. There is no OS-level sandbox
+## 1. Untrusted parsing and OS containment
 
-**Status: architectural, unresolved.**
+**Status: OS-level containment enabled for the Linux production Compose profile; not a VM boundary.**
 
-MalGuard parses untrusted files — PE, APK, PDF, archives, scripts — using
-third-party parsers. Those parsers are the attack surface: a malformed file that
-crashes or subverts a parser executes code with the privileges of the process
-that opened it.
+MalGuard parses untrusted PE, APK, PDF, archive and script samples in dedicated
+worker processes. Linux production workers are additionally launched through
+Bubblewrap (bwrap) with user, mount, PID, IPC and network namespaces. The worker
+receives a read-only view of the application filesystem, a private temporary
+directory, and read-only mounts for upload and retained-sample directories. The
+broader /srv/data volume (database, users, sessions, API tokens and reports) is
+hidden. Linux workers drop capabilities, inherit no production secret keys, and
+cannot make network connections.
 
-The worker pool (`malguard/execution/pool.py`) isolates *analysis* from the API
-process. It provides:
+The production Docker profile enables this mode and refuses to start the
+analysis pool if the sandbox binary or namespace preflight is unavailable.
+The container also runs read-only, with all capabilities dropped,
+no-new-privileges, a PID ceiling, and container-wide CPU/memory limits.
 
-- a dedicated OS process per analysis, so a parser crash kills one worker and not
-  the service;
-- a wall-clock deadline per analysis (`MALGUARD_ANALYSIS_TIMEOUT_SECONDS`, 300s
-  by default);
-- an RSS-based memory ceiling (`MALGUARD_MAX_WORKER_MEMORY_MB`, 2048 MB) checked
-  by a supervisor thread;
-- process-tree termination via `psutil`, so a worker that has spawned children
-  takes them with it;
-- a bounded pool (`MALGUARD_MAX_CONCURRENT_ANALYSES`, default 2) with a queue
-  limit (`MALGUARD_MAX_QUEUED_ANALYSES`, default 8).
+The existing worker supervisor remains active:
 
-**What it does not provide:** no seccomp filter, no chroot, no namespace
-isolation, no capability dropping, no read-only filesystem, no network
-namespace. The worker process runs as the same UID (`10001` in the image) with
-the same filesystem access as the rest of the application, and it can reach the
-network.
+- a dedicated OS process per analysis;
+- a wall-clock deadline (MALGUARD_ANALYSIS_TIMEOUT_SECONDS, 300s by default);
+- RSS monitoring across the process tree (MALGUARD_MAX_WORKER_MEMORY_MB,
+  2048 MB by default), sampled every 250 ms;
+- process-tree termination through psutil;
+- bounded concurrency (2) and queue depth (8) by default.
 
-An exploit in a parser is therefore a compromise of the MalGuard container. The
-correct containment for that is to run the container with limits appropriate to
-the risk — the Compose file caps CPU and memory — and, if the threat model calls
-for it, a separate host or VM. That containment is the operator's responsibility,
-not something this project implements.
+### Resource and format-specific limits
 
-### Resource limits are application-enforced, not kernel-enforced
+On Linux, workers also set RLIMIT_AS to their startup virtual-memory baseline
+plus the configured worker memory allowance. This is a kernel-enforced
+address-space ceiling in addition to supervisor RSS checks and the container
+cgroup limit. It is not a hard 2 GB total-process cap: the allowance is added
+to memory already reserved by Python and imported native libraries.
 
-The memory ceiling above is polled by a supervisor thread using `psutil`. A worker
-that allocates faster than the poll interval can exceed it transiently. The
-Compose `deploy.resources.limits` (`cpus`, `memory`) are the only real limits,
-and they apply to the whole container, not per analysis.
+7z parsers may materialize archive header metadata before the application's
+entry-count and decompression budgets can inspect it. The OS address-space
+limit, worker timeout, container memory limit and process kill bound the impact
+in the production Linux profile; this does not replace a future incremental 7z
+header parser or parser-specific fuzzing.
 
----
+### Residual boundaries
+
+Bubblewrap is a namespace/container control, not a virtual machine. It does not
+protect against kernel vulnerabilities, and it does not apply a bespoke seccomp
+policy. The application filesystem is visible read-only except for paths hidden
+or replaced inside the namespace. There is no separate per-worker CPU or disk
+I/O quota; container-wide CPU/memory/PID limits and per-job deadlines remain
+the outer bounds.
+
+Native Windows and non-Linux development runs retain the supervised subprocess
+boundary and RSS/deadline controls but do not receive the Bubblewrap
+filesystem/network namespace. Do not expose those native development builds to
+unrestricted hostile uploads. Linux production startup fails closed if
+MALGUARD_WORKER_OS_SANDBOX_ENABLED is not true.
 
 ## 2. Quarantine is opt-in and copy-only (SEC-20)
 
@@ -130,44 +142,37 @@ two files.
 
 ---
 
-## 4. Dependency integrity is version-pinned, not hash-verified (Windows lock)
+## 4. Dependency integrity and automated security scanning
 
-**Status: known gap in the Windows development environment.**
+**Status: dependency/version pinning and automated vulnerability scanning are enabled; PyPI artifact hash-locking remains a residual gap.**
 
-`requirements.lock.txt` pins exact versions but contains **no `--hash` options**,
-so pip's `--require-hashes` mode is unavailable and artefact integrity is not
-verified. Version reproducibility is guaranteed; artefact identity is not.
+requirements.lock.txt pins exact versions but contains no --hash options, so
+native installation from that file does not use pip --require-hashes mode.
+The security workflow audits installed Python packages and npm production
+dependencies, runs CodeQL, scans the repository/container with Trivy, and
+produces a CycloneDX SBOM. GitHub Actions references are pinned to full commit
+SHAs.
 
-This is why `thrember`'s digest is recorded as a comment and checked by
-`scripts/ml/audit_lockfile.py` rather than as a pip `--hash`: a single `--hash`
-anywhere in a file switches pip into `--require-hashes` mode for the whole file,
-which then rejects every unhashed pin beside it.
-
-M11 also found that this lock was a `pip list` dump of a working environment, so
-it recorded dependencies the code imports but `pyproject.toml` never declared
-(`pandas`, `psutil`, `numpy`, `joblib`). Those are now declared. The lock is
-Windows x64 specific and is **not** used by the container.
-
-Reproducibility claims are therefore limited to:
-
-- **Claimed:** the container is reproducible — pinned base image by digest, and
-  a deterministic dependency set built by the Dockerfile.
-- **Not claimed:** native Linux dependency resolution outside the container, and
-  hash-verified artefact integrity for the Windows development environment.
+These scanners detect known advisories and common code/configuration issues;
+they do not prove a dependency or artifact is benign. Until a platform-aware,
+committed hash lock is produced, artifact identity for PyPI downloads is not
+cryptographically pinned by requirements.lock.txt.
 
 ---
 
-## 5. Reverse proxy trust is permissive by configuration
+## 5. Reverse proxy trust
 
-The entrypoint starts Uvicorn with `proxy_headers=True` and
-`forwarded_allow_ips="*"`, so client IP and scheme are taken from
-`X-Forwarded-For` / `X-Forwarded-Proto`.
+The entrypoint enables Uvicorn proxy-header handling only when
+MALGUARD_TRUSTED_PROXIES contains an explicit comma-separated list of proxy IP
+addresses. Those exact addresses are passed to Uvicorn forwarded_allow_ips; a
+wildcard is rejected by Settings validation. With no proxy configured,
+forwarded headers are ignored and the direct peer address is used. The Docker
+default binds to loopback.
 
-This is correct when the service genuinely sits behind a proxy that overwrites
-those headers. If it is exposed directly, **any client can set its own apparent
-IP address**, which defeats per-IP rate limiting and makes audit logs record an
-address the caller chose. Terminate TLS at a proxy that overwrites the forwarded
-headers, and do not publish the container port directly.
+A reverse proxy must overwrite client-supplied forwarding headers and its
+actual source IP must be present in MALGUARD_TRUSTED_PROXIES. Login throttling
+also has a second, username-digest bucket, so changing source IP does not reset
+the per-account attempt budget.
 
 ---
 
@@ -179,9 +184,9 @@ Enforced by the application, not by the kernel:
 | --- | --- | --- |
 | Upload size | 200 MB | `MALGUARD_MAX_UPLOAD_SIZE_MB` |
 | Archive nesting depth | 5 | `MALGUARD_MAX_ARCHIVE_DEPTH` |
-| Archive entry count | 10 000 | `MALGUARD_MAX_ARCHIVE_ENTRIES` |
+| Archive entry count | 1,000 | `MALGUARD_MAX_ARCHIVE_ENTRIES` |
 | Total extracted size | 512 MB | `MALGUARD_MAX_TOTAL_EXTRACTED_MB` |
-| Decompression ratio | 100× | `MALGUARD_MAX_DECOMPRESSION_RATIO` |
+| Decompression ratio | 20× | `MALGUARD_MAX_DECOMPRESSION_RATIO` |
 | Archive time budget | 15 s | `MALGUARD_ARCHIVE_TIME_BUDGET_SECONDS` |
 
 These bound the inputs the parsers see. They do not bound what a parser does with
