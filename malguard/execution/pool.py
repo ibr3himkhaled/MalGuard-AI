@@ -15,16 +15,20 @@ Design constraints (milestone M4):
 * Killing one worker can only ever affect that worker: no worker shares memory
   or threads with the API process or with its peers.
 
-Process isolation is not an OS sandbox: workers have no OS-level memory,
-filesystem or network confinement. The pool supervises RSS and wall clock and
-kills the process tree; a parser with a native memory-corruption bug still runs
-with the service account's ordinary privileges.
+On Linux production deployments, workers are additionally launched in a bubblewrap
+namespace: the filesystem is read-only except for a private temporary area and the
+currently mounted sample directories, and the worker has no network namespace route.
+The worker also receives an OS address-space limit. Native Windows development keeps
+the supervised subprocess boundary and RSS deadline; production deployments should
+use the hardened Linux container profile.
 """
 
 from __future__ import annotations
 
 import os
 import queue as stdlib_queue
+import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -59,6 +63,121 @@ EXIT_GRACE_SECONDS = 0.5
 #: How long a freshly spawned worker may take to import its stack.
 STARTUP_TIMEOUT_SECONDS = 60.0
 REAPER_INTERVAL_SECONDS = 5.0
+
+
+def _sandbox_command(
+    command: list[str], env: dict[str, str], cwd: Path
+) -> tuple[list[str], dict[str, str], Path]:
+    """Build a least-privilege Linux worker command and environment.
+
+    The worker can read application code, installed libraries, datasets/models,
+    and the upload/retention sample directories. The writable application data
+    volume (database, users, sessions, API tokens, reports) is hidden. No API or
+    notification secrets are inherited by the worker.
+    """
+    if not settings.worker_os_sandbox_enabled:
+        return command, env, cwd
+    if not sys.platform.startswith("linux"):
+        raise WorkerUnavailable("the configured OS worker sandbox requires Linux")
+    binary = shutil.which(settings.worker_sandbox_binary)
+    if not binary:
+        raise WorkerUnavailable(
+            f"worker sandbox binary {settings.worker_sandbox_binary!r} is unavailable"
+        )
+
+    sandbox_env: dict[str, str] = {}
+    sensitive_words = ("secret", "password", "token", "api_key", "private_key", "database_url")
+    for field_name in type(settings).model_fields:
+        if any(word in field_name.lower() for word in sensitive_words):
+            continue
+        key = f"MALGUARD_{field_name.upper()}"
+        if key in env:
+            sandbox_env[key] = env[key]
+
+    upload_source = str(settings.upload_path.expanduser().resolve())
+    retention_source = str(Path(settings.retention_dir).expanduser().resolve())
+    upload_target = "/mnt/malguard-uploads"
+    retention_target = "/mnt/malguard-retention"
+
+    args = [
+        binary,
+        "--die-with-parent",
+        "--new-session",
+        "--unshare-user",
+        "--unshare-net",
+        "--unshare-ipc",
+        "--ro-bind", "/", "/",
+        "--dev", "/dev",
+        "--proc", "/proc",
+        "--tmpfs", "/tmp",
+        # Hide credentials, databases, sessions, API tokens, generated reports
+        # and all other mutable application state from the parser process.
+        "--tmpfs", "/srv/data",
+        # Bind only sample storage back into the sandbox, read-only.
+        "--ro-bind", upload_source, upload_target,
+    ]
+    retention_path = Path(retention_source)
+    if retention_path.is_dir():
+        args.extend(["--ro-bind", retention_source, retention_target])
+        sandbox_env["MALGUARD_RETENTION_DIR"] = retention_target
+    else:
+        sandbox_env["MALGUARD_RETENTION_DIR"] = "/tmp/no-retention"
+        args.extend(["--dir", "/tmp/no-retention"])
+
+    args.extend([
+        "--tmpfs", "/tmp",
+        "--setenv", "HOME", "/tmp",
+        "--setenv", "MALGUARD_DATA_DIR", "/tmp/malguard-worker-data",
+        "--setenv", "MALGUARD_UPLOAD_DIR", upload_target,
+        "--setenv", "MALGUARD_LOG_FILE", "/tmp/malguard-worker.log",
+        # Workers never authenticate or encrypt application secrets. A random
+        # throw-away signing value satisfies Settings validation without
+        # disclosing the server's real cookie-signing or encryption keys.
+        "--setenv", "MALGUARD_SECRET_KEY", secrets.token_urlsafe(48),
+        "--setenv", "MALGUARD_WORKER_OS_SANDBOX_ENABLED", "false",
+        "--setenv", "MALGUARD_WORKER_UPLOAD_SOURCE", upload_source,
+        "--setenv", "MALGUARD_WORKER_UPLOAD_TARGET", upload_target,
+        "--setenv", "MALGUARD_WORKER_RETENTION_SOURCE", retention_source,
+        "--setenv", "MALGUARD_WORKER_RETENTION_TARGET", retention_target,
+        "--setenv", "PYTHONUNBUFFERED", "1",
+        "--setenv", "PYTHONPATH", str(REPO_ROOT),
+        "--setenv", "PATH", f"{sys.prefix}/bin:/usr/bin:/bin",
+        "--chdir", str(cwd),
+        "--cap-drop", "ALL",
+        "--",
+        *command,
+    ])
+    return args, sandbox_env, cwd
+
+
+def _verify_sandbox_available() -> None:
+    """Fail startup rather than silently run production parsers unsandboxed."""
+    if settings.env == "production" and sys.platform.startswith("linux"):
+        if not settings.worker_os_sandbox_enabled:
+            raise RuntimeError(
+                "Linux production requires MALGUARD_WORKER_OS_SANDBOX_ENABLED=true"
+            )
+    if not settings.worker_os_sandbox_enabled:
+        return
+    binary = shutil.which(settings.worker_sandbox_binary)
+    if not binary:
+        raise RuntimeError(
+            f"required worker sandbox binary {settings.worker_sandbox_binary!r} not found"
+        )
+    probe = [
+        binary, "--unshare-user", "--unshare-net", "--ro-bind", "/usr", "/usr",
+        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--", "/usr/bin/true",
+    ]
+    try:
+        completed = subprocess.run(
+            probe, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, timeout=10, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"worker OS sandbox preflight failed: {exc}") from exc
+    if completed.returncode != 0:
+        detail = completed.stderr.decode("utf-8", "replace")[-1000:]
+        raise RuntimeError(f"worker OS sandbox is unavailable: {detail}")
 
 
 def _tree(pid: int) -> list[Any]:
@@ -259,11 +378,13 @@ class WorkerPool:
                     target=self._reap_loop, name="malguard-worker-reaper", daemon=True
                 )
                 self._reaper.start()
+        _verify_sandbox_available()
         logger.info(
-            "analysis worker pool armed (max_workers=%d, timeout=%.0fs, memory<=%dMB)",
+            "analysis worker pool armed (max_workers=%d, timeout=%.0fs, memory<=%dMB, os_sandbox=%s)",
             self.max_workers,
             self.timeout_seconds,
             self.memory_limit_bytes // (1024 * 1024),
+            settings.worker_os_sandbox_enabled,
         )
 
     def shutdown(self, timeout: float = 10.0) -> None:
@@ -325,6 +446,9 @@ class WorkerPool:
             env["PYTHONPATH"] = new_path
             cwd = REPO_ROOT
         env["PYTHONUNBUFFERED"] = "1"
+        command, env, cwd = _sandbox_command(
+            self.command or self.worker_command, env, cwd
+        )
 
         # Popen[bytes] rather than bare Popen: the unparameterised form defaults
         # its streams to Any-ish types that will not match write_frame's
@@ -333,7 +457,7 @@ class WorkerPool:
         # the stream plumbing changed and the framed writes below are no longer
         # guaranteed to have a destination.
         proc: subprocess.Popen[bytes] = subprocess.Popen(
-            self.command or self.worker_command,
+            command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

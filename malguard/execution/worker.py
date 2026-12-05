@@ -12,10 +12,10 @@ The central :class:`malguard.ml.inference.InferenceService` stays in the API
 process; the experimental APK candidate is an exception handled by the
 ``apk_infer`` op so its external decoder is supervised by the same pool.
 
-This is process isolation, not an OS sandbox: the worker has no OS-level memory,
-filesystem or network confinement. The pool supervises RSS and wall clock and
-kills the process tree; a parser with a native memory-corruption bug still runs
-with the service account's ordinary privileges.
+Linux production workers are additionally launched in a read-only bubblewrap
+mount namespace with networking disabled. The worker applies an OS address-space
+limit before opening untrusted input. These controls materially reduce parser
+impact but are not a VM boundary and do not protect against kernel vulnerabilities.
 """
 
 from __future__ import annotations
@@ -58,6 +58,55 @@ def _open_protocol_streams(proto: int):
     return reader, writer
 
 
+def _apply_worker_memory_limit() -> None:
+    """Apply a kernel-enforced address-space ceiling before parser allocations.
+
+    The worker's Python/native libraries already reserve some virtual address
+    space at startup. The configured allowance is therefore added to that
+    baseline; the supervisor continues to enforce the stricter RSS ceiling.
+    """
+    if os.name != "posix":
+        return
+    try:
+        import resource
+        import psutil
+        from config.settings import settings
+
+        current_vms = int(psutil.Process().memory_info().vms)
+        allowance = int(settings.max_worker_memory_bytes)
+        limit = max(allowance, current_vms + allowance)
+        _soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+        if hard not in (-1, resource.RLIM_INFINITY):
+            limit = min(limit, int(hard))
+        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+    except (ImportError, OSError, ValueError) as exc:
+        # A required Linux production sandbox must not silently lose its hard
+        # resource ceiling. Non-Linux development remains under pool RSS checks.
+        from config.settings import settings
+
+        if settings.env == "production" and sys.platform.startswith("linux"):
+            raise RuntimeError(f"could not apply worker address-space limit: {exc}") from exc
+
+
+def _sandbox_storage_path(raw_path: str) -> Path:
+    """Translate host sample paths to their read-only sandbox mount points."""
+    path = Path(raw_path).expanduser()
+    for source_name, target_name in (
+        ("MALGUARD_WORKER_UPLOAD_SOURCE", "MALGUARD_WORKER_UPLOAD_TARGET"),
+        ("MALGUARD_WORKER_RETENTION_SOURCE", "MALGUARD_WORKER_RETENTION_TARGET"),
+    ):
+        source = os.environ.get(source_name)
+        target = os.environ.get(target_name)
+        if not source or not target:
+            continue
+        try:
+            relative = path.relative_to(Path(source))
+        except ValueError:
+            continue
+        return Path(target) / relative
+    return path
+
+
 def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
     """Extract features for one job and emit the terminal result frame.
 
@@ -71,6 +120,7 @@ def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
     from config.settings import settings
 
     apply_limits(settings, job.limits)
+    _apply_worker_memory_limit()
 
     try:
         from malguard.core.analyzer_router import analyzer_router
@@ -78,7 +128,7 @@ def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
         # Canonical, cwd-independent path: the worker's own cwd and the
         # engines' restricted subprocess cwd are different, so a relative
         # ``uploads\...`` path would only resolve for the first.
-        path = Path(job.storage_path).expanduser().resolve()
+        path = _sandbox_storage_path(job.storage_path).resolve()
         if not path.is_file():
             raise FileNotFoundError(f"upload no longer exists: {path.name}")
         # Enforce the per-format ceiling from filesystem metadata, using the
@@ -335,7 +385,7 @@ def run_apk_inference(job: AnalysisJob, send) -> None:
     reported as such; it is never turned into a verdict.
     """
     try:
-        payload = _apk_result(job, Path(job.storage_path))
+        payload = _apk_result(job, _sandbox_storage_path(job.storage_path))
         send(
             {
                 "type": "result",

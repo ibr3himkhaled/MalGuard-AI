@@ -116,9 +116,27 @@ class PoolBoundsTests(unittest.TestCase):
             {"ioc": {"status": "completed_no_findings"}},
         )
 
-    def test_process_boundary_is_not_claimeD_as_sandbox(self) -> None:
-        doc = (pool_module.__doc__ or "").lower()
-        self.assertIn("not an os sandbox", doc)
+    def test_linux_worker_sandbox_is_explicit_and_network_isolated(self) -> None:
+        from unittest.mock import patch
+
+        from config.settings import settings
+
+        with patch.object(settings, "worker_os_sandbox_enabled", True), patch.object(
+            settings, "worker_sandbox_binary", "bwrap"
+        ), patch.object(pool_module.shutil, "which", return_value="/usr/bin/bwrap"):
+            command, env, cwd = pool_module._sandbox_command(
+                ["python", "-m", "malguard.execution.worker"],
+                {"MALGUARD_ENV": "production", "MALGUARD_SECRET_KEY": "real-secret"},
+                pool_module.REPO_ROOT,
+            )
+        self.assertIn("--unshare-net", command)
+        self.assertIn("--ro-bind", command)
+        self.assertIn("--tmpfs", command)
+        self.assertNotIn("real-secret", env.values())
+        self.assertNotIn("MALGUARD_SECRET_KEY", env)
+        self.assertIn("MALGUARD_WORKER_UPLOAD_SOURCE", env)
+        self.assertEqual(cwd, pool_module.REPO_ROOT)
+
 
 
 if __name__ == "__main__":
