@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import ipaddress
 import secrets
 from pathlib import Path
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import PrivateAttr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 #: The repository root. ``.env`` is loaded from here regardless of the process
@@ -31,6 +32,8 @@ MIN_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
+    _secret_key_ephemeral: bool = PrivateAttr(default=False)
+
     model_config = SettingsConfigDict(
         # Absolute: a stray .env in the launch directory must not redirect the
         # database, and the repo's .env must be found from any working
@@ -357,6 +360,11 @@ class Settings(BaseSettings):
         return self.data_path / "api_tokens.json"
 
     @property
+    def secret_key_is_ephemeral(self) -> bool:
+        """Whether the session key was generated for this process only."""
+        return self._secret_key_ephemeral
+
+    @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_size_mb * 1024 * 1024
 
@@ -398,12 +406,26 @@ class Settings(BaseSettings):
                     "Refusing to start with an unsigned session secret."
                 )
             self.secret_key = secrets.token_urlsafe(48)
+            self._secret_key_ephemeral = True
         else:
             self.secret_key = key
+            self._secret_key_ephemeral = False
         return self
 
     @model_validator(mode="after")
     def _validate_cookie_and_cors(self) -> "Settings":
+        # Uvicorn trusts forwarded headers before the application's middleware
+        # runs. Accept only numeric IPs/CIDRs here; a hostname or wildcard can
+        # silently broaden the trust boundary or resolve differently over time.
+        for proxy in self.trusted_proxy_set:
+            try:
+                ipaddress.ip_network(proxy, strict=False)
+            except ValueError as exc:
+                raise ValueError(
+                    "MALGUARD_TRUSTED_PROXIES must contain only IP addresses or "
+                    "CIDR networks; hostnames and '*' are not accepted."
+                ) from exc
+
         # HTTP bootstrap is an operator convenience for local development only.
         if self.env == "production":
             self.enable_first_run_setup = False
