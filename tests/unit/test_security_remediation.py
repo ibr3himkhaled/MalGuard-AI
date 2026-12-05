@@ -121,6 +121,8 @@ def test_archive_indicator_flags_accumulate_independent_of_member_order(
         "\t=1+1",
         "\r@SUM(1,1)",
         "\n+1+1",
+        "\ufeff=1+1",
+        "\x00@SUM(1,1)",
     ],
 )
 def test_csv_export_neutralizes_spreadsheet_formula_prefixes(value: str) -> None:
