@@ -60,9 +60,15 @@ a worker can transiently exceed the configured RSS ceiling between samples.
 ### 3.4 Container limits
 
 The production Compose profile is read-only, drops Linux capabilities, enables
-no-new-privileges, caps PIDs, and provides a bounded noexec/nosuid /tmp. The
-container itself has CPU and memory limits. These are aggregate container
-limits, not independent cgroups per analysis.
+no-new-privileges, caps PIDs, and provides a bounded noexec/nosuid /tmp. It uses
+a custom AppArmor profile in enforce mode and a Moby-derived seccomp allowlist
+with only the additional namespace/mount syscalls Bubblewrap requires.
+Docker's system-path masks are relaxed only so Bubblewrap can mount a private
+procfs; AppArmor continues to deny writes to /proc/sys, /sys, and kernel
+security interfaces. Install the host profile with
+`bash docker/install-sandbox-profiles.sh` before starting Compose. The container
+itself has CPU and memory limits. These are aggregate limits, not independent
+cgroups per analysis.
 
 ## 4. Safe file handling
 
@@ -98,7 +104,9 @@ Native Windows development has only the softer RSS monitoring control.
 ## 6. Residual limitations
 
 1. Bubblewrap is not a virtual machine and does not protect against kernel
-   vulnerabilities. No custom seccomp profile is currently installed.
+   vulnerabilities. The custom seccomp profile permits namespace/mount
+   syscalls needed for the nested user namespace; kernel capability checks still
+   prevent those calls from gaining host-namespace privileges.
 2. The Linux worker can read application code, installed libraries, datasets
    and model artifacts from the read-only root filesystem; only the mutable
    application data volume and secrets file are hidden.
