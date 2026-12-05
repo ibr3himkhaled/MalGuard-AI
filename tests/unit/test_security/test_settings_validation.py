@@ -61,3 +61,13 @@ def test_trusted_proxy_list_accepts_ipv4_ipv6_and_cidrs() -> None:
         "2001:db8::1",
         "2001:db8::/32",
     }
+
+def test_http_first_run_setup_is_disabled_by_default() -> None:
+    configured = Settings(
+        _env_file=None,
+        env="development",
+        secret_key="a-stable-random-test-key-with-more-than-32-bytes",
+        trusted_proxies="",
+    )
+
+    assert configured.enable_first_run_setup is False
