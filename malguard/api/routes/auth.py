@@ -12,6 +12,7 @@ a probe for which accounts exist.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from typing import Any
 from urllib.parse import urlsplit
@@ -35,6 +36,7 @@ from malguard.security.middleware import (
     build_csrf_cookie,
 )
 from malguard.security.session_store import session_store
+from malguard.security.rate_limit import rate_limiter
 from malguard.security.user_store import user_store
 
 logger = get_logger("routes.auth")
@@ -157,6 +159,24 @@ async def login(payload: LoginRequest, request: Request) -> Response:
     planted in the victim's browser beforehand is discarded rather than
     upgraded (session fixation).
     """
+    # The edge limiter is per source IP. This additional bucket is keyed by a
+    # one-way username digest, so rotating source IPs cannot bypass throttling
+    # for one account. A successful login clears the account bucket.
+    account_key = "login-account:" + hashlib.sha256(
+        payload.username.strip().casefold().encode("utf-8")
+    ).hexdigest()
+    account_limit = max(3, int(settings.login_rate_limit_per_minute))
+    account_window = max(900, int(settings.rate_limit_window_seconds))
+    account_budget = rate_limiter.check(
+        account_key, account_limit, account_window
+    )
+    if not account_budget.allowed:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Too many requests. Please retry later.", "error": "rate_limited"},
+            headers={"Retry-After": str(account_budget.retry_after)},
+        )
+
     # Argon2 verification is deliberately CPU-heavy: run it off the event loop
     # so a burst of login attempts cannot stall the API (the M4 lesson about
     # /health blocking, applied to the auth path).
@@ -171,6 +191,7 @@ async def login(payload: LoginRequest, request: Request) -> Response:
             content={"detail": _GENERIC_LOGIN_FAILURE, "error": "invalid_credentials"},
         )
 
+    rate_limiter.reset(account_key)
     _audit("auth.login", username=str(user.get("username", "")))
     sid, csrf = await asyncio.to_thread(
         session_store.create,
@@ -293,9 +314,16 @@ async def change_password(payload: PasswordChangeRequest, request: Request) -> R
     # A password change must not leave stolen sessions alive. The caller's own
     # session is revoked too, so the client is forced to log in again.
     revoked = await asyncio.to_thread(session_store.revoke_for_user, principal.user_id)
+    tokens_revoked = await asyncio.to_thread(
+        api_token_store.revoke_for_user, principal.user_id
+    )
     result = JSONResponse(
         status_code=200,
-        content={"status": "password_changed", "sessions_revoked": revoked},
+        content={
+            "status": "password_changed",
+            "sessions_revoked": revoked,
+            "tokens_revoked": tokens_revoked,
+        },
     )
     result.headers.append("set-cookie", SecurityMiddleware.clear_session_cookie())
     return result

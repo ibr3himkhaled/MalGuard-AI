@@ -539,28 +539,15 @@ async def deactivate_rule(
     )
 
 
-@router.post("/ruleset/rollback", response_model=YaraRuleSetSchema)
-async def rollback_ruleset(
-    request: Request,
-):
-    """Rollback to the previous valid ruleset.
-
-    Not yet implemented; returns the current active ruleset.
-    """
-    owner = _require_principal(request)
-    try:
-        ruleset = await _thread(yara_rule_store.rollback_ruleset, owner=owner)
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    if ruleset is None:
-        raise HTTPException(status_code=404, detail="No ruleset found")
-    return YaraRuleSetSchema(
-        id=str(ruleset.id),
-        version=ruleset.version,
-        manifest_digest=ruleset.manifest_digest,
-        rule_count=ruleset.rule_count,
-        activated_at=ruleset.activated_at.isoformat() if ruleset.activated_at else "",
-        activated_by=ruleset.activated_by,
-        created_at=ruleset.created_at.isoformat() if ruleset.created_at else "",
-        updated_at=ruleset.updated_at.isoformat() if ruleset.updated_at else "",
+@router.post("/ruleset/rollback")
+async def rollback_ruleset(request: Request):
+    """Refuse the not-yet-implemented rollback instead of claiming success."""
+    _require_principal(request)
+    raise HTTPException(
+        status_code=501,
+        detail=(
+            "YARA ruleset rollback is not implemented yet. No ruleset was changed. "
+            "Use the explicit activate/deactivate operations until historical "
+            "ruleset snapshots and digest-verified restoration are available."
+        ),
     )

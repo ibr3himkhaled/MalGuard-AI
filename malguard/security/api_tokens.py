@@ -149,6 +149,28 @@ class ApiTokenStore:
         self._store.mutate(_drop)
         return revoked
 
+    def revoke_for_user(self, user_id: str) -> int:
+        """Revoke every live API token owned by a user.
+
+        Password changes and account-recovery events must invalidate bearer
+        credentials as well as browser sessions. Revocation uses stored digests;
+        raw token values are never needed.
+        """
+        revoked_at = _iso(_now())
+        count = 0
+
+        def _revoke(document: dict[str, Any]) -> int:
+            nonlocal count
+            for record in document.get("tokens", {}).values():
+                if record.get("user_id") == user_id and not record.get("revoked"):
+                    record["revoked"] = True
+                    record["revoked_at"] = revoked_at
+                    count += 1
+            return count
+
+        self._store.mutate(_revoke)
+        return count
+
     # --------------------------------------------------------------- queries
 
     def verify(self, raw: str) -> dict[str, Any] | None:
