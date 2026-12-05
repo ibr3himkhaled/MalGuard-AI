@@ -426,8 +426,9 @@ class Settings(BaseSettings):
                 ) from exc
             if network.prefixlen == 0:
                 raise ValueError(
-                    "MALGUARD_TRUSTED_PROXIES cannot contain a /0 network; "
-                    "trust must be limited to known reverse-proxy addresses."
+                    "MALGUARD_TRUSTED_PROXIES must contain only IP addresses "
+                    "or CIDR networks narrower than /0; trust must be limited "
+                    "to known reverse-proxy addresses."
                 )
 
         # HTTP bootstrap is an operator convenience for local development only.
