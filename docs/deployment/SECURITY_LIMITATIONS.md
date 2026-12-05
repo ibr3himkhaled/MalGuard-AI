@@ -188,7 +188,23 @@ headers, and do not publish the container port directly.
 
 ---
 
-## 6. Application-level upload limits are not a defence against parser bugs
+## 6. Dependency and source-code scanning
+
+The CI pipeline audits the pinned Python requirements with `pip-audit` and
+the frontend lockfile with `npm audit` (high-severity findings fail the job).
+CodeQL runs the `security-extended` query suite for Python and
+JavaScript/TypeScript, and Dependabot proposes weekly updates for Python,
+npm, and GitHub Actions dependencies.
+
+**Remaining limitation:** `requirements.lock.txt` pins package versions but
+does not yet carry hashes for every artifact and platform. Vulnerability
+scanning detects known advisories; it does not prove that a downloaded package
+is authentic or prevent a compromised package index from serving altered bytes.
+Do not describe the current requirements file as a fully hash-verified lock.
+
+---
+
+## 7. Application-level upload limits are not a defence against parser bugs
 
 Enforced by the application, not by the kernel:
 
