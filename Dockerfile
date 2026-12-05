@@ -165,6 +165,7 @@ COPY --from=builder /opt/venv /opt/venv
 WORKDIR /srv/app
 COPY --from=builder /build/malguard/ /srv/app/malguard/
 COPY --from=builder /build/config/ /srv/app/config/
+COPY --from=builder /build/patches/patch_thrember_signify_api.py /srv/app/patches/patch_thrember_signify_api.py
 COPY alembic.ini pyproject.toml ./
 ENV PYTHONPATH=/srv/app
 
