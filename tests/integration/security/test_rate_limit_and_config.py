@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
 import uuid
+
+import pytest
 from starlette.testclient import TestClient
 
 from tests.conftest import ADMIN_USERNAME
@@ -73,7 +74,7 @@ class TestRateLimiting:
         from config.settings import settings
         from starlette.testclient import TestClient
 
-        monkeypatch.setattr(settings, "login_rate_limit_per_minute", 3)
+        monkeypatch.setattr(settings, "login_account_rate_limit_per_15_minutes", 3)
         username = f"shared-account-{uuid.uuid4().hex}"
         with TestClient(app, client=("198.51.100.10", 1234)) as first, TestClient(
             app, client=("203.0.113.20", 2345)

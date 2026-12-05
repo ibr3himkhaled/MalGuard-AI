@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import pytest
-
 from cryptography.fernet import Fernet
+
+import pytest
 from sqlalchemy import select
 
 from config.settings import settings

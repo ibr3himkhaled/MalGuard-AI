@@ -35,8 +35,8 @@ from malguard.security.middleware import (
     SecurityMiddleware,
     build_csrf_cookie,
 )
-from malguard.security.session_store import session_store
 from malguard.security.rate_limit import rate_limiter
+from malguard.security.session_store import session_store
 from malguard.security.user_store import user_store
 
 logger = get_logger("routes.auth")
