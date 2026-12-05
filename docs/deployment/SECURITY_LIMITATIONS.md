@@ -174,17 +174,17 @@ Reproducibility claims are therefore limited to:
 
 ---
 
-## 5. Reverse proxy trust is permissive by configuration
+## 5. Reverse proxy trust is explicit and allow-listed
 
-The entrypoint starts Uvicorn with `proxy_headers=True` and
-`forwarded_allow_ips="*"`, so client IP and scheme are taken from
-`X-Forwarded-For` / `X-Forwarded-Proto`.
+Uvicorn still supports `X-Forwarded-For` and `X-Forwarded-Proto`, but it now
+trusts them only when the TCP peer matches `MALGUARD_TRUSTED_PROXIES`.
+The setting accepts comma-separated IP addresses or CIDR networks; hostnames
+and `*` are rejected. When it is empty, only loopback proxies are trusted.
+Docker Compose passes this variable through without a permissive default.
 
-This is correct when the service genuinely sits behind a proxy that overwrites
-those headers. If it is exposed directly, **any client can set its own apparent
-IP address**, which defeats per-IP rate limiting and makes audit logs record an
-address the caller chose. Terminate TLS at a proxy that overwrites the forwarded
-headers, and do not publish the container port directly.
+A reverse proxy must overwrite forwarded headers rather than append untrusted
+client-supplied values, and operators must configure the proxy's exact source
+IP/CIDR. Do not publish the container port directly to untrusted networks.
 
 ---
 
@@ -228,7 +228,7 @@ can still exploit a parser bug — see §1.
 
 ---
 
-## 7. The health endpoint discloses schema and model metadata (to authenticated users only)
+## 8. The health endpoint discloses schema and model metadata (to authenticated users only)
 
 `GET /api/v1/health` requires a session and returns the schema revision, table
 count, active model name and history counts. It deliberately returns **no**
@@ -241,7 +241,7 @@ confirms the process is serving, not that the service is correct.
 
 ---
 
-## 8. Accessibility is not verified to WCAG
+## 9. Accessibility is not verified to WCAG
 
 **Status: audit only. No conformance claim.**
 
@@ -258,7 +258,7 @@ reader and a keyboard would be unfounded.
 
 ---
 
-## 9. Model binaries are not integrity-checked at load time
+## 10. Model binaries are not integrity-checked at load time
 
 Model artefacts are governed by SHA-256 digests recorded in
 `datasets/MANIFEST.json` and asserted by
@@ -273,7 +273,7 @@ substitution before the container starts.
 
 ---
 
-## 10. Scope of the isolation flags
+## 11. Scope of the isolation flags
 
 `MALGUARD_REQUIRE_DISPOSABLE_DB` and `MALGUARD_REQUIRE_DISPOSABLE_STORES`
 (`docs/deployment/DATABASE_OPERATIONS.md` §2) are **in-process assertions about
@@ -286,7 +286,7 @@ one resolved path**.
 
 ---
 
-## 11. Rate limits are per process
+## 12. Rate limits are per process
 
 **Status: architectural, unresolved for multi-worker deployments.**
 
@@ -299,7 +299,7 @@ example, Redis-backed) or pin the service to a single worker.
 
 ---
 
-## 12. Historical case links and custody ledgers are not fully backfilled
+## 13. Historical case links and custody ledgers are not fully backfilled
 
 **Status: known data-integrity limitation.**
 
