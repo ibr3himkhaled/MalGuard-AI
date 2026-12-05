@@ -180,9 +180,9 @@ class Settings(BaseSettings):
     cors_allow_credentials: bool = True
 
     # --- M5: client identification ------------------------------------
-    #: Comma separated proxy addresses (IP or host) that may set
-    #: ``X-Forwarded-For``. Anything else is ignored, so a client cannot
-    #: spoof its way out of a rate limit.
+    #: Comma-separated proxy IP addresses, CIDR networks, or Unix socket
+    #: paths trusted by Uvicorn to supply ``X-Forwarded-For``. Never use
+    #: hostnames or '*' here; direct clients must not control rate-limit identity.
     trusted_proxies: str = ""
 
     # --- M5: rate limits (requests per window, all enforced in memory) -
