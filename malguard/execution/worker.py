@@ -81,6 +81,24 @@ def _apply_worker_memory_limit() -> None:
         if hard not in (-1, resource.RLIM_INFINITY):
             limit = min(limit, int(hard))
         resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+
+        # Prevent a CPU-bound parser from consuming an unbounded amount of
+        # processor time even if a supervisor thread is delayed. The wall-clock
+        # process-tree deadline remains the stricter external control.
+        cpu_budget = max(1, int(settings.analysis_timeout_seconds))
+        cpu_soft, cpu_hard = resource.getrlimit(resource.RLIMIT_CPU)
+        if cpu_hard not in (-1, resource.RLIM_INFINITY):
+            cpu_budget = min(cpu_budget, int(cpu_hard))
+            cpu_hard_limit = min(cpu_budget + 1, int(cpu_hard))
+        else:
+            cpu_hard_limit = cpu_budget + 1
+        resource.setrlimit(
+            resource.RLIMIT_CPU, (cpu_budget, cpu_hard_limit)
+        )
+
+        # A core dump can preserve untrusted sample fragments and process
+        # memory. Workers have no operational need to produce one.
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     except (ImportError, OSError, ValueError) as exc:
         # A required Linux production sandbox must not silently lose its hard
         # resource ceiling. Non-Linux development remains under pool RSS checks.
