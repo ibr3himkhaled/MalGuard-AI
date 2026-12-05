@@ -24,13 +24,26 @@ _KEY_CONTEXT = b"malguard:notification-config-secrets:v1\x00"
 
 
 def _cipher() -> Fernet:
-    secret = (
-        settings.notification_encryption_key or settings.secret_key or ""
-    ).encode("utf-8")
+    # A development Settings instance may generate a fresh random
+    # session key at every process start. Never persist credentials with that
+    # ephemeral key: the next restart would make the ciphertext unrecoverable.
+    if settings.notification_encryption_key:
+        configured_key = settings.notification_encryption_key
+    elif settings.env == "production":
+        # Production refuses to start without an explicit stable session key.
+        # This fallback preserves old deployments while a dedicated key is
+        # provisioned.
+        configured_key = settings.secret_key
+    else:
+        raise RuntimeError(
+            "Set MALGUARD_NOTIFICATION_ENCRYPTION_KEY to a stable, separate "
+            "32+ character key before saving or migrating SMTP credentials."
+        )
+    secret = configured_key.encode("utf-8")
     if len(secret) < 32:
         raise RuntimeError(
-            "MALGUARD_NOTIFICATION_ENCRYPTION_KEY or a stable "
-            "MALGUARD_SECRET_KEY must be configured before encrypting secrets"
+            "MALGUARD_NOTIFICATION_ENCRYPTION_KEY or the production "
+            "MALGUARD_SECRET_KEY must contain at least 32 characters."
         )
     derived = HKDF(
         algorithm=hashes.SHA256(),
