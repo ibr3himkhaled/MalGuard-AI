@@ -137,13 +137,19 @@ def test_csv_export_preserves_non_formula_text_and_numeric_values() -> None:
 def test_notification_secrets_are_authenticated_ciphertext(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         settings,
-        "secret_key",
+        "notification_encryption_key",
         "unit-test-notification-key-" + ("x" * 40),
     )
+    monkeypatch.setattr(settings, "secret_key", "different-session-signing-key-" + ("y" * 40))
     plaintext = "smtp-password-that-must-not-be-stored"
     encrypted = encrypt_secret(plaintext)
     assert is_encrypted_secret(encrypted)
     assert plaintext not in encrypted
+    assert decrypt_secret(encrypted) == plaintext
+
+    # Session-signing key rotation must not affect secrets when a dedicated key
+    # is configured.
+    monkeypatch.setattr(settings, "secret_key", "rotated-session-key-" + ("z" * 40))
     assert decrypt_secret(encrypted) == plaintext
 
     tamper_index = len("fernet:v1:") + 4
@@ -165,7 +171,7 @@ def test_legacy_notification_secret_rows_are_migrated_once(
 
     monkeypatch.setattr(
         settings,
-        "secret_key",
+        "notification_encryption_key",
         "unit-test-migration-key-" + ("x" * 40),
     )
     legacy = SimpleNamespace(encrypted_value="legacy-smtp-password")
