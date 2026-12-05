@@ -345,6 +345,8 @@ jobs:
         run: |
           cat requirements-toolchain.txt >> /tmp/requirements-audit.txt
           pip-audit --requirement /tmp/requirements-audit.txt --no-deps
+      - name: Audit the pinned audit-tool environment
+        run: pip-audit --strict --progress-spinner off
       - name: Audit all frontend dependencies
         working-directory: frontend
         run: npm audit --audit-level=high
