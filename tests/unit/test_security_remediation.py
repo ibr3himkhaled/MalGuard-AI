@@ -134,6 +134,20 @@ def test_csv_export_preserves_non_formula_text_and_numeric_values() -> None:
     assert _csv_safe_cell(None) is None
 
 
+def test_development_secret_encryption_refuses_ephemeral_session_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "env", "development")
+    monkeypatch.setattr(settings, "notification_encryption_key", "")
+    monkeypatch.setattr(
+        settings,
+        "secret_key",
+        "ephemeral-development-session-key-" + ("x" * 24),
+    )
+    with pytest.raises(RuntimeError, match="stable, separate"):
+        encrypt_secret("smtp-password")
+
+
 def test_notification_secrets_are_authenticated_ciphertext(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         settings,
