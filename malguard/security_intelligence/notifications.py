@@ -209,7 +209,11 @@ class NotificationAdapter:
         if secret:
             sig = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
             headers["X-Malguard-Signature"] = f"sha256={sig}"
-        extensions = {"sni_hostname": sni_hostname} if sni_hostname and parsed.scheme == "https" else {}
+        extensions = (
+            {"sni_hostname": sni_hostname}
+            if sni_hostname and parsed.scheme == "https"
+            else {}
+        )
 
         try:
             # Stream rather than buffering an arbitrary response body. The URL
