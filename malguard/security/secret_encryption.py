@@ -58,7 +58,7 @@ def is_encrypted_secret(value: str) -> bool:
 
 
 def encrypt_secret(value: str) -> str:
-    """Encrypt a value at rest; already-encrypted values are left unchanged."""
+    """Encrypt plaintext for at-rest storage and return versioned ciphertext."""
     if not isinstance(value, str):
         raise TypeError("secret value must be text")
     token = _cipher().encrypt(value.encode("utf-8")).decode("ascii")
