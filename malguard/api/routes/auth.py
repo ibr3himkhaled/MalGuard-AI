@@ -284,18 +284,18 @@ async def change_password(payload: PasswordChangeRequest, request: Request) -> R
                 "error": "invalid_credentials",
             },
         )
+    # Revoke bearer credentials and browser sessions before changing the
+    # password. If either revocation store fails, the operation fails before the
+    # credential changes, rather than leaving a stolen token live afterwards.
+    tokens_revoked = await asyncio.to_thread(
+        api_token_store.revoke_all_for_user, principal.user_id
+    )
+    revoked = await asyncio.to_thread(session_store.revoke_for_user, principal.user_id)
     try:
         await asyncio.to_thread(user_store.set_password, principal.user_id, payload.new_password)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _audit("auth.password_changed", username=principal.username)
-
-    # A password change must not leave stolen sessions alive. The caller's own
-    # session is revoked too, so the client is forced to log in again.
-    revoked = await asyncio.to_thread(session_store.revoke_for_user, principal.user_id)
-    tokens_revoked = await asyncio.to_thread(
-        api_token_store.revoke_all_for_user, principal.user_id
-    )
     result = JSONResponse(
         status_code=200,
         content={
