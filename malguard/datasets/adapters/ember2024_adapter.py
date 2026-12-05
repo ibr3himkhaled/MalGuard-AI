@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from config.settings import settings
-from malguard.common.utils.file_utils import safe_ensure_dir
+from malguard.common.utils.file_utils import safe_ensure_dir, safe_extract_zip
 from malguard.common.utils.logger import get_logger
 from malguard.datasets.base import BaseDatasetAdapter, DatasetContract
 from malguard.ml.universal_features import flatten_features
@@ -156,9 +156,7 @@ class Ember2024Adapter(BaseDatasetAdapter):
                     logger.warning(f"Failed to download {zip_name}: {e}")
                     continue
 
-            import zipfile
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                zf.extractall(dest_path)
+            safe_extract_zip(zip_path, dest_path)
             logger.info(f"  extracted {zip_name}")
 
         return dest_path

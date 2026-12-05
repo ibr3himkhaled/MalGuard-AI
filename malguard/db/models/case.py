@@ -130,6 +130,9 @@ class CaseAnalysisLink(Base, TimestampMixin, UUIDMixin):
     )
     #: References ``analyses.external_id`` (the public analysis id), not the
     #: surrogate ``analyses.id``, so callers use the same id the API returns.
+    #: No FK is declared: analysis deletion does not remove case links, so
+    #: existing databases may hold orphan ids and enforcing one needs a data
+    #: audit plus a migration before it can be added safely.
     analysis_id: Mapped[str] = mapped_column(String(64), nullable=False)
 
     case = relationship("InvestigationCase", back_populates="analyses")

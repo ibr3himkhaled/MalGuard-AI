@@ -24,7 +24,16 @@ from malguard.db.base import Base, TimestampMixin, UUIDMixin, utcnow
 #: turns an audit log into an unstructured log.
 AUDIT_ACTIONS = (
     "auth.login",
+    "auth.login_failed",
     "auth.logout",
+    "auth.password_changed",
+    "token.created",
+    "token.revoked",
+    "yara.rule_activated",
+    "yara.rule_deactivated",
+    "yara.ruleset_rolled_back",
+    "model.activated",
+    "admin.security_policy_changed",
     "analysis.created",
     "analysis.status_changed",
     "analysis.read",
@@ -34,6 +43,10 @@ AUDIT_ACTIONS = (
     "admin.user_disabled",
     "legacy.import",
     "legacy.rollback",
+    "rescan.job_created",
+    "rescan.job_cancelled",
+    "rescan.schedule_upserted",
+    "retention.cleaned",
 )
 
 #: Cap on ``detail``, enforced by the repository. 4 KiB is ample for structured

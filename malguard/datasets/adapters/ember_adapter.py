@@ -8,7 +8,7 @@ from typing import Any
 import pandas as pd
 
 from config.settings import settings
-from malguard.common.utils.file_utils import safe_ensure_dir
+from malguard.common.utils.file_utils import safe_ensure_dir, safe_extract_tar
 from malguard.common.utils.logger import get_logger
 from malguard.datasets.base import BaseDatasetAdapter, DatasetContract
 
@@ -90,9 +90,7 @@ class EmberAdapter(BaseDatasetAdapter):
             urllib.request.urlretrieve(url, archive_path)
             logger.info("Download complete")
 
-        import tarfile
-        with tarfile.open(archive_path, "r:gz") as tar:
-            tar.extractall(path=dest_path)
+        safe_extract_tar(archive_path, dest_path)
 
         return dest_path
 
