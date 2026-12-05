@@ -44,6 +44,14 @@ services:
     # and the lifespan shutdown handler actually runs. This was not true of the
     # M10 compose file, which is part of why shutdowns were abrupt.
     init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
 
     ports:
       - "${MALGUARD_BIND:-127.0.0.1}:${MALGUARD_PORT:-8000}:8000"
@@ -52,6 +60,9 @@ services:
       # --- identity of the process, not of the machine
       MALGUARD_ENV: production
       MALGUARD_DEBUG: "false"
+      MALGUARD_ENABLE_FIRST_RUN_SETUP: "false"
+      MALGUARD_WORKER_OS_SANDBOX_ENABLED: "true"
+      MALGUARD_TRUSTED_PROXIES: ${MALGUARD_TRUSTED_PROXIES:-}
       MALGUARD_LOG_LEVEL: ${MALGUARD_LOG_LEVEL:-INFO}
 
       # --- where writable state lives. These are the Settings field names
@@ -86,6 +97,7 @@ services:
       # one-shot `admin` service below, which is the same explicit-operator-step
       # shape as `migrate`.
       MALGUARD_SECRET_KEY: ${MALGUARD_SECRET_KEY:?MALGUARD_SECRET_KEY is required; generate with 'python -c "import secrets;print(secrets.token_urlsafe(48))"'}
+      MALGUARD_SECRETS_ENCRYPTION_KEY: ${MALGUARD_SECRETS_ENCRYPTION_KEY:?MALGUARD_SECRETS_ENCRYPTION_KEY is required}
 
       # --- exposure. The default is the safe one: loopback only, and no CORS
       # origins at all, so the dashboard's own same-origin requests are the only
@@ -169,10 +181,12 @@ services:
     entrypoint: ["python", "-m", "malguard.security.create_admin"]
     environment:
       MALGUARD_ENV: production
+      MALGUARD_ENABLE_FIRST_RUN_SETUP: "false"
       MALGUARD_DATA_DIR: /srv/data
       # config.settings validates the secret key at import time, so even this
       # one-shot tool needs one to start. It is the same value the service uses.
       MALGUARD_SECRET_KEY: ${MALGUARD_SECRET_KEY:?MALGUARD_SECRET_KEY is required}
+      MALGUARD_SECRETS_ENCRYPTION_KEY: ${MALGUARD_SECRETS_ENCRYPTION_KEY:?MALGUARD_SECRETS_ENCRYPTION_KEY is required}
     volumes:
       - malguard-data:/srv/data
     # stdin_closed is what keeps `readline()` from blocking forever when this is

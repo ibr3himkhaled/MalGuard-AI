@@ -142,6 +142,7 @@ RUN apt-get update && apt-get install --no-install-recommends -y \
         libmagic1 \
         libssl3 \
         libgomp1 \
+        bubblewrap \
         libstdc++6 \
         libgcc-s1 \
         curl \
