@@ -41,7 +41,7 @@ dependencies = [
     "pefile>=2024.8.26",
     "dnfile>=0.18.0",
     # Authenticode verification of PE uploads (signify.authenticode).
-    "signify>=0.7.1",
+    "signify>=0.9.2",
 
     # Security-intelligence layer. All three are imported by shipped code:
     # YARA scanning, STIX 2.1 export/validation, and optional MISP lookups.

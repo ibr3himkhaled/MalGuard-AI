@@ -34,7 +34,6 @@ from urllib.parse import urlparse, urlsplit
 from sqlalchemy import select
 
 from config.settings import settings
-
 from malguard.common.utils.logger import get_logger
 from malguard.db.models.watchlist_alert import (
     Alert,
@@ -91,7 +90,7 @@ def _resolve_and_validate_host(host: str) -> list[str]:
             infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
         except socket.gaierror as exc:
             raise ValueError(f"could not resolve webhook host {host!r}") from exc
-        addresses = list(dict.fromkeys(info[4][0] for info in infos))
+        addresses = list(dict.fromkeys(str(info[4][0]) for info in infos))
     if not addresses:
         raise ValueError(f"webhook host {host!r} resolved to no addresses")
     for addr in addresses:
@@ -122,8 +121,9 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     def __init__(
         self, host: str, port: int, address: str, timeout: float
     ) -> None:
+        self._tls_context = ssl.create_default_context()
         super().__init__(
-            host, port=port, timeout=timeout, context=ssl.create_default_context()
+            host, port=port, timeout=timeout, context=self._tls_context
         )
         self._pinned_address = address
 
@@ -132,7 +132,7 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
             (self._pinned_address, self.port), WEBHOOK_CONNECT_TIMEOUT
         )
         try:
-            self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+            self.sock = self._tls_context.wrap_socket(raw, server_hostname=self.host)
             self.sock.settimeout(WEBHOOK_READ_TIMEOUT)
         except Exception:
             raw.close()
