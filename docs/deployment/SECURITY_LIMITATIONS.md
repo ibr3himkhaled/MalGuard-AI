@@ -61,9 +61,10 @@ protect against kernel vulnerabilities. Production uses a Moby-derived seccomp
 allowlist for the small set of namespace/mount syscalls Bubblewrap requires and
 a host-loaded AppArmor profile in enforce mode. The container has no host
 capabilities and no-new-privileges remains enabled. The application filesystem is visible read-only except for paths hidden
-or replaced inside the namespace. There is no separate per-worker CPU or disk
-I/O quota; container-wide CPU/memory/PID limits and per-job deadlines remain
-the outer bounds.
+or replaced inside the namespace. There is no separate per-worker CPU scheduling quota or disk I/O cgroup.
+Workers do have a Linux RLIMIT_CPU cumulative processor-time ceiling and no
+core dumps; container-wide CPU/memory/PID limits and per-job wall-clock deadlines
+remain the outer bounds.
 
 Native Windows and non-Linux development runs retain the supervised subprocess
 boundary and RSS/deadline controls but do not receive the Bubblewrap

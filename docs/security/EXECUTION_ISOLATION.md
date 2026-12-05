@@ -53,11 +53,20 @@ before parsing to its startup virtual-memory baseline plus the configured
 allowance. This is a kernel-enforced address-space ceiling, not a strict 2 GB
 total RSS/VM cap. The container memory cgroup is an additional outer limit.
 
+### 3.4 CPU time and core dumps
+
+On Linux, workers also receive an RLIMIT_CPU ceiling equal to the configured
+analysis timeout in cumulative CPU seconds, with a one-second hard-limit grace.
+The existing supervisor wall-clock deadline is still enforced independently.
+RLIMIT_CORE is set to zero so a parser crash cannot leave a core dump containing
+sample fragments or process memory. These are per-process resource ceilings,
+not per-worker CPU scheduling shares.
+
 Windows does not provide the POSIX RLIMIT_AS control used here. On native
 Windows the pool retains the RSS sampling and process-tree termination only;
 a worker can transiently exceed the configured RSS ceiling between samples.
 
-### 3.4 Container limits
+### 3.5 Container limits
 
 The production Compose profile is read-only, drops Linux capabilities, enables
 no-new-privileges, caps PIDs, and provides a bounded noexec/nosuid /tmp. It uses
