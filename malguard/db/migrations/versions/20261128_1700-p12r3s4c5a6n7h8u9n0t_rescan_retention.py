@@ -218,7 +218,12 @@ def downgrade() -> None:
     op.drop_index("ix_rescan_records_original_created", table_name="rescan_records")
     op.drop_index("ix_rescan_records_job_created", table_name="rescan_records")
     op.drop_table("rescan_records")
-    op.drop_constraint(op.f("fk_rescan_schedules_last_job_id_rescan_jobs"), "rescan_schedules", type_="foreignkey")
+    # SQLite cannot ALTER constraints directly; batch mode rebuilds the table
+    # while preserving its rows and the same downgrade semantics on all dialects.
+    with op.batch_alter_table("rescan_schedules") as batch_op:
+        batch_op.drop_constraint(
+            op.f("fk_rescan_schedules_last_job_id_rescan_jobs"), type_="foreignkey"
+        )
     op.drop_index("ix_rescan_jobs_schedule", table_name="rescan_jobs")
     op.drop_index("ix_rescan_jobs_status_created", table_name="rescan_jobs")
     op.drop_index("ix_rescan_jobs_owner_created", table_name="rescan_jobs")

@@ -259,10 +259,9 @@ jobs:
       - name: Feature extraction still produces a full vector
         run: |
           python - <<'PY'
-          import sys, pathlib
-          sys.path.insert(0, "tests")
-          import conftest
-          pathlib.Path("/tmp/minimal.pe").write_bytes(conftest._build_minimal_pe())
+          import pathlib
+          from tests.support.minimal_pe import build_minimal_pe
+          pathlib.Path("/tmp/minimal.pe").write_bytes(build_minimal_pe())
           print("wrote /tmp/minimal.pe")
           PY
           docker run --rm --entrypoint python \

@@ -9,9 +9,11 @@ from malguard.analyzers.elf.combined_analyzer import ELFCombinedAnalyzer
 from malguard.analyzers.legacy_office.analyzer import LegacyOfficeAnalyzer
 from malguard.analyzers.macho.analyzer import MachOAnalyzer
 from malguard.analyzers.msi.analyzer import MSIAnalyzer
+from malguard.analyzers.odf.analyzer import ODFAnalyzer
 from malguard.analyzers.ooxml.analyzer import OOXMLAnalyzer
 from malguard.analyzers.pdf.analyzer import PDFAnalyzer
 from malguard.analyzers.pe.analyzer import PEAnalyzer
+from malguard.analyzers.rtf.analyzer import RTFAnalyzer
 from malguard.analyzers.script.analyzer import ScriptAnalyzer
 from malguard.common.constants import FileType
 from malguard.common.types import AnalysisResult, ValidationResult
@@ -26,6 +28,8 @@ class AnalyzerRouter:
             FileType.PDF.value: PDFAnalyzer(),
             FileType.SCRIPT.value: ScriptAnalyzer(),
             FileType.ARCHIVE.value: ArchiveAnalyzer(),
+            FileType.ODF.value: ODFAnalyzer(),
+            FileType.RTF.value: RTFAnalyzer(),
             FileType.OOXML.value: OOXMLAnalyzer(),
             FileType.LEGACY_OFFICE.value: LegacyOfficeAnalyzer(),
             FileType.ELF.value: ELFCombinedAnalyzer(),

@@ -111,8 +111,12 @@ def inspect_odf_package(file_path: Path) -> OdfSummary:
     summary = OdfSummary()
     try:
         raw_size = file_path.stat().st_size
-    except OSError:
-        raw_size = 0
+    except (AttributeError, OSError):
+        # detect_from_bytes supplies a BytesIO; preserve the same decompression budget.
+        try:
+            raw_size = len(file_path.getbuffer())
+        except (AttributeError, TypeError, ValueError):
+            raw_size = 0
     budget = ArchiveBudget(raw_size)
 
     try:

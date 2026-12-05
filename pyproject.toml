@@ -89,6 +89,8 @@ dev = [
     "httpx>=0.26.0",
     "factory-boy>=3.3.0",
     "hypothesis>=6.97.0",
+    # The experimental LAMDA source extractor imports this during tests/tooling.
+    "tldextract>=5.4.0",
     # PDF layout assertions open the rendered report with PyMuPDF.
     "pymupdf>=1.24.0",
 ]

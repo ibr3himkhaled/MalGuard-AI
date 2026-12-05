@@ -842,7 +842,7 @@
                         {% if fb.assessment == 'confirmed_correct' %}bg-green-50 text-green-600 border border-green-100
                         {% elif fb.assessment == 'false_positive' %}bg-red-50 text-red-600 border border-red-100
                         {% elif fb.assessment == 'false_negative' %}bg-orange-50 text-orange-600 border border-orange-100
-                        else %}bg-amber-50 text-amber-600 border border-amber-100{% endif %}">
+                        {% else %}bg-amber-50 text-amber-600 border border-amber-100{% endif %}">
                         {{ fb.assessment|replace('_', ' ')|title }}
                     </span>
                     {% if fb.system_verdict %}

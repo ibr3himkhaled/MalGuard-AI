@@ -23,6 +23,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from malguard.api.server import app
+from tests.support.minimal_pe import build_minimal_pe
 
 # Measure subprocess coverage. ``malguard/execution/worker.py`` does its work in
 # a real OS process, so the parent pytest process cannot see its lines at all --
@@ -316,6 +317,56 @@ def wait_for_analysis(
     )
 
 
+def build_odf_package(subtype: str, *, content: bytes | None = None) -> bytes:
+    """Build a deterministic, valid ODF ZIP package for analyzer tests.
+
+    The mimetype is deliberately the first, uncompressed member as required by
+    the OpenDocument package format. The fixture is synthetic and is never run.
+    """
+    import io
+    import zipfile
+
+    mimetypes = {
+        "text": "application/vnd.oasis.opendocument.text",
+        "spreadsheet": "application/vnd.oasis.opendocument.spreadsheet",
+        "presentation": "application/vnd.oasis.opendocument.presentation",
+        "graphics": "application/vnd.oasis.opendocument.graphics",
+        "formula": "application/vnd.oasis.opendocument.formula",
+    }
+    body_elements = {
+        "text": "office:text",
+        "spreadsheet": "office:spreadsheet",
+        "presentation": "office:presentation",
+        "graphics": "office:drawing",
+        "formula": "office:formula",
+    }
+    if subtype not in mimetypes:
+        raise ValueError(f"unsupported ODF fixture subtype: {subtype}")
+    mimetype = mimetypes[subtype]
+    if content is None:
+        body = body_elements[subtype]
+        content = (
+            f'<?xml version="1.0" encoding="UTF-8"?>'
+            f'<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+            f'office:version="1.2"><office:body><{body}/></office:body></office:document-content>'
+        ).encode("utf-8")
+    manifest = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
+        'manifest:version="1.2"><manifest:file-entry manifest:full-path="/" '
+        f'manifest:media-type="{mimetype}"/>'
+        '</manifest:manifest>'
+    ).encode("utf-8")
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        info = zipfile.ZipInfo("mimetype")
+        info.compress_type = zipfile.ZIP_STORED
+        archive.writestr(info, mimetype.encode("ascii"))
+        archive.writestr("content.xml", content)
+        archive.writestr("META-INF/manifest.xml", manifest)
+    return buffer.getvalue()
+
+
 def build_legacy_office_cfb(
     entries: tuple[tuple[str, int], ...],
     *,
@@ -531,85 +582,8 @@ def yara_trust_registry(
 
 
 def _build_minimal_pe() -> bytes:
-    """Build a structurally valid PE32 image (DOS + COFF + optional + 1 section).
-
-    ``pefile`` parses it and ``thrember`` emits a real header/section block for
-    it, so feature extraction and inference are exercised on a genuine PE
-    rather than on an ``MZ`` placeholder.
-    """
-    e_lfanew = 0x80
-    opt_off = e_lfanew + 4 + 20
-    opt_size = 0xE0
-    headers_size = 0x200
-    sect_align = 0x1000
-    file_align = 0x200
-    sect_raw_ptr = 0x200
-    sect_raw_size = 0x200
-
-    buf = bytearray(sect_raw_ptr + sect_raw_size)
-    buf[0:2] = b"MZ"
-    struct.pack_into("<I", buf, 0x3C, e_lfanew)
-    buf[e_lfanew : e_lfanew + 4] = b"PE\0\0"
-
-    coff = e_lfanew + 4
-    struct.pack_into(
-        "<HHIIIHH",
-        buf,
-        coff,
-        0x014C,  # IMAGE_FILE_MACHINE_I386
-        1,  # NumberOfSections
-        0x60000000,  # TimeDateStamp
-        0,
-        0,
-        opt_size,
-        0x0102,  # EXECUTABLE_IMAGE | 32BIT_MACHINE
-    )
-
-    def _w(fmt: str, off: int, *vals: int) -> None:
-        struct.pack_into(fmt, buf, off, *vals)
-
-    o = opt_off
-    _w("<H", o + 0, 0x10B)  # PE32 magic
-    buf[o + 2] = 14
-    buf[o + 3] = 0
-    _w("<I", o + 4, 0x200)  # SizeOfCode
-    _w("<I", o + 8, 0x200)  # SizeOfInitializedData
-    _w("<I", o + 12, 0)
-    _w("<I", o + 16, 0x1000)  # AddressOfEntryPoint
-    _w("<I", o + 20, 0x1000)  # BaseOfCode
-    _w("<I", o + 24, 0x2000)  # BaseOfData
-    _w("<I", o + 28, 0x400000)  # ImageBase
-    _w("<I", o + 32, sect_align)
-    _w("<I", o + 36, file_align)
-    _w("<H", o + 40, 6)  # MajorOperatingSystemVersion
-    _w("<H", o + 42, 0)
-    _w("<H", o + 44, 0)
-    _w("<H", o + 46, 0)
-    _w("<H", o + 48, 6)  # MajorSubsystemVersion
-    _w("<H", o + 50, 0)
-    _w("<I", o + 52, 0)  # Win32VersionValue
-    _w("<I", o + 56, sect_align * 2)  # SizeOfImage
-    _w("<I", o + 60, headers_size)  # SizeOfHeaders
-    _w("<I", o + 64, 0)  # CheckSum
-    _w("<H", o + 68, 3)  # IMAGE_SUBSYSTEM_WINDOWS_CUI
-    _w("<H", o + 70, 0x8140)  # DYNAMIC_BASE | NX_COMPAT | TERMINAL_SERVER_AWARE
-    _w("<I", o + 72, 0x100000)
-    _w("<I", o + 76, 0x1000)
-    _w("<I", o + 80, 0x100000)
-    _w("<I", o + 84, 0x1000)
-    _w("<I", o + 88, 0)  # LoaderFlags
-    _w("<I", o + 92, 16)  # NumberOfRvaAndSizes
-
-    sect = opt_off + opt_size
-    buf[sect : sect + 8] = b".text\0\0\0"
-    _w("<I", sect + 8, 0x100)
-    _w("<I", sect + 12, sect_align)
-    _w("<I", sect + 16, sect_raw_size)
-    _w("<I", sect + 20, sect_raw_ptr)
-    _w("<I", sect + 36, 0x60000020)
-    for i in range(sect_raw_ptr, sect_raw_ptr + sect_raw_size, 4):
-        buf[i : i + 4] = b"\x90\x90\xc3\x00"
-    return bytes(buf)
+    """Backward-compatible alias for the shared stdlib-only PE fixture."""
+    return build_minimal_pe()
 
 
 def _sha256(path: Path) -> str | None:

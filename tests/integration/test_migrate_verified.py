@@ -30,7 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PROD_REVISION = "8c1d4f2a9b30"
 #: Head. This file is about migrating a stale database *to head*, so it names
 #: head rather than the revision it was last edited against.
-TARGET_REVISION = "d5a1e7c3b9f2"
+TARGET_REVISION = "r14s2s3t4u5v6w7x8y9z0"
 
 
 @pytest.fixture(autouse=True)

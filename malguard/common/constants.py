@@ -9,6 +9,10 @@ class FileType(str, Enum):
     PDF = "pdf"
     SCRIPT = "script"
     ARCHIVE = "archive"
+    #: OpenDocument packages, statically inspected; no compatible ML candidate.
+    ODF = "odf"
+    #: Rich Text Format documents, statically inspected; no compatible ML candidate.
+    RTF = "rtf"
     #: Office Open XML packages (.docx/.docm/.xlsx/.xlsm/.pptx/.pptm). Static
     #: analysis only: no model may score this family (see ml.compatibility).
     OOXML = "ooxml"
@@ -79,6 +83,12 @@ SCRIPT_EXTENSIONS: set[str] = {".ps1", ".bat", ".cmd", ".vbs", ".js", ".jse", ".
 ARCHIVE_EXTENSIONS: set[str] = {".zip", ".rar", ".7z", ".tar", ".gz"}
 PDF_EXTENSIONS: set[str] = {".pdf"}
 APK_EXTENSIONS: set[str] = {".apk"}
+#: ZIP-based OpenDocument package types; each upload must pass package inspection.
+ODF_EXTENSIONS: set[str] = {
+    ".odt", ".ott", ".odm", ".oth", ".ods", ".ots", ".odp", ".otp", ".odg", ".otg", ".odf",
+}
+#: Rich Text Format is identified by its leading control header, not its suffix alone.
+RTF_EXTENSIONS: set[str] = {".rtf"}
 #: Office Open XML packages. ZIP-based, so like ``.apk`` these names require the
 #: *structure* to be confirmed, not just the extension.
 OOXML_EXTENSIONS: set[str] = {
@@ -104,6 +114,8 @@ ALL_EXTENSIONS: set[str] = (
     | ARCHIVE_EXTENSIONS
     | PDF_EXTENSIONS
     | APK_EXTENSIONS
+    | ODF_EXTENSIONS
+    | RTF_EXTENSIONS
     | OOXML_EXTENSIONS
     | LEGACY_OFFICE_EXTENSIONS
     | ELF_EXTENSIONS

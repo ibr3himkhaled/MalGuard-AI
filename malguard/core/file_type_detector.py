@@ -38,9 +38,11 @@ from malguard.common.constants import (
     LEGACY_OFFICE_EXTENSIONS,
     MACHO_EXTENSIONS,
     MSI_EXTENSIONS,
+    ODF_EXTENSIONS,
     OOXML_EXTENSIONS,
     PDF_EXTENSIONS,
     PE_EXTENSIONS,
+    RTF_EXTENSIONS,
     SCRIPT_EXTENSIONS,
     FileType,
 )
@@ -113,6 +115,7 @@ class FileTypeDetector:
     #: Offset-0 signatures. Tuples because ``bytes.startswith`` accepts them and
     #: because RAR/7z/gzip must match a variable-length prefix, not a fixed slice.
     MAGIC_PDF = (b"%PDF",)
+    MAGIC_RTF = (b"{\\rtf1",)
     MAGIC_PE = (b"MZ",)
     MAGIC_ZIP = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
     MAGIC_OLE = (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",)
@@ -143,6 +146,8 @@ class FileTypeDetector:
             file_type = self._confirm_apk(file_path)
         if file_type is FileType.ARCHIVE and ext in OOXML_EXTENSIONS:
             file_type = self._confirm_ooxml(file_path)
+        if file_type is FileType.ARCHIVE and ext in ODF_EXTENSIONS:
+            file_type = self._confirm_odf(file_path)
         if file_type is FileType.ARCHIVE and ext in LEGACY_OFFICE_EXTENSIONS:
             file_type = self._confirm_legacy_office(file_path)
         if file_type is FileType.UNKNOWN and (
@@ -167,6 +172,8 @@ class FileTypeDetector:
             file_type = self._confirm_apk(io.BytesIO(data))
         if file_type is FileType.ARCHIVE and ext in OOXML_EXTENSIONS:
             file_type = self._confirm_ooxml(io.BytesIO(data))
+        if file_type is FileType.ARCHIVE and ext in ODF_EXTENSIONS:
+            file_type = self._confirm_odf(io.BytesIO(data))
         if file_type is FileType.ARCHIVE and ext in LEGACY_OFFICE_EXTENSIONS:
             file_type = self._confirm_legacy_office(io.BytesIO(data))
         if file_type is FileType.UNKNOWN and (
@@ -193,6 +200,8 @@ class FileTypeDetector:
             # Mach-O/fat magic is content-first and unambiguous, but the header
             # structure must validate before claiming the family.
             return FileType.MACHO
+        if magic.startswith(self.MAGIC_RTF):
+            return FileType.RTF
         if magic.startswith(self.MAGIC_PDF):
             return FileType.PDF
         if magic.startswith(self.MAGIC_PE):
@@ -222,6 +231,8 @@ class FileTypeDetector:
             or ext in PE_EXTENSIONS
             or ext in MSI_EXTENSIONS
             or ext in APK_EXTENSIONS
+            or ext in ODF_EXTENSIONS
+            or ext in RTF_EXTENSIONS
             or ext in OOXML_EXTENSIONS
             or ext in MACHO_EXTENSIONS
         ):
@@ -252,6 +263,24 @@ class FileTypeDetector:
             return FileType.ARCHIVE
         if ANDROID_MANIFEST_ENTRY in names:
             return FileType.APK
+        return FileType.ARCHIVE
+
+    def _confirm_odf(self, source) -> FileType:
+        """Confirm an OpenDocument ZIP from its declared or structural content.
+
+        Inspection is bounded and static: no member is extracted or executed.
+        A generic ZIP renamed to an ODF suffix remains an archive.
+        """
+        from malguard.analyzers.odf.package import inspect_odf_package
+
+        try:
+            summary = inspect_odf_package(source)
+        except (OSError, RuntimeError, ValueError, zipfile.BadZipFile):
+            return FileType.ARCHIVE
+        if summary.package_readable and (
+            summary.subtype != "undetermined" or summary.content_fallback_accepted
+        ):
+            return FileType.ODF
         return FileType.ARCHIVE
 
     def _confirm_ooxml(self, source) -> FileType:
@@ -449,6 +478,16 @@ class FileTypeDetector:
                 f"content is not a ZIP container with an Android package structure; "
                 f"refusing to treat a {ext} file as an APK"
             )
+        if ext in ODF_EXTENSIONS:
+            return (
+                "content is not a ZIP package with a recognized OpenDocument structure; "
+                "an OpenDocument mimetype or ODF content.xml plus manifest is required"
+            )
+        if ext in RTF_EXTENSIONS:
+            return (
+                "content does not begin with a Rich Text Format header ({\\rtf1); "
+                "refusing to treat a non-RTF file as an RTF document"
+            )
         if ext in OOXML_EXTENSIONS:
             return (
                 f"content is not a ZIP package with an Office Open XML structure "
@@ -497,6 +536,22 @@ class FileTypeDetector:
             return "application/x-msdownload" if ext in PE_EXTENSIONS else "application/x-msi"
         if ext in PDF_EXTENSIONS:
             return "application/pdf"
+        if ext in RTF_EXTENSIONS:
+            return "application/rtf"
+        if ext in ODF_EXTENSIONS:
+            return {
+                ".odt": "application/vnd.oasis.opendocument.text",
+                ".ott": "application/vnd.oasis.opendocument.text-template",
+                ".odm": "application/vnd.oasis.opendocument.text-master",
+                ".oth": "application/vnd.oasis.opendocument.text-web",
+                ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+                ".ots": "application/vnd.oasis.opendocument.spreadsheet-template",
+                ".odp": "application/vnd.oasis.opendocument.presentation",
+                ".otp": "application/vnd.oasis.opendocument.presentation-template",
+                ".odg": "application/vnd.oasis.opendocument.graphics",
+                ".otg": "application/vnd.oasis.opendocument.graphics-template",
+                ".odf": "application/vnd.oasis.opendocument.formula",
+            }.get(ext, "application/octet-stream")
         if ext in LEGACY_OFFICE_EXTENSIONS:
             legacy_mime = {
                 ".doc": "application/msword",
