@@ -52,6 +52,17 @@ handoff, no network route, per-job scratch storage and kernel-enforced CPU,
 memory, PID and filesystem limits. That per-worker isolation is not yet
 implemented by this project.
 
+### Secrets at rest and key rotation
+
+SMTP credentials in `notification_config_secrets` are encrypted with
+authenticated Fernet encryption before persistence. Existing plaintext rows
+are migrated in place during application startup before notification delivery
+is started. The encryption key is derived from `MALGUARD_SECRET_KEY`; therefore
+that key must be backed up securely and kept stable across restarts and restores.
+Rotating it invalidates existing notification-secret ciphertext: re-enter the
+SMTP credential after rotation. A database backup without its matching
+`MALGUARD_SECRET_KEY` cannot recover these credentials.
+
 ### Resource limits are application-enforced, not kernel-enforced
 
 The memory ceiling above is polled by a supervisor thread using `psutil`. A worker
