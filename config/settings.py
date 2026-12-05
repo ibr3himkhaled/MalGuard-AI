@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import secrets
 from pathlib import Path
 from typing import Literal
@@ -402,6 +403,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_cookie_and_cors(self) -> "Settings":
+        for proxy in self.trusted_proxy_set:
+            try:
+                ipaddress.ip_network(proxy, strict=False)
+            except ValueError as exc:
+                raise ValueError(
+                    "MALGUARD_TRUSTED_PROXIES must contain only IP addresses or "
+                    "CIDR networks; hostnames and '*' are not accepted."
+                ) from exc
         if self.env == "production" and self.enable_first_run_setup:
             raise ValueError(
                 "MALGUARD_ENABLE_FIRST_RUN_SETUP=true is refused in production. "
