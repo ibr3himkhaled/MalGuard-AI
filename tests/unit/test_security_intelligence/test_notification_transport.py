@@ -115,17 +115,42 @@ def test_private_dns_answer_is_rejected(monkeypatch):
 
 
 def test_pinned_http_connect_dials_ip_without_dns_lookup(monkeypatch):
-    sentinel = object()
+    class _Socket:
+        def __init__(self):
+            self.read_timeout = None
+
+        def settimeout(self, value):
+            self.read_timeout = value
+
+    sock = _Socket()
     seen = []
 
     def fake_create_connection(address, timeout):
         seen.append((address, timeout))
-        return sentinel
+        return sock
 
     monkeypatch.setattr(module.socket, "create_connection", fake_create_connection)
     connection = module._PinnedHTTPConnection(
         "webhook.example.test", 8080, "93.184.216.34", 10
     )
     connection.connect()
-    assert seen == [(("93.184.216.34", 8080), 10)]
-    assert connection.sock is sentinel
+    assert seen == [
+        (("93.184.216.34", 8080), module.WEBHOOK_CONNECT_TIMEOUT)
+    ]
+    assert connection.sock is sock
+    assert sock.read_timeout == module.WEBHOOK_READ_TIMEOUT
+
+
+def test_production_webhook_refuses_cleartext_http(monkeypatch):
+    monkeypatch.setattr(module.settings, "env", "production")
+    monkeypatch.setattr(
+        module, "_resolve_and_validate_host",
+        lambda _host: (_ for _ in ()).throw(AssertionError("DNS must not be queried")),
+    )
+    result = module.NotificationAdapter().deliver_webhook(
+        alert=_alert(),
+        config=_config("http://webhook.example.test/ingest"),
+        secret="must-not-travel-over-http",
+    )
+    assert result.status == "failed"
+    assert "must use HTTPS" in result.error_message

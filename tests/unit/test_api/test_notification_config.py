@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from cryptography.fernet import Fernet
 from sqlalchemy import select
 
@@ -58,3 +60,47 @@ def test_notification_secret_write_fails_closed_without_key(client, monkeypatch)
     )
     assert response.status_code == 503
     assert "MALGUARD_SECRETS_ENCRYPTION_KEY" in response.json()["detail"]
+
+def test_legacy_plaintext_notification_secrets_migrate_before_service_use(client, monkeypatch):
+    from cryptography.fernet import Fernet
+    from sqlalchemy import select
+
+    from malguard.db.models.watchlist_alert import NotificationConfig
+    from malguard.security.secret_encryption import (
+        SecretEncryptionError,
+        decrypt_secret,
+        is_encrypted_secret,
+        migrate_legacy_notification_secrets,
+    )
+
+    raw_secret = "pre-upgrade-smtp-password"
+    with session_scope() as db:
+        config = NotificationConfig(config_type="email", is_enabled=True)
+        db.add(config)
+        db.flush()
+        secret = NotificationConfigSecret(
+            config_id=config.id,
+            secret_key="smtp_password",
+            encrypted_value=raw_secret,
+        )
+        db.add(secret)
+        db.flush()
+        secret_id = secret.id
+
+    monkeypatch.setattr(settings, "secrets_encryption_key", "")
+    with pytest.raises(SecretEncryptionError, match="MALGUARD_SECRETS_ENCRYPTION_KEY"):
+        migrate_legacy_notification_secrets()
+
+    with session_scope() as db:
+        unchanged = db.get(NotificationConfigSecret, secret_id)
+        assert unchanged.encrypted_value == raw_secret
+
+    monkeypatch.setattr(
+        settings, "secrets_encryption_key", Fernet.generate_key().decode()
+    )
+    assert migrate_legacy_notification_secrets() == 1
+
+    with session_scope() as db:
+        migrated = db.get(NotificationConfigSecret, secret_id)
+        assert is_encrypted_secret(migrated.encrypted_value)
+        assert decrypt_secret(migrated.encrypted_value) == raw_secret
