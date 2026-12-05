@@ -7,7 +7,7 @@ alert creation.
 Webhook SSRF protection:
 
 * Only HTTP/HTTPS schemes are allowed.
-* Loopback, link-local, private, and reserved destinations are blocked unless
+* Non-global, loopback, link-local, private, and reserved destinations are blocked unless
   an explicit trusted configuration allows them.
 * DNS resolution and resolved destination addresses are validated at delivery
   time.
@@ -63,8 +63,8 @@ def _defang_webhook_url(url: str) -> str:
         return "[redacted]"
 
 
-def _is_private_or_loopback(host: str) -> bool:
-    """Check whether a host resolves to a private/loopback/link-local address."""
+def _is_non_global_address(host: str) -> bool:
+    """Return whether an IP address is not globally routable."""
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
@@ -97,7 +97,7 @@ def _resolve_and_validate_host(host: str, allow_private: bool = False) -> list[s
             ipaddress.ip_address(addr)
         except ValueError:
             continue
-        if _is_private_or_loopback(addr) and not allow_private:
+        if _is_non_global_address(addr) and not allow_private:
             raise ValueError(
                 f"host {host!r} resolves to disallowed address {addr}"
             )
