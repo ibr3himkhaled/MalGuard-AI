@@ -216,6 +216,7 @@ services:
       # See the `admin` service: the settings module refuses to import without
       # this, so the migration tool needs it too.
       MALGUARD_SECRET_KEY: ${MALGUARD_SECRET_KEY:?MALGUARD_SECRET_KEY is required}
+      MALGUARD_SECRETS_ENCRYPTION_KEY: ${MALGUARD_SECRETS_ENCRYPTION_KEY:?MALGUARD_SECRETS_ENCRYPTION_KEY is required}
     volumes:
       - malguard-data:/srv/data
     # A migration that hangs is a migration an operator is waiting on; bound it.
