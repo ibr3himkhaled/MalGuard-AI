@@ -69,7 +69,9 @@ def _apply_worker_memory_limit() -> None:
         return
     try:
         import resource
+
         import psutil
+
         from config.settings import settings
 
         current_vms = int(psutil.Process().memory_info().vms)
