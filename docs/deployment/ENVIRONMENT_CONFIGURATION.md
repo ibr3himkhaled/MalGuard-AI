@@ -15,6 +15,9 @@ important thing on this page.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `MALGUARD_SECRET_KEY` | — | **Required in production.** Signs session cookies and CSRF tokens. Must be ≥ 32 characters and not a known placeholder. In production, missing/weak/placeholder → **startup fails** with an actionable error. In development, a random per-process key is generated and logged (sessions die on restart). |
+| `MALGUARD_NOTIFICATION_ENCRYPTION_KEY` | *(empty)* | Stable, separate at-rest key for SMTP credentials; required in development before saving SMTP passwords. |
+| `MALGUARD_TRUSTED_PROXIES` | *(empty)* | Trusted reverse-proxy IPs/CIDRs only; defaults to loopback trust. |
+| `MALGUARD_ENABLE_FIRST_RUN_SETUP` | `false` | HTTP first-run administrator creation is disabled by default and prohibited in production. |
 
 ```bash
 python -c "import secrets; print(secrets.token_urlsafe(48))"
