@@ -70,13 +70,14 @@ def _is_private_or_loopback(host: str) -> bool:
     except ValueError:
         # Not a literal IP; DNS resolution will be checked at delivery time.
         return False
-    return (
-        ip.is_loopback
-        or ip.is_private
-        or ip.is_link_local
-        or ip.is_reserved
-        or ip.is_multicast
-    )
+    # IPv4-mapped IPv6 literals must be classified by their mapped IPv4 value;
+    # otherwise ::ffff:127.0.0.1 can evade a naïve IPv6-only check.
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    # Webhooks may target globally routable addresses only. This also rejects
+    # unspecified, reserved, documentation, multicast and other non-global
+    # special-purpose ranges in addition to private and loopback addresses.
+    return not ip.is_global
 
 
 def _resolve_and_validate_host(host: str, allow_private: bool = False) -> list[str]:
