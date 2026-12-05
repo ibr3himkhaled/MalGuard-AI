@@ -96,8 +96,10 @@ def _sandbox_command(
 
     upload_source = str(settings.upload_path.expanduser().resolve())
     retention_source = str(Path(settings.retention_dir).expanduser().resolve())
-    upload_target = "/mnt/malguard-uploads"
-    retention_target = "/mnt/malguard-retention"
+    # /tmp is a fresh writable tmpfs in the sandbox, so the destination
+    # directories can be created before their read-only bind mounts are placed.
+    upload_target = "/tmp/malguard-uploads"
+    retention_target = "/tmp/malguard-retention"
 
     args = [
         binary,
@@ -111,8 +113,9 @@ def _sandbox_command(
         "--dev", "/dev",
         "--proc", "/proc",
         "--tmpfs", "/tmp",
-        # Bind the sample source before hiding the broader writable data
-        # directory; otherwise the source path would disappear in the namespace.
+        # Sample destinations live in the private tmpfs so they can be created
+        # safely after the root filesystem has been remounted read-only.
+        "--dir", upload_target,
         "--ro-bind", upload_source, upload_target,
     ]
     env_file = REPO_ROOT / ".env"
@@ -122,7 +125,10 @@ def _sandbox_command(
         args.extend(["--ro-bind", "/dev/null", str(env_file)])
     retention_path = Path(retention_source)
     if retention_path.is_dir():
-        args.extend(["--ro-bind", retention_source, retention_target])
+        args.extend([
+            "--dir", retention_target,
+            "--ro-bind", retention_source, retention_target,
+        ])
         sandbox_env["MALGUARD_RETENTION_DIR"] = retention_target
     else:
         sandbox_env["MALGUARD_RETENTION_DIR"] = "/tmp/no-retention"

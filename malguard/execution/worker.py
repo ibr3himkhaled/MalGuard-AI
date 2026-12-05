@@ -65,7 +65,7 @@ def _apply_worker_memory_limit() -> None:
     space at startup. The configured allowance is therefore added to that
     baseline; the supervisor continues to enforce the stricter RSS ceiling.
     """
-    if os.name != "posix":
+    if not sys.platform.startswith("linux"):
         return
     try:
         import resource
