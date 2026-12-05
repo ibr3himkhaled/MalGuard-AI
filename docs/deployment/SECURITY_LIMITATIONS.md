@@ -306,7 +306,19 @@ example, Redis-backed) or pin the service to a single worker.
 
 ---
 
-## 13. Historical case links and custody ledgers are not fully backfilled
+## 13. YARA ruleset rollback is unavailable until snapshots exist
+
+The rollback endpoint previously returned the current ruleset while recording a
+`yara.ruleset_rolled_back` audit event. It now fails closed with HTTP 501 rather
+than claiming that a rollback happened. The database currently stores only one
+current `yara_rule_sets` row; per-rule source versions are not sufficient to
+reconstruct a complete historical active set. A future implementation needs
+immutable, digest-verified ruleset manifests, a migration/backfill policy, and
+tests proving that rollback restores both rule contents and activation state.
+
+---
+
+## 14. Historical case links and custody ledgers are not fully backfilled
 
 **Status: known data-integrity limitation.**
 
