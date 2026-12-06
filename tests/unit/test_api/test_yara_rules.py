@@ -166,16 +166,18 @@ def test_list_rule_versions(client):
     assert body[0]["version"] == "1.0.0"
 
 
-def test_test_rule(client):
+def test_test_rule_reports_not_implemented_instead_of_fake_metrics(client):
     payload = _rule_payload()
     create = client.post("/api/v1/yara/rules", json=payload)
     assert create.status_code == 201, create.text
     rule_id = create.json()["id"]
 
-    r = client.post(f"/api/v1/yara/rules/{rule_id}/test", json={"fixture_id": "fix-1"})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["fixture_id"] == "fix-1"
+    response = client.post(
+        f"/api/v1/yara/rules/{rule_id}/test",
+        json={"fixture_id": "synthetic-fixture"},
+    )
+    assert response.status_code == 501, response.text
+    assert "no fixture was scanned" in response.json()["detail"].lower()
 
 
 def test_get_test_not_found(client):
