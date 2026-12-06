@@ -84,12 +84,13 @@ class _Scan:
 
         if ext in SUSPICIOUS_ARCHIVE_EXTS:
             self.suspicious_files.append(name)
-            features["has_executable"] = (
-                features["has_executable"]
-                or ext in (".exe", ".dll", ".scr", ".msi")
+            # Archive members are independent observations. Accumulate flags so
+            # discovering a script never erases an executable (or vice versa).
+            features["has_executable"] = features["has_executable"] or ext in (
+                ".exe", ".dll", ".scr", ".msi"
             )
-            features["has_script"] = (
-                features["has_script"] or ext in (".ps1", ".bat", ".vbs", ".js")
+            features["has_script"] = features["has_script"] or ext in (
+                ".ps1", ".bat", ".vbs", ".js"
             )
 
         if _is_suspicious_filename(p.stem.lower()):
