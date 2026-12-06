@@ -32,11 +32,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from config.settings import settings
-
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from config.settings import settings
 from malguard.common.utils.logger import get_logger
 from malguard.db.models.audit_event import AuditEvent
 from malguard.db.models.user import User
