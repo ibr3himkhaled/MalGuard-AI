@@ -90,6 +90,7 @@ def _require_admin_owner(owner: Principal | None) -> None:
 MAX_YARA_FIXTURE_FILES = 5_000
 MAX_YARA_FIXTURE_TOTAL_BYTES = 512 * 1024**2
 MAX_YARA_FIXTURE_MEMBER_BYTES = 64 * 1024**2
+MAX_YARA_FIXTURE_DURATION_SECONDS = 30.0
 
 
 def _collect_yara_fixture_files(fixture_id: str) -> list[Path]:
@@ -930,6 +931,15 @@ class YaraRuleStore:
                     errors.extend(compile_errors or ["YARA rule source compiled zero rules"])
                 else:
                     for sample_path in fixture_files:
+                        if (
+                            time.perf_counter() - started
+                            >= MAX_YARA_FIXTURE_DURATION_SECONDS
+                        ):
+                            errors.append(
+                                "fixture scan exceeded the total time budget; "
+                                "remaining files were not scanned"
+                            )
+                            break
                         try:
                             result = engine.scan_file(
                                 str(sample_path),
