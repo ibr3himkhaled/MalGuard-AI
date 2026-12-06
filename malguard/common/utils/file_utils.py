@@ -7,7 +7,6 @@ import tempfile
 import time
 import zipfile
 from pathlib import Path
-from stat import S_IFLNK
 from typing import IO
 
 
@@ -116,11 +115,6 @@ def safe_extract_zip(
             _check_archive_member_size(
                 member.filename, member.file_size, max_member_bytes=max_member_bytes
             )
-            mode = (member.external_attr >> 16) & 0o170000
-            if mode == S_IFLNK:
-                raise ValueError(
-                    f"ZIP symlink members are not supported: {member.filename!r}"
-                )
             total_bytes += member.file_size
             if total_bytes > max_total_bytes:
                 raise ValueError(
