@@ -161,6 +161,7 @@ class ValidationReport:
     schema_id: str | None = None
     label_column: str | None = None
     row_count: int | None = None
+    missing_values_pct: float | None = None
     positives: int | None = None
     negatives: int | None = None
     #: Distinct sample identities seen in the same scan that produced
@@ -893,6 +894,50 @@ def validate_schema(
 # ---------------------------------------------------------------------------
 
 
+def _row_feature_values(
+    row: dict[str, Any],
+    flatten: _Flattener | None,
+    row_features: _Flattener | None,
+    label_column: str | None,
+) -> dict[str, Any]:
+    """Return model-facing feature values before optional-value imputation."""
+    values: dict[str, Any] = {}
+    if row_features is not None:
+        try:
+            values.update(row_features(row))
+        except Exception:  # noqa: BLE001 - dataset adapter hook
+            pass
+    if flatten is not None:
+        try:
+            values.update(flatten(row))
+        except Exception:  # noqa: BLE001 - dataset adapter hook
+            pass
+    if not values:
+        values = {
+            key: value
+            for key, value in row.items()
+            if key not in _LABEL_KEYS and key != label_column
+        }
+    else:
+        values.pop(label_column, None)
+        for key in _LABEL_KEYS:
+            values.pop(key, None)
+    return values
+
+
+def _is_missing_feature_value(value: Any) -> bool:
+    """Treat nulls, blank strings and NaN as missing without coercing text."""
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return numeric != numeric
+
+
 def validate_labels(
     dataset: str,
     root: Path,
@@ -956,6 +1001,8 @@ def validate_labels(
     seen: set[bytes] = set()
     seen_pos: set[bytes] = set()
     seen_neg: set[bytes] = set()
+    missing_feature_values = 0
+    feature_value_count = 0
     for path in samples:
         if max_rows is not None and scanned >= max_rows:
             break
@@ -966,6 +1013,22 @@ def validate_labels(
             else _iter_jsonl(path)
         )
         for row in it:
+            feature_values = _row_feature_values(
+                row, flatten, row_features, label_col
+            )
+            feature_names = (
+                expected_features
+                if expected_features is not None
+                else list(feature_values)
+            )
+            for feature_name in feature_names:
+                feature_value_count += 1
+                if (
+                    feature_name not in feature_values
+                    or _is_missing_feature_value(feature_values.get(feature_name))
+                ):
+                    missing_feature_values += 1
+
             v = _coerce_label(row.get(label_col))
             if v is not None:
                 dig = _sample_identity(row)
@@ -984,6 +1047,35 @@ def validate_labels(
 
     total = pos + neg
     rep.row_count = total
+    if feature_value_count:
+        rep.missing_values_pct = round(
+            missing_feature_values / feature_value_count * 100.0, 2
+        )
+        rep.add(
+            CheckResult(
+                name="missing_values",
+                state=ValidationState.VALIDATED,
+                detail=(
+                    f"{missing_feature_values:,} missing feature value(s) out of "
+                    f"{feature_value_count:,} checked "
+                    f"({rep.missing_values_pct:.2f}%)"
+                ),
+                data={
+                    "missing_values": missing_feature_values,
+                    "feature_values": feature_value_count,
+                    "missing_values_pct": rep.missing_values_pct,
+                    "basis": (
+                        "declared feature contract"
+                        if expected_features is not None
+                        else "feature values observed per row"
+                    ),
+                },
+            )
+        )
+        if missing_feature_values:
+            rep.warnings.append(
+                f"{rep.missing_values_pct:.2f}% of checked feature values are missing"
+            )
     rep.positives = pos
     rep.negatives = neg
     # `seen` can only be a subset of scanned rows (rows with an unusable label
@@ -1259,13 +1351,14 @@ def validate_full(
     # then graft on the schema + label findings.
     rep = integrity
     seen = {c.name for c in rep.checks}
-    for name in ("schema_contract", "label_column"):
+    for name in ("schema_contract", "label_column", "missing_values"):
         c = labelled.check(name)
         if c is not None and name not in seen:
             rep.checks.append(c)
 
     rep.schema_id = labelled.schema_id
     rep.label_column = labelled.label_column
+    rep.missing_values_pct = labelled.missing_values_pct
     if labelled.row_count is not None:
         rep.row_count = labelled.row_count
         rep.positives = labelled.positives
