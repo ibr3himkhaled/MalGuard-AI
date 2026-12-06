@@ -4,6 +4,7 @@ import ast
 import hashlib
 import json
 import os
+import sqlite3
 import struct
 import sys
 import time
@@ -255,6 +256,7 @@ PRODUCTION_DATABASE = Path("data/malguard.db")
 #: The session-scoped database URL, published by ``isolated_test_storage`` so the
 #: per-test fixture can restore it after swapping in a private database.
 isolated_test_storage_database_url: str = ""
+isolated_test_storage_database_path: Path | None = None
 
 TERMINAL_STATUSES = ("completed", "failed")
 
@@ -623,6 +625,40 @@ def drain_in_flight_analyses(timeout: float = 120.0) -> None:
 _drain_in_flight_analyses = drain_in_flight_analyses
 
 
+def _clone_sqlite_database(source: Path, destination: Path) -> None:
+    """Clone a prepared SQLite database using SQLite's online backup API.
+
+    A read/copy of the main file is not safe for a WAL database because recent
+    committed pages may still live in the WAL. SQLite backup reads a consistent
+    snapshot, including committed WAL content, and writes a self-contained
+    destination database. The source remains untouched.
+    """
+    source = Path(source)
+    destination = Path(destination)
+    if not source.is_file():
+        raise FileNotFoundError(f"SQLite schema template is missing: {source.name}")
+    if destination.exists():
+        raise FileExistsError(f"SQLite clone destination already exists: {destination.name}")
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    source_connection = sqlite3.connect(str(source), timeout=30.0)
+    destination_connection: sqlite3.Connection | None = None
+    try:
+        destination_connection = sqlite3.connect(str(destination), timeout=30.0)
+        source_connection.backup(destination_connection)
+        destination_connection.commit()
+    except BaseException:
+        if destination_connection is not None:
+            destination_connection.close()
+            destination_connection = None
+        destination.unlink(missing_ok=True)
+        raise
+    finally:
+        source_connection.close()
+        if destination_connection is not None:
+            destination_connection.close()
+
+
 @pytest.fixture(autouse=True)
 def per_test_job_isolation(
     isolated_test_storage: Path, tmp_path: Path
@@ -659,7 +695,6 @@ def per_test_job_isolation(
     discarded.
     """
     from config.settings import settings
-    from malguard.db.bootstrap import create_schema_if_absent
     from malguard.db.session import use_database
 
     # A job still running here belongs to a previous test and is a harness bug.
@@ -679,8 +714,10 @@ def per_test_job_isolation(
     # ``alembic_version`` row, and the application's own startup guard would then
     # refuse to start against it.
     database = tmp_path / "malguard-test.db"
+    if isolated_test_storage_database_path is None:
+        raise RuntimeError("session SQLite schema template was not initialised")
+    _clone_sqlite_database(isolated_test_storage_database_path, database)
     use_database(f"sqlite:///{database.as_posix()}")
-    create_schema_if_absent()
 
     try:
         yield uploads
@@ -756,6 +793,7 @@ def isolated_test_storage(tmp_path_factory: pytest.TempPathFactory) -> Generator
     from malguard.security.user_store import user_store
 
     global isolated_test_storage_database_url
+    global isolated_test_storage_database_path
     global database_run_initial_digest
 
     before = _sha256(PRODUCTION_HISTORY)
@@ -806,6 +844,7 @@ def isolated_test_storage(tmp_path_factory: pytest.TempPathFactory) -> Generator
     session_database = tmp / "data" / "malguard.db"
     session_url = f"sqlite:///{session_database.as_posix()}"
     isolated_test_storage_database_url = session_url
+    isolated_test_storage_database_path = session_database
     settings.database_url = session_url
 
     # The M4 worker pool launches each analysis in a *subprocess* that imports
@@ -851,6 +890,7 @@ def isolated_test_storage(tmp_path_factory: pytest.TempPathFactory) -> Generator
         # ``use_database`` override it retains dies with the process.
         dispose_database()
         settings.database_url = original_database_url
+        isolated_test_storage_database_path = None
         report_generator.report_dir = original_report_dir_singleton
         user_store.path = original_users
         session_store.path = original_sessions
