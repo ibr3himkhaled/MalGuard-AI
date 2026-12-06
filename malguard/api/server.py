@@ -70,6 +70,29 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # rather than a request-time error on the first upload, and recovery runs
     # only once the schema is known good.
     await run_in_threadpool(bootstrap_database)
+    # Migrate legacy plaintext notification secrets before delivery starts.
+    # An ephemeral development key is deliberately refused; defer migration
+    # until the operator supplies a stable MALGUARD_SECRET_KEY.
+    try:
+        from malguard.security.secret_encryption import (
+            migrate_legacy_notification_secrets,
+        )
+
+        migrated_secrets = await run_in_threadpool(
+            migrate_legacy_notification_secrets
+        )
+    except RuntimeError:
+        # Keep the log static: exception messages can contain sensitive data.
+        logger.warning(
+            "Legacy notification secret migration deferred; configure a stable "
+            "MALGUARD_SECRET_KEY before sending email notifications."
+        )
+    else:
+        if migrated_secrets:
+            logger.info(
+                "Encrypted %d legacy notification secret(s) at startup",
+                migrated_secrets,
+            )
     # Shipped heuristic rules live in the database-backed store the scanner
     # reads. Seeding is idempotent and never re-enables a rule an operator
     # disabled.
