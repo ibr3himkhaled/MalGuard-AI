@@ -87,7 +87,7 @@ This is the behaviour most likely to be misunderstood, so it is stated exactly.
 
 | State of the database file | What happens |
 | --- | --- |
-| **Empty / absent** | The schema is **created** from the ORM metadata and **stamped at head** (`f1a7c93be204`). Returned as `"created"`. |
+| **Empty / absent** | The schema is **created** from the ORM metadata and **stamped at the current Alembic head** (`r14s2s3t4u5v6w7x8y9z0`, verified by CI on 2026-12-06). Returned as `"created"`. |
 | **Populated, stamped, at head** | Nothing. Returned as `None`. |
 | **Populated, stamped, behind head, `migrate_on_startup=false`** | **Nothing is applied.** The service starts deliberately serving the old schema, logs a warning, and reports `schema_current: false` on the health endpoint. Returned as `"<current>-><head> (not applied)"`. |
 | **Populated, stamped, behind head, `migrate_on_startup=true`** | Runs `alembic upgrade head`. |
@@ -97,7 +97,7 @@ So "the container does not migrate on startup" is accurate for any database that
 already holds data. It is **not** accurate for an empty volume, and it is not
 meant to be: creating a fresh database at head is what makes a new deployment
 work at all. A first container start against an empty volume legitimately ends
-at `f1a7c93be204` without any migration having been *applied* to existing data.
+at the current Alembic head (`r14s2s3t4u5v6w7x8y9z0` at the revision verified by CI on 2026-12-06) without any migration having been *applied* to existing data.
 
 The container entrypoint forces `migrate_on_startup = False` regardless of the
 environment, and this is an override rather than a default. It is asserted in
@@ -144,23 +144,35 @@ named. It is the check against pointing `--upgrade` at the wrong file.
 The script is never interactive; `--yes` is accepted only so that scripted
 invocations do not need to special-case it.
 
-### Current revision state
+### Current migration head
 
-| Database | Revision |
-| --- | --- |
-| Production (`data/malguard.db`) | `8c1d4f2a9b30` |
-| Target (head) | `f1a7c93be204` |
+The Alembic history contains **15 linear revisions**. The current head verified by the GitHub Actions Alembic job on 2026-12-06 is `r14s2s3t4u5v6w7x8y9z0`.
 
-Production is **intentionally behind head**. That is the expected state, not
-drift to be corrected casually.
+The repository does not contain the live production database: `data/` is excluded from Git. Therefore this document does not assert a current production revision or database digest. A previous M11 verification recorded a production snapshot at `8c1d4f2a9b30` with SHA-256 beginning `06f2f6cc`; that is historical evidence only, not a claim about the database currently deployed. Always inspect the actual target with `python -m malguard.db.migrate_verified --show` before planning an upgrade.
 
 ### Revision chain
 
+The verified linear chain is:
+
 ```
 1ec6034b4791  m7 initial normalized persistence schema
-8c1d4f2a9b30  m8 dataset validation state, integrity and manifest binding   <- production
-f1a7c93be204  m10 risk-finding evidence vocabulary aligned with the risk engine  <- head
+8c1d4f2a9b30  m8 dataset validation state, integrity and manifest binding
+f1a7c93be204  m10 risk-finding evidence vocabulary aligned with the risk engine
+b2d84c1af307  PE subtype on analysis
+d5a1e7c3b9f2  durable security-intelligence evidence
+e7f3a9c1d2b4  investigation cases
+i9j0k1l2m3n4  IOC observation index
+s3m1l4r1t7y0  sample fingerprints
+y4r4r1n6g7h8  YARA rule management
+m6w4t6c4l6i5s7t8  watchlist and alerting
+m7f33d6b7a8c9d0e  analyst feedback
+p11a1t2t3r4i5b6u7  attribution persistence
+p12r3s4c5a6n7h8u9n0t  retro-hunt, rescan, retention and scheduling
+q13o1b2s3e4r5v6a7  analysis observability
+r14s2s3t4u5v6w7x8y9z0  evidence-based system outcome  <- head
 ```
+
+Revision files are tracked source code. The exact predecessor chain is verified by `python -m alembic history`; do not infer the live database revision from filenames or from the historical M11 snapshot.
 
 The revision files live in `malguard/db/migrations/versions/` and **are tracked
 in version control**. They are source code, not generated artifacts; a rule that
@@ -218,18 +230,19 @@ nothing in this project does that for you.
 
 ---
 
-## 6. Verification performed in M11
+## 6. Verification recorded by CI on 2026-12-06
 
 | Check | Result |
 | --- | --- |
-| `alembic history` | Three revisions, single linear chain |
-| Fresh database `alembic upgrade head` | Reaches `f1a7c93be204 (head)` |
-| `alembic check` on the fresh database | `No new upgrade operations detected` |
-| Populated copy (at `8c1d4f2a9b30`) `--upgrade` | Backup taken, migrated to `f1a7c93be204` |
-| Production database after all of the above | Unchanged: still `8c1d4f2a9b30`, SHA-256 `06f2f6cc…64949` |
+| `alembic history` | 15 revisions, single linear chain; head `r14s2s3t4u5v6w7x8y9z0` |
+| Fresh disposable database `alembic upgrade head` | Reached `r14s2s3t4u5v6w7x8y9z0 (head)` |
+| `alembic check` on the freshly upgraded disposable database | Passed with no schema drift detected |
+| Migration matrix, verified migration/restore paths, stale-schema startup and migration tracking tests | Passed in CI |
+| Live production database revision | Not inspected by CI; no claim is made about its current revision or digest |
 
-The populated-database test was run against a **copy**. The production database
-was not migrated, and no `pre-migrate` backup was written into `data/`.
+**Known warning:** during `alembic check`, SQLAlchemy emitted an `SAWarning` that metadata tables `rescan_jobs` and `rescan_schedules` have mutually dependent foreign-key cycles, so those constraints are not considered for table sorting. The check still passed, but this warning must be reviewed before relying on autogenerated DDL or upgrading SQLAlchemy to a version that treats it as an error.
+
+CI ran the migration checks against disposable databases. It did not migrate or inspect the live production database, and no production backup was written by that run.
 
 ---
 
