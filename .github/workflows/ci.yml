@@ -290,6 +290,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Build
+        id: build_image
         run: docker build -t malguard:ci -f Dockerfile .
       - name: The oscrypto OpenSSL 3 patch is applied and self-checking
         run: |
@@ -358,7 +359,10 @@ jobs:
           exit-code: "1"
           version: v0.77.0
       - name: Generate CycloneDX container SBOM
-        if: always()
+        # The report step is unconditional after a successful image build, even
+        # if the blocking vulnerability scan fails. Do not scan a nonexistent
+        # image when an earlier build step was cancelled or failed.
+        if: always() && steps.build_image.outcome == 'success'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
