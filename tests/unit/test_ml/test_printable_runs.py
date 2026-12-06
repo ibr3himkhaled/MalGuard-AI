@@ -38,6 +38,11 @@ from malguard.analyzers.pe.context import (
 from malguard.analyzers.pe.context import (
     _printable_runs as engine,
 )
+from malguard.ml.universal_features import _ensure_thrember_signify_compatibility
+
+# The vendored thrember wheel intentionally remains byte-for-byte pinned; its
+# legacy Signify import names are bridged by the application before test imports.
+_ensure_thrember_signify_compatibility()
 
 M17_FIXTURES = Path(r"C:\Users\Ibrahim\AppData\Local\Temp\m17_fixtures")
 
