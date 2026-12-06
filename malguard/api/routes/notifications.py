@@ -102,6 +102,19 @@ async def create_notification_config(
     if config_type not in ("webhook", "email"):
         raise HTTPException(status_code=400, detail="config_type must be webhook or email")
 
+    encrypted_smtp_password: str | None = None
+    if payload.smtp_password:
+        try:
+            encrypted_smtp_password = encrypt_secret(payload.smtp_password)
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "SMTP credential storage is unavailable. Configure a stable "
+                    "MALGUARD_SECRET_KEY and retry."
+                ),
+            ) from exc
+
     with session_scope() as db:
         existing = (
             db.execute(
@@ -122,7 +135,7 @@ async def create_notification_config(
             existing.from_address = payload.from_address
             existing.to_addresses = list(payload.to_addresses or [])
             # Store secrets separately.
-            if payload.smtp_password:
+            if encrypted_smtp_password is not None:
                 secret = (
                     db.execute(
                         select(NotificationConfigSecret).where(
@@ -140,7 +153,7 @@ async def create_notification_config(
                         NotificationConfigSecret(
                             config_id=existing.id,
                             secret_key="smtp_password",
-                            encrypted_value=encrypt_secret(payload.smtp_password),
+                            encrypted_value=encrypted_smtp_password,
                         )
                     )
             db.flush()
@@ -159,12 +172,12 @@ async def create_notification_config(
             )
             db.add(row)
             db.flush()
-            if payload.smtp_password:
+            if encrypted_smtp_password is not None:
                 db.add(
                     NotificationConfigSecret(
                         config_id=row.id,
                         secret_key="smtp_password",
-                        encrypted_value=encrypt_secret(payload.smtp_password),
+                        encrypted_value=encrypted_smtp_password,
                     )
                 )
             db.flush()
