@@ -919,7 +919,8 @@ def _row_feature_values(
             if key not in _LABEL_KEYS and key != label_column
         }
     else:
-        values.pop(label_column, None)
+        if label_column is not None:
+            values.pop(label_column, None)
         for key in _LABEL_KEYS:
             values.pop(key, None)
     return values
