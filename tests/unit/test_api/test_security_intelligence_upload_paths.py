@@ -257,12 +257,21 @@ class UploadPathContainmentTests(unittest.TestCase):
         original_limit = self.routes.settings.max_upload_bytes
         self.routes.settings.max_upload_bytes = 4
         upload = _Upload("too-large.bin", b"12345")
+
+        def create_nested_temp_dir(prefix: str) -> str:
+            directory = self.temp_parent / f"{prefix}test"
+            directory.mkdir()
+            return str(directory)
+
         try:
-            with mock.patch("tempfile.mkdtemp", return_value=str(self.temp_parent)):
+            with mock.patch(
+                "tempfile.mkdtemp", side_effect=create_nested_temp_dir
+            ):
                 with self.assertRaises(FileTooLarge):
                     asyncio.run(
                         self.routes._si_write_upload("malguard_rejected_", upload)
                     )
+            self.assertTrue(self.temp_parent.is_dir())
             self.assertEqual(list(self.temp_parent.iterdir()), [])
         finally:
             self.routes.settings.max_upload_bytes = original_limit
