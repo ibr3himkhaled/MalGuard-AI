@@ -50,7 +50,7 @@ from typing import Any
 
 import numpy as np
 import pefile
-from signify.authenticode import SignedPEFile
+from signify.authenticode.signed_file import SignedPEFile
 from signify.exceptions import (
     AuthenticodeCounterSignerError,
     AuthenticodeInconsistentDigestAlgorithmError,
