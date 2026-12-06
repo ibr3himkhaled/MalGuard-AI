@@ -73,6 +73,7 @@ from malguard.ml.pe_routing import (
     RoutingOutcome,
     route_pe,
 )
+from malguard.ml.pe_subtypes import SubtypeDetection
 from malguard.ml.schema import FeatureSchemaMismatch
 
 logger = logging.getLogger(__name__)
@@ -347,7 +348,12 @@ class InferenceService:
                 return bool(getattr(capability, "is_active", False))
         return False
 
-    def predict_pe(self, features: dict[str, float | int | str | bool]) -> MLResult:
+    def predict_pe(
+        self,
+        features: dict[str, float | int | str | bool],
+        *,
+        detection: SubtypeDetection | None = None,
+    ) -> MLResult:
         """Route a PE upload to an **active** model whose capability covers its subtype.
 
         Routing selects by measured capability; invocation is gated on
@@ -358,7 +364,7 @@ class InferenceService:
         """
         # Check for cross-process model refresh before routing
         maybe_refresh_on_generation_change(self)
-        decision = route_pe(features, self.pe_models())
+        decision = route_pe(features, self.pe_models(), detection=detection)
         if decision.outcome is RoutingOutcome.PREDICT:
             if not self._is_active_pe_model(decision.model_label):
                 self._log_decision(decision)
@@ -547,6 +553,7 @@ class InferenceService:
         *,
         file_type: str,
         target_analyzer: str = "universal",
+        pe_detection: SubtypeDetection | None = None,
     ) -> MLResult:
         """Score ``features`` for a compatible file type.
 
@@ -563,7 +570,7 @@ class InferenceService:
         # Check for cross-process model refresh before predicting
         maybe_refresh_on_generation_change(self)
         if target_analyzer == "pe":
-            return self.predict_pe(features)
+            return self.predict_pe(features, detection=pe_detection)
         self.check(file_type, target_analyzer)
         resolved = self._resolve_route_selection(target_analyzer)
         enforced = self._may_enforce(resolved)
