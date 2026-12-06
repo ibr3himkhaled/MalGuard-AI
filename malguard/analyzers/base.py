@@ -42,7 +42,15 @@ class BaseAnalyzer(ABC):
 
         @functools.wraps(original)
         def checked(self, file_path, *args, **kwargs):
-            enforce_size_limit(Path(file_path).stat().st_size, self.file_type)
+            # Preserve the analyzer's historical missing-input behaviour. Some
+            # extractors intentionally return an honest partial vector for a path
+            # that disappeared between dispatch and extraction; stat() must not
+            # pre-empt that contract with an unrelated FileNotFoundError.
+            try:
+                size = Path(file_path).stat().st_size
+            except OSError:
+                return original(self, file_path, *args, **kwargs)
+            enforce_size_limit(size, self.file_type)
             return original(self, file_path, *args, **kwargs)
 
         checked._malguard_size_checked = True
