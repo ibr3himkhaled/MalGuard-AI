@@ -115,10 +115,10 @@ def extract_macho_features(
     result = parse_macho(raw)
     parsed = summarize_result(result, raw)
     features = build_feature_vector(parsed)
-    if defaults_out is not None:
-        defaults_out.update(k for k, v in features.items() if v in (0, 0.0, "", False, [], {}))
-    if contract_defaults_out is not None:
-        contract_defaults_out.update(defaults_out or ())
+    # Zero is a valid structural observation (for example, no dylibs or no
+    # malformed slices), not proof that the parser substituted a policy
+    # default. This extractor has no name-level fallback-origin annotations,
+    # so both provenance collectors intentionally remain empty.
     return features, parsed
 
 
