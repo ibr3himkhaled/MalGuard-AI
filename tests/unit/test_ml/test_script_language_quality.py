@@ -18,6 +18,8 @@ from unittest.mock import patch
 
 import pytest
 
+from tests.conftest import requires_model_artifacts
+
 sys.path.insert(0, "src")
 sys.path.insert(0, ".")
 
