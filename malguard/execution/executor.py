@@ -1317,20 +1317,24 @@ class AnalysisExecutor:
         else:
             target = "universal"
         try:
-            return (
-                self.inference_service.predict(
+            if file_type == "pe":
+                ml_result = self.inference_service.predict(
                     features,
                     file_type=file_type,
                     target_analyzer=target,  # type: ignore[arg-type]
                     pe_detection=(
                         detect_pe_subtype_from_path(storage_path)
-                        if file_type == "pe" and storage_path
+                        if storage_path
                         else None
                     ),
-                ),
-                None,
-                "predicted",
-            )
+                )
+            else:
+                ml_result = self.inference_service.predict(
+                    features,
+                    file_type=file_type,
+                    target_analyzer=target,  # type: ignore[arg-type]
+                )
+            return ml_result, None, "predicted"
         except (UnsupportedFileType, FeatureSchemaMismatch) as exc:
             logger.info("ML prediction withheld for %s (%s): %s", file_name, file_type, exc)
             return None, str(exc), "withheld"
@@ -2674,13 +2678,11 @@ class AnalysisExecutor:
         try:
             from malguard.ml.pe_subtypes import CLR_HEADER_FEATURE, PESubtype
 
+            if storage_path:
+                return detect_pe_subtype_from_path(storage_path).subtype.value
             if "machine" in features and CLR_HEADER_FEATURE in features:
-                detection = detect_pe_subtype(features)
-                if detection.is_known:
-                    return detection.subtype.value
-            if not storage_path:
-                return PESubtype.UNKNOWN.value
-            return detect_pe_subtype_from_path(storage_path).subtype.value
+                return detect_pe_subtype(features).subtype.value
+            return PESubtype.UNKNOWN.value
         except Exception:  # noqa: BLE001 - a naming failure must not fail the job
             logger.debug("PE subtype detection failed for this upload", exc_info=True)
             return "unknown"
