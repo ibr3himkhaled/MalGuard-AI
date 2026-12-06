@@ -799,31 +799,20 @@ class YaraRuleStore:
         owner: Principal | None = None,
         fixture_id: str | None = None,
     ) -> YaraRuleTest | None:
-        """Test a rule against fixtures (placeholder).
+        """Refuse fixture testing until a real fixture runner is available.
 
-        Returns a test result or None if the rule is not visible.
+        Creating a persisted result with zero scans and zero matches would make
+        an unexecuted test look like measured evidence. Keep the ownership
+        check/404 behavior, but never fabricate test metrics.
         """
         with session_scope() as db:
             row = self._row_for_owner(db, rule_id, owner)
             if row is None:
                 return None
-            test = YaraRuleTest(
-                rule_version_id=uuid.UUID(
-                    self._latest_version_id(db, row.id) or str(row.id)
-                ),
-                fixture_id=fixture_id or "default",
-                files_scanned=0,
-                matches=0,
-                validation_errors=None,
-                duration_ms=0.0,
-                true_positives=0,
-                false_positives=0,
-                true_negatives=0,
-                false_negatives=0,
+            raise NotImplementedError(
+                "fixture-based YARA rule testing is not implemented; "
+                "no fixture was scanned and no test result was recorded"
             )
-            db.add(test)
-            db.flush()
-            return test
 
     def get_test(
         self,
@@ -835,7 +824,18 @@ class YaraRuleStore:
             if isinstance(test_id, str):
                 test_id = uuid.UUID(test_id)
             test = (
-                db.execute(select(YaraRuleTest).where(YaraRuleTest.id == test_id))
+                db.execute(
+                    select(YaraRuleTest)
+                    .join(
+                        YaraRuleVersion,
+                        YaraRuleTest.rule_version_id == YaraRuleVersion.id,
+                    )
+                    .join(YaraRule, YaraRuleVersion.rule_id == YaraRule.id)
+                    .where(
+                        YaraRuleTest.id == test_id,
+                        *self._rule_scope(db, owner),
+                    )
+                )
                 .scalars()
                 .first()
             )
