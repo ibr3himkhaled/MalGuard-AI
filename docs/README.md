@@ -16,6 +16,10 @@ The documentation tree is grouped by subject. Start with the project [README](..
 - [Frontend](frontend/) and [desktop](desktop/) — client interfaces and desktop packaging.
 - [Design](design/) and [product](product/) — UX and product documentation.
 - [Release](release/) and [reports](reports/) — release notes and project reports.
+- [Historical milestone reports](reports/milestones/README.md) — preserved M30–M49 completion records.
+- [Archived audit evidence](audit/archive/2026-11/README.md) and [quality sign-offs](quality/archive/2026-11/README.md) — historical November 2026 verification.
+- [Archived APK activation report](reports/archive/2026-11/README.md) and [APK acquisition status](datasets/acquisition/README.md) — retained dataset/model evidence.
+- [Historical refactoring plan](architecture/plans/README.md) — superseded planning document, preserved for context.
 - [Reviews](reviews/) — review material and findings.
 - [Defense preparation](defense_preparation/) and [final documentation package](final_documentation_package/) — academic presentation and final deliverables.
 - [Application screenshots](application_screenshots/) — visual evidence.
