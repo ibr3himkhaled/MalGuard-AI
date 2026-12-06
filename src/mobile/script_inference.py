@@ -403,7 +403,9 @@ class ScriptInferenceService:
                     ),
                     heuristic_score=heuristic_result.score if heuristic_result else 0.0,
                     heuristic_high_risk=heuristic_result.high_risk if heuristic_result else False,
-                    heuristic_categories=sorted(heuristic_result.categories) if heuristic_result else [],
+                    heuristic_categories=(
+                        sorted(heuristic_result.categories) if heuristic_result else []
+                    ),
                     heuristic_findings=(
                         static_result_to_dict(heuristic_result)["findings"]
                         if heuristic_result else []
@@ -455,8 +457,14 @@ class ScriptInferenceService:
                 ),
                 heuristic_score=heuristic_result.score if heuristic_result else 0.0,
                 heuristic_high_risk=heuristic_result.high_risk if heuristic_result else False,
-                heuristic_categories=sorted(heuristic_result.categories) if heuristic_result else [],
-                heuristic_findings=static_result_to_dict(heuristic_result)["findings"] if heuristic_result else [],
+                heuristic_categories=(
+                    sorted(heuristic_result.categories) if heuristic_result else []
+                ),
+                heuristic_findings=(
+                    static_result_to_dict(heuristic_result)["findings"]
+                    if heuristic_result
+                    else []
+                ),
             )
 
         # Score (PowerShell only, past the eligibility gate).
@@ -499,9 +507,17 @@ class ScriptInferenceService:
             ai_model_available=True,
             ai_model_active=True,
             governance=dict(self.sidecar),
-            heuristic_severity=heuristic_result.severity.value if heuristic_result else "informational",
+            heuristic_severity=(
+                heuristic_result.severity.value
+                if heuristic_result
+                else "informational"
+            ),
             heuristic_score=heuristic_result.score if heuristic_result else 0.0,
             heuristic_high_risk=heuristic_result.high_risk if heuristic_result else False,
             heuristic_categories=sorted(heuristic_result.categories) if heuristic_result else [],
-            heuristic_findings=static_result_to_dict(heuristic_result)["findings"] if heuristic_result else [],
+            heuristic_findings=(
+                static_result_to_dict(heuristic_result)["findings"]
+                if heuristic_result
+                else []
+            ),
         )
