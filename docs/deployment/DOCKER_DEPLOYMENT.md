@@ -13,6 +13,10 @@ claimed is left unstated.
   does not.
 - Build stage installs compiler toolchain (`build-essential`, `git`, `libmagic1`)
   so `lief`, `androguard`, `xgboost`, `lightgbm` can build from source if needed.
+- Both stages apply the current Debian Bookworm package updates during the
+  build, then install only the stage-specific packages. The pinned base digest
+  therefore anchors the base image; the resulting OS package set follows the
+  Debian security/update repository state at build time.
 - Runtime stage installs only the required native libraries:
   `libmagic1`, `libssl3`, `libgomp1`, `libstdc++6`, `libgcc-s1`, `curl`.
 
@@ -172,9 +176,11 @@ CI mirrors this and verifies:
 
 - Default bind is `127.0.0.1:8000` (loopback only).
 - Uvicorn trusts forwarded headers only from `MALGUARD_TRUSTED_PROXIES`.
-  The default is loopback-only (`127.0.0.1`); `*` is rejected in production.
+  The default is loopback-only (`127.0.0.1`); hostnames, wildcards and catch-all
+  networks are rejected in every environment.
   Set a comma-separated list of exact reverse-proxy IPs/CIDRs that strip and
-  overwrite inbound `X-Forwarded-*` headers. Do not expose the app directly
+  overwrite inbound `X-Forwarded-*` headers. Hostnames, wildcards and `/0`
+  networks are rejected in all environments. Do not expose the app directly
   while trusting an untrusted proxy address.
 - CORS defaults to empty set (same-origin only). Configure deliberately via
   `MALGUARD_CORS_ALLOWED_ORIGINS`.
