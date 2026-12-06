@@ -364,6 +364,9 @@
                 </div>
                 {% elif result.static_analysis_status == 'completed_empty' %}
                 <p class="text-surface-500 text-sm">{{ result.static_analysis_label }}</p>
+                {% if not result.is_scored %}
+                <p class="text-surface-600 text-xs mt-1">No risk score was produced for this file.</p>
+                {% endif %}
                 {% elif result.is_scored %}
                 <p class="text-surface-500 text-sm">Static analysis completed; none crossed a scoring threshold.</p>
                 {% elif result.static_analysis_status == 'incomplete' %}
