@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
+
 from sqlalchemy import select
 
-from malguard.db.models.yara_rule import YaraRule
+from malguard.db.models.yara_rule import YaraRule, YaraRuleTest
 from malguard.db.session import session_scope
 from malguard.forensics.yara_rules import yara_rule_store
 from malguard.security.access_control import Principal
@@ -314,12 +316,44 @@ def test_link_analysis_to_rule():
     ) is False
 
 
-def test_test_rule_creates_test_row():
-    owner = _owner("alice")
+def test_test_rule_refuses_to_persist_a_placeholder_result():
+    owner = _owner("yara-placeholder-owner")
     rule = yara_rule_store.create_rule(
         name="Tst", description="d", author="a", category="trojan",
         namespace="N", version="1.0.0", source=VALID_SOURCE, owner=owner,
     )
-    test = yara_rule_store.test_rule(str(rule.id), owner=owner)
-    assert test is not None
-    assert test.fixture_id == "default"
+    with pytest.raises(NotImplementedError, match="no fixture was scanned"):
+        yara_rule_store.test_rule(
+            str(rule.id), owner=owner, fixture_id="unit-fixture"
+        )
+
+
+def test_get_test_is_scoped_to_the_rule_owner():
+    alice = _owner("yara-test-owner")
+    bob = _owner("yara-test-other")
+    rule = yara_rule_store.create_rule(
+        name="Owned Test", description="d", author="a", category="trojan",
+        namespace="N", version="1.0.0", source=VALID_SOURCE, owner=alice,
+    )
+    versions = yara_rule_store.get_rule_versions(str(rule.id), owner=alice)
+    assert versions
+
+    with session_scope() as db:
+        test = YaraRuleTest(
+            rule_version_id=versions[0].id,
+            fixture_id="synthetic-fixture",
+            files_scanned=3,
+            matches=1,
+            true_positives=1,
+            false_positives=0,
+            true_negatives=2,
+            false_negatives=0,
+            duration_ms=1.5,
+        )
+        db.add(test)
+        db.flush()
+        test_id = str(test.id)
+
+    assert yara_rule_store.get_test(test_id, owner=alice) is not None
+    assert yara_rule_store.get_test(test_id, owner=bob) is None
+    assert yara_rule_store.get_test(test_id, owner=None) is None
