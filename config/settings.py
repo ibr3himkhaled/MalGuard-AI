@@ -196,9 +196,8 @@ class Settings(BaseSettings):
     cors_allow_credentials: bool = True
 
     # --- M5: client identification ------------------------------------
-    #: Comma separated proxy addresses (IP or host) that may set
-    #: ``X-Forwarded-For``. Anything else is ignored, so a client cannot
-    #: spoof its way out of a rate limit.
+    #: Comma separated numeric proxy IP addresses or CIDR networks trusted
+    #: to set ``X-Forwarded-For``. Hostnames and wildcards are rejected.
     trusted_proxies: str = ""
 
     # --- M5: rate limits (requests per window, all enforced in memory) -
