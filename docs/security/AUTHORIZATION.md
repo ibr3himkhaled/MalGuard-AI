@@ -99,26 +99,28 @@ the next request, with no session revocation needed.
 
 ## Resource-level authorization
 
-`malguard/security/authorization.py` holds the object-level rules, kept separate
-because they will need a database:
+`malguard/security/authorization.py` contains the object-level rules:
 
-- `can_read_analysis` / `can_write_analysis` — ownership plus the admin override
-- `authorize_analysis` — the choke point routes will call once analyses have an
-  owner column (M7)
+- `can_read` / `can_write` — role-level capability checks
+- `authorize_analysis` — compares the record owner id with the authenticated
+  principal's stable user id; administrators retain an explicit override
 - `authorize_role` — the role gate
 - `authorize_self_or_admin` — for self-service resources such as sessions
 
-`authorize_analysis` is the deliberate seam: the policy is written and tested
-now, while the data model still lacks the owner column it needs.
+Analysis persistence now stores `owner_id` and `owner_username` on records.
+New authenticated uploads are associated with their owner, and routes that
+return an individual analysis must resolve the stored owner identity before
+calling `authorize_analysis`. Do not pass a username where a principal user id
+is expected: they are different identifiers.
 
-### Current limitation: shared history
+### Legacy ownerless records
 
-Analyses have **no owner** until feature persistence moves to SQLAlchemy in M7.
-Every authenticated user therefore sees the same history. This is a known,
-deliberate intermediate state, not an oversight, and it is pinned by
-`test_a_different_analyst_sees_the_same_shared_history` so it cannot change
-silently. When M7 lands, `authorize_analysis` is the single place that has to be
-re-pointed at the stored owner.
+Records created before ownership was introduced can have `owner_id = NULL`.
+For backward compatibility, `authorize_analysis` treats an ownerless record as
+shared history for authenticated readers. This is a legacy-data exception, not
+the policy for new analyses. New records created through authenticated upload
+flows must remain owner-scoped; tests cover both owner access and cross-user
+denial.
 
 Anonymous access is refused before any lookup, so an unauthenticated caller
 cannot distinguish "no such analysis" from "not yours" — there is no
