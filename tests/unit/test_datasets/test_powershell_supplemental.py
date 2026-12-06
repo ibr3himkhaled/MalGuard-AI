@@ -249,12 +249,23 @@ def test_existing_candidate_unchanged() -> None:
 def test_no_raw_scripts_tracked_in_git() -> None:
     out_lines = _tracked(ROOT, "experiments", "docs", "datasets", "scripts")
     tracked = [ln for ln in out_lines if ln.lower().endswith(".ps1")]
-    assert not tracked, f"raw PowerShell scripts tracked in git: {tracked}"
+    # These four PowerShell files are collection/verification tooling, not
+    # downloaded dataset samples. Keep the allowlist exact so any newly tracked
+    # raw script still fails this licensing/privacy guard.
+    allowed_tools = {
+        "experiments/msi_candidate/real_world_dataset/collect_benign_authenticode.ps1",
+        "experiments/msi_candidate/real_world_dataset/collect_external_authenticode.ps1",
+        "experiments/msi_candidate/real_world_dataset/collect_malicious_authenticode.ps1",
+        "experiments/msi_candidate/v0.3.0/scripts/collect_local_benign_authenticode.ps1",
+    }
+    assert set(tracked) == allowed_tools, (
+        f"unexpected raw PowerShell scripts tracked in git: {sorted(set(tracked) - allowed_tools)}"
+    )
     # the supplemental manifest must exist as a repo-side JSON record, and the
     # raw samples themselves must live outside the repository
     assert MANIFEST.is_file(), "supplemental manifest was not created"
     assert MANIFEST.suffix == ".json"
     assert not any(
-        ln.lower().endswith((".ps1", ".parquet", ".tar", ".gz", ".zip"))
+        ln.lower().endswith((".parquet", ".tar", ".gz", ".zip"))
         for ln in out_lines
     ), "a raw/binary dataset artifact is tracked in git"

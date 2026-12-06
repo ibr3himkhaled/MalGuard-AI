@@ -78,6 +78,10 @@ def test_refuses_a_relative_url_that_resolves_to_the_protected_file(
         )
 
 
+@pytest.mark.skipif(
+    os.name != "nt",
+    reason="case-insensitive path and backslash aliases are Windows-specific",
+)
 def test_refuses_a_case_and_backslash_alias_of_the_protected_file() -> None:
     """Scenario 4: Windows case-insensitivity and separator variants."""
     for spelling in (

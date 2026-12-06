@@ -32,6 +32,7 @@ reintroduce by accident:
 from __future__ import annotations
 
 import json
+import os
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -866,6 +867,10 @@ class TestFeatureSchemaCompatibility:
 # -------------------------------------------------------- 8. resource / path safety
 
 
+@pytest.mark.skipif(
+    os.name != "nt",
+    reason="Windows drive, UNC and case-folded path semantics require Windows",
+)
 class TestResourceAndPathSafety:
     def test_default_destination_is_not_on_the_repository_volume(self):
         try:

@@ -149,10 +149,26 @@ class TestInstalledVectorizerProvenance:
                 "thrember is still the original temporary-directory install; "
                 "behaviour is verified but the origin is not reproducible"
             )
-        assert url.startswith("file://") and url.endswith(".whl"), (
-            f"thrember came from an unexpected origin: {url}"
-        )
-        assert "thrember" in url
+        if url.startswith("file:") and not url.startswith("file://"):
+            # GitHub's Linux runner records a repository-relative PEP 610 URI
+            # for the pinned vendored wheel. Resolve that exact relative path
+            # and verify the wheel bytes; never accept an arbitrary file origin.
+            from urllib.parse import unquote
+
+            relative = unquote(url.removeprefix("file:"))
+            root = Path(__file__).resolve().parents[3]
+            source = (root / relative).resolve()
+            expected = (
+                root / "artifacts/m9_2/thrember_dist/thrember-0.1.0-py3-none-any.whl"
+            ).resolve()
+            assert source == expected, f"unexpected relative thrember origin: {url}"
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            assert digest == "412109e22110a1a5dbf8aeee5f667dc2a2cb3b1326307f3709321609dcaf3265"
+        else:
+            assert url.startswith("file://") and url.endswith(".whl"), (
+                f"thrember came from an unexpected origin: {url}"
+            )
+            assert "thrember" in url
 
     def test_license_is_recorded_for_redistribution(self):
         from importlib.metadata import distribution

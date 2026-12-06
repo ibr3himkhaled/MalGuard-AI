@@ -128,6 +128,10 @@ def test_startup_initialisation_target_is_a_configuration_decision() -> None:
 # --- scenario 13: teardown while a connection is still checked out -------------
 
 
+@pytest.mark.skipif(
+    os.name != "nt",
+    reason="SQLite file-lock refusal is a Windows-specific teardown invariant",
+)
 def test_teardown_releases_closed_connections_and_reports_leaked_ones(
     tmp_path: Path,
 ) -> None:

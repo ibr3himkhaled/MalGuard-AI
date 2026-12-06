@@ -512,6 +512,10 @@ class TestSafetySafeguardsSurviveIsolation:
 
 
 class TestWorkerProcessStartup:
+    @pytest.mark.skipif(
+        os.name != "nt",
+        reason="this assertion covers the Windows spawn launch path",
+    )
     def test_workers_are_spawned_as_subprocesses_not_forked(self) -> None:
         assert os.name == "nt", "this suite documents Windows process startup"
         assert not hasattr(os, "fork"), "Windows has no fork(2)"
