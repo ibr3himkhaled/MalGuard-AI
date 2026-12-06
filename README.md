@@ -1,196 +1,347 @@
 # MalGuard AI
 
-Static malware triage and risk-analysis service. Upload a sample, get a verdict,
-a risk score, per-factor contributions and a report. Single Python process, single
-SQLite file, no external services required.
+**Static malware triage, explainable risk analysis, and threat-investigation workspace.**
 
-**Status: pre-release.** Not production-hardened. The known gaps are listed in
-[`docs/audit/RECOVERY_ROADMAP.md`](docs/audit/RECOVERY_ROADMAP.md) and in
-[`docs/deployment/SECURITY_LIMITATIONS.md`](docs/deployment/SECURITY_LIMITATIONS.md)
-— read both before exposing this to anyone but yourself.
+MalGuard is a self-hosted application for examining suspicious files, collecting static evidence, evaluating risk, and helping analysts investigate related indicators and samples. It combines format-aware analyzers, an evidence-driven model registry, a rule-based risk engine, a REST API, and a web console in one application.
+
+> **Project status: pre-release.** MalGuard is an active engineering and research project, not a certified antivirus product or a production-ready malware sandbox. Read the [security limitations](docs/deployment/SECURITY_LIMITATIONS.md) and [execution-isolation notes](docs/security/EXECUTION_ISOLATION.md) before using it with untrusted samples or exposing it to a network.
 
 ---
 
-## What it does
+## What MalGuard is designed to do
 
-- Accepts PE/ELF/Mach-O samples (and archives), validates them by content
-  sniffing rather than by extension, and analyses them out of process.
-- Scores a sample with an ensemble of XGBoost, LightGBM and scikit-learn models
-  and explains the score per risk factor.
-- Records every analysis in SQLite with a full audit trail.
-- Serves an operator dashboard, an OpenAPI surface (off by default), and PDF
-  reports.
+MalGuard focuses on the static-triage stage of malware analysis:
 
-Analysis of untrusted binaries is the risk that dominates this project. It is
-discussed honestly in [`docs/deployment/SECURITY_LIMITATIONS.md`](docs/deployment/SECURITY_LIMITATIONS.md):
-**the parsers are in-process in this build**, so a malicious sample can attack
-the service, not just the sandboxed helper.
+- Identify the actual file family from its content and structure rather than trusting the supplied filename extension.
+- Extract format-specific metadata and suspicious static indicators without intentionally executing the uploaded sample.
+- Combine observed static findings with a machine-learning result only when a compatible, evidence-backed model is eligible to score that file.
+- Explain the basis of a result through risk findings, feature information, provenance, and explicit refusal or inconclusive states.
+- Preserve analysis records and reports so analysts can review previous work, group evidence into cases, and investigate relationships between indicators.
 
----
+It is **not** intended to replace endpoint protection, reverse engineering, dynamic detonation, or a separately isolated malware-analysis environment.
 
-## Running it
+## Core capabilities
 
-### Docker (recommended)
+### 1. Content-aware file intake
 
-```bash
-export MALGUARD_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+The upload pipeline uses signatures and structural checks to classify files. Extensions are useful hints, but they do not override contradictory or missing file content. For example, a generic ZIP renamed as **.apk** is not automatically treated as an Android package.
 
-docker compose up --build
-```
+The application recognizes these file families:
 
-Serves on `127.0.0.1:8000`. The compose file **refuses to render** without
-`MALGUARD_SECRET_KEY` rather than starting a service with no authentication.
-
-Create the first user — a separate, explicit step, never automatic:
-
-```bash
-read -rs PW && printf '%s\n' "$PW" | \
-  docker compose --profile tools run --rm -T admin --username you --role admin
-```
-
-There is no `MALGUARD_ADMIN_USERNAME` / `MALGUARD_ADMIN_PASSWORD` environment
-variable. It reads like it should work and does not: those are not `Settings`
-fields, so pydantic-settings drops them and the service starts healthy with no
-account to log in with. Auth is `GET /api/v1/auth/csrf` then `POST
-/api/v1/auth/login`, which returns a session cookie — not HTTP basic auth.
-
-The container never migrates its own database. See below.
-
-Full instructions: [`docs/deployment/DOCKER_DEPLOYMENT.md`](docs/deployment/DOCKER_DEPLOYMENT.md).
-
-### Local
-
-```bash
-python -m venv .venv && . .venv/Scripts/activate    # or bin/activate
-pip install -r requirements-toolchain.txt           # pin the installer FIRST
-pip install -r requirements.lock.txt                # run from the repo root
-pip install -e .
-python -m malguard.api.server_entry --check-only    # see what it would open
-python -m malguard.api.server_entry
-```
-
-The `--check-only` step exists because of the 2026-09-29 incident in which a
-process silently opened, and migrated, the production database while the
-environment variable that was supposed to redirect it looked correctly set. The
-resolved target and what decided it are printed before the process serves
-anything.
-
-### Migrations
-
-Never on startup. As an explicit, verified, reversible operation:
-
-```bash
-python -m malguard.db.migrate_verified --show
-python -m malguard.db.migrate_verified --upgrade --expect-path ./data/malguard.db
-```
-
-It prints the target, refuses if `--expect-path` disagrees, refuses the protected
-production database unless you give both `--allow-production` **and**
-`MALGUARD_ALLOW_PRODUCTION_DB=1`, takes a backup through SQLite's own backup API
-(which folds in the WAL — a file copy silently loses committed transactions),
-verifies the backup's integrity and revision, and restores it if the migration
-fails. Rollback is by file restore, not `alembic downgrade`, because SQLite's DDL
-is not transactional.
-
-See [`docs/deployment/DATABASE_OPERATIONS.md`](docs/deployment/DATABASE_OPERATIONS.md).
-
----
-
-## Configuration
-
-Every setting is an environment variable prefixed `MALGUARD_`. The names are the
-`Settings` field names in `config/settings.py` with that prefix — a name that does
-not match a field is **silently ignored**, which is the same failure mode as the
-database incident, so the names matter.
-
-| Variable | Default | Notes |
+| Family | Examples | Analysis focus |
 | --- | --- | --- |
-| `MALGUARD_SECRET_KEY` | *(empty)* | **Set this.** Empty means sessions do not survive a restart. |
-| `MALGUARD_DATA_DIR` | *(platform default)* | Database and credential stores live here. On Windows the default is `%LOCALAPPDATA%\MalGuard\database`, used by `run_gui.bat`, direct module startup and the packaged desktop app alike; on Linux and macOS it is `<repo>/data`. Relative values resolve against the repository root, not the working directory. |
-| `MALGUARD_DATASET_DIR` | `./datasets` | **Relative by default.** In the container it is `/srv/datasets`; left relative it resolves under a read-only working directory and dataset registration fails at import. |
-| `MALGUARD_DATABASE_URL` | *(empty)* | Stronger than `DATA_DIR` and overrides it. Resolved by `config.database.resolve_database()`. |
-| `MALGUARD_MIGRATE_ON_STARTUP` | `true` | The entrypoint **forces this off**. Do not rely on it. |
-| `MALGUARD_ALLOW_PRODUCTION_DB` | *(unset)* | Second signal required to write to the protected database. |
-| `MALGUARD_REQUIRE_DISPOSABLE_DB` | `false` | Fail closed unless the target is disposable. |
-| `MALGUARD_CORS_ALLOWED_ORIGINS` | *(empty in the container)* | Empty means no cross-origin browser calls at all. |
-| `MALGUARD_ENABLE_OPENAPI` | `true` | Set false in production; `/docs` documents the API. |
-| `MALGUARD_MODEL_DIR` | `./models` | Mounted read-only in the container. |
+| Windows PE | EXE, DLL and related PE files | Headers, sections, imports, resources, signatures, metadata and PE subtype |
+| Android APK | APK packages | Package structure, permissions, components, intents and static indicators |
+| PDF | PDF documents | Document structure, actions, embedded objects and suspicious features |
+| Linux ELF | ELF executables and shared objects | ELF headers, sections, symbols and static metadata |
+| macOS Mach-O | Mach-O binaries | Mach-O headers and load-command structure |
+| Scripts | Supported script formats | Lexical, pattern, command and obfuscation indicators |
+| Archives | ZIP, RAR, 7z, TAR and GZIP | Container metadata and bounded member inspection |
+| Office Open XML | DOCX, DOCM, XLSX, XLSM, PPTX and related packages | Package structure, relationships, macros and document-specific indicators |
+| Legacy Office | DOC, XLS, PPT and related OLE/CFB documents | Compound-file and document structure |
+| Windows Installer | MSI | Installer database structure and cross-table consistency |
 
-Full list with defaults and rationale:
-[`docs/deployment/ENVIRONMENT_CONFIGURATION.md`](docs/deployment/ENVIRONMENT_CONFIGURATION.md).
+A recognized file family does not imply that every model can score it. Static analyzer coverage and ML capability are separate contracts; see [feature coverage](docs/ml/FEATURE_COVERAGE_MATRIX.md) and the [model compatibility matrix](docs/ml/MODEL_COMPATIBILITY_MATRIX.md).
 
-Every normal Windows startup — `run_gui.bat`, `python -m
-malguard.api.server_entry`, and the packaged desktop app — resolves the same
-durable default: `%LOCALAPPDATA%\MalGuard\database\malguard.db`. The rule lives
-in one place (`config/database.py`) and does not depend on the working
-directory. An explicit `MALGUARD_DATA_DIR` or `MALGUARD_DATABASE_URL` still
-wins, which is how tests and deployments isolate a run. On Linux and macOS the
-default stays `<repo>/data`.
+### 2. Static analysis and risk assessment
 
----
+Each analyzer extracts features appropriate to its format. The shared risk engine evaluates observed indicators and produces a risk score, a risk level, and a structured breakdown of contributing findings.
 
-## Development
+The result model deliberately separates:
 
-```bash
-pip install -e ".[dev]"
-python -m pytest                      # full suite
-python -m pytest tests/unit -q        # fast subset
+- **Analysis status** — queued, processing, completed, or failed.
+- **Risk level** — low, medium, high, critical, or inconclusive.
+- **System verdict** — malicious, benign, inconclusive, or failed.
+- **ML result** — the model, version, route, and explanation metadata when a compatible prediction exists.
+
+An absent prediction is not treated as a benign verdict. If a format or subtype has no eligible model, MalGuard can retain its static findings while recording that ML classification was unavailable or inconclusive. A parser or worker failure is not presented as a clean result.
+
+### 3. Evidence-governed machine learning
+
+MalGuard includes model adapters and infrastructure for algorithms such as XGBoost, LightGBM, Random Forest, logistic regression, and SVM. The serving path does not select a model merely because its filename, feature-vector length, or headline metric looks suitable.
+
+Model records are checked against explicit feature schemas, file-format compatibility, PE subtype capability, artifact integrity, evaluation evidence, and deployment state. The capability system keeps three questions distinct:
+
+1. What data and formats was the model trained on?
+2. What formats and subtypes were actually evaluated?
+3. What is the model currently allowed to score?
+
+Selection and activation are separate decisions. An experimental or inactive candidate cannot become a production verdict source just because it is discoverable in the model directory.
+
+**Current capability snapshot:** the repository's [model capability inventory](docs/ml/ML_CAPABILITY_AND_ROUTING.md) records XGBoost v1.0 as active for APK and PDF, with per-format measurements for those formats. The Win32 candidate is experimental and inactive; it is validated for Win32 only and is not an active production verdict model. LightGBM and Random Forest are also listed as inactive in that inventory. Check the runtime capability and model-selection APIs for the exact artifacts installed in a particular deployment.
+
+The score and model output should not be read as a calibrated probability of maliciousness. Probability calibration has not been established for the shipped XGBoost family. MalGuard also distinguishes a real per-file explanation from global model feature importance; it does not invent local SHAP values when none were computed.
+
+Further reading: [capability and routing](docs/ml/ML_CAPABILITY_AND_ROUTING.md), [feature schemas](docs/ml/FEATURE_SCHEMA_SPECIFICATION.md), [metric provenance](docs/ml/METRIC_PROVENANCE.md), and [training-entrypoint safety](docs/ml/TRAINING_ENTRYPOINT_SAFETY.md).
+
+### 4. Security-intelligence and investigation workflows
+
+Alongside file triage, the application contains a set of analyst-oriented workflows:
+
+- **YARA:** scan files, manage rules and rule versions, and test rules against configured fixture sets.
+- **IOC extraction:** identify supported indicators such as hashes, IP addresses, domains, and URLs. Extracted indicators are not automatically contacted.
+- **Threat-intelligence lookup:** optional MISP-backed lookups when the integration is configured.
+- **MITRE ATT&CK:** map observed evidence to declared technique mappings and review coverage and gaps. Observed evidence is not proof of complete technique coverage.
+- **STIX 2.1:** import and export structured threat-intelligence bundles, with validation and export sanitization.
+- **CAPA:** run static capability analysis where the capability and dependencies are available.
+- **Threat graph and pivoting:** discover relationships between indicators, samples, analyses, and investigation cases.
+- **Cases and attribution:** group analyses, preserve notes and timelines, review attribution results, and export case evidence.
+- **Watchlists, alerts, rescans, and analyst feedback:** support follow-up and review workflows around stored analysis evidence.
+
+Some intelligence features depend on local datasets, rule sets, or external services. Their availability is reported by the application; an unavailable integration should not be interpreted as a negative finding.
+
+## How an analysis works
+
+The main upload-to-result path is designed to keep parsing work away from the FastAPI event loop:
+
+~~~mermaid
+flowchart TD
+    A["Analyst uploads a file"] --> B["Bounded upload admission"]
+    B --> C["Content and structure validation"]
+    C --> D["SHA-256 and safe server-side storage"]
+    D --> E["Bounded analysis queue"]
+    E --> F["Supervised worker process"]
+    F --> G["Format-specific static feature extraction"]
+    G --> H["Central inference and capability checks"]
+    H --> I["Risk engine and explanation"]
+    I --> J["Database and report persistence"]
+    J --> K["API and analyst console"]
+~~~
+
+In more detail:
+
+1. Upload bodies are limited while they are being received; a client cannot bypass the configured size ceiling by omitting or falsifying Content-Length.
+2. The detector validates the file family using content signatures and structural checks.
+3. The file is stored under a server-generated, hash-prefixed name. The original client filename is not used as a filesystem path.
+4. Admission control reserves capacity in a bounded worker pool. When the queue is full, the request is rejected instead of allowing an unbounded backlog.
+5. A supervised Python worker extracts static features and returns a bounded result to the API process.
+6. The central inference service checks the model registry, schema, compatibility, capability evidence, and activation state before requesting a prediction.
+7. The risk engine combines measured static findings with an eligible model signal, then the result and supporting records are persisted.
+
+The worker reports stages rather than invented percentage progress. Deadlines, worker memory observations, process-tree termination, archive-depth limits, entry limits, decompression limits, and inspection time budgets help contain resource exhaustion.
+
+See the [verified detection-pipeline walkthrough](docs/architecture/DETECTION_PIPELINE_AUDIT.md) and [worker architecture](docs/architecture/WORKER_ARCHITECTURE.md).
+
+## Analyst console and API
+
+The React and TypeScript console is served by the same FastAPI application. It provides pages for the dashboard, uploads, analysis details, history, reports, model capabilities, threat intelligence, ATT&CK coverage, attribution, and supporting analyst workflows. The older server-rendered Jinja dashboard remains available as a compatibility path.
+
+The versioned API is grouped around these areas:
+
+| API area | Purpose |
+| --- | --- |
+| /api/v1/analyze | Upload, queue, inspect, and stream analysis status |
+| /api/v1/models | Model inventory, compatibility, capabilities, provenance, and selection |
+| /api/v1/reports | Analysis reports and downloads |
+| /api/v1/datasets | Dataset inventory and validation workflows |
+| /api/v1/security-intelligence | YARA, IOC extraction, MISP lookup, STIX, ATT&CK, CAPA and explanations |
+| /api/v1/threat-intel | IOC pivoting and relationship graphs |
+| /api/v1/cases | Investigation cases, notes, timelines, evidence and exports |
+| /api/v1/watchlist and /api/v1/alerts | Watchlist and alert workflows |
+
+When OpenAPI is enabled, the interactive API reference is available at /docs. See the authentication and deployment documentation before issuing API tokens or exposing an API endpoint.
+
+## Architecture and technology
+
+| Layer | Main technologies |
+| --- | --- |
+| Backend API | Python 3.11+, FastAPI, Uvicorn, Pydantic and Pydantic Settings |
+| Analysis and parsing | Format-specific Python analyzers, LIEF, pefile, dnfile, Androguard and archive/document parsers |
+| Machine learning | scikit-learn, XGBoost, LightGBM, SHAP and a schema-aware model registry |
+| Security intelligence | YARA, STIX 2.1, optional PyMISP/MISP integration and ATT&CK mappings |
+| Persistence | SQLAlchemy, SQLite by default, and Alembic migrations |
+| Web console | React 19, TypeScript, Vite, Tailwind CSS and TanStack Query |
+| Quality | pytest, pytest-cov, Ruff, Mypy, Vitest and Playwright tooling |
+
+The application is designed to run as one service: FastAPI serves the API, the built React console, and the legacy dashboard routes. The default database is SQLite. Database schema changes are explicit operations rather than an automatic startup side effect.
+
+## Security model and important boundaries
+
+MalGuard has multiple application-level controls:
+
+- Password-based accounts, signed server-side sessions, and bearer API tokens.
+- Role checks and resource-scoped access controls for supported resources.
+- CSRF protection for cookie-authenticated state changes.
+- Explicit CORS origin allow-lists, rate limiting, and security headers including a nonce-based Content Security Policy.
+- Bounded upload admission, generated storage names, archive inspection budgets, and supervised worker processes.
+- Artifact hashes and model-sidecar validation for model integrity.
+
+These controls reduce risk, but they do not turn the application into a complete malware sandbox.
+
+**Important limitations:**
+
+1. Uploaded files are processed by static analyzers and are not intentionally executed by the normal analysis pipeline. However, parsers still process attacker-controlled bytes.
+2. The worker is a separate supervised process, but it runs under the service account and does not have a dedicated filesystem namespace, VM, or per-worker operating-system identity. Linux production workers additionally use kernel resource limits and a seccomp network-deny filter. Windows development does not provide equivalent seccomp or kernel memory limits.
+3. New authenticated analyses are owner-scoped: the submitter's stable user ID is stored with the record, and another analyst cannot read that analysis or its report. Administrators retain an explicit cross-user access role. Legacy records without an owner ID remain readable by authenticated users for backward compatibility, so deployments that still contain those records are not a strict multi-tenant boundary for that legacy data.
+4. Model coverage is narrower than static analyzer coverage. Unsupported or unvalidated file types and PE subtypes must remain inconclusive for ML rather than borrowing a prediction from another format.
+5. The risk score is an evidence score, not a calibrated probability. It should support analyst triage, not replace independent verification or incident-response judgment.
+
+For anything beyond local evaluation, use a dedicated isolated host or a stronger sandbox boundary and review [security limitations](docs/deployment/SECURITY_LIMITATIONS.md), [authentication](docs/security/AUTHENTICATION.md), [authorization](docs/security/AUTHORIZATION.md), and [execution isolation](docs/security/EXECUTION_ISOLATION.md).
+
+## Getting started
+
+### Option A — Docker Compose
+
+Docker Compose is the recommended way to run the packaged service. It builds the application and its frontend, keeps persistent data in named volumes, and binds to loopback by default.
+
+**PowerShell:**
+
+~~~powershell
+$env:MALGUARD_SECRET_KEY = (python -c "import secrets; print(secrets.token_urlsafe(48))")
+docker compose up --build -d
+docker compose --profile tools run --rm admin --username analyst --role admin
+~~~
+
+**Linux or macOS:**
+
+~~~bash
+export MALGUARD_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+docker compose up --build -d
+docker compose --profile tools run --rm admin --username analyst --role admin
+~~~
+
+Open the console at http://127.0.0.1:8000. The default Compose binding is loopback-only; do not change it to a public interface without reviewing the deployment and security requirements.
+
+The production secret must be at least 32 characters and must not be a known placeholder. Keep it outside source control.
+
+### Option B — Local development
+
+**Requirements:** Python 3.11 or later, Node.js 22, and npm.
+
+~~~powershell
+git clone https://github.com/ibr3himkhaled/MalGuard-AI.git
+cd MalGuard-AI
+
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+python -m pip install --require-virtualenv -r requirements-toolchain.txt
+python -m pip install -r requirements.lock.txt
+python -m pip install -e .
+
+cd frontend
+npm ci
+npm run build
+cd ..
+
+python -m malguard.api.server_entry
+~~~
+
+For Linux or macOS, activate the virtual environment with:
+
+~~~bash
+source .venv/bin/activate
+~~~
+
+The React build is written to **frontend/dist**; FastAPI serves it when the build is present. To return to the legacy Jinja dashboard during development, set **MALGUARD_FRONTEND_LEGACY=1**.
+
+For a local development secret, generate one with:
+
+~~~bash
+python -m malguard.security.generate_secret
+~~~
+
+Then place the generated value in your local environment configuration. For the recommended first administrator setup, use:
+
+~~~bash
+python -m malguard.security.create_admin
+~~~
+
+The command prompts for the password rather than accepting it as a command-line argument. See [authentication setup](docs/security/AUTHENTICATION.md).
+
+## Database and configuration
+
+All application settings use the **MALGUARD_** prefix. The most important settings are:
+
+| Variable | Purpose |
+| --- | --- |
+| MALGUARD_SECRET_KEY | Required strong signing key in production |
+| MALGUARD_DATABASE_URL | Explicit SQLAlchemy database URL; takes precedence over the data directory |
+| MALGUARD_DATA_DIR | Directory for the default SQLite database and durable application stores |
+| MALGUARD_UPLOAD_DIR | Staging directory for uploaded files |
+| MALGUARD_MODEL_DIR | Production model directory |
+| MALGUARD_EXPERIMENTAL_MODEL_DIR | Experimental model directory |
+| MALGUARD_DATASET_DIR | Dataset root |
+| MALGUARD_REPORT_DIR | Generated report directory |
+| MALGUARD_MAX_UPLOAD_SIZE_MB | Maximum accepted upload size |
+| MALGUARD_MAX_CONCURRENT_ANALYSES | Active worker count |
+| MALGUARD_MAX_QUEUED_ANALYSES | Maximum queued analyses |
+| MALGUARD_ANALYSIS_TIMEOUT_SECONDS | Per-analysis deadline |
+| MALGUARD_MAX_WORKER_MEMORY_MB | Worker memory observation limit |
+
+Defaults and the complete setting list are documented in [environment configuration](docs/deployment/ENVIRONMENT_CONFIGURATION.md).
+
+**Migrations are deliberate operations.** The application entrypoint does not automatically upgrade a populated database. Inspect the resolved database target first, then follow the verified migration procedure:
+
+~~~bash
+python -m malguard.db.migrate_verified --show
+python -m malguard.db.migrate_verified --upgrade --expect-path <exact-database-path>
+~~~
+
+Use the exact target printed by the **--show** command. Do not point migration commands at a production database unless you have followed the backup, verification, and explicit production-approval procedure in [database operations](docs/deployment/DATABASE_OPERATIONS.md).
+
+## Development and verification
+
+Install the development extras with **python -m pip install -e ".[dev]"** after installing the pinned requirements, then run the checks relevant to your change.
+
+**Backend:**
+
+~~~bash
+python -m pytest
 python -m ruff check .
 python -m mypy .
-```
+~~~
 
-Tests must run against a disposable database and disposable credential stores.
-The suite sets both for you; a bare `pytest` pointed at the real `data/`
-directory is exactly the situation the guards exist to catch.
+**Frontend:**
 
-See [`docs/quality/CI_AND_TESTING.md`](docs/quality/CI_AND_TESTING.md).
+~~~bash
+cd frontend
+npm ci
+npm run typecheck
+npm run lint
+npm run test -- --run
+npm run build
+~~~
 
-### Protected data
+The GitHub Actions workflow runs Python lint/type checks, dependency auditing, frontend checks, migration verification, the container build, and the sharded core test suite. See [CI and testing](docs/quality/CI_AND_TESTING.md).
 
-`data/malguard.db`, `data/analyses.json`, `data/users.json` and everything in
-`models/` are protected artefacts with pinned SHA-256 digests in
-`tests/integration/test_database_isolation.py::PROTECTED_BASELINE`. If one changes,
-the suite fails. That is deliberate: it is how a silent overwrite gets noticed
-instead of discovered later.
+## Repository map
 
-To take a record of the current state — digests only, never a copy:
+| Path | Responsibility |
+| --- | --- |
+| malguard/api/ | FastAPI application, routes, schemas and API presentation |
+| malguard/analyzers/ | Static analyzers for supported file families |
+| malguard/execution/ | Worker protocol, queue, process supervision and analysis lifecycle |
+| malguard/ml/ | Feature contracts, inference, model routing, registry and explainability |
+| malguard/risk/ | Static and model-signal risk scoring and explanations |
+| malguard/security/ | Authentication, authorization, CSRF, headers, rate limits and upload controls |
+| malguard/security_intelligence/ | YARA, IOC extraction, threat-intelligence and related scanning engines |
+| malguard/forensics/ | Cases, IOC observations, attribution, watchlists and investigation data |
+| malguard/db/ | SQLAlchemy models, sessions and Alembic migration history |
+| malguard/dashboard/ | Legacy Jinja templates and static assets |
+| frontend/ | React/TypeScript analyst console |
+| desktop/ and packaging/ | Desktop and distribution tooling |
+| config/ | Runtime settings and database resolution |
+| scripts/ | Dataset, training, audit, evaluation and quality utilities |
+| notebooks/ | Historical research and training notebooks |
+| tests/ | Unit, integration, security and regression tests |
+| docs/ | Architecture, ML, security, deployment, quality and project records |
 
-```bash
-python scripts/m11_checkpoint.py --out /some/scratch/dir
-python scripts/m11_checkpoint.py --out /some/scratch/dir --verify   # did it move?
-```
+Start with the [documentation index](docs/README.md) for the full guide to the architecture, operational runbooks, model lifecycle, evaluation methods, and security controls.
 
-The corpora under `datasets/` total 10 GB and the model binaries 1.4 GB. They
-are hashed in place and never copied; duplicating them is how the M9-LEAK-001
-incident happened.
+## Further reading
+
+- [Detection pipeline](docs/architecture/DETECTION_PIPELINE_AUDIT.md)
+- [Worker architecture](docs/architecture/WORKER_ARCHITECTURE.md)
+- [ML capability and routing](docs/ml/ML_CAPABILITY_AND_ROUTING.md)
+- [Feature coverage matrix](docs/ml/FEATURE_COVERAGE_MATRIX.md)
+- [Model compatibility matrix](docs/ml/MODEL_COMPATIBILITY_MATRIX.md)
+- [Training-entrypoint safety](docs/ml/TRAINING_ENTRYPOINT_SAFETY.md)
+- [Execution isolation](docs/security/EXECUTION_ISOLATION.md)
+- [Docker deployment](docs/deployment/DOCKER_DEPLOYMENT.md)
+- [Environment configuration](docs/deployment/ENVIRONMENT_CONFIGURATION.md)
+- [Database operations](docs/deployment/DATABASE_OPERATIONS.md)
 
 ---
 
-## Layout
-
-```
-malguard/
-  api/          FastAPI app, routers, health, container entrypoint
-  analysis/     feature extraction and scoring
-  execution/    out-of-process worker pool and its lifecycle
-  db/           SQLAlchemy models, Alembic bootstrap, migration guard
-  dashboard/    server-rendered operator UI
-  ml/           model registry and verification
-  security/     authentication, authorization, CSP
-config/         settings and database-target resolution
-malguard/db/migrations/   Alembic history
-tests/          unit and integration suites
-docs/           audit, deployment, quality, security, ml
-```
-
----
-
-## License
-
-The `pyproject.toml` metadata declares **MIT**. `README.md` previously said
-"Proprietary" while `pyproject.toml` said MIT; the metadata is the authoritative
-statement and is what a downstream `pip install` sees, so these two must be
-brought into agreement by the project owner rather than quietly reconciled here.
-
-The vendored `thrember` wheel is Apache-2.0; its licence and attribution travel
-inside the wheel and at `artifacts/m9_2/thrember_dist/LICENSE.thrember`.
+MalGuard is intended to make static-analysis evidence easier to collect, explain, and investigate. Its strongest guarantee is not that every file receives a machine-learning verdict, but that unsupported, unmeasured, or unavailable capabilities are represented honestly instead of being turned into a misleading "benign" result.
