@@ -58,8 +58,12 @@ def empty_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     page and the endpoint agree about the closed state *because they both read the
     same store*. Stubbing the count would test the stub.
     """
+    from config.settings import settings
     from malguard.security.user_store import user_store
 
+    # These tests model the first-run flow with an empty store. Keep that
+    # separate from the operator-disabled state, which has its own test below.
+    monkeypatch.setattr(settings, "enable_first_run_setup", True)
     private = tmp_path / "fresh-users.json"
     monkeypatch.setattr(user_store, "path", private)
     assert user_store.count() == 0
