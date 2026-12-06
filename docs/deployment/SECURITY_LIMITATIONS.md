@@ -167,10 +167,14 @@ Enforced by the application, not by the kernel:
 | --- | --- | --- |
 | Upload size | 200 MB | `MALGUARD_MAX_UPLOAD_SIZE_MB` |
 | Archive nesting depth | 5 | `MALGUARD_MAX_ARCHIVE_DEPTH` |
-| Archive entry count | 10 000 | `MALGUARD_MAX_ARCHIVE_ENTRIES` |
+| Archive entry count | 1,000 | `MALGUARD_MAX_ARCHIVE_ENTRIES` |
 | Total extracted size | 512 MB | `MALGUARD_MAX_TOTAL_EXTRACTED_MB` |
-| Decompression ratio | 100× | `MALGUARD_MAX_DECOMPRESSION_RATIO` |
+| Decompression ratio | 20× | `MALGUARD_MAX_DECOMPRESSION_RATIO` |
 | Archive time budget | 15 s | `MALGUARD_ARCHIVE_TIME_BUDGET_SECONDS` |
+
+These are the values in the current `config/settings.py` defaults. Deployments
+may override them through environment variables; review the effective runtime
+configuration rather than assuming these defaults are the deployed values.
 
 These bound the inputs the parsers see. They do not bound what a parser does with
 an input it accepts. A file well inside every limit can still exploit a parser
