@@ -22,6 +22,25 @@ def test_exact_load_rejects_path_traversal_before_reading_files(tmp_path: Path) 
         registry.load("candidate", "../../outside")
 
 
+def test_latest_load_rejects_external_sidecar_symlink(tmp_path: Path) -> None:
+    models = tmp_path / "models"
+    models.mkdir()
+    outside = tmp_path / "outside.json"
+    outside.write_text(
+        json.dumps({"name": "candidate", "version": "99.0", "feature_names": []}),
+        encoding="utf-8",
+    )
+    link = models / "candidate_v99.0.json"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are unavailable on this platform")
+
+    registry = ModelRegistry(models, production=True)
+    with pytest.raises(ModelPathError):
+        registry.load("candidate", "latest")
+
+
 def test_exact_load_rejects_external_symlink(tmp_path: Path) -> None:
     models = tmp_path / "models"
     models.mkdir()
