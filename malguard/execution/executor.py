@@ -586,7 +586,13 @@ class AnalysisExecutor:
     ) -> dict[str, Any]:
         """Blocking analysis pipeline. Never raises; always releases capacity."""
         try:
-            return self._analyze(job, context, stages, preserve_sample=preserve_sample)
+            if preserve_sample:
+                return self._analyze(
+                    job, context, stages, preserve_sample=True
+                )
+            # Preserve the legacy call shape for normal analyses and their
+            # injected executor doubles.
+            return self._analyze(job, context, stages)
         except _AnalysisFailure as failure:
             logger.warning("Analysis %s failed: %s", job.analysis_id, failure.cause)
             return self._terminal_failure(job, context, failure.cause, failure.trace)
