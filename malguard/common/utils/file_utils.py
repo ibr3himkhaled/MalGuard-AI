@@ -146,7 +146,7 @@ def safe_extract_tar(
     )
     dest_root = dest_dir.resolve()
     with tarfile.open(archive, "r:*") as tar:
-        members = []
+        members: list[tarfile.TarInfo] = []
         total_bytes = 0
         # Stream headers and enforce the entry cap before retaining an
         # unbounded getmembers() list in memory.
