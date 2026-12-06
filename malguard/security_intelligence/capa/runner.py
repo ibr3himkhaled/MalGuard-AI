@@ -25,7 +25,7 @@ import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import psutil
 
@@ -349,25 +349,25 @@ class CapaRunner:
                 return "", "", False, True
 
         retained: dict[str, list[bytes]] = {"stdout": [], "stderr": []}
-        state = {"bytes": 0, "exceeded": False}
+        retained_bytes = 0
+        output_exceeded = False
         lock = threading.Lock()
         output_limit = max(0, int(self.max_output_bytes))
 
-        def drain(name: str, stream) -> None:
+        def drain(name: str, stream: BinaryIO) -> None:
+            nonlocal retained_bytes, output_exceeded
             while True:
                 chunk = stream.read(64 * 1024)
                 if not chunk:
                     break
-                if isinstance(chunk, str):
-                    chunk = chunk.encode("utf-8", errors="replace")
                 with lock:
-                    remaining = max(0, output_limit - state["bytes"])
+                    remaining = max(0, output_limit - retained_bytes)
                     if remaining:
                         captured = chunk[:remaining]
                         retained[name].append(captured)
-                        state["bytes"] += len(captured)
+                        retained_bytes += len(captured)
                     if len(chunk) > remaining:
-                        state["exceeded"] = True
+                        output_exceeded = True
 
         readers = [
             threading.Thread(
@@ -417,7 +417,7 @@ class CapaRunner:
 
         stdout_text = b"".join(retained["stdout"]).decode("utf-8", errors="replace")
         stderr_text = b"".join(retained["stderr"]).decode("utf-8", errors="replace")
-        return stdout_text, stderr_text, state["exceeded"], timed_out
+        return stdout_text, stderr_text, output_exceeded, timed_out
 
     @staticmethod
     def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
@@ -486,6 +486,7 @@ class CapaRunner:
         try:
             proc = subprocess.Popen(
                 cmd,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 cwd=self.work_dir,
