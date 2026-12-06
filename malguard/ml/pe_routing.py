@@ -161,6 +161,8 @@ def capabilities_from_sidecars(
 def route_pe(
     features: Mapping[str, Any],
     models: Sequence[tuple[str, ModelCapability]],
+    *,
+    detection: SubtypeDetection | None = None,
 ) -> RoutingDecision:
     """Decide whether the ML layer may score a PE, and with which model.
 
@@ -187,7 +189,9 @@ def route_pe(
         )
         for label, capability in models
     ]
-    decision = route(FileFormat.PE.value, candidates, features=features)
+    decision = route(
+        FileFormat.PE.value, candidates, features=features, detection=detection
+    )
 
     return RoutingDecision(
         outcome=_PE_OUTCOMES[decision.outcome],
