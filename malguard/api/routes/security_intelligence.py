@@ -21,7 +21,6 @@ from fastapi.responses import JSONResponse
 from config.settings import settings
 from malguard.api.analysis_store import analysis_store
 from malguard.common.redaction import redact_paths
-from malguard.common.utils.hash_utils import sha256_bytes
 from malguard.common.utils.logger import get_logger
 from malguard.core.exceptions import FileTooLarge
 from malguard.core.file_type_detector import file_type_detector
@@ -52,20 +51,40 @@ ROOT = Path(__file__).resolve().parents[3]
 _READ_CHUNK = 1024 * 1024
 
 
-async def _read_upload_capped(file: UploadFile) -> bytes:
-    """Read an upload with the same size cap as /analyze/upload."""
+async def _si_write_upload(
+    prefix: str,
+    file: UploadFile,
+) -> tuple[Path, str, int, str]:
+    """Stream an upload to a private temp file while enforcing size and hashing.
+
+    The security-intelligence scanners consume filesystem paths, and IOC
+    extraction only needs a bounded prefix. Keeping the upload on disk avoids
+    a second full-size in-memory copy for large submissions.
+    """
+    safe_name = validate_filename_safe(file.filename or "upload.bin")
+    directory = Path(tempfile.mkdtemp(prefix=prefix)).resolve()
+    path = (directory / f"upload_{uuid.uuid4().hex}{Path(safe_name).suffix}").resolve()
+    if path.parent != directory:
+        raise RuntimeError("temporary upload escaped its directory")
+
     limit = settings.max_upload_bytes
-    chunks: list[bytes] = []
     total = 0
-    while True:
-        chunk = await file.read(_READ_CHUNK)
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > limit:
-            raise FileTooLarge(total, limit)
-        chunks.append(chunk)
-    return b"".join(chunks)
+    digest = hashlib.sha256()
+    try:
+        with path.open("wb") as target:
+            while True:
+                chunk = await file.read(_READ_CHUNK)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > limit:
+                    raise FileTooLarge(total, limit)
+                target.write(chunk)
+                digest.update(chunk)
+        return path, safe_name, total, digest.hexdigest()
+    except BaseException:
+        _si_cleanup_temp_upload(path)
+        raise
 
 
 def _si_cleanup_temp_upload(path: Path) -> None:
@@ -235,7 +254,9 @@ async def yara_scan(request: Request, file: UploadFile):
     not recursively extracted.
     """
     try:
-        contents = await _read_upload_capped(file)
+        tmp, _safe_name, _file_size, file_sha256 = await _si_write_upload(
+            "malguard_yara_", file
+        )
     except FileTooLarge as exc:
         return _si_error_response(
             status_code=413,
@@ -245,9 +266,6 @@ async def yara_scan(request: Request, file: UploadFile):
         )
 
     analysis_id = str(uuid.uuid4())
-    file_sha256 = sha256_bytes(contents)
-
-    tmp, _safe_name = _si_write_upload("malguard_yara_", file.filename, contents)
 
     try:
         result = _yara_scanner.scan(
@@ -283,7 +301,9 @@ async def ioc_extract(request: Request, file: UploadFile):
     extraction. Extracted IOCs are never automatically contacted.
     """
     try:
-        contents = await _read_upload_capped(file)
+        tmp, safe_name, _file_size, file_sha256 = await _si_write_upload(
+            "malguard_ioc_", file
+        )
     except FileTooLarge as exc:
         return JSONResponse(
             status_code=413,
@@ -291,11 +311,13 @@ async def ioc_extract(request: Request, file: UploadFile):
         )
 
     analysis_id = str(uuid.uuid4())
-    file_sha256 = sha256_bytes(contents)
-
-    tmp, safe_name = _si_write_upload("malguard_ioc_", file.filename, contents)
 
     try:
+        # IOC extraction is intentionally bounded to the first 4 MiB. The
+        # complete file hash was calculated while streaming the upload to disk.
+        with tmp.open("rb") as handle:
+            contents = handle.read(4 * 1024 * 1024)
+
         # Keep the caller's filename as the reference. The temp path is a
         # server implementation detail and must not be disclosed in the API.
         source = ExtractionSource(
@@ -578,7 +600,9 @@ async def capa_scan(request: Request, file: UploadFile):
     unsupported_input without attempting execution.
     """
     try:
-        contents = await _read_upload_capped(file)
+        tmp, safe_name, _file_size, file_sha256 = await _si_write_upload(
+            "malguard_capa_", file
+        )
     except FileTooLarge as exc:
         return _si_error_response(
             status_code=413, error_code="si_file_too_large",
@@ -586,12 +610,11 @@ async def capa_scan(request: Request, file: UploadFile):
         )
 
     analysis_id = str(uuid.uuid4())
-    file_sha256 = sha256_bytes(contents)
-
-    tmp, safe_name = _si_write_upload("malguard_capa_", file.filename, contents)
 
     try:
-        detection = file_type_detector.detect_from_bytes(contents, safe_name)
+        # The path-based detector reads only the bounded headers required for
+        # format confirmation instead of materializing the upload in memory.
+        detection = file_type_detector.detect(tmp)
         file_format = detection.file_type
 
         if not _capa_runner.is_format_supported(file_format):

@@ -146,7 +146,7 @@ class UploadPathContainmentTests(unittest.TestCase):
         cls.routes._yara_scanner.scan.return_value = {"evidence": [], "result": {}}
         cls.routes._ioc_extractor.extract_from_bytes.return_value = []
         cls.routes._capa_runner.is_format_supported.return_value = False
-        cls.routes.file_type_detector.detect_from_bytes.return_value = (
+        cls.routes.file_type_detector.detect.return_value = (
             types.SimpleNamespace(file_type="txt")
         )
 
@@ -162,14 +162,15 @@ class UploadPathContainmentTests(unittest.TestCase):
         request = types.SimpleNamespace(headers={}, state=types.SimpleNamespace())
         upload = _Upload(filename, payload)
         written: list[Path] = []
-        real_write = Path.write_bytes
+        real_open = Path.open
 
-        def spy(path: Path, data: bytes) -> int:
-            written.append(Path(path).resolve())
-            return real_write(path, data)
+        def spy_open(path: Path, mode="r", *args, **kwargs):
+            if mode == "wb":
+                written.append(Path(path).resolve())
+            return real_open(path, mode, *args, **kwargs)
 
         with mock.patch("tempfile.mkdtemp", return_value=str(self.temp_parent)):
-            with mock.patch.object(Path, "write_bytes", spy):
+            with mock.patch.object(Path, "open", spy_open):
                 try:
                     response = asyncio.run(getattr(self.routes, endpoint)(request, upload))
                 except PathTraversalDetected:
@@ -236,3 +237,32 @@ class UploadPathContainmentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_streamed_upload_hashes_entire_file_and_preserves_safe_name(self) -> None:
+        payload = b"MZ" + (b"A" * (2 * 1024 * 1024))
+        upload = _Upload("fixture.exe", payload)
+        with mock.patch("tempfile.mkdtemp", return_value=str(self.temp_parent)):
+            path, safe_name, size, digest = asyncio.run(
+                self.routes._si_write_upload("malguard_stream_", upload)
+            )
+        try:
+            self.assertEqual(safe_name, "fixture.exe")
+            self.assertEqual(size, len(payload))
+            self.assertEqual(digest, hashlib.sha256(payload).hexdigest())
+            self.assertEqual(path.stat().st_size, len(payload))
+            self.assertEqual(path.read_bytes(), payload)
+        finally:
+            self.routes._si_cleanup_temp_upload(path)
+
+    def test_streamed_upload_size_limit_removes_partial_temp_file(self) -> None:
+        self.routes.settings.max_upload_bytes = 4
+        upload = _Upload("too-large.bin", b"12345")
+        with mock.patch("tempfile.mkdtemp", return_value=str(self.temp_parent)):
+            with self.assertRaises(Exception) as caught:
+                asyncio.run(
+                    self.routes._si_write_upload("malguard_rejected_", upload)
+                )
+        self.assertIn("FileTooLarge", type(caught.exception).__name__)
+        self.assertEqual(list(self.temp_parent.iterdir()), [])
+        self.routes.settings.max_upload_bytes = 10 * 1024 * 1024
