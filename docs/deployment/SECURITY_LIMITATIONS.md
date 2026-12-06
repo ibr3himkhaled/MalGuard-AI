@@ -136,6 +136,12 @@ npm audit at the high-severity threshold. A finding makes the quality gate
 fail and must be fixed or explicitly assessed before merge. Dependabot also
 opens weekly update PRs for pip, npm and GitHub Actions.
 
+The built container image is also scanned with Trivy for HIGH and CRITICAL
+vulnerabilities (unfixed findings are ignored). The JSON report and a CycloneDX
+SBOM are uploaded as a 30-day CI artifact. This image scan is initially
+report-only while the baseline is reviewed; it is not yet a blocking severity
+gate. Python and npm dependency advisories at HIGH/CRITICAL remain blocking.
+
 Hash-complete lock generation remains outstanding. The current lock therefore
 does not provide pip's artifact-hash verification for all distributions.
 Container build reproducibility is separately controlled by the pinned base
