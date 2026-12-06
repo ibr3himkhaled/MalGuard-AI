@@ -1348,13 +1348,29 @@ class TestReportShowsRealCapability:
 
     @staticmethod
     def _render(result) -> str:
-        from malguard.report.generator import _capability_block, ml_analysis
+        """Render the current ReportGenerator capability section to searchable text."""
+        from reportlab.platypus import Paragraph, Table
 
-        items = _capability_block(result) + ml_analysis(result)
-        parts = [getattr(i, "text", "") for i in items if hasattr(i, "text")]
-        for table in (i for i in items if type(i).__name__ == "Table"):
-            for row in table._cellvalues:
-                parts.extend(str(cell) for cell in row)
+        from malguard.report.generator import ReportGenerator
+
+        items = ReportGenerator()._capability_section(result)
+        parts: list[str] = []
+
+        def collect(item) -> None:
+            if isinstance(item, Paragraph):
+                parts.append(item.getPlainText())
+            elif isinstance(item, Table):
+                for row in item._cellvalues:
+                    for cell in row:
+                        collect(cell)
+            elif isinstance(item, (list, tuple)):
+                for child in item:
+                    collect(child)
+            elif isinstance(item, str):
+                parts.append(item)
+
+        for item in items:
+            collect(item)
         return " ".join(parts)
 
     def _make_ml_result(self, **kwargs):

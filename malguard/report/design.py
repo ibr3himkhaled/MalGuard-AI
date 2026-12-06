@@ -144,6 +144,27 @@ def register_fonts() -> dict[str, str]:
         boldItalic="MGMono-Bold",
     )
 
+    # Paragraph resolves the exact style fontName through its family map. These
+    # concrete semibold faces are used directly by some report styles.
+    pdfmetrics.registerFontFamily(
+        "MGInter-SemiBold", normal="MGInter-SemiBold",
+        bold="MGInter-Bold", italic="MGInter-SemiBold",
+        boldItalic="MGInter-Bold",
+    )
+    pdfmetrics.registerFontFamily(
+        "MGInter-Bold", normal="MGInter-Bold", bold="MGInter-Bold",
+        italic="MGInter-Bold", boldItalic="MGInter-Bold",
+    )
+    pdfmetrics.registerFontFamily(
+        "MGMono-SemiBold", normal="MGMono-SemiBold",
+        bold="MGMono-Bold", italic="MGMono-SemiBold",
+        boldItalic="MGMono-Bold",
+    )
+    pdfmetrics.registerFontFamily(
+        "MGMono-Bold", normal="MGMono-Bold", bold="MGMono-Bold",
+        italic="MGMono-Bold", boldItalic="MGMono-Bold",
+    )
+
     return {"sans": FONT_SANS, "mono": FONT_MONO, "arabic": FONT_ARABIC}
 
 

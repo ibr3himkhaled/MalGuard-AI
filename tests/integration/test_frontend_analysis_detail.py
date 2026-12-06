@@ -226,7 +226,12 @@ class TestAnalysisDetailHasNoFabricatedSections:
         assert "Security Intelligence" in html
         assert "IOCs" in html
         assert "capa" in html
-        assert "YARA" not in html
+        # The base navigation includes a YARA link on every dashboard page.
+        # Assert only the rendered Security Intelligence section.
+        section_start = html.index("Security Intelligence</h2>")
+        section_end = html.index("<!-- Deobfuscation Analysis -->", section_start)
+        security_intelligence_html = html[section_start:section_end]
+        assert "YARA" not in security_intelligence_html
 
 
 class TestAnalysisDetailTablesHaveScope:

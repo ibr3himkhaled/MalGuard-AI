@@ -30,7 +30,17 @@ def test_ordinary_apk_entries_are_measured_not_flagged(tmp_path: Path) -> None:
         [
             ("AndroidManifest.xml", b"\x03\x00\x08\x00" + b"\x00" * 64),
             ("classes.dex", b"dex\n035\x00" + bytes(range(256)) * 8),
-            ("res/layout/main.xml", b"<layout/>" * 200),
+            (
+                "res/layout/main.xml",
+                (
+                    "<layout>"
+                    + "".join(
+                        f'<item id="{index}" token="{(index * 7919) % 104729:06d}"/>'
+                        for index in range(200)
+                    )
+                    + "</layout>"
+                ).encode("ascii"),
+            ),
         ],
     )
 
