@@ -490,6 +490,7 @@ def _fast_pe_feature_extractor():
     """
     global _fast_pe_feature_extractor_cls
     if _fast_pe_feature_extractor_cls is None:
+        _ensure_thrember_signify_compatibility()
         import pefile
         from thrember import PEFeatureExtractor as Base
 
@@ -555,6 +556,7 @@ def _fast_section_info():
     """
     global _fast_section_info_cls
     if _fast_section_info_cls is None:
+        _ensure_thrember_signify_compatibility()
         import pefile
         from thrember.features import SectionInfo as Base
 
@@ -653,6 +655,7 @@ def _fast_byte_histogram():
     """
     global _fast_byte_histogram_cls
     if _fast_byte_histogram_cls is None:
+        _ensure_thrember_signify_compatibility()
         from thrember.features import ByteHistogram as Base
 
         class FastByteHistogram(Base):
@@ -681,6 +684,7 @@ def _fast_general_info():
     """
     global _fast_general_info_cls
     if _fast_general_info_cls is None:
+        _ensure_thrember_signify_compatibility()
         from thrember.features import GeneralFileInfo as Base
 
         class FastGeneralFileInfo(Base):
@@ -847,6 +851,7 @@ def _keyword_engine():
             _keyword_scan_direct,
             _keyword_scan_filtered,
         )
+    _ensure_thrember_signify_compatibility()
     from thrember.features import StringExtractor
 
     lowered_scans: dict[str, Any] = {}
@@ -899,6 +904,7 @@ def _fast_string_extractor():
     """
     global _fast_string_extractor_cls
     if _fast_string_extractor_cls is None:
+        _ensure_thrember_signify_compatibility()
         from thrember.features import StringExtractor as Base
 
         class FastStringExtractor(Base):
