@@ -4147,7 +4147,7 @@ class _BoundedCfbReader:
                     return self.minifat[mini_id]
                 return _ENDOFCHAIN
 
-            pieces: list[bytes] = []
+            mini_pieces: list[bytes] = []
             have = 0
             mini_cap = len(self.mini_data) // _MINI_SECTOR_SIZE + 1
             for mini_id in self._unique_chain(start_sector, mini_step, cap=mini_cap):
@@ -4155,31 +4155,31 @@ class _BoundedCfbReader:
                 if offset + _MINI_SECTOR_SIZE > len(self.mini_data):
                     raise ValueError("mini_stream_overrun")
                 piece = self.mini_data[offset : offset + _MINI_SECTOR_SIZE]
-                pieces.append(piece)
+                mini_pieces.append(piece)
                 have += len(piece)
                 if have >= budget:
                     break
-            extent = len(pieces) * _MINI_SECTOR_SIZE if padded else size
-            return b"".join(pieces)[:extent]
+            extent = len(mini_pieces) * _MINI_SECTOR_SIZE if padded else size
+            return b"".join(mini_pieces)[:extent]
 
         def fat_step(sector_id: int) -> int:
             if sector_id < len(self.fat):
                 return self.fat[sector_id]
             return _ENDOFCHAIN
 
-        pieces: list[bytes] = []
+        sector_pieces: list[bytes] = []
         have = 0
         for sector_id in self._unique_chain(start_sector, fat_step):
             offset = self._sector_offset(sector_id)
             if offset < 0:
                 raise ValueError("sector_out_of_window")
             piece = self.window[offset : offset + self.sector_size]
-            pieces.append(piece)
+            sector_pieces.append(piece)
             have += len(piece)
             if have >= budget:
                 break
-        extent = len(pieces) * self.sector_size if padded else size
-        return b"".join(pieces)[:extent]
+        extent = len(sector_pieces) * self.sector_size if padded else size
+        return b"".join(sector_pieces)[:extent]
 
     def read(self, logical: str) -> bytes | None:
         """Read one logical database stream, bounded and loop-checked.
