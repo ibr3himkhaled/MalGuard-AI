@@ -240,7 +240,7 @@ jobs:
           fi
       - name: Upload shard coverage
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: core-coverage-${{ matrix.shard }}
           path: coverage-data/
@@ -275,7 +275,7 @@ jobs:
           python -m coverage report -m
           python -m coverage xml
       - name: Upload combined coverage
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-combined
           path: |
@@ -374,7 +374,7 @@ jobs:
           version: v0.77.0
       - name: Upload container security reports
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: malguard-container-security
           path: |
