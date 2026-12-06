@@ -186,6 +186,7 @@ class TestAcceptedGroupsMatchTheGate:
             ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",
             ".doc", ".xls", ".ppt",
             ".elf", ".so",
+            ".macho", ".dylib", ".kext", ".bundle",
             ".msi",
             ".zip", ".rar", ".7z", ".tar", ".gz",
             ".apk",
