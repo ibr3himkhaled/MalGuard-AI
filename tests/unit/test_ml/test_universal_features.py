@@ -30,6 +30,29 @@ MODEL_METADATA = REPO_ROOT / "models" / "xgboost_v1.0.json"
 STRING_DERIVED_FEATURES = frozenset({"machine", "subsystem"})
 
 
+def test_frozen_thrember_signify_legacy_name_is_compatible() -> None:
+    import signify.authenticode as authenticode
+    from signify.authenticode.signed_file import SignedPEFile
+
+    original = getattr(authenticode, "SignedPEFile", None)
+    try:
+        if hasattr(authenticode, "SignedPEFile"):
+            delattr(authenticode, "SignedPEFile")
+
+        from malguard.ml.universal_features import (
+            _ensure_thrember_signify_compatibility,
+        )
+
+        _ensure_thrember_signify_compatibility()
+
+        assert authenticode.SignedPEFile is SignedPEFile
+    finally:
+        if original is None:
+            if hasattr(authenticode, "SignedPEFile"):
+                delattr(authenticode, "SignedPEFile")
+        else:
+            setattr(authenticode, "SignedPEFile", original)
+
 def _raw_corpus() -> list[dict]:
     return [
         {},
