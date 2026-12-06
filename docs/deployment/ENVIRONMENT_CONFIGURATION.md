@@ -14,11 +14,25 @@ important thing on this page.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `MALGUARD_SECRET_KEY` | — | **Required in production.** Signs session cookies and CSRF tokens. Must be ≥ 32 characters and not a known placeholder. In production, missing/weak/placeholder → **startup fails** with an actionable error. In development, a random per-process key is generated and logged (sessions die on restart). |
+| `MALGUARD_SECRET_KEY` | — | **Required in production.** Signs session cookies and CSRF tokens. Must be ≥ 32 characters and not a known placeholder. In production, missing/weak/placeholder → **startup fails** with an actionable error. In development, a random per-process key is generated (sessions die on restart); it is ephemeral and cannot encrypt persistent SMTP credentials. |
 
 ```bash
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
+
+---
+
+## Notification secrets and bootstrap
+
+SMTP passwords are encrypted at rest using a key derived from
+`MALGUARD_SECRET_KEY`. A generated development key is ephemeral and is
+refused for persistent SMTP credentials. Configure a stable random key before
+saving email notification settings. Legacy plaintext notification secrets are
+migrated during startup when a stable key is available; otherwise delivery is
+refused until the operator supplies the key and re-saves or migrates the secret.
+
+The HTTP first-run administrator endpoint is disabled by default. Create the
+initial administrator with the one-shot CLI bootstrap command.
 
 ---
 
@@ -97,7 +111,7 @@ See `DATABASE_OPERATIONS.md` §2.
 | `MALGUARD_COOKIE_SECURE` | `true` | Set false only for local HTTP development. **`env=production` + false → startup fails;** terminate TLS in front of the application and leave this true. |
 | `MALGUARD_CORS_ALLOWED_ORIGINS` | `http://127.0.0.1:8000,http://localhost:8000` | Comma-separated. Empty string = same-origin only. |
 | `MALGUARD_CORS_ALLOW_CREDENTIALS` | `true` | `*` origin with credentials → **startup fails**. |
-| `MALGUARD_TRUSTED_PROXIES` | *(empty)* | Comma-separated proxy IPs/CIDRs. Uvicorn trusts loopback only when empty; `*` is rejected in production. Only list proxies that overwrite forwarded headers. |
+| `MALGUARD_TRUSTED_PROXIES` | *(empty)* | Comma-separated literal IP addresses/CIDRs only. Hostnames, wildcards, and `/0` networks are rejected in all environments. Uvicorn trusts loopback only when empty. Only list proxies that overwrite forwarded headers. |
 
 The CORS default is **not** empty: it permits the two local development origins.
 Set it deliberately in production.
@@ -127,7 +141,7 @@ Set it deliberately in production.
 | `MALGUARD_HOST` | `0.0.0.0` | |
 | `MALGUARD_PORT` | `8000` | |
 | `MALGUARD_ENABLE_OPENAPI` | `true` | |
-| `MALGUARD_ENABLE_FIRST_RUN_SETUP` | `true` | Enables `POST /auth/setup` in development. Production settings force it off; create the first administrator with `python -m malguard.security.create_admin`. |
+| `MALGUARD_ENABLE_FIRST_RUN_SETUP` | `false` | HTTP first-run administrator creation is disabled by default. Enable only for a trusted local development bootstrap; production forces it off. Create the first administrator with `python -m malguard.security.create_admin`. |
 | `MALGUARD_LOG_LEVEL` | `INFO` | |
 | `MALGUARD_DEFAULT_MODEL_VERSION` | `latest` | |
 | `MALGUARD_ML_CONFIDENCE_THRESHOLD` | `0.5` | |
