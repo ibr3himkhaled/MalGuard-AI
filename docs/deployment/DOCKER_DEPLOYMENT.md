@@ -151,7 +151,7 @@ CI mirrors this and verifies:
 
 ### Startup
 - On first start against an empty data volume, the schema is **created** and
-  **stamped at head** `f1a7c93be204`. No migration is applied to existing data.
+  **stamped at the current Alembic head** `r14s2s3t4u5v6w7x8y9z0` (verified by CI on 2026-12-06). No migration is applied to existing data.
 - On start against an existing populated database at an older revision (with
   `migrate_on_startup=false`) the container logs that it is serving a stale schema
   intentionally and does **not** upgrade it.
