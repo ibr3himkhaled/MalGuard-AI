@@ -171,13 +171,23 @@ jobs:
           python -m alembic check
 
   test:
-    name: Tests and coverage (core profile)
+    name: Core tests (parallel shards)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-toolchain.txt
+            requirements.lock.txt
+            pyproject.toml
       - name: Build prerequisites
         run: |
           sudo apt-get update
@@ -205,30 +215,70 @@ jobs:
           echo "MALGUARD_REQUIRE_DISPOSABLE_DB=1" >> "$GITHUB_ENV"
           echo "MALGUARD_REQUIRE_DISPOSABLE_STORES=1" >> "$GITHUB_ENV"
           echo "MALGUARD_ENV=development" >> "$GITHUB_ENV"
-      # Core profile: a clean checkout has no models/ and no mounted corpora.
-      # The excluded markers are Profile 2 (model artifacts) and Profile 3
-      # (external corpora); see docs/quality/CI_AND_TESTING.md for their commands.
-      - name: Tests (core profile)
+      # Every test module is assigned to exactly one shard. Each runner owns its
+      # own process, session fixtures, temporary SQLite databases and workers.
+      # Per-shard coverage gates are disabled; the combined report enforces the
+      # repository-wide 70% threshold in the coverage job below.
+      - name: Tests (core profile, shard ${{ matrix.shard }})
         run: |
-          python -m pytest tests/ -q \
+          python scripts/quality/run_pytest_shard.py \
+            --shard-index "${{ matrix.shard }}" \
+            --shard-count 4 -- \
+            -q \
             -m "not requires_model_artifacts and not requires_external_corpus" \
             --durations=30 \
-            --cov=malguard --cov=config --cov-branch
-      - name: Coverage report
+            --cov=malguard --cov=config --cov-branch \
+            --cov-fail-under=0 --cov-report=
+      - name: Preserve this shard's coverage data
         if: always() && hashFiles('.coverage') != ''
-        run: python -m coverage report -m
-      - name: Coverage XML
-        if: always() && hashFiles('.coverage') != ''
-        run: python -m coverage xml
-      - name: Upload coverage
-        if: always()
+        run: |
+          mkdir -p coverage-data
+          cp .coverage "coverage-data/.coverage.${{ matrix.shard }}"
+      - name: Upload shard coverage
+        if: always() && hashFiles('coverage-data/.coverage.*') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: coverage
+          name: core-coverage-${{ matrix.shard }}
+          path: coverage-data/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  coverage:
+    name: Combined coverage gate
+    runs-on: ubuntu-latest
+    needs: [test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Create venv
+        run: |
+          python -m venv .venv
+          echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Install the pinned coverage tool
+        run: python -m pip install --require-virtualenv coverage==7.15.2
+      - name: Download every shard's coverage data
+        uses: actions/download-artifact@v4
+        with:
+          pattern: core-coverage-*
+          path: coverage-data
+          merge-multiple: true
+      - name: Combine coverage and enforce the global threshold
+        run: |
+          python -m coverage combine coverage-data
+          python -m coverage report -m
+          python -m coverage xml
+      - name: Upload combined coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-combined
           path: |
             .coverage
             coverage.xml
-          if-no-files-found: ignore
+          include-hidden-files: true
+          if-no-files-found: error
 
   image:
     name: Container build
@@ -319,7 +369,7 @@ jobs:
   gate:
     name: Quality gate
     runs-on: ubuntu-latest
-    needs: [lint, types, frontend, frontend_react, alembic, test, image, dependency_audit]
+    needs: [lint, types, frontend, frontend_react, alembic, test, coverage, image, dependency_audit]
     if: always()
     steps:
       - name: Require every job to have succeeded
@@ -331,6 +381,7 @@ jobs:
           FRONTEND_REACT_RESULT: ${{ needs.frontend_react.result }}
           ALEMBIC_RESULT: ${{ needs.alembic.result }}
           TEST_RESULT: ${{ needs.test.result }}
+          COVERAGE_RESULT: ${{ needs.coverage.result }}
           IMAGE_RESULT: ${{ needs.image.result }}
           DEPENDENCY_AUDIT_RESULT: ${{ needs.dependency_audit.result }}
         run: |
@@ -349,6 +400,7 @@ jobs:
           check_job frontend_react "$FRONTEND_REACT_RESULT"
           check_job alembic "$ALEMBIC_RESULT"
           check_job test "$TEST_RESULT"
+          check_job coverage "$COVERAGE_RESULT"
           check_job image "$IMAGE_RESULT"
           check_job dependency_audit "$DEPENDENCY_AUDIT_RESULT"
 

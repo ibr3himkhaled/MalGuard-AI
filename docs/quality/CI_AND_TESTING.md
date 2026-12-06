@@ -8,7 +8,7 @@ recorded here rather than asserted.
 
 ## 1. The pipeline
 
-`.github/workflows/ci.yml`, seven jobs:
+`.github/workflows/ci.yml`, with the Core test suite split into four matrix jobs:
 
 | Job | Runner | Proves |
 | --- | --- | --- |
@@ -16,7 +16,8 @@ recorded here rather than asserted.
 | `types` | ubuntu | The shipped-code scope is mypy-clean |
 | `frontend` | ubuntu | Template classes survive the Tailwind build; security headers, CSP and auth tests pass |
 | `alembic` | ubuntu | Revision chain loads; migration matrix passes; no schema drift |
-| `test` | ubuntu | Full suite passes and the coverage gate holds |
+| `test` | ubuntu × 4 | Core test modules run once across four isolated parallel shards |
+| `coverage` | ubuntu | Shard coverage is combined; the repository-wide 70% gate is enforced |
 | `image` | ubuntu | The container builds, is clean, runs unprivileged, and still extracts features |
 | `gate` | ubuntu | All six above succeeded |
 
@@ -141,6 +142,28 @@ The three remaining uncovered lines are `serve`'s two frame-write error handlers
 and the unknown-op reply reachable only when the parent writes to a dead pipe.
 
 ---
+
+
+
+### Parallel Core test execution
+
+CI runs the Core profile as four independent GitHub Actions matrix shards.
+`scripts/quality/run_pytest_shard.py` discovers every `tests/**/test_*.py`
+module, estimates its weight from test definitions and source size, then uses
+deterministic largest-first balancing to assign each module to exactly one
+shard. No test directory or test marker is dropped.
+
+Each shard has its own runner process, session fixtures, disposable SQLite
+database, upload directory and worker pool. This avoids introducing
+in-process `pytest-xdist` concurrency into tests that intentionally manipulate
+process-wide application state.
+
+Coverage is collected independently in every shard and uploaded as a uniquely
+named data file. The `coverage` job combines all four datasets and runs the
+normal `coverage report` gate against the combined result. Per-shard
+`--cov-fail-under=0` only prevents a partial shard from being judged against
+the full-suite 70% threshold; it does not change the repository threshold in
+`pyproject.toml`.
 
 ## 3. Isolation in CI
 
