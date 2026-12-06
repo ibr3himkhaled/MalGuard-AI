@@ -180,7 +180,7 @@ incident happened.
 | `docs/` | Project documentation, runbooks, audits and evidence (start at [docs/README.md](docs/README.md)) |
 | `packaging/` | Desktop and application packaging resources |
 | `artifacts/` | Pinned vendored assets and build inputs; preserve the Docker-required thrember wheel |
-| `experiments/` / `evaluation_results/` | Registered experiment evidence and evaluation outputs |
+| `experiments/` | Registered experiment evidence, candidate artifacts and provenance |
 | `patches/` | Runtime compatibility patches used by the container build |
 | `demo/` / `tools/` / `src/` | Demonstrations, supporting tools and compatibility/source modules |
 

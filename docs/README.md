@@ -12,6 +12,7 @@ The documentation tree is grouped by subject. Start with the project [README](..
 - [Security](security/) — security requirements, limitations and controls.
 - [Machine learning](ml/) — model lifecycle, feature contracts and training safety.
 - [Evaluation](evaluation/) and [performance](performance/) — evaluation methods and performance evidence.
+- [Archived evaluation results](evaluation/results/2026-10/README.md) — dated public-benchmark evaluation outputs retained with their limitations.
 - [Quality](quality/) — CI, test strategy and quality gates.
 - [Frontend](frontend/) and [desktop](desktop/) — client interfaces and desktop packaging.
 - [Design](design/) and [product](product/) — UX and product documentation.
