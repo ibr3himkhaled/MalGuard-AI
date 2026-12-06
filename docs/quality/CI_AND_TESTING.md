@@ -25,10 +25,10 @@ recorded here rather than asserted.
 `success`, so a cancelled or skipped job cannot be reported as a green run.
 
 The image job also runs Trivy against the built image for HIGH/CRITICAL
-vulnerability findings (unfixed findings are ignored) and uploads both the
-JSON report and a CycloneDX SBOM as the `malguard-container-security` artifact
-for 30 days. This image scan is report-only while its first baseline is
-reviewed; Python and npm dependency audits remain blocking.
+vulnerability findings (unfixed findings are ignored) and fails the image job
+when a fixable finding remains. It uploads both the JSON report and a CycloneDX
+SBOM as the `malguard-container-security` artifact for 30 days. Python and npm
+dependency audits remain blocking as well.
 
 ### The venv trap
 
