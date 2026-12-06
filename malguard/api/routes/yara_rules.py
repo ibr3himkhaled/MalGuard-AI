@@ -395,6 +395,8 @@ async def test_rule(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except NotImplementedError as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
     if result is None:
         raise HTTPException(status_code=404, detail="Rule or version not found")
     return YaraRuleTestResponse(
