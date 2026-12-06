@@ -43,6 +43,11 @@ LAMDA_ARTIFACTS_REQUIRED = pytest.mark.requires_external_corpus(
     str(VOCAB_PATH),
 )
 
+#: Optional labeled data ledger used by the experiment's cohort/parity checks.
+#: This is separate from the feature mapping and is only needed by those tests.
+LEDGER_PATH = Path("experiments/apk_lamda_parity/data/usable_rows_ledger.csv")
+LEDGER_REQUIRED = pytest.mark.requires_external_corpus(str(LEDGER_PATH))
+
 
 # ---------------------------------------------------------------------------
 # Fixtures
