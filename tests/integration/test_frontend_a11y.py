@@ -222,8 +222,13 @@ def test_auth_pages_have_no_duplicate_script_logic(anonymous_client) -> None:
         )
 
 
-def test_signup_closed_state_is_clear(anonymous_client) -> None:
-    """When setup is closed, /signup shows the closed state and no password fields."""
+def test_signup_closed_state_is_clear(anonymous_client, monkeypatch) -> None:
+    """When an account exists and HTTP bootstrap is enabled, /signup is closed."""
+    from config.settings import settings
+
+    # Distinguish "an account already exists" from the independent operator
+    # choice to disable first-run setup (which has its own coverage below).
+    monkeypatch.setattr(settings, "enable_first_run_setup", True)
     response = anonymous_client.get("/signup")
     assert response.status_code == 200
     assert "Setup is already complete" in response.text
