@@ -380,12 +380,19 @@ class NotificationAdapter:
                 )
                 try:
                     smtp_password = decrypt_secret(secret_row.encrypted_value)
-                except ValueError:
+                    if not is_encrypted_secret(secret_row.encrypted_value):
+                        secret_row.encrypted_value = encrypt_secret(smtp_password)
+                except (ValueError, RuntimeError) as exc:
+                    logger.warning(
+                        "SMTP credential unavailable; configure a stable "
+                        "MALGUARD_SECRET_KEY and re-save or migrate the credential (%s)",
+                        type(exc).__name__,
+                    )
                     delivery.status = "failed"
-                    delivery.error_message = "stored SMTP secret could not be decrypted"
+                    delivery.error_message = (
+                        "SMTP credential unavailable or cannot be decrypted"
+                    )
                     return delivery
-                if not is_encrypted_secret(secret_row.encrypted_value):
-                    secret_row.encrypted_value = encrypt_secret(smtp_password)
 
         msg = EmailMessage()
         subject = f"[MalGuard Alert] {alert.severity.upper()}: {alert.matched_indicator_type} match"

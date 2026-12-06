@@ -397,7 +397,7 @@ def _safe_csv_cell(value: object) -> object:
     """Prefix formula-like text so spreadsheet programs import it as text."""
     if not isinstance(value, str):
         return value
-    probe = value.lstrip(" \\t\\r\\n\\ufeff")
+    probe = value.lstrip(" \t\r\n\ufeff\x00")
     if probe and probe[0] in ("=", "+", "-", "@"):
         return "'" + value
     return value

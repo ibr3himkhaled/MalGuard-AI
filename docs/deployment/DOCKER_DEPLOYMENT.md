@@ -13,6 +13,10 @@ claimed is left unstated.
   does not.
 - Build stage installs compiler toolchain (`build-essential`, `git`, `libmagic1`)
   so `lief`, `androguard`, `xgboost`, `lightgbm` can build from source if needed.
+- Both stages apply the current Debian Bookworm package updates during the
+  build, then install only the stage-specific packages. The pinned base digest
+  therefore anchors the base image; the resulting OS package set follows the
+  Debian security/update repository state at build time.
 - Runtime stage installs only the required native libraries:
   `libmagic1`, `libssl3`, `libgomp1`, `libstdc++6`, `libgcc-s1`, `curl`.
 
@@ -66,8 +70,7 @@ Behaviour:
   in CI and diagnostics).
 - Starts Uvicorn with:
 
-  - `proxy_headers=True` and `forwarded_allow_ips="*"` (behind a proxy; see
-    `SECURITY_LIMITATIONS.md`)
+  - `proxy_headers=True` and `forwarded_allow_ips=MALGUARD_TRUSTED_PROXIES or "127.0.0.1"`; only validated IP addresses/CIDRs are trusted (see `SECURITY_LIMITATIONS.md`)
   - `timeout_graceful_shutdown=60` (exceeds application's 30 s drain)
   - `workers=1` (SQLite + bounded thread pool; extra workers would contend)
   - `access_log=True`
@@ -82,6 +85,11 @@ File: `docker-compose.yml`
 - Uses named volumes: `malguard-data`, `malguard-reports`, `malguard-datasets`
 - Models mounted read-only: `${MALGUARD_MODEL_HOST_DIR:-./models}:/srv/models:ro`
 - `stop_grace_period: 60s`, `init: true` (Python receives SIGTERM directly)
+- Read-only container root, bounded `/tmp` tmpfs, all Linux capabilities dropped,
+  `no-new-privileges`, and PID limit 256.
+- Production requires the worker seccomp network-deny filter. This does not yet
+  provide per-worker filesystem isolation; workers share the service identity
+  and writable data volumes.
 - Healthcheck: `curl -fsS http://127.0.0.1:8000/api/v1/health/live` (unauthenticated liveness)
 - Binds only to loopback by default (`127.0.0.1`), configurable via
   `MALGUARD_BIND` / `MALGUARD_PORT`
@@ -168,9 +176,11 @@ CI mirrors this and verifies:
 
 - Default bind is `127.0.0.1:8000` (loopback only).
 - Uvicorn trusts forwarded headers only from `MALGUARD_TRUSTED_PROXIES`.
-  The default is loopback-only (`127.0.0.1`); `*` is rejected in production.
+  The default is loopback-only (`127.0.0.1`); hostnames, wildcards and catch-all
+  networks are rejected in every environment.
   Set a comma-separated list of exact reverse-proxy IPs/CIDRs that strip and
-  overwrite inbound `X-Forwarded-*` headers. Do not expose the app directly
+  overwrite inbound `X-Forwarded-*` headers. Hostnames, wildcards and `/0`
+  networks are rejected in all environments. Do not expose the app directly
   while trusting an untrusted proxy address.
 - CORS defaults to empty set (same-origin only). Configure deliberately via
   `MALGUARD_CORS_ALLOWED_ORIGINS`.

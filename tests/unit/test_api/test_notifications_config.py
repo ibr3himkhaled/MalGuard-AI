@@ -9,7 +9,14 @@ from malguard.db.models.watchlist_alert import NotificationConfigSecret
 from malguard.db.session import session_scope
 
 
-def test_smtp_password_is_encrypted_before_database_persistence(client) -> None:
+def test_smtp_password_is_encrypted_before_database_persistence(
+    client, monkeypatch
+) -> None:
+    from config.settings import settings
+
+    # Keep the session key used by the authenticated client, but treat it as
+    # stable for the duration of this persistence test.
+    monkeypatch.setattr(settings, "_secret_key_ephemeral", False)
     password = "smtp-secret-that-must-not-be-plaintext"
     response = client.post(
         "/api/v1/notifications/config",

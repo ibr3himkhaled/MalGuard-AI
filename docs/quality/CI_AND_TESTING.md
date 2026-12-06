@@ -18,11 +18,17 @@ recorded here rather than asserted.
 | `alembic` | ubuntu | Revision chain loads; migration matrix passes; no schema drift |
 | `test` | ubuntu × 4 | Core test modules run once across four isolated parallel shards |
 | `coverage` | ubuntu | Shard coverage is combined; the repository-wide 70% gate is enforced |
-| `image` | ubuntu | The container builds, is clean, runs unprivileged, and still extracts features |
+| `image` | ubuntu | The container builds, is clean, runs unprivileged, extracts features, and publishes Trivy/CycloneDX reports |
 | `gate` | ubuntu | All six above succeeded |
 
 `gate` uses `if: always()` and fails if any dependency's `result` is not
 `success`, so a cancelled or skipped job cannot be reported as a green run.
+
+The image job also runs Trivy against the built image for HIGH/CRITICAL
+vulnerability findings (unfixed findings are ignored) and fails the image job
+when a fixable finding remains. It uploads both the JSON report and a CycloneDX
+SBOM as the `malguard-container-security` artifact for 30 days. Python and npm
+dependency audits remain blocking as well.
 
 ### The venv trap
 

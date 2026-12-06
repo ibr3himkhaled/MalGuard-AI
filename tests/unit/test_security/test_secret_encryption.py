@@ -8,11 +8,13 @@ from malguard.security.secret_encryption import (
     decrypt_secret,
     encrypt_secret,
     is_encrypted_secret,
+    migrate_legacy_notification_secrets,
 )
 
 
 def test_secret_encryption_round_trips_and_never_stores_plaintext(monkeypatch) -> None:
     monkeypatch.setattr(settings, "secret_key", "test-secret-key-for-encryption-1234567890")
+    monkeypatch.setattr(settings, "_secret_key_ephemeral", False)
     plaintext = "smtp-password-that-must-not-be-in-the-database"
 
     encrypted = encrypt_secret(plaintext)
@@ -25,6 +27,7 @@ def test_secret_encryption_round_trips_and_never_stores_plaintext(monkeypatch) -
 
 def test_encryption_is_stable_across_repeated_uses_of_the_same_key(monkeypatch) -> None:
     monkeypatch.setattr(settings, "secret_key", "test-secret-key-for-encryption-1234567890")
+    monkeypatch.setattr(settings, "_secret_key_ephemeral", False)
     encrypted = encrypt_secret("smtp-password")
 
     assert decrypt_secret(encrypted) == "smtp-password"
@@ -33,6 +36,7 @@ def test_encryption_is_stable_across_repeated_uses_of_the_same_key(monkeypatch) 
 
 def test_tampered_secret_fails_closed(monkeypatch) -> None:
     monkeypatch.setattr(settings, "secret_key", "test-secret-key-for-encryption-1234567890")
+    monkeypatch.setattr(settings, "_secret_key_ephemeral", False)
     encrypted = encrypt_secret("smtp-password")
 
     with pytest.raises(ValueError, match="could not be authenticated"):
@@ -44,14 +48,54 @@ def test_legacy_plaintext_is_readable_for_lazy_migration() -> None:
     assert not is_encrypted_secret("legacy-plaintext")
 
 
+def test_legacy_notification_secrets_are_migrated_idempotently(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    import malguard.db.session as db_session
+
+    monkeypatch.setattr(
+        settings, "secret_key", "migration-test-stable-secret-1234567890"
+    )
+    monkeypatch.setattr(settings, "_secret_key_ephemeral", False)
+    legacy = SimpleNamespace(encrypted_value="legacy-smtp-password")
+    already_encrypted = SimpleNamespace(
+        encrypted_value=encrypt_secret("existing-smtp-password")
+    )
+
+    class FakeSession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+        def execute(self, _statement):
+            return self
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return [legacy, already_encrypted]
+
+    monkeypatch.setattr(db_session, "session_scope", FakeSession)
+
+    assert migrate_legacy_notification_secrets() == 1
+    assert migrate_legacy_notification_secrets() == 0
+    assert decrypt_secret(legacy.encrypted_value) == "legacy-smtp-password"
+    assert decrypt_secret(already_encrypted.encrypted_value) == "existing-smtp-password"
+
+
 def test_encryption_requires_a_strong_application_secret(monkeypatch) -> None:
     monkeypatch.setattr(settings, "secret_key", "short")
+    monkeypatch.setattr(settings, "_secret_key_ephemeral", False)
 
     with pytest.raises(RuntimeError, match="at least 32 bytes"):
         encrypt_secret("smtp-password")
 
 def test_literal_password_may_start_with_the_encryption_prefix(monkeypatch) -> None:
     monkeypatch.setattr(settings, "secret_key", "test-secret-key-for-encryption-1234567890")
+    monkeypatch.setattr(settings, "_secret_key_ephemeral", False)
     literal = "enc:v1:this-is-a-users-actual-password"
 
     encrypted = encrypt_secret(literal)
@@ -62,8 +106,20 @@ def test_literal_password_may_start_with_the_encryption_prefix(monkeypatch) -> N
 
 def test_wrong_master_key_cannot_decrypt_a_secret(monkeypatch) -> None:
     monkeypatch.setattr(settings, "secret_key", "first-test-secret-key-for-encryption-123456")
+    monkeypatch.setattr(settings, "_secret_key_ephemeral", False)
     encrypted = encrypt_secret("smtp-password")
     monkeypatch.setattr(settings, "secret_key", "second-test-secret-key-for-encryption-12345")
+    monkeypatch.setattr(settings, "_secret_key_ephemeral", False)
 
     with pytest.raises(ValueError, match="could not be authenticated"):
         decrypt_secret(encrypted)
+
+
+
+def test_ephemeral_session_key_refuses_persistent_secret_encryption(monkeypatch) -> None:
+    monkeypatch.setattr(
+        settings, "secret_key", "long-but-ephemeral-development-session-key"
+    )
+    monkeypatch.setattr(settings, "_secret_key_ephemeral", True)
+    with pytest.raises(RuntimeError, match="stable random MALGUARD_SECRET_KEY"):
+        encrypt_secret("smtp-password")

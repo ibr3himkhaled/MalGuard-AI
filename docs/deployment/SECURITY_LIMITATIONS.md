@@ -136,6 +136,11 @@ npm audit at the high-severity threshold. A finding makes the quality gate
 fail and must be fixed or explicitly assessed before merge. Dependabot also
 opens weekly update PRs for pip, npm and GitHub Actions.
 
+The built container image is scanned with Trivy for HIGH and CRITICAL
+vulnerabilities (unfixed findings are ignored). A fixable finding fails the
+image job. The JSON report and a CycloneDX SBOM are uploaded as a 30-day CI
+artifact. Python and npm dependency advisories at HIGH/CRITICAL remain blocking.
+
 Hash-complete lock generation remains outstanding. The current lock therefore
 does not provide pip's artifact-hash verification for all distributions.
 Container build reproducibility is separately controlled by the pinned base
@@ -149,8 +154,8 @@ for package hashes.
 
 The Uvicorn entrypoint enables proxy headers but no longer trusts every
 sender. Its forwarded_allow_ips value is MALGUARD_TRUSTED_PROXIES when
-configured, or loopback only by default. Production settings reject the
-wildcard value. Docker Compose passes the explicit setting through.
+configured, or loopback only by default. Settings reject hostnames, wildcards, and unbounded `/0` networks in all
+environments; only numeric IP addresses and CIDR networks are accepted. Docker Compose passes the explicit setting through.
 
 Operators must list only the IP addresses of the reverse proxies that
 terminate TLS and overwrite forwarding headers. Do not publish the app port
@@ -175,6 +180,10 @@ Enforced by the application, not by the kernel:
 These are the values in the current `config/settings.py` defaults. Deployments
 may override them through environment variables; review the effective runtime
 configuration rather than assuming these defaults are the deployed values.
+
+The 7z parser is pinned to `py7zr>=1.1.4`, with the current lockfile
+selecting `py7zr==1.1.4` to include upstream malformed-header resource-exhaustion
+fixes.
 
 These bound the inputs the parsers see. They do not bound what a parser does with
 an input it accepts. A file well inside every limit can still exploit a parser
@@ -276,9 +285,11 @@ not as proof of an unbroken physical chain of custody.
 SMTP passwords are stored as authenticated Fernet ciphertext with an enc:v1
 prefix. The Fernet key is derived with HKDF-SHA256 from MALGUARD_SECRET_KEY.
 Secrets are decrypted only for delivery and are never returned by the
-configuration API. Older unprefixed plaintext rows are migrated to ciphertext
-on first delivery; operators should rotate any SMTP password that may have
-been exposed in old backups.
+configuration API. Older unprefixed plaintext rows are migrated to ciphertext during startup
+when a stable key is available. If the key is ephemeral, migration is deferred
+and email delivery fails closed until an operator configures a stable key and
+re-saves or migrates the credential. Operators should rotate any SMTP password
+that may have been exposed in old backups.
 
 Keep MALGUARD_SECRET_KEY stable while encrypted notification values exist.
 Before rotating it, decrypt and re-encrypt those values under a controlled

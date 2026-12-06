@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import ipaddress
 import os
 import secrets
 from pathlib import Path
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import PrivateAttr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 #: The repository root. ``.env`` is loaded from here regardless of the process
@@ -32,6 +33,8 @@ MIN_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
+    _secret_key_ephemeral: bool = PrivateAttr(default=False)
+
     model_config = SettingsConfigDict(
         # Absolute: a stray .env in the launch directory must not redirect the
         # database, and the repo's .env must be found from any working
@@ -193,9 +196,8 @@ class Settings(BaseSettings):
     cors_allow_credentials: bool = True
 
     # --- M5: client identification ------------------------------------
-    #: Comma separated proxy addresses (IP or host) that may set
-    #: ``X-Forwarded-For``. Anything else is ignored, so a client cannot
-    #: spoof its way out of a rate limit.
+    #: Comma separated numeric proxy IP addresses or CIDR networks trusted
+    #: to set ``X-Forwarded-For``. Hostnames and wildcards are rejected.
     trusted_proxies: str = ""
 
     # --- M5: rate limits (requests per window, all enforced in memory) -
@@ -211,7 +213,7 @@ class Settings(BaseSettings):
     # --- M5: first-run and API surface --------------------------------
     #: Only ever honoured while the user store is empty. Creating the first
     #: admin over HTTP otherwise is refused with 409.
-    enable_first_run_setup: bool = True
+    enable_first_run_setup: bool = False
     #: OpenAPI /docs /redoc expose the API surface; disable in production.
     enable_openapi: bool = True
 
@@ -368,6 +370,11 @@ class Settings(BaseSettings):
         return self.data_path / "api_tokens.json"
 
     @property
+    def secret_key_is_ephemeral(self) -> bool:
+        """Whether the session key was generated for this process only."""
+        return self._secret_key_ephemeral
+
+    @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_size_mb * 1024 * 1024
 
@@ -409,22 +416,40 @@ class Settings(BaseSettings):
                     "Refusing to start with an unsigned session secret."
                 )
             self.secret_key = secrets.token_urlsafe(48)
+            self._secret_key_ephemeral = True
         else:
             self.secret_key = key
+            self._secret_key_ephemeral = False
         return self
 
     @model_validator(mode="after")
     def _validate_cookie_and_cors(self) -> "Settings":
+        # Uvicorn trusts forwarded headers before application middleware runs.
+        # Accept numeric IPs/CIDRs only and reject broad /0 networks.
+        for proxy in self.trusted_proxy_set:
+            if proxy == "*":
+                raise ValueError(
+                    "MALGUARD_TRUSTED_PROXIES must not contain '*'; it must "
+                    "contain only IP addresses or CIDR networks."
+                )
+            try:
+                network = ipaddress.ip_network(proxy, strict=False)
+            except ValueError as exc:
+                raise ValueError(
+                    "MALGUARD_TRUSTED_PROXIES must contain only IP addresses "
+                    "or CIDR networks; hostnames and wildcards are not accepted."
+                ) from exc
+            if network.prefixlen == 0:
+                raise ValueError(
+                    "MALGUARD_TRUSTED_PROXIES must contain only IP addresses "
+                    "or CIDR networks narrower than /0; trust must be limited "
+                    "to known reverse-proxy addresses."
+                )
+
         # HTTP bootstrap is an operator convenience for local development only.
         if self.env == "production":
             self.enable_first_run_setup = False
             self.require_worker_seccomp = True
-            proxies = {item.strip() for item in self.trusted_proxies.split(",") if item.strip()}
-            if "*" in proxies:
-                raise ValueError(
-                    "MALGUARD_TRUSTED_PROXIES must not contain '*': "
-                    "trust only exact reverse-proxy addresses."
-                )
         if self.env == "production" and not self.cookie_secure:
             raise ValueError(
                 "MALGUARD_COOKIE_SECURE=false is refused in production: session "
