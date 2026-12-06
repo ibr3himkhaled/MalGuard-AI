@@ -375,15 +375,16 @@ class TestSessionInvalidation:
         assert api_token_store.verify(raw_token) is not None
         assert client.get("/api/v1/auth/me").status_code == 200
 
-    def test_password_change_fails_closed_when_token_revocation_is_unavailable(
+    def test_password_change_attempts_session_revocation_when_token_revocation_fails(
         self, client: TestClient, monkeypatch
     ) -> None:
         from malguard.security.api_tokens import api_token_store
+        from malguard.security.session_store import session_store
 
-        def fail_revocation(_user_id: str) -> int:
-            raise OSError("revocation backend unavailable")
+        def fail_token_revocation(_user_id: str) -> int:
+            raise OSError("token revocation backend unavailable")
 
-        monkeypatch.setattr(api_token_store, "revoke_for_user", fail_revocation)
+        monkeypatch.setattr(api_token_store, "revoke_for_user", fail_token_revocation)
         response = client.post(
             "/api/v1/auth/password",
             json={
@@ -394,7 +395,36 @@ class TestSessionInvalidation:
 
         assert response.status_code == 503
         assert user_store.authenticate(ADMIN_USERNAME, ADMIN_PASSWORD) is not None
-        assert client.get("/api/v1/auth/me").status_code == 200
+        # The healthy session store is still called even though token revocation
+        # failed first, so the authenticated session cannot remain active.
+        assert client.get("/api/v1/auth/me").status_code == 401
+
+    def test_password_change_attempts_token_revocation_when_session_revocation_fails(
+        self, client: TestClient, monkeypatch
+    ) -> None:
+        from malguard.security.api_tokens import api_token_store
+        from malguard.security.session_store import session_store
+
+        user_id = user_store.get_by_username(ADMIN_USERNAME)["id"]
+        raw_token, _ = api_token_store.issue(
+            user_id, "session-revocation-regression", ttl_days=30, scopes=["read"]
+        )
+
+        def fail_session_revocation(_user_id: str) -> int:
+            raise OSError("session revocation backend unavailable")
+
+        monkeypatch.setattr(session_store, "revoke_for_user", fail_session_revocation)
+        response = client.post(
+            "/api/v1/auth/password",
+            json={
+                "current_password": ADMIN_PASSWORD,
+                "new_password": "another-strong-passphrase-9",
+            },
+        )
+
+        assert response.status_code == 503
+        assert api_token_store.verify(raw_token) is None
+        assert user_store.authenticate(ADMIN_USERNAME, ADMIN_PASSWORD) is not None
 
     def test_deleting_the_user_invalidates_the_session(self, client: TestClient) -> None:
         from tests.conftest import set_user_disabled
