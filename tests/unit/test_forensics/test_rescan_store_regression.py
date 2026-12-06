@@ -185,3 +185,26 @@ def test_job_run_caps_the_eligible_set_to_its_schedule_limit(monkeypatch) -> Non
     rs.rescan_store._run_job("00000000-0000-0000-0000-000000000001")
 
     assert captured["max_samples"] == 3
+
+
+def test_rescan_store_reports_idle_when_no_jobs_or_scheduler_are_active() -> None:
+    store = rs.RescanStore()
+    assert store.active_jobs == 0
+    assert store.wait_idle(timeout=0.1) is True
+
+
+def test_rescan_stop_waits_until_queued_job_finishes(monkeypatch) -> None:
+    store = rs.RescanStore()
+    import threading
+    import time
+
+    store._running.add("pending")
+    outcome: list[bool] = []
+    waiter = threading.Thread(target=lambda: outcome.append(store.wait_idle(timeout=2)))
+    waiter.start()
+    time.sleep(0.05)
+    with store._idle:
+        store._running.discard("pending")
+        store._idle.notify_all()
+    waiter.join(timeout=1)
+    assert outcome == [True]

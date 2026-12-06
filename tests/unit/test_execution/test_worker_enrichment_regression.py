@@ -55,6 +55,9 @@ class WorkerEnrichmentTests(unittest.TestCase):
             enrichment["capa"]["status"], "external_service_unavailable"
         )
         self.assertEqual(enrichment["deobfuscation"]["status"], "not_detected")
+        # Direct worker tests omit an API ruleset snapshot; this must be an
+        # explicit YARA error rather than a false clean/no-findings result.
+        self.assertEqual(enrichment["yara"]["status"], "error")
 
     def test_engine_failures_are_explicit_not_empty_success(self) -> None:
         frames: list[dict] = []
@@ -78,6 +81,7 @@ class WorkerEnrichmentTests(unittest.TestCase):
         self.assertEqual(enrichment["ioc"]["status"], "error")
         self.assertEqual(enrichment["capa"]["status"], "error")
         self.assertEqual(enrichment["deobfuscation"]["status"], "error")
+        self.assertEqual(enrichment["yara"]["status"], "error")
         self.assertEqual(enrichment["ioc"]["iocs"], [])
 
     def test_apk_inference_is_carried_by_the_worker_result(self) -> None:

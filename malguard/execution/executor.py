@@ -561,15 +561,32 @@ class AnalysisExecutor:
 
     # ------------------------------------------------------------- pipeline
 
-    def _execute(
+    def execute_preserving_sample(
         self,
         job: AnalysisJob,
         context: JobContext,
         stages: queue.SimpleQueue[dict[str, Any]],
     ) -> dict[str, Any]:
+        """Run a reserved analysis without mutating its retained source sample.
+
+        Retro-hunt jobs share this executor's capacity counter and worker pool,
+        but their source file is owned by retention storage, not by the upload
+        lifecycle. The caller runs this blocking method from its rescan thread.
+        """
+        self.reserve()
+        return self._execute(job, context, stages, preserve_sample=True)
+
+    def _execute(
+        self,
+        job: AnalysisJob,
+        context: JobContext,
+        stages: queue.SimpleQueue[dict[str, Any]],
+        *,
+        preserve_sample: bool = False,
+    ) -> dict[str, Any]:
         """Blocking analysis pipeline. Never raises; always releases capacity."""
         try:
-            return self._analyze(job, context, stages)
+            return self._analyze(job, context, stages, preserve_sample=preserve_sample)
         except _AnalysisFailure as failure:
             logger.warning("Analysis %s failed: %s", job.analysis_id, failure.cause)
             return self._terminal_failure(job, context, failure.cause, failure.trace)
@@ -577,11 +594,12 @@ class AnalysisExecutor:
             logger.exception("Analysis %s failed", job.analysis_id)
             return self._terminal_failure(job, context, exc, failure_trace(job.analysis_id, exc))
         finally:
-            try:
-                self._maybe_retain_sample(job, context)
-            except Exception:  # noqa: BLE001
-                logger.exception("managed retention hook failed for %s", job.analysis_id)
-            cleanup_upload(Path(job.storage_path))
+            if not preserve_sample:
+                try:
+                    self._maybe_retain_sample(job, context)
+                except Exception:  # noqa: BLE001
+                    logger.exception("managed retention hook failed for %s", job.analysis_id)
+                cleanup_upload(Path(job.storage_path))
             self.release()
 
     def _terminal_failure(
@@ -636,6 +654,8 @@ class AnalysisExecutor:
         job: AnalysisJob,
         context: JobContext,
         stages: queue.SimpleQueue[dict[str, Any]],
+        *,
+        preserve_sample: bool = False,
     ) -> dict[str, Any]:
         trace = DecisionTrace(job.analysis_id)
         progress = 0
@@ -974,7 +994,13 @@ class AnalysisExecutor:
             outcome_evidence=list(system.findings) or None,
         )
         self._attach_consistency(analysis_result, job.analysis_id)
-        quarantined = _quarantine_if_malicious(Path(job.storage_path), analysis_result.verdict)
+        # A retro-hunt reads from managed retention storage. Never create a
+        # second quarantine copy as a side effect of rescanning that source.
+        quarantined = (
+            False
+            if preserve_sample
+            else _quarantine_if_malicious(Path(job.storage_path), analysis_result.verdict)
+        )
         analysis_store.save(job.analysis_id, analysis_result, quarantined=quarantined)
         # Record successful completion metrics
         record_analysis_completed(time.monotonic() - start_time)

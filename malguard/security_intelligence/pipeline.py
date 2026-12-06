@@ -22,7 +22,6 @@ from typing import Any
 
 from config.settings import settings
 from malguard.common.types import MLResult, RiskResult
-from malguard.forensics.yara_rules import yara_rule_store
 from malguard.security_intelligence.attack import (
     ATTACKDataset,
     ATTACKDatasetLoader,
@@ -55,7 +54,6 @@ from malguard.security_intelligence.risk_engine import (
 )
 from malguard.security_intelligence.stix import STIXValidator
 from malguard.security_intelligence.threat_intelligence import MISPService
-from malguard.security_intelligence.yara import YaraScanner
 
 
 @dataclass
@@ -139,9 +137,6 @@ class SecurityIntelligenceService:
     """
 
     def __init__(self) -> None:
-        self.yara_scanner = YaraScanner(
-            rule_store=yara_rule_store,
-        )
         self.ioc_extractor = IOCExtractor()
         self.capa_runner = CapaRunner()
         self.misp_service = MISPService()
@@ -173,11 +168,11 @@ class SecurityIntelligenceService:
     ) -> SecurityIntelligenceResult:
         """Run all applicable engines and produce a complete intelligence result.
 
-        ``storage_path`` is required for YARA (it scans the file on disk). IOC
-        and capa use worker-produced payloads when supplied, so the API never
-        re-reads or re-parses the upload for those engines. ``features`` and
-        ``ml_result`` come from the existing ML pipeline; ``baseline_risk_result``
-        is the existing RiskEngine output.
+        File-touching engines (YARA, IOC and capa) consume worker-produced
+        outputs. The API process does not reopen the uploaded sample for those
+        engines. storage_path remains available to non-parser integrations.
+        features and ml_result come from the existing ML pipeline;
+        baseline_risk_result is the existing RiskEngine output.
         """
         start = time.time()
         store = EvidenceStore(
@@ -193,10 +188,11 @@ class SecurityIntelligenceService:
         enrichment = worker_enrichment if isinstance(worker_enrichment, dict) else {}
         worker_ioc = enrichment.get("ioc") if isinstance(enrichment.get("ioc"), dict) else None
         worker_capa = enrichment.get("capa") if isinstance(enrichment.get("capa"), dict) else None
+        worker_yara = enrichment.get("yara") if isinstance(enrichment.get("yara"), dict) else None
 
-        # ---- YARA ---------------------------------------------------------
-        yara_result = self._run_yara(
-            store, collector, storage_path, file_type, file_sha256, analysis_id
+        # ---- YARA (supervised worker result) -------------------------------
+        yara_result = self._run_yara_from_worker(
+            store, worker_yara, file_sha256, analysis_id
         )
         engine_verdicts["yara"] = yara_result
         if yara_result.status == EngineStatus.ERROR.value:
@@ -427,48 +423,80 @@ class SecurityIntelligenceService:
             runtime_ms=deobfuscation_result.get("processing_ms"),
         )
 
-    def _run_yara(
-        self,
+    @staticmethod
+    def _run_yara_from_worker(
         store: EvidenceStore,
-        collector: EvidenceCollector,
-        storage_path: str | None,
-        file_type: str,
+        worker_yara: dict[str, Any] | None,
         file_sha256: str | None,
         analysis_id: str,
     ) -> EngineVerdict:
-        if not self.yara_scanner.is_available():
-            return EngineVerdict(
-                engine="yara",
-                status=EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
-                evidence_count=0,
-                error="YARA engine not installed",
-            )
-        if storage_path is None:
+        """Consume YARA evidence returned by the confined worker.
+
+        There is deliberately no API-side fallback that opens the sample path.
+        Missing, malformed or cross-analysis worker output is an engine error,
+        never a benign/no-findings result.
+        """
+        if not isinstance(worker_yara, dict):
             return EngineVerdict(
                 engine="yara",
                 status=EngineStatus.ERROR.value,
                 evidence_count=0,
-                error="no storage path for YARA analysis",
+                error="worker did not return YARA output; API-side file scanning is disabled",
             )
+
         try:
-            result = self.yara_scanner.scan(
-                storage_path,
-                analysis_id=analysis_id,
-                file_sha256=file_sha256,
-                collector=collector,
-            )
-            scan_result = result["result"]
-            evidence = result["evidence"]
+            status = EngineStatus(str(worker_yara.get("status") or "error"))
+            raw_evidence = worker_yara.get("evidence")
+            if not isinstance(raw_evidence, list) or len(raw_evidence) > 100:
+                raise ValueError("worker YARA evidence list is malformed")
+
+            evidence: list[Evidence] = []
+            for item in raw_evidence:
+                if not isinstance(item, dict):
+                    raise ValueError("worker YARA evidence item is malformed")
+                entry = Evidence.from_dict(item)
+                if entry.analysis_id != analysis_id:
+                    raise ValueError("worker YARA evidence belongs to another analysis")
+                if entry.file_sha256 != file_sha256:
+                    raise ValueError("worker YARA evidence file hash does not match")
+                if canonical_engine_name(entry.engine) not in {"yara", "yara_x"}:
+                    raise ValueError("worker returned non-YARA evidence in the YARA payload")
+                evidence.append(entry)
+
+            if status == EngineStatus.COMPLETED_NO_FINDINGS and evidence:
+                raise ValueError("YARA returned evidence with a no-findings status")
+            if status == EngineStatus.COMPLETED_WITH_FINDINGS and not evidence:
+                raise ValueError("YARA returned findings status without evidence")
+            if status not in {
+                EngineStatus.COMPLETED_WITH_FINDINGS,
+                EngineStatus.COMPLETED_NO_FINDINGS,
+                EngineStatus.NOT_CONFIGURED,
+                EngineStatus.DISABLED,
+                EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE,
+                EngineStatus.ERROR,
+                EngineStatus.TIMEOUT,
+                EngineStatus.PARTIAL_ANALYSIS,
+            }:
+                raise ValueError("worker returned an unsupported YARA status")
+            if status not in {
+                EngineStatus.COMPLETED_WITH_FINDINGS,
+                EngineStatus.COMPLETED_NO_FINDINGS,
+            } and evidence:
+                raise ValueError("non-completed YARA result unexpectedly contains evidence")
+
             store.add_many(evidence)
-            status = EngineStatus(scan_result.get("status", EngineStatus.ERROR.value))
+            runtime_ms = worker_yara.get("runtime_ms")
+            if not isinstance(runtime_ms, (int, float)):
+                runtime_ms = None
+            error = worker_yara.get("error")
             return EngineVerdict(
                 engine="yara",
                 status=status.value,
                 evidence_count=len(evidence),
-                error=scan_result.get("error"),
-                runtime_ms=scan_result.get("scan_time_ms"),
+                error=str(error)[:1000] if error is not None else None,
+                runtime_ms=float(runtime_ms) if runtime_ms is not None else None,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - malformed worker data is not clean
             return EngineVerdict(
                 engine="yara",
                 status=EngineStatus.ERROR.value,

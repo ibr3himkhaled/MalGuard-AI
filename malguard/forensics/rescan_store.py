@@ -10,6 +10,7 @@ import hashlib
 import json
 import queue
 import threading
+import time
 import uuid as _uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
@@ -52,6 +53,7 @@ def _owner_filter(owner, include_all: bool):
 class RescanStore:
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._idle = threading.Condition(self._lock)
         self._running: set[str] = set()
         self._executor: ThreadPoolExecutor | None = None
         self._sched_thread: threading.Thread | None = None
@@ -212,13 +214,54 @@ class RescanStore:
         return self.get_job(job_id, owner=owner, include_all=include_all) or {"id": job_id}
 
     def _enqueue(self, job_id: str) -> None:
-        with self._lock:
+        with self._idle:
+            if self._stop.is_set():
+                with session_scope() as db:
+                    job = db.get(RescanJob, self._job_uuid(job_id))
+                    if job and job.status not in TERMINAL:
+                        job.status = "failed"
+                        job.error_summary = "rescan_scheduler_stopping"
+                        job.completed_at = _utcnow()
+                return
             if job_id in self._running:
                 return
             if self._executor is None:
-                self._executor = ThreadPoolExecutor(max_workers=max(1, int(settings.rescan_max_concurrent_jobs)), thread_name_prefix="rescan")
+                self._executor = ThreadPoolExecutor(
+                    max_workers=max(1, int(settings.rescan_max_concurrent_jobs)),
+                    thread_name_prefix="rescan",
+                )
             self._running.add(job_id)
-            self._executor.submit(self._run_safe, job_id)
+            try:
+                self._executor.submit(self._run_safe, job_id)
+            except Exception:
+                self._running.discard(job_id)
+                self._idle.notify_all()
+                raise
+
+    @property
+    def active_jobs(self) -> int:
+        with self._idle:
+            return len(self._running)
+
+    def wait_idle(self, timeout: float = 30.0) -> bool:
+        """Wait for rescan jobs and the scheduler thread, then close its pool."""
+        deadline = time.monotonic() + max(0.0, timeout)
+        with self._idle:
+            while self._running or (
+                self._sched_thread is not None and self._sched_thread.is_alive()
+            ):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._idle.wait(timeout=min(remaining, 0.25))
+            executor = self._executor
+            self._executor = None
+
+        # No rescan jobs remain, so joining the now-idle pool cannot block on
+        # analysis work and prevents its threads from outliving API shutdown.
+        if executor is not None:
+            executor.shutdown(wait=True, cancel_futures=False)
+        return True
 
     def _run_safe(self, job_id: str) -> None:
         try:
@@ -230,8 +273,9 @@ class RescanStore:
                 if job and job.status not in TERMINAL:
                     job.status = "failed"; job.error_summary = "job_crash"; job.completed_at = _utcnow()
         finally:
-            with self._lock:
+            with self._idle:
                 self._running.discard(job_id)
+                self._idle.notify_all()
 
 
     def get_job(self, job_id: str, *, owner, include_all: bool):
@@ -450,7 +494,7 @@ class RescanStore:
             self._record_failure(job_id, item, snap, f"retained_sample_unavailable:{reason}"); return
         from malguard.api.analysis_store import analysis_store
         from malguard.execution.contracts import AnalysisJob, limits_from_settings
-        from malguard.execution.executor import AnalysisExecutor, JobContext
+        from malguard.execution.executor import JobContext, analysis_executor
 
         original = analysis_store.get(item.get("analysis_id")) if item.get("analysis_id") else None
         if original is None:
@@ -462,11 +506,11 @@ class RescanStore:
         old_snap = self._snapshot(original) if original else None
         config_digest = snap.get("config_digest") or _jhash(snap)
         started = _utcnow()
-        executor = AnalysisExecutor()
+        executor = analysis_executor
         job = AnalysisJob(analysis_id=f"rescan-{job_id[:8]}-{sha[:12]}", storage_path=str(path), file_name=item.get("file_name") or path.name, file_type=item.get("file_type") or (getattr(original, "file_type", None) or "unknown"), sha256=sha, file_size=path.stat().st_size, limits=limits_from_settings(settings))
         ctx = JobContext(safe_name=job.file_name, file_hash=sha, size=job.file_size, started_at=started)
         stages: Any = queue.SimpleQueue()
-        payload = executor._analyze(job, ctx, stages)  # noqa: SLF001 - reuse static-only pipeline
+        payload = executor.execute_preserving_sample(job, ctx, stages)
         rescan_result = analysis_store.get(job.analysis_id)
         new_snap = self._snapshot(rescan_result) if rescan_result else {"status": payload.get("status")}
         comparison = self._compare(old_snap, new_snap, snap)
@@ -508,9 +552,15 @@ class RescanStore:
         self._stop.set()
 
     def _sched_loop(self) -> None:
-        while not self._stop.wait(max(15, int(settings.scheduler_poll_seconds))):
-            try: self.run_due_schedules()
-            except Exception: logger.exception("rescan scheduler tick failed")
+        try:
+            while not self._stop.wait(max(15, int(settings.scheduler_poll_seconds))):
+                try:
+                    self.run_due_schedules()
+                except Exception:
+                    logger.exception("rescan scheduler tick failed")
+        finally:
+            with self._idle:
+                self._idle.notify_all()
 
     def run_due_schedules(self) -> list[str]:
         if not settings.scheduler_enabled: return []

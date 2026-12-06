@@ -894,6 +894,20 @@ class WorkerPool:
         returned :class:`WorkerOutcome` as ``enrichment`` when present.
         """
         started = time.monotonic()
+        yara_snapshot: dict[str, Any] | None = None
+        if enrich and op == "run":
+            try:
+                from malguard.security_intelligence.yara.worker import (
+                    build_yara_ruleset_snapshot,
+                )
+
+                yara_snapshot = build_yara_ruleset_snapshot()
+            except Exception as exc:  # noqa: BLE001 - report the YARA engine failure explicitly
+                yara_snapshot = {
+                    "status": "error",
+                    "error": f"active YARA ruleset snapshot unavailable ({type(exc).__name__})",
+                    "rules": [],
+                }
         try:
             worker = self._acquire(timeout=self.timeout_seconds)
         except WorkerUnavailable as exc:
@@ -914,6 +928,7 @@ class WorkerPool:
         dispatch: dict[str, Any] = {"op": op, "job": job.to_payload()}
         if enrich:
             dispatch["enrich"] = True
+            dispatch["yara_snapshot"] = yara_snapshot
         try:
             write_frame(worker.stdin, dispatch)
         except Exception as exc:
@@ -1026,13 +1041,12 @@ class WorkerPool:
                         if isinstance(frame.get("pe_indicators"), dict)
                         else None
                     ),
+                    enrichment=(
+                        frame.get("enrichment")
+                        if isinstance(frame.get("enrichment"), dict)
+                        else None
+                    ),
                 )
-                enrichment = frame.get("enrichment")
-                if isinstance(enrichment, dict):
-                    # Kept off WorkerOutcome's declared schema: the framed
-                    # result is unchanged and callers that only need features
-                    # and structural evidence see exactly what they did before.
-                    outcome.enrichment = enrichment  # type: ignore[attr-defined]
                 return outcome
 
             return self._protocol_failure(

@@ -47,20 +47,21 @@ container runtime; a kernel or runtime escape is outside this boundary.
 Windows development keeps process-tree RSS and wall-clock supervision but does
 not receive the Linux namespaces, Linux RLIMIT controls or seccomp policy.
 
-**Unisolated API-side stage:** `SecurityIntelligenceService._run_yara()`
-currently calls the YARA scanner with the original `storage_path` from the API
-process after the worker returns. YARA therefore does not run inside Bubblewrap.
-The current change isolates the parser-worker boundary, not the complete
-sample-processing pipeline. Move YARA into worker enrichment or another
-confined process before treating every file engine as isolated or exposing
-arbitrary untrusted samples to a public service.
+**YARA execution boundary:** YARA now runs inside the supervised worker.
+The API exports a bounded snapshot of active validated rule sources, metadata
+and the ruleset manifest digest. The worker verifies source digests and the
+manifest before scanning; returned evidence is checked against the analysis id
+and sample SHA-256 before it enters the API evidence store. A missing or
+malformed snapshot is an explicit YARA error, never a clean result. The worker
+does not receive database credentials and does not open the database.
 
-**Rescan lifecycle note:** `RescanStore._rescan_one()` calls
-`AnalysisExecutor._analyze()` directly, but that method still dispatches the
-parser through `WorkerPool.run_job()`; the parser remains within the same
-sandbox. The direct call does bypass the executor's normal `_execute()`
-wrapper-level in-flight accounting and cleanup/retention lifecycle, so rescan
-concurrency and shutdown handling need a separate review.
+**Rescan lifecycle:** `RescanStore._rescan_one()` now uses the shared
+`analysis_executor.execute_preserving_sample()` entry point. Rescans reserve
+the same in-flight capacity as normal analyses and retain the original
+retained-sample file: the wrapper skips upload cleanup, managed-retention copy,
+and quarantine-copy side effects for a rescan. Shutdown stops the scheduler
+and waits for active rescan jobs before the shared WorkerPool and database are
+closed.
 
 Never weaken the deployment with `--privileged`, host `CAP_SYS_ADMIN`,
 `seccomp=unconfined` or `apparmor=unconfined` to make Bubblewrap start. If

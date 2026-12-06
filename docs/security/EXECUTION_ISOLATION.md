@@ -190,19 +190,19 @@ Residual constraints:
    `CAP_SYS_ADMIN`, `seccomp=unconfined`, or `apparmor=unconfined`.
 3. Windows development does not receive Linux resource limits or namespace
    isolation; its memory limit remains supervisor-observed, not kernel-enforced.
-4. The full sample pipeline is not yet isolated. In particular,
-   `SecurityIntelligenceService._run_yara()` calls the YARA scanner on
-   `storage_path` inside the API process after the worker returns. YARA is
-   therefore outside Bubblewrap. Move this scan into worker enrichment or a
-   separately confined process before claiming that every parser/engine is
-   isolated or exposing arbitrary untrusted samples publicly.
-5. `RescanStore._rescan_one()` calls `AnalysisExecutor._analyze()` directly
-   rather than the `_execute()` relay wrapper. `_analyze()` still dispatches
-   its parser work through `WorkerPool.run_job()`, so the parser remains within
-   the same worker boundary; however, the rescan path bypasses the executor's
-   normal in-flight accounting and wrapper-level cleanup/retention lifecycle.
-   Review that lifecycle independently before relying on rescan concurrency
-   limits or shutdown-drain accounting.
+4. YARA now runs inside the supervised worker. The API exports a bounded
+   snapshot of the active, validated ruleset; the worker verifies every
+   source digest and the ruleset manifest before compiling and scanning. The
+   API validates each returned Evidence record against the dispatched analysis
+   id and sample SHA-256. There is no API-side YARA fallback when the snapshot
+   or worker result is missing: the engine reports an explicit error.
+5. `RescanStore._rescan_one()` now uses the shared `analysis_executor` and
+   `execute_preserving_sample()`. Rescan jobs reserve the same global
+   in-flight capacity, still dispatch parsers through the shared WorkerPool,
+   and release the capacity through the normal executor wrapper. The retained
+   source is not cleaned up, re-retained, or copied into quarantine by the
+   rescan path. Shutdown stops the scheduler and drains active rescan jobs
+   before stopping the worker pool and database.
 
 Bottom line: Bubblewrap is a bounded parser-worker control, not a complete
 sandbox for every sample-processing stage. YARA and the rescan lifecycle remain

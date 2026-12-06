@@ -80,7 +80,13 @@ def _sandbox_storage_path(raw_path: str) -> Path:
     return path
 
 
-def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
+def run_job(
+    job: AnalysisJob,
+    send,
+    *,
+    enrich: bool = False,
+    yara_snapshot: dict | None = None,
+) -> None:
     """Extract features for one job and emit the terminal result frame.
 
     Every frame this function emits echoes ``job.analysis_id`` (M15 WS-B):
@@ -186,7 +192,9 @@ def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
         if enrich:
             # The upload is read here, once, inside the supervised process;
             # engine failures stay explicit and never become clean findings.
-            payload["enrichment"] = _enrichment(job, path, features, send)
+            payload["enrichment"] = _enrichment(
+                job, path, features, send, yara_snapshot=yara_snapshot
+            )
         send(payload)
     except Exception as exc:  # noqa: BLE001 - reported, never propagated
         send(
@@ -202,22 +210,50 @@ def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
         )
 
 
-def _enrichment(job: AnalysisJob, path: Path, features: dict, send=None) -> dict:
-    """Run the file-touching, stateless SI engines inside this worker.
+def _enrichment(
+    job: AnalysisJob,
+    path: Path,
+    features: dict,
+    send=None,
+    *,
+    yara_snapshot: dict | None = None,
+) -> dict:
+    """Run file-touching SI engines inside this supervised worker.
 
-    YARA is deliberately absent: its active ruleset and rule metadata live in
-    the API's database-backed store, which workers never open. The API reports
-    that engine itself; no YARA verdict is invented here.
+    The API snapshots active YARA source and metadata before dispatch. This
+    worker compiles that immutable snapshot without opening the API database.
     """
     from malguard.security_intelligence.models import EngineStatus
 
     result: dict = {
+        "yara": {},
         "ioc": {},
         "capa": {},
         "deobfuscation": None,
         "apk": None,
         "secondary": None,
     }
+
+    # YARA runs inside this supervised process against the immutable API
+    # snapshot. Missing/invalid snapshots are explicit engine errors.
+    try:
+        if send is not None:
+            send({"type": "stage", "stage": "yara", "analysis_id": job.analysis_id})
+        from malguard.security_intelligence.yara.worker import scan_yara_snapshot
+
+        result["yara"] = scan_yara_snapshot(
+            path,
+            yara_snapshot,
+            analysis_id=job.analysis_id,
+            file_sha256=job.sha256,
+        )
+    except Exception as exc:  # noqa: BLE001 - YARA failure is never clean
+        result["yara"] = {
+            "status": "error",
+            "error": f"{type(exc).__name__}: YARA worker scan failed",
+            "runtime_ms": None,
+            "evidence": [],
+        }
 
     # The format-dedicated model extractors and the similarity fingerprinter
     # used to reread this upload in the API process. Build them beside the
@@ -599,6 +635,11 @@ def serve(proto: int) -> int:
                 AnalysisJob.from_payload(frame.get("job") or {}),
                 send,
                 enrich=bool(frame.get("enrich")),
+                yara_snapshot=(
+                    frame.get("yara_snapshot")
+                    if isinstance(frame.get("yara_snapshot"), dict)
+                    else None
+                ),
             )
             continue
         if op == "apk_infer":
