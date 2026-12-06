@@ -538,7 +538,7 @@ class ReportGenerator:
             story.append(
                 Paragraph(
                     f"Format: {format_label}. {refusal} "
-                    "No model capability record was found, so no model coverage "
+                    "No model capability record was found, so no ML coverage "
                     "is claimed.",
                     self.styles["Normal"],
                 )
