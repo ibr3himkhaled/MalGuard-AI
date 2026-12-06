@@ -172,7 +172,7 @@ These controls reduce risk, but they do not turn the application into a complete
 
 1. Uploaded files are processed by static analyzers and are not intentionally executed by the normal analysis pipeline. However, parsers still process attacker-controlled bytes.
 2. The worker is a separate supervised process, but it runs under the service account and does not have a dedicated filesystem namespace, VM, or per-worker operating-system identity. Linux production workers additionally use kernel resource limits and a seccomp network-deny filter. Windows development does not provide equivalent seccomp or kernel memory limits.
-3. Current analysis history is a shared workspace: analysis records do not yet have per-user ownership. Do not treat the current application as a multi-tenant boundary between mutually untrusted analyst accounts.
+3. New authenticated analyses are owner-scoped: the submitter's stable user ID is stored with the record, and another analyst cannot read that analysis or its report. Administrators retain an explicit cross-user access role. Legacy records without an owner ID remain readable by authenticated users for backward compatibility, so deployments that still contain those records are not a strict multi-tenant boundary for that legacy data.
 4. Model coverage is narrower than static analyzer coverage. Unsupported or unvalidated file types and PE subtypes must remain inconclusive for ML rather than borrowing a prediction from another format.
 5. The risk score is an evidence score, not a calibrated probability. It should support analyst triage, not replace independent verification or incident-response judgment.
 
