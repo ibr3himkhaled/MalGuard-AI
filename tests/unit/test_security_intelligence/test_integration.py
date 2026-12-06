@@ -18,6 +18,24 @@ from malguard.security_intelligence.yara import YaraScanner
 from malguard.security_intelligence.yara.rules import build_demo_rule_manager
 
 
+
+def _worker_yara_payload(path, analysis_id: str, file_sha256: str) -> dict:
+    """Model the serialized YARA result produced by the isolated worker."""
+    output = YaraScanner(rule_manager=build_demo_rule_manager()).scan(
+        str(path),
+        analysis_id=analysis_id,
+        file_sha256=file_sha256,
+    )
+    scan = output["result"]
+    return {
+        "status": scan["status"],
+        "error": scan.get("error"),
+        "runtime_ms": scan.get("scan_time_ms"),
+        "evidence": [item.to_dict() for item in output["evidence"]],
+        "ruleset_manifest_digest": scan.get("ruleset_manifest_digest"),
+    }
+
+
 def _evidence(evidence_id: str, engine: str, value: str = "malguard-test.invalid"):
     return Evidence(
         evidence_id=evidence_id,
@@ -156,16 +174,20 @@ def test_pipeline_keeps_completed_no_findings_engines_in_engine_results(tmp_path
     path.write_bytes(b"ordinary text with no indicators at all")
 
     service = SecurityIntelligenceService()
-    service.yara_scanner = YaraScanner(rule_manager=build_demo_rule_manager())
+    analysis_id = "test-no-findings"
+    file_sha256 = "c" * 64
 
     result = service.analyze(
-        analysis_id="test-no-findings",
-        file_sha256="c" * 64,
+        analysis_id=analysis_id,
+        file_sha256=file_sha256,
         file_type="txt",
         storage_path=str(path),
         features={},
         ml_result=None,
         baseline_risk_result=RiskEngine().compute({}, None),
+        worker_enrichment={
+            "yara": _worker_yara_payload(path, analysis_id, file_sha256)
+        },
     )
 
     assert result.engine_verdicts["yara"].status == "completed_no_findings"
@@ -187,16 +209,20 @@ def test_apk_inventory_keeps_unsupported_and_not_applicable_states(tmp_path):
         archive.writestr("classes.dex", "dex\n035\0")
 
     service = SecurityIntelligenceService()
-    service.yara_scanner = YaraScanner(rule_manager=build_demo_rule_manager())
+    analysis_id = "test-apk-inventory"
+    file_sha256 = "e" * 64
 
     result = service.analyze(
-        analysis_id="test-apk-inventory",
-        file_sha256="e" * 64,
+        analysis_id=analysis_id,
+        file_sha256=file_sha256,
         file_type="apk",
         storage_path=str(path),
         features={},
         ml_result=None,
         baseline_risk_result=RiskEngine().compute({}, None),
+        worker_enrichment={
+            "yara": _worker_yara_payload(path, analysis_id, file_sha256)
+        },
     )
 
     verdicts = {name: v.status for name, v in result.engine_verdicts.items()}
@@ -223,16 +249,20 @@ def test_pipeline_reports_each_engine_status_honestly(tmp_path):
     path.write_bytes(b"beacon malguard-test.invalid 192.0.2.10 93.184.216.34")
 
     service = SecurityIntelligenceService()
-    service.yara_scanner = YaraScanner(rule_manager=build_demo_rule_manager())
+    analysis_id = "test-pipeline"
+    file_sha256 = "b" * 64
 
     result = service.analyze(
-        analysis_id="test-pipeline",
-        file_sha256="b" * 64,
+        analysis_id=analysis_id,
+        file_sha256=file_sha256,
         file_type="txt",
         storage_path=str(path),
         features={},
         ml_result=None,
         baseline_risk_result=RiskEngine().compute({}, None),
+        worker_enrichment={
+            "yara": _worker_yara_payload(path, analysis_id, file_sha256)
+        },
     )
 
     verdicts = {name: v.status for name, v in result.engine_verdicts.items()}
