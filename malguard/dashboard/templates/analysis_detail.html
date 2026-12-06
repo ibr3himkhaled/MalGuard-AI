@@ -362,13 +362,14 @@
                     <p class="text-xs text-surface-500 pl-6 -mt-1">{{ finding.description }}</p>
                     {% endfor %}
                 </div>
-                {% elif result.is_scored %}
-                <p class="text-surface-500 text-sm">Static analysis completed; none crossed a scoring threshold.</p>
                 {% elif result.static_analysis_status == 'completed_empty' %}
                 <p class="text-surface-500 text-sm">{{ result.static_analysis_label }}</p>
+                {% elif result.is_scored %}
+                <p class="text-surface-500 text-sm">Static analysis completed; none crossed a scoring threshold.</p>
                 {% elif result.static_analysis_status == 'incomplete' %}
                 <div class="bg-amber-50 border border-amber-200 rounded-lg p-3">
                     <p class="text-sm text-surface-700"><strong>{{ result.static_analysis_label }}</strong></p>
+                    <p class="text-xs text-surface-600 mt-1">No risk score was produced for this file.</p>
                     {% if result.static_analysis_reason %}<p class="text-xs text-surface-500 mt-1">{{ result.static_analysis_reason }}</p>{% endif %}
                 </div>
                 {% elif result.static_analysis_status == 'not_performed' %}
@@ -376,6 +377,7 @@
                 {% else %}
                 <div class="bg-surface-50 border border-surface-200 rounded-lg p-3">
                     <p class="text-sm text-surface-600"><strong>{{ result.static_analysis_label or 'Static analysis evidence unavailable' }}</strong></p>
+                    {% if not result.is_scored %}<p class="text-xs text-surface-600 mt-1">No risk score was produced for this file.</p>{% endif %}
                     {% if result.static_analysis_reason %}<p class="text-xs text-surface-500 mt-1">{{ result.static_analysis_reason }}</p>{% endif %}
                 </div>
                 {% endif %}
