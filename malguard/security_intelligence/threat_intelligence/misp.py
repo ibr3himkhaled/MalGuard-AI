@@ -358,7 +358,6 @@ class MISPClient:
     def _search_via_http(self, value: str, attribute_type: str) -> list[MISPAttribute]:
         """Fallback HTTP search using urllib (standard library only)."""
         import json
-        import urllib.error
         import urllib.parse
         import urllib.request
 
