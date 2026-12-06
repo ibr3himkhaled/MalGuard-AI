@@ -27,6 +27,15 @@ _MAX_STORE_BYTES = 32 * 1024 * 1024
 _FRESH_WINDOW_SECONDS = 1.0
 
 
+
+def _windows_file_lock(fd: int, *, unlock: bool = False) -> None:
+    """Lock or unlock byte zero of a Windows file descriptor."""
+    import msvcrt
+
+    lock_mode = getattr(msvcrt, "LK_UNLCK" if unlock else "LK_LOCK")
+    msvcrt.locking(fd, lock_mode, 1)
+
+
 class StoreCorruptionError(RuntimeError):
     """A security-state file is corrupt or disappeared unexpectedly."""
 
@@ -166,12 +175,10 @@ class SecureJsonStore:
                     pass
 
             if os.name == "nt":
-                import msvcrt
-
                 if os.fstat(fd).st_size == 0:
                     os.write(fd, b"\0")
                 os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                _windows_file_lock(fd)
                 locked = True
             else:
                 import fcntl
@@ -182,10 +189,8 @@ class SecureJsonStore:
         finally:
             if locked:
                 if os.name == "nt":
-                    import msvcrt
-
                     os.lseek(fd, 0, os.SEEK_SET)
-                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                    _windows_file_lock(fd, unlock=True)
                 else:
                     import fcntl
 
