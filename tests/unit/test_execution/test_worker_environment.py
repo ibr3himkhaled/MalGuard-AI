@@ -8,7 +8,8 @@ from config.settings import settings
 from malguard.execution.pool import build_worker_environment
 
 
-def test_worker_environment_does_not_inherit_api_credentials() -> None:
+def test_worker_environment_does_not_inherit_api_credentials(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "env", "production")
     parent = {
         "PATH": "/safe/bin",
         "HOME": "/service",
@@ -54,6 +55,8 @@ def test_worker_environment_does_not_inherit_api_credentials() -> None:
 def test_worker_mode_disables_automatic_dotenv_loading() -> None:
     env = os.environ.copy()
     env["MALGUARD_WORKER_PROCESS"] = "1"
+    env["MALGUARD_ENV"] = "development"
+    env["MALGUARD_SECRET_KEY"] = "worker-dotenv-test-secret-key-0123456789"
     completed = subprocess.run(
         [
             sys.executable,
