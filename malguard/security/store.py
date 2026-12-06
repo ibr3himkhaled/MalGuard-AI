@@ -33,7 +33,8 @@ def _windows_file_lock(fd: int, *, unlock: bool = False) -> None:
     import msvcrt
 
     lock_mode = getattr(msvcrt, "LK_UNLCK" if unlock else "LK_LOCK")
-    msvcrt.locking(fd, lock_mode, 1)
+    lock_file = getattr(msvcrt, "locking")
+    lock_file(fd, lock_mode, 1)
 
 
 class StoreCorruptionError(RuntimeError):
