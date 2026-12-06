@@ -147,7 +147,7 @@ async def create_notification_config(
                     .first()
                 )
                 if secret:
-                    secret.encrypted_value = encrypt_secret(payload.smtp_password)
+                    secret.encrypted_value = encrypted_smtp_password
                 else:
                     db.add(
                         NotificationConfigSecret(
