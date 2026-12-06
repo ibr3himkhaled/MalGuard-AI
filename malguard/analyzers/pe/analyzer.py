@@ -101,26 +101,37 @@ class PEAnalyzer(BaseAnalyzer):
         # This provides the 'machine' and 'dd_15_size' features needed for WIN64 detection.
         pe_contract_features: dict[str, float] = {}
         ember_pe_features: dict[str, float] = {}
-        try:
-            row, zero_filled, _raw = extract_pe_contract_features(
-                file_path,
-                PE_FEATURE_NAMES,
-                context=context,
-            )
-            pe_contract_features = dict(zip(PE_FEATURE_NAMES, row))
-            if contract_defaults_out is not None:
-                contract_defaults_out.update(zero_filled)
-            # Display-only signature evidence (M29), handed to the caller as a
-            # side channel: the model vector is unchanged.
-            if evidence_out is not None and isinstance(_raw, dict):
-                evidence_out["authenticode"] = _raw.get("authenticode")
-        except PEFeatureExtractionError as exc:
+        if not file_path.is_file():
+            # A missing input has no PE contract to parse. The legacy static
+            # layer supplies its documented zero/default indicators, while
+            # universal features report their own unavailable defaults. Do
+            # not reopen a path that the shared context already failed to read.
             logger.info(
-                "PE contract features unavailable for %s: %s", file_path.name, exc
+                "PE contract features unavailable for %s: input file is missing",
+                file_path.name,
             )
-            # PE contract features unavailable -- cannot determine subtype,
-            # so Win64 EMBER features are not extracted.
             pe_contract_features = {}
+        else:
+            try:
+                row, zero_filled, _raw = extract_pe_contract_features(
+                    file_path,
+                    PE_FEATURE_NAMES,
+                    context=context,
+                )
+                pe_contract_features = dict(zip(PE_FEATURE_NAMES, row))
+                if contract_defaults_out is not None:
+                    contract_defaults_out.update(zero_filled)
+                # Display-only signature evidence (M29), handed to the caller as a
+                # side channel: the model vector is unchanged.
+                if evidence_out is not None and isinstance(_raw, dict):
+                    evidence_out["authenticode"] = _raw.get("authenticode")
+            except PEFeatureExtractionError as exc:
+                logger.info(
+                    "PE contract features unavailable for %s: %s", file_path.name, exc
+                )
+                # PE contract features unavailable -- cannot determine subtype,
+                # so Win64 EMBER features are not extracted.
+                pe_contract_features = {}
 
         # Subtype detection using PE contract features (machine + dd_15_size)
         if pe_contract_features:

@@ -312,6 +312,18 @@ class NotificationAdapter:
         except (TimeoutError, socket.timeout) as exc:
             delivery.status = "failed"
             delivery.error_message = f"timeout: {type(exc).__name__}"
+        except ValueError as exc:
+            delivery.status = "failed"
+            message = str(exc).lower()
+            if "disallowed address" in message or "private" in message or "loopback" in message:
+                delivery.error_message = "destination host is disallowed by SSRF protection"
+            elif "could not resolve" in message or "did not resolve" in message:
+                delivery.error_message = "destination host could not be resolved"
+            else:
+                # Validation details can contain hostnames, addresses or
+                # attacker-controlled URL text. Keep the public delivery
+                # record useful without reflecting those values.
+                delivery.error_message = "webhook request was rejected by URL or SSRF validation"
         except Exception as exc:  # noqa: BLE001 - never break analysis path
             delivery.status = "failed"
             delivery.error_message = f"request error: {type(exc).__name__}"
