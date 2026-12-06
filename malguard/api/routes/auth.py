@@ -291,28 +291,53 @@ async def change_password(payload: PasswordChangeRequest, request: Request) -> R
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    # Revoke bearer tokens and sessions before changing the password. If a
-    # revocation store is unavailable, fail closed and keep the old password.
+    # Attempt both revocations even when one store is unavailable. A failed
+    # store must not prevent invalidating credentials held by the other store.
+    revocation_errors: list[Exception] = []
     try:
         tokens_revoked = await asyncio.to_thread(
             api_token_store.revoke_for_user, principal.user_id
         )
+    except Exception as exc:  # noqa: BLE001 - security boundary must fail closed
+        tokens_revoked = 0
+        revocation_errors.append(exc)
+
+    try:
         revoked = await asyncio.to_thread(
             session_store.revoke_for_user, principal.user_id
         )
-        updated = await asyncio.to_thread(
-            user_store.set_password, principal.user_id, payload.new_password
-        )
     except Exception as exc:  # noqa: BLE001 - security boundary must fail closed
+        revoked = 0
+        revocation_errors.append(exc)
+
+    if revocation_errors:
+        error_types = ",".join(sorted({type(exc).__name__ for exc in revocation_errors}))
         logger.error(
             "Password-change credential revocation failed (%s)",
-            type(exc).__name__,
+            error_types,
         )
         raise HTTPException(
             status_code=503,
             detail=(
                 "Credential revocation is temporarily unavailable; "
                 "password was not changed."
+            ),
+        ) from revocation_errors[0]
+
+    try:
+        updated = await asyncio.to_thread(
+            user_store.set_password, principal.user_id, payload.new_password
+        )
+    except Exception as exc:  # noqa: BLE001 - credentials are already revoked
+        logger.error(
+            "Password update failed after credential revocation (%s)",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Credentials were revoked but the password could not be updated. "
+                "Sign in again and retry."
             ),
         ) from exc
 
