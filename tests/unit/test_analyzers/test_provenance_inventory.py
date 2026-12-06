@@ -38,6 +38,7 @@ from malguard.analyzers.archive.analyzer import ArchiveAnalyzer
 from malguard.analyzers.base import BaseAnalyzer
 from malguard.analyzers.elf.analyzer import ELFAnalyzer
 from malguard.analyzers.legacy_office.analyzer import LegacyOfficeAnalyzer
+from malguard.analyzers.macho.analyzer import MachOAnalyzer
 from malguard.analyzers.msi.analyzer import MSIAnalyzer
 from malguard.analyzers.ooxml.analyzer import OOXMLAnalyzer
 from malguard.analyzers.pdf.analyzer import PDFAnalyzer
@@ -49,6 +50,7 @@ from malguard.common.constants import (
     ELF_EXTENSIONS,
     LEGACY_OFFICE_EXTENSIONS,
     MSI_EXTENSIONS,
+    MACHO_EXTENSIONS,
     OOXML_EXTENSIONS,
     PDF_EXTENSIONS,
     PE_EXTENSIONS,
@@ -215,6 +217,19 @@ INVENTORY: tuple[InventoryEntry, ...] = (
         ),
         exercised_by=("test_msi_analyzer_vector_identity",),
     ),
+    InventoryEntry(
+        file_type="macho",
+        analyzer_cls=MachOAnalyzer,
+        entry_point="extract_macho_features -> bounded thin/fat slice summary",
+        extensions=frozenset(MACHO_EXTENSIONS),
+        collectors="unknown-origin",
+        reason=(
+            "Mach-O feature values are projected from bounded structural "
+            "observations; malformed, unsupported and unreadable slices are "
+            "recorded explicitly rather than replaced with policy defaults"
+        ),
+        exercised_by=("test_macho_analysis_withholds_ml",),
+    ),
 )
 
 
@@ -261,6 +276,7 @@ def _extension_fallback() -> dict[str, str]:
         "ooxml": ".docx",
         "legacy_office": ".doc",
         "msi": ".msi",
+        "macho": ".macho",
     }
 
 
@@ -280,6 +296,7 @@ def _staged() -> dict[str, bytes]:
         "ooxml": _ooxml_sample(),
         "legacy_office": build_legacy_office_cfb((("SummaryInformation", 2),)),
         "msi": build_msi_bytes(),
+        "macho": Path("tests/fixtures/macho/thin_x86_64").read_bytes(),
     }
 
 

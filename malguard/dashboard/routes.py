@@ -270,17 +270,21 @@ def _explanation_state(response) -> dict:
     misrepresentation this state keeps apart.
     """
     local = response.local_explanation
-    if local is not None and getattr(local, "available", False):
+    if isinstance(local, dict):
+        local_available = bool(local.get("available", False))
+        local_reason = str(local.get("reason") or "")
+        local_kind = local_reason
+    else:
+        local_available = bool(getattr(local, "available", False))
+        local_reason = str(getattr(local, "reason", "") or "")
+        local_kind = local_reason
+
+    if local is not None and local_available:
         return {
             "state": "local",
             "available": True,
             "reason": "per-prediction explanation available",
-            # ``local_explanation`` is a schema object, not a dict; the ``or {}``
-            # fallback the old line wrote down therefore never produced a dict
-            # and calling ``.get(...)`` on the object raised AttributeError --
-            # every scored upload with a computed SHAP explanation rendered the
-            # detail page as a 500. Attribute access is the honest shape.
-            "kind": getattr(local, "reason", "") or "",
+            "kind": local_kind,
         }
     if response.feature_importance:
         kind = response.feature_importance_kind or "unknown"

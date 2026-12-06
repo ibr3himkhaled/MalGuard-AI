@@ -1,6 +1,8 @@
 """Regression tests for protected notification configuration secrets."""
 from __future__ import annotations
 
+from uuid import UUID
+
 from sqlalchemy import select
 
 from malguard.db.models.watchlist_alert import NotificationConfigSecret
@@ -29,7 +31,7 @@ def test_smtp_password_is_encrypted_before_database_persistence(client) -> None:
         stored = (
             db.execute(
                 select(NotificationConfigSecret).where(
-                    NotificationConfigSecret.config_id == response.json()["id"],
+                    NotificationConfigSecret.config_id == UUID(response.json()["id"]),
                     NotificationConfigSecret.secret_key == "smtp_password",
                 )
             )

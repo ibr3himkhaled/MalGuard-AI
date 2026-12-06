@@ -401,6 +401,7 @@ def VerdictPanel(result) -> Table:
     label_text = {
         "LOW_RISK": "LOW RISK",
         "SUSPICIOUS": "SUSPICIOUS",
+        "FAILED": "Failed",
     }.get(verdict, verdict)
 
     label = _style(

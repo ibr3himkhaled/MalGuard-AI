@@ -970,6 +970,7 @@ class TestSharedValidationBoundary:
             "defaults_out",
             "contract_defaults_out",
             "context",
+            "evidence_out",
         ]
 
 

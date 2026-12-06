@@ -292,7 +292,10 @@ def _unavailable_note(static_analysis: bool, has_route: bool) -> str:
             "Static analysis only — no ML candidate has trustworthy evaluation "
             "evidence for this format."
         )
-    return "Static analysis only — no ML route is available for this format."
+    return (
+        "Static analysis only — ML classification is unavailable for this format; "
+        "no ML route is available."
+    )
 
 
 def _format_note(

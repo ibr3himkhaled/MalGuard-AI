@@ -273,7 +273,7 @@ def test_executive_summary_is_on_page_one_and_shap_on_two(tmp_path) -> None:
 
 def test_failed_result_keeps_failed_verdict_on_cover(tmp_path) -> None:
     pages = _report_pages(_sample_result("FAILED"), tmp_path)
-    assert "Verdict: FAILED" in pages[0]
+    assert "Verdict: Failed" in pages[0]
     assert "must not be read as" in pages[0]
     assert "RISK LEVEL" in pages[0]
 

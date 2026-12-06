@@ -50,8 +50,10 @@ safe is the one that refuses.
 
 from __future__ import annotations
 
+import struct
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 from typing import Any, Final, Iterable, Mapping
 
 from malguard.ml.pe_constants import MACHINE_CODES
@@ -61,6 +63,7 @@ __all__ = [
     "SubtypeDetection",
     "SubtypeRoutingError",
     "detect_pe_subtype",
+    "detect_pe_subtype_from_path",
     "MACHINE_64BIT_CODES",
     "MACHINE_32BIT_CODES",
     "CLR_HEADER_FEATURE",
@@ -234,6 +237,70 @@ def detect_pe_subtype(features: Mapping[str, Any]) -> SubtypeDetection:
         clr,
         f"machine code {machine:g} is neither a known 32- nor 64-bit PE type",
     )
+
+
+
+def detect_pe_subtype_from_path(file_path: str | Path) -> SubtypeDetection:
+    """Detect PE subtype from bounded, directly observed DOS/COFF headers.
+
+    Used when the feature extractor's encoded machine value is unknown or
+    unavailable. It reads only the PE headers, never executes or maps the
+    file, and never adds header-derived values to a model feature vector.
+    A missing, truncated or unsupported header remains UNKNOWN.
+    """
+    def unknown(reason: str) -> SubtypeDetection:
+        return SubtypeDetection(
+            subtype=PESubtype.UNKNOWN,
+            machine=None,
+            clr_header_size=None,
+            reason=reason,
+        )
+
+    try:
+        with Path(file_path).open("rb") as stream:
+            dos = stream.read(0x40)
+            if len(dos) < 0x40 or dos[:2] != b"MZ":
+                return unknown("DOS header is missing or truncated")
+            pe_offset = struct.unpack_from("<I", dos, 0x3C)[0]
+            if pe_offset < 0x40 or pe_offset > 1_048_576:
+                return unknown("PE header offset is outside the bounded header window")
+
+            stream.seek(pe_offset)
+            coff = stream.read(24)
+            if len(coff) != 24 or coff[:4] != b"PE\0\0":
+                return unknown("PE signature or COFF header is missing or truncated")
+            machine = struct.unpack_from("<H", coff, 4)[0]
+            optional_size = struct.unpack_from("<H", coff, 20)[0]
+            if optional_size < 2 or optional_size > 4096:
+                return unknown("optional header size is invalid or exceeds the header bound")
+
+            optional = stream.read(optional_size)
+            if len(optional) != optional_size:
+                return unknown("optional header is truncated")
+            magic = struct.unpack_from("<H", optional, 0)[0]
+            if magic == 0x10B:
+                count_offset, directories_offset = 92, 96
+            elif magic == 0x20B:
+                count_offset, directories_offset = 108, 112
+            else:
+                return unknown("optional header magic is not PE32 or PE32+")
+
+            if len(optional) < count_offset + 4:
+                return unknown("optional header omits the data-directory count")
+            directory_count = struct.unpack_from("<I", optional, count_offset)[0]
+            if directory_count <= 14:
+                clr_size = 0
+            else:
+                clr_size_offset = directories_offset + (14 * 8) + 4
+                if len(optional) < clr_size_offset + 4:
+                    return unknown("COM_DESCRIPTOR data directory is truncated")
+                clr_size = struct.unpack_from("<I", optional, clr_size_offset)[0]
+
+        return detect_pe_subtype(
+            {"machine": float(machine), CLR_HEADER_FEATURE: float(clr_size)}
+        )
+    except (OSError, ValueError, struct.error):
+        return unknown("PE headers could not be read safely")
 
 
 def parse_supported_subtypes(value: Any) -> tuple[PESubtype, ...]:

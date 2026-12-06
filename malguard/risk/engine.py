@@ -68,7 +68,13 @@ class RiskEngine:
             # threat signal in this score. Saying "no malicious signal" would be
             # false when the model predicted malicious: name the advisory
             # prediction and the governance state that kept it out of the score.
-            if ml_result.prediction == 1:
+            if ml_result.prediction == 1 and ml_result.report_only:
+                basis = (
+                    "static analysis indicators only; the model separately "
+                    "produced an advisory malicious prediction in report-only mode "
+                    "that was not enforced"
+                )
+            elif ml_result.prediction == 1:
                 basis = (
                     "static analysis indicators only; the model separately "
                     "produced an advisory malicious prediction that was not enforced"

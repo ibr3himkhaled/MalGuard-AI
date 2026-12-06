@@ -626,6 +626,10 @@ class TestModelMetadata:
         surfaced rather than inferred.
         """
         sidecar = self._sidecar(deployment, f"{WIN32_MODEL}_v0.1.0.json")
+        # The shared fixture records an evaluation so the companion positive
+        # test can exercise it. Remove that field in this copy to model an older
+        # sidecar with no evaluation evidence.
+        sidecar.setdefault("provenance", {}).pop("evaluation_subtypes", None)
         assert "evaluation_subtypes" not in sidecar.get("provenance", {})
         capability = ModelCapability.from_sidecar(sidecar)
         assert capability.evaluation_subtypes_state is EvidenceState.UNKNOWN

@@ -60,7 +60,10 @@ from malguard.ml.enforcement import (
 )
 from malguard.ml.inference import InferenceService, UnsupportedFileType
 from malguard.ml.model_selection import ModelSelectionManager
-from malguard.ml.pe_subtypes import detect_pe_subtype
+from malguard.ml.pe_subtypes import (
+    detect_pe_subtype,
+    detect_pe_subtype_from_path,
+)
 from malguard.ml.schema import FeatureSchemaMismatch
 from malguard.monitoring.metrics import (
     record_analysis_completed,
@@ -722,7 +725,9 @@ class AnalysisExecutor:
                 model_state = "unavailable"
             else:
                 model_state = "not_invoked"
-            pe_subtype = self._pe_subtype(features, job.file_type)
+            pe_subtype = self._pe_subtype(
+                features, job.file_type, job.storage_path
+            )
             stages.put({"event": "stage", "stage": "ml_prediction"})
             progress = 4
 
@@ -1312,13 +1317,24 @@ class AnalysisExecutor:
         else:
             target = "universal"
         try:
-            return (
-                self.inference_service.predict(
-                    features, file_type=file_type, target_analyzer=target  # type: ignore[arg-type]
-                ),
-                None,
-                "predicted",
-            )
+            if file_type == "pe":
+                ml_result = self.inference_service.predict(
+                    features,
+                    file_type=file_type,
+                    target_analyzer=target,  # type: ignore[arg-type]
+                    pe_detection=(
+                        detect_pe_subtype_from_path(storage_path)
+                        if storage_path
+                        else None
+                    ),
+                )
+            else:
+                ml_result = self.inference_service.predict(
+                    features,
+                    file_type=file_type,
+                    target_analyzer=target,  # type: ignore[arg-type]
+                )
+            return ml_result, None, "predicted"
         except (UnsupportedFileType, FeatureSchemaMismatch) as exc:
             logger.info("ML prediction withheld for %s (%s): %s", file_name, file_type, exc)
             return None, str(exc), "withheld"
@@ -2646,23 +2662,30 @@ class AnalysisExecutor:
             return None
 
     @staticmethod
-    def _pe_subtype(features: dict[str, Any], file_type: str) -> str | None:
-        """The PE subtype of this upload, or ``None`` if it is not a PE.
+    def _pe_subtype(
+        features: dict[str, Any],
+        file_type: str,
+        storage_path: str | None = None,
+    ) -> str | None:
+        """Name a PE subtype from extracted features or bounded raw headers.
 
-        Recomputed from the extracted features rather than read back from the
-        routing decision, so it is present on exactly the same inputs whether or
-        not a model was selected -- including the refusal case, where naming the
-        subtype is the most useful thing the UI can do. Returns ``None`` for a PE
-        whose subtype cannot be determined, because a UI that guesses here would
-        be the same defect this change exists to remove.
+        Raw-header fallback is display and routing evidence only; it never
+        adds features to the model input. Unknown or unreadable headers fail
+        closed and remain UNKNOWN.
         """
         if file_type != "pe":
             return None
         try:
-            return detect_pe_subtype(features).subtype.value
+            from malguard.ml.pe_subtypes import CLR_HEADER_FEATURE, PESubtype
+
+            if storage_path:
+                return detect_pe_subtype_from_path(storage_path).subtype.value
+            if "machine" in features and CLR_HEADER_FEATURE in features:
+                return detect_pe_subtype(features).subtype.value
+            return PESubtype.UNKNOWN.value
         except Exception:  # noqa: BLE001 - a naming failure must not fail the job
             logger.debug("PE subtype detection failed for this upload", exc_info=True)
-            return None
+            return "unknown"
 
     @staticmethod
     def _score(features: dict[str, Any], ml_result, pe_evidence: dict | None = None):

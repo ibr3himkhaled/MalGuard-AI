@@ -138,11 +138,11 @@ class RetentionStore:
         managed = self._managed_path(digest)
 
         with session_scope() as db:
-            from malguard.db.models.user import User
-
             resolved_owner_id = owner_id
             resolved_owner_username = owner_username
             if resolved_owner_id is None and owner_username:
+                from malguard.db.models.user import User
+
                 owner = db.execute(
                     select(User).where(User.username == owner_username)
                 ).scalar_one_or_none()

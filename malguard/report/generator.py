@@ -8,7 +8,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import inch
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from config.settings import settings
 from malguard.common.constants import EVIDENCE_MODEL_SIGNAL
@@ -24,6 +24,30 @@ from malguard.ml.capability_view import (
 )
 from malguard.ml.explainability.local_explanation import UNIT_LOG_ODDS
 from malguard.ml.inference import model_capability
+from malguard.report import design
+
+
+def _summary_page_chrome(canvas, doc) -> None:
+    """Summary report page header/footer with the shared page-number canvas."""
+    canvas.saveState()
+    canvas.setFont(design.FONT_MONO, 7.2)
+    canvas.setFillColor(colors.HexColor(design.PALETTE["muted"]))
+    canvas.drawString(
+        design.MARGIN_X,
+        design.PAGE_H - 0.40 * inch,
+        "MALGUARD / SUMMARY REPORT",
+    )
+    canvas.setStrokeColor(colors.HexColor(design.PALETTE["line"]))
+    canvas.setLineWidth(0.5)
+    canvas.line(
+        design.MARGIN_X,
+        design.PAGE_H - 0.46 * inch,
+        design.PAGE_W - design.MARGIN_X,
+        design.PAGE_H - 0.46 * inch,
+    )
+    design._draw_footer(canvas)
+    canvas.restoreState()
+
 
 #: Rendered in place of a risk score for a result that was never scored. A
 #: literal ``0`` would assert a measured low risk, which is a different claim.
@@ -503,11 +527,19 @@ class ReportGenerator:
         story: list = [Paragraph("Model Capability", self.styles["Heading2"])]
 
         if not ctx["model"]:
+            # Keep the actual format and the shared refusal sentence visible.
+            # An absent capability record must not erase the reason ML abstained.
+            format_label = _text((result.file_type or "unknown").upper())
+            refusal = _text(
+                unsupported_ml_message(
+                    file_type=result.file_type, subtype=result.pe_subtype
+                )
+            )
             story.append(
                 Paragraph(
-                    "No model capability record was found for this analysis. Nothing "
-                    "can be said about the formats or subtypes any model covers, so "
-                    "no ML coverage is claimed.",
+                    f"Format: {format_label}. {refusal} "
+                    "No model capability record was found, so no ML coverage "
+                    "is claimed.",
                     self.styles["Normal"],
                 )
             )
@@ -739,30 +771,77 @@ class ReportGenerator:
             title=f"MalGuard AI Report - {result.file_name}",
         )
 
+        from datetime import timezone
+
         story = []
-        story.append(Paragraph("MalGuard AI - Malware Analysis Report", self.styles["Title"]))
-        story.append(Spacer(1, 0.25 * inch))
+        timestamp = (result.completed_at or result.started_at).astimezone(timezone.utc)
+        report_id = f"MG-{result.sha256[:12].upper()}"
+        story.extend(
+            design.Masthead(
+                "Malware Analysis Report",
+                "Static evidence, model governance and analyst-ready findings",
+                report_id,
+                timestamp.strftime("%Y-%m-%d %H:%M UTC"),
+            )
+        )
+        story.append(design.SectionHeader("01", "Executive Summary")[0])
+        story.append(design.VerdictPanel(result))
+        story.append(
+            design.RiskGauge(
+                result.risk_result.score if _is_scored(result) else None,
+                result.risk_result.level,
+                scored=_is_scored(result),
+            )
+        )
+        story.append(
+            design.MetricGrid(
+                [
+                    ("File", _text(result.file_name)),
+                    ("SHA-256", result.sha256),
+                    ("Format", (result.file_type or "unknown").upper()),
+                    ("Size", f"{result.file_size:,} bytes"),
+                ]
+            )
+        )
+        if result.ml_result is not None and (
+            result.ml_result.report_only
+            or result.ml_result.enforcement_eligible is False
+        ):
+            story.append(
+                Paragraph(
+                    "<b>Advisory ML output (report-only).</b> "
+                    "The model output is recorded for review and was not enforced.",
+                    self.styles["Normal"],
+                )
+            )
+        story.append(Spacer(1, 0.18 * inch))
 
-        story.append(Paragraph(f"File: {_text(result.file_name)}", self.styles["Heading2"]))
-        story.append(Paragraph(f"Type: {_text(result.file_type)}", self.styles["Normal"]))
-        story.append(Paragraph(f"SHA-256: {result.sha256}", self.styles["Normal"]))
-        story.append(Paragraph(f"Size: {result.file_size:,} bytes", self.styles["Normal"]))
-        story.append(Spacer(1, 0.15 * inch))
-
+        # Detailed technical material begins after the executive cover so the
+        # first page remains a self-contained summary and SHAP starts on a later
+        # page instead of being buried beneath the file-identity block.
+        story.append(PageBreak())
         story.extend(self._ml_section(result))
         story.extend(self._authenticode_section(result))
         story.extend(self._capability_section(result))
-
         story.extend(self._shap_section(result))
         story.extend(self._global_importance_section(result))
 
         story.append(Paragraph("Risk Assessment", self.styles["Heading2"]))
-        story.append(
-            Paragraph(f"Risk Score: {result.risk_result.score}/100", self.styles["Normal"])
-        )
+        if _is_scored(result):
+            story.append(
+                Paragraph(
+                    f"Risk Score: {result.risk_result.score}/100",
+                    self.styles["Normal"],
+                )
+            )
+        else:
+            story.append(
+                Paragraph("No risk score was produced for this file.", self.styles["Normal"])
+            )
         story.append(
             Paragraph(
-                f"Risk Level: {result.risk_result.level.upper()}", self.styles["Normal"]
+                f"Risk Level: {result.risk_result.level.upper()}",
+                self.styles["Normal"],
             )
         )
         story.append(
@@ -773,7 +852,7 @@ class ReportGenerator:
         )
         story.append(Spacer(1, 0.15 * inch))
 
-        if result.risk_result.breakdown:
+        if _is_scored(result) and result.risk_result.breakdown:
             story.append(Paragraph("Risk Breakdown", self.styles["Heading2"]))
             story.append(
                 Paragraph(
@@ -816,7 +895,7 @@ class ReportGenerator:
             )
             story.append(table)
             story.append(Spacer(1, 0.15 * inch))
-        else:
+        elif _is_scored(result):
             static_status, static_reason = static_analysis(result)
             story.append(
                 Paragraph(
@@ -832,21 +911,27 @@ class ReportGenerator:
         story.append(Paragraph(_text(result.explanation), self.styles["Normal"]))
         story.append(Spacer(1, 0.15 * inch))
 
-        # completed_at is Optional: a failed or still-running analysis has none.
-        # The summary table below already handles that with "N/A"; doing the same
-        # here rather than calling .isoformat() unconditionally, which would
-        # raise AttributeError and lose the whole report over a timestamp.
-        completed_at = result.completed_at.isoformat() if result.completed_at else "not completed"
+        # completed_at is Optional: failed and still-running analyses have none.
+        completed_at = (
+            result.completed_at.isoformat()
+            if result.completed_at
+            else "not completed"
+        )
         story.append(
             Paragraph(
                 f"Analysis completed: {completed_at}",
                 self.styles["Normal"],
             )
         )
-
         story.extend(self._deobfuscation_section(result))
 
-        doc.build(story)
+        doc.mg_report_id = report_id
+        doc.build(
+            story,
+            onFirstPage=design.cover_page,
+            onLaterPages=design.page_chrome,
+            canvasmaker=design.NumberedCanvas,
+        )
         return output_path
 
     def generate_summary_pdf(
@@ -925,7 +1010,11 @@ class ReportGenerator:
                 ]
             )
 
-        table = Table(data, colWidths=[2.2 * inch, 0.8 * inch, 1 * inch, 0.8 * inch, 1.2 * inch])
+        table = Table(
+            data,
+            colWidths=[2.2 * inch, 0.8 * inch, 1 * inch, 0.8 * inch, 1.2 * inch],
+            repeatRows=1,
+        )
         table.setStyle(
             TableStyle(
                 [
@@ -946,7 +1035,13 @@ class ReportGenerator:
         )
         story.append(table)
 
-        doc.build(story)
+        doc.mg_report_id = "SUMMARYREPORT"
+        doc.build(
+            story,
+            onFirstPage=_summary_page_chrome,
+            onLaterPages=_summary_page_chrome,
+            canvasmaker=design.NumberedCanvas,
+        )
         return output_path
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import os
 import tarfile
 import zipfile
 from pathlib import Path
@@ -38,6 +39,10 @@ def test_empty_directory_is_a_no_op(tmp_path: Path) -> None:
     assert cleanup_orphaned_uploads(tmp_path) == []
 
 
+@pytest.mark.skipif(
+    os.name != "nt",
+    reason="open file handles do not prevent unlink on POSIX",
+)
 def test_locked_file_is_skipped(tmp_path: Path) -> None:
     locked = tmp_path / "in_use.bin"
     locked.write_bytes(b"open handle")
