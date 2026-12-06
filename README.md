@@ -185,20 +185,7 @@ incident happened.
 | `demo/` / `tools/` / `src/` | Demonstrations, supporting tools and compatibility/source modules |
 
 The root also retains the documented application entrypoints (`main.py`,
-`run.py`, and `run_gui.bat`) and toolchain-required configuration files.malguard/
-  api/          FastAPI app, routers, health, container entrypoint
-  analysis/     feature extraction and scoring
-  execution/    out-of-process worker pool and its lifecycle
-  db/           SQLAlchemy models, Alembic bootstrap, migration guard
-  dashboard/    server-rendered operator UI
-  ml/           model registry and verification
-  security/     authentication, authorization, CSP
-config/         settings and database-target resolution
-malguard/db/migrations/   Alembic history
-tests/          unit and integration suites
-docs/           audit, deployment, quality, security, ml
-```
-
+`run.py`, and `run_gui.bat`) and toolchain-required configuration files.
 ---
 
 ## License
