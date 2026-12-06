@@ -152,6 +152,9 @@ class Settings(BaseSettings):
     #: repository ``config/yara_trusted_rules.json`` when present, otherwise an
     #: empty (fail-closed) registry.
     yara_trusted_rules_path: str = ""
+    #: Root containing inert YARA fixture directories, each named by fixture_id.
+    #: Empty disables the rule-test endpoint until an operator configures data.
+    yara_fixture_dir: str = ""
 
     # --- M4: bounded execution (see docs/security/EXECUTION_ISOLATION.md) ---
     # Worker processes running untrusted parsers. Sized for a 16 GB dev box:

@@ -8,9 +8,13 @@ ruleset rebuild, and linking analyses to rules.
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
 from sqlalchemy import select
 
+from config.settings import settings
 from malguard.db.models.yara_rule import YaraRule
 from malguard.db.session import session_scope
 from malguard.forensics.yara_rules import yara_rule_store
@@ -314,12 +318,62 @@ def test_link_analysis_to_rule():
     ) is False
 
 
-def test_test_rule_creates_test_row():
+def test_test_rule_scans_fixture_files_and_scopes_test_results(
+    tmp_path, monkeypatch
+):
     owner = _owner("alice")
+    other = _owner("bob")
     rule = yara_rule_store.create_rule(
         name="Tst", description="d", author="a", category="trojan",
         namespace="N", version="1.0.0", source=VALID_SOURCE, owner=owner,
     )
-    test = yara_rule_store.test_rule(str(rule.id), owner=owner)
+    fixture_root = tmp_path / "fixtures"
+    fixture_dir = fixture_root / "default"
+    fixture_dir.mkdir(parents=True)
+    (fixture_dir / "benign.txt").write_text("test payload", encoding="utf-8")
+    monkeypatch.setenv("MALGUARD_YARA_FIXTURE_DIR", str(fixture_root))
+
+    class FakeEngine:
+        def is_available(self):
+            return True
+
+        def compile_rules(self, sources):
+            assert sources == {"N": VALID_SOURCE}
+            return {"loaded": 1, "errors": []}
+
+        def scan_file(self, file_path, timeout_seconds=30.0, max_matches=100):
+            assert Path(file_path).is_file()
+            return SimpleNamespace(
+                status="completed_with_findings",
+                matches=[object()],
+                error=None,
+            )
+
+    monkeypatch.setattr(
+        "malguard.forensics.yara_rules._load_yara_engine",
+        lambda: FakeEngine(),
+    )
+    test = yara_rule_store.test_rule(
+        str(rule.id), owner=owner, fixture_id="default"
+    )
     assert test is not None
     assert test.fixture_id == "default"
+    assert test.files_scanned == 1
+    assert test.matches == 1
+    assert test.duration_ms >= 0
+    assert test.validation_errors is None
+
+    assert yara_rule_store.get_test(str(test.id), owner=owner) is not None
+    assert yara_rule_store.get_test(str(test.id), owner=other) is None
+
+
+def test_test_rule_without_fixture_does_not_create_placeholder(monkeypatch):
+    owner = _owner("fixture-owner")
+    rule = yara_rule_store.create_rule(
+        name="No Fixture", description="d", author="a", category="trojan",
+        namespace="N", version="1.0.0", source=VALID_SOURCE, owner=owner,
+    )
+    monkeypatch.delenv("MALGUARD_YARA_FIXTURE_DIR", raising=False)
+    monkeypatch.setattr(settings, "yara_fixture_dir", "")
+    with pytest.raises(FileNotFoundError, match="no YARA test was run"):
+        yara_rule_store.test_rule(str(rule.id), owner=owner, fixture_id="missing")

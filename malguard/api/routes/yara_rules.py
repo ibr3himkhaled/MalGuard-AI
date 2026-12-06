@@ -63,6 +63,31 @@ async def _thread(func, *args, **kwargs):
     return await asyncio.to_thread(func, *args, **kwargs)
 
 
+def _test_response(result):
+    if result.validation_errors:
+        execution_status = "partial" if result.files_scanned else "failed"
+    else:
+        execution_status = "completed" if result.files_scanned else "not_run"
+    return YaraRuleTestResponse(
+        id=str(result.id),
+        rule_version_id=str(result.rule_version_id),
+        fixture_id=result.fixture_id,
+        execution_status=execution_status,
+        evaluation_status="not_evaluated",
+        files_scanned=result.files_scanned,
+        matches=result.matches,
+        validation_errors=result.validation_errors,
+        duration_ms=result.duration_ms,
+        # No trusted per-file labels are stored yet, so zero-valued DB defaults
+        # must not be serialized as measured confusion-matrix metrics.
+        true_positives=None,
+        false_positives=None,
+        true_negatives=None,
+        false_negatives=None,
+        created_at=result.created_at.isoformat() if result.created_at else "",
+    )
+
+
 # ---------------------------------------------------------------- rules
 
 @router.get("/rules", response_model=list[YaraRuleSchema])
@@ -379,12 +404,7 @@ async def test_rule(
     rule_id: str,
     payload: YaraRuleTestRequest,
 ):
-    """Test a rule against fixtures.
-
-    Currently returns a placeholder result. Full fixture-based testing
-    requires test fixture infrastructure that is beyond the scope of this
-    phase.
-    """
+    """Compile and test a stored rule against a configured inert fixture set."""
     owner = _require_principal(request)
     try:
         result = await _thread(
@@ -393,24 +413,13 @@ async def test_rule(
             owner=owner,
             fixture_id=payload.fixture_id,
         )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if result is None:
         raise HTTPException(status_code=404, detail="Rule or version not found")
-    return YaraRuleTestResponse(
-        id=str(result.id),
-        rule_version_id=str(result.rule_version_id),
-        fixture_id=result.fixture_id,
-        files_scanned=result.files_scanned,
-        matches=result.matches,
-        validation_errors=result.validation_errors,
-        duration_ms=result.duration_ms,
-        true_positives=result.true_positives,
-        false_positives=result.false_positives,
-        true_negatives=result.true_negatives,
-        false_negatives=result.false_negatives,
-        created_at=result.created_at.isoformat() if result.created_at else "",
-    )
+    return _test_response(result)
 
 
 @router.get("/tests/{test_id}", response_model=YaraRuleTestResponse)
@@ -425,20 +434,7 @@ async def get_test(
     )
     if test is None:
         raise HTTPException(status_code=404, detail="Test not found")
-    return YaraRuleTestResponse(
-        id=str(test.id),
-        rule_version_id=str(test.rule_version_id),
-        fixture_id=test.fixture_id,
-        files_scanned=test.files_scanned,
-        matches=test.matches,
-        validation_errors=test.validation_errors,
-        duration_ms=test.duration_ms,
-        true_positives=test.true_positives,
-        false_positives=test.false_positives,
-        true_negatives=test.true_negatives,
-        false_negatives=test.false_negatives,
-        created_at=test.created_at.isoformat() if test.created_at else "",
-    )
+    return _test_response(test)
 
 
 # ------------------------------------------------------------- ruleset

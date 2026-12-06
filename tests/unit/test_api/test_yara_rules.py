@@ -7,6 +7,7 @@ ruleset, activate/deactivate, ownership isolation, and unauthorized access.
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 
 VALID_SOURCE = 'rule test_rule { strings: $a = "test" condition: $a }'
 INVALID_SOURCE = 'rule bad_rule { condition: $a and }'
@@ -166,16 +167,24 @@ def test_list_rule_versions(client):
     assert body[0]["version"] == "1.0.0"
 
 
-def test_test_rule(client):
+def test_test_rule_without_configured_fixture_returns_not_found(
+    client, monkeypatch
+):
+    from config.settings import settings
+
     payload = _rule_payload()
     create = client.post("/api/v1/yara/rules", json=payload)
     assert create.status_code == 201, create.text
     rule_id = create.json()["id"]
+    monkeypatch.delenv("MALGUARD_YARA_FIXTURE_DIR", raising=False)
+    monkeypatch.setattr(settings, "yara_fixture_dir", "")
 
-    r = client.post(f"/api/v1/yara/rules/{rule_id}/test", json={"fixture_id": "fix-1"})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["fixture_id"] == "fix-1"
+    response = client.post(
+        f"/api/v1/yara/rules/{rule_id}/test",
+        json={"fixture_id": "fix-1"},
+    )
+    assert response.status_code == 404, response.text
+    assert "no yara test was run" in response.json()["detail"].lower()
 
 
 def test_get_test_not_found(client):
@@ -255,3 +264,49 @@ def test_rollback_returns_not_implemented_instead_of_claiming_success(client):
     response = client.post("/api/v1/yara/ruleset/rollback")
     assert response.status_code == 501, response.text
     assert "no rollback was performed" in response.json()["detail"].lower()
+
+
+
+def test_yara_test_returns_completed_state_and_null_ground_truth_metrics(
+    client, tmp_path, monkeypatch
+):
+    create = client.post("/api/v1/yara/rules", json=_rule_payload())
+    assert create.status_code == 201, create.text
+    rule_id = create.json()["id"]
+    fixture_root = tmp_path / "fixtures"
+    fixture_dir = fixture_root / "sample-set"
+    fixture_dir.mkdir(parents=True)
+    (fixture_dir / "sample.txt").write_text("sample", encoding="utf-8")
+    monkeypatch.setenv("MALGUARD_YARA_FIXTURE_DIR", str(fixture_root))
+
+    class FakeEngine:
+        def is_available(self):
+            return True
+
+        def compile_rules(self, sources):
+            return {"loaded": 1, "errors": []}
+
+        def scan_file(self, file_path, timeout_seconds=30.0, max_matches=100):
+            return SimpleNamespace(
+                status="completed_no_findings", matches=[], error=None
+            )
+
+    monkeypatch.setattr(
+        "malguard.forensics.yara_rules._load_yara_engine",
+        lambda: FakeEngine(),
+    )
+    response = client.post(
+        f"/api/v1/yara/rules/{rule_id}/test",
+        json={"fixture_id": "sample-set"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["execution_status"] == "completed"
+    assert body["evaluation_status"] == "not_evaluated"
+    assert body["files_scanned"] == 1
+    assert body["matches"] == 0
+    assert body["true_positives"] is None
+    assert body["false_positives"] is None
+    result = client.get(f"/api/v1/yara/tests/{body['id']}")
+    assert result.status_code == 200, result.text
+    assert result.json()["execution_status"] == "completed"

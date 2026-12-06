@@ -358,43 +358,54 @@ class MISPClient:
     def _search_via_http(self, value: str, attribute_type: str) -> list[MISPAttribute]:
         """Fallback HTTP search using urllib (standard library only)."""
         import json
-        import urllib.error
         import urllib.parse
         import urllib.request
 
-        attributes: list[MISPAttribute] = []
         if not self.config.url or not self.config.api_key:
-            return attributes
+            raise RuntimeError("MISP HTTP fallback is missing URL or API key")
 
+        url = f"{self.config.url.rstrip('/')}/attributes/restSearch"
+        params = urllib.parse.urlencode(
+            {"value": value, "type": attribute_type}
+        )
+        full_url = f"{url}?{params}"
+        req = urllib.request.Request(
+            full_url,
+            headers={
+                "Authorization": self.config.api_key,
+                "Accept": "application/json",
+            },
+        )
+        # Network and HTTP errors deliberately propagate to search_attribute(),
+        # which records MISPStatus.ERROR and trips the circuit breaker.
+        with urllib.request.urlopen(
+            req, timeout=self.config.timeout
+        ) as resp:
+            raw = resp.read()
         try:
-            url = f"{self.config.url.rstrip('/')}/attributes/restSearch"
-            params = urllib.parse.urlencode(
-                {"value": value, "type": attribute_type}
-            )
-            full_url = f"{url}?{params}"
-            req = urllib.request.Request(
-                full_url,
-                headers={
-                    "Authorization": self.config.api_key,
-                    "Accept": "application/json",
-                },
-            )
-            with urllib.request.urlopen(
-                req, timeout=self.config.timeout
-            ) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            for attr in data.get("response", {}).get("Attribute", []):
-                attributes.append(
-                    MISPAttribute(
-                        attribute_uuid=str(attr.get("uuid", "")),
-                        attribute_type=str(attr.get("type", "")),
-                        value=str(attr.get("value", "")),
-                        category=str(attr.get("category", "")) or None,
-                        event_uuid=str(attr.get("event_id", "")) or None,
-                    )
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("MISP returned an invalid JSON response") from exc
+
+        if not isinstance(data, dict) or not isinstance(data.get("response"), dict):
+            raise ValueError("MISP response has an invalid structure")
+        raw_attributes = data["response"].get("Attribute")
+        if not isinstance(raw_attributes, list):
+            raise ValueError("MISP response is missing an Attribute list")
+
+        attributes: list[MISPAttribute] = []
+        for index, attr in enumerate(raw_attributes):
+            if not isinstance(attr, dict):
+                raise ValueError(f"MISP Attribute entry {index} is not an object")
+            attributes.append(
+                MISPAttribute(
+                    attribute_uuid=str(attr.get("uuid", "")),
+                    attribute_type=str(attr.get("type", "")),
+                    value=str(attr.get("value", "")),
+                    category=str(attr.get("category", "")) or None,
+                    event_uuid=str(attr.get("event_id", "")) or None,
                 )
-        except Exception:
-            pass
+            )
         return attributes
 
 
