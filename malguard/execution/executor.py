@@ -2689,7 +2689,7 @@ class AnalysisExecutor:
 
                 stream.seek(pe_offset)
                 coff = stream.read(24)
-                if len(coff) != 24 or coff[:4] != b"PE\\0\\0":
+                if len(coff) != 24 or coff[:4] != b"PE\0\0":
                     return PESubtype.UNKNOWN.value
                 machine = struct.unpack_from("<H", coff, 4)[0]
                 optional_size = struct.unpack_from("<H", coff, 20)[0]
