@@ -33,17 +33,15 @@ MAPPING_PATH = BASE / "feature_mapping.csv"
 PSCOUT_PATH = BASE / "SmallCasePScoutPermApiDict.json"
 VOCAB_PATH = BASE / "vocabulary_selected.txt"
 
-#: The dataset audit ledger is derived from an external corpus and is gitignored
-#: with the rest of data/. Override with MALGUARD_LAMDA_LEDGER when it lives
-#: elsewhere; the four ledger tests are Profile 3 and skip when it is absent.
-LEDGER = Path(
-    os.environ.get(
-        "MALGUARD_LAMDA_LEDGER",
-        str(Path(__file__).resolve().parents[3]
-            / "data/external/android/manifests/lamda_usable_row_ledger.csv"),
-    )
+#: The official LAMDA mapping/vocabulary and PScout snapshot are external
+#: research artifacts, intentionally not vendored in this repository.
+#: Tests that construct the real adapter require all three files. Pure
+#: vectorizer validation against temporary mappings remains in the core suite.
+LAMDA_ARTIFACTS_REQUIRED = pytest.mark.requires_external_corpus(
+    str(MAPPING_PATH),
+    str(PSCOUT_PATH),
+    str(VOCAB_PATH),
 )
-LEDGER_REQUIRED = pytest.mark.requires_external_corpus(str(LEDGER))
 
 
 # ---------------------------------------------------------------------------
@@ -75,21 +73,25 @@ def _write_minimal_apk(tmp_path: Path, permissions: list[str] | None = None) -> 
 # ---------------------------------------------------------------------------
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_feature_mapping_loads(vectorizer: LamdaVectorizer) -> None:
     assert len(vectorizer.token_to_index) == 4561
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_exactly_4561_selected_features(vectorizer: LamdaVectorizer) -> None:
     assert len(vectorizer.feature_names) == 4561
     assert vectorizer.feature_names[0] == "feat_0"
     assert vectorizer.feature_names[-1] == "feat_4560"
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_mapping_entries_unique(vectorizer: LamdaVectorizer) -> None:
     indices = list(vectorizer.index_to_token.keys())
     assert len(indices) == len(set(indices))
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_mapping_order_deterministic(vectorizer: LamdaVectorizer) -> None:
     names = vectorizer.feature_names
     assert names == sorted(names, key=lambda n: int(n.split("_")[1]))
@@ -107,6 +109,7 @@ def test_missing_mapping_fails_closed(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_token_extraction_deterministic(adapter: LamdaApkAdapter, tmp_path: Path) -> None:
     apk_path = _write_minimal_apk(tmp_path)
     r1 = adapter.extract(apk_path)
@@ -115,6 +118,7 @@ def test_token_extraction_deterministic(adapter: LamdaApkAdapter, tmp_path: Path
     assert np.array_equal(r1.vector, r2.vector)
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_output_vector_has_4561_entries(adapter: LamdaApkAdapter, tmp_path: Path) -> None:
     apk_path = _write_minimal_apk(tmp_path)
     result = adapter.extract(apk_path)
@@ -122,6 +126,7 @@ def test_output_vector_has_4561_entries(adapter: LamdaApkAdapter, tmp_path: Path
     assert result.n_features == 4561
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_feature_ordering_stable(adapter: LamdaApkAdapter, tmp_path: Path) -> None:
     apk_path = _write_minimal_apk(tmp_path)
     result = adapter.extract(apk_path)
@@ -129,12 +134,14 @@ def test_feature_ordering_stable(adapter: LamdaApkAdapter, tmp_path: Path) -> No
     assert result.feature_names == expected
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_unknown_tokens_ignored(vectorizer: LamdaVectorizer) -> None:
     vector = vectorizer.tokens_to_vector(["NonexistentToken_foo", "AlsoNotInVocab_bar"])
     assert vector.sum() == 0.0
     assert vector.shape == (4561,)
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_selected_feature_indices_correct(vectorizer: LamdaVectorizer) -> None:
     # Use a known token from the mapping
     token = list(vectorizer.token_to_index.keys())[0]
@@ -149,6 +156,7 @@ def test_selected_feature_indices_correct(vectorizer: LamdaVectorizer) -> None:
 # ---------------------------------------------------------------------------
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_invalid_apk_rejection(adapter: LamdaApkAdapter, tmp_path: Path) -> None:
     bad = tmp_path / "not_an_apk.txt"
     bad.write_bytes(b"not a zip file")
@@ -157,6 +165,7 @@ def test_invalid_apk_rejection(adapter: LamdaApkAdapter, tmp_path: Path) -> None
     assert result.error_message is not None
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_malformed_zip_rejection(adapter: LamdaApkAdapter, tmp_path: Path) -> None:
     bad = tmp_path / "bad.apk"
     bad.write_bytes(b"PK\x03\x04" + b"\x00" * 50)  # truncated ZIP
@@ -164,6 +173,7 @@ def test_malformed_zip_rejection(adapter: LamdaApkAdapter, tmp_path: Path) -> No
     assert result.extraction_ok is False
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_zip_traversal_rejection(adapter: LamdaApkAdapter, tmp_path: Path) -> None:
     bad = tmp_path / "traversal.apk"
     with zipfile.ZipFile(bad, "w") as zf:
@@ -172,6 +182,7 @@ def test_zip_traversal_rejection(adapter: LamdaApkAdapter, tmp_path: Path) -> No
     assert result.extraction_ok is False
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_empty_apk_rejection(adapter: LamdaApkAdapter, tmp_path: Path) -> None:
     bad = tmp_path / "empty.apk"
     bad.write_bytes(b"")
@@ -179,6 +190,7 @@ def test_empty_apk_rejection(adapter: LamdaApkAdapter, tmp_path: Path) -> None:
     assert result.extraction_ok is False
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_no_apk_execution(adapter: LamdaApkAdapter, tmp_path: Path) -> None:
     """The adapter must not execute any code from the APK."""
     apk_path = _write_minimal_apk(tmp_path)
@@ -189,6 +201,7 @@ def test_no_apk_execution(adapter: LamdaApkAdapter, tmp_path: Path) -> None:
     assert set(np.unique(result.vector)).issubset({0.0, 1.0})
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_decompression_limit(tmp_path: Path) -> None:
     limits = ApkSecurityLimits(max_decompressed_size=100)
     from experiments.apk_lamda_parity.adapters.lamda_adapter import LamdaApkAdapter
@@ -217,6 +230,7 @@ def test_vt_label_rules() -> None:
     assert 1 <= 3 <= 3  # uncertain range
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_feature_names_are_feat_i(vectorizer: LamdaVectorizer) -> None:
     for name in vectorizer.feature_names:
         assert name.startswith("feat_")
@@ -229,6 +243,7 @@ def test_feature_names_are_feat_i(vectorizer: LamdaVectorizer) -> None:
 # ---------------------------------------------------------------------------
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_lamda_configuration_consistency() -> None:
     """Verify that vocabulary, mapping, and parquet all belong to Baseline config."""
     # Vocabulary tokens count
@@ -254,6 +269,7 @@ def test_lamda_configuration_consistency() -> None:
     assert indices == set(range(4561))
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_feature_mapping_identity() -> None:
     """Verify the adapter's loaded mapping matches the released CSV."""
     vectorizer = LamdaVectorizer(MAPPING_PATH, VOCAB_PATH)
@@ -265,6 +281,7 @@ def test_feature_mapping_identity() -> None:
         assert vectorizer.index_to_token[idx] == token
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_feature_ordering_deterministic(vectorizer: LamdaVectorizer) -> None:
     """Feature ordering must be deterministic feat_0..feat_4560."""
     expected = [f"feat_{i}" for i in range(4561)]
@@ -276,6 +293,7 @@ def test_feature_ordering_deterministic(vectorizer: LamdaVectorizer) -> None:
 # ---------------------------------------------------------------------------
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_adapter_tokens_are_subset_of_official(adapter: LamdaApkAdapter) -> None:
     """Every adapter-extracted token must be a valid LAMDA token category.
 
@@ -315,6 +333,7 @@ def test_adapter_tokens_are_subset_of_official(adapter: LamdaApkAdapter) -> None
             assert category in valid_categories, f"Unknown token category: {token}"
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_adapter_vector_dimensions(adapter: LamdaApkAdapter, tmp_path: Path) -> None:
     """Adapter output vector must always have exactly 4,561 dimensions."""
     apk_path = _write_minimal_apk(tmp_path)
@@ -323,6 +342,7 @@ def test_adapter_vector_dimensions(adapter: LamdaApkAdapter, tmp_path: Path) -> 
     assert result.n_features == 4561
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_adapter_vector_binary_values(adapter: LamdaApkAdapter, tmp_path: Path) -> None:
     """Adapter output vector must contain only 0.0 and 1.0 values."""
     apk_path = _write_minimal_apk(tmp_path)
@@ -331,6 +351,7 @@ def test_adapter_vector_binary_values(adapter: LamdaApkAdapter, tmp_path: Path) 
     assert unique_vals.issubset({0.0, 1.0})
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_official_extractor_loads_with_pscout_path() -> None:
     """The official extractor's PScoutMapping must accept an explicit path."""
     sys.path.insert(0, str(Path("experiments/apk_lamda_parity/sources")))
@@ -432,6 +453,7 @@ def apktool_adapter() -> ApktoolLamdaAdapter:
     return ApktoolLamdaAdapter(MAPPING_PATH, PSCOUT_PATH, VOCAB_PATH)
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_apktool_version() -> None:
     """Apktool version must match the pinned 2.9.3."""
     adapter = ApktoolLamdaAdapter(MAPPING_PATH, PSCOUT_PATH, VOCAB_PATH)
@@ -439,6 +461,7 @@ def test_apktool_version() -> None:
     assert adapter.apktool_jar.exists()
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_apktool_jar_hash() -> None:
     """Apktool jar SHA-256 must match the verified value."""
     import hashlib
@@ -449,6 +472,7 @@ def test_apktool_jar_hash() -> None:
     assert h == "dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423"
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_apktool_extract_produces_4561_vector(
     apktool_adapter: ApktoolLamdaAdapter, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -475,6 +499,7 @@ def test_apktool_extract_produces_4561_vector(
     assert result.apktool_version == "2.9.3"
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_apktool_vector_binary_values(apktool_adapter: ApktoolLamdaAdapter, monkeypatch: pytest.MonkeyPatch) -> None:
     """Apktool adapter output vector must contain only 0.0 and 1.0 values."""
     apk_dir = Path("experiments/apk_lamda_parity/reference_apks")
@@ -497,6 +522,7 @@ def test_apktool_vector_binary_values(apktool_adapter: ApktoolLamdaAdapter, monk
     assert unique_vals.issubset({0.0, 1.0})
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_apktool_tokens_follow_lamda_naming(apktool_adapter: ApktoolLamdaAdapter, monkeypatch: pytest.MonkeyPatch) -> None:
     """Every apktool-extracted token must follow LAMDA naming convention."""
     apk_dir = Path("experiments/apk_lamda_parity/reference_apks")
@@ -534,6 +560,7 @@ def test_apktool_tokens_follow_lamda_naming(apktool_adapter: ApktoolLamdaAdapter
         assert category in valid_categories, f"Unknown token category: {token}"
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_apktool_invalid_apk_rejection(
     apktool_adapter: ApktoolLamdaAdapter, tmp_path: Path
 ) -> None:
@@ -545,6 +572,7 @@ def test_apktool_invalid_apk_rejection(
     assert result.error_message is not None
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_apktool_temporary_dir_cleanup(apktool_adapter: ApktoolLamdaAdapter, monkeypatch: pytest.MonkeyPatch) -> None:
     """Temporary directories must be cleaned up after extraction."""
     import shutil
@@ -585,6 +613,7 @@ def test_apktool_temporary_dir_cleanup(apktool_adapter: ApktoolLamdaAdapter, mon
     assert len(remaining) == 0, f"Leftover temp dirs: {remaining}"
 
 
+@LAMDA_ARTIFACTS_REQUIRED
 def test_apktool_find_more_tokens_than_androguard(apktool_adapter: ApktoolLamdaAdapter, monkeypatch: pytest.MonkeyPatch) -> None:
     """Apktool backend can extract tokens from real APKs.
 
