@@ -41,7 +41,9 @@ WORKDIR /build
 # Some pinned dependencies have no manylinux wheel for CPython 3.12 on arm64, and
 # several (lief, androguard, xgboost) build from source even on x86-64. The
 # toolchain is therefore a real requirement of this image, not a convenience.
-RUN apt-get update && apt-get install --no-install-recommends -y \
+RUN apt-get update \
+    && apt-get upgrade --no-install-recommends -y \
+    && apt-get install --no-install-recommends -y \
         build-essential \
         git \
         libmagic1 \
@@ -140,7 +142,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # libssl3 is required by signify/oscrypto for Authenticode parsing.
 # libgomp1 is required by xgboost/lightgbm (OpenMP runtime).
 # libstdc++6 and libgcc-s1 are transitive for compiled C++ extensions.
-RUN apt-get update && apt-get install --no-install-recommends -y \
+RUN apt-get update \
+    && apt-get upgrade --no-install-recommends -y \
+    && apt-get install --no-install-recommends -y \
         libmagic1 \
         libssl3 \
         libgomp1 \
