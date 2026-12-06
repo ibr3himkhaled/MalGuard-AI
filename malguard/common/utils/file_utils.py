@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import os
-import pathlib
 import shutil
 import tarfile
 import tempfile
 import time
-import typing
 import zipfile
 
 
@@ -34,14 +32,14 @@ def _check_archive_member_size(
         )
 
 
-def _refuse_unsafe_member(name: str, dest_root: pathlib.Path) -> pathlib.Path:
+def _refuse_unsafe_member(name: str, dest_root: Path) -> Path:
     target = (dest_root / name).resolve()
     if not target.is_relative_to(dest_root):
         raise ValueError(f"archive member escapes destination: {name!r}")
     return target
 
 
-def safe_ensure_dir(path: pathlib.Path) -> pathlib.Path:
+def safe_ensure_dir(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -56,41 +54,41 @@ def safe_temp_dir() -> str:
     return tempfile.mkdtemp()
 
 
-def copy_file_to_dir(src: pathlib.Path, dst_dir: pathlib.Path, new_name: str | None = None) -> pathlib.Path:
+def copy_file_to_dir(src: Path, dst_dir: Path, new_name: str | None = None) -> Path:
     safe_ensure_dir(dst_dir)
     dst = dst_dir / (new_name or src.name)
     shutil.copy2(str(src), str(dst))
     return dst
 
 
-def move_file_to_dir(src: pathlib.Path, dst_dir: pathlib.Path, new_name: str | None = None) -> pathlib.Path:
+def move_file_to_dir(src: Path, dst_dir: Path, new_name: str | None = None) -> Path:
     safe_ensure_dir(dst_dir)
     dst = dst_dir / (new_name or src.name)
     shutil.move(str(src), str(dst))
     return dst
 
 
-def read_file_chunk(file: typing.IO[bytes], chunk_size: int = 4096) -> bytes:
+def read_file_chunk(file: IO[bytes], chunk_size: int = 4096) -> bytes:
     return file.read(chunk_size)
 
 
-def get_file_size(path: pathlib.Path) -> int:
+def get_file_size(path: Path) -> int:
     return path.stat().st_size
 
 
-def delete_file(path: pathlib.Path) -> None:
+def delete_file(path: Path) -> None:
     if path.exists():
         path.unlink()
 
 
-def clean_temp_dir(path: pathlib.Path) -> None:
+def clean_temp_dir(path: Path) -> None:
     if path.exists():
         shutil.rmtree(str(path), ignore_errors=True)
 
 
 def safe_extract_zip(
-    archive: pathlib.Path,
-    dest_dir: pathlib.Path,
+    archive: Path,
+    dest_dir: Path,
     *,
     max_members: int = MAX_ARCHIVE_MEMBERS,
     max_total_bytes: int = MAX_ARCHIVE_TOTAL_BYTES,
@@ -125,8 +123,8 @@ def safe_extract_zip(
 
 
 def safe_extract_tar(
-    archive: pathlib.Path,
-    dest_dir: pathlib.Path,
+    archive: Path,
+    dest_dir: Path,
     *,
     max_members: int = MAX_ARCHIVE_MEMBERS,
     max_total_bytes: int = MAX_ARCHIVE_TOTAL_BYTES,
@@ -176,7 +174,7 @@ def safe_extract_tar(
 
 
 def cleanup_orphaned_uploads(
-    upload_dir: pathlib.Path, *, max_age_seconds: float = 0
+    upload_dir: Path, *, max_age_seconds: float = 0
 ) -> list[str]:
     """Remove files left behind by interrupted analyses.
 
