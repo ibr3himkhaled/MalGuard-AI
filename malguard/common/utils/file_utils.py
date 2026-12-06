@@ -9,7 +9,6 @@ import zipfile
 from pathlib import Path
 from typing import IO
 
-
 MAX_ARCHIVE_MEMBERS = 100_000
 MAX_ARCHIVE_TOTAL_BYTES = 20 * 1024**3
 MAX_ARCHIVE_MEMBER_BYTES = 4 * 1024**3
