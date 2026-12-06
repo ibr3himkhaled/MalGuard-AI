@@ -392,6 +392,9 @@ def _candidate_sidecar() -> dict[str, Any]:
         },
         "provenance": {
             "training_datasets": ["EMBER2024-Win32"],
+            "evaluation_evidence": (
+                "synthetic sidecar fixture used to exercise ModelCapability read-back"
+            ),
             "evaluation_subtypes": ["win32"],
             "coverage_measured_subtypes": ["dotnet", "win64"],
         },

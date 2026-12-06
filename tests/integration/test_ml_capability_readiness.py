@@ -293,6 +293,12 @@ def deployment(tmp_path) -> tuple:
         WIN32_CANDIDATE, "0.1.0", "xgboost", "pe", list(PE_FEATURE_NAMES),
         {"roc_auc": 0.99}, activate=False, require_full_provenance=False,
         supported_pe_subtypes=["win32"],
+        provenance={
+            "evaluation_evidence": (
+                "synthetic deployment-gate fixture only; not production evidence"
+            ),
+            "evaluation_subtypes": ["win32"],
+        },
     )
     return models, experiments, win32
 

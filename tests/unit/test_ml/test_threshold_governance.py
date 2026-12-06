@@ -19,6 +19,7 @@ from malguard.ml.enforcement import apply_decision, decide_enforcement
 from malguard.ml.inference import InferenceService
 from malguard.ml.registry.model_registry import ModelRecord
 from malguard.ml.threshold import ThresholdConfigurationError, resolve_threshold
+from tests.conftest import requires_model_artifacts
 
 REPO = Path(__file__).resolve().parents[3]
 WIN32_SIDECAR = REPO / "models" / "win32_candidate_v0.3.0.json"
@@ -63,6 +64,7 @@ def _result(
 # ---------------------------------------------------------------- threshold
 
 
+@requires_model_artifacts("models/win32_candidate_v0.3.0.json")
 def test_the_real_pe_sidecar_threshold_is_read_exactly() -> None:
     sidecar = json.loads(WIN32_SIDECAR.read_text(encoding="utf-8-sig"))
     declaration = resolve_threshold(sidecar)
@@ -164,6 +166,7 @@ def test_the_sidecar_threshold_decides_a_probability_the_default_would_not() -> 
 # --------------------------------------------------------------- enforcement
 
 
+@requires_model_artifacts("models/win32_candidate_v0.3.0.json")
 def test_the_pe_candidate_is_advisory_despite_is_active_and_full_enforcement() -> None:
     sidecar = json.loads(WIN32_SIDECAR.read_text(encoding="utf-8-sig"))
     decision = decide_enforcement(sidecar)

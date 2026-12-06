@@ -126,6 +126,12 @@ def _install(models: Path, experiments: Path) -> None:
         WIN32_MODEL, "0.1.0", "xgboost", "pe", list(PE_FEATURE_NAMES),
         {"roc_auc": 0.99}, activate=False, require_full_provenance=False,
         supported_pe_subtypes=["win32"],
+        provenance={
+            "evaluation_evidence": (
+                "synthetic routing fixture only; not a production evaluation"
+            ),
+            "evaluation_subtypes": ["win32"],
+        },
     )
 
 

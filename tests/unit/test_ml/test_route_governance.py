@@ -16,6 +16,13 @@ import pytest
 from malguard.ml.dedicated_inference import _enforcement_mode
 from malguard.ml.enforcement import decide_enforcement
 from malguard.ml.model_selection import ModelSelectionManager, _restore_recorded
+from tests.conftest import requires_model_artifacts
+
+pytestmark = requires_model_artifacts(
+    "models/win32_candidate_v0.3.0.json",
+    "models/win64_candidate_v0.3.0.json",
+    "models/pptx_candidate_v0.6.0.json",
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 MODELS = ROOT / "models"
