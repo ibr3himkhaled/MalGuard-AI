@@ -279,3 +279,28 @@ class UploadPathContainmentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_yara_route_redacts_nested_ruleset_errors(self) -> None:
+        self.routes._yara_scanner.scan.return_value = {
+            "result": {
+                "error": "YARA failed under /tmp/malguard_yara_abcd/upload.exe",
+                "errors": ["/app/malguard/rules/private.yar: invalid rule"],
+            },
+            "evidence": [],
+        }
+        try:
+            response, written = self._call("yara_scan", "fixture.exe", b"sample")
+            self.assertEqual(response.status_code, 200)
+            body = json.loads(response.body)
+            serialized = json.dumps(body)
+            self.assertNotIn("/tmp/malguard", serialized)
+            self.assertNotIn("/app/malguard", serialized)
+            self.assertIn("upload.exe", serialized)
+            self.assertIn("private.yar", serialized)
+            self.assertTrue(all(not path.exists() for path in written))
+        finally:
+            self.routes._yara_scanner.scan.return_value = {
+                "evidence": [],
+                "result": {},
+            }

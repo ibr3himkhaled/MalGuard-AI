@@ -20,9 +20,12 @@ from typing import Any
 _WIN_PATH_RE = re.compile(
     r"(?i)\b[A-Za-z]:\\[A-Za-z0-9 _.~$%()\[\]{}@#+=\\-]*"
 )
-#: POSIX home path.
-_POSIX_HOME_RE = re.compile(
-    r"(?<![\w.])/(?:home|Users)/[A-Za-z0-9._\-]+(?:/[A-Za-z0-9._\- ]+)*"
+#: Common absolute POSIX locations used by Linux/macOS deployments. Keep the
+#: preceding-character guard so URL path segments (for example
+#: https://example.com/tmp/file) are not mistaken for host filesystem paths.
+_POSIX_ABSOLUTE_RE = re.compile(
+    r"(?<![A-Za-z0-9_.:/])/(?:home|Users|tmp|var|opt|srv|mnt|app|workspace|root|etc|usr|run|data)/"
+    r"[A-Za-z0-9._~\- ]+(?:/[A-Za-z0-9._~\- ]+)*"
 )
 
 
@@ -35,7 +38,7 @@ def _replace(match: re.Match[str]) -> str:
 def redact_host_paths(value: str) -> str:
     """Redact absolute host paths and embedded user names from one string."""
     redacted = _WIN_PATH_RE.sub(_replace, value)
-    return _POSIX_HOME_RE.sub(_replace, redacted)
+    return _POSIX_ABSOLUTE_RE.sub(_replace, redacted)
 
 
 def redact_paths(value: Any) -> Any:

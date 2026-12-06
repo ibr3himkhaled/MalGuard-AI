@@ -259,11 +259,13 @@ async def yara_scan(request: Request, file: UploadFile):
             file_sha256=file_sha256,
         )
         return JSONResponse(
-            content={
-                **result,
-                "evidence": [redact_paths(e.to_dict()) for e in result["evidence"]],
-                "correlation_id": _si_correlation_id(request),
-            }
+            content=redact_paths(
+                {
+                    **result,
+                    "evidence": [e.to_dict() for e in result["evidence"]],
+                    "correlation_id": _si_correlation_id(request),
+                }
+            )
         )
     except Exception as exc:
         return _si_exception(
