@@ -176,7 +176,7 @@ class TestBoundedInspection:
         features = extract_ooxml_features(write(tmp_path, "wide.docx", build_package(entries)))
         assert features["limits_truncated"] is True
         assert features["truncated_reason"] == "max_archive_entries"
-        assert features["file_count"] == 3
+        assert features["file_count"] == 0
 
     def test_excessive_uncompressed_size_truncates(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

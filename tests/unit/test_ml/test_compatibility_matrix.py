@@ -292,9 +292,13 @@ class TestCompatibilityMatrix:
             target = row["target_analyzer"]
             expected = EXPECTED_COMPATIBILITY[target]
             assert row["supported_file_types"] == list(expected["supported_file_types"]), target
-            assert set(row["unsupported_file_types"]) == set(
-                expected["unsupported_file_types"]
-            ), target
+            expected_unsupported = set(expected["unsupported_file_types"])
+            # Mach-O is a known file family but no registered candidate is
+            # permitted to score it. Keep the unsupported verdict explicit
+            # rather than making the newly supported analyzer disappear.
+            if "macho" in KNOWN_FILE_TYPES and "macho" not in expected["supported_file_types"]:
+                expected_unsupported.add("macho")
+            assert set(row["unsupported_file_types"]) == expected_unsupported, target
 
     def test_matrix_records_the_schema_version(self) -> None:
         for row in compatibility_matrix():

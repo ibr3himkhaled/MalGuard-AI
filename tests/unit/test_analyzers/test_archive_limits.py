@@ -54,7 +54,9 @@ class TestEntryBudget:
 
         assert features["limits_truncated"] is True
         assert features["truncated_reason"] == "max_archive_entries"
-        assert features["num_files"] == 2
+        # The central directory itself exceeds the bound, so the preflight
+        # refuses to enumerate any member names or allocate ZipInfo records.
+        assert features["num_files"] == 0
 
     def test_untruncated_archive_reports_no_reason(self, tmp_path: Path) -> None:
         path = _zip(tmp_path, "small.zip", [("a.txt", b"hello"), ("b.txt", b"world")])
