@@ -900,6 +900,7 @@ def _flatten_row_values(
 ) -> tuple[dict[str, Any], set[str]]:
     """Run a flattener and collect source fields it policy-defaulted, if supported."""
     defaults: set[str] = set()
+    parameters: Any
     try:
         parameters = inspect.signature(flatten).parameters
     except (TypeError, ValueError):
