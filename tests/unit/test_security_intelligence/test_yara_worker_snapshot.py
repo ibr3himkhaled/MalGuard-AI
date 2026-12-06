@@ -75,6 +75,88 @@ def test_worker_scans_snapshot_and_returns_serialized_evidence(tmp_path):
     assert evidence["matched_rule"] == "00000000-0000-0000-0000-000000000123"
 
 
+
+def test_worker_preserves_compile_errors_as_partial_analysis(monkeypatch, tmp_path):
+    import malguard.security_intelligence.yara.scanner as scanner_module
+    import malguard.security_intelligence.yara.worker as worker_module
+
+    monkeypatch.setattr(worker_module, "_SCANNER_CACHE_KEY", None)
+    monkeypatch.setattr(worker_module, "_SCANNER_CACHE", None)
+
+    class FakeScanner:
+        def __init__(self, *, rule_store):
+            self.rule_store = rule_store
+
+        def is_available(self):
+            return True
+
+        def scan(self, file_path, *, analysis_id, file_sha256):
+            return {
+                "result": {
+                    "status": "completed_no_findings",
+                    "error": None,
+                    "errors": ["one active rule failed compilation"],
+                    "rules_loaded": 1,
+                    "scan_time_ms": 3.0,
+                    "ruleset_manifest_digest": self.rule_store.get_ruleset().manifest_digest,
+                },
+                "evidence": [],
+            }
+
+    monkeypatch.setattr(scanner_module, "YaraScanner", FakeScanner)
+    sample = tmp_path / "sample.bin"
+    sample.write_bytes(b"benign")
+    result = scan_yara_snapshot(
+        sample,
+        _snapshot(),
+        analysis_id="worker-yara-test-04",
+        file_sha256=hashlib.sha256(sample.read_bytes()).hexdigest(),
+    )
+    assert result["status"] == "partial_analysis"
+    assert "failed to compile" in result["error"]
+    assert result["evidence"] == []
+
+
+def test_worker_reports_error_when_no_active_rules_compile(monkeypatch, tmp_path):
+    import malguard.security_intelligence.yara.scanner as scanner_module
+    import malguard.security_intelligence.yara.worker as worker_module
+
+    monkeypatch.setattr(worker_module, "_SCANNER_CACHE_KEY", None)
+    monkeypatch.setattr(worker_module, "_SCANNER_CACHE", None)
+
+    class FakeScanner:
+        def __init__(self, *, rule_store):
+            self.rule_store = rule_store
+
+        def is_available(self):
+            return True
+
+        def scan(self, file_path, *, analysis_id, file_sha256):
+            return {
+                "result": {
+                    "status": "error",
+                    "error": "YARA rule compilation failed",
+                    "errors": ["all rules failed"],
+                    "rules_loaded": 0,
+                    "scan_time_ms": None,
+                    "ruleset_manifest_digest": self.rule_store.get_ruleset().manifest_digest,
+                },
+                "evidence": [],
+            }
+
+    monkeypatch.setattr(scanner_module, "YaraScanner", FakeScanner)
+    sample = tmp_path / "sample.bin"
+    sample.write_bytes(b"benign")
+    result = scan_yara_snapshot(
+        sample,
+        _snapshot(),
+        analysis_id="worker-yara-test-05",
+        file_sha256=hashlib.sha256(sample.read_bytes()).hexdigest(),
+    )
+    assert result["status"] == "error"
+    assert "all active YARA rules failed to compile" in result["error"]
+
+
 def test_worker_rejects_a_modified_ruleset_manifest(tmp_path):
     pytest.importorskip("yara")
     sample = tmp_path / "sample.bin"

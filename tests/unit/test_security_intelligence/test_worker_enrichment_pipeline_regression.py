@@ -165,5 +165,36 @@ class WorkerEnrichmentPipelineTests(unittest.TestCase):
         self.assertEqual(self.store.count(), 0)
 
 
+    def test_partial_yara_result_keeps_worker_evidence_and_reports_limitation(self) -> None:
+        item = self.collector.yara_finding(
+            engine="yara",
+            component="yara_scanner",
+            finding_type="yara_match",
+            description="partial worker YARA match",
+            severity="medium",
+            matched_rule="PARTIAL_RULE",
+            matched_rule_version="1.0",
+            source_reference="yara_x:test:PARTIAL_RULE",
+            tags=["yara"],
+            raw_evidence_reference="test:PARTIAL_RULE",
+            rule_source_sha256="c" * 64,
+        ).to_dict()
+        verdict = self.service._run_yara_from_worker(
+            self.store,
+            {
+                "status": "partial_analysis",
+                "runtime_ms": 4.0,
+                "error": "one active rule failed to compile",
+                "evidence": [item],
+            },
+            "a" * 64,
+            self.analysis_id,
+        )
+        self.assertEqual(verdict.status, "partial_analysis")
+        self.assertEqual(verdict.evidence_count, 1)
+        self.assertEqual(self.store.count(), 1)
+
+
+
 if __name__ == "__main__":
     unittest.main()

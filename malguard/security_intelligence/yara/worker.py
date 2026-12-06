@@ -259,13 +259,32 @@ def scan_yara_snapshot(
                 raise ValueError("YARA scanner returned non-serializable evidence")
             evidence.append(item.to_dict())
 
+        compile_errors = scan_result.get("errors") or []
+        if not isinstance(compile_errors, list):
+            raise ValueError("YARA compile-error list is malformed")
+        status = str(scan_result.get("status") or "error")
+        error = (
+            str(scan_result["error"])[:1000]
+            if scan_result.get("error") is not None
+            else None
+        )
+        if compile_errors:
+            # Matches from valid rules remain useful evidence, but an incomplete
+            # active ruleset must never be reported as a complete clean scan.
+            loaded_rules = int(scan_result.get("rules_loaded") or 0)
+            status = "partial_analysis" if loaded_rules > 0 else "error"
+            failure_label = (
+                "one or more active YARA rules failed to compile"
+                if loaded_rules > 0
+                else "all active YARA rules failed to compile"
+            )
+            error = failure_label + ": " + "; ".join(
+                str(item)[:200] for item in compile_errors[:10]
+            )
+
         return {
-            "status": str(scan_result.get("status") or "error"),
-            "error": (
-                str(scan_result["error"])[:1000]
-                if scan_result.get("error") is not None
-                else None
-            ),
+            "status": status,
+            "error": error,
             "runtime_ms": scan_result.get("scan_time_ms"),
             "evidence": evidence,
             "ruleset_manifest_digest": (

@@ -195,8 +195,14 @@ class SecurityIntelligenceService:
             store, worker_yara, file_sha256, analysis_id
         )
         engine_verdicts["yara"] = yara_result
-        if yara_result.status == EngineStatus.ERROR.value:
-            limitations.append(f"yara: {yara_result.error}")
+        if yara_result.status in (
+            EngineStatus.ERROR.value,
+            EngineStatus.PARTIAL_ANALYSIS.value,
+        ):
+            limitations.append(
+                f"yara: {yara_result.status}"
+                + (f" ({yara_result.error})" if yara_result.error else "")
+            )
         elif yara_result.status in (
             EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
             EngineStatus.DISABLED.value,
