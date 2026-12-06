@@ -805,7 +805,7 @@ class ReportGenerator:
         )
         if result.ml_result is not None and (
             result.ml_result.report_only
-            or not result.ml_result.enforcement_eligible
+            or result.ml_result.enforcement_eligible is False
         ):
             story.append(
                 Paragraph(
