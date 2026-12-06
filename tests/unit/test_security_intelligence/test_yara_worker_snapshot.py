@@ -205,7 +205,9 @@ def test_api_snapshot_exports_active_rules_and_the_canonical_manifest(monkeypatc
         source=source,
         namespace=row.namespace,
     )
-    manager = SimpleNamespace(get_rule=lambda identity: managed_rule if identity == rule_id else None)
+    manager = SimpleNamespace(
+        get_rule=lambda identity: managed_rule if identity == rule_id else None
+    )
     exported = {
         "id": rule_id,
         "name": row.name,
