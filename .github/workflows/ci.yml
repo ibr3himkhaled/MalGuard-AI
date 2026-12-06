@@ -212,6 +212,7 @@ jobs:
         run: |
           python -m pytest tests/ -q \
             -m "not requires_model_artifacts and not requires_external_corpus" \
+            --durations=30 \
             --cov=malguard --cov=config --cov-branch
       - name: Coverage report
         if: always() && hashFiles('.coverage') != ''

@@ -402,20 +402,32 @@ def required_feature_keys() -> frozenset[str]:
 
 
 def _ensure_thrember_signify_compatibility() -> None:
-    """Expose Signify's moved SignedPEFile import for the frozen wheel.
+    """Bridge the legacy Signify names used by the frozen thrember wheel.
 
     The vendored thrember 0.1.0 wheel imports SignedPEFile from
-    signify.authenticode, while current Signify releases export it from
-    signify.authenticode.signed_file. Keep the wheel byte-for-byte unchanged
-    and provide the legacy module attribute only when it is missing.
-    Both names then reference the exact same class.
+    signify.authenticode and calls iter_signed_datas(). Current Signify
+    releases moved the class to signify.authenticode.signed_file and renamed
+    that iterator to iter_embedded_signatures(). Keep the wheel byte-for-byte
+    unchanged while restoring only those missing legacy names.
     """
     import signify.authenticode as authenticode
 
-    if not hasattr(authenticode, "SignedPEFile"):
+    signed_pe_file = getattr(authenticode, "SignedPEFile", None)
+    if signed_pe_file is None:
         from signify.authenticode.signed_file import SignedPEFile
 
-        setattr(authenticode, "SignedPEFile", SignedPEFile)
+        signed_pe_file = SignedPEFile
+        setattr(authenticode, "SignedPEFile", signed_pe_file)
+
+    if not hasattr(signed_pe_file, "iter_signed_datas"):
+        iterator = getattr(signed_pe_file, "iter_embedded_signatures", None)
+        if iterator is None:
+            raise RuntimeError(
+                "Installed Signify exposes neither iter_signed_datas nor "
+                "iter_embedded_signatures; Authenticode feature extraction "
+                "cannot run safely."
+            )
+        setattr(signed_pe_file, "iter_signed_datas", iterator)
 
 
 def _get_extractor():

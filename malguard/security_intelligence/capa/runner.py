@@ -454,8 +454,6 @@ class CapaRunner:
         processes it spawned) is killed so the parent can regain control
         instead of blocking forever on ``Popen.communicate()``.
         """
-        import time
-
         start = time.time()
 
         # Build argument array - never shell=True.
