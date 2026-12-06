@@ -166,10 +166,26 @@ incident happened.
 
 ---
 
-## Layout
+## Repository layout
 
-```
-malguard/
+| Path | Purpose |
+| --- | --- |
+| `malguard/` | Application package: API, analysis, execution, database, dashboard, ML and security |
+| `config/` | Runtime settings and database-target resolution |
+| `desktop/` / `frontend/` | Desktop shell and React frontend |
+| `scripts/` | Maintainer, audit, quality, dataset, evaluation and training utilities |
+| `scripts/training/legacy/` | Historical training scripts retained for reference |
+| `notebooks/training/` | Historical Colab/Jupyter training notebooks; not production entrypoints |
+| `tests/` | Unit, integration and regression suites |
+| `docs/` | Project documentation, runbooks, audits and evidence (start at [docs/README.md](docs/README.md)) |
+| `packaging/` | Desktop and application packaging resources |
+| `artifacts/` | Pinned vendored assets and build inputs; preserve the Docker-required thrember wheel |
+| `experiments/` / `evaluation_results/` | Registered experiment evidence and evaluation outputs |
+| `patches/` | Runtime compatibility patches used by the container build |
+| `demo/` / `tools/` / `src/` | Demonstrations, supporting tools and compatibility/source modules |
+
+The root also retains the documented application entrypoints (`main.py`,
+`run.py`, and `run_gui.bat`) and toolchain-required configuration files.malguard/
   api/          FastAPI app, routers, health, container entrypoint
   analysis/     feature extraction and scoring
   execution/    out-of-process worker pool and its lifecycle
