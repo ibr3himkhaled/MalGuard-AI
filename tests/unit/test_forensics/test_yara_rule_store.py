@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select
 
+from config.settings import settings
 from malguard.db.models.yara_rule import YaraRule
 from malguard.db.session import session_scope
 from malguard.forensics.yara_rules import yara_rule_store
@@ -373,5 +374,6 @@ def test_test_rule_without_fixture_does_not_create_placeholder(monkeypatch):
         namespace="N", version="1.0.0", source=VALID_SOURCE, owner=owner,
     )
     monkeypatch.delenv("MALGUARD_YARA_FIXTURE_DIR", raising=False)
+    monkeypatch.setattr(settings, "yara_fixture_dir", "")
     with pytest.raises(FileNotFoundError, match="no YARA test was run"):
         yara_rule_store.test_rule(str(rule.id), owner=owner, fixture_id="missing")
