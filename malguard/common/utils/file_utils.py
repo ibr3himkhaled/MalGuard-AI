@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import os
 import shutil
-import stat
 import tarfile
 import tempfile
 import time
 import zipfile
 from pathlib import Path
+from stat import S_IFLNK
 from typing import IO
 
 
@@ -117,7 +117,7 @@ def safe_extract_zip(
                 member.filename, member.file_size, max_member_bytes=max_member_bytes
             )
             mode = (member.external_attr >> 16) & 0o170000
-            if mode == stat.S_IFLNK:
+            if mode == S_IFLNK:
                 raise ValueError(
                     f"ZIP symlink members are not supported: {member.filename!r}"
                 )
