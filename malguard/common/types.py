@@ -420,7 +420,7 @@ class DatasetHealthReport:
     #: row-level duplication see ``row_duplicate_percent``.
     duplicate_percent: float
     class_balance: float
-    missing_values_pct: float
+    missing_values_pct: float | None
     warnings: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     #: M9.1. Physical rows, including repeated records.
