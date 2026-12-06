@@ -167,11 +167,16 @@ class ReportGenerator:
                 self.styles["Normal"],
             ),
         ]
+        if result.status == "failed":
+            story.append(
+                Paragraph("Analysis status: FAILED", self.styles["Normal"])
+            )
         if result.verdict in {"failed", "inconclusive"}:
             story.append(
                 Paragraph(
                     "No malware verdict was reached for this file. This is not a clean "
-                    "result and must not be read as 'not malicious'.",
+                    "result and is not an absence of risk; it must not be read as "
+                    "'not malicious'.",
                     self.styles["Normal"],
                 )
             )
@@ -286,7 +291,7 @@ class ReportGenerator:
             if not result.ml_result.enforcement_eligible:
                 story.append(
                     Paragraph(
-                        "<b>Advisory model output.</b> "
+                        "<b>Advisory model output (report-only).</b> "
                         + _text(
                             result.ml_result.enforcement_reason
                             or "This model is not approved for enforcement."

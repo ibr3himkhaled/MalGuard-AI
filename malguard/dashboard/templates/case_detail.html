@@ -1,6 +1,17 @@
 {% extends "base.html" %}
 {% from "_macros.html" import status_pill %}
 {% block title %}Case {{ case.case_id }}{% endblock %}
+
+{% block extra_scripts %}
+<script nonce="{{ csp_nonce(request) }}">
+document.querySelectorAll('form[data-confirm-message]').forEach((form) => {
+    form.addEventListener('submit', (event) => {
+        const message = form.dataset.confirmMessage || 'Are you sure?';
+        if (!window.confirm(message)) event.preventDefault();
+    });
+});
+</script>
+{% endblock %}
 {% block nav_cases %}active{% endblock %}
 {% block content %}
 <div class="space-y-6">
@@ -59,7 +70,7 @@
                     <div class="font-medium text-surface-900 truncate max-w-md">{{ aid }}</div>
                 </div>
                 <a href="/dashboard/analysis/{{ aid }}" class="text-xs text-surface-500 hover:text-brand-600 underline">View analysis</a>
-                <form method="POST" action="/api/v1/cases/{{ case.case_id }}/analyses/{{ aid }}" onsubmit="return confirm('Remove this analysis from the case?')">
+                <form method="POST" action="/api/v1/cases/{{ case.case_id }}/analyses/{{ aid }}" data-confirm-message="Remove this analysis from the case?">
                     <input type="hidden" name="_method" value="DELETE">
                     <button type="submit" class="text-xs text-red-600 hover:bg-red-50 px-2 py-1 rounded">Remove</button>
                 </form>
