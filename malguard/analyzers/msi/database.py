@@ -1640,7 +1640,6 @@ class CustomActionInventory:
     execute_rows_invalid: int = 0
     execute_rows_truncated: bool = False
     execute_rows: list[dict[str, object]] = field(default_factory=list)
-    execute_rows_truncated: bool = False
     execute_rows_truncated_sample: bool = False
     execute_resolved_rows: int = 0
     execute_unresolved_rows: int = 0

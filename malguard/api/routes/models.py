@@ -498,51 +498,50 @@ async def select_algorithm_for_route(
 
 @router.get("/candidates/{name}/{version}/verify")
 async def verify_candidate_artifact(name: str, version: str):
-    """Load one exact candidate and report whether it can actually be executed.
+    """Verify and load one exact candidate through the integrity-checked registry.
 
-    Used by the GUI's 'verify' action. A failure names the real reason instead
-    of silently falling back to another model.
+    This operation is administrator-only in the centralized access policy.
+    A fresh registry deliberately bypasses its model cache so every invocation
+    verifies the artifact bytes and sidecar binding before deserialization.
     """
-    from pathlib import Path
-
-    from config.settings import settings
-
-    base = Path(settings.model_dir)
-    artifact = base / f"{name}_v{version}.joblib"
-    sidecar = base / f"{name}_v{version}.json"
-    if not artifact.is_file():
-        raise HTTPException(status_code=404, detail=f"artifact for {name} v{version} not found")
-    if not sidecar.is_file():
-        raise HTTPException(status_code=404, detail=f"sidecar for {name} v{version} not found")
     try:
-        import json
-
-        import joblib
-
-        meta = json.loads(sidecar.read_text(encoding="utf-8-sig"))
-        model = joblib.load(artifact)
-        # Some XGBoost artifacts are stored as a {"estimator": ...} envelope.
-        if isinstance(model, dict):
-            model = model.get("estimator") or model
-        expected = len(meta.get("feature_names") or [])
+        verifier = ModelRegistry(
+            model_dir=registry.model_dir,
+            production=True,
+            create=False,
+        )
+        record = verifier.load(name, version)
+        if record is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"artifact for {name} v{version} not found",
+            )
+        model = record.model
+        expected = len(record.feature_names or [])
         vector = (
             len(model.feature_names)
             if getattr(model, "feature_names", None)
             else getattr(model, "n_features_in_", None)
         )
+    except HTTPException:
+        raise
+    except ModelLifecycleError as exc:
+        _http_error(exc)
     except Exception as exc:
+        # Avoid returning local filesystem paths, sidecar contents or parser
+        # exception text to the API caller.
         raise HTTPException(
             status_code=422,
-            detail=f"{name} v{version} could not be loaded: {type(exc).__name__}: {exc}",
-        )
+            detail=f"{name} v{version} could not be verified ({type(exc).__name__})",
+        ) from exc
     return {
-        "name": name,
-        "version": version,
+        "name": record.name,
+        "version": record.version,
         "loadable": True,
         "feature_count": expected,
         "estimator_feature_count": int(vector) if vector is not None else None,
         "schema_matches": vector is None or int(vector) == expected,
-        "report_only": bool(meta.get("report_only") or False),
+        "report_only": record.report_only,
     }
 
 

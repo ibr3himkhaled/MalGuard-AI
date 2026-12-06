@@ -824,15 +824,20 @@ class ModelRegistry:
         return artifact_bytes, actual_digest
 
     def load(self, name: str, version: str = "latest") -> ModelRecord | None:
+        # Validate identities before using request-derived strings in globbing,
+        # cache keys or filesystem paths. Exact loads also reject symlinks that
+        # resolve outside the configured model directory.
+        name = _safe_identifier(name, "model name")
+        if version == "latest":
+            return self._load_latest(name)
+
+        version = _safe_identifier(version, "model version")
         cache_key = f"{name}:{version}"
         if cache_key in self._cache:
             return self._cache[cache_key]
 
-        if version == "latest":
-            return self._load_latest(name)
-
-        model_path = self.model_dir / f"{name}_v{version}.joblib"
-        if not model_path.exists():
+        _, model_path = self._model_paths(ModelIdentity(name=name, version=version))
+        if not model_path.is_file():
             return None
 
         metadata = self._load_metadata(model_path)
