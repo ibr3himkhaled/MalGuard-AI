@@ -2,12 +2,37 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import tarfile
 import tempfile
 import time
 import zipfile
 from pathlib import Path
 from typing import IO
+
+
+MAX_ARCHIVE_MEMBERS = 100_000
+MAX_ARCHIVE_TOTAL_BYTES = 20 * 1024**3
+MAX_ARCHIVE_MEMBER_BYTES = 4 * 1024**3
+
+
+def _validate_archive_limits(
+    *, max_members: int, max_total_bytes: int, max_member_bytes: int
+) -> None:
+    if max_members <= 0 or max_total_bytes < 0 or max_member_bytes < 0:
+        raise ValueError("archive extraction limits must be positive/non-negative")
+
+
+def _check_archive_member_size(
+    name: str, size: int, *, max_member_bytes: int
+) -> None:
+    if size < 0:
+        raise ValueError(f"archive member has a negative uncompressed size: {name!r}")
+    if size > max_member_bytes:
+        raise ValueError(
+            f"archive member exceeds uncompressed size limit "
+            f"({size} > {max_member_bytes}): {name!r}"
+        )
 
 
 def _refuse_unsafe_member(name: str, dest_root: Path) -> Path:
@@ -64,20 +89,72 @@ def clean_temp_dir(path: Path) -> None:
         shutil.rmtree(str(path), ignore_errors=True)
 
 
-def safe_extract_zip(archive: Path, dest_dir: Path) -> None:
-    """Extract ``archive`` into ``dest_dir``, refusing escaping members."""
+def safe_extract_zip(
+    archive: Path,
+    dest_dir: Path,
+    *,
+    max_members: int = MAX_ARCHIVE_MEMBERS,
+    max_total_bytes: int = MAX_ARCHIVE_TOTAL_BYTES,
+    max_member_bytes: int = MAX_ARCHIVE_MEMBER_BYTES,
+) -> None:
+    """Extract a ZIP archive with path, member-count and size limits."""
+    _validate_archive_limits(
+        max_members=max_members,
+        max_total_bytes=max_total_bytes,
+        max_member_bytes=max_member_bytes,
+    )
     dest_root = dest_dir.resolve()
+    total_bytes = 0
     with zipfile.ZipFile(archive) as zf:
-        for member in zf.infolist():
+        members = zf.infolist()
+        if len(members) > max_members:
+            raise ValueError(
+                f"archive exceeds member-count limit ({len(members)} > {max_members})"
+            )
+        for member in members:
             _refuse_unsafe_member(member.filename, dest_root)
+            _check_archive_member_size(
+                member.filename, member.file_size, max_member_bytes=max_member_bytes
+            )
+            mode = (member.external_attr >> 16) & 0o170000
+            if mode == stat.S_IFLNK:
+                raise ValueError(
+                    f"ZIP symlink members are not supported: {member.filename!r}"
+                )
+            total_bytes += member.file_size
+            if total_bytes > max_total_bytes:
+                raise ValueError(
+                    "archive exceeds total uncompressed size limit "
+                    f"({total_bytes} > {max_total_bytes})"
+                )
         zf.extractall(dest_root)
 
 
-def safe_extract_tar(archive: Path, dest_dir: Path) -> None:
-    """Extract ``archive`` into ``dest_dir``, refusing escaping members/links."""
+def safe_extract_tar(
+    archive: Path,
+    dest_dir: Path,
+    *,
+    max_members: int = MAX_ARCHIVE_MEMBERS,
+    max_total_bytes: int = MAX_ARCHIVE_TOTAL_BYTES,
+    max_member_bytes: int = MAX_ARCHIVE_MEMBER_BYTES,
+) -> None:
+    """Extract a TAR archive with path, link, member-count and size limits."""
+    _validate_archive_limits(
+        max_members=max_members,
+        max_total_bytes=max_total_bytes,
+        max_member_bytes=max_member_bytes,
+    )
     dest_root = dest_dir.resolve()
     with tarfile.open(archive, "r:*") as tar:
-        for member in tar.getmembers():
+        members = []
+        total_bytes = 0
+        # Stream headers and enforce the entry cap before retaining an
+        # unbounded getmembers() list in memory.
+        for member in tar:
+            if len(members) >= max_members:
+                raise ValueError(
+                    f"archive exceeds member-count limit ({len(members) + 1} > {max_members})"
+                )
             target = _refuse_unsafe_member(member.name, dest_root)
             if member.issym():
                 _refuse_unsafe_member(member.linkname, target.parent)
@@ -87,11 +164,21 @@ def safe_extract_tar(archive: Path, dest_dir: Path) -> None:
                 raise ValueError(
                     f"unsupported special file in archive: {member.name!r}"
                 )
-        # Python 3.11.4+ also strips setuid/setgid bits and unsafe links.
+            if member.isfile():
+                _check_archive_member_size(
+                    member.name, member.size, max_member_bytes=max_member_bytes
+                )
+                total_bytes += member.size
+                if total_bytes > max_total_bytes:
+                    raise ValueError(
+                        "archive exceeds total uncompressed size limit "
+                        f"({total_bytes} > {max_total_bytes})"
+                    )
+            members.append(member)
         if hasattr(tarfile, "data_filter"):
-            tar.extractall(dest_root, filter="data")
+            tar.extractall(dest_root, members=members, filter="data")
         else:
-            tar.extractall(dest_root)
+            tar.extractall(dest_root, members=members)
 
 
 def cleanup_orphaned_uploads(
