@@ -146,3 +146,62 @@ def test_sample_path_with_spaces_is_one_argument(tmp_path, monkeypatch):
     assert result.status is CapaStatus.COMPLETED_NO_FINDINGS
     assert captured["cmd"][-1] == str(sample.resolve())
     assert captured["cwd"] is not None
+
+
+def test_capa_output_is_capped_while_pipes_are_drained(monkeypatch):
+    import io
+
+    class FakeProc:
+        pid = 4242
+        returncode = 0
+
+        def __init__(self):
+            self.stdout = io.BytesIO(b"x" * 100_000)
+            self.stderr = io.BytesIO(b"y" * 100_000)
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            raise AssertionError("normal bounded-output test must not kill process")
+
+    proc = FakeProc()
+    monkeypatch.setattr(runner_module.subprocess, "Popen", lambda *a, **k: proc)
+
+    runner = CapaRunner(
+        capa_binary=__file__,
+        rules_dir=None,
+        max_output_bytes=4096,
+    )
+    result = runner._execute_capa("C:/samples/noisy.exe")
+
+    assert result.status is CapaStatus.ERROR
+    assert result.error == "capa output exceeded size limit"
+    assert result.limitations == ["capa output truncated: too large"]
+
+
+def test_capa_output_cap_applies_across_both_pipes():
+    import io
+
+    class FakeProc:
+        pid = 4242
+        returncode = 0
+        stdout = io.BytesIO(b"{}")
+        stderr = io.BytesIO(b"z" * 200)
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            raise AssertionError("normal bounded-output test must not kill process")
+
+    runner = CapaRunner(
+        capa_binary=__file__,
+        rules_dir=None,
+        max_output_bytes=100,
+    )
+    stdout, stderr, exceeded, timed_out = runner._capture_process_output(FakeProc())
+
+    assert len(stdout.encode("utf-8")) + len(stderr.encode("utf-8")) == 100
+    assert exceeded is True
+    assert timed_out is False

@@ -15,10 +15,13 @@ from config.settings import settings
 from malguard.core.exceptions import QueueAtCapacity
 from malguard.execution.executor import analysis_executor
 from malguard.security.upload_admission import (
+    BOUNDED_UPLOAD_PATHS,
     MULTIPART_OVERHEAD_BYTES,
     UploadAdmission,
+    _is_upload_request,
     upload_admission,
 )
+from starlette.requests import Request
 
 
 @pytest.fixture(autouse=True)
@@ -120,3 +123,32 @@ def test_analysis_refusal_after_ingestion_releases_the_upload_slot(
     # The upload slot is released on the response path even though the body
     # was fully ingested and the analysis reservation was refused.
     assert upload_admission.in_flight == 0
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/security-intelligence/yara/scan",
+        "/api/v1/security-intelligence/ioc/extract",
+        "/api/v1/security-intelligence/capa/scan",
+    ],
+)
+def test_security_intelligence_upload_paths_are_bounded_when_content_type_is_wrong(
+    path: str,
+) -> None:
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": path,
+            "headers": [(b"content-type", b"application/octet-stream")],
+            "query_string": b"",
+            "scheme": "http",
+            "server": ("testserver", 80),
+            "client": ("127.0.0.1", 12345),
+            "http_version": "1.1",
+        }
+    )
+
+    assert path in BOUNDED_UPLOAD_PATHS
+    assert _is_upload_request(request)

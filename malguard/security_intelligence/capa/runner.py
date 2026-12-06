@@ -20,6 +20,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from enum import Enum
@@ -305,6 +306,136 @@ class CapaRunner:
         result.file_sha256 = result.file_sha256 or file_sha256
         return result
 
+    def _capture_process_output(
+        self, proc: subprocess.Popen[bytes]
+    ) -> tuple[str, str, bool, bool]:
+        """Drain child pipes while retaining at most max_output_bytes total.
+
+        communicate() buffers all output before it returns, making a post-hoc
+        size check ineffective. Dedicated drain threads keep both pipes moving
+        while a shared byte budget caps retained memory. Excess bytes are
+        discarded, but draining continues until process exit or timeout.
+        """
+        stdout_stream = getattr(proc, "stdout", None)
+        stderr_stream = getattr(proc, "stderr", None)
+
+        # Compatibility for lightweight Popen test doubles. A real Popen
+        # launched below always supplies both byte pipes.
+        if stdout_stream is None or stderr_stream is None:
+            try:
+                stdout, stderr = proc.communicate(timeout=self.timeout_seconds)
+                stdout_text = (
+                    stdout.decode("utf-8", errors="replace")
+                    if isinstance(stdout, bytes)
+                    else str(stdout or "")
+                )
+                stderr_text = (
+                    stderr.decode("utf-8", errors="replace")
+                    if isinstance(stderr, bytes)
+                    else str(stderr or "")
+                )
+                exceeded = (
+                    len(stdout_text.encode("utf-8"))
+                    + len(stderr_text.encode("utf-8"))
+                    > self.max_output_bytes
+                )
+                return stdout_text, stderr_text, exceeded, False
+            except subprocess.TimeoutExpired:
+                self._kill_process_tree(proc)
+                try:
+                    proc.communicate(timeout=5.0)
+                except subprocess.TimeoutExpired:
+                    pass
+                return "", "", False, True
+
+        retained: dict[str, list[bytes]] = {"stdout": [], "stderr": []}
+        state = {"bytes": 0, "exceeded": False}
+        lock = threading.Lock()
+        output_limit = max(0, int(self.max_output_bytes))
+
+        def drain(name: str, stream) -> None:
+            while True:
+                chunk = stream.read(64 * 1024)
+                if not chunk:
+                    break
+                if isinstance(chunk, str):
+                    chunk = chunk.encode("utf-8", errors="replace")
+                with lock:
+                    remaining = max(0, output_limit - state["bytes"])
+                    if remaining:
+                        captured = chunk[:remaining]
+                        retained[name].append(captured)
+                        state["bytes"] += len(captured)
+                    if len(chunk) > remaining:
+                        state["exceeded"] = True
+
+        readers = [
+            threading.Thread(
+                target=drain,
+                args=("stdout", stdout_stream),
+                name="malguard-capa-stdout",
+                daemon=True,
+            ),
+            threading.Thread(
+                target=drain,
+                args=("stderr", stderr_stream),
+                name="malguard-capa-stderr",
+                daemon=True,
+            ),
+        ]
+        for reader in readers:
+            reader.start()
+
+        timed_out = False
+        try:
+            proc.wait(timeout=self.timeout_seconds)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            self._kill_process_tree(proc)
+            try:
+                proc.wait(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+                try:
+                    proc.wait(timeout=5.0)
+                except subprocess.TimeoutExpired:
+                    pass
+
+        # Bounded joins prevent shutdown hangs if a descendant unexpectedly
+        # keeps a pipe descriptor open after its parent exits.
+        for reader in readers:
+            reader.join(timeout=5.0)
+
+        for stream in (stdout_stream, stderr_stream):
+            try:
+                stream.close()
+            except OSError:
+                pass
+
+        stdout_text = b"".join(retained["stdout"]).decode("utf-8", errors="replace")
+        stderr_text = b"".join(retained["stderr"]).decode("utf-8", errors="replace")
+        return stdout_text, stderr_text, state["exceeded"], timed_out
+
+    @staticmethod
+    def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
+        """Kill capa and all descendants, falling back to the direct child."""
+        try:
+            parent = psutil.Process(proc.pid)
+            for child in parent.children(recursive=True):
+                try:
+                    child.kill()
+                except psutil.Error:
+                    pass
+            parent.kill()
+        except psutil.Error:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
     def _execute_capa(
         self,
         file_path: str,
@@ -357,9 +488,6 @@ class CapaRunner:
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 cwd=self.work_dir,
                 env=env,
             )
@@ -371,31 +499,10 @@ class CapaRunner:
                 limitations=["capa binary missing"],
             )
 
-        try:
-            stdout, stderr = proc.communicate(timeout=self.timeout_seconds)
-        except subprocess.TimeoutExpired:
-            # Kill the entire process tree: capa.exe plus any Java child
-            # processes it spawned.  subprocess.run() / Popen.kill() only
-            # kills the direct child, so Java can survive and keep stdout
-            # open, which would block communicate() forever.
-            try:
-                parent = psutil.Process(proc.pid)
-                children = parent.children(recursive=True)
-                for child in children:
-                    try:
-                        child.kill()
-                    except psutil.NoSuchProcess:
-                        pass
-                parent.kill()
-            except psutil.NoSuchProcess:
-                pass
-            # Drain any remaining output so the pipe closes cleanly.
-            try:
-                stdout, stderr = proc.communicate(timeout=5.0)
-            except subprocess.TimeoutExpired:
-                stdout, stderr = "", ""
+        stdout, stderr, output_exceeded, timed_out = self._capture_process_output(proc)
+        runtime_ms = (time.time() - start) * 1000
 
-            runtime_ms = (time.time() - start) * 1000
+        if timed_out:
             return CapaResult(
                 status=CapaStatus.TIMEOUT,
                 file_path=file_path,
@@ -404,11 +511,7 @@ class CapaRunner:
                 limitations=["capa execution timed out"],
             )
 
-        runtime_ms = (time.time() - start) * 1000
-
-        # Check output size. ``stdout`` is the text returned by communicate();
-        # ``proc.stdout`` is the (closed) TextIOWrapper, not the content.
-        if len(stdout.encode("utf-8")) > self.max_output_bytes:
+        if output_exceeded:
             return CapaResult(
                 status=CapaStatus.ERROR,
                 file_path=file_path,

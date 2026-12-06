@@ -39,6 +39,9 @@ BOUNDED_UPLOAD_PATHS = frozenset(
     {
         "/api/v1/analyze/upload",
         "/api/v1/analyze/analyze",
+        "/api/v1/security-intelligence/yara/scan",
+        "/api/v1/security-intelligence/ioc/extract",
+        "/api/v1/security-intelligence/capa/scan",
     }
 )
 
