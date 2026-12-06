@@ -284,18 +284,41 @@ async def change_password(payload: PasswordChangeRequest, request: Request) -> R
                 "error": "invalid_credentials",
             },
         )
+    # Validate before revoking anything so a weak replacement password cannot
+    # sign the user out or invalidate bearer tokens without changing credentials.
     try:
-        await asyncio.to_thread(user_store.set_password, principal.user_id, payload.new_password)
+        user_store.validate_password(payload.new_password)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    _audit("auth.password_changed", username=principal.username)
 
-    # A password change must not leave stolen credentials alive. Revoke the
-    # caller's own session and every bearer token so the client signs in again.
-    revoked = await asyncio.to_thread(session_store.revoke_for_user, principal.user_id)
-    tokens_revoked = await asyncio.to_thread(
-        api_token_store.revoke_for_user, principal.user_id
-    )
+    # Revoke bearer tokens and sessions before changing the password. If a
+    # revocation store is unavailable, fail closed and keep the old password.
+    try:
+        tokens_revoked = await asyncio.to_thread(
+            api_token_store.revoke_for_user, principal.user_id
+        )
+        revoked = await asyncio.to_thread(
+            session_store.revoke_for_user, principal.user_id
+        )
+        updated = await asyncio.to_thread(
+            user_store.set_password, principal.user_id, payload.new_password
+        )
+    except Exception as exc:  # noqa: BLE001 - security boundary must fail closed
+        logger.error(
+            "Password-change credential revocation failed (%s)",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Credential revocation is temporarily unavailable; "
+                "password was not changed."
+            ),
+        ) from exc
+
+    if not updated:
+        raise HTTPException(status_code=404, detail="User no longer exists.")
+    _audit("auth.password_changed", username=principal.username)
     result = JSONResponse(
         status_code=200,
         content={
