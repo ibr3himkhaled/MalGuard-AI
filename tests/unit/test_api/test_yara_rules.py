@@ -167,16 +167,24 @@ def test_list_rule_versions(client):
     assert body[0]["version"] == "1.0.0"
 
 
-def test_test_rule(client):
+def test_test_rule_without_configured_fixture_returns_not_found(
+    client, monkeypatch
+):
+    from config.settings import settings
+
     payload = _rule_payload()
     create = client.post("/api/v1/yara/rules", json=payload)
     assert create.status_code == 201, create.text
     rule_id = create.json()["id"]
+    monkeypatch.delenv("MALGUARD_YARA_FIXTURE_DIR", raising=False)
+    monkeypatch.setattr(settings, "yara_fixture_dir", "")
 
-    r = client.post(f"/api/v1/yara/rules/{rule_id}/test", json={"fixture_id": "fix-1"})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["fixture_id"] == "fix-1"
+    response = client.post(
+        f"/api/v1/yara/rules/{rule_id}/test",
+        json={"fixture_id": "fix-1"},
+    )
+    assert response.status_code == 404, response.text
+    assert "no yara test was run" in response.json()["detail"].lower()
 
 
 def test_get_test_not_found(client):
@@ -257,20 +265,6 @@ def test_rollback_returns_not_implemented_instead_of_claiming_success(client):
     assert response.status_code == 501, response.text
     assert "no rollback was performed" in response.json()["detail"].lower()
 
-
-
-def test_yara_test_without_fixture_returns_explicit_not_run(client, monkeypatch):
-    create = client.post("/api/v1/yara/rules", json=_rule_payload())
-    assert create.status_code == 201, create.text
-    rule_id = create.json()["id"]
-    monkeypatch.delenv("MALGUARD_YARA_FIXTURE_DIR", raising=False)
-
-    response = client.post(
-        f"/api/v1/yara/rules/{rule_id}/test",
-        json={"fixture_id": "missing"},
-    )
-    assert response.status_code == 404, response.text
-    assert "no yara test was run" in response.json()["detail"].lower()
 
 
 def test_yara_test_returns_completed_state_and_null_ground_truth_metrics(
