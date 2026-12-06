@@ -262,7 +262,7 @@ class BaseDatasetAdapter(ABC):
             benign_count=d_neg,
             duplicate_percent=dup_pct,
             class_balance=balance,
-            missing_values_pct=0.0,
+            missing_values_pct=lab.missing_values_pct,
             warnings=warnings,
             errors=errors,
             total_rows=total,
