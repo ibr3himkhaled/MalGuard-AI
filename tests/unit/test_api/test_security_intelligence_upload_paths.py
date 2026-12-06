@@ -252,6 +252,8 @@ class UploadPathContainmentTests(unittest.TestCase):
             self.routes._si_cleanup_temp_upload(path)
 
     def test_streamed_upload_size_limit_removes_partial_temp_file(self) -> None:
+        from malguard.core.exceptions import FileTooLarge
+
         original_limit = self.routes.settings.max_upload_bytes
         self.routes.settings.max_upload_bytes = 4
         upload = _Upload("too-large.bin", b"12345")
@@ -261,7 +263,7 @@ class UploadPathContainmentTests(unittest.TestCase):
                     asyncio.run(
                         self.routes._si_write_upload("malguard_rejected_", upload)
                     )
-            self.assertFalse(self.temp_parent.exists())
+            self.assertEqual(list(self.temp_parent.iterdir()), [])
         finally:
             self.routes.settings.max_upload_bytes = original_limit
 
