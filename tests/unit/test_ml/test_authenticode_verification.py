@@ -13,12 +13,19 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from signify.authenticode.signed_file import SignedPEFile
 
 from malguard.analyzers.pe.raw_record import (
     _authenticode,
     _common_name,
     _signer_subject,
 )
+
+
+def test_signify_pe_parser_import_is_available() -> None:
+    assert callable(SignedPEFile)
+
+
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
