@@ -123,3 +123,47 @@ def test_safe_extract_tar_refuses_escaping_hardlink(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="escapes destination"):
         safe_extract_tar(_tar_with(tmp_path, link), dest)
     assert not (tmp_path / "outside").exists()
+
+
+
+def test_safe_extract_zip_rejects_uncompressed_size_over_limit(tmp_path: Path) -> None:
+    dest = tmp_path / "out"
+    dest.mkdir()
+    with pytest.raises(ValueError, match="total uncompressed size limit"):
+        safe_extract_zip(_zip_with(tmp_path, "large.txt"), dest, max_total_bytes=4)
+    assert list(dest.iterdir()) == []
+
+
+def test_safe_extract_zip_rejects_too_many_members(tmp_path: Path) -> None:
+    archive = tmp_path / "many.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("one.txt", b"1")
+        zf.writestr("two.txt", b"2")
+    dest = tmp_path / "out"
+    dest.mkdir()
+    with pytest.raises(ValueError, match="member-count limit"):
+        safe_extract_zip(archive, dest, max_members=1)
+    assert list(dest.iterdir()) == []
+
+
+def test_safe_extract_tar_rejects_uncompressed_size_over_limit(tmp_path: Path) -> None:
+    dest = tmp_path / "out"
+    dest.mkdir()
+    archive = _tar_with(tmp_path, tarfile.TarInfo("large.txt"))
+    with pytest.raises(ValueError, match="total uncompressed size limit"):
+        safe_extract_tar(archive, dest, max_total_bytes=4)
+    assert list(dest.iterdir()) == []
+
+
+def test_safe_extract_tar_rejects_too_many_members(tmp_path: Path) -> None:
+    archive = tmp_path / "many.tar"
+    with tarfile.open(archive, "w") as tar:
+        for name in ("one.txt", "two.txt"):
+            info = tarfile.TarInfo(name)
+            info.size = 1
+            tar.addfile(info, io.BytesIO(b"x"))
+    dest = tmp_path / "out"
+    dest.mkdir()
+    with pytest.raises(ValueError, match="member-count limit"):
+        safe_extract_tar(archive, dest, max_members=1)
+    assert list(dest.iterdir()) == []
