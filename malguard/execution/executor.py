@@ -2657,10 +2657,9 @@ class AnalysisExecutor:
 
         The subtype detector requires both the COFF machine and an observed CLR
         directory size. Some extractor/legacy feature payloads omit one of those
-        keys even though the file header is readable. In that case, inspect only
-        the PE headers with pefile: the COM_DESCRIPTOR directory is index 14 in
-        the PE optional header and maps to the dd_15_size feature (the raw feature
-        record prepends one relocation-metadata slot).
+        keys even though the file header is readable. In that case, read only the
+        bounded DOS, COFF and optional headers: the COM_DESCRIPTOR directory is
+        index 14 in the optional header and maps to the dd_15_size feature.
 
         This fallback is for display/refusal explanation only. It never creates
         model features and never makes an otherwise ineligible model routable.
@@ -2678,20 +2677,58 @@ class AnalysisExecutor:
             if not storage_path:
                 return PESubtype.UNKNOWN.value
 
-            import pefile
+            import struct
 
-            pe = pefile.PE(storage_path, fast_load=True)
-            try:
-                directories = pe.OPTIONAL_HEADER.DATA_DIRECTORY
-                if len(directories) <= 14:
+            with Path(storage_path).open("rb") as stream:
+                dos_header = stream.read(0x40)
+                if len(dos_header) < 0x40 or dos_header[:2] != b"MZ":
                     return PESubtype.UNKNOWN.value
-                observed = {
-                    "machine": int(pe.FILE_HEADER.Machine),
-                    CLR_HEADER_FEATURE: int(directories[14].Size),
-                }
-                return detect_pe_subtype(observed).subtype.value
-            finally:
-                pe.close()
+                pe_offset = struct.unpack_from("<I", dos_header, 0x3C)[0]
+                if pe_offset < 0x40 or pe_offset > 1_048_576:
+                    return PESubtype.UNKNOWN.value
+
+                stream.seek(pe_offset)
+                coff = stream.read(24)
+                if len(coff) != 24 or coff[:4] != b"PE\\0\\0":
+                    return PESubtype.UNKNOWN.value
+                machine = struct.unpack_from("<H", coff, 4)[0]
+                optional_size = struct.unpack_from("<H", coff, 20)[0]
+                if optional_size < 2 or optional_size > 4096:
+                    return PESubtype.UNKNOWN.value
+
+                optional = stream.read(optional_size)
+                if len(optional) != optional_size:
+                    return PESubtype.UNKNOWN.value
+                magic = struct.unpack_from("<H", optional, 0)[0]
+                if magic == 0x10B:
+                    number_of_directories_offset = 92
+                    directories_offset = 96
+                elif magic == 0x20B:
+                    number_of_directories_offset = 108
+                    directories_offset = 112
+                else:
+                    return PESubtype.UNKNOWN.value
+
+                required_size = directories_offset + (14 * 8) + 8
+                if (
+                    len(optional) < required_size
+                    or len(optional) < number_of_directories_offset + 4
+                ):
+                    return PESubtype.UNKNOWN.value
+                directory_count = struct.unpack_from(
+                    "<I", optional, number_of_directories_offset
+                )[0]
+                if directory_count <= 14:
+                    return PESubtype.UNKNOWN.value
+                clr_size = struct.unpack_from(
+                    "<I", optional, directories_offset + (14 * 8) + 4
+                )[0]
+
+            observed = {
+                "machine": machine,
+                CLR_HEADER_FEATURE: clr_size,
+            }
+            return detect_pe_subtype(observed).subtype.value
         except Exception:  # noqa: BLE001 - a naming failure must not fail the job
             logger.debug("PE subtype detection failed for this upload", exc_info=True)
             return "unknown"
