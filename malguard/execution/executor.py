@@ -2672,7 +2672,9 @@ class AnalysisExecutor:
             from malguard.ml.pe_subtypes import CLR_HEADER_FEATURE, PESubtype
 
             if "machine" in features and CLR_HEADER_FEATURE in features:
-                return detect_pe_subtype(features).subtype.value
+                detection = detect_pe_subtype(features)
+                if detection.is_known:
+                    return detection.subtype.value
             if not storage_path:
                 return PESubtype.UNKNOWN.value
 
