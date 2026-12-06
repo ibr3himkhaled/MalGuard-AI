@@ -27,9 +27,7 @@ try:
         analyze_script_file,
         analyze_script_language,  # noqa: F401 - import asserts the symbol exists
     )
-    from tests.conftest import requires_model_artifacts
-
-from mobile.script_inference import (
+    from mobile.script_inference import (
         RESULT_COMPLETED,
         RESULT_INCONCLUSIVE,
         RESULT_LIKELY_BENIGN,
