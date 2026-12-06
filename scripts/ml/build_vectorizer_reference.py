@@ -207,6 +207,11 @@ def vector_digest(vectors: np.ndarray) -> str:
 
 
 def build_reference() -> dict[str, Any]:
+    from malguard.ml.universal_features import (
+        _ensure_thrember_signify_compatibility,
+    )
+
+    _ensure_thrember_signify_compatibility()
     import thrember  # imported here so --check can report a clean error
 
     extractor = thrember.PEFeatureExtractor()
