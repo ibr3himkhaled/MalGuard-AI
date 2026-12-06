@@ -6,6 +6,8 @@ import tarfile
 import tempfile
 import time
 import zipfile
+from pathlib import Path
+from typing import IO
 
 
 MAX_ARCHIVE_MEMBERS = 100_000
