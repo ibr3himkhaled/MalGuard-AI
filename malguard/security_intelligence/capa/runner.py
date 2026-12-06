@@ -90,7 +90,11 @@ class CapaResult:
     def to_dict(self) -> dict[str, Any]:
         return {
             "status": self.status.value,
-            "file_path": self.file_path,
+            "file_path": (
+                Path(self.file_path.replace("\\", "/")).name
+                if self.file_path
+                else None
+            ),
             "file_format": self.file_format,
             "file_sha256": self.file_sha256,
             "capa_version": self.capa_version,
@@ -283,12 +287,12 @@ class CapaRunner:
             sample = sample.resolve(strict=True)
         except OSError:
             result.status = CapaStatus.ERROR
-            result.error = f"capa sample path does not exist: {sample}"
+            result.error = "capa sample path does not exist"
             result.limitations.append("sample unavailable at capa execution time")
             return result
         if not sample.is_file():
             result.status = CapaStatus.ERROR
-            result.error = f"capa sample path is not a file: {sample}"
+            result.error = "capa sample path is not a regular file"
             result.limitations.append("sample unavailable at capa execution time")
             return result
 
@@ -297,7 +301,7 @@ class CapaRunner:
             result = self._execute_capa(str(sample), file_sha256)
         except Exception as exc:  # noqa: BLE001
             result.status = CapaStatus.ERROR
-            result.error = f"{type(exc).__name__}: {exc}"
+            result.error = type(exc).__name__
             result.limitations.append("capa execution failed")
 
         # _execute_capa builds a fresh result; keep the caller's format and
@@ -525,7 +529,7 @@ class CapaRunner:
             return CapaResult(
                 status=CapaStatus.ERROR,
                 file_path=file_path,
-                error=f"capa exited with code {proc.returncode}: {stderr[:500]}",
+                error=f"capa exited with code {proc.returncode}",
                 runtime_ms=round(runtime_ms, 2),
                 limitations=["capa non-zero exit code"],
             )

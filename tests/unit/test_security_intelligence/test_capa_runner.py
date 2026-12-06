@@ -205,3 +205,50 @@ def test_capa_output_cap_applies_across_both_pipes():
     assert len(stdout.encode("utf-8")) + len(stderr.encode("utf-8")) == 100
     assert exceeded is True
     assert timed_out is False
+
+
+def test_capa_result_serialization_redacts_host_paths():
+    from malguard.security_intelligence.capa.runner import CapaResult
+
+    result = CapaResult(file_path=r"C:\ProgramData\MalGuard\temp\upload.exe")
+
+    assert result.to_dict()["file_path"] == "upload.exe"
+
+
+def test_capa_missing_sample_error_does_not_disclose_path(tmp_path):
+    missing = tmp_path / "private" / "sample.exe"
+    runner = CapaRunner(capa_binary=__file__, rules_dir=None)
+
+    result = runner.run(str(missing), "pe")
+
+    assert result.error == "capa sample path does not exist"
+    assert str(tmp_path) not in (result.error or "")
+    assert result.to_dict()["file_path"] == "sample.exe"
+
+
+def test_capa_nonzero_exit_does_not_return_child_stderr(monkeypatch):
+    import io
+
+    class FakeProc:
+        pid = 4242
+        returncode = 2
+
+        def __init__(self):
+            self.stdout = io.BytesIO(b"")
+            self.stderr = io.BytesIO(b"/srv/private/malguard/tmp/sample.exe: parser failed")
+
+        def wait(self, timeout=None):
+            return 2
+
+        def kill(self):
+            raise AssertionError("normal non-zero exit must not kill process")
+
+    proc = FakeProc()
+    monkeypatch.setattr(runner_module.subprocess, "Popen", lambda *a, **k: proc)
+
+    result = CapaRunner(capa_binary=__file__, rules_dir=None)._execute_capa(
+        "/srv/private/malguard/tmp/sample.exe"
+    )
+
+    assert result.error == "capa exited with code 2"
+    assert "/srv/private" not in result.error

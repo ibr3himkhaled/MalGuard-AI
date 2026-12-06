@@ -221,7 +221,7 @@ class YaraScanner:
                     "engine": "yara",
                     "engine_type": YaraEngineType.UNAVAILABLE.value,
                     "status": "error",
-                    "error": f"cannot read file: {file_path}",
+                    "error": "uploaded file is not available for YARA scanning",
                     "limitations": ["file not accessible"],
                 },
                 "evidence": [],
@@ -256,6 +256,11 @@ class YaraScanner:
             timeout_seconds=self.config.timeout_seconds,
             max_matches=self.config.max_matches,
         )
+        if result.error:
+            # Engine diagnostics may echo the server-side temporary path.
+            safe_name = os.path.basename(file_path.replace("\\", "/"))
+            result.error = result.error.replace(file_path, safe_name)
+            result.error = result.error.replace(os.path.abspath(file_path), safe_name)
         result.file_sha256 = file_sha256
         result.file_size = file_size
         # Surface rules that were refused at compile time so a dropped rule is
