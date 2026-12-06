@@ -89,10 +89,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         )
     else:
         if migrated_secrets:
-            logger.info(
-                "Encrypted %d legacy notification secret(s) at startup",
-                migrated_secrets,
-            )
+            logger.info("Legacy notification secrets were encrypted at startup")
     # Shipped heuristic rules live in the database-backed store the scanner
     # reads. Seeding is idempotent and never re-enables a rule an operator
     # disabled.
