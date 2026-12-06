@@ -27,16 +27,17 @@ class _Response:
         return self.payload
 
 
-def _client() -> MISPClient:
-    client = MISPClient(
+def _client(monkeypatch: pytest.MonkeyPatch) -> MISPClient:
+    # PyMISP probes the configured server during initialization. These tests
+    # exercise the urllib fallback, so keep construction offline and explicit.
+    monkeypatch.setattr(MISPClient, "_init_pymisp", lambda self: None)
+    return MISPClient(
         MISPConfig(
             url="https://misp.example.invalid",
             api_key="test-key",
             enabled=True,
         )
     )
-    client._pymisp = None
-    return client
 
 
 @pytest.mark.parametrize(
@@ -55,7 +56,7 @@ def _client() -> MISPClient:
 def test_http_fallback_errors_are_not_reported_as_empty_success(
     monkeypatch, failure
 ):
-    client = _client()
+    client = _client(monkeypatch)
 
     def fail(*args, **kwargs):
         raise failure
@@ -77,7 +78,7 @@ def test_http_fallback_errors_are_not_reported_as_empty_success(
     ],
 )
 def test_http_fallback_rejects_malformed_response(monkeypatch, payload):
-    client = _client()
+    client = _client(monkeypatch)
     monkeypatch.setattr(
         "urllib.request.urlopen",
         lambda *args, **kwargs: _Response(payload),
@@ -91,7 +92,7 @@ def test_http_fallback_rejects_malformed_response(monkeypatch, payload):
 
 
 def test_valid_empty_http_response_is_a_successful_no_match(monkeypatch):
-    client = _client()
+    client = _client(monkeypatch)
     payload = json.dumps({"response": {"Attribute": []}}).encode()
     monkeypatch.setattr(
         "urllib.request.urlopen",
