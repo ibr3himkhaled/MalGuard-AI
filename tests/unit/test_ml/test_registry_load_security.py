@@ -89,17 +89,26 @@ def test_artifact_digest_mismatch_is_rejected_before_joblib_deserialization(
 
 
 def test_sidecar_digest_must_bind_the_exact_artifact_bytes(tmp_path: Path) -> None:
+    from sklearn.dummy import DummyClassifier
+    import numpy as np
+    import joblib
+
     models = tmp_path / "models"
     models.mkdir()
     artifact = models / "candidate_v1.0.joblib"
-    payload = b"example model bytes"
-    artifact.write_bytes(payload)
+    estimator = DummyClassifier(strategy="constant", constant=0).fit(
+        np.asarray([[0.0], [1.0]]), np.asarray([0, 0])
+    )
+    joblib.dump(estimator, artifact)
+    payload = artifact.read_bytes()
     (models / "candidate_v1.0.json").write_text(
         json.dumps(
             {
                 "name": "candidate",
                 "version": "1.0",
-                "feature_names": [],
+                "model_type": "dummy",
+                "target_analyzer": "universal",
+                "feature_names": ["feature_0"],
                 "provenance": {"artifact_sha256": hashlib.sha256(payload).hexdigest()},
             }
         ),
@@ -107,5 +116,7 @@ def test_sidecar_digest_must_bind_the_exact_artifact_bytes(tmp_path: Path) -> No
     )
     registry = ModelRegistry(models, production=True)
 
-    with pytest.raises(Exception):
-        registry.load("candidate", "1.0")
+    record = registry.load("candidate", "1.0")
+
+    assert record is not None
+    assert record.model.predict(np.asarray([[0.5]])).tolist() == [0]
