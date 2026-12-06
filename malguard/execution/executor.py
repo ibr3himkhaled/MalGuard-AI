@@ -722,7 +722,9 @@ class AnalysisExecutor:
                 model_state = "unavailable"
             else:
                 model_state = "not_invoked"
-            pe_subtype = self._pe_subtype(features, job.file_type)
+            pe_subtype = self._pe_subtype(
+                features, job.file_type, job.storage_path
+            )
             stages.put({"event": "stage", "stage": "ml_prediction"})
             progress = 4
 
@@ -2646,23 +2648,51 @@ class AnalysisExecutor:
             return None
 
     @staticmethod
-    def _pe_subtype(features: dict[str, Any], file_type: str) -> str | None:
-        """The PE subtype of this upload, or ``None`` if it is not a PE.
+    def _pe_subtype(
+        features: dict[str, Any],
+        file_type: str,
+        storage_path: str | None = None,
+    ) -> str | None:
+        """Name a PE subtype from recorded features, with a header-only fallback.
 
-        Recomputed from the extracted features rather than read back from the
-        routing decision, so it is present on exactly the same inputs whether or
-        not a model was selected -- including the refusal case, where naming the
-        subtype is the most useful thing the UI can do. Returns ``None`` for a PE
-        whose subtype cannot be determined, because a UI that guesses here would
-        be the same defect this change exists to remove.
+        The subtype detector requires both the COFF machine and an observed CLR
+        directory size. Some extractor/legacy feature payloads omit one of those
+        keys even though the file header is readable. In that case, inspect only
+        the PE headers with pefile: the COM_DESCRIPTOR directory is index 14 in
+        the PE optional header and maps to the dd_15_size feature (the raw feature
+        record prepends one relocation-metadata slot).
+
+        This fallback is for display/refusal explanation only. It never creates
+        model features and never makes an otherwise ineligible model routable.
+        An unreadable or incomplete header remains unknown.
         """
         if file_type != "pe":
             return None
         try:
-            return detect_pe_subtype(features).subtype.value
+            from malguard.ml.pe_subtypes import CLR_HEADER_FEATURE, PESubtype
+
+            if "machine" in features and CLR_HEADER_FEATURE in features:
+                return detect_pe_subtype(features).subtype.value
+            if not storage_path:
+                return PESubtype.UNKNOWN.value
+
+            import pefile
+
+            pe = pefile.PE(storage_path, fast_load=True)
+            try:
+                directories = pe.OPTIONAL_HEADER.DATA_DIRECTORY
+                if len(directories) <= 14:
+                    return PESubtype.UNKNOWN.value
+                observed = {
+                    "machine": int(pe.FILE_HEADER.Machine),
+                    CLR_HEADER_FEATURE: int(directories[14].Size),
+                }
+                return detect_pe_subtype(observed).subtype.value
+            finally:
+                pe.close()
         except Exception:  # noqa: BLE001 - a naming failure must not fail the job
             logger.debug("PE subtype detection failed for this upload", exc_info=True)
-            return None
+            return "unknown"
 
     @staticmethod
     def _score(features: dict[str, Any], ml_result, pe_evidence: dict | None = None):
