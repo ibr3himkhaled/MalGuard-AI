@@ -230,18 +230,22 @@ jobs:
             --cov=malguard --cov=config --cov-branch \
             --cov-fail-under=0 --cov-report=
       - name: Preserve this shard's coverage data
-        if: always() && hashFiles('.coverage') != ''
+        if: always()
         run: |
           mkdir -p coverage-data
-          cp .coverage "coverage-data/.coverage.${{ matrix.shard }}"
+          if [ -f .coverage ]; then
+            cp .coverage "coverage-data/.coverage.${{ matrix.shard }}"
+          else
+            echo "No coverage file was produced by this shard"
+          fi
       - name: Upload shard coverage
-        if: always() && hashFiles('coverage-data/.coverage.*') != ''
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: core-coverage-${{ matrix.shard }}
           path: coverage-data/
           include-hidden-files: true
-          if-no-files-found: error
+          if-no-files-found: ignore
 
   coverage:
     name: Combined coverage gate
