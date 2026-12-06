@@ -1011,19 +1011,22 @@ class SecurityIntelligenceService:
             return self._run_capa_from_worker(
                 store, collector, file_sha256, analysis_id, worker_capa
             )
-        if not self.capa_runner.is_available():
-            return EngineVerdict(
-                engine="capa",
-                status=EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
-                evidence_count=0,
-                error="capa binary not installed",
-            )
+        # Input compatibility is independent of tool installation. Report an
+        # unsupported file as such even on hosts where the optional capa binary
+        # is not installed.
         if not self.capa_runner.is_format_supported(file_type or ""):
             return EngineVerdict(
                 engine="capa",
                 status=EngineStatus.UNSUPPORTED_INPUT.value,
                 evidence_count=0,
                 error=f"capa does not support {file_type}",
+            )
+        if not self.capa_runner.is_available():
+            return EngineVerdict(
+                engine="capa",
+                status=EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
+                evidence_count=0,
+                error="capa binary not installed",
             )
         if storage_path is None:
             return EngineVerdict(
