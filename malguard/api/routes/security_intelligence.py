@@ -101,21 +101,6 @@ def _si_cleanup_temp_upload(path: Path) -> None:
             pass
 
 
-def _si_write_upload(prefix: str, filename: str | None, contents: bytes) -> tuple[Path, str]:
-    """Write an upload under a server-generated name inside a fresh temp dir."""
-    safe_name = validate_filename_safe(filename or "upload.bin")
-    directory = Path(tempfile.mkdtemp(prefix=prefix)).resolve()
-    path = (directory / f"upload_{uuid.uuid4().hex}{Path(safe_name).suffix}").resolve()
-    if path.parent != directory:
-        raise RuntimeError("temporary upload escaped its directory")
-    try:
-        path.write_bytes(contents)
-    except Exception:
-        _si_cleanup_temp_upload(path)
-        raise
-    return path, safe_name
-
-
 logger = get_logger("routes.security_intelligence")
 
 router = APIRouter(tags=["security-intelligence"])
