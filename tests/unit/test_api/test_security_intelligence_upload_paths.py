@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from malguard.core.exceptions import PathTraversalDetected
+from malguard.core.exceptions import FileTooLarge, PathTraversalDetected
 
 ROOT = Path(__file__).resolve().parents[3]
 MODULE_PATH = ROOT / "malguard" / "api" / "routes" / "security_intelligence.py"
@@ -235,10 +235,6 @@ class UploadPathContainmentTests(unittest.TestCase):
                     self.assertFalse(path.exists())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_streamed_upload_hashes_entire_file_and_preserves_safe_name(self) -> None:
         payload = b"MZ" + (b"A" * (2 * 1024 * 1024))
         upload = _Upload("fixture.exe", payload)
@@ -256,13 +252,19 @@ if __name__ == "__main__":
             self.routes._si_cleanup_temp_upload(path)
 
     def test_streamed_upload_size_limit_removes_partial_temp_file(self) -> None:
+        original_limit = self.routes.settings.max_upload_bytes
         self.routes.settings.max_upload_bytes = 4
         upload = _Upload("too-large.bin", b"12345")
-        with mock.patch("tempfile.mkdtemp", return_value=str(self.temp_parent)):
-            with self.assertRaises(Exception) as caught:
-                asyncio.run(
-                    self.routes._si_write_upload("malguard_rejected_", upload)
-                )
-        self.assertIn("FileTooLarge", type(caught.exception).__name__)
-        self.assertEqual(list(self.temp_parent.iterdir()), [])
-        self.routes.settings.max_upload_bytes = 10 * 1024 * 1024
+        try:
+            with mock.patch("tempfile.mkdtemp", return_value=str(self.temp_parent)):
+                with self.assertRaises(FileTooLarge):
+                    asyncio.run(
+                        self.routes._si_write_upload("malguard_rejected_", upload)
+                    )
+            self.assertFalse(self.temp_parent.exists())
+        finally:
+            self.routes.settings.max_upload_bytes = original_limit
+
+
+if __name__ == "__main__":
+    unittest.main()
