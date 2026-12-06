@@ -68,11 +68,37 @@ class RetentionStore:
             raise ValueError("invalid managed retention path")
         return path
 
+    def _safe_storage_path(self, row: RetainedSample) -> Path:
+        """Resolve only the exact digest-named file directly under the store.
+
+        A database row is not a trusted path. Requiring a single basename that
+        matches the row's SHA-256 prevents traversal, absolute paths and nested
+        paths; rejecting symlinks prevents a managed-looking name from pointing
+        outside the retention root.
+        """
+        digest = str(row.sha256 or "").lower()
+        expected = f"{digest}.bin"
+        storage_ref = str(row.storage_ref or "")
+        if len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
+            raise ValueError("invalid_retention_digest")
+        if storage_ref != expected or Path(storage_ref).name != storage_ref:
+            raise ValueError("invalid_storage_ref")
+
+        root = self._root_path()
+        candidate = root / storage_ref
+        if candidate.is_symlink():
+            raise ValueError("symlink_storage_ref")
+        resolved = candidate.resolve(strict=False)
+        if resolved.parent != root:
+            raise ValueError("storage_ref_outside_managed_root")
+        return candidate
+
     def _inside_root(self, path: Path) -> bool:
+        """Compatibility predicate for callers that already hold a candidate."""
         try:
             path.resolve().relative_to(self._root_path())
-            return True
-        except Exception:
+            return path.parent.resolve() == self._root_path() and not path.is_symlink()
+        except (OSError, RuntimeError, ValueError):
             return False
 
     def _total_bytes(self, db) -> int:
@@ -112,6 +138,18 @@ class RetentionStore:
         managed = self._managed_path(digest)
 
         with session_scope() as db:
+            from malguard.db.models.user import User
+
+            resolved_owner_id = owner_id
+            resolved_owner_username = owner_username
+            if resolved_owner_id is None and owner_username:
+                owner = db.execute(
+                    select(User).where(User.username == owner_username)
+                ).scalar_one_or_none()
+                if owner is not None:
+                    resolved_owner_id = owner.id
+                    resolved_owner_username = owner.username
+
             existing = db.execute(
                 select(RetainedSample).where(RetainedSample.sha256 == digest.lower())
             ).scalar_one_or_none()
@@ -119,6 +157,13 @@ class RetentionStore:
                 if managed.exists() and sha256_file(managed).lower() == digest.lower():
                     existing.last_verified_at = now
                     existing.source_analysis_id = existing.source_analysis_id or source_analysis_id
+                    # Older retained rows may predate owner metadata. Backfill
+                    # only missing ownership; never transfer a retained sample
+                    # from one user to another because the same bytes were uploaded.
+                    if existing.owner_id is None and resolved_owner_id is not None:
+                        existing.owner_id = resolved_owner_id
+                    if not existing.owner_username and resolved_owner_username:
+                        existing.owner_username = resolved_owner_username
                     return RetentionOutcome(
                         True, "retained", "already_retained", digest.lower(), existing.file_size, existing.expires_at
                     )
@@ -165,8 +210,14 @@ class RetentionStore:
             row.cleanup_outcome = None
             row.cleanup_error = None
             row.source_analysis_id = source_analysis_id
-            row.owner_id = owner_id
-            row.owner_username = owner_username
+            if existing is None:
+                row.owner_id = resolved_owner_id
+                row.owner_username = resolved_owner_username
+            else:
+                if row.owner_id is None and resolved_owner_id is not None:
+                    row.owner_id = resolved_owner_id
+                if not row.owner_username and resolved_owner_username:
+                    row.owner_username = resolved_owner_username
             row.metadata_json = {"retention_version": 1}
             if existing is None:
                 db.add(row)
@@ -182,8 +233,9 @@ class RetentionStore:
                 return None, "not_retained"
             if row.status != "retained":
                 return None, row.status
-            path = (self._root_path() / row.storage_ref).resolve()
-            if not self._inside_root(path) or path.name != f"{digest}.bin":
+            try:
+                path = self._safe_storage_path(row)
+            except ValueError:
                 row.status = "missing"
                 row.cleanup_outcome = "invalid_storage_ref"
                 return None, "invalid_storage_ref"
@@ -202,6 +254,9 @@ class RetentionStore:
             return path, None
 
     def cleanup_expired(self) -> dict[str, int]:
+        if not settings.retention_enabled:
+            return {"expired": 0, "deleted": 0, "errors": 0}
+
         now = datetime.now(timezone.utc)
         expired = deleted = errors = 0
         with session_scope() as db:
@@ -214,18 +269,22 @@ class RetentionStore:
             ).scalars().all()
             for row in rows:
                 expired += 1
-                path = (self._root() / row.storage_ref).resolve()
                 try:
-                    if self._inside_root(path) and path.exists() and path.is_file():
+                    path = self._safe_storage_path(row)
+                    if path.exists():
+                        if not path.is_file():
+                            raise ValueError("managed_storage_ref_not_a_file")
                         path.unlink()
                     row.status = "expired"
                     row.deleted_at = now
                     row.cleanup_outcome = "expired_deleted"
                     row.cleanup_error = None
                     deleted += 1
-                except Exception as exc:  # noqa: BLE001
+                except (OSError, ValueError) as exc:
+                    # Do not mark an untrusted/out-of-root reference deleted.
+                    # Keep the retained row for operator inspection and retry.
                     row.cleanup_outcome = "expired_delete_failed"
-                    row.cleanup_error = type(exc).__name__
+                    row.cleanup_error = str(exc)[:160] or type(exc).__name__
                     errors += 1
         return {"expired": expired, "deleted": deleted, "errors": errors}
 
@@ -235,8 +294,17 @@ class RetentionStore:
             row = db.execute(select(RetainedSample).where(RetainedSample.sha256 == digest)).scalar_one_or_none()
             if row is None:
                 return False
-            path = (self._root() / row.storage_ref).resolve()
-            if self._inside_root(path) and path.exists() and path.is_file():
+            try:
+                path = self._safe_storage_path(row)
+            except ValueError as exc:
+                row.cleanup_outcome = "delete_refused"
+                row.cleanup_error = str(exc)[:160]
+                return False
+            if path.exists():
+                if not path.is_file():
+                    row.cleanup_outcome = "delete_refused"
+                    row.cleanup_error = "managed_storage_ref_not_a_file"
+                    return False
                 path.unlink()
             row.status = "deleted"
             row.deleted_at = datetime.now(timezone.utc)

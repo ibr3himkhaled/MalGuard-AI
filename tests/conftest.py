@@ -713,7 +713,9 @@ def per_test_job_isolation(
     # Creating the tables with ``create_all`` alone would leave no
     # ``alembic_version`` row, and the application's own startup guard would then
     # refuse to start against it.
-    database = tmp_path / "malguard-test.db"
+    # Keep the database in its own subdirectory: upload cleanup scans only
+    # the configured uploads root and must never treat the test DB as an orphan.
+    database = tmp_path / "database" / "malguard-test.db"
     if isolated_test_storage_database_path is None:
         raise RuntimeError("session SQLite schema template was not initialised")
     _clone_sqlite_database(isolated_test_storage_database_path, database)

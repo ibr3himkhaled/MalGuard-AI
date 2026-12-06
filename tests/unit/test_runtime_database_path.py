@@ -157,9 +157,10 @@ def test_settings_data_path_uses_the_platform_default_when_empty(
 
 
 def test_consecutive_launches_resolve_the_same_absolute_path(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    gui_dir = Path(os.environ["LOCALAPPDATA"]) / "MalGuard" / "database"
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    gui_dir = tmp_path / "MalGuard" / "database"
     monkeypatch.setenv("MALGUARD_DATA_DIR", str(gui_dir))
 
     first = resolve_database()

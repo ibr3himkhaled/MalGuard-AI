@@ -16,6 +16,7 @@ not to exercise.
 from __future__ import annotations
 
 import ast
+import tokenize
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -30,7 +31,10 @@ SHORT_FORBIDDEN = {"inference", "engine"}
 
 def _imported_ml_inference(module_path: Path) -> list[str]:
     """Names imported from the inference modules, or absolute module prefixes."""
-    tree = ast.parse(module_path.read_text(encoding="utf-8"))
+    # Analyzer source may carry a UTF-8 BOM; honour source encoding markers.
+    with tokenize.open(module_path) as source_file:
+        source = source_file.read()
+    tree = ast.parse(source, filename=str(module_path))
     violations: list[str] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and isinstance(node.module, str):

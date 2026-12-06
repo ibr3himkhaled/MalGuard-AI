@@ -36,8 +36,8 @@ def test_partition_assigns_every_module_exactly_once_and_is_deterministic(
 def test_estimated_weight_accepts_utf8_bom_source(tmp_path: Path) -> None:
     module = tmp_path / "test_bom.py"
     module.write_text(
-        '"""Module with a UTF-8 BOM."""\\n\\n'
-        "def test_bom_module():\\n    assert True\\n",
+        '"""Module with a UTF-8 BOM."""\n\n'
+        "def test_bom_module():\n    assert True\n",
         encoding="utf-8-sig",
     )
 
