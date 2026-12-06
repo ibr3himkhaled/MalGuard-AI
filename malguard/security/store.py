@@ -151,7 +151,7 @@ class SecureJsonStore:
         if self._corruption is not None:
             raise StoreCorruptionError(
                 f"Security store '{self._path.name}' is corrupt or unavailable. "
-                "Restore it from a trusted backup before retrying."
+                "restore it from a trusted backup before retrying."
             ) from None
 
     @contextmanager
