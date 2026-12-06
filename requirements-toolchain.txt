@@ -4,7 +4,7 @@
 # installed, but not what reads the lock, and the two are not interchangeable:
 #
 #   Python 3.12.0 ensurepip ships pip 23.2.1 (Dec 2023)
-#   the audit environment runs  pip 26.1.2
+#   the audited toolchain pins pip 26.2, setuptools 84.1.0 and wheel 0.46.2
 #
 # Those differ in a way that breaks the lock. pip 23.2.1 cannot parse the
 # hash-pinned local wheel that thrember requires, so
@@ -48,6 +48,6 @@
 # them is a deliberate act with its own verification, not a side effect of
 # running pip install.
 
-pip==26.1.2
-setuptools==84.0.0
-wheel==0.45.1
+pip==26.2
+setuptools==84.1.0
+wheel==0.46.2
