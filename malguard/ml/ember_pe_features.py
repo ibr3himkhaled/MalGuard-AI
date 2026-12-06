@@ -83,6 +83,11 @@ def _extractor() -> Any:
     global _EXTRACTOR
     if _EXTRACTOR is None:
         try:
+            from malguard.ml.universal_features import (
+                _ensure_thrember_signify_compatibility,
+            )
+
+            _ensure_thrember_signify_compatibility()
             from thrember.features import PEFeatureExtractor
         except ImportError as exc:  # pragma: no cover - depends on environment
             raise RuntimeError(
