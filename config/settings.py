@@ -3,7 +3,6 @@ from __future__ import annotations
 import ipaddress
 import os
 import secrets
-import sys
 from pathlib import Path
 from typing import Literal
 
@@ -471,24 +470,6 @@ class Settings(BaseSettings):
                 "MALGUARD_CORS_ALLOWED_ORIGINS must not contain '*' while "
                 "MALGUARD_CORS_ALLOW_CREDENTIALS is true: browsers refuse the "
                 "combination and it would defeat credentialed-request checks."
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _validate_worker_os_sandbox(self) -> "Settings":
-        """Require the OS sandbox for every Linux production deployment."""
-        if self.env == "production":
-            if not sys.platform.startswith("linux"):
-                raise ValueError(
-                    "production mode requires a Linux host for worker sandboxing."
-                )
-            if not self.worker_os_sandbox_enabled:
-                raise ValueError(
-                    "MALGUARD_WORKER_OS_SANDBOX_ENABLED=true is required in production."
-                )
-        elif self.worker_os_sandbox_enabled and not sys.platform.startswith("linux"):
-            raise ValueError(
-                "MALGUARD_WORKER_OS_SANDBOX_ENABLED requires Linux and Bubblewrap."
             )
         return self
 

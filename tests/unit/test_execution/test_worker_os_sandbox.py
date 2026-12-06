@@ -43,8 +43,13 @@ def test_sandbox_command_drops_secrets_and_keeps_worker_flag_true(tmp_path):
     assert "--unshare-user" in command
     assert "--unshare-net" in command
     assert "--unshare-pid" in command
-    assert command[command.index("--tmpfs") : command.index("--tmpfs") + 2] == ["--tmpfs", "/tmp"]
-    assert ["--tmpfs", "/run"] in [command[i : i + 2] for i in range(len(command) - 1)]
+    tmpfs_pairs = [
+        command[i : i + 2]
+        for i in range(len(command) - 1)
+        if command[i] == "--tmpfs"
+    ]
+    assert ["--tmpfs", "/tmp"] in tmpfs_pairs
+    assert ["--tmpfs", "/run"] in tmpfs_pairs
     root_mount = command.index("--ro-bind")
     assert command[root_mount : root_mount + 3] == ["--ro-bind", "/", "/"]
     assert ["--ro-bind-try", "/srv/datasets", "/srv/datasets"][0] in command
@@ -94,6 +99,15 @@ def test_sandbox_preflight_mounts_runtime_root_and_fails_closed(monkeypatch):
     with mock.patch.object(pool_module.subprocess, "run", return_value=denied):
         with pytest.raises(RuntimeError, match="No permissions to create new namespace"):
             pool_module._verify_sandbox_available()
+
+
+def test_linux_production_requires_sandbox_at_pool_start(monkeypatch):
+    monkeypatch.setattr(settings, "env", "production")
+    monkeypatch.setattr(settings, "worker_os_sandbox_enabled", False)
+    monkeypatch.setattr(pool_module.sys, "platform", "linux")
+
+    with pytest.raises(RuntimeError, match="requires MALGUARD_WORKER_OS_SANDBOX_ENABLED"):
+        pool_module._verify_sandbox_available()
 
 
 def test_worker_pool_does_not_start_when_sandbox_preflight_fails():
