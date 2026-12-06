@@ -685,14 +685,17 @@ class YaraRuleTestResponse(BaseModel):
     id: str
     rule_version_id: str
     fixture_id: str
+    execution_status: str = "not_run"
+    evaluation_status: str = "not_evaluated"
     files_scanned: int
     matches: int
     validation_errors: str | None = None
     duration_ms: float
-    true_positives: int
-    false_positives: int
-    true_negatives: int
-    false_negatives: int
+    # Ground-truth metrics stay unknown until fixtures carry trusted labels.
+    true_positives: int | None = None
+    false_positives: int | None = None
+    true_negatives: int | None = None
+    false_negatives: int | None = None
     created_at: str
 
 
