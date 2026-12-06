@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import secrets
 from pathlib import Path
 from typing import Literal
@@ -35,7 +36,14 @@ class Settings(BaseSettings):
         # Absolute: a stray .env in the launch directory must not redirect the
         # database, and the repo's .env must be found from any working
         # directory. A relative env_file was resolved against the CWD.
-        env_file=str(REPO_ROOT / ".env"),
+        # Analysis workers are a separate trust boundary. Their parent passes
+        # an explicit, non-secret environment and effective worker settings;
+        # loading the repository .env would silently re-import API credentials.
+        env_file=(
+            None
+            if os.environ.get("MALGUARD_WORKER_PROCESS") == "1"
+            else str(REPO_ROOT / ".env")
+        ),
         env_prefix="MALGUARD_",
         case_sensitive=False,
     )

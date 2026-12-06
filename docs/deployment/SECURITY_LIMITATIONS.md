@@ -212,19 +212,20 @@ reader and a keyboard would be unfounded.
 
 ---
 
-## 9. Model binaries are not integrity-checked at load time
+## 9. Model artifact digests are checked against co-located sidecars
 
-Model artefacts are governed by SHA-256 digests recorded in
-`datasets/MANIFEST.json` and asserted by
-`tests/integration/test_database_isolation.py::PROTECTED_BASELINE`. Those checks
-run in the test suite and in the M11 source checkpoint.
+Before deserialization, `ModelRegistry.load()` reads the exact model bytes and
+verifies their SHA-256 digest against `provenance.artifact_sha256` in the model
+sidecar. Missing, malformed or mismatched digests fail closed; an artifact changed
+without a matching sidecar update is not passed to `joblib.load()`.
 
-At runtime the service loads model files from the models directory **without**
-re-verifying a digest against a trusted manifest. An attacker with write access
-to that mount can substitute a model. The Compose file mounts it read-only, which
-prevents the service rewriting its own scoring artefact, but it does not prevent
-substitution before the container starts.
-
+The sidecar is stored beside the model, however, and is not independently signed
+or anchored to a separate trusted manifest. An attacker who can replace both the
+artifact and its sidecar can write a matching digest and substitute a model. The
+Compose file mounts the model directory read-only to the container, which stops
+the service from rewriting its scoring artifacts, but does not prevent a host-side
+replacement before startup. An independently signed or image-pinned model
+manifest remains an outstanding supply-chain control.
 ---
 
 ## 10. Scope of the isolation flags

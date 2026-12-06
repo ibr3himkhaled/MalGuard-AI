@@ -25,12 +25,13 @@ from __future__ import annotations
 
 import os
 import queue as stdlib_queue
+import secrets
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
-from typing import IO, Any, Callable
+from typing import IO, Any, Callable, Mapping
 
 from config.settings import settings
 from malguard.common.utils.logger import get_logger
@@ -59,6 +60,89 @@ EXIT_GRACE_SECONDS = 0.5
 #: How long a freshly spawned worker may take to import its stack.
 STARTUP_TIMEOUT_SECONDS = 60.0
 REAPER_INTERVAL_SECONDS = 5.0
+
+
+# Environment variables intentionally allowed into the untrusted parser
+# process. Do not copy os.environ wholesale: the API may hold database URLs,
+# signing keys, SMTP credentials or third-party API tokens.
+_WORKER_BASE_ENV_KEYS = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "TMPDIR",
+        "TMP",
+        "TEMP",
+        "LANG",
+        "LC_ALL",
+        "TZ",
+        "SYSTEMROOT",
+        "WINDIR",
+        "USERPROFILE",
+        "LOCALAPPDATA",
+        "APPDATA",
+        "PROGRAMDATA",
+        "PATHEXT",
+        "COMSPEC",
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+        "MALGUARD_WORKER_CWD",
+    }
+)
+
+# Only settings used to parse files or locate read-only analysis assets cross
+# the process boundary. DATABASE_URL, DATA_DIR, CORS, session settings and
+# integration credentials are intentionally absent.
+_WORKER_SETTING_ENV = {
+    "env": "MALGUARD_ENV",
+    "debug": "MALGUARD_DEBUG",
+    "log_level": "MALGUARD_LOG_LEVEL",
+    "upload_dir": "MALGUARD_UPLOAD_DIR",
+    "model_dir": "MALGUARD_MODEL_DIR",
+    "experimental_model_dir": "MALGUARD_EXPERIMENTAL_MODEL_DIR",
+    "dataset_dir": "MALGUARD_DATASET_DIR",
+    "max_upload_size_mb": "MALGUARD_MAX_UPLOAD_SIZE_MB",
+    "max_archive_depth": "MALGUARD_MAX_ARCHIVE_DEPTH",
+    "max_decompression_ratio": "MALGUARD_MAX_DECOMPRESSION_RATIO",
+    "max_zip_central_directory_bytes": "MALGUARD_MAX_ZIP_CENTRAL_DIRECTORY_BYTES",
+    "max_worker_memory_mb": "MALGUARD_MAX_WORKER_MEMORY_MB",
+    "require_worker_seccomp": "MALGUARD_REQUIRE_WORKER_SECCOMP",
+    "max_archive_entries": "MALGUARD_MAX_ARCHIVE_ENTRIES",
+    "max_total_extracted_mb": "MALGUARD_MAX_TOTAL_EXTRACTED_MB",
+    "archive_time_budget_seconds": "MALGUARD_ARCHIVE_TIME_BUDGET_SECONDS",
+}
+
+
+def build_worker_environment(
+    parent_env: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Build a minimal environment for the untrusted analysis worker.
+
+    The worker receives only required OS runtime variables and effective,
+    non-secret parser settings. It never inherits API credentials or the API's
+    signing key. A fresh worker-only key satisfies production Settings
+    validation without granting the child the ability to forge API sessions
+    or decrypt API-managed integration secrets.
+    """
+    source = os.environ if parent_env is None else parent_env
+    result = {
+        key: str(source[key])
+        for key in _WORKER_BASE_ENV_KEYS
+        if key in source and source[key] is not None
+    }
+    if not result.get("PATH"):
+        result["PATH"] = os.defpath
+
+    for setting_name, env_name in _WORKER_SETTING_ENV.items():
+        value = getattr(settings, setting_name)
+        result[env_name] = str(value).lower() if isinstance(value, bool) else str(value)
+
+    result["MALGUARD_SECRET_KEY"] = secrets.token_urlsafe(48)
+    result["MALGUARD_WORKER_PROCESS"] = "1"
+    result["PYTHONUNBUFFERED"] = "1"
+    result["PYTHONIOENCODING"] = "utf-8"
+    return result
 
 
 def _tree(pid: int) -> list[Any]:
@@ -311,21 +395,19 @@ class WorkerPool:
     # --------------------------------------------------------------- spawning
 
     def _spawn(self) -> _Worker:
-        env = os.environ.copy()
+        env = build_worker_environment()
         if getattr(sys, "frozen", False):
             # Frozen: the executable's directory is the bundle root; there is
             # no source tree to prepend to PYTHONPATH.
             repo_root = Path(sys.executable).resolve().parent
             cwd = Path(os.environ.get("MALGUARD_WORKER_CWD", repo_root))
         else:
-            existing = env.get("PYTHONPATH")
             repo_root = REPO_ROOT
             src_root = str(REPO_ROOT / "src")
-            new_path = os.pathsep.join([str(repo_root), src_root] + ([existing] if existing else []))
-            env["PYTHONPATH"] = new_path
+            # Never inherit an arbitrary PYTHONPATH from the API environment.
+            # The worker imports only this checkout and its installed packages.
+            env["PYTHONPATH"] = os.pathsep.join([str(repo_root), src_root])
             cwd = REPO_ROOT
-        env["PYTHONUNBUFFERED"] = "1"
-
         # Popen[bytes] rather than bare Popen: the unparameterised form defaults
         # its streams to Any-ish types that will not match write_frame's
         # BinaryIO, and stdin is Optional on the class even though PIPE was just

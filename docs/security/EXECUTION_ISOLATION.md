@@ -19,7 +19,7 @@ Read section **7** before drawing any security conclusion: what M4 provides is
 | API process ↔ parsing process | Separate OS process (`subprocess.Popen`), no shared memory, no shared threads, no shared Python state |
 | Analysis A ↔ analysis B | Separate processes; only one job per worker at a time |
 | Event loop ↔ CPU work | `ThreadPoolExecutor` relay; the loop only awaits futures |
-| Worker ↔ host FS | Runs as the same OS user (see §7); reads only the single persisted upload path supplied in the job |
+| Worker ↔ host FS | Runs as the same OS user (see §7); receives a minimal environment without API credentials; reads the persisted upload and configured analysis assets |
 | Worker ↔ network | Linux production seccomp filter denies socket creation/use; Windows and non-production retain process supervision only |
 
 Killing a worker can only ever affect that worker. Verified by
@@ -148,9 +148,11 @@ there are no fabricated percentages anywhere in the pipeline.
 
 ## 7. What this is NOT — read this before trusting it
 
-1. This is not a complete malware sandbox. The worker runs as the same user
-   as the API and shares writable application data volumes. A parser exploit
-   can access files available to that UID and modify those writable volumes.
+1. This is not a complete malware sandbox. The worker now receives a minimal
+   environment, a worker-only signing key and no automatically loaded repository
+   .env file. It still runs as the same user as the API and shares writable
+   application data volumes. A parser exploit can access files available to that
+   UID and modify those writable volumes.
 2. Linux production workers apply RLIMIT_AS, RLIMIT_FSIZE, RLIMIT_CORE and
    RLIMIT_NOFILE limits before parser imports. Production also requires a
    libseccomp filter that blocks worker network socket operations.
@@ -176,7 +178,7 @@ deployment, use a separate worker host or a stronger sandbox boundary.
 
 | ID | Severity | Status |
 | --- | --- | --- |
-| C5 — no authentication, `allow_origins=["*"]` with credentials | CRITICAL | **Open**, M5 |
+| C5 — unauthenticated protected API and wildcard credentialed CORS | CRITICAL | **Closed in M5**: protected routes use the centralized deny-by-default authentication policy; CORS uses an explicit origin allow-list and rejects wildcard origins when credentials are enabled; cookie-authenticated state changes require CSRF. Regression coverage: `tests/integration/security/test_authorization.py` and `tests/integration/security/test_cors_and_csrf.py`. |
 | C7 — no isolation | CRITICAL | **Mitigated** by process isolation; full sandboxing remains open, see §7 |
 | Worker runs with service-account privileges | HIGH | **Open**, out of M4 scope |
 | Windows memory ceiling is sampled, not enforced | MEDIUM | **Accepted**, documented §3.3 |
