@@ -115,7 +115,7 @@ def test_pe_route_uses_subtype_path_and_not_route_selection(monkeypatch):
     service = InferenceService(engine=engine, selection_manager=manager)
 
     sentinel = object()
-    monkeypatch.setattr(service, "predict_pe", lambda features: sentinel)
+    monkeypatch.setattr(service, "predict_pe", lambda features, *, detection=None: sentinel)
 
     result = service.predict({}, file_type="pe", target_analyzer="pe")
     assert result is sentinel
