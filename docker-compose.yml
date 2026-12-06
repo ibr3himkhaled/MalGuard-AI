@@ -73,6 +73,7 @@ services:
       MALGUARD_DATA_DIR: /srv/data
       MALGUARD_UPLOAD_DIR: /srv/data/uploads
       MALGUARD_QUARANTINE_DIR: /srv/data/quarantine
+      MALGUARD_RETENTION_DIR: /srv/data/retention
       # SEC-20 retention is opt-in: the default keeps no copy of malicious files.
       MALGUARD_QUARANTINE_MALICIOUS: ${MALGUARD_QUARANTINE_MALICIOUS:-false}
       MALGUARD_REPORT_DIR: /srv/data/reports

@@ -186,7 +186,7 @@ ENV PYTHONPATH=/srv/app
 # relative "./datasets": under WORKDIR /srv/app that resolved to an unwritable
 # path and dataset registration died with PermissionError on every boot, leaving
 # the inventory silently incomplete. It is a volume in docker-compose.yml.
-RUN mkdir -p /srv/data/uploads /srv/data/reports /srv/models /srv/datasets && \
+RUN mkdir -p /srv/data/uploads /srv/data/reports /srv/data/retention /srv/models /srv/datasets && \
     chown -R malguard:malguard /srv/data /srv/models /srv/datasets
 
 USER malguard:malguard
