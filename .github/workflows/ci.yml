@@ -240,7 +240,7 @@ jobs:
           fi
       - name: Upload shard coverage
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: core-coverage-${{ matrix.shard }}
           path: coverage-data/
@@ -275,7 +275,7 @@ jobs:
           python -m coverage report -m
           python -m coverage xml
       - name: Upload combined coverage
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-combined
           path: |
