@@ -83,7 +83,7 @@ rather than guess. This is what the test suite uses.
 This is the behaviour most likely to be misunderstood, so it is stated exactly.
 
 `malguard/db/bootstrap.py:upgrade_schema()` runs from the application lifespan
-(`malguard/api/server.py`). It has three outcomes:
+(`malguard/api/server.py`). It has five outcomes:
 
 | State of the database file | What happens |
 | --- | --- |
