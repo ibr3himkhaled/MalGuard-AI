@@ -226,11 +226,13 @@ class YaraRuleTest(Base, TimestampMixin, UUIDMixin):
 
 
 class YaraRuleSet(Base, TimestampMixin, UUIDMixin):
-    """One active ruleset version.
+    """The current active ruleset state.
 
-    Only one row should exist at a time (the current active ruleset).
-    ``manifest_digest`` is the SHA-256 of the serialized ruleset manifest, so
-    rollback can restore the exact previous rule set.
+    The store updates this singleton row whenever rules are activated or
+    deactivated. It is not a historical snapshot: ``manifest_digest`` proves
+    the current active manifest, while the activation-event table is an audit
+    log and does not contain enough state to restore an earlier manifest.
+    Rollback must remain unavailable until immutable snapshots are persisted.
     """
 
     __tablename__ = "yara_rule_sets"
