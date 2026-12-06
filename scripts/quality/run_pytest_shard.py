@@ -2,10 +2,16 @@ from __future__ import annotations
 
 import argparse
 import ast
+import sys
 from pathlib import Path
 from typing import Sequence
 
 import pytest
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 
 def estimate_test_weight(path: Path) -> int:
@@ -65,7 +71,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if pytest_args[:1] == ["--"]:
         pytest_args.pop(0)
 
-    test_root = Path("tests")
+    test_root = REPO_ROOT / "tests"
     test_files = sorted(test_root.rglob("test_*.py"), key=lambda path: path.as_posix())
     if not test_files:
         raise RuntimeError(f"no test_*.py files found under {test_root}")
@@ -84,7 +90,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"{len(selected)} modules, estimated weight {estimated_weight}",
         flush=True,
     )
-    return int(pytest.main([*(str(path) for path in selected), *pytest_args]))
+    relative_files = [str(path.relative_to(REPO_ROOT)) for path in selected]
+    return int(pytest.main([*relative_files, *pytest_args]))
 
 
 if __name__ == "__main__":
