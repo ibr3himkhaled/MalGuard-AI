@@ -33,13 +33,14 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import inspect
 import json
 import os
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol, cast, runtime_checkable
 
 from malguard.common.utils.logger import get_logger
 
@@ -894,24 +895,72 @@ def validate_schema(
 # ---------------------------------------------------------------------------
 
 
+def _flatten_row_values(
+    flatten: _Flattener, row: dict[str, Any]
+) -> tuple[dict[str, Any], set[str]]:
+    """Run a flattener and collect source fields it policy-defaulted, if supported."""
+    defaults: set[str] = set()
+    try:
+        parameters = inspect.signature(flatten).parameters
+    except (TypeError, ValueError):
+        parameters = {}
+    supports_defaults = "defaults_out" in parameters or any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters.values()
+    )
+    if supports_defaults:
+        values = cast(Any, flatten)(row, defaults_out=defaults)
+    else:
+        values = flatten(row)
+    return values, defaults
+
+
 def _row_feature_values(
     row: dict[str, Any],
     flatten: _Flattener | None,
     row_features: _Flattener | None,
     label_column: str | None,
+    expected_features: list[str] | None,
 ) -> dict[str, Any]:
-    """Return model-facing feature values before optional-value imputation."""
-    values: dict[str, Any] = {}
-    if row_features is not None:
-        try:
-            values.update(row_features(row))
-        except Exception:  # noqa: BLE001 - dataset adapter hook
-            pass
+    """Read raw feature values before zero-fill or other model-input defaults."""
+    # EMBER v2 stores its named model features as a positional vector. Inspect
+    # the raw vector directly so short vectors and null entries remain visible.
+    raw_vector = row.get("features")
+    if expected_features is not None and isinstance(raw_vector, list):
+        return {
+            name: raw_vector[index] if index < len(raw_vector) else None
+            for index, name in enumerate(expected_features)
+        }
+
     if flatten is not None:
         try:
-            values.update(flatten(row))
+            values, defaults = _flatten_row_values(flatten, row)
+            if expected_features is not None:
+                return {
+                    name: None if name in defaults else values.get(name)
+                    for name in expected_features
+                }
+            values = {
+                name: None if name in defaults else value
+                for name, value in values.items()
+            }
         except Exception:  # noqa: BLE001 - dataset adapter hook
-            pass
+            values = {}
+    elif row_features is not None:
+        try:
+            values = row_features(row)
+        except Exception:  # noqa: BLE001 - dataset adapter hook
+            values = {}
+        if expected_features is not None:
+            return {name: values.get(name) for name in expected_features}
+    else:
+        values = {}
+
+    if expected_features is not None:
+        if not values:
+            values = row
+        return {name: values.get(name) for name in expected_features}
+
     if not values:
         values = {
             key: value
@@ -927,11 +976,13 @@ def _row_feature_values(
 
 
 def _is_missing_feature_value(value: Any) -> bool:
-    """Treat nulls, blank strings and NaN as missing without coercing text."""
+    """Treat nulls, blank strings and textual/numeric NaN as missing."""
     if value is None:
         return True
     if isinstance(value, str):
-        return not value.strip()
+        value = value.strip()
+        if not value or value.casefold() in {"nan", "null", "none"}:
+            return True
     try:
         numeric = float(value)
     except (TypeError, ValueError, OverflowError):
@@ -1015,7 +1066,7 @@ def validate_labels(
         )
         for row in it:
             feature_values = _row_feature_values(
-                row, flatten, row_features, label_col
+                row, flatten, row_features, label_col, expected_features
             )
             feature_names = (
                 expected_features
