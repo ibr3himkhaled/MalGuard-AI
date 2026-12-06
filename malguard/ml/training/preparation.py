@@ -339,7 +339,7 @@ def discover_sources(
     """List the per-week JSONL files under ``raw_dir``, with content digests."""
     wanted = set(splits) if splits else None
     sources: list[SourceFile] = []
-    for path in sorted(raw_dir.glob("*.jsonl")):
+    for path in sorted(raw_dir.glob("*.jsonl"), key=lambda item: item.name.casefold()):
         split = classify_source(path)
         if wanted is not None and split not in wanted:
             continue
