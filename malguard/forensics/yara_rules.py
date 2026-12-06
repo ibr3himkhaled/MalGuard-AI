@@ -32,6 +32,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from config.settings import settings
+
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -104,7 +106,10 @@ def _collect_yara_fixture_files(fixture_id: str) -> list[Path]:
     if fixture_id in {".", ".."}:
         raise ValueError("fixture_id must not be a path component")
 
-    configured_root = os.environ.get("MALGUARD_YARA_FIXTURE_DIR", "").strip()
+    configured_root = os.environ.get("MALGUARD_YARA_FIXTURE_DIR")
+    if configured_root is None:
+        configured_root = settings.yara_fixture_dir
+    configured_root = configured_root.strip()
     if not configured_root:
         raise FileNotFoundError(
             "MALGUARD_YARA_FIXTURE_DIR is not configured; no YARA test was run"
