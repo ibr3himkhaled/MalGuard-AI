@@ -27,7 +27,9 @@ try:
         analyze_script_file,
         analyze_script_language,  # noqa: F401 - import asserts the symbol exists
     )
-    from mobile.script_inference import (
+    from tests.conftest import requires_model_artifacts
+
+from mobile.script_inference import (
         RESULT_COMPLETED,
         RESULT_INCONCLUSIVE,
         RESULT_LIKELY_BENIGN,
@@ -281,6 +283,10 @@ class TestAIRouting:
     active contract; this module is aligned with it.
     """
 
+    @requires_model_artifacts(
+        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.joblib",
+        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.sidecar.json",
+    )
     def test_powershell_eligible(self):
         svc = ScriptInferenceService()
         result = svc.analyze(FIXTURES["powershell_benign"])
@@ -366,31 +372,35 @@ class TestModelNotCalled:
 
     def test_model_not_called_for_python(self):
         svc = ScriptInferenceService()
-        svc._ensure_loaded()
         with patch.object(
-            svc.model, "predict_proba", side_effect=AssertionError("model must not be called")
+            svc, "_ensure_loaded",
+            side_effect=AssertionError("blocked language must not load the model"),
         ):
             result = svc.analyze(FIXTURES["python_benign"])
             assert result.ai_scored is False
 
     def test_model_not_called_for_javascript(self):
         svc = ScriptInferenceService()
-        svc._ensure_loaded()
         with patch.object(
-            svc.model, "predict_proba", side_effect=AssertionError("model must not be called")
+            svc, "_ensure_loaded",
+            side_effect=AssertionError("blocked language must not load the model"),
         ):
             result = svc.analyze(FIXTURES["javascript_benign"])
             assert result.ai_scored is False
 
     def test_model_not_called_for_batch(self):
         svc = ScriptInferenceService()
-        svc._ensure_loaded()
         with patch.object(
-            svc.model, "predict_proba", side_effect=AssertionError("model must not be called")
+            svc, "_ensure_loaded",
+            side_effect=AssertionError("blocked language must not load the model"),
         ):
             result = svc.analyze(FIXTURES["batch_benign"])
             assert result.ai_scored is False
 
+    @requires_model_artifacts(
+        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.joblib",
+        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.sidecar.json",
+    )
     def test_model_is_called_for_powershell(self):
         """The PowerShell AI model is ACTIVE, so eligible PowerShell content
         must actually reach the estimator exactly once (P3 update: the

@@ -15,6 +15,8 @@ from unittest.mock import patch
 
 import pytest
 
+from tests.conftest import requires_model_artifacts
+
 sys.path.insert(0, "src")
 sys.path.insert(0, ".")
 
@@ -127,6 +129,10 @@ def _write_temp(content: bytes, suffix: str = ".ps1") -> Path:
 class TestLanguageEligibility:
     """The PowerShell model must only score PowerShell content."""
 
+    @requires_model_artifacts(
+        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.joblib",
+        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.sidecar.json",
+    )
     def test_valid_powershell_is_eligible(self):
         """Confirmed PowerShell content is eligible for AI inference."""
         path = _write_temp(VALID_POWERSHELL, ".ps1")
@@ -142,6 +148,10 @@ class TestLanguageEligibility:
         finally:
             path.unlink()
 
+    @requires_model_artifacts(
+        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.joblib",
+        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.sidecar.json",
+    )
     def test_simple_powershell_is_eligible(self):
         """Simple PowerShell with few cmdlets is still eligible."""
         path = _write_temp(SIMPLE_POWERSHELL, ".ps1")
@@ -154,6 +164,10 @@ class TestLanguageEligibility:
         finally:
             path.unlink()
 
+    @requires_model_artifacts(
+        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.joblib",
+        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.sidecar.json",
+    )
     def test_powershell_pipeline_is_eligible(self):
         """PowerShell with pipelines is eligible."""
         path = _write_temp(POWERSHELL_PIPELINE, ".ps1")
@@ -337,11 +351,9 @@ class TestModelPredictionNotCalled:
         path = _write_temp(PYTHON_CONTENT, ".py")
         try:
             svc = ScriptInferenceService()
-            svc._ensure_loaded()
             with patch.object(
-                svc.model,
-                "predict_proba",
-                side_effect=AssertionError("model must not be called"),
+                svc, "_ensure_loaded",
+                side_effect=AssertionError("blocked language must not load the model"),
             ):
                 result = svc.analyze(path)
                 assert result.ai_scored is False
@@ -354,11 +366,9 @@ class TestModelPredictionNotCalled:
         path = _write_temp(JAVASCRIPT_CONTENT, ".js")
         try:
             svc = ScriptInferenceService()
-            svc._ensure_loaded()
             with patch.object(
-                svc.model,
-                "predict_proba",
-                side_effect=AssertionError("model must not be called"),
+                svc, "_ensure_loaded",
+                side_effect=AssertionError("blocked language must not load the model"),
             ):
                 result = svc.analyze(path)
                 assert result.ai_scored is False
@@ -371,11 +381,9 @@ class TestModelPredictionNotCalled:
         path = _write_temp(BATCH_CONTENT, ".bat")
         try:
             svc = ScriptInferenceService()
-            svc._ensure_loaded()
             with patch.object(
-                svc.model,
-                "predict_proba",
-                side_effect=AssertionError("model must not be called"),
+                svc, "_ensure_loaded",
+                side_effect=AssertionError("blocked language must not load the model"),
             ):
                 result = svc.analyze(path)
                 assert result.ai_scored is False
@@ -383,6 +391,10 @@ class TestModelPredictionNotCalled:
         finally:
             path.unlink()
 
+    @requires_model_artifacts(
+        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.joblib",
+        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.sidecar.json",
+    )
     def test_model_is_called_for_powershell(self):
         """PowerShell content does reach the model."""
         path = _write_temp(VALID_POWERSHELL, ".ps1")
@@ -521,10 +533,9 @@ class TestDetectorExtensionContract:
         path = _write_temp(content, ".ps1")
         try:
             svc = ScriptInferenceService()
-            svc._ensure_loaded()
             with patch.object(
-                svc.model, "predict_proba",
-                side_effect=AssertionError("estimator must not run"),
+                svc, "_ensure_loaded",
+                side_effect=AssertionError("static-only content must not load the model"),
             ):
                 result = svc.analyze(path)
             assert result.ai_scored is False

@@ -321,18 +321,6 @@ class ScriptInferenceService:
 
         sha256 = sample_identity(raw)
 
-        # Load model + sidecar.
-        try:
-            self._ensure_loaded()
-        except ScriptModelLoadError as exc:
-            return ScriptInferenceResult(
-                file_name=file_name,
-                sha256=sha256,
-                status=STATUS_INFERENCE_ERROR,
-                prediction=RESULT_INCONCLUSIVE,
-                error=str(exc),
-            )
-
         # Extract features (static only, never executes the sample).
         try:
             features = extract_script_features(raw, file_name)
@@ -380,14 +368,53 @@ class ScriptInferenceService:
             detected_language, detection_score
         )
 
-        # Check if the model is active.
-        model_active = self.sidecar.get("is_active", False)
-
-        # Language eligibility is about compatibility with the model's contract.
-        # Only PowerShell is compatible with the powershell_candidate model.
+        # The model belongs only to PowerShell. Static feature extraction,
+        # language detection and heuristic findings must remain available for
+        # every other script language even when the optional model artifact is
+        # not provisioned on this host. Never deserialize the model for blocked
+        # languages.
         language_eligible = eligible
+        artifact_available = (
+            (DEFAULT_ARTIFACT_DIR / ARTIFACT_NAME).is_file()
+            and (DEFAULT_ARTIFACT_DIR / SIDECAR_NAME).is_file()
+        )
+        if eligible:
+            try:
+                self._ensure_loaded()
+            except ScriptModelLoadError as exc:
+                return ScriptInferenceResult(
+                    file_name=file_name,
+                    sha256=sha256,
+                    detected_language=detected_language,
+                    detection_score=detection_score,
+                    detection_evidence=detection_evidence,
+                    feature_count=FEATURE_COUNT,
+                    active_features=int(sum(1 for v in features.values() if v != 0.0)),
+                    prediction=RESULT_INCONCLUSIVE,
+                    status=STATUS_INFERENCE_ERROR,
+                    inference_status=STATUS_INFERENCE_ERROR,
+                    language_eligible=True,
+                    ai_model_available=False,
+                    ai_model_active=False,
+                    error=f"PowerShell AI model unavailable: {exc}",
+                    ml_error=str(exc),
+                    heuristic_severity=(
+                        heuristic_result.severity.value if heuristic_result else "informational"
+                    ),
+                    heuristic_score=heuristic_result.score if heuristic_result else 0.0,
+                    heuristic_high_risk=heuristic_result.high_risk if heuristic_result else False,
+                    heuristic_categories=sorted(heuristic_result.categories) if heuristic_result else [],
+                    heuristic_findings=(
+                        static_result_to_dict(heuristic_result)["findings"]
+                        if heuristic_result else []
+                    ),
+                )
 
-        # AI can only score if language is compatible AND model is active.
+        # A non-PowerShell script is never a reason to require the PowerShell
+        # artifact. Availability is a filesystem fact here; the model is loaded
+        # and its active flag verified only after the eligibility gate.
+        model_active = self.sidecar.get("is_active", False) if self._loaded else False
+        ai_model_available = self._loaded or artifact_available
         ai_can_score = eligible and model_active
 
         if not ai_can_score:
@@ -417,7 +444,7 @@ class ScriptInferenceService:
                 status=RESULT_COMPLETED,
                 inference_status=inference_status,
                 language_eligible=language_eligible,
-                ai_model_available=True,  # Model artifact is available
+                ai_model_available=ai_model_available,
                 ai_model_active=model_active,
                 error=(
                     f"PowerShell AI inference skipped: {inference_status} "
