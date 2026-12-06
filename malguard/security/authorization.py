@@ -3,16 +3,17 @@
 :mod:`malguard.security.access_control` answers "may this *endpoint* be
 called?". This module answers "may this *principal* see this *record*?".
 
-MalGuard stores analyses in a single shared history file and every user sees
-the same results, so today the honest answer is "any authenticated analyst
-may read any analysis" -- and pretending otherwise would be a security claim
-the storage layer cannot support. What *is* done now is that every read of a
-result funnels through :func:`authorize_analysis`, so adding real ownership in
-M7 (when feature persistence moves to SQLAlchemy) is a one-place change
-instead of an audit of every route.
+Analysis records are persisted in SQLAlchemy and carry an owner for
+authenticated uploads. The API resolves that owner to the stable user id and
+passes it to :func:`authorize_analysis`; a non-admin principal can access an
+owned analysis only when the owner id matches. Administrators retain the
+documented override.
 
-The data model already carries what ownership needs: users have stable ``id``
-values, and roles are attached to records rather than baked into routes.
+Records created before ownership was introduced (and records submitted without
+an authenticated owner through explicitly supported internal paths) may still
+have no owner. Those legacy ownerless records follow the compatibility policy
+below and are treated as shared history; this does not make newly created
+authenticated analyses shared.
 """
 
 from __future__ import annotations
