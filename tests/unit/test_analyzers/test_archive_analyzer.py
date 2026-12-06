@@ -50,6 +50,26 @@ class TestArchiveFeatures:
         assert features["num_files"] == 2
         assert features["num_extensions_unique"] == 2
 
+    def test_executable_and_script_flags_accumulate_independent_of_member_order(
+        self, tmp_path: Path
+    ) -> None:
+        expected = {"has_executable": True, "has_script": True}
+        for index, members in enumerate(
+            (
+                [("payload.exe", b"MZ"), ("launch.ps1", b"Write-Host")],
+                [("launch.ps1", b"Write-Host"), ("payload.exe", b"MZ")],
+            )
+        ):
+            archive = tmp_path / f"mixed-{index}.zip"
+            with zipfile.ZipFile(archive, "w") as zf:
+                for name, payload in members:
+                    zf.writestr(name, payload)
+
+            features = extract_archive_features(archive)
+
+            assert {key: features[key] for key in expected} == expected
+            assert features["suspicious_file_count"] == 2
+
     def test_extract_zip_with_suspicious_file(self, tmp_path: Path) -> None:
         zip_path = tmp_path / "suspicious.zip"
         with zipfile.ZipFile(zip_path, "w") as zf:
