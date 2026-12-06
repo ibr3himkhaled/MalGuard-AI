@@ -1858,13 +1858,45 @@ class ModelRegistry:
         return models
 
     def _load_latest(self, name: str) -> ModelRecord | None:
-        versions = []
+        """Resolve the latest version without following untrusted sidecar links."""
+        versions: list[tuple[str, Path]] = []
+        try:
+            root = self.model_dir.resolve()
+        except OSError as exc:  # pragma: no cover - unresolvable root
+            raise ModelPathError(f"model directory is unresolvable: {exc}") from exc
+
         for meta_path in self.model_dir.glob(f"{name}_v*.json"):
-            metadata = json.loads(meta_path.read_text())
-            versions.append((metadata["version"], meta_path))
+            try:
+                resolved = meta_path.resolve(strict=False)
+            except OSError as exc:
+                raise ModelPathError(f"model sidecar path is unresolvable: {exc}") from exc
+            if resolved.parent != root:
+                raise ModelPathError(
+                    f"sidecar {meta_path.name!r} resolves outside model directory"
+                )
+            try:
+                metadata = json.loads(meta_path.read_text(encoding="utf-8-sig"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ModelIntegrityVerificationError(
+                    f"{meta_path.name} is unreadable or not valid JSON"
+                ) from exc
+            if not isinstance(metadata, dict):
+                raise ModelIntegrityVerificationError(
+                    f"{meta_path.name} is not a JSON object"
+                )
+            version = _safe_identifier(metadata.get("version"), "model version")
+            # Verify sidecar filename identity before using its version to
+            # construct the artifact path.
+            expected_sidecar = f"{name}_v{version}.json"
+            if meta_path.name != expected_sidecar:
+                raise ModelIdentityMismatchError(
+                    f"sidecar {meta_path.name!r} declares identity {expected_sidecar!r}"
+                )
+            versions.append((version, meta_path))
+
         if not versions:
             return None
-        versions.sort(key=lambda x: x[0], reverse=True)
+        versions.sort(key=lambda item: item[0], reverse=True)
         return self.load(name, versions[0][0])
 
     def _load_metadata(self, model_path: Path) -> dict[str, Any]:
