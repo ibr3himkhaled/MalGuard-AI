@@ -401,10 +401,28 @@ def required_feature_keys() -> frozenset[str]:
     return frozenset(flatten_features({}))
 
 
+def _ensure_thrember_signify_compatibility() -> None:
+    """Expose Signify's moved SignedPEFile import for the frozen wheel.
+
+    The vendored thrember 0.1.0 wheel imports SignedPEFile from
+    signify.authenticode, while current Signify releases export it from
+    signify.authenticode.signed_file. Keep the wheel byte-for-byte unchanged
+    and provide the legacy module attribute only when it is missing.
+    Both names then reference the exact same class.
+    """
+    import signify.authenticode as authenticode
+
+    if not hasattr(authenticode, "SignedPEFile"):
+        from signify.authenticode.signed_file import SignedPEFile
+
+        setattr(authenticode, "SignedPEFile", SignedPEFile)
+
+
 def _get_extractor():
     """Return the process-wide ``thrember`` extractor (imported lazily)."""
     global _extractor
     if _extractor is None:
+        _ensure_thrember_signify_compatibility()
         from thrember.features import (
             ByteHistogram as ThremberByteHistogram,
         )
