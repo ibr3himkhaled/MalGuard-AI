@@ -193,6 +193,23 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
         ),
         "schema_version": "1.0.0",
     },
+    # Mach-O is statically parsed but has no compatible ML candidate.
+    "macho": {
+        "supported_file_types": (),
+        "unsupported_file_types": (
+            "pe",
+            "apk",
+            "pdf",
+            "script",
+            "archive",
+            "ooxml",
+            "legacy_office",
+            "elf",
+            "msi",
+            "unknown",
+        ),
+        "schema_version": "1.0.0",
+    },
     # Dedicated Word/Excel OOXML contracts. Each is permitted the ``ooxml``
     # container but is narrowed to one structural subtype by the routing layer
     # and the executor; the compatibility matrix is a policy record, not a claim
