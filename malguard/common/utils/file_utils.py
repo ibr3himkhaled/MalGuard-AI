@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import os
+import pathlib
 import shutil
 import tarfile
 import tempfile
 import time
-import zipfile
-import pathlib
 import typing
+import zipfile
 
 
 MAX_ARCHIVE_MEMBERS = 100_000
