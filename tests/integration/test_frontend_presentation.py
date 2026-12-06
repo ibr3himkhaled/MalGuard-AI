@@ -90,7 +90,7 @@ def test_footer_stats_returns_exactly_the_required_keys() -> None:
     assert stats["format_count"] == 10
     assert stats["extension_count"] == 37
     assert stats["algorithm_family_count"] == 3
-    assert stats["app_version"] == "0.1.0"
+    assert stats["app_version"] == routes.SERVICE_VERSION
 
 
 def test_upload_page_context_includes_capabilities(client) -> None:
