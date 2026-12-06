@@ -43,6 +43,8 @@ def test_sandbox_command_drops_secrets_and_keeps_worker_flag_true(tmp_path):
     assert "--unshare-user" in command
     assert "--unshare-net" in command
     assert "--unshare-pid" in command
+    assert command[command.index("--tmpfs") : command.index("--tmpfs") + 2] == ["--tmpfs", "/tmp"]
+    assert ["--tmpfs", "/run"] in [command[i : i + 2] for i in range(len(command) - 1)]
     root_mount = command.index("--ro-bind")
     assert command[root_mount : root_mount + 3] == ["--ro-bind", "/", "/"]
     assert ["--ro-bind-try", "/srv/datasets", "/srv/datasets"][0] in command

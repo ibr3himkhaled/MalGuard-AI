@@ -327,6 +327,8 @@ def _sandbox_command(
         "--dev", "/dev",
         "--proc", "/proc",
         "--tmpfs", "/tmp",
+        # Hide any Docker secrets or runtime credentials mounted under /run.
+        "--tmpfs", "/run",
         "--dir", upload_target,
         "--ro-bind", upload_source, upload_target,
     ]

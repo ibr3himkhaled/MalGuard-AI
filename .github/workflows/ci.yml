@@ -297,6 +297,10 @@ jobs:
           docker run --rm --entrypoint python \
             -v "$PWD/patches:/patches:ro" \
             malguard:ci /patches/oscrypto_openssl3_version.py --check
+      - name: The thrember Signify 0.9 compatibility patch is applied and self-checking
+        run: |
+          docker run --rm --entrypoint python malguard:ci \
+            /srv/app/patches/patch_thrember_signify_api.py --check
       - name: Nothing sensitive is baked in
         run: |
           docker run --rm --entrypoint sh malguard:ci -c '

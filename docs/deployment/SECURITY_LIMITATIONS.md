@@ -121,9 +121,18 @@ idempotent. Feature extraction is separately asserted in CI against a real PE,
 because a shape check alone would pass on a reverted patch that nothing
 exercised.
 
+The pinned `thrember==0.1.0` wheel also uses the pre-0.9 Signify
+Authenticode names. The lockfile currently pins `signify==0.9.3`, whose API
+uses `AuthenticodeFile.from_stream()` and `iter_embedded_signatures()`.
+The Docker build applies `patches/patch_thrember_signify_api.py` to the
+installed package, checks that the expected source shape is present, and
+verifies the versioned patch marker. It changes only the import, constructor
+and iterator names; it does not alter certificate trust configuration or
+verification policy. The corresponding unit test exercises the transformation.
+
 **This is a supply-chain deviation and should be reported as one.** A scanner
 comparing the image against `requirements.lock.txt` will report a mismatch for
-two files.
+the locally patched files.
 
 ---
 
