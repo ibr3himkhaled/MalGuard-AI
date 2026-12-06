@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import ast
 import sys
+import tokenize
 from pathlib import Path
 from typing import Sequence
 
@@ -20,7 +21,11 @@ def estimate_test_weight(path: Path) -> int:
     This is deliberately dependency-free: the sharder runs before pytest
     collection and must not import test modules or trigger application setup.
     """
-    source = path.read_text(encoding="utf-8")
+    # tokenize.open honours UTF-8 BOMs and PEP 263 source-encoding cookies.
+    # Some existing test modules are saved with a UTF-8 BOM, which plain
+    # utf-8 decoding leaves as U+FEFF and ast.parse rejects at column zero.
+    with tokenize.open(path) as source_file:
+        source = source_file.read()
     tree = ast.parse(source, filename=str(path))
     test_definitions = sum(
         isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))

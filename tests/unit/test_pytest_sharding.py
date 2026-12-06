@@ -32,6 +32,17 @@ def test_partition_assigns_every_module_exactly_once_and_is_deterministic(
     assert all(first)
 
 
+
+def test_estimated_weight_accepts_utf8_bom_source(tmp_path: Path) -> None:
+    module = tmp_path / "test_bom.py"
+    module.write_text(
+        '"""Module with a UTF-8 BOM."""\\n\\n'
+        "def test_bom_module():\\n    assert True\\n",
+        encoding="utf-8-sig",
+    )
+
+    assert estimate_test_weight(module) >= 2
+
 def test_partition_rejects_a_non_positive_shard_count(tmp_path: Path) -> None:
     module = _write_test_module(tmp_path / "test_example.py", 1)
 
