@@ -81,6 +81,7 @@ def test_legacy_notification_secrets_are_migrated_idempotently(monkeypatch) -> N
     monkeypatch.setattr(db_session, "session_scope", FakeSession)
 
     assert migrate_legacy_notification_secrets() == 1
+    assert migrate_legacy_notification_secrets() == 0
     assert decrypt_secret(legacy.encrypted_value) == "legacy-smtp-password"
     assert decrypt_secret(already_encrypted.encrypted_value) == "existing-smtp-password"
 
