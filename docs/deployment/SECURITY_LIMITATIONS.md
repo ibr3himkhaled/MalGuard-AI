@@ -46,10 +46,26 @@ This is not a VM or micro-VM. The worker still shares the host kernel and
 container runtime; a kernel or runtime escape is outside this boundary.
 Windows development keeps process-tree RSS and wall-clock supervision but does
 not receive the Linux namespaces, Linux RLIMIT controls or seccomp policy.
-Never weaken the deployment with `--privileged`, host
-`CAP_SYS_ADMIN`, `seccomp=unconfined` or `apparmor=unconfined` to make
-Bubblewrap start. If the host cannot provide the required namespace support,
-keep the service offline or move analysis to a supported isolated Linux host.
+
+**Unisolated API-side stage:** `SecurityIntelligenceService._run_yara()`
+currently calls the YARA scanner with the original `storage_path` from the API
+process after the worker returns. YARA therefore does not run inside Bubblewrap.
+The current change isolates the parser-worker boundary, not the complete
+sample-processing pipeline. Move YARA into worker enrichment or another
+confined process before treating every file engine as isolated or exposing
+arbitrary untrusted samples to a public service.
+
+**Rescan lifecycle note:** `RescanStore._rescan_one()` calls
+`AnalysisExecutor._analyze()` directly, but that method still dispatches the
+parser through `WorkerPool.run_job()`; the parser remains within the same
+sandbox. The direct call does bypass the executor's normal `_execute()`
+wrapper-level in-flight accounting and cleanup/retention lifecycle, so rescan
+concurrency and shutdown handling need a separate review.
+
+Never weaken the deployment with `--privileged`, host `CAP_SYS_ADMIN`,
+`seccomp=unconfined` or `apparmor=unconfined` to make Bubblewrap start. If
+the host cannot provide the required namespace support, keep the service
+offline or move analysis to a supported isolated Linux host.
 
 
 ---

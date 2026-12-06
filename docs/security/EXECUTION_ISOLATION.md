@@ -190,9 +190,24 @@ Residual constraints:
    `CAP_SYS_ADMIN`, `seccomp=unconfined`, or `apparmor=unconfined`.
 3. Windows development does not receive Linux resource limits or namespace
    isolation; its memory limit remains supervisor-observed, not kernel-enforced.
+4. The full sample pipeline is not yet isolated. In particular,
+   `SecurityIntelligenceService._run_yara()` calls the YARA scanner on
+   `storage_path` inside the API process after the worker returns. YARA is
+   therefore outside Bubblewrap. Move this scan into worker enrichment or a
+   separately confined process before claiming that every parser/engine is
+   isolated or exposing arbitrary untrusted samples publicly.
+5. `RescanStore._rescan_one()` calls `AnalysisExecutor._analyze()` directly
+   rather than the `_execute()` relay wrapper. `_analyze()` still dispatches
+   its parser work through `WorkerPool.run_job()`, so the parser remains within
+   the same worker boundary; however, the rescan path bypasses the executor's
+   normal in-flight accounting and wrapper-level cleanup/retention lifecycle.
+   Review that lifecycle independently before relying on rescan concurrency
+   limits or shutdown-drain accounting.
 
-Bottom line: the Bubblewrap boundary is an additional Linux production control,
-not proof that arbitrary hostile parsers are safe on a shared valuable host.
+Bottom line: Bubblewrap is a bounded parser-worker control, not a complete
+sandbox for every sample-processing stage. YARA and the rescan lifecycle remain
+explicit follow-up work; do not describe the entire MalGuard analysis pipeline
+as isolated.
 
 ## 8. Residual issues
 
