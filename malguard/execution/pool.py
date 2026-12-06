@@ -15,10 +15,10 @@ Design constraints (milestone M4):
 * Killing one worker can only ever affect that worker: no worker shares memory
   or threads with the API process or with its peers.
 
-Process isolation is not an OS sandbox: workers have no OS-level memory,
-filesystem or network confinement. The pool supervises RSS and wall clock and
-kills the process tree; a parser with a native memory-corruption bug still runs
-with the service account's ordinary privileges.
+Process isolation alone is not an OS sandbox. Linux production additionally
+requires Bubblewrap user, mount, PID and network namespaces; it fails closed
+when the host cannot create them. The namespace is not a VM boundary and still
+shares the host kernel.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from __future__ import annotations
 import os
 import queue as stdlib_queue
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -108,6 +109,7 @@ _WORKER_SETTING_ENV = {
     "max_zip_central_directory_bytes": "MALGUARD_MAX_ZIP_CENTRAL_DIRECTORY_BYTES",
     "max_worker_memory_mb": "MALGUARD_MAX_WORKER_MEMORY_MB",
     "require_worker_seccomp": "MALGUARD_REQUIRE_WORKER_SECCOMP",
+    "worker_os_sandbox_enabled": "MALGUARD_WORKER_OS_SANDBOX_ENABLED",
     "max_archive_entries": "MALGUARD_MAX_ARCHIVE_ENTRIES",
     "max_total_extracted_mb": "MALGUARD_MAX_TOTAL_EXTRACTED_MB",
     "archive_time_budget_seconds": "MALGUARD_ARCHIVE_TIME_BUDGET_SECONDS",
@@ -274,6 +276,160 @@ class _Worker:
         self.inbox: stdlib_queue.Queue = stdlib_queue.Queue()
 
 
+def _sandbox_command(
+    command: list[str], env: dict[str, str], cwd: Path
+) -> tuple[list[str], dict[str, str], Path]:
+    """Wrap a worker in an unprivileged, read-only Bubblewrap namespace.
+
+    The API data volume is hidden; only the current upload and optional
+    retention sample directories are exposed, read-only. The worker receives
+    no API credentials or database connection variables.
+    """
+    if not settings.worker_os_sandbox_enabled:
+        return command, env, cwd
+    if not sys.platform.startswith("linux"):
+        raise WorkerUnavailable("the configured worker OS sandbox requires Linux")
+
+    binary = shutil.which(settings.worker_sandbox_binary)
+    if not binary:
+        raise WorkerUnavailable(
+            f"worker sandbox binary {settings.worker_sandbox_binary!r} is unavailable"
+        )
+
+    sensitive_words = (
+        "secret",
+        "password",
+        "token",
+        "api_key",
+        "private_key",
+        "database_url",
+    )
+    sandbox_env = {
+        key: value
+        for key, value in env.items()
+        if not any(word in key.lower() for word in sensitive_words)
+    }
+
+    upload_source = str(settings.upload_path.expanduser().resolve())
+    retention_source = str(settings.retention_path.expanduser().resolve())
+    upload_target = "/tmp/malguard-uploads"
+    retention_target = "/tmp/malguard-retention"
+
+    args = [
+        binary,
+        "--die-with-parent",
+        "--new-session",
+        "--unshare-user",
+        "--unshare-net",
+        "--unshare-ipc",
+        "--unshare-pid",
+        "--ro-bind", "/", "/",
+        "--dev", "/dev",
+        "--proc", "/proc",
+        "--tmpfs", "/tmp",
+        "--dir", upload_target,
+        "--ro-bind", upload_source, upload_target,
+    ]
+
+    env_file = REPO_ROOT / ".env"
+    if env_file.is_file():
+        # Settings loads an absolute .env path. Hide it so a worker import
+        # cannot recover production DSNs or the secrets-encryption key.
+        args.extend(["--ro-bind", "/dev/null", str(env_file)])
+
+    if Path(retention_source).is_dir():
+        args.extend([
+            "--dir", retention_target,
+            "--ro-bind", retention_source, retention_target,
+        ])
+        sandbox_env["MALGUARD_RETENTION_DIR"] = retention_target
+    else:
+        sandbox_env["MALGUARD_RETENTION_DIR"] = "/tmp/no-retention"
+        args.extend(["--dir", "/tmp/no-retention"])
+
+    args.extend([
+        # Hide credentials, databases, sessions, API tokens, reports and all
+        # other mutable records after the read-only sample bind.
+        "--tmpfs", "/srv/data",
+        "--dir", "/tmp/malguard-worker-data",
+        # Data/model/dataset volumes are never writable from an analysis worker.
+        "--ro-bind-try", "/srv/datasets", "/srv/datasets",
+        "--ro-bind-try", "/srv/models", "/srv/models",
+        "--ro-bind-try", "/srv/experiments", "/srv/experiments",
+        "--setenv", "HOME", "/tmp",
+        "--setenv", "MALGUARD_DATA_DIR", "/tmp/malguard-worker-data",
+        "--setenv", "MALGUARD_UPLOAD_DIR", upload_target,
+        "--setenv", "MALGUARD_LOG_FILE", "/tmp/malguard-worker.log",
+        # Keep the sandbox flag true: Settings validates it in production.
+        # The worker role does not create another WorkerPool, so there is no
+        # recursive Bubblewrap launch.
+        "--setenv", "MALGUARD_SECRET_KEY", secrets.token_urlsafe(48),
+        "--setenv", "MALGUARD_WORKER_OS_SANDBOX_ENABLED", "true",
+        "--setenv", "MALGUARD_WORKER_UPLOAD_SOURCE", upload_source,
+        "--setenv", "MALGUARD_WORKER_UPLOAD_TARGET", upload_target,
+        "--setenv", "MALGUARD_WORKER_RETENTION_SOURCE", retention_source,
+        "--setenv", "MALGUARD_WORKER_RETENTION_TARGET", retention_target,
+        "--setenv", "PYTHONUNBUFFERED", "1",
+        "--setenv", "PYTHONPATH", env.get("PYTHONPATH", str(REPO_ROOT)),
+        "--setenv", "PATH", f"{sys.prefix}/bin:/usr/bin:/bin",
+        "--chdir", str(cwd),
+        "--cap-drop", "ALL",
+        "--",
+        *command,
+    ])
+    return args, sandbox_env, cwd
+
+
+def _verify_sandbox_available() -> None:
+    """Fail closed before accepting work if the configured sandbox is unusable."""
+    if settings.env == "production" and sys.platform.startswith("linux"):
+        if not settings.worker_os_sandbox_enabled:
+            raise RuntimeError(
+                "Linux production requires MALGUARD_WORKER_OS_SANDBOX_ENABLED=true"
+            )
+    if not settings.worker_os_sandbox_enabled:
+        return
+    if not sys.platform.startswith("linux"):
+        raise RuntimeError("the worker OS sandbox is available only on Linux")
+
+    binary = shutil.which(settings.worker_sandbox_binary)
+    if not binary:
+        raise RuntimeError(
+            f"required worker sandbox binary {settings.worker_sandbox_binary!r} not found"
+        )
+    probe = [
+        binary,
+        "--unshare-user",
+        "--unshare-net",
+        "--unshare-ipc",
+        "--unshare-pid",
+        # Bind the full runtime root so the dynamic loader and shared libraries
+        # remain available to the Python preflight inside the namespace.
+        "--ro-bind", "/", "/",
+        "--proc", "/proc",
+        "--dev", "/dev",
+        "--tmpfs", "/tmp",
+        "--",
+        sys.executable,
+        "-c",
+        "pass",
+    ]
+    try:
+        completed = subprocess.run(
+            probe,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"worker OS sandbox preflight failed: {exc}") from exc
+    if completed.returncode != 0:
+        detail = completed.stderr.decode("utf-8", "replace")[-1000:]
+        raise RuntimeError(f"worker OS sandbox is unavailable: {detail}")
+
+
 class WorkerPool:
     def __init__(
         self,
@@ -334,6 +490,12 @@ class WorkerPool:
     # ------------------------------------------------------------- lifecycle
 
     def start(self) -> None:
+        with self._cond:
+            if self._running:
+                return
+        # Preflight before marking the pool running or creating its reaper.
+        # A production deployment must never fall back to unsandboxed parsing.
+        _verify_sandbox_available()
         with self._cond:
             if self._running:
                 return
@@ -408,6 +570,9 @@ class WorkerPool:
             # The worker imports only this checkout and its installed packages.
             env["PYTHONPATH"] = os.pathsep.join([str(repo_root), src_root])
             cwd = REPO_ROOT
+        command, env, cwd = _sandbox_command(
+            self.command or self.worker_command, env, cwd
+        )
         # Popen[bytes] rather than bare Popen: the unparameterised form defaults
         # its streams to Any-ish types that will not match write_frame's
         # BinaryIO, and stdin is Optional on the class even though PIPE was just
@@ -415,7 +580,7 @@ class WorkerPool:
         # the stream plumbing changed and the framed writes below are no longer
         # guaranteed to have a destination.
         proc: subprocess.Popen[bytes] = subprocess.Popen(
-            self.command or self.worker_command,
+            command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

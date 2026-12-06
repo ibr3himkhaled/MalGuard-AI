@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from config.settings import settings
+from malguard.execution import pool as pool_module
+from malguard.execution import worker as worker_module
+
+
+def test_sandbox_command_drops_secrets_and_keeps_worker_flag_true(tmp_path):
+    upload_dir = tmp_path / "uploads"
+    retention_dir = tmp_path / "retention"
+    upload_dir.mkdir()
+    retention_dir.mkdir()
+    source_env = {
+        "PATH": "/usr/bin",
+        "PYTHONPATH": "/srv/app",
+        "MALGUARD_SECRET_KEY": "api-session-secret",
+        "MALGUARD_API_TOKEN": "api-token-secret",
+        "MALGUARD_WORKER_PROCESS": "1",
+        "MALGUARD_WORKER_OS_SANDBOX_ENABLED": "true",
+    }
+
+    with (
+        mock.patch.object(settings, "worker_os_sandbox_enabled", True),
+        mock.patch.object(settings, "worker_sandbox_binary", "bwrap"),
+        mock.patch.object(settings, "upload_dir", str(upload_dir)),
+        mock.patch.object(settings, "retention_dir", str(retention_dir)),
+        mock.patch.object(pool_module.sys, "platform", "linux"),
+        mock.patch.object(pool_module.shutil, "which", return_value="/usr/bin/bwrap"),
+    ):
+        command, env, cwd = pool_module._sandbox_command(
+            ["python", "-m", "malguard.execution.worker"],
+            source_env,
+            Path("/srv/app"),
+        )
+
+    assert command[0] == "/usr/bin/bwrap"
+    assert "--unshare-user" in command
+    assert "--unshare-net" in command
+    assert "--unshare-pid" in command
+    root_mount = command.index("--ro-bind")
+    assert command[root_mount : root_mount + 3] == ["--ro-bind", "/", "/"]
+    assert ["--ro-bind-try", "/srv/datasets", "/srv/datasets"][0] in command
+    assert "api-session-secret" not in repr(command)
+    assert "api-token-secret" not in repr(command)
+    assert "MALGUARD_SECRET_KEY" not in env
+    assert "MALGUARD_API_TOKEN" not in env
+    assert env["MALGUARD_WORKER_PROCESS"] == "1"
+    flag_index = command.index("MALGUARD_WORKER_OS_SANDBOX_ENABLED")
+    assert command[flag_index + 1] == "true"
+    assert cwd == Path("/srv/app")
+
+
+def test_sandbox_command_fails_when_bubblewrap_is_missing(tmp_path):
+    with (
+        mock.patch.object(settings, "worker_os_sandbox_enabled", True),
+        mock.patch.object(settings, "upload_dir", str(tmp_path / "uploads")),
+        mock.patch.object(settings, "retention_dir", str(tmp_path / "retention")),
+        mock.patch.object(pool_module.sys, "platform", "linux"),
+        mock.patch.object(pool_module.shutil, "which", return_value=None),
+    ):
+        with pytest.raises(pool_module.WorkerUnavailable, match="unavailable"):
+            pool_module._sandbox_command(["python"], {}, tmp_path)
+
+
+def test_sandbox_preflight_mounts_runtime_root_and_fails_closed(monkeypatch):
+    completed = subprocess.CompletedProcess(
+        args=["bwrap"], returncode=0, stdout=b"", stderr=b""
+    )
+    monkeypatch.setattr(settings, "env", "development")
+    monkeypatch.setattr(settings, "worker_os_sandbox_enabled", True)
+    monkeypatch.setattr(settings, "worker_sandbox_binary", "bwrap")
+    monkeypatch.setattr(pool_module.sys, "platform", "linux")
+    monkeypatch.setattr(pool_module.shutil, "which", lambda _: "/usr/bin/bwrap")
+    with mock.patch.object(pool_module.subprocess, "run", return_value=completed) as run:
+        pool_module._verify_sandbox_available()
+    probe = run.call_args.args[0]
+    root_mount = probe.index("--ro-bind")
+    assert probe[root_mount : root_mount + 3] == ["--ro-bind", "/", "/"]
+    assert pool_module.sys.executable in probe
+    assert "pass" in probe
+
+    denied = subprocess.CompletedProcess(
+        args=["bwrap"], returncode=1, stdout=b"",
+        stderr=b"No permissions to create new namespace",
+    )
+    with mock.patch.object(pool_module.subprocess, "run", return_value=denied):
+        with pytest.raises(RuntimeError, match="No permissions to create new namespace"):
+            pool_module._verify_sandbox_available()
+
+
+def test_worker_pool_does_not_start_when_sandbox_preflight_fails():
+    instance = pool_module.WorkerPool(max_workers=1)
+    with mock.patch.object(
+        pool_module, "_verify_sandbox_available",
+        side_effect=RuntimeError("sandbox unavailable"),
+    ):
+        with pytest.raises(RuntimeError, match="sandbox unavailable"):
+            instance.start()
+    assert instance._running is False
+    assert instance._reaper is None
+
+
+def test_worker_sample_paths_map_to_read_only_mounts(tmp_path, monkeypatch):
+    uploads = tmp_path / "uploads"
+    retention = tmp_path / "retention"
+    monkeypatch.setenv("MALGUARD_WORKER_UPLOAD_SOURCE", str(uploads))
+    monkeypatch.setenv("MALGUARD_WORKER_UPLOAD_TARGET", "/tmp/malguard-uploads")
+    monkeypatch.setenv("MALGUARD_WORKER_RETENTION_SOURCE", str(retention))
+    monkeypatch.setenv("MALGUARD_WORKER_RETENTION_TARGET", "/tmp/malguard-retention")
+
+    assert worker_module._sandbox_storage_path(str(uploads / "a" / "sample.exe")) == (
+        Path("/tmp/malguard-uploads") / "a" / "sample.exe"
+    )
+    assert worker_module._sandbox_storage_path(str(retention / "sample.pdf")) == (
+        Path("/tmp/malguard-retention") / "sample.pdf"
+    )

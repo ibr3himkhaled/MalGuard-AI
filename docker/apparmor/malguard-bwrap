@@ -1,0 +1,47 @@
+# MalGuard production container profile for nested, unprivileged Bubblewrap.
+# Requires AppArmor ABI 4.0 (Ubuntu 24.04+ class hosts).
+abi <abi/4.0>,
+#include <tunables/global>
+
+profile malguard-bwrap flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  # Permit only unprivileged user namespace creation. Capabilities gained
+  # inside the namespace remain scoped by the kernel to that namespace.
+  userns create,
+
+  network,
+  unix,
+  deny network alg,
+  deny network vsock,
+  deny network ax25,
+  deny network ipx,
+  deny network appletalk,
+  deny network netrom,
+  deny network rose,
+  deny network econet,
+  deny network atmsvc,
+  deny network irda,
+  deny network wanpipe,
+  deny network isdn,
+  deny network caif,
+
+  capability,
+  file,
+  mount,
+  umount,
+
+  # Keep kernel-control interfaces non-writable even though Docker's
+  # systempaths=unconfined is required for a private procfs mount.
+  deny @{PROC}/* w,
+  deny @{PROC}/sys/** w,
+  deny @{PROC}/sysrq-trigger rwklx,
+  deny @{PROC}/kcore rwklx,
+  deny /sys/** wklx,
+  deny /sys/firmware/** rwklx,
+  deny /sys/kernel/security/** rwklx,
+  deny /sys/devices/virtual/powercap/** rwklx,
+
+  signal,
+  ptrace,
+}

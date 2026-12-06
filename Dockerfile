@@ -124,6 +124,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH" \
     MALGUARD_ENV=production \
     MALGUARD_DEBUG=false \
+    MALGUARD_WORKER_OS_SANDBOX_ENABLED=true \
     MALGUARD_DATA_DIR=/srv/data \
     MALGUARD_UPLOAD_DIR=/srv/data/uploads \
     MALGUARD_QUARANTINE_DIR=/srv/data/quarantine \
@@ -148,6 +149,7 @@ RUN apt-get update \
         libmagic1 \
         libssl3 \
         libgomp1 \
+        bubblewrap \
         libstdc++6 \
         libgcc-s1 \
         libseccomp2 \

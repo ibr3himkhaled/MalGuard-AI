@@ -13,38 +13,43 @@ mitigation in the code today.
 
 ---
 
-## 1. Analysis workers are separate processes, not a complete sandbox
+## 1. Analysis workers use process and Linux namespace isolation, with a host gate
 
-Status: partially contained on Linux production; filesystem isolation remains
-unresolved.
+**Status: namespace implementation added; production host integration remains
+unverified and must be checked before deployment.**
 
-MalGuard parses untrusted PE, APK, PDF, archive and script files with
-third-party parsers. The worker pool runs parsing in separate OS processes,
-so a parser crash or timeout can be contained to a worker instead of
-immediately terminating the API.
+MalGuard parses untrusted PE, APK, PDF, archive and script files in supervised
+worker processes. Linux production additionally requires Bubblewrap and
+launches each worker in separate user, network, IPC and PID namespaces. The
+worker sees a read-only filesystem view, a private `/tmp`, a private tmpfs over
+the API data directory, and read-only access to the active sample and optional
+retention directory. Dataset, model and experimental model paths are mounted
+read-only. The worker receives a fresh signing key and no API/database secrets.
 
-Linux production workers apply kernel limits before importing parser modules:
-RLIMIT_AS is set from MALGUARD_MAX_WORKER_MEMORY_MB, RLIMIT_FSIZE is capped
-at 512 MiB, core dumps are disabled, and the open-file limit is capped at 256.
-The production Compose profile requires libseccomp and installs a
-no_new_privs seccomp filter that denies socket creation and network socket
-operations. The container drops all Linux capabilities, uses
-no-new-privileges, has a read-only root filesystem, a bounded /tmp tmpfs and
-a PID limit. Per-worker RSS and wall-clock supervision also remain active.
+The outer Docker service drops all capabilities, sets
+`no-new-privileges`, retains a read-only root filesystem and PID/tmpfs limits,
+and uses a dedicated AppArmor profile plus a deny-by-default seccomp policy.
+The AppArmor profile must be installed on the host with
+`docker/install-sandbox-profiles.sh` (AppArmor ABI 4.0 required). The worker
+pool performs a Bubblewrap preflight before accepting analysis jobs and fails
+closed when namespaces cannot be created.
 
-What remains unresolved: the worker still runs as the application UID (10001)
-and shares the application's writable data, reports, dataset and upload
-volumes. There is no per-worker UID, mount namespace, chroot, Landlock policy
-or separate worker container. A parser exploit could access files available
-to that UID and modify writable shared volumes. Seccomp blocks network sockets
-but does not create filesystem isolation.
+**Important verification limitation:** GitHub-hosted Docker CI currently
+rejects the nested unprivileged user namespace with
+`bwrap: No permissions to create new namespace`. Therefore the integration
+boundary has not been proven on that runner or on a customer's host merely by
+passing unit tests. Follow `docs/deployment/WORKER_SANDBOX.md` on the actual
+Linux Docker host and do not call the sandbox operational until every host
+preflight and sample-analysis check passes.
 
-Windows development runs do not receive Linux resource limits or seccomp;
-they retain process-tree RSS and wall-clock supervision. Do not treat either
-configuration as equivalent to a VM, micro-VM, gVisor or a dedicated
-malware-analysis sandbox. Internet-facing deployments should use a separate
-worker host or stronger isolation boundary until per-worker filesystem
-confinement is implemented.
+This is not a VM or micro-VM. The worker still shares the host kernel and
+container runtime; a kernel or runtime escape is outside this boundary.
+Windows development keeps process-tree RSS and wall-clock supervision but does
+not receive the Linux namespaces, Linux RLIMIT controls or seccomp policy.
+Never weaken the deployment with `--privileged`, host
+`CAP_SYS_ADMIN`, `seccomp=unconfined` or `apparmor=unconfined` to make
+Bubblewrap start. If the host cannot provide the required namespace support,
+keep the service offline or move analysis to a supported isolated Linux host.
 
 
 ---

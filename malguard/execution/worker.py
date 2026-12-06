@@ -61,6 +61,25 @@ def _open_protocol_streams(proto: int):
     return reader, writer
 
 
+def _sandbox_storage_path(raw_path: str) -> Path:
+    """Translate a host sample path to its read-only Bubblewrap bind mount."""
+    path = Path(raw_path).expanduser().resolve()
+    for source_name, target_name in (
+        ("MALGUARD_WORKER_UPLOAD_SOURCE", "MALGUARD_WORKER_UPLOAD_TARGET"),
+        ("MALGUARD_WORKER_RETENTION_SOURCE", "MALGUARD_WORKER_RETENTION_TARGET"),
+    ):
+        source = os.environ.get(source_name)
+        target = os.environ.get(target_name)
+        if not source or not target:
+            continue
+        try:
+            relative = path.relative_to(Path(source).expanduser().resolve())
+        except ValueError:
+            continue
+        return Path(target) / relative
+    return path
+
+
 def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
     """Extract features for one job and emit the terminal result frame.
 
@@ -81,7 +100,7 @@ def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
         # Canonical, cwd-independent path: the worker's own cwd and the
         # engines' restricted subprocess cwd are different, so a relative
         # ``uploads\...`` path would only resolve for the first.
-        path = Path(job.storage_path).expanduser().resolve()
+        path = _sandbox_storage_path(job.storage_path)
         if not path.is_file():
             raise FileNotFoundError(f"upload no longer exists: {path.name}")
         # Enforce the per-format ceiling from filesystem metadata, using the
@@ -343,7 +362,7 @@ def run_apk_inference(job: AnalysisJob, send) -> None:
     reported as such; it is never turned into a verdict.
     """
     try:
-        payload = _apk_result(job, Path(job.storage_path))
+        payload = _apk_result(job, _sandbox_storage_path(job.storage_path))
         send(
             {
                 "type": "result",

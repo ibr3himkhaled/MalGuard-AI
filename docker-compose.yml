@@ -52,6 +52,10 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+      # Install the host AppArmor profile before bringing this service up.
+      - apparmor=malguard-bwrap
+      - seccomp=./docker/seccomp-bubblewrap.json
+      - systempaths=unconfined
     pids_limit: 256
 
     ports:
@@ -84,6 +88,7 @@ services:
       MALGUARD_ENABLE_FIRST_RUN_SETUP: "false"
       MALGUARD_TRUSTED_PROXIES: ${MALGUARD_TRUSTED_PROXIES:-}
       MALGUARD_REQUIRE_WORKER_SECCOMP: "true"
+      MALGUARD_WORKER_OS_SANDBOX_ENABLED: "true"
 
       # --- secrets. No defaults. A missing value must fail the deployment, not
       # silently produce a service with no authentication.
