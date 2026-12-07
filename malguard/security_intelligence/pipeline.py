@@ -528,6 +528,13 @@ class SecurityIntelligenceService:
                 store, collector, storage_path, file_sha256, analysis_id,
                 worker_ioc, deobfuscation_result=deobfuscation_result,
             )
+        if settings.worker_os_sandbox_enabled:
+            return EngineVerdict(
+                engine="ioc_extractor",
+                status=EngineStatus.ERROR.value,
+                evidence_count=0,
+                error="isolated worker did not return IOC results; API-side file reads are disabled",
+            )
         if storage_path is None:
             return EngineVerdict(
                 engine="ioc_extractor",
@@ -1045,6 +1052,13 @@ class SecurityIntelligenceService:
         if worker_capa is not None:
             return self._run_capa_from_worker(
                 store, collector, file_sha256, analysis_id, worker_capa
+            )
+        if settings.worker_os_sandbox_enabled:
+            return EngineVerdict(
+                engine="capa",
+                status=EngineStatus.ERROR.value,
+                evidence_count=0,
+                error="isolated worker did not return capa results; API-side file scans are disabled",
             )
         # Input compatibility is independent of tool installation. Report an
         # unsupported file as such even on hosts where the optional capa binary
