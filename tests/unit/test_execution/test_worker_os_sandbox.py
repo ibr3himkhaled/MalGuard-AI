@@ -136,3 +136,20 @@ def test_worker_sample_paths_map_to_read_only_mounts(tmp_path, monkeypatch):
     assert worker_module._sandbox_storage_path(str(retention / "sample.pdf")) == (
         Path("/tmp/malguard-retention") / "sample.pdf"
     )
+
+
+def test_worker_rejects_sample_paths_outside_sandbox_mounts(tmp_path, monkeypatch):
+    uploads = tmp_path / "uploads"
+    retention = tmp_path / "retention"
+    uploads.mkdir()
+    retention.mkdir()
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"not an allowed analysis sample")
+
+    monkeypatch.setenv("MALGUARD_WORKER_UPLOAD_SOURCE", str(uploads))
+    monkeypatch.setenv("MALGUARD_WORKER_UPLOAD_TARGET", "/tmp/malguard-uploads")
+    monkeypatch.setenv("MALGUARD_WORKER_RETENTION_SOURCE", str(retention))
+    monkeypatch.setenv("MALGUARD_WORKER_RETENTION_TARGET", "/tmp/malguard-retention")
+
+    with pytest.raises(ValueError, match="outside configured worker sandbox mounts"):
+        worker_module._sandbox_storage_path(str(outside))
