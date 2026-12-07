@@ -1,10 +1,20 @@
 # Nested Bubblewrap runtime profiles
 
-The seccomp policy is based on the Moby profile at commit
-`a0fa70805f742f7da15b367770d802ea2a86c68b` (Apache-2.0), retaining its default
-deny action and existing syscall/argument allowlist. It adds only the syscall
-families needed for Bubblewrap's nested, unprivileged user/mount namespace:
-`unshare`, `clone`, `mount`, `umount2`, `pivot_root`, and `chroot`.
+The outer container seccomp policy is based on the Moby profile at
+commit `a0fa70805f742f7da15b367770d802ea2a86c68b` (Apache-2.0), retaining its
+default deny action and syscall/argument allowlist. It permits the syscall
+families Bubblewrap needs while it creates the nested, unprivileged user/mount
+namespace: `unshare`, `clone`, `mount`, `umount2`, `pivot_root`, and
+`chroot`.
+
+**The outer profile is not the final parser-worker policy.** Bubblewrap execs
+the worker only after the namespace and mount setup is complete. At worker
+startup, MalGuard stacks a second libseccomp filter that denies network sockets,
+mount/namespace changes, namespace-creating `clone` flags, process inspection,
+kernel instrumentation and host-administration syscalls. Ordinary thread
+creation remains available; only `clone` calls requesting a new namespace are
+denied. The live sandbox probe checks that `unshare(0)` and
+`setns(-1, 0)` return `EPERM` after the worker filter is installed.
 
 The kernel still enforces the capabilities scoped to the nested user namespace.
 The outer container keeps `cap_drop: ALL` and `no-new-privileges`; it receives
