@@ -80,7 +80,9 @@ def build_yara_ruleset_snapshot() -> dict[str, Any]:
             source_digest = str(row.source_sha256 or "")
             actual_digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
             if not _is_sha256_digest(source_digest):
-                raise _SnapshotValidationError("active YARA rule source digest is missing or malformed")
+                raise _SnapshotValidationError(
+                    "active YARA rule source digest is missing or malformed"
+                )
             if source_digest.lower() != actual_digest:
                 raise _SnapshotValidationError("active YARA rule source digest mismatch")
 
@@ -109,7 +111,9 @@ def build_yara_ruleset_snapshot() -> dict[str, Any]:
         if rows and ruleset is None:
             raise _SnapshotValidationError("active YARA ruleset manifest is unavailable")
         if ruleset is not None and not _is_sha256_digest(raw_manifest_digest):
-            raise _SnapshotValidationError("active YARA ruleset manifest digest is missing or malformed")
+            raise _SnapshotValidationError(
+                "active YARA ruleset manifest digest is missing or malformed"
+            )
         manifest_digest = (
             str(raw_manifest_digest).lower()
             if _is_sha256_digest(raw_manifest_digest)
@@ -117,7 +121,9 @@ def build_yara_ruleset_snapshot() -> dict[str, Any]:
         )
         calculated_digest = _manifest_digest(exported)
         if manifest_digest is not None and calculated_digest != manifest_digest:
-            raise _SnapshotValidationError("active YARA ruleset changed while its snapshot was exported")
+            raise _SnapshotValidationError(
+                "active YARA ruleset changed while its snapshot was exported"
+            )
 
         snapshot: dict[str, Any] = {
             "status": "ok",
