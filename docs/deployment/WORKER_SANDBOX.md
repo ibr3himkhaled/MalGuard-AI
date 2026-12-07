@@ -8,9 +8,15 @@ staging directory containing only a verified copy of that one sample. That
 directory is bind-mounted read-only into a single-use worker process; the
 process is terminated after its result and the staging directory is removed.
 The shared uploads and retention trees are never mounted into a parser worker.
-The worker pool is intentionally fail-closed: it preflights namespace creation
-before becoming available. A host that cannot create the namespace must not
-run production analysis workers.
+The worker performs analyzer extraction, secondary format features,
+fingerprinting, YARA from a bounded API-exported ruleset snapshot, IOC and capa
+extraction, deobfuscation, and APK/script inference. The API process consumes
+the serialized worker outputs and performs model scoring/risk/history work; it
+does not fall back to parsing the sample when a worker result is missing.
+Missing worker sections are reported as unavailable/error instead of being
+silently rescanned in the API. The worker pool is intentionally fail-closed: it
+preflights namespace creation before becoming available. A host that cannot
+create the namespace must not run production analysis workers.
 
 ## Host requirements
 
@@ -66,9 +72,7 @@ or if the service fails its startup preflight. Do not use
    `systempaths=unconfined`.
 4. Confirm service logs report a successful worker pool startup. The pool
    refuses to start when Bubblewrap cannot create the configured namespaces.
-5. Upload one known benign test sample and verify that it reaches a terminal
-   analysis result and that the API remains healthy.
-6. Run the live, non-destructive worker isolation probe from inside the
+5. Run the live, non-destructive worker isolation probe from inside the
    production container:
 
    ```bash
@@ -88,9 +92,10 @@ or if the service fails its startup preflight. Do not use
    sentinel is hidden and unchanged after the worker exits, then removes only
    the files and directory it created. It does not submit an analysis or replace
    the end-to-end check below.
-7. Upload one known benign test sample through the normal API and verify that
-   it reaches a terminal analysis result while the API remains healthy.
-8. Repeat after Docker, kernel, AppArmor or seccomp policy updates.
+6. Upload one known benign test sample through the normal API and verify that
+   it reaches a terminal analysis result while the API remains healthy. Confirm
+   that the sample-specific worker staging directory is removed afterwards.
+7. Repeat after Docker, kernel, AppArmor or seccomp policy updates.
 
 ## Known CI limitation
 
