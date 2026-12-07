@@ -52,9 +52,10 @@ def test_sandbox_command_drops_secrets_and_mounts_only_private_sample(tmp_path):
     root_mount = command.index("--ro-bind")
     assert command[root_mount : root_mount + 3] == ["--ro-bind", "/", "/"]
     assert ["--ro-bind-try", "/srv/datasets", "/srv/datasets"][0] in command
-    assert [
+    sample_source_index = command.index(str(sample_dir.resolve()))
+    assert command[sample_source_index - 1 : sample_source_index + 2] == [
         "--ro-bind", str(sample_dir.resolve()), "/tmp/malguard-uploads"
-    ] == command[command.index("--ro-bind", 3) : command.index("--ro-bind", 3) + 3]
+    ]
     assert str(settings.upload_path) not in command
     assert str(settings.retention_path) not in command
     assert "MALGUARD_WORKER_RETENTION_SOURCE" not in command
