@@ -75,6 +75,44 @@ def test_sandbox_command_fails_when_bubblewrap_is_missing(tmp_path):
             pool_module._sandbox_command(["python"], {}, tmp_path)
 
 
+def test_sandbox_storage_validation_rejects_default_repo_data_dir(monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", "")
+    monkeypatch.setattr(settings, "database_url", "")
+    monkeypatch.delenv("MALGUARD_DATA_DIR", raising=False)
+    monkeypatch.delenv("MALGUARD_DATABASE_URL", raising=False)
+
+    with pytest.raises(RuntimeError, match="data storage under /srv/data"):
+        pool_module._validate_sandbox_storage_paths()
+
+
+def test_sandbox_storage_validation_accepts_data_and_sqlite_db_under_root(monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", "/srv/data")
+    monkeypatch.setattr(settings, "database_url", "")
+    monkeypatch.delenv("MALGUARD_DATA_DIR", raising=False)
+    monkeypatch.delenv("MALGUARD_DATABASE_URL", raising=False)
+
+    pool_module._validate_sandbox_storage_paths()
+
+
+def test_sandbox_storage_validation_rejects_sqlite_database_outside_root(monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", "/srv/data")
+    monkeypatch.setattr(settings, "database_url", "")
+    monkeypatch.setenv("MALGUARD_DATA_DIR", "")
+    monkeypatch.setenv("MALGUARD_DATABASE_URL", "sqlite:////var/lib/malguard/prod.db")
+
+    with pytest.raises(RuntimeError, match="SQLite database file under /srv/data"):
+        pool_module._validate_sandbox_storage_paths()
+
+
+def test_sandbox_storage_validation_allows_external_db_dsn_with_private_local_data(monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", "/srv/data")
+    monkeypatch.setattr(settings, "database_url", "")
+    monkeypatch.setenv("MALGUARD_DATA_DIR", "")
+    monkeypatch.setenv("MALGUARD_DATABASE_URL", "postgresql://db.example/malguard")
+
+    pool_module._validate_sandbox_storage_paths()
+
+
 def test_sandbox_preflight_mounts_runtime_root_and_fails_closed(monkeypatch):
     completed = subprocess.CompletedProcess(
         args=["bwrap"], returncode=0, stdout=b"", stderr=b""
