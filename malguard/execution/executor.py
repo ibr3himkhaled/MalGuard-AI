@@ -60,10 +60,7 @@ from malguard.ml.enforcement import (
 )
 from malguard.ml.inference import InferenceService, UnsupportedFileType
 from malguard.ml.model_selection import ModelSelectionManager
-from malguard.ml.pe_subtypes import (
-    detect_pe_subtype,
-    detect_pe_subtype_from_path,
-)
+from malguard.ml.pe_subtypes import detect_pe_subtype
 from malguard.ml.schema import FeatureSchemaMismatch
 from malguard.monitoring.metrics import (
     record_analysis_completed,
