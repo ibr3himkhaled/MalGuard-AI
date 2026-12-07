@@ -69,9 +69,10 @@ def _sandbox_storage_path(raw_path: str) -> Path:
     read arbitrary files through the sandbox's read-only root bind.
     """
     path = Path(raw_path).expanduser().resolve()
+    # A sandboxed worker receives exactly one staged sample. The shared
+    # retention tree is deliberately never mounted into a parser process.
     mappings = (
         ("MALGUARD_WORKER_UPLOAD_SOURCE", "MALGUARD_WORKER_UPLOAD_TARGET"),
-        ("MALGUARD_WORKER_RETENTION_SOURCE", "MALGUARD_WORKER_RETENTION_TARGET"),
     )
     sandbox_configured = False
     for source_name, target_name in mappings:
