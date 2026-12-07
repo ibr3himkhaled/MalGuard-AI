@@ -428,6 +428,12 @@ def _stage_worker_sample(job: AnalysisJob, sample_dir: Path) -> AnalysisJob:
     if not allowed or not source.is_file():
         raise WorkerUnavailable("analysis sample is outside allowed upload/retention storage")
 
+    expected_digest = str(job.sha256 or "").lower()
+    if len(expected_digest) != 64 or any(
+        character not in "0123456789abcdef" for character in expected_digest
+    ):
+        raise WorkerUnavailable("analysis sample has no valid SHA-256 identity")
+
     suffix = source.suffix
     if len(suffix) > 24:
         suffix = ".bin"
@@ -459,7 +465,7 @@ def _stage_worker_sample(job: AnalysisJob, sample_dir: Path) -> AnalysisJob:
                     destination_stream.write(chunk)
         if copied != job.file_size:
             raise WorkerUnavailable("analysis sample was truncated while being staged")
-        if job.sha256 and digest.hexdigest().lower() != job.sha256.lower():
+        if digest.hexdigest().lower() != expected_digest:
             raise WorkerUnavailable("analysis sample digest changed before staging")
         return replace(job, storage_path=str(destination))
     except Exception:
