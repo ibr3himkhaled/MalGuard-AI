@@ -389,6 +389,8 @@ def test_live_sandbox_probe_program_compiles_and_checks_boundaries():
         "no_new_privileges",
         "apparmor_profile_enforced",
         "worker_network_syscalls_blocked",
+        "unshare_syscall_blocked",
+        "setns_syscall_blocked",
         "_namespace_is_private",
         '"parent_namespaces"',
     ):
