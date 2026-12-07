@@ -26,7 +26,7 @@ class FakeBooster:
 
     def get_score(self, *, importance_type: str) -> dict[str, float]:
         assert importance_type == "gain"
-        return {"f0": 1.5, "f2": 3.0, "f99": 9.0, "not-an-index": 5.0}
+        return {"f0": 1.5, "f2": 3.0, "f99": 9.0, "fnot-an-index": 5.0}
 
 
 @pytest.fixture
