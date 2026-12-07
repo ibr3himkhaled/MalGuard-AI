@@ -90,7 +90,14 @@ checks["database_url_not_inherited"] = "MALGUARD_DATABASE_URL" not in os.environ
 checks["sensitive_environment_not_inherited"] = not any(
     marker in key.upper()
     for key in os.environ
-    for marker in ("API_TOKEN", "API_KEY", "PASSWORD", "PRIVATE_KEY", "SECRET_ENCRYPTION")
+    for marker in (
+        "API_TOKEN",
+        "API_KEY",
+        "PASSWORD",
+        "PRIVATE_KEY",
+        "DATABASE_URL",
+        "SECRET_ENCRYPTION",
+    )
 )
 
 env_file = Path("/srv/app/.env")
@@ -148,6 +155,7 @@ def main() -> int:
     data_root = settings.data_path.expanduser().resolve()
     upload_root = settings.upload_path.expanduser().resolve()
     upload_root.mkdir(parents=True, exist_ok=True)
+    data_root.mkdir(parents=True, exist_ok=True)
 
     nonce = secrets.token_hex(12)
     sample_name = f".malguard-sandbox-probe-{nonce}.txt"
@@ -156,11 +164,15 @@ def main() -> int:
     host_sentinel_content = f"host-data-must-remain-unchanged:{nonce}"
     sample_path = upload_root / sample_name
     sentinel_path = data_root / sentinel_name
-
-    sample_path.write_text(sample_content, encoding="utf-8")
-    sentinel_path.write_text(host_sentinel_content, encoding="utf-8")
+    sample_created = False
+    sentinel_created = False
 
     try:
+        sample_path.write_text(sample_content, encoding="utf-8")
+        sample_created = True
+        sentinel_path.write_text(host_sentinel_content, encoding="utf-8")
+        sentinel_created = True
+
         secret_digest = hashlib.sha256(settings.secret_key.encode("utf-8")).hexdigest()
         probe = _probe_program(
             sample_name=sample_name,
@@ -221,8 +233,10 @@ def main() -> int:
         print(f"FAIL: live worker sandbox probe could not complete: {exc}", file=sys.stderr)
         return 1
     finally:
-        sample_path.unlink(missing_ok=True)
-        sentinel_path.unlink(missing_ok=True)
+        if sample_created:
+            sample_path.unlink(missing_ok=True)
+        if sentinel_created:
+            sentinel_path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
