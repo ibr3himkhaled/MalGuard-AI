@@ -48,6 +48,7 @@ def _probe_program(
         }
     )
     return f"""
+import ctypes
 import errno
 import hashlib
 import json
@@ -142,6 +143,26 @@ except OSError as exc:
 else:
     network_socket.close()
     checks["worker_network_syscalls_blocked"] = False
+
+# The Docker seccomp profile permits these while Bubblewrap creates its
+# namespaces. The worker's stacked filter must deny them after exec. Invalid
+# arguments distinguish a seccomp EPERM from the normal EINVAL/EBADF errors.
+libc = ctypes.CDLL(None, use_errno=True)
+libc.unshare.argtypes = [ctypes.c_int]
+libc.unshare.restype = ctypes.c_int
+ctypes.set_errno(0)
+unshare_result = libc.unshare(0)
+checks["unshare_syscall_blocked"] = (
+    unshare_result == -1 and ctypes.get_errno() == errno.EPERM
+)
+
+libc.setns.argtypes = [ctypes.c_int, ctypes.c_int]
+libc.setns.restype = ctypes.c_int
+ctypes.set_errno(0)
+setns_result = libc.setns(-1, 0)
+checks["setns_syscall_blocked"] = (
+    setns_result == -1 and ctypes.get_errno() == errno.EPERM
+)
 
 print(json.dumps(checks, sort_keys=True))
 sys.exit(0 if all(checks.values()) else 1)
