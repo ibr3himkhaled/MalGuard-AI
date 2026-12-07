@@ -752,6 +752,22 @@ def _install_worker_os_limits() -> None:
         ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32
     ]
     seccomp.seccomp_rule_add.restype = ctypes.c_int
+    class SeccompArgCompare(ctypes.Structure):
+        _fields_ = [
+            ("arg", ctypes.c_uint),
+            ("op", ctypes.c_int),
+            ("datum_a", ctypes.c_uint64),
+            ("datum_b", ctypes.c_uint64),
+        ]
+
+    seccomp.seccomp_rule_add_array.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_int,
+        ctypes.c_uint,
+        ctypes.POINTER(SeccompArgCompare),
+    ]
+    seccomp.seccomp_rule_add_array.restype = ctypes.c_int
     seccomp.seccomp_load.argtypes = [ctypes.c_void_p]
     seccomp.seccomp_load.restype = ctypes.c_int
     seccomp.seccomp_release.argtypes = [ctypes.c_void_p]
@@ -762,7 +778,11 @@ def _install_worker_os_limits() -> None:
     if not context:
         raise RuntimeError("seccomp_init failed")
     try:
-        # Worker parsers must not be able to create or use network sockets.
+        # The Docker seccomp profile must allow Bubblewrap to create and
+        # populate namespaces before exec. The parser worker inherits that
+        # outer filter, so narrow it again here after the mounts/namespaces
+        # exist: workers need no mount, namespace, process-inspection, kernel
+        # instrumentation or host-administration syscalls.
         blocked = (
             b"socket",
             b"socketpair",
@@ -778,8 +798,53 @@ def _install_worker_os_limits() -> None:
             b"recvmsg",
             b"sendmmsg",
             b"recvmmsg",
-            # io_uring can submit socket operations without issuing the classic
-            # socket/connect syscalls, so it must be unavailable to parsers too.
+            b"mount",
+            b"mount_setattr",
+            b"umount",
+            b"umount2",
+            b"pivot_root",
+            b"chroot",
+            b"setns",
+            b"unshare",
+            b"open_tree",
+            b"move_mount",
+            b"fsopen",
+            b"fsconfig",
+            b"fsmount",
+            b"fspick",
+            b"listmount",
+            b"statmount",
+            b"open_by_handle_at",
+            b"name_to_handle_at",
+            b"ptrace",
+            b"process_vm_readv",
+            b"process_vm_writev",
+            b"pidfd_getfd",
+            b"kcmp",
+            b"bpf",
+            b"perf_event_open",
+            b"fanotify_init",
+            b"init_module",
+            b"finit_module",
+            b"delete_module",
+            b"reboot",
+            b"iopl",
+            b"ioperm",
+            b"settimeofday",
+            b"stime",
+            b"clock_settime",
+            b"clock_settime64",
+            b"sethostname",
+            b"setdomainname",
+            b"acct",
+            b"vhangup",
+            b"syslog",
+            b"quotactl",
+            b"quotactl_fd",
+            b"lookup_dcookie",
+            b"lsm_set_self_attr",
+            # io_uring can submit socket or other operations without issuing
+            # their classic syscalls, so keep it unavailable to parsers.
             b"io_uring_setup",
             b"io_uring_enter",
             b"io_uring_register",
@@ -792,6 +857,42 @@ def _install_worker_os_limits() -> None:
                     raise RuntimeError(
                         f"could not add seccomp rule for {name.decode()}"
                     )
+
+        # Keep ordinary Python/native-library threads working while preventing
+        # a compromised parser from asking clone(2) for another namespace.
+        # The outer Docker policy must allow Bubblewrap's namespace clone; this
+        # worker-specific filter is installed only after Bubblewrap has exec'd it.
+        clone_number = seccomp.seccomp_syscall_resolve_name(b"clone")
+        if clone_number >= 0:
+            clone_namespace_flags = (
+                0x00020000,  # CLONE_NEWNS
+                0x02000000,  # CLONE_NEWCGROUP
+                0x04000000,  # CLONE_NEWUTS
+                0x08000000,  # CLONE_NEWIPC
+                0x10000000,  # CLONE_NEWUSER
+                0x20000000,  # CLONE_NEWPID
+                0x40000000,  # CLONE_NEWNET
+                0x00000080,  # CLONE_NEWTIME
+            )
+            for flag in clone_namespace_flags:
+                comparison = SeccompArgCompare(
+                    0,
+                    7,  # SCMP_CMP_MASKED_EQ
+                    flag,
+                    flag,
+                )
+                result = seccomp.seccomp_rule_add_array(
+                    context,
+                    action_errno,
+                    clone_number,
+                    1,
+                    ctypes.byref(comparison),
+                )
+                if result != 0:
+                    raise RuntimeError(
+                        f"could not block clone namespace flag 0x{flag:x}"
+                    )
+
         if seccomp.seccomp_load(context) != 0:
             error = ctypes.get_errno()
             raise OSError(error, "seccomp_load failed")
