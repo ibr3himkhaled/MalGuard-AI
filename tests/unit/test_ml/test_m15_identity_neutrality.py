@@ -100,7 +100,7 @@ def valid_pe_image(tmp_path: Path) -> Path:
     # build_valid_pe declares a 0x200-byte raw section at file offset 0x200.
     # Pad the test image through the end of that section so pefile receives a
     # complete PE rather than a truncated raw-data range.
-    image.write_bytes(_build_valid_pe_bytes().ljust(0x400, b"\\x00"))
+    image.write_bytes(_build_valid_pe_bytes().ljust(0x400, b"\x00"))
     return image
 
 
