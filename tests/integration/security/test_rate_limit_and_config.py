@@ -7,7 +7,7 @@ import uuid
 import pytest
 from starlette.testclient import TestClient
 
-from tests.conftest import ADMIN_PASSWORD, ADMIN_USERNAME
+from tests.conftest import ADMIN_PASSWORD, ADMIN_USERNAME, CsrfTestClient
 
 
 @pytest.fixture(autouse=True)
@@ -75,7 +75,7 @@ class TestRateLimiting:
 
         monkeypatch.setattr(settings, "login_account_rate_limit_per_15_minutes", 3)
         username = f"shared-account-{uuid.uuid4().hex}"
-        with TestClient(app, client=("198.51.100.10", 1234)) as first, TestClient(
+        with CsrfTestClient(app, client=("198.51.100.10", 1234)) as first, CsrfTestClient(
             app, client=("203.0.113.20", 2345)
         ) as second:
             first.get("/api/v1/auth/csrf")
@@ -103,7 +103,7 @@ class TestRateLimiting:
         from config.settings import settings
 
         monkeypatch.setattr(settings, "login_account_rate_limit_per_15_minutes", 2)
-        with TestClient(app, client=("198.51.100.31", 1234)) as first, TestClient(
+        with CsrfTestClient(app, client=("198.51.100.31", 1234)) as first, CsrfTestClient(
             app, client=("203.0.113.41", 2345)
         ) as second:
             first.get("/api/v1/auth/csrf")
