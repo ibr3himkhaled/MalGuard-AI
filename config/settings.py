@@ -205,6 +205,9 @@ class Settings(BaseSettings):
     #: Generic authenticated API reads. Sized for the dashboard's 300 ms poll.
     rate_limit_per_minute: int = 600
     login_rate_limit_per_minute: int = 5
+    #: Additional distributed-guessing resistance keyed by a username digest.
+    #: This in-memory budget is independent of the source-IP login bucket.
+    login_account_rate_limit_per_15_minutes: int = 20
     upload_rate_limit_per_minute: int = 10
     analysis_rate_limit_per_minute: int = 10
     report_rate_limit_per_minute: int = 30
