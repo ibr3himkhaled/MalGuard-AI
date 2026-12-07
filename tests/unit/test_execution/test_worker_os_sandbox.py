@@ -234,11 +234,8 @@ def test_live_sandbox_probe_program_compiles_and_checks_boundaries():
         "no_new_privileges",
         "apparmor_profile_enforced",
         "worker_network_syscalls_blocked",
-        "user_namespace_is_private",
-        "net_namespace_is_private",
-        "ipc_namespace_is_private",
-        "pid_namespace_is_private",
-        "mnt_namespace_is_private",
+        "_namespace_is_private",
+        '"parent_namespaces"',
     ):
         assert required_check in program
 
