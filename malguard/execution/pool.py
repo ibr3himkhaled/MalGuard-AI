@@ -382,6 +382,36 @@ def _sandbox_command(
     return args, sandbox_env, cwd
 
 
+def _validate_sandbox_storage_paths() -> None:
+    """Ensure the worker's private application state is hidden by the sandbox.
+
+    Bubblewrap masks /srv/data. If the API stores its database or credential
+    stores elsewhere, the worker's read-only root bind would still expose them.
+    """
+    sandbox_data_root = Path("/srv/data").resolve()
+    data_path = settings.data_path.expanduser().resolve()
+    try:
+        data_path.relative_to(sandbox_data_root)
+    except ValueError as exc:
+        raise RuntimeError(
+            "worker sandbox requires MalGuard data storage under /srv/data; "
+            "set MALGUARD_DATA_DIR=/srv/data or a subdirectory"
+        ) from exc
+
+    from config.database import resolve_database
+
+    database = resolve_database(settings=settings)
+    if database.path is not None:
+        try:
+            database.path.resolve().relative_to(sandbox_data_root)
+        except ValueError as exc:
+            raise RuntimeError(
+                "worker sandbox requires the SQLite database file under /srv/data; "
+                "set MALGUARD_DATABASE_URL to a file inside that directory or "
+                "leave it unset to use MALGUARD_DATA_DIR"
+            ) from exc
+
+
 def _verify_sandbox_available() -> None:
     """Fail closed before accepting work if the configured sandbox is unusable."""
     if settings.env == "production" and sys.platform.startswith("linux"):
@@ -393,6 +423,8 @@ def _verify_sandbox_available() -> None:
         return
     if not sys.platform.startswith("linux"):
         raise RuntimeError("the worker OS sandbox is available only on Linux")
+
+    _validate_sandbox_storage_paths()
 
     binary = shutil.which(settings.worker_sandbox_binary)
     if not binary:
