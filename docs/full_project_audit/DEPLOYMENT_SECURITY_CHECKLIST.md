@@ -27,8 +27,8 @@ This checklist describes **actual behavior visible in code/config** as of this p
 
 ## 5. Database, uploads, backups, retention
 - **Required - Durable DB path and permissions.** Configure `MALGUARD_DATABASE_URL` / data dir appropriately; production requires durable DB and blocks disposable/test DB patterns (`require_durable_database_in_production`).
-- **Required - Backups.** Back up SQLite/Postgres DB and any required persistent stores on schedule; test restore. Include alembic migration state compatibility.
-- **Required - Upload/quarantine limits.** `MALGUARD_MAX_UPLOAD_MB` (default 100, max 500) and stream-size checks cap upload size; quarantine/storage should be on controlled volume with permissions.
+- **Required - Backups.** Back up the verified SQLite database and any required persistent stores on schedule; test restore. PostgreSQL backups must not be treated as supported by MalGuard's deployment tooling until PostgreSQL migration, backup and restore are covered by a dedicated end-to-end verification matrix. Include Alembic migration-state compatibility.
+- **Required - Upload/quarantine limits.** `MALGUARD_MAX_UPLOAD_SIZE_MB` (default 200) is the current setting name; the upload-admission layer enforces the configured limit while streaming, including the multipart request body. The earlier `MALGUARD_MAX_UPLOAD_MB` / 100 MB / 500 MB wording is obsolete. Keep quarantine/storage on a controlled volume with least-privilege permissions.
 - **Required - Retention/cleanup.** Configure analysis/artifact/quarantine/log retention and cleanup jobs per policy. Verify disk growth and secure deletion expectations.
 - **Optional/Conditional - External object storage.** If used later, ensure encryption, access controls, and lifecycle policies; current defaults are local paths.
 
