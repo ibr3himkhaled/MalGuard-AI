@@ -37,6 +37,23 @@ account's window. Both buckets are in-memory and process-local, so multiple API
 processes do not share one account budget; use one API process or add a shared
 limiter backend before horizontal scaling.
 
+### Account-budget trade-off: temporary login denial
+
+The account bucket is checked **before** password verification. This protects the
+password verifier from distributed guessing, but it creates a deliberate
+availability trade-off: an attacker who knows a username can spend that
+account's shared attempt budget and temporarily rate-limit the legitimate
+owner. With the default, the budget is 20 attempts in a 15-minute sliding
+window; it is not a permanent account lock, and old attempts expire as the
+window moves. A successful login clears the account bucket only after the
+request is admitted through the limiter.
+
+This is a brute-force mitigation, not a complete account-takeover or
+account-availability solution. Keep the source-address limit and edge
+protections enabled. Public multi-user deployments should consider an
+additional step-up challenge or MFA and should review the trade-off before
+lowering the account budget.
+
 ## Algorithm
 
 `SlidingWindowLimiter` keeps a `deque` of monotonic timestamps per key and drops
