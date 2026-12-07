@@ -86,7 +86,7 @@ def test_sandbox_command_requires_private_sample_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(pool_module.sys, "platform", "linux")
     monkeypatch.setattr(pool_module.shutil, "which", lambda _: "/usr/bin/bwrap")
 
-    with pytest.raises(WorkerUnavailable, match="private per-worker sample directory"):
+    with pytest.raises(pool_module.WorkerUnavailable, match="private per-worker sample directory"):
         pool_module._sandbox_command(["python"], {}, tmp_path)
 
 
@@ -145,7 +145,7 @@ def test_stage_worker_sample_rejects_source_outside_upload_and_retention(tmp_pat
         sha256=hashlib.sha256(outside.read_bytes()).hexdigest(),
         file_size=outside.stat().st_size,
     )
-    with pytest.raises(WorkerUnavailable, match="outside allowed upload/retention"):
+    with pytest.raises(pool_module.WorkerUnavailable, match="outside allowed upload/retention"):
         pool_module._stage_worker_sample(job, sample_dir)
     assert list(sample_dir.iterdir()) == []
 
@@ -172,7 +172,7 @@ def test_stage_worker_sample_rejects_digest_mismatch(tmp_path, monkeypatch):
         sha256="0" * 64,
         file_size=source.stat().st_size,
     )
-    with pytest.raises(WorkerUnavailable, match="digest changed"):
+    with pytest.raises(pool_module.WorkerUnavailable, match="digest changed"):
         pool_module._stage_worker_sample(job, sample_dir)
     assert list(sample_dir.iterdir()) == []
 
