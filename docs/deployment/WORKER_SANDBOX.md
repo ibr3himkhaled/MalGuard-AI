@@ -84,8 +84,9 @@ or if the service fails its startup preflight. Do not use
    `"passed": true` and every check must be `true`. It verifies namespace
    startup, read-only sample access, hidden host data, isolated writable worker
    tmpfs, API secret/database URL isolation, AppArmor enforce mode, active
-   seccomp filters, `no_new_privs`, blocked network-socket syscalls, and
-   distinct user, network, IPC, PID and mount namespace identities compared
+   seccomp filters, `no_new_privs`, blocked network-socket syscalls,
+   blocked `unshare(2)`/`setns(2)`, and distinct user, network, IPC, PID and
+   mount namespace identities compared
    with the API process. The probe creates a unique private staging directory
    under `/srv/data/worker-samples`, places one benign sample in it, and creates
    a separate host-data sentinel using exclusive creation. It checks that the
