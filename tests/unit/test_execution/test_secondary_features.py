@@ -94,3 +94,54 @@ def test_enrichment_records_a_secondary_failure_without_raising(
     enrichment = worker._enrichment(_job(sample), sample, {})
 
     assert "extractor crashed" in enrichment["secondary"]["_error"]
+
+
+def test_script_inference_payload_is_built_in_the_worker(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from malguard.mobile.script_inference import ScriptInferenceResult
+
+    sample = tmp_path / "sample.ps1"
+    sample.write_text("Write-Output 'hello'", encoding="utf-8")
+    expected = ScriptInferenceResult(
+        file_name=sample.name,
+        sha256=hashlib.sha256(sample.read_bytes()).hexdigest(),
+        detected_language="powershell",
+        status="completed",
+        inference_status="completed",
+        prediction="Suspicious",
+        probability=0.97,
+        threshold=0.5,
+        ai_model_available=True,
+        ai_model_active=True,
+        language_eligible=True,
+        governance={"name": "powershell_candidate_v0.1.0", "version": "0.1.0"},
+    )
+
+    class FakeScriptService:
+        def analyze(self, path: Path):
+            assert path == sample
+            return expected
+
+    class FakeCapaRunner:
+        def is_available(self):
+            return False
+
+    monkeypatch.setattr(
+        "malguard.mobile.script_inference.ScriptInferenceService",
+        FakeScriptService,
+    )
+    monkeypatch.setattr(secondary_features, "collect_with_errors", lambda *a, **k: {})
+    monkeypatch.setattr(worker, "_bounded_deobfuscation", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "malguard.security_intelligence.capa.runner.CapaRunner",
+        FakeCapaRunner,
+    )
+
+    enrichment = worker._enrichment(_job(sample, "script"), sample, {})
+
+    assert enrichment["script"] == expected.as_dict()
+    assert enrichment["script"]["governance"] == {
+        "name": "powershell_candidate_v0.1.0",
+        "version": "0.1.0",
+    }
