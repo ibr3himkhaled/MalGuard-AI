@@ -235,6 +235,162 @@ def test_api_snapshot_exports_active_rules_and_the_canonical_manifest(monkeypatc
     assert result["rules"][0]["source_sha256"] == digest
 
 
+def test_worker_rejects_nonempty_snapshot_without_manifest_digest(tmp_path):
+    sample = tmp_path / "sample.bin"
+    sample.write_bytes(b"benign")
+    snapshot = _snapshot()
+    snapshot["manifest_digest"] = None
+
+    result = scan_yara_snapshot(
+        sample,
+        snapshot,
+        analysis_id="worker-yara-test-06",
+        file_sha256=hashlib.sha256(sample.read_bytes()).hexdigest(),
+    )
+
+    assert result["status"] == "error"
+    assert result["evidence"] == []
+
+
+def test_worker_rejects_rule_without_source_digest_even_when_manifest_matches(
+    tmp_path,
+):
+    sample = tmp_path / "sample.bin"
+    sample.write_bytes(b"benign")
+    snapshot = _snapshot()
+    snapshot["rules"][0]["source_sha256"] = ""
+    # Keep the manifest internally consistent with the altered snapshot so this
+    # test proves the per-rule digest is independently mandatory.
+    snapshot["manifest_digest"] = _manifest_digest(snapshot["rules"])
+
+    result = scan_yara_snapshot(
+        sample,
+        snapshot,
+        analysis_id="worker-yara-test-07",
+        file_sha256=hashlib.sha256(sample.read_bytes()).hexdigest(),
+    )
+
+    assert result["status"] == "error"
+    assert result["evidence"] == []
+
+
+def test_worker_rejects_rule_metadata_version_mismatch(tmp_path):
+    sample = tmp_path / "sample.bin"
+    sample.write_bytes(b"benign")
+    snapshot = _snapshot()
+    snapshot["rules"][0]["metadata"]["version"] = "9.9"
+    # The canonical manifest binds the DB version, not the descriptive metadata.
+    result = scan_yara_snapshot(
+        sample,
+        snapshot,
+        analysis_id="worker-yara-test-08",
+        file_sha256=hashlib.sha256(sample.read_bytes()).hexdigest(),
+    )
+
+    assert result["status"] == "error"
+    assert result["evidence"] == []
+
+
+def _install_api_snapshot_store(
+    monkeypatch,
+    *,
+    source_sha256: str,
+    manifest_digest: str | None,
+) -> None:
+    from types import ModuleType, SimpleNamespace
+
+    from malguard.security_intelligence.yara.worker import _manifest_digest
+
+    rule_id = "00000000-0000-0000-0000-000000000789"
+    source = "rule ApiSnapshotStrictRule { condition: true }"
+    metadata = YaraRuleMetadata(
+        rule_id=rule_id,
+        rule_name="ApiSnapshotStrictRule",
+        description="strict snapshot regression",
+        version="1.0",
+    )
+    row = SimpleNamespace(
+        id=rule_id,
+        name="API snapshot strict",
+        category=YaraRuleCategory.GENERIC_MALWARE.value,
+        namespace="ApiSnapshotStrictTests",
+        version="1.0",
+        source=source,
+        source_sha256=source_sha256,
+    )
+    managed_rule = SimpleNamespace(
+        metadata=metadata,
+        source=source,
+        namespace=row.namespace,
+    )
+    manager = SimpleNamespace(
+        get_rule=lambda identity: managed_rule if identity == rule_id else None
+    )
+    exported = {
+        "id": rule_id,
+        "name": row.name,
+        "category": row.category,
+        "namespace": row.namespace,
+        "version": row.version,
+        "source": source,
+        "source_sha256": source_sha256,
+        "metadata": metadata.to_dict(),
+    }
+    effective_manifest = (
+        manifest_digest
+        if manifest_digest is not None
+        else _manifest_digest([exported])
+    )
+    store = SimpleNamespace(
+        get_active_rules=lambda: [row],
+        get_rule_manager=lambda: manager,
+        get_ruleset=(
+            lambda: SimpleNamespace(manifest_digest=effective_manifest)
+            if manifest_digest is not None
+            else None
+        ),
+    )
+    module = ModuleType("malguard.forensics.yara_rules")
+    module.yara_rule_store = store
+    monkeypatch.setitem(__import__("sys").modules, "malguard.forensics.yara_rules", module)
+
+
+def test_api_snapshot_refuses_active_rule_without_source_digest(monkeypatch):
+    from malguard.security_intelligence.yara.worker import (
+        build_yara_ruleset_snapshot,
+    )
+
+    _install_api_snapshot_store(
+        monkeypatch,
+        source_sha256="",
+        manifest_digest=None,
+    )
+
+    result = build_yara_ruleset_snapshot()
+
+    assert result["status"] == "error"
+    assert "source digest" in result["error"]
+
+
+def test_api_snapshot_refuses_active_rules_without_manifest(monkeypatch):
+    from malguard.security_intelligence.yara.worker import (
+        build_yara_ruleset_snapshot,
+    )
+
+    source = "rule ApiSnapshotStrictRule { condition: true }"
+    digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    _install_api_snapshot_store(
+        monkeypatch,
+        source_sha256=digest,
+        manifest_digest=None,
+    )
+
+    result = build_yara_ruleset_snapshot()
+
+    assert result["status"] == "error"
+    assert "manifest" in result["error"]
+
+
 def test_worker_refuses_to_assume_an_absent_snapshot_means_no_findings(tmp_path):
     sample = tmp_path / "sample.bin"
     sample.write_bytes(b"benign")
