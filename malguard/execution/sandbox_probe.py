@@ -34,6 +34,7 @@ def _probe_program(
     sample_content: str,
     sentinel_name: str,
     expected_api_secret_digest: str,
+    parent_namespaces: dict[str, str],
 ) -> str:
     """Build the small stdlib-only program that runs inside Bubblewrap."""
     values = json.dumps(
@@ -42,6 +43,7 @@ def _probe_program(
             "sample_content": sample_content,
             "sentinel_name": sentinel_name,
             "expected_api_secret_digest": expected_api_secret_digest,
+            "parent_namespaces": parent_namespaces,
         }
     )
     return f"""
@@ -79,6 +81,13 @@ try:
     checks["private_tmpfs_writable"] = True
 except OSError:
     checks["private_tmpfs_writable"] = False
+
+for namespace, parent_identity in expected["parent_namespaces"].items():
+    try:
+        worker_identity = os.readlink(f"/proc/self/ns/{namespace}")
+        checks[f"{namespace}_namespace_is_private"] = worker_identity != parent_identity
+    except OSError:
+        checks[f"{namespace}_namespace_is_private"] = False
 
 worker_secret = os.environ.get("MALGUARD_SECRET_KEY", "")
 checks["api_secret_not_inherited"] = (
@@ -179,11 +188,16 @@ def main() -> int:
         sentinel_created = True
 
         secret_digest = hashlib.sha256(settings.secret_key.encode("utf-8")).hexdigest()
+        parent_namespaces = {
+            name: os.readlink(f"/proc/self/ns/{name}")
+            for name in ("user", "net", "ipc", "pid", "mnt")
+        }
         probe = _probe_program(
             sample_name=sample_name,
             sample_content=sample_content,
             sentinel_name=sentinel_name,
             expected_api_secret_digest=secret_digest,
+            parent_namespaces=parent_namespaces,
         )
         command, child_env, cwd = _sandbox_command(
             [sys.executable, "-c", probe],
