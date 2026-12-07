@@ -3,9 +3,14 @@
 **Status: Draft — host integration verification is mandatory before production use.**
 
 MalGuard's Linux production worker mode uses Bubblewrap with private user,
-network, IPC and PID namespaces. It is intentionally fail-closed: the worker
-pool preflights namespace creation before becoming available. A host that
-cannot create the namespace must not run production analysis workers.
+network, IPC and PID namespaces. Each analysis receives a dedicated host-side
+staging directory containing only a verified copy of that one sample. That
+directory is bind-mounted read-only into a single-use worker process; the
+process is terminated after its result and the staging directory is removed.
+The shared uploads and retention trees are never mounted into a parser worker.
+The worker pool is intentionally fail-closed: it preflights namespace creation
+before becoming available. A host that cannot create the namespace must not
+run production analysis workers.
 
 ## Host requirements
 
@@ -17,13 +22,13 @@ cannot create the namespace must not run production analysis workers.
 - Bubblewrap available in the MalGuard image.
 - The host kernel and Docker daemon must allow the container to create the
   nested user, mount, PID, IPC and network namespaces.
-- The API's data, uploads, quarantine, retention, reports, logs and any SQLite
-  database file must resolve inside `/srv/data`. The worker sandbox masks that
-  mount; startup fails closed when any of these private paths is configured
-  elsewhere. Set `MALGUARD_DATA_DIR=/srv/data` and use the Compose paths for
-  upload, quarantine, retention, reports and logs. A remote database DSN has no
-  local database file, but all local credential/session stores must still live
-  under `/srv/data`.
+- The API's data, uploads, quarantine, retention, reports, logs, database
+  and `worker-samples` staging root must resolve inside `/srv/data`. The
+  worker sandbox masks that mount; startup fails closed when any private path
+  is configured elsewhere. Set `MALGUARD_DATA_DIR=/srv/data` and use the
+  Compose paths for upload, quarantine, retention, reports and logs. A remote
+  database DSN has no local database file, but all local credential/session
+  stores and per-job staging directories must still live under `/srv/data`.
 
 The installer checks AppArmor and obvious user-namespace sysctl blockers. It
 does not change host sysctls or weaken Docker's default isolation.
@@ -77,11 +82,12 @@ or if the service fails its startup preflight. Do not use
    tmpfs, API secret/database URL isolation, AppArmor enforce mode, active
    seccomp filters, `no_new_privs`, blocked network-socket syscalls, and
    distinct user, network, IPC, PID and mount namespace identities compared
-   with the API process. The probe creates uniquely named benign files under
-   the configured upload and
-   data directories using exclusive creation, checks that the host sentinel is
-   unchanged after the worker exits, and removes only the files it created.
-   It does not submit an analysis or replace the end-to-end check below.
+   with the API process. The probe creates a unique private staging directory
+   under `/srv/data/worker-samples`, places one benign sample in it, and creates
+   a separate host-data sentinel using exclusive creation. It checks that the
+   sentinel is hidden and unchanged after the worker exits, then removes only
+   the files and directory it created. It does not submit an analysis or replace
+   the end-to-end check below.
 7. Upload one known benign test sample through the normal API and verify that
    it reaches a terminal analysis result while the API remains healthy.
 8. Repeat after Docker, kernel, AppArmor or seccomp policy updates.
@@ -104,5 +110,9 @@ sandbox as verified before then.
 ## Boundary and limitations
 
 Bubblewrap is not a VM. The worker shares the host kernel and Docker runtime.
-A kernel/runtime escape is outside this boundary. Windows development mode
-continues to use process supervision without Linux namespace isolation.
+A kernel/runtime escape is outside this boundary. Sandboxed mode creates one
+worker process per job, so compromised in-memory state is not reused for the
+next sample. A hard API/container crash can leave an orphaned directory under
+`/srv/data/worker-samples`; inspect and remove stale entries only when the
+service is stopped. Windows development mode continues to use the existing
+persistent process pool without Linux namespace isolation.
