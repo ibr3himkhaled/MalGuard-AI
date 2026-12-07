@@ -63,10 +63,26 @@ or if the service fails its startup preflight. Do not use
    refuses to start when Bubblewrap cannot create the configured namespaces.
 5. Upload one known benign test sample and verify that it reaches a terminal
    analysis result and that the API remains healthy.
-6. Confirm the sample path is mapped into the worker's read-only sample mount,
-   while `/srv/data` is private to the worker. Use a disposable test host and
-   non-sensitive sample data for this check.
-7. Repeat after Docker, kernel, AppArmor or seccomp policy updates.
+6. Run the live, non-destructive worker isolation probe from inside the
+   production container:
+
+   ```bash
+   docker compose exec -T malguard python -m malguard.execution.sandbox_probe
+   ```
+
+   It launches a short-lived worker with the same Bubblewrap command builder and
+   seccomp installer used for analysis. The JSON report must contain
+   `"passed": true` and every check must be `true`. It verifies namespace
+   startup, read-only sample access, hidden host data, isolated writable worker
+   tmpfs, API secret/database URL isolation, AppArmor enforce mode, active
+   seccomp filters, `no_new_privs`, and blocked network-socket syscalls. The
+   probe creates uniquely named benign files under the configured upload and
+   data directories using exclusive creation, checks that the host sentinel is
+   unchanged after the worker exits, and removes only the files it created.
+   It does not submit an analysis or replace the end-to-end check below.
+7. Upload one known benign test sample through the normal API and verify that
+   it reaches a terminal analysis result while the API remains healthy.
+8. Repeat after Docker, kernel, AppArmor or seccomp policy updates.
 
 ## Known CI limitation
 
