@@ -27,8 +27,8 @@ import hashlib
 import os
 import queue as stdlib_queue
 import secrets
-import stat
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -861,7 +861,7 @@ class WorkerPool:
                         handle.close()
                     except Exception:  # pragma: no cover
                         pass
-                if worker.sample_dir is not None:
+            if worker.sample_dir is not None:
                 shutil.rmtree(worker.sample_dir, ignore_errors=True)
 
     def _kill(self, worker: _Worker, reason: str) -> None:
