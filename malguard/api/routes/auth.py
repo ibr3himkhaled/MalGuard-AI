@@ -165,7 +165,7 @@ async def login(payload: LoginRequest, request: Request) -> Response:
     account_key = "login-account:" + hashlib.sha256(
         payload.username.strip().casefold().encode("utf-8")
     ).hexdigest()
-    account_limit = max(1, int(settings.login_account_rate_limit_per_15_minutes))
+    account_limit = int(settings.login_account_rate_limit_per_15_minutes)
     account_budget = rate_limiter.check(account_key, account_limit, 900)
     if not account_budget.allowed:
         return JSONResponse(
