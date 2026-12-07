@@ -124,6 +124,37 @@ def test_stage_worker_sample_copies_and_verifies_only_one_file(tmp_path, monkeyp
     assert list(sample_dir.iterdir()) == [Path(staged.storage_path)]
 
 
+def test_stage_worker_sample_accepts_a_verified_retention_rescan_source(tmp_path, monkeypatch):
+    from malguard.execution.contracts import AnalysisJob
+
+    upload_dir = tmp_path / "uploads"
+    retention_dir = tmp_path / "retention"
+    sample_dir = tmp_path / "worker-sample"
+    upload_dir.mkdir()
+    retention_dir.mkdir()
+    sample_dir.mkdir()
+    retained_source = retention_dir / "verified-sample.bin"
+    payload = b"retained sample for a retro-hunt rescan"
+    retained_source.write_bytes(payload)
+    monkeypatch.setattr(settings, "upload_dir", str(upload_dir))
+    monkeypatch.setattr(settings, "retention_dir", str(retention_dir))
+
+    job = AnalysisJob(
+        analysis_id="stage-retention-rescan",
+        storage_path=str(retained_source),
+        file_name="original-upload.exe",
+        file_type="pe",
+        sha256=hashlib.sha256(payload).hexdigest(),
+        file_size=len(payload),
+    )
+    staged = pool_module._stage_worker_sample(job, sample_dir)
+
+    assert Path(staged.storage_path).read_bytes() == payload
+    assert Path(staged.storage_path).parent == sample_dir
+    assert staged.file_name == job.file_name
+    assert staged.file_type == job.file_type
+
+
 def test_stage_worker_sample_rejects_source_outside_upload_and_retention(tmp_path, monkeypatch):
     from malguard.execution.contracts import AnalysisJob
 
