@@ -29,6 +29,7 @@ from config.database import (
     ALLOW_PRODUCTION_ENV,
     PRODUCTION_DB,
     TEST_DATABASE_GUARD_ENV,
+    TEST_ALLOW_NON_SQLITE_ENV,
     UnsafeDatabaseTargetError,
     assert_test_database_target_disposable,
     protected_database_targets,
@@ -142,9 +143,33 @@ def test_allows_in_memory_and_sqlite_uri_forms(tmp_path: Path) -> None:
         _restore_session_engine()
 
 
-def test_allows_a_non_sqlite_target_string() -> None:
-    """A non-SQLite URL has no protected filesystem target; it passes the guard."""
-    assert_test_database_target_disposable("postgresql://app:no-secret@localhost/db", purpose="t")
+def test_refuses_a_non_sqlite_target_without_explicit_opt_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Remote DSNs are ambiguous and fail closed under the test guard."""
+    monkeypatch.delenv(TEST_ALLOW_NON_SQLITE_ENV, raising=False)
+    monkeypatch.delenv(ALLOW_PRODUCTION_ENV, raising=False)
+    with pytest.raises(UnsafeDatabaseTargetError) as excinfo:
+        assert_test_database_target_disposable(
+            "postgresql://app:do-not-print@db.example/prod",
+            purpose="build the engine",
+        )
+    message = str(excinfo.value)
+    assert TEST_ALLOW_NON_SQLITE_ENV in message
+    assert "do-not-print" not in message
+    assert "db.example" not in message
+
+
+def test_allows_a_non_sqlite_target_only_with_explicit_disposable_opt_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The operator must explicitly attest that the external test DB is disposable."""
+    monkeypatch.delenv(ALLOW_PRODUCTION_ENV, raising=False)
+    monkeypatch.setenv(TEST_ALLOW_NON_SQLITE_ENV, "1")
+    assert_test_database_target_disposable(
+        "postgresql://app:disposable-only@localhost/malguard_test",
+        purpose="build the engine",
+    )
 
 
 def test_the_explicit_escape_hatch_still_authorises_the_operator() -> None:
