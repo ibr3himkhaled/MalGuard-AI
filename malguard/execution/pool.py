@@ -661,6 +661,10 @@ class WorkerPool:
             try:
                 worker.proc.wait(timeout=remaining)
             except subprocess.TimeoutExpired:
+                pass
+            finally:
+                # Also remove per-analysis staging directories after a clean
+                # exit. _force_stop is idempotent for an already-exited worker.
                 self._force_stop(worker)
 
         logger.info("analysis worker pool stopped (%d worker(s) reclaimed)", len(workers))
@@ -810,7 +814,7 @@ class WorkerPool:
             try:
                 write_frame(worker.stdin, {"op": "shutdown"})
                 worker.proc.wait(timeout=TERMINATE_GRACE_SECONDS)
-            except (OSError, subprocess.SubprocessError):
+            except Exception:  # noqa: BLE001 - teardown must still kill and clean
                 pass
             finally:
                 self._force_stop(worker)
@@ -1103,7 +1107,7 @@ class WorkerPool:
                 )
             try:
                 dispatched_job = _stage_worker_sample(job, worker.sample_dir)
-            except (OSError, ValueError, WorkerUnavailable):
+            except Exception:  # noqa: BLE001 - fail closed and reclaim worker
                 logger.warning(
                     "could not stage sample for isolated analysis %s",
                     job.analysis_id,
