@@ -303,3 +303,43 @@ def test_pe_subtype_uses_worker_features_without_reading_sample_path(monkeypatch
     )
 
     assert result == PESubtype.WIN32.value
+
+
+def test_script_worker_payload_is_consumed_without_api_reparse(monkeypatch) -> None:
+    from malguard.mobile.script_inference import ScriptInferenceResult
+
+    payload = ScriptInferenceResult(
+        file_name="sample.ps1",
+        sha256="a" * 64,
+        detected_language="powershell",
+        status="completed",
+        inference_status="completed",
+        prediction="Suspicious",
+        probability=0.97,
+        threshold=0.5,
+        ai_model_available=True,
+        ai_model_active=True,
+        language_eligible=True,
+        governance={"name": "powershell_candidate_v0.1.0", "version": "0.1.0"},
+    ).as_dict()
+    executor = _executor()
+    monkeypatch.setattr(
+        executor,
+        "_govern_ml_result",
+        lambda result, sidecar=None: result,
+    )
+
+    def explode(*args, **kwargs):
+        raise AssertionError("sandboxed API must not reopen script bytes")
+
+    monkeypatch.setattr("malguard.execution.executor._script_inference_service", explode)
+    result, error, outcome = executor._predict_script(
+        "/not-mounted/sample.ps1",
+        "sample.ps1",
+        script_payload=payload,
+    )
+
+    assert error is None
+    assert outcome == "predicted"
+    assert result.prediction == 1
+    assert result.confidence == 0.97
