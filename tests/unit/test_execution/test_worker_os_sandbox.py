@@ -120,6 +120,10 @@ def test_sandbox_preflight_mounts_runtime_root_and_fails_closed(monkeypatch):
     monkeypatch.setattr(settings, "env", "development")
     monkeypatch.setattr(settings, "worker_os_sandbox_enabled", True)
     monkeypatch.setattr(settings, "worker_sandbox_binary", "bwrap")
+    monkeypatch.setattr(settings, "data_dir", "/srv/data")
+    monkeypatch.setattr(settings, "database_url", "")
+    monkeypatch.delenv("MALGUARD_DATA_DIR", raising=False)
+    monkeypatch.delenv("MALGUARD_DATABASE_URL", raising=False)
     monkeypatch.setattr(pool_module.sys, "platform", "linux")
     monkeypatch.setattr(pool_module.shutil, "which", lambda _: "/usr/bin/bwrap")
     with mock.patch.object(pool_module.subprocess, "run", return_value=completed) as run:
