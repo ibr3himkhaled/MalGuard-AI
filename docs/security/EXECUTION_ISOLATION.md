@@ -164,8 +164,13 @@ The outer Docker service additionally drops capabilities, sets
 keeps a read-only root filesystem, bounds temporary storage and limits PIDs.
 The AppArmor profile is installed on the Linux host by
 `docker/install-sandbox-profiles.sh`; it requires AppArmor ABI 4.0.
-The custom seccomp profile allows the namespace/mount syscalls Bubblewrap
-needs while retaining a deny-by-default policy.
+The outer custom seccomp profile permits the namespace/mount syscalls
+Bubblewrap needs during setup while retaining a deny-by-default policy. After
+Bubblewrap has created the namespaces and execs the parser worker, the worker
+stacks a stricter filter: it denies network sockets, mount and namespace
+changes (including namespace flags passed to `clone`), process inspection,
+kernel instrumentation and host-administration syscalls. This second filter
+is necessary because the worker inherits the outer container filter.
 
 **Verification status: not yet integration-verified on a supported production
 host.** The current GitHub-hosted Docker runner refused the Bubblewrap
