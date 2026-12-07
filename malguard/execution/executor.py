@@ -126,7 +126,7 @@ logger = get_logger("execution.executor")
 #: Legacy PowerPoint family extensions and the PresentationML sniff are shared
 #: with the worker's secondary-extraction module; imported under their historic
 #: names so existing callers keep working.
-from malguard.execution.secondary_features import (  # noqa: E402 - after logger
+from malguard.execution.secondary_features import (  # noqa: E402 - after logger  # isort: skip
     LEGACY_PPT_SUFFIXES as _LEGACY_PPT_SUFFIXES,
     is_presentationml_package as _is_presentationml_package,
     precomputed_section,
@@ -830,7 +830,11 @@ class AnalysisExecutor:
             # excluded: they are deleted after comparison and must not create
             # alerts pointing at nonexistent analysis ids.
             try:
-                if si_result and si_result.evidence_store and not str(job.analysis_id).startswith("rescan-"):
+                if (
+                    si_result
+                    and si_result.evidence_store
+                    and not str(job.analysis_id).startswith("rescan-")
+                ):
                     normalizer = IOCNormalizer()
                     validator = IOCValidator()
                     for ev in si_result.evidence_store.all():
@@ -1006,7 +1010,11 @@ class AnalysisExecutor:
             analysis_evidence=(
                 {
                     **(evidence.as_dict() if evidence is not None else {}),
-                    **({"security_intelligence": si_result.to_dict()} if si_result is not None else {}),
+                    **(
+                        {"security_intelligence": si_result.to_dict()}
+                        if si_result is not None
+                        else {}
+                    ),
                     **({"deobfuscation": deobfuscation_result} if deobfuscation_result else {}),
                 }
                 if (evidence is not None or si_result is not None or deobfuscation_result)
@@ -1047,12 +1055,60 @@ class AnalysisExecutor:
             from malguard.analyzers.deobfuscation import DeobfuscationEngine, DeobfuscationLimits
 
             limits = DeobfuscationLimits(
-                max_input_bytes=min(int(getattr(settings, "deobfuscation_max_input_bytes", 1024 * 1024)), 4 * 1024 * 1024),
-                max_decoded_bytes=min(int(getattr(settings, "deobfuscation_max_decoded_bytes", 256 * 1024)), 1024 * 1024),
-                max_depth=min(int(getattr(settings, "deobfuscation_max_depth", 4)), 8),
-                max_processing_seconds=min(float(getattr(settings, "deobfuscation_max_processing_seconds", 2.0)), 5.0),
-                max_extracted_strings=min(int(getattr(settings, "deobfuscation_max_extracted_strings", 64)), 256),
-                max_decode_attempts=min(int(getattr(settings, "deobfuscation_max_decode_attempts", 32)), 128),
+                max_input_bytes=min(
+                    int(
+                        getattr(
+                            settings,
+                            "deobfuscation_max_input_bytes",
+                            1024 * 1024,
+                        )
+                    ),
+                    4 * 1024 * 1024,
+                ),
+                max_decoded_bytes=min(
+                    int(
+                        getattr(
+                            settings,
+                            "deobfuscation_max_decoded_bytes",
+                            256 * 1024,
+                        )
+                    ),
+                    1024 * 1024,
+                ),
+                max_depth=min(
+                    int(getattr(settings, "deobfuscation_max_depth", 4)),
+                    8,
+                ),
+                max_processing_seconds=min(
+                    float(
+                        getattr(
+                            settings,
+                            "deobfuscation_max_processing_seconds",
+                            2.0,
+                        )
+                    ),
+                    5.0,
+                ),
+                max_extracted_strings=min(
+                    int(
+                        getattr(
+                            settings,
+                            "deobfuscation_max_extracted_strings",
+                            64,
+                        )
+                    ),
+                    256,
+                ),
+                max_decode_attempts=min(
+                    int(
+                        getattr(
+                            settings,
+                            "deobfuscation_max_decode_attempts",
+                            32,
+                        )
+                    ),
+                    128,
+                ),
             )
             engine = DeobfuscationEngine(limits)
             result = engine.deobfuscate_file(
@@ -1065,9 +1121,18 @@ class AnalysisExecutor:
             payload = result.to_dict()
             # Keep decoded content inert and bounded in analysis evidence/features.
             decoded = payload.get("decoded_content")
-            if isinstance(decoded, str) and len(decoded.encode("utf-8", errors="replace")) > limits.max_decoded_bytes:
-                payload["decoded_content"] = decoded.encode("utf-8", errors="replace")[: limits.max_decoded_bytes].decode("utf-8", errors="replace")
-                payload["warnings"] = list(payload.get("warnings") or []) + ["decoded content truncated for storage"]
+            if (
+                isinstance(decoded, str)
+                and len(decoded.encode("utf-8", errors="replace"))
+                > limits.max_decoded_bytes
+            ):
+                encoded = decoded.encode("utf-8", errors="replace")
+                payload["decoded_content"] = encoded[
+                    : limits.max_decoded_bytes
+                ].decode("utf-8", errors="replace")
+                payload["warnings"] = list(payload.get("warnings") or []) + [
+                    "decoded content truncated for storage"
+                ]
                 payload["partially_decoded"] = True
             # Decoded content is inert evidence only; never feed as verdict/ML features.
             return payload
@@ -2816,7 +2881,9 @@ class AnalysisExecutor:
             "worker reported a result",
             elapsed_seconds=round(outcome.elapsed_seconds, 3),
             ok=outcome.ok,
-            **({"error_kind": outcome.error_kind} if not outcome.ok else {}),  # type: ignore[arg-type]
+            **(
+                {"error_kind": outcome.error_kind} if not outcome.ok else {}
+            ),  # type: ignore[arg-type]
         )
         for stage_name in outcome.stages:
             stage = _WORKER_STAGE_EVENTS.get(stage_name)
