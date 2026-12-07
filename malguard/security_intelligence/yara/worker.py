@@ -17,6 +17,10 @@ MAX_WORKER_YARA_RULES = 1000
 MAX_WORKER_YARA_SNAPSHOT_BYTES = 8 * 1024 * 1024
 
 
+class _SnapshotValidationError(ValueError):
+    """A controlled, safe-to-report rejection of an active ruleset snapshot."""
+
+
 def _is_sha256_digest(value: object) -> bool:
     """Return whether value is a 64-character hexadecimal SHA-256 digest."""
     return (
@@ -53,11 +57,15 @@ def build_yara_ruleset_snapshot() -> dict[str, Any]:
     """Export a stable, bounded snapshot of active validated DB rules."""
     try:
         # Import DB-backed stores only in the API process, at call time.
-        from malguard.forensics.yara_rules import yara_rule_store
+        # import_module also respects a test/deployment-supplied module already
+        # installed in sys.modules, even when the package attribute was imported
+        # earlier during application bootstrap.
+        from importlib import import_module
 
+        yara_rule_store = import_module("malguard.forensics.yara_rules").yara_rule_store
         rows = yara_rule_store.get_active_rules()
         if len(rows) > MAX_WORKER_YARA_RULES:
-            raise ValueError("active ruleset exceeds worker rule-count limit")
+            raise _SnapshotValidationError("active ruleset exceeds worker rule-count limit")
         manager = yara_rule_store.get_rule_manager()
         ruleset = yara_rule_store.get_ruleset()
         exported: list[dict[str, Any]] = []
@@ -66,21 +74,21 @@ def build_yara_ruleset_snapshot() -> dict[str, Any]:
             rule_id = str(row.id)
             rule = manager.get_rule(rule_id)
             if rule is None:
-                raise ValueError("active YARA rule metadata is incomplete")
+                raise _SnapshotValidationError("active YARA rule metadata is incomplete")
 
             source = str(row.source or "")
             source_digest = str(row.source_sha256 or "")
             actual_digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
             if not _is_sha256_digest(source_digest):
-                raise ValueError("active YARA rule source digest is missing or malformed")
+                raise _SnapshotValidationError("active YARA rule source digest is missing or malformed")
             if source_digest.lower() != actual_digest:
-                raise ValueError("active YARA rule source digest mismatch")
+                raise _SnapshotValidationError("active YARA rule source digest mismatch")
 
             metadata = rule.metadata.to_dict()
             if str(metadata.get("rule_id") or "") != rule_id:
-                raise ValueError("active YARA rule identity does not match metadata")
+                raise _SnapshotValidationError("active YARA rule identity does not match metadata")
             if source != rule.source or str(row.namespace) != str(rule.namespace):
-                raise ValueError("active YARA rule snapshot changed during export")
+                raise _SnapshotValidationError("active YARA rule snapshot changed during export")
 
             exported.append(
                 {
@@ -99,9 +107,9 @@ def build_yara_ruleset_snapshot() -> dict[str, Any]:
             getattr(ruleset, "manifest_digest", None) if ruleset is not None else None
         )
         if rows and ruleset is None:
-            raise ValueError("active YARA ruleset manifest is unavailable")
+            raise _SnapshotValidationError("active YARA ruleset manifest is unavailable")
         if ruleset is not None and not _is_sha256_digest(raw_manifest_digest):
-            raise ValueError("active YARA ruleset manifest digest is missing or malformed")
+            raise _SnapshotValidationError("active YARA ruleset manifest digest is missing or malformed")
         manifest_digest = (
             str(raw_manifest_digest).lower()
             if _is_sha256_digest(raw_manifest_digest)
@@ -109,7 +117,7 @@ def build_yara_ruleset_snapshot() -> dict[str, Any]:
         )
         calculated_digest = _manifest_digest(exported)
         if manifest_digest is not None and calculated_digest != manifest_digest:
-            raise ValueError("active YARA ruleset changed while its snapshot was exported")
+            raise _SnapshotValidationError("active YARA ruleset changed while its snapshot was exported")
 
         snapshot: dict[str, Any] = {
             "status": "ok",
@@ -120,8 +128,14 @@ def build_yara_ruleset_snapshot() -> dict[str, Any]:
             snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=False
         ).encode("utf-8")
         if len(encoded) > MAX_WORKER_YARA_SNAPSHOT_BYTES:
-            raise ValueError("active ruleset exceeds worker snapshot size limit")
+            raise _SnapshotValidationError("active ruleset exceeds worker snapshot size limit")
         return snapshot
+    except _SnapshotValidationError as exc:
+        return {
+            "status": "error",
+            "error": f"active YARA ruleset snapshot rejected: {exc}",
+            "rules": [],
+        }
     except Exception as exc:  # noqa: BLE001 - never silently substitute default rules
         return {
             "status": "error",
