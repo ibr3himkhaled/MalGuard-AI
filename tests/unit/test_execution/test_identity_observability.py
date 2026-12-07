@@ -242,6 +242,7 @@ def test_identity_mismatch_is_logged_once_with_both_ids(
 
     worker = _Worker.__new__(_Worker)
     worker.proc = _FakeProc()
+    worker.sample_dir = None
     worker.stdin = _Stdin()
     worker.pid = _FakeProc.pid
     worker.spawned_at = worker.last_used = 0.0
@@ -381,6 +382,7 @@ def test_no_full_envelope_or_vector_in_identity_logs() -> None:
 
     worker = _Worker.__new__(_Worker)
     worker.proc = _FakeProc()
+    worker.sample_dir = None
     worker.stdin = _Stdin()
     worker.pid = _FakeProc.pid
     worker.spawned_at = worker.last_used = 0.0
