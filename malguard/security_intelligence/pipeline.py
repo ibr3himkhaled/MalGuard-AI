@@ -487,8 +487,9 @@ class SecurityIntelligenceService:
             if status not in {
                 EngineStatus.COMPLETED_WITH_FINDINGS,
                 EngineStatus.COMPLETED_NO_FINDINGS,
+                EngineStatus.PARTIAL_ANALYSIS,
             } and evidence:
-                raise ValueError("non-completed YARA result unexpectedly contains evidence")
+                raise ValueError("YARA result status does not permit evidence")
 
             store.add_many(evidence)
             runtime_ms = worker_yara.get("runtime_ms")
