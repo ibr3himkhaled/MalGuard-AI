@@ -293,9 +293,17 @@ def scan_yara_snapshot(
             ),
         }
     except Exception as exc:  # noqa: BLE001 - explicit failure, never a clean scan
+        # Preserve the specific integrity failure without returning arbitrary
+        # parser/OS exception text (which may disclose local paths).
+        detail = (
+            "YARA ruleset manifest digest mismatch"
+            if isinstance(exc, ValueError)
+            and str(exc) == "YARA ruleset manifest digest mismatch"
+            else "YARA worker scan failed"
+        )
         return {
             "status": "error",
-            "error": f"{type(exc).__name__}: YARA worker scan failed",
+            "error": f"{type(exc).__name__}: {detail}",
             "runtime_ms": None,
             "evidence": [],
             "ruleset_manifest_digest": snapshot.get("manifest_digest"),
