@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -162,8 +163,8 @@ def main() -> int:
     _verify_sandbox_available()
 
     data_root = settings.data_path.expanduser().resolve()
-    upload_root = settings.upload_path.expanduser().resolve()
-    upload_root.mkdir(parents=True, exist_ok=True)
+    sample_root = data_root / "worker-samples"
+    sample_root.mkdir(parents=True, exist_ok=True)
     data_root.mkdir(parents=True, exist_ok=True)
 
     nonce = secrets.token_hex(12)
@@ -171,15 +172,18 @@ def main() -> int:
     sentinel_name = f".malguard-sandbox-probe-{nonce}.secret"
     sample_content = f"benign-malguard-sandbox-probe:{nonce}"
     host_sentinel_content = f"host-data-must-remain-unchanged:{nonce}"
-    sample_path = upload_root / sample_name
+    sample_dir = sample_root / f"probe-{nonce}"
+    sample_path = sample_dir / sample_name
     sentinel_path = data_root / sentinel_name
+    sample_dir_created = False
     sample_created = False
     sentinel_created = False
 
     try:
+        sample_dir.mkdir(mode=0o700, exist_ok=False)
+        sample_dir_created = True
         # Exclusive creation prevents the probe from overwriting an existing
-        # upload or host-data file, even in the astronomically unlikely event
-        # of a nonce collision.
+        # file, even in the astronomically unlikely event of a nonce collision.
         with sample_path.open("x", encoding="utf-8") as handle:
             handle.write(sample_content)
         sample_created = True
@@ -203,6 +207,7 @@ def main() -> int:
             [sys.executable, "-c", probe],
             build_worker_environment(),
             Path.cwd(),
+            sample_source=sample_dir,
         )
         completed = subprocess.run(
             command,
@@ -256,6 +261,8 @@ def main() -> int:
             sample_path.unlink(missing_ok=True)
         if sentinel_created:
             sentinel_path.unlink(missing_ok=True)
+        if sample_dir_created:
+            shutil.rmtree(sample_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":
