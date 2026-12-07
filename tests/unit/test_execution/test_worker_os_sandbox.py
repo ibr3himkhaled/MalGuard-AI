@@ -14,8 +14,8 @@ from malguard.execution import worker as worker_module
 def test_sandbox_command_drops_secrets_and_keeps_worker_flag_true(tmp_path):
     upload_dir = tmp_path / "uploads"
     retention_dir = tmp_path / "retention"
-    upload_dir.mkdir()
-    retention_dir.mkdir()
+    upload_dir.mkdir(exist_ok=True)
+    retention_dir.mkdir(exist_ok=True)
     source_env = {
         "PATH": "/usr/bin",
         "PYTHONPATH": "/srv/app",
