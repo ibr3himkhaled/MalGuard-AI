@@ -12,6 +12,7 @@ a probe for which accounts exist.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from typing import Any
 from urllib.parse import urlsplit
@@ -30,6 +31,7 @@ from malguard.security.api_tokens import (
     api_token_store,
     normalise_scopes,
 )
+from malguard.security.rate_limit import rate_limiter
 from malguard.security.middleware import (
     SecurityMiddleware,
     build_csrf_cookie,
@@ -157,6 +159,24 @@ async def login(payload: LoginRequest, request: Request) -> Response:
     planted in the victim's browser beforehand is discarded rather than
     upgraded (session fixation).
     """
+    # The edge limiter is per source IP. This additional bucket is keyed by
+    # a one-way username digest, so rotating source IPs cannot bypass the
+    # attempt budget for one account. Successful authentication clears it.
+    account_key = "login-account:" + hashlib.sha256(
+        payload.username.strip().casefold().encode("utf-8")
+    ).hexdigest()
+    account_limit = max(1, int(settings.login_account_rate_limit_per_15_minutes))
+    account_budget = rate_limiter.check(account_key, account_limit, 900)
+    if not account_budget.allowed:
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": "Too many requests. Please retry later.",
+                "error": "rate_limited",
+            },
+            headers={"Retry-After": str(account_budget.retry_after)},
+        )
+
     # Argon2 verification is deliberately CPU-heavy: run it off the event loop
     # so a burst of login attempts cannot stall the API (the M4 lesson about
     # /health blocking, applied to the auth path).
@@ -171,6 +191,7 @@ async def login(payload: LoginRequest, request: Request) -> Response:
             content={"detail": _GENERIC_LOGIN_FAILURE, "error": "invalid_credentials"},
         )
 
+    rate_limiter.reset(account_key)
     _audit("auth.login", username=str(user.get("username", "")))
     sid, csrf = await asyncio.to_thread(
         session_store.create,
