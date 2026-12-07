@@ -23,14 +23,17 @@ shares the host kernel.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import queue as stdlib_queue
 import secrets
+import stat
 import shutil
 import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import IO, Any, Callable, Mapping
 
@@ -253,8 +256,16 @@ def _drain_stderr(proc: subprocess.Popen[bytes], pid: int) -> None:
 
 
 class _Worker:
-    def __init__(self, proc: subprocess.Popen[bytes]) -> None:
+    def __init__(
+        self,
+        proc: subprocess.Popen[bytes],
+        *,
+        sample_dir: Path | None = None,
+    ) -> None:
         self.proc = proc
+        # A sandboxed worker gets one private host-side sample directory. It is
+        # bind-mounted read-only and removed when this single-use worker exits.
+        self.sample_dir = sample_dir
         #: The framed-write channel, resolved once here. ``Popen.stdin`` is
         #: Optional on the class even when PIPE was requested, so every call
         #: site that reached through ``worker.proc.stdin`` had to narrow it
@@ -277,13 +288,17 @@ class _Worker:
 
 
 def _sandbox_command(
-    command: list[str], env: dict[str, str], cwd: Path
+    command: list[str],
+    env: dict[str, str],
+    cwd: Path,
+    *,
+    sample_source: Path | None = None,
 ) -> tuple[list[str], dict[str, str], Path]:
     """Wrap a worker in an unprivileged, read-only Bubblewrap namespace.
 
-    The API data volume is hidden; only the current upload and optional
-    retention sample directories are exposed, read-only. The worker receives
-    no API credentials or database connection variables.
+    The API data volume is hidden. Only a private per-worker directory holding
+    the current job's copied sample is exposed, read-only. Sandboxed workers are
+    single-use, so a parser exploit cannot persist to another user's job.
     """
     if not settings.worker_os_sandbox_enabled:
         return command, env, cwd
@@ -310,10 +325,18 @@ def _sandbox_command(
         if not any(word in key.lower() for word in sensitive_words)
     }
 
-    upload_source = str(settings.upload_path.expanduser().resolve())
-    retention_source = str(settings.retention_path.expanduser().resolve())
+    if sample_source is None:
+        raise WorkerUnavailable(
+            "sandboxed workers require a private per-worker sample directory"
+        )
+    try:
+        upload_source_path = sample_source.expanduser().resolve(strict=True)
+    except OSError as exc:
+        raise WorkerUnavailable("private worker sample directory is unavailable") from exc
+    if not upload_source_path.is_dir():
+        raise WorkerUnavailable("private worker sample path is not a directory")
+    upload_source = str(upload_source_path)
     upload_target = "/tmp/malguard-uploads"
-    retention_target = "/tmp/malguard-retention"
 
     args = [
         binary,
@@ -339,15 +362,10 @@ def _sandbox_command(
         # cannot recover production DSNs or the secrets-encryption key.
         args.extend(["--ro-bind", "/dev/null", str(env_file)])
 
-    if Path(retention_source).is_dir():
-        args.extend([
-            "--dir", retention_target,
-            "--ro-bind", retention_source, retention_target,
-        ])
-        sandbox_env["MALGUARD_RETENTION_DIR"] = retention_target
-    else:
-        sandbox_env["MALGUARD_RETENTION_DIR"] = "/tmp/no-retention"
-        args.extend(["--dir", "/tmp/no-retention"])
+    # Retention sources are copied into this job's private sample directory.
+    # Never bind the shared retention tree into a parser process.
+    sandbox_env["MALGUARD_RETENTION_DIR"] = "/tmp/no-retention"
+    args.extend(["--dir", "/tmp/no-retention"])
 
     args.extend([
         # Hide credentials, databases, sessions, API tokens, reports and all
@@ -369,8 +387,6 @@ def _sandbox_command(
         "--setenv", "MALGUARD_WORKER_OS_SANDBOX_ENABLED", "true",
         "--setenv", "MALGUARD_WORKER_UPLOAD_SOURCE", upload_source,
         "--setenv", "MALGUARD_WORKER_UPLOAD_TARGET", upload_target,
-        "--setenv", "MALGUARD_WORKER_RETENTION_SOURCE", retention_source,
-        "--setenv", "MALGUARD_WORKER_RETENTION_TARGET", retention_target,
         "--setenv", "PYTHONUNBUFFERED", "1",
         "--setenv", "PYTHONPATH", env.get("PYTHONPATH", str(REPO_ROOT)),
         "--setenv", "PATH", f"{sys.prefix}/bin:/usr/bin:/bin",
@@ -380,6 +396,76 @@ def _sandbox_command(
         *command,
     ])
     return args, sandbox_env, cwd
+
+
+def _stage_worker_sample(job: AnalysisJob, sample_dir: Path) -> AnalysisJob:
+    """Copy one validated upload/retention sample into a private worker directory.
+
+    Only this copy is bind-mounted into Bubblewrap. Hash and size are checked
+    while copying so a changed source cannot silently become a different job.
+    """
+    raw_source = Path(job.storage_path).expanduser()
+    if not raw_source.is_absolute():
+        raw_source = REPO_ROOT / raw_source
+    if raw_source.is_symlink():
+        raise WorkerUnavailable("analysis sample path must not be a symbolic link")
+    try:
+        source = raw_source.resolve(strict=True)
+    except OSError as exc:
+        raise WorkerUnavailable("analysis sample is unavailable for staging") from exc
+
+    allowed = False
+    for root in (settings.upload_path, settings.retention_path):
+        try:
+            source.relative_to(root.expanduser().resolve())
+            allowed = True
+            break
+        except ValueError:
+            continue
+    if not allowed or not source.is_file():
+        raise WorkerUnavailable("analysis sample is outside allowed upload/retention storage")
+
+    suffix = source.suffix
+    if len(suffix) > 24:
+        suffix = ".bin"
+    destination = sample_dir / f"sample-{secrets.token_hex(16)}{suffix}"
+    created = False
+    digest = hashlib.sha256()
+    copied = 0
+    source_fd: int | None = None
+    try:
+        source_fd = os.open(
+            source,
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+        )
+        with os.fdopen(source_fd, "rb") as source_stream:
+            source_fd = None
+            metadata = os.fstat(source_stream.fileno())
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_size != job.file_size:
+                raise WorkerUnavailable("analysis sample size or file type changed before staging")
+            with destination.open("xb") as destination_stream:
+                created = True
+                while True:
+                    chunk = source_stream.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    copied += len(chunk)
+                    if copied > job.file_size:
+                        raise WorkerUnavailable("analysis sample grew while being staged")
+                    digest.update(chunk)
+                    destination_stream.write(chunk)
+        if copied != job.file_size:
+            raise WorkerUnavailable("analysis sample was truncated while being staged")
+        if job.sha256 and digest.hexdigest().lower() != job.sha256.lower():
+            raise WorkerUnavailable("analysis sample digest changed before staging")
+        return replace(job, storage_path=str(destination))
+    except Exception:
+        if created:
+            destination.unlink(missing_ok=True)
+        raise
+    finally:
+        if source_fd is not None:
+            os.close(source_fd)
 
 
 def _validate_sandbox_storage_paths() -> None:
@@ -614,25 +700,43 @@ class WorkerPool:
             # The worker imports only this checkout and its installed packages.
             env["PYTHONPATH"] = os.pathsep.join([str(repo_root), src_root])
             cwd = REPO_ROOT
-        command, env, cwd = _sandbox_command(
-            self.command or self.worker_command, env, cwd
-        )
-        # Popen[bytes] rather than bare Popen: the unparameterised form defaults
-        # its streams to Any-ish types that will not match write_frame's
-        # BinaryIO, and stdin is Optional on the class even though PIPE was just
-        # passed. The assertion documents the second point -- if this ever fires,
-        # the stream plumbing changed and the framed writes below are no longer
-        # guaranteed to have a destination.
-        proc: subprocess.Popen[bytes] = subprocess.Popen(
-            command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            cwd=str(cwd),
-            env=env,
-        )
-        assert proc.stdin is not None  # noqa: S101 - PIPE was requested above
-        worker = _Worker(proc)
+
+        sample_dir: Path | None = None
+        if settings.worker_os_sandbox_enabled:
+            sample_root = settings.data_path / "worker-samples"
+            sample_root.mkdir(parents=True, exist_ok=True)
+            sample_dir = sample_root / secrets.token_hex(16)
+            sample_dir.mkdir(mode=0o700, exist_ok=False)
+            try:
+                os.chmod(sample_dir, 0o700)
+            except OSError:
+                shutil.rmtree(sample_dir, ignore_errors=True)
+                raise
+
+        try:
+            command, env, cwd = _sandbox_command(
+                self.command or self.worker_command,
+                env,
+                cwd,
+                sample_source=sample_dir,
+            )
+            # Popen[bytes] rather than bare Popen: the unparameterised form
+            # defaults its streams to Any-ish types that will not match
+            # write_frame's BinaryIO.
+            proc: subprocess.Popen[bytes] = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=str(cwd),
+                env=env,
+            )
+            assert proc.stdin is not None  # noqa: S101 - PIPE was requested above
+        except Exception:
+            if sample_dir is not None:
+                shutil.rmtree(sample_dir, ignore_errors=True)
+            raise
+        worker = _Worker(proc, sample_dir=sample_dir)
         threading.Thread(
             target=_pump, args=(proc.stdout, worker.inbox), daemon=True,
             name=f"malguard-worker-read-{proc.pid}",
@@ -699,6 +803,24 @@ class WorkerPool:
                 self._cond.wait(timeout=min(remaining, POLL_INTERVAL))
 
     def _release(self, worker: _Worker) -> None:
+        if settings.worker_os_sandbox_enabled:
+            # An untrusted parser may compromise the process even if it returns
+            # a valid result. Never reuse that process or its namespace for a
+            # later user's sample.
+            try:
+                write_frame(worker.stdin, {"op": "shutdown"})
+                worker.proc.wait(timeout=TERMINATE_GRACE_SECONDS)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            finally:
+                self._force_stop(worker)
+            with self._cond:
+                if worker in self._workers:
+                    self._workers.remove(worker)
+                self._jobs_completed += 1
+                self._cond.notify_all()
+            return
+
         with self._cond:
             if worker.proc.poll() is None:
                 worker.busy = False
@@ -739,6 +861,8 @@ class WorkerPool:
                         handle.close()
                     except Exception:  # pragma: no cover
                         pass
+                if worker.sample_dir is not None:
+                shutil.rmtree(worker.sample_dir, ignore_errors=True)
 
     def _kill(self, worker: _Worker, reason: str) -> None:
         logger.warning(
@@ -967,7 +1091,33 @@ class WorkerPool:
         worker.deadline = time.monotonic() + self.timeout_seconds
         stages: list[str] = []
 
-        dispatch: dict[str, Any] = {"op": op, "job": job.to_payload()}
+        dispatched_job = job
+        if settings.worker_os_sandbox_enabled:
+            if worker.sample_dir is None:
+                return self._failure(
+                    worker,
+                    WORKER_STATE_UNAVAILABLE,
+                    "Isolated worker did not receive a private sample directory",
+                    started,
+                    stages,
+                )
+            try:
+                dispatched_job = _stage_worker_sample(job, worker.sample_dir)
+            except (OSError, ValueError, WorkerUnavailable):
+                logger.warning(
+                    "could not stage sample for isolated analysis %s",
+                    job.analysis_id,
+                    exc_info=True,
+                )
+                return self._failure(
+                    worker,
+                    WORKER_STATE_UNAVAILABLE,
+                    "Could not safely stage the sample for the isolated analysis worker",
+                    started,
+                    stages,
+                )
+
+        dispatch: dict[str, Any] = {"op": op, "job": dispatched_job.to_payload()}
         if enrich:
             dispatch["enrich"] = True
             dispatch["yara_snapshot"] = yara_snapshot
