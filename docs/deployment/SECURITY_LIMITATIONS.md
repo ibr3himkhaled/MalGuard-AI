@@ -21,10 +21,20 @@ unverified and must be checked before deployment.**
 MalGuard parses untrusted PE, APK, PDF, archive and script files in supervised
 worker processes. Linux production additionally requires Bubblewrap and
 launches each worker in separate user, network, IPC and PID namespaces. The
-worker sees a read-only filesystem view, a private `/tmp`, a private tmpfs over
-the API data directory, and read-only access to the active sample and optional
-retention directory. Dataset, model and experimental model paths are mounted
-read-only. The worker receives a fresh signing key and no API/database secrets.
+worker sees a read-only filesystem view, a private `/tmp`, and a private
+tmpfs over the API data directory. Exactly one SHA-256-verified copy of the
+current sample is bind-mounted read-only; the shared uploads and retention
+trees are never mounted. Dataset, model and experimental model paths are
+mounted read-only. The worker receives no API/database credentials. Each
+sandboxed worker process handles one analysis only, is terminated after the
+result, and has its private staging directory removed.
+
+All file-touching sample analysis runs in the isolated worker: primary analyzer
+parsing, secondary format features, fingerprints, YARA using a bounded
+API-exported ruleset snapshot, IOC/capa extraction, deobfuscation, and APK/script
+inference. The API consumes serialized worker outputs and returns explicit
+unavailable/error states rather than reparsing the original sample when an
+output is missing.
 
 The outer Docker service drops all capabilities, sets
 `no-new-privileges`, retains a read-only root filesystem and PID/tmpfs limits,
