@@ -702,6 +702,17 @@ class AnalysisExecutor:
                 outcome = self._pool.run_job(job, self._stage_collector(stages))
             observed = getattr(outcome, "enrichment", None)
             worker_enrichment = observed if isinstance(observed, dict) else None
+            if settings.worker_os_sandbox_enabled:
+                # The sandboxed API must consume parser results only from the
+                # confined worker. A missing bundle becomes an explicit error
+                # envelope so downstream format gates cannot silently re-open
+                # the original sample in this process.
+                if worker_enrichment is None:
+                    worker_enrichment = {}
+                if not isinstance(worker_enrichment.get("secondary"), dict):
+                    worker_enrichment["secondary"] = {
+                        "_error": "isolated worker did not provide secondary features"
+                    }
             self._record_worker_stages(trace, outcome)
             features = self._require_features(outcome, job)
             progress = 3
@@ -714,6 +725,15 @@ class AnalysisExecutor:
                 # supervision; do not feed the untrusted bytes to the decoder
                 # a second time in the API process.
                 deobfuscation_result = worker_enrichment["deobfuscation"]
+            elif settings.worker_os_sandbox_enabled:
+                deobfuscation_result = {
+                    "analysis_id": job.analysis_id,
+                    "file_type": job.file_type,
+                    "original_hash": context.file_hash,
+                    "status": "error",
+                    "decoded": False,
+                    "errors": ["isolated worker did not provide deobfuscation output"],
+                }
             else:
                 deobfuscation_result = self._run_deobfuscation(job, context, features)
             if deobfuscation_result is not None:
@@ -867,6 +887,8 @@ class AnalysisExecutor:
                 result_fingerprints = (
                     fingerprints if isinstance(fingerprints, list) else None
                 )
+            elif settings.worker_os_sandbox_enabled:
+                result_fingerprints = None
             else:
                 try:
                     storage_path = Path(job.storage_path)
@@ -1311,6 +1333,10 @@ class AnalysisExecutor:
         )
         if not isinstance(secondary, dict):
             secondary = None
+        if settings.worker_os_sandbox_enabled and secondary is None:
+            secondary = {
+                "_error": "isolated worker did not provide secondary features"
+            }
         if file_type == "apk":
             apk_payload = (worker_enrichment or {}).get("apk")
             return self._predict_apk(
@@ -1318,7 +1344,12 @@ class AnalysisExecutor:
                 apk_payload=apk_payload if isinstance(apk_payload, dict) else None,
             )
         if file_type == "script":
-            return self._predict_script(storage_path, file_name)
+            script_payload = (worker_enrichment or {}).get("script")
+            return self._predict_script(
+                storage_path,
+                file_name,
+                script_payload=script_payload if isinstance(script_payload, dict) else None,
+            )
         if file_type == "legacy_office":
             return self._predict_legacy_office(storage_path, file_name, secondary)
         if file_type == "ooxml":
@@ -1354,11 +1385,7 @@ class AnalysisExecutor:
                     features,
                     file_type=file_type,
                     target_analyzer=target,  # type: ignore[arg-type]
-                    pe_detection=(
-                        detect_pe_subtype_from_path(storage_path)
-                        if storage_path
-                        else None
-                    ),
+                    pe_detection=detect_pe_subtype(features),
                 )
             else:
                 ml_result = self.inference_service.predict(
@@ -1473,6 +1500,12 @@ class AnalysisExecutor:
         timeout/RSS/tree-kill supervision.
         """
         if apk_payload is None:
+            if settings.worker_os_sandbox_enabled:
+                return (
+                    None,
+                    "isolated worker did not provide APK inference output; API-side parsing is disabled",
+                    "unavailable",
+                )
             if not storage_path:
                 logger.warning("APK analysis has no storage path: %s", file_name)
                 return None, "no storage path for APK analysis", "unavailable"
@@ -1534,7 +1567,11 @@ class AnalysisExecutor:
         return None, str(ml_error), outcome
 
     def _predict_script(
-        self, storage_path: str | None, file_name: str
+        self,
+        storage_path: str | None,
+        file_name: str,
+        *,
+        script_payload: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score a script upload with the experimental v0.1.0 script inference service.
 
@@ -1543,17 +1580,39 @@ class AnalysisExecutor:
         inference. The storage path is required; without it the script cannot
         be scored.
         """
-        if not storage_path:
-            logger.warning("Script analysis has no storage path: %s", file_name)
-            return None, "no storage path for script analysis", "unavailable"
-        try:
-            service = _script_inference_service()
-            result = service.analyze(Path(storage_path))
-        except Exception as exc:  # noqa: BLE001 - service failure is reported
-            logger.warning(
-                "Script inference service unavailable for %s: %s", file_name, exc
+        if script_payload is not None:
+            try:
+                from dataclasses import fields
+                from malguard.mobile.script_inference import ScriptInferenceResult
+
+                allowed_fields = {item.name for item in fields(ScriptInferenceResult)}
+                result = ScriptInferenceResult(
+                    **{
+                        key: value
+                        for key, value in script_payload.items()
+                        if key in allowed_fields
+                    }
+                )
+            except Exception as exc:  # noqa: BLE001 - malformed worker data is unavailable
+                return None, f"invalid isolated script inference result: {type(exc).__name__}", "unavailable"
+        elif settings.worker_os_sandbox_enabled:
+            return (
+                None,
+                "isolated worker did not provide script inference output; API-side parsing is disabled",
+                "unavailable",
             )
-            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+        else:
+            if not storage_path:
+                logger.warning("Script analysis has no storage path: %s", file_name)
+                return None, "no storage path for script analysis", "unavailable"
+            try:
+                service = _script_inference_service()
+                result = service.analyze(Path(storage_path))
+            except Exception as exc:  # noqa: BLE001 - service failure is reported
+                logger.warning(
+                    "Script inference service unavailable for %s: %s", file_name, exc
+                )
+                return None, f"{type(exc).__name__}: {exc}", "unavailable"
 
         if result.status == "completed" and result.prediction != "Inconclusive":
             from malguard.common.types import MLResult
@@ -2323,7 +2382,23 @@ class AnalysisExecutor:
             from malguard.ml.archive_schemas import FORMAT_BY_TARGET, TARGET_BY_FORMAT
 
             path = _Path(storage_path)
-            fmt = self._identify_archive_format(path)
+            precomputed, section_problem = precomputed_section(
+                secondary, "archive", "archive"
+            )
+            if section_problem:
+                return None, section_problem, "unavailable"
+            if precomputed is not None:
+                fmt = str(precomputed.get("format") or "")
+                if not fmt:
+                    return None, "worker did not provide the archive format", "unavailable"
+            elif settings.worker_os_sandbox_enabled:
+                return (
+                    None,
+                    "isolated worker did not provide archive format; API-side parsing is disabled",
+                    "unavailable",
+                )
+            else:
+                fmt = self._identify_archive_format(path)
             if fmt is None:
                 logger.info(
                     "Archive ML withheld for %s: no recognizable archive structure", file_name
@@ -2340,11 +2415,6 @@ class AnalysisExecutor:
             # analyzer). A bundle that exists but lacks this section is an
             # explicit unavailability: the API process never re-parses the
             # untrusted upload after the worker already declined to.
-            precomputed, section_problem = precomputed_section(
-                secondary, "archive", "archive"
-            )
-            if section_problem:
-                return None, section_problem, "unavailable"
             extraction: dict[str, Any] | None = None
             if precomputed is not None:
                 if precomputed.get("format") != fmt:
@@ -2710,8 +2780,6 @@ class AnalysisExecutor:
         try:
             from malguard.ml.pe_subtypes import CLR_HEADER_FEATURE, PESubtype
 
-            if storage_path:
-                return detect_pe_subtype_from_path(storage_path).subtype.value
             if "machine" in features and CLR_HEADER_FEATURE in features:
                 return detect_pe_subtype(features).subtype.value
             return PESubtype.UNKNOWN.value
