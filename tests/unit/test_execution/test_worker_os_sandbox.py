@@ -204,6 +204,33 @@ def test_worker_sample_paths_map_to_read_only_mounts(tmp_path, monkeypatch):
     )
 
 
+def test_live_sandbox_probe_program_compiles_and_checks_boundaries():
+    from malguard.execution.sandbox_probe import _probe_program
+
+    program = _probe_program(
+        sample_name="probe-sample.txt",
+        sample_content="benign-test-content",
+        sentinel_name="probe-sentinel.secret",
+        expected_api_secret_digest="a" * 64,
+    )
+    compile(program, "<malguard-sandbox-probe>", "exec")
+
+    for required_check in (
+        "sample_readable",
+        "sample_read_only",
+        "host_data_hidden",
+        "private_tmpfs_writable",
+        "api_secret_not_inherited",
+        "database_url_not_inherited",
+        "worker_seccomp_active",
+        "worker_seccomp_filters",
+        "no_new_privileges",
+        "apparmor_profile_enforced",
+        "worker_network_syscalls_blocked",
+    ):
+        assert required_check in program
+
+
 def test_worker_rejects_sample_paths_outside_sandbox_mounts(tmp_path, monkeypatch):
     uploads = tmp_path / "uploads"
     retention = tmp_path / "retention"
