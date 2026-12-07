@@ -85,18 +85,34 @@ def test_sandbox_storage_validation_rejects_default_repo_data_dir(monkeypatch):
         pool_module._validate_sandbox_storage_paths()
 
 
-def test_sandbox_storage_validation_accepts_data_and_sqlite_db_under_root(monkeypatch):
+def _configure_private_sandbox_storage(monkeypatch):
     monkeypatch.setattr(settings, "data_dir", "/srv/data")
+    monkeypatch.setattr(settings, "upload_dir", "/srv/data/uploads")
+    monkeypatch.setattr(settings, "quarantine_dir", "/srv/data/quarantine")
+    monkeypatch.setattr(settings, "retention_dir", "/srv/data/retention")
+    monkeypatch.setattr(settings, "report_dir", "/srv/data/reports")
+    monkeypatch.setattr(settings, "log_file", "/srv/data/logs/malguard.log")
     monkeypatch.setattr(settings, "database_url", "")
     monkeypatch.delenv("MALGUARD_DATA_DIR", raising=False)
     monkeypatch.delenv("MALGUARD_DATABASE_URL", raising=False)
 
+
+def test_sandbox_storage_validation_accepts_data_and_sqlite_db_under_root(monkeypatch):
+    _configure_private_sandbox_storage(monkeypatch)
+
     pool_module._validate_sandbox_storage_paths()
 
 
+def test_sandbox_storage_validation_rejects_private_report_dir_outside_root(monkeypatch):
+    _configure_private_sandbox_storage(monkeypatch)
+    monkeypatch.setattr(settings, "report_dir", "/var/lib/malguard/reports")
+
+    with pytest.raises(RuntimeError, match="MALGUARD_REPORT_DIR to resolve under /srv/data"):
+        pool_module._validate_sandbox_storage_paths()
+
+
 def test_sandbox_storage_validation_rejects_sqlite_database_outside_root(monkeypatch):
-    monkeypatch.setattr(settings, "data_dir", "/srv/data")
-    monkeypatch.setattr(settings, "database_url", "")
+    _configure_private_sandbox_storage(monkeypatch)
     monkeypatch.setenv("MALGUARD_DATA_DIR", "")
     monkeypatch.setenv("MALGUARD_DATABASE_URL", "sqlite:////var/lib/malguard/prod.db")
 
@@ -105,8 +121,7 @@ def test_sandbox_storage_validation_rejects_sqlite_database_outside_root(monkeyp
 
 
 def test_sandbox_storage_validation_allows_external_db_dsn_with_private_local_data(monkeypatch):
-    monkeypatch.setattr(settings, "data_dir", "/srv/data")
-    monkeypatch.setattr(settings, "database_url", "")
+    _configure_private_sandbox_storage(monkeypatch)
     monkeypatch.setenv("MALGUARD_DATA_DIR", "")
     monkeypatch.setenv("MALGUARD_DATABASE_URL", "postgresql://db.example/malguard")
 
@@ -120,10 +135,7 @@ def test_sandbox_preflight_mounts_runtime_root_and_fails_closed(monkeypatch):
     monkeypatch.setattr(settings, "env", "development")
     monkeypatch.setattr(settings, "worker_os_sandbox_enabled", True)
     monkeypatch.setattr(settings, "worker_sandbox_binary", "bwrap")
-    monkeypatch.setattr(settings, "data_dir", "/srv/data")
-    monkeypatch.setattr(settings, "database_url", "")
-    monkeypatch.delenv("MALGUARD_DATA_DIR", raising=False)
-    monkeypatch.delenv("MALGUARD_DATABASE_URL", raising=False)
+    _configure_private_sandbox_storage(monkeypatch)
     monkeypatch.setattr(pool_module.sys, "platform", "linux")
     monkeypatch.setattr(pool_module.shutil, "which", lambda _: "/usr/bin/bwrap")
     with mock.patch.object(pool_module.subprocess, "run", return_value=completed) as run:
