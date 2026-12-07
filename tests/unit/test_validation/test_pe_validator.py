@@ -46,7 +46,7 @@ def build_valid_pe(
         struct.pack_into("<I", opt, 0x38, 0x2000)  # SizeOfImage
         struct.pack_into("<I", opt, 0x3C, 0x200)  # SizeOfHeaders
         struct.pack_into("<H", opt, 0x46, 6)  # Subsystem (interactive)
-    data = bytes(dos) + bytes(pe) + bytes(opt)
+    data = bytearray(bytes(dos) + bytes(pe) + bytes(opt))
     for index in range(num_sections):
         section = bytearray(40)
         section[0:6] = f".tx{index:02d}\x00\x00".encode()[:8]
@@ -60,10 +60,23 @@ def build_valid_pe(
                 raw_size,
                 0x200 if raw_pointer is None else raw_pointer,
             )
-        data += bytes(section)
-    data += b"\x00" * max(0, 0x200 - len(data))
-    data += b"section-payload" + b"\x00" * 0x80
-    return data
+        data.extend(section)
+
+    # Keep SizeOfHeaders and PointerToRawData aligned with the actual bytes.
+    # The old fixture declared a 0x200-byte section at offset 0x200 but only
+    # supplied 0x8F bytes, which made pefile report truncated section padding
+    # and caused later PE extraction passes to observe incomplete metadata.
+    data.extend(b"\x00" * max(0, 0x200 - len(data)))
+    if not virtual_only and raw_pointer is None and 0 <= raw_size <= 0x10000:
+        required_end = 0x200 + raw_size
+        data.extend(b"\x00" * max(0, required_end - len(data)))
+        payload = b"section-payload"
+        data[0x200:required_end] = payload[:raw_size].ljust(raw_size, b"\x00")
+    else:
+        # Explicit out-of-range pointers stay out of range for malformed-PE
+        # tests; virtual-only sections do not claim raw bytes.
+        data.extend(b"section-payload" + b"\x00" * 0x80)
+    return bytes(data)
 
 
 @pytest.fixture()
