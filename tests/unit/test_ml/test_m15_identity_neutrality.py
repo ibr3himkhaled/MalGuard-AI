@@ -104,10 +104,18 @@ def valid_pe_image(tmp_path: Path) -> Path:
     return image
 
 
-def test_real_pe_extraction_is_deterministic_per_run(valid_pe_image: Path) -> None:
+def test_real_pe_extraction_is_deterministic_per_run(
+    valid_pe_image: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    import logging
+
+    caplog.set_level(logging.INFO, logger="malguard.analyzers.pe.analyzer")
     first = _extract_pe_vector(str(valid_pe_image))
     second = _extract_pe_vector(str(valid_pe_image))
-    assert first == second
+    assert first == second, (
+        "Repeated PE extraction changed its feature contract. Analyzer diagnostics:\\n"
+        f"{caplog.text}"
+    )
     assert list(first) == list(second)  # value *and* key order stable
     assert first, "a valid PE produced an empty vector"
 
