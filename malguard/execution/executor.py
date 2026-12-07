@@ -2875,16 +2875,23 @@ class AnalysisExecutor:
         record; anything else is recorded as absent-with-reason rather than
         guessed into shape.
         """
-        trace.record(
-            TraceStage.WORKER_DISPATCH,
-            EventKind.COMPLETED,
-            "worker reported a result",
-            elapsed_seconds=round(outcome.elapsed_seconds, 3),
-            ok=outcome.ok,
-            **(
-                {"error_kind": outcome.error_kind} if not outcome.ok else {}
-            ),  # type: ignore[arg-type]
-        )
+        if outcome.ok:
+            trace.record(
+                TraceStage.WORKER_DISPATCH,
+                EventKind.COMPLETED,
+                "worker reported a result",
+                elapsed_seconds=round(outcome.elapsed_seconds, 3),
+                ok=True,
+            )
+        else:
+            trace.record(
+                TraceStage.WORKER_DISPATCH,
+                EventKind.COMPLETED,
+                "worker reported a result",
+                elapsed_seconds=round(outcome.elapsed_seconds, 3),
+                ok=False,
+                error_kind=outcome.error_kind,
+            )
         for stage_name in outcome.stages:
             stage = _WORKER_STAGE_EVENTS.get(stage_name)
             if stage is not None:
