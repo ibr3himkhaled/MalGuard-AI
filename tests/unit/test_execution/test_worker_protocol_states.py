@@ -77,6 +77,7 @@ def _job() -> AnalysisJob:
 def _worker(frames: list[dict]) -> _Worker:
     worker = _Worker.__new__(_Worker)
     worker.proc = _FakeProc()
+    worker.sample_dir = None
     worker.stdin = _FakeStdin()
     worker.pid = 12345
     worker.spawned_at = worker.last_used = 0.0
