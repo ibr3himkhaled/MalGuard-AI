@@ -103,11 +103,23 @@ def test_sandbox_storage_validation_accepts_data_and_sqlite_db_under_root(monkey
     pool_module._validate_sandbox_storage_paths()
 
 
-def test_sandbox_storage_validation_rejects_private_report_dir_outside_root(monkeypatch):
+@pytest.mark.parametrize(
+    ("setting_name", "env_name"),
+    [
+        ("upload_dir", "MALGUARD_UPLOAD_DIR"),
+        ("quarantine_dir", "MALGUARD_QUARANTINE_DIR"),
+        ("retention_dir", "MALGUARD_RETENTION_DIR"),
+        ("report_dir", "MALGUARD_REPORT_DIR"),
+        ("log_file", "MALGUARD_LOG_FILE"),
+    ],
+)
+def test_sandbox_storage_validation_rejects_private_paths_outside_root(
+    monkeypatch, setting_name, env_name
+):
     _configure_private_sandbox_storage(monkeypatch)
-    monkeypatch.setattr(settings, "report_dir", "/var/lib/malguard/reports")
+    monkeypatch.setattr(settings, setting_name, "/var/lib/malguard/private")
 
-    with pytest.raises(RuntimeError, match="MALGUARD_REPORT_DIR to resolve under /srv/data"):
+    with pytest.raises(RuntimeError, match=f"{env_name} to resolve under /srv/data"):
         pool_module._validate_sandbox_storage_paths()
 
 
