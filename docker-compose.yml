@@ -1,10 +1,11 @@
 # MalGuard AI -- deployment compose.
 #
-# Replaces the M10 compose file, which pointed at PostgreSQL (the application is
-# SQLite-only; there is no PostgreSQL driver in the lock file, so it could never
-# have worked), set development environment defaults, hardcoded a database
-# password, and bind-mounted the source tree, datasets and models read-write into
-# the container.
+# Replaces the M10 compose file, which pointed at PostgreSQL even though
+# the verified deployment/migration/backup path is SQLite, set development
+# environment defaults, hardcoded a database password, and bind-mounted the
+# source tree, datasets and models read-write into the container.
+# SQLAlchemy and the dependency set contain a PostgreSQL path, but that backend
+# has not been certified by the production Compose or migration/restore matrix.
 #
 # There is one long-running service here plus a one-shot migration tool behind a
 # profile. What decides whether the database underneath is disposable or the real
