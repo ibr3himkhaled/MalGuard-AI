@@ -231,7 +231,10 @@ class SecurityIntelligenceService:
         deob_verdict = self._deobfuscation_verdict(deobfuscation_result)
         if deob_verdict is not None:
             engine_verdicts["deobfuscator"] = deob_verdict
-            if deob_verdict.status in (EngineStatus.ERROR.value, EngineStatus.PARTIAL_ANALYSIS.value):
+            if deob_verdict.status in (
+                EngineStatus.ERROR.value,
+                EngineStatus.PARTIAL_ANALYSIS.value,
+            ):
                 limitations.append(f"deobfuscator: {deob_verdict.error or deob_verdict.status}")
 
         # ---- Mandiant capa -----------------------------------------------
@@ -410,7 +413,11 @@ class SecurityIntelligenceService:
             return None
         status = str(deobfuscation_result.get("status") or "not_detected")
         if status == "not_detected" and not deobfuscation_result.get("obfuscation_detected"):
-            return EngineVerdict(engine="deobfuscator", status=EngineStatus.COMPLETED_NO_FINDINGS.value, evidence_count=0)
+            return EngineVerdict(
+                engine="deobfuscator",
+                status=EngineStatus.COMPLETED_NO_FINDINGS.value,
+                evidence_count=0,
+            )
         mapped = {
             "success": EngineStatus.COMPLETED_WITH_FINDINGS.value,
             "detected": EngineStatus.COMPLETED_WITH_FINDINGS.value,
@@ -611,7 +618,11 @@ class SecurityIntelligenceService:
                 EngineStatus.COMPLETED_NO_FINDINGS,
             )
             iocs = (
-                [IOC.from_dict(item) for item in (worker_ioc.get("iocs") or []) if isinstance(item, dict)]
+                [
+                    IOC.from_dict(item)
+                    for item in (worker_ioc.get("iocs") or [])
+                    if isinstance(item, dict)
+                ]
                 if completed
                 else []
             )
@@ -641,7 +652,12 @@ class SecurityIntelligenceService:
                 error=f"{type(exc).__name__}: {exc}",
             )
 
-    def _extract_decoded_iocs(self, deobfuscation_result: dict[str, Any] | None, *, source: ExtractionSource):
+    def _extract_decoded_iocs(
+        self,
+        deobfuscation_result: dict[str, Any] | None,
+        *,
+        source: ExtractionSource,
+    ):
         if not isinstance(deobfuscation_result, dict):
             return []
         decoded = deobfuscation_result.get("decoded_content")
@@ -665,7 +681,13 @@ class SecurityIntelligenceService:
         )
 
     @staticmethod
-    def _add_ioc_evidence(store, collector, analysis_id: str, file_sha256: str | None, iocs) -> None:
+    def _add_ioc_evidence(
+        store,
+        collector,
+        analysis_id: str,
+        file_sha256: str | None,
+        iocs,
+    ) -> None:
         from malguard.security_intelligence.models import EvidenceSource
 
         for ioc in iocs:
@@ -675,7 +697,10 @@ class SecurityIntelligenceService:
                 tags.append("ioc")
             basis = "IOC extracted from file content"
             if origin == "decoded":
-                basis = "IOC extracted from statically decoded content; transformation provenance recorded"
+                basis = (
+                    "IOC extracted from statically decoded content; "
+                    "transformation provenance recorded"
+                )
             store.add(
                 Evidence(
                     evidence_id=collector._next_id(),
@@ -691,16 +716,28 @@ class SecurityIntelligenceService:
                     confidence=ConfidenceLevel.UNVERIFIED,
                     confidence_basis=basis,
                     source=EvidenceSource.IOC_EXTRACTOR,
-                    source_reference=source_location_or_ref(getattr(ioc, "source_location", None), getattr(ioc, "source_reference", None)),
+                    source_reference=source_location_or_ref(
+                        getattr(ioc, "source_location", None),
+                        getattr(ioc, "source_reference", None),
+                    ),
                     file_offset=ioc.file_offset,
                     tags=tags,
-                    raw_evidence_reference=f"ioc:{origin}:{ioc.indicator_type}:{ioc.normalized_value}",
+                    raw_evidence_reference=(
+                        f"ioc:{origin}:{ioc.indicator_type}:"
+                        f"{ioc.normalized_value}"
+                    ),
                     limitations=(["decoded_content_only"] if origin == "decoded" else []),
                 )
             )
 
     @staticmethod
-    def _add_deobfuscation_evidence(store, collector, analysis_id: str, file_sha256: str | None, deob: dict[str, Any]) -> None:
+    def _add_deobfuscation_evidence(
+        store,
+        collector,
+        analysis_id: str,
+        file_sha256: str | None,
+        deob: dict[str, Any],
+    ) -> None:
         from malguard.security_intelligence.models import EvidenceSource
 
         status = str(deob.get("status") or "not_detected")
@@ -722,7 +759,11 @@ class SecurityIntelligenceService:
                 finding_type="deobfuscation",
                 description=desc,
                 severity=severity,
-                confidence=ConfidenceLevel.STRONG_STATIC if deob.get("decoded") else ConfidenceLevel.WEAK_CONTEXTUAL,
+                confidence=(
+                    ConfidenceLevel.STRONG_STATIC
+                    if deob.get("decoded")
+                    else ConfidenceLevel.WEAK_CONTEXTUAL
+                ),
                 confidence_basis="bounded static decode/analysis; no execution performed",
                 source=EvidenceSource.STATIC_ANALYZER,
                 source_reference=deob.get("source_location"),
