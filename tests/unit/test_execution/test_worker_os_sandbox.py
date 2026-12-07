@@ -15,7 +15,7 @@ from malguard.execution import worker as worker_module
 
 def test_sandbox_command_drops_secrets_and_mounts_only_private_sample(tmp_path):
     sample_dir = tmp_path / "per-worker-sample"
-    sample_dir.mkdir()
+    sample_dir.mkdir(exist_ok=True)
     source_env = {
         "PATH": "/usr/bin",
         "PYTHONPATH": "/srv/app",
@@ -97,9 +97,9 @@ def test_stage_worker_sample_copies_and_verifies_only_one_file(tmp_path, monkeyp
     upload_dir = tmp_path / "uploads"
     retention_dir = tmp_path / "retention"
     sample_dir = tmp_path / "worker-sample"
-    upload_dir.mkdir()
-    retention_dir.mkdir()
-    sample_dir.mkdir()
+    upload_dir.mkdir(exist_ok=True)
+    retention_dir.mkdir(exist_ok=True)
+    sample_dir.mkdir(exist_ok=True)
     original = upload_dir / "customer-a.exe"
     payload = b"single customer sample payload"
     original.write_bytes(payload)
@@ -130,9 +130,9 @@ def test_stage_worker_sample_accepts_a_verified_retention_rescan_source(tmp_path
     upload_dir = tmp_path / "uploads"
     retention_dir = tmp_path / "retention"
     sample_dir = tmp_path / "worker-sample"
-    upload_dir.mkdir()
-    retention_dir.mkdir()
-    sample_dir.mkdir()
+    upload_dir.mkdir(exist_ok=True)
+    retention_dir.mkdir(exist_ok=True)
+    sample_dir.mkdir(exist_ok=True)
     retained_source = retention_dir / "verified-sample.bin"
     payload = b"retained sample for a retro-hunt rescan"
     retained_source.write_bytes(payload)
@@ -162,9 +162,9 @@ def test_stage_worker_sample_rejects_source_outside_upload_and_retention(tmp_pat
     retention_dir = tmp_path / "retention"
     sample_dir = tmp_path / "worker-sample"
     outside = tmp_path / "private.db"
-    upload_dir.mkdir()
-    retention_dir.mkdir()
-    sample_dir.mkdir()
+    upload_dir.mkdir(exist_ok=True)
+    retention_dir.mkdir(exist_ok=True)
+    sample_dir.mkdir(exist_ok=True)
     outside.write_bytes(b"not an analysis sample")
     monkeypatch.setattr(settings, "upload_dir", str(upload_dir))
     monkeypatch.setattr(settings, "retention_dir", str(retention_dir))
@@ -188,9 +188,9 @@ def test_stage_worker_sample_rejects_digest_mismatch(tmp_path, monkeypatch):
     upload_dir = tmp_path / "uploads"
     retention_dir = tmp_path / "retention"
     sample_dir = tmp_path / "worker-sample"
-    upload_dir.mkdir()
-    retention_dir.mkdir()
-    sample_dir.mkdir()
+    upload_dir.mkdir(exist_ok=True)
+    retention_dir.mkdir(exist_ok=True)
+    sample_dir.mkdir(exist_ok=True)
     source = upload_dir / "sample.exe"
     source.write_bytes(b"changed content")
     monkeypatch.setattr(settings, "upload_dir", str(upload_dir))
@@ -212,7 +212,7 @@ def test_stage_worker_sample_rejects_digest_mismatch(tmp_path, monkeypatch):
 def test_sandbox_worker_is_terminated_and_sample_dir_removed_after_each_job(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "worker_os_sandbox_enabled", True)
     sample_dir = tmp_path / "worker-sample"
-    sample_dir.mkdir()
+    sample_dir.mkdir(exist_ok=True)
     (sample_dir / "sample.exe").write_bytes(b"sample")
     proc = mock.Mock()
     proc.stdin = io.BytesIO()
