@@ -245,6 +245,7 @@ def _enrichment(
         "capa": {},
         "deobfuscation": None,
         "apk": None,
+        "script": None,
         "secondary": None,
     }
 
@@ -280,6 +281,26 @@ def _enrichment(
         )
     except Exception as exc:  # noqa: BLE001 - secondary artifacts are best-effort
         result["secondary"] = {"_error": f"{type(exc).__name__}: {exc}"}
+
+    # Script inference reads the raw script for its language and feature
+    # gates. It therefore belongs inside the same supervised, single-use worker
+    # rather than falling back to a second API-side parser pass.
+    if job.file_type == "script":
+        try:
+            if send is not None:
+                send({"type": "stage", "stage": "script_inference", "analysis_id": job.analysis_id})
+            from malguard.mobile.script_inference import ScriptInferenceService
+
+            result["script"] = ScriptInferenceService().analyze(path).as_dict()
+        except Exception as exc:  # noqa: BLE001 - script inference is best-effort
+            result["script"] = {
+                "file_name": job.file_name,
+                "sha256": job.sha256,
+                "status": "inference_error",
+                "prediction": "Inconclusive",
+                "error": f"{type(exc).__name__}: {exc}",
+                "ml_error": "isolated script inference failed",
+            }
 
     # APK inference launches apktool as a child of this process. Running it
     # here puts that child under the pool's timeout/RSS/tree-kill supervision
