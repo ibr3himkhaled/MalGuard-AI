@@ -40,7 +40,7 @@ initial administrator with the one-shot CLI bootstrap command.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `MALGUARD_DATABASE_URL` | *(unset)* | SQLite file URL. Takes precedence over `MALGUARD_DATA_DIR`. |
+| `MALGUARD_DATABASE_URL` | *(unset)* | SQLite file URL for the supported deployment path. SQLAlchemy may accept other DSNs, but non-SQLite deployment/migration/restore has not been certified; do not infer support from URL parsing alone. Takes precedence over `MALGUARD_DATA_DIR`. |
 | `MALGUARD_DATA_DIR` | *(platform default)* | Directory holding `malguard.db` when `DATABASE_URL` is unset. Defaults to `%LOCALAPPDATA%\MalGuard\database` on Windows and `<repo>/data` elsewhere. Relative values resolve against the repo. |
 | `MALGUARD_DATABASE_BUSY_TIMEOUT_MS` | `5000` | SQLite busy timeout. |
 | `MALGUARD_DATABASE_SQLITE_WAL` | `true` | Enable WAL. |
@@ -52,6 +52,7 @@ initial administrator with the one-shot CLI bootstrap command.
 | Variable | Effect |
 | --- | --- |
 | `MALGUARD_REQUIRE_DISPOSABLE_DB` | Refuse database writes unless provably not production. |
+| `MALGUARD_TEST_ALLOW_NON_SQLITE_DB` | Test-process engine guard only: explicitly allow a non-SQLite DSN when it points to a dedicated disposable test database. The guard cannot verify remote database identity; default is refusal. |
 | `MALGUARD_REQUIRE_DISPOSABLE_STORES` | Same, for credential/store writes. |
 | `MALGUARD_ALLOW_PRODUCTION_DB` | The one signal that re-permits production. Required *in addition to* `--allow-production`. |
 
