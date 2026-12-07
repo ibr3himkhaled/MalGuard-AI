@@ -270,7 +270,6 @@ def test_sandbox_archive_without_worker_metadata_does_not_read_sample(
     def explode(*args, **kwargs):
         raise AssertionError("sandboxed API must not inspect archive bytes")
 
-    monkeypatch.setattr(_executor(), "_identify_archive_format", explode)
     executor = _executor()
     monkeypatch.setattr(executor, "_identify_archive_format", explode)
 
@@ -294,7 +293,7 @@ def test_pe_subtype_uses_worker_features_without_reading_sample_path(monkeypatch
     monkeypatch.setattr(settings, "worker_os_sandbox_enabled", True)
     monkeypatch.setattr(
         "malguard.execution.executor.detect_pe_subtype",
-        lambda features: SimpleNamespace(subtype=PESubtype.NATIVE),
+        lambda features: SimpleNamespace(subtype=PESubtype.WIN32),
     )
 
     result = _executor()._pe_subtype(
@@ -303,4 +302,4 @@ def test_pe_subtype_uses_worker_features_without_reading_sample_path(monkeypatch
         "/not-mounted/sample.exe",
     )
 
-    assert result == PESubtype.NATIVE.value
+    assert result == PESubtype.WIN32.value
