@@ -14,11 +14,14 @@ Design constraints (milestone M4):
   re-execution (which would relaunch the server).
 * Killing one worker can only ever affect that worker: no worker shares memory
   or threads with the API process or with its peers.
+* In Linux sandbox mode, every job gets a private staged sample and a fresh,
+  single-use worker process. A worker process is never reused across tenants.
 
 Process isolation alone is not an OS sandbox. Linux production additionally
 requires Bubblewrap user, mount, PID and network namespaces; it fails closed
-when the host cannot create them. The namespace is not a VM boundary and still
-shares the host kernel.
+when the host cannot create them. Only the current job's verified sample copy
+is mounted read-only. The namespace is not a VM boundary and still shares the
+host kernel.
 """
 
 from __future__ import annotations
