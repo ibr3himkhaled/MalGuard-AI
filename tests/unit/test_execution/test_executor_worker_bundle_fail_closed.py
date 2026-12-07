@@ -215,3 +215,92 @@ def test_worker_rejection_preserves_the_explicit_state() -> None:
         assert exc.worker_error_kind == "protocol_error"
     else:  # pragma: no cover - the assertion is the point
         raise AssertionError("non-ok worker state must not yield features")
+
+
+def test_sandbox_apk_missing_worker_payload_does_not_fall_back_to_api_parser(
+    monkeypatch,
+) -> None:
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "worker_os_sandbox_enabled", True)
+
+    def explode(*args, **kwargs):
+        raise AssertionError("sandboxed API must not parse APK bytes")
+
+    monkeypatch.setattr("malguard.execution.executor._apk_inference_service", explode)
+    result, error, outcome = _executor()._predict_apk(
+        "/not-mounted/sample.apk",
+        "sample.apk",
+        apk_payload=None,
+    )
+
+    assert result is None
+    assert outcome == "unavailable"
+    assert "API-side parsing is disabled" in error
+
+
+def test_sandbox_script_missing_worker_payload_does_not_fall_back_to_api_parser(
+    monkeypatch,
+) -> None:
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "worker_os_sandbox_enabled", True)
+
+    def explode(*args, **kwargs):
+        raise AssertionError("sandboxed API must not parse script bytes")
+
+    monkeypatch.setattr("malguard.execution.executor._script_inference_service", explode)
+    result, error, outcome = _executor()._predict_script(
+        "/not-mounted/sample.ps1",
+        "sample.ps1",
+    )
+
+    assert result is None
+    assert outcome == "unavailable"
+    assert "API-side parsing is disabled" in error
+
+
+def test_sandbox_archive_without_worker_metadata_does_not_read_sample(
+    monkeypatch,
+) -> None:
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "worker_os_sandbox_enabled", True)
+
+    def explode(*args, **kwargs):
+        raise AssertionError("sandboxed API must not inspect archive bytes")
+
+    monkeypatch.setattr(_executor(), "_identify_archive_format", explode)
+    executor = _executor()
+    monkeypatch.setattr(executor, "_identify_archive_format", explode)
+
+    result, error, outcome = executor._predict_archive(
+        "/not-mounted/sample.zip",
+        "sample.zip",
+        {"_error": "worker enrichment unavailable"},
+    )
+
+    assert result is None
+    assert outcome == "unavailable"
+    assert "worker enrichment unavailable" in error
+
+
+def test_pe_subtype_uses_worker_features_without_reading_sample_path(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from config.settings import settings
+    from malguard.ml.pe_subtypes import CLR_HEADER_FEATURE, PESubtype
+
+    monkeypatch.setattr(settings, "worker_os_sandbox_enabled", True)
+    monkeypatch.setattr(
+        "malguard.execution.executor.detect_pe_subtype",
+        lambda features: SimpleNamespace(subtype=PESubtype.NATIVE),
+    )
+
+    result = _executor()._pe_subtype(
+        {"machine": 0x14C, CLR_HEADER_FEATURE: 0.0},
+        "pe",
+        "/not-mounted/sample.exe",
+    )
+
+    assert result == PESubtype.NATIVE.value
