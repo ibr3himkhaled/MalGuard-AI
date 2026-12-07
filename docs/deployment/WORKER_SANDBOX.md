@@ -17,6 +17,12 @@ cannot create the namespace must not run production analysis workers.
 - Bubblewrap available in the MalGuard image.
 - The host kernel and Docker daemon must allow the container to create the
   nested user, mount, PID, IPC and network namespaces.
+- The API's MalGuard data directory and any SQLite database file must resolve
+  inside `/srv/data`. The worker sandbox masks that mount; startup fails closed
+  when either path is configured elsewhere. Set `MALGUARD_DATA_DIR=/srv/data`
+  and keep a SQLite `MALGUARD_DATABASE_URL` beneath that directory. A remote
+  database DSN has no local database file, but local credential/session stores
+  must still live under `/srv/data`.
 
 The installer checks AppArmor and obvious user-namespace sysctl blockers. It
 does not change host sysctls or weaken Docker's default isolation.
