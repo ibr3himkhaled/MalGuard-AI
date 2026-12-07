@@ -389,14 +389,24 @@ def _validate_sandbox_storage_paths() -> None:
     stores elsewhere, the worker's read-only root bind would still expose them.
     """
     sandbox_data_root = Path("/srv/data").resolve()
-    data_path = settings.data_path.expanduser().resolve()
-    try:
-        data_path.relative_to(sandbox_data_root)
-    except ValueError as exc:
-        raise RuntimeError(
-            "worker sandbox requires MalGuard data storage under /srv/data; "
-            "set MALGUARD_DATA_DIR=/srv/data or a subdirectory"
-        ) from exc
+
+    def require_private_path_under_root(setting_name: str, raw_path: Path) -> None:
+        path = raw_path.expanduser()
+        if not path.is_absolute():
+            path = REPO_ROOT / path
+        try:
+            path.resolve().relative_to(sandbox_data_root)
+        except ValueError as exc:
+            raise RuntimeError(
+                f"worker sandbox requires {setting_name} to resolve under /srv/data"
+            ) from exc
+
+    require_private_path_under_root("MalGuard data storage", settings.data_path)
+    require_private_path_under_root("MALGUARD_UPLOAD_DIR", settings.upload_path)
+    require_private_path_under_root("MALGUARD_QUARANTINE_DIR", settings.quarantine_path)
+    require_private_path_under_root("MALGUARD_RETENTION_DIR", settings.retention_path)
+    require_private_path_under_root("MALGUARD_REPORT_DIR", settings.report_path)
+    require_private_path_under_root("MALGUARD_LOG_FILE", Path(settings.log_file))
 
     from config.database import resolve_database
 
