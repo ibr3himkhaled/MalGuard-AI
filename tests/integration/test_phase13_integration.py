@@ -125,6 +125,9 @@ def test_workflow_d_rescan_does_not_pollute_analysis_history(monkeypatch, tmp_pa
     _enable_retention(monkeypatch, tmp_path)
     principal = _principal("admin-user", "admin")
     monkeypatch.setattr("malguard.forensics.rescan_store.RescanStore._rescan_one_safe", lambda self, job_id, item, snap: self._record_failure(job_id, item, snap, "test_stub"))
+    # This test drives the job synchronously below. Disable the background
+    # enqueue so a stopped global scheduler or a fast worker cannot race it.
+    monkeypatch.setattr(rescan_store, "_enqueue", lambda job_id: None)
 
     analysis_id = "phase13-d1"
     content = _pe_bytes("rescan")
