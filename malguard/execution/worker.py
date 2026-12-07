@@ -14,7 +14,10 @@ process; the experimental APK candidate is an exception handled by the
 
 Linux production workers run inside Bubblewrap user, mount, PID, IPC and
 network namespaces, apply kernel resource limits before parser imports, and
-install a required seccomp filter that denies network socket operations. Each
+stack a worker-specific seccomp filter. The outer container policy permits
+Bubblewrap's setup syscalls; after exec the worker filter denies network sockets,
+mount/namespace changes, process inspection, kernel instrumentation and other
+host-administration syscalls. Each
 job receives one SHA-256-verified copy of its sample in a private read-only
 mount; the worker process is terminated after that job and is never reused for
 another user's sample. Shared upload, retention, database and credential stores
