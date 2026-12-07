@@ -61,10 +61,12 @@ class Settings(BaseSettings):
     #: random per-process key in development (see ``_resolve_secret_key``).
     secret_key: str = ""
 
-    #: M7 persistence. The default is a local SQLite file so a fresh checkout
-    #: runs with no external service. Set ``MALGUARD_DATABASE_URL`` to a
-    #: PostgreSQL DSN for deployment; the schema and queries are written to work
-    #: on both. The DSN itself is never logged or returned by the API.
+    #: M7 persistence. The default and verified deployment path is a local
+    #: SQLite file, so a fresh checkout runs with no external service. The
+    #: SQLAlchemy schema/query layer is intended to accept a PostgreSQL DSN via
+    #: ``MALGUARD_DATABASE_URL``, but production migrations and backup/restore
+    #: have not been certified against PostgreSQL. See DATABASE_OPERATIONS.md.
+    #: The DSN itself is never logged or returned by the API.
     database_url: str = ""
     #: Seconds SQLite waits for a write lock before giving up. The M4 worker
     #: pool keeps DB access in the API process, so contention is short, but a
