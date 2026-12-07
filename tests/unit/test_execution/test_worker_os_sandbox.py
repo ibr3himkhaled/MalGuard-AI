@@ -212,6 +212,13 @@ def test_live_sandbox_probe_program_compiles_and_checks_boundaries():
         sample_content="benign-test-content",
         sentinel_name="probe-sentinel.secret",
         expected_api_secret_digest="a" * 64,
+        parent_namespaces={
+            "user": "user:[parent]",
+            "net": "net:[parent]",
+            "ipc": "ipc:[parent]",
+            "pid": "pid:[parent]",
+            "mnt": "mnt:[parent]",
+        },
     )
     compile(program, "<malguard-sandbox-probe>", "exec")
 
@@ -227,6 +234,11 @@ def test_live_sandbox_probe_program_compiles_and_checks_boundaries():
         "no_new_privileges",
         "apparmor_profile_enforced",
         "worker_network_syscalls_blocked",
+        "user_namespace_is_private",
+        "net_namespace_is_private",
+        "ipc_namespace_is_private",
+        "pid_namespace_is_private",
+        "mnt_namespace_is_private",
     ):
         assert required_check in program
 
