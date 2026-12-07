@@ -106,5 +106,95 @@ class WorkerEnrichmentPipelineTests(unittest.TestCase):
         self.assertEqual(self.store.all()[0].matched_rule, "Detect Something")
 
 
+    def test_yara_worker_payload_is_accepted_without_an_api_sample_path(self) -> None:
+        item = self.collector.yara_finding(
+            engine="yara",
+            component="yara_scanner",
+            finding_type="yara_match",
+            description="worker YARA rule matched",
+            severity="high",
+            matched_rule="MALGUARD_TEST_RULE",
+            matched_rule_version="1.0",
+            source_reference="yara_x:test:MALGUARD_TEST_RULE",
+            tags=["yara"],
+            raw_evidence_reference="test:MALGUARD_TEST_RULE",
+            rule_source_sha256="b" * 64,
+        ).to_dict()
+        verdict = self.service._run_yara_from_worker(
+            self.store,
+            {
+                "status": "completed_with_findings",
+                "runtime_ms": 1.5,
+                "evidence": [item],
+            },
+            "a" * 64,
+            self.analysis_id,
+        )
+        self.assertEqual(verdict.status, "completed_with_findings")
+        self.assertEqual(verdict.evidence_count, 1)
+        self.assertEqual(self.store.count(), 1)
+        self.assertEqual(self.store.all()[0].matched_rule, "MALGUARD_TEST_RULE")
+
+    def test_yara_worker_evidence_from_another_analysis_is_rejected(self) -> None:
+        item = self.collector.yara_finding(
+            engine="yara",
+            component="yara_scanner",
+            description="foreign evidence",
+            matched_rule="FOREIGN_RULE",
+        ).to_dict()
+        item["analysis_id"] = "another-analysis"
+        verdict = self.service._run_yara_from_worker(
+            self.store,
+            {
+                "status": "completed_with_findings",
+                "runtime_ms": 1.0,
+                "evidence": [item],
+            },
+            "a" * 64,
+            self.analysis_id,
+        )
+        self.assertEqual(verdict.status, "error")
+        self.assertEqual(verdict.evidence_count, 0)
+        self.assertEqual(self.store.count(), 0)
+
+    def test_missing_yara_worker_result_is_not_reported_as_clean(self) -> None:
+        verdict = self.service._run_yara_from_worker(
+            self.store, None, "a" * 64, self.analysis_id
+        )
+        self.assertEqual(verdict.status, "error")
+        self.assertEqual(self.store.count(), 0)
+
+
+    def test_partial_yara_result_keeps_worker_evidence_and_reports_limitation(self) -> None:
+        item = self.collector.yara_finding(
+            engine="yara",
+            component="yara_scanner",
+            finding_type="yara_match",
+            description="partial worker YARA match",
+            severity="medium",
+            matched_rule="PARTIAL_RULE",
+            matched_rule_version="1.0",
+            source_reference="yara_x:test:PARTIAL_RULE",
+            tags=["yara"],
+            raw_evidence_reference="test:PARTIAL_RULE",
+            rule_source_sha256="c" * 64,
+        ).to_dict()
+        verdict = self.service._run_yara_from_worker(
+            self.store,
+            {
+                "status": "partial_analysis",
+                "runtime_ms": 4.0,
+                "error": "one active rule failed to compile",
+                "evidence": [item],
+            },
+            "a" * 64,
+            self.analysis_id,
+        )
+        self.assertEqual(verdict.status, "partial_analysis")
+        self.assertEqual(verdict.evidence_count, 1)
+        self.assertEqual(self.store.count(), 1)
+
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -176,6 +176,8 @@ class WorkerOutcome:
     #: (matched suspicious API names and per-section entropy), or ``None``.
     #: Display/evidence only; never a model input or a scoring input.
     pe_indicators: dict[str, Any] | None = None
+    #: Serialized secondary-engine results returned by the worker process.
+    enrichment: dict[str, Any] | None = None
 
 
 def read_exact(stream: IO[bytes], size: int) -> bytes | None:

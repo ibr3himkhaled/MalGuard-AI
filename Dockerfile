@@ -90,6 +90,13 @@ COPY malguard/ malguard/
 COPY config/ config/
 RUN pip install --no-cache-dir --no-deps -e .
 
+# The vendored thrember 0.1.0 still calls the pre-0.9 Signify Authenticode API.
+# Signify 0.9.3 is pinned in requirements.lock.txt; apply the narrow,
+# fail-closed compatibility patch and verify its marker in the installed code.
+COPY patches/patch_thrember_signify_api.py ./patches/
+RUN python patches/patch_thrember_signify_api.py \
+    && python patches/patch_thrember_signify_api.py --check
+
 # thrember -> signify -> oscrypto 1.3.0 cannot parse OpenSSL 3.0.22's version
 # string on Linux, so every PE feature vector came back empty instead of
 # raising. oscrypto is unmaintained (1.3.0 is its final release), so there is no
@@ -124,6 +131,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH" \
     MALGUARD_ENV=production \
     MALGUARD_DEBUG=false \
+    MALGUARD_WORKER_OS_SANDBOX_ENABLED=true \
     MALGUARD_DATA_DIR=/srv/data \
     MALGUARD_UPLOAD_DIR=/srv/data/uploads \
     MALGUARD_QUARANTINE_DIR=/srv/data/quarantine \
@@ -148,6 +156,7 @@ RUN apt-get update \
         libmagic1 \
         libssl3 \
         libgomp1 \
+        bubblewrap \
         libstdc++6 \
         libgcc-s1 \
         libseccomp2 \
@@ -167,6 +176,7 @@ COPY --from=builder /opt/venv /opt/venv
 WORKDIR /srv/app
 COPY --from=builder /build/malguard/ /srv/app/malguard/
 COPY --from=builder /build/config/ /srv/app/config/
+COPY --from=builder /build/patches/patch_thrember_signify_api.py /srv/app/patches/patch_thrember_signify_api.py
 COPY alembic.ini pyproject.toml ./
 ENV PYTHONPATH=/srv/app
 
@@ -176,7 +186,7 @@ ENV PYTHONPATH=/srv/app
 # relative "./datasets": under WORKDIR /srv/app that resolved to an unwritable
 # path and dataset registration died with PermissionError on every boot, leaving
 # the inventory silently incomplete. It is a volume in docker-compose.yml.
-RUN mkdir -p /srv/data/uploads /srv/data/reports /srv/models /srv/datasets && \
+RUN mkdir -p /srv/data/uploads /srv/data/reports /srv/data/retention /srv/models /srv/datasets && \
     chown -R malguard:malguard /srv/data /srv/models /srv/datasets
 
 USER malguard:malguard

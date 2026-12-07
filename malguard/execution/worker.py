@@ -12,14 +12,21 @@ The central :class:`malguard.ml.inference.InferenceService` stays in the API
 process; the experimental APK candidate is an exception handled by the
 ``apk_infer`` op so its external decoder is supervised by the same pool.
 
-Linux production workers apply kernel resource limits before parser imports
-and install a required seccomp filter that denies network socket operations.
-The production container also drops capabilities, uses a read-only root
-filesystem, bounds temporary storage and limits PIDs. Windows development keeps
-the process-tree RSS/time supervisor without Linux seccomp or RLIMIT controls.
-This is still not a complete OS sandbox: workers share the application UID and
-writable data volumes, so a parser exploit can access files available to that
-identity.
+Linux production workers run inside Bubblewrap user, mount, PID, IPC and
+network namespaces, apply kernel resource limits before parser imports, and
+stack a worker-specific seccomp filter. The outer container policy permits
+Bubblewrap's setup syscalls; after exec the worker filter denies network sockets,
+mount/namespace changes, process inspection, kernel instrumentation and other
+host-administration syscalls. Each
+job receives one SHA-256-verified copy of its sample in a private read-only
+mount; the worker process is terminated after that job and is never reused for
+another user's sample. Shared upload, retention, database and credential stores
+are not mounted into the worker. The production container also drops
+capabilities, uses a read-only root filesystem, bounds temporary storage and
+limits PIDs. Windows development keeps the persistent process-pool supervisor
+without Linux namespace, seccomp or RLIMIT isolation. This is still not a VM:
+the worker shares the host kernel and container runtime, so a kernel/runtime
+escape remains outside this boundary.
 """
 
 from __future__ import annotations
@@ -61,7 +68,46 @@ def _open_protocol_streams(proto: int):
     return reader, writer
 
 
-def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
+def _sandbox_storage_path(raw_path: str) -> Path:
+    """Translate a host sample path to an allowed read-only sandbox mount.
+
+    When Bubblewrap supplied mount mappings, a sample outside those roots is
+    rejected. Falling back to its original host path would let a malformed job
+    read arbitrary files through the sandbox's read-only root bind.
+    """
+    path = Path(raw_path).expanduser().resolve()
+    # A sandboxed worker receives exactly one staged sample. The shared
+    # retention tree is deliberately never mounted into a parser process.
+    mappings = (
+        ("MALGUARD_WORKER_UPLOAD_SOURCE", "MALGUARD_WORKER_UPLOAD_TARGET"),
+    )
+    sandbox_configured = False
+    for source_name, target_name in mappings:
+        source = os.environ.get(source_name)
+        target = os.environ.get(target_name)
+        if not source and not target:
+            continue
+        sandbox_configured = True
+        if not source or not target:
+            raise ValueError("worker sandbox sample mount mapping is incomplete")
+        try:
+            relative = path.relative_to(Path(source).expanduser().resolve())
+        except ValueError:
+            continue
+        return Path(target) / relative
+
+    if sandbox_configured:
+        raise ValueError("analysis sample path is outside configured worker sandbox mounts")
+    return path
+
+
+def run_job(
+    job: AnalysisJob,
+    send,
+    *,
+    enrich: bool = False,
+    yara_snapshot: dict | None = None,
+) -> None:
     """Extract features for one job and emit the terminal result frame.
 
     Every frame this function emits echoes ``job.analysis_id`` (M15 WS-B):
@@ -81,7 +127,7 @@ def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
         # Canonical, cwd-independent path: the worker's own cwd and the
         # engines' restricted subprocess cwd are different, so a relative
         # ``uploads\...`` path would only resolve for the first.
-        path = Path(job.storage_path).expanduser().resolve()
+        path = _sandbox_storage_path(job.storage_path)
         if not path.is_file():
             raise FileNotFoundError(f"upload no longer exists: {path.name}")
         # Enforce the per-format ceiling from filesystem metadata, using the
@@ -167,7 +213,9 @@ def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
         if enrich:
             # The upload is read here, once, inside the supervised process;
             # engine failures stay explicit and never become clean findings.
-            payload["enrichment"] = _enrichment(job, path, features, send)
+            payload["enrichment"] = _enrichment(
+                job, path, features, send, yara_snapshot=yara_snapshot
+            )
         send(payload)
     except Exception as exc:  # noqa: BLE001 - reported, never propagated
         send(
@@ -183,22 +231,51 @@ def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
         )
 
 
-def _enrichment(job: AnalysisJob, path: Path, features: dict, send=None) -> dict:
-    """Run the file-touching, stateless SI engines inside this worker.
+def _enrichment(
+    job: AnalysisJob,
+    path: Path,
+    features: dict,
+    send=None,
+    *,
+    yara_snapshot: dict | None = None,
+) -> dict:
+    """Run file-touching SI engines inside this supervised worker.
 
-    YARA is deliberately absent: its active ruleset and rule metadata live in
-    the API's database-backed store, which workers never open. The API reports
-    that engine itself; no YARA verdict is invented here.
+    The API snapshots active YARA source and metadata before dispatch. This
+    worker compiles that immutable snapshot without opening the API database.
     """
     from malguard.security_intelligence.models import EngineStatus
 
     result: dict = {
+        "yara": {},
         "ioc": {},
         "capa": {},
         "deobfuscation": None,
         "apk": None,
+        "script": None,
         "secondary": None,
     }
+
+    # YARA runs inside this supervised process against the immutable API
+    # snapshot. Missing/invalid snapshots are explicit engine errors.
+    try:
+        if send is not None:
+            send({"type": "stage", "stage": "yara", "analysis_id": job.analysis_id})
+        from malguard.security_intelligence.yara.worker import scan_yara_snapshot
+
+        result["yara"] = scan_yara_snapshot(
+            path,
+            yara_snapshot,
+            analysis_id=job.analysis_id,
+            file_sha256=job.sha256,
+        )
+    except Exception as exc:  # noqa: BLE001 - YARA failure is never clean
+        result["yara"] = {
+            "status": "error",
+            "error": f"{type(exc).__name__}: YARA worker scan failed",
+            "runtime_ms": None,
+            "evidence": [],
+        }
 
     # The format-dedicated model extractors and the similarity fingerprinter
     # used to reread this upload in the API process. Build them beside the
@@ -211,6 +288,26 @@ def _enrichment(job: AnalysisJob, path: Path, features: dict, send=None) -> dict
         )
     except Exception as exc:  # noqa: BLE001 - secondary artifacts are best-effort
         result["secondary"] = {"_error": f"{type(exc).__name__}: {exc}"}
+
+    # Script inference reads the raw script for its language and feature
+    # gates. It therefore belongs inside the same supervised, single-use worker
+    # rather than falling back to a second API-side parser pass.
+    if job.file_type == "script":
+        try:
+            if send is not None:
+                send({"type": "stage", "stage": "script_inference", "analysis_id": job.analysis_id})
+            from malguard.mobile.script_inference import ScriptInferenceService
+
+            result["script"] = ScriptInferenceService().analyze(path).as_dict()
+        except Exception as exc:  # noqa: BLE001 - script inference is best-effort
+            result["script"] = {
+                "file_name": job.file_name,
+                "sha256": job.sha256,
+                "status": "inference_error",
+                "prediction": "Inconclusive",
+                "error": f"{type(exc).__name__}: {exc}",
+                "ml_error": "isolated script inference failed",
+            }
 
     # APK inference launches apktool as a child of this process. Running it
     # here puts that child under the pool's timeout/RSS/tree-kill supervision
@@ -343,7 +440,7 @@ def run_apk_inference(job: AnalysisJob, send) -> None:
     reported as such; it is never turned into a verdict.
     """
     try:
-        payload = _apk_result(job, Path(job.storage_path))
+        payload = _apk_result(job, _sandbox_storage_path(job.storage_path))
         send(
             {
                 "type": "result",
@@ -580,6 +677,11 @@ def serve(proto: int) -> int:
                 AnalysisJob.from_payload(frame.get("job") or {}),
                 send,
                 enrich=bool(frame.get("enrich")),
+                yara_snapshot=(
+                    frame.get("yara_snapshot")
+                    if isinstance(frame.get("yara_snapshot"), dict)
+                    else None
+                ),
             )
             continue
         if op == "apk_infer":
@@ -653,6 +755,22 @@ def _install_worker_os_limits() -> None:
         ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32
     ]
     seccomp.seccomp_rule_add.restype = ctypes.c_int
+    class SeccompArgCompare(ctypes.Structure):
+        _fields_ = [
+            ("arg", ctypes.c_uint),
+            ("op", ctypes.c_int),
+            ("datum_a", ctypes.c_uint64),
+            ("datum_b", ctypes.c_uint64),
+        ]
+
+    seccomp.seccomp_rule_add_array.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_int,
+        ctypes.c_uint,
+        ctypes.POINTER(SeccompArgCompare),
+    ]
+    seccomp.seccomp_rule_add_array.restype = ctypes.c_int
     seccomp.seccomp_load.argtypes = [ctypes.c_void_p]
     seccomp.seccomp_load.restype = ctypes.c_int
     seccomp.seccomp_release.argtypes = [ctypes.c_void_p]
@@ -663,7 +781,11 @@ def _install_worker_os_limits() -> None:
     if not context:
         raise RuntimeError("seccomp_init failed")
     try:
-        # Worker parsers must not be able to create or use network sockets.
+        # The Docker seccomp profile must allow Bubblewrap to create and
+        # populate namespaces before exec. The parser worker inherits that
+        # outer filter, so narrow it again here after the mounts/namespaces
+        # exist: workers need no mount, namespace, process-inspection, kernel
+        # instrumentation or host-administration syscalls.
         blocked = (
             b"socket",
             b"socketpair",
@@ -679,8 +801,58 @@ def _install_worker_os_limits() -> None:
             b"recvmsg",
             b"sendmmsg",
             b"recvmmsg",
-            # io_uring can submit socket operations without issuing the classic
-            # socket/connect syscalls, so it must be unavailable to parsers too.
+            b"mount",
+            b"mount_setattr",
+            b"mknod",
+            b"mknodat",
+            b"clone3",
+            b"umount",
+            b"umount2",
+            b"pivot_root",
+            b"chroot",
+            b"setns",
+            b"unshare",
+            b"open_tree",
+            b"move_mount",
+            b"fsopen",
+            b"fsconfig",
+            b"fsmount",
+            b"fspick",
+            b"listmount",
+            b"statmount",
+            b"open_by_handle_at",
+            b"name_to_handle_at",
+            b"ptrace",
+            b"process_vm_readv",
+            b"process_vm_writev",
+            b"process_madvise",
+            b"process_mrelease",
+            b"pidfd_getfd",
+            b"kcmp",
+            b"bpf",
+            b"perf_event_open",
+            b"fanotify_init",
+            b"init_module",
+            b"finit_module",
+            b"delete_module",
+            b"reboot",
+            b"iopl",
+            b"ioperm",
+            b"settimeofday",
+            b"stime",
+            b"clock_settime",
+            b"clock_settime64",
+            b"sethostname",
+            b"setdomainname",
+            b"acct",
+            b"vhangup",
+            b"syslog",
+            b"quotactl",
+            b"quotactl_fd",
+            b"lookup_dcookie",
+            b"lsm_set_self_attr",
+            # io_uring can submit socket or other operations without issuing
+            # their classic syscalls, so keep it unavailable to parsers.
             b"io_uring_setup",
             b"io_uring_enter",
             b"io_uring_register",
@@ -693,6 +865,42 @@ def _install_worker_os_limits() -> None:
                     raise RuntimeError(
                         f"could not add seccomp rule for {name.decode()}"
                     )
+
+        # Keep ordinary Python/native-library threads working while preventing
+        # a compromised parser from asking clone(2) for another namespace.
+        # The outer Docker policy must allow Bubblewrap's namespace clone; this
+        # worker-specific filter is installed only after Bubblewrap has exec'd it.
+        clone_number = seccomp.seccomp_syscall_resolve_name(b"clone")
+        if clone_number >= 0:
+            clone_namespace_flags = (
+                0x00020000,  # CLONE_NEWNS
+                0x02000000,  # CLONE_NEWCGROUP
+                0x04000000,  # CLONE_NEWUTS
+                0x08000000,  # CLONE_NEWIPC
+                0x10000000,  # CLONE_NEWUSER
+                0x20000000,  # CLONE_NEWPID
+                0x40000000,  # CLONE_NEWNET
+                0x00000080,  # CLONE_NEWTIME
+            )
+            for flag in clone_namespace_flags:
+                comparison = SeccompArgCompare(
+                    0,
+                    7,  # SCMP_CMP_MASKED_EQ
+                    flag,
+                    flag,
+                )
+                result = seccomp.seccomp_rule_add_array(
+                    context,
+                    action_errno,
+                    clone_number,
+                    1,
+                    ctypes.byref(comparison),
+                )
+                if result != 0:
+                    raise RuntimeError(
+                        f"could not block clone namespace flag 0x{flag:x}"
+                    )
+
         if seccomp.seccomp_load(context) != 0:
             error = ctypes.get_errno()
             raise OSError(error, "seccomp_load failed")

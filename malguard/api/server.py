@@ -53,6 +53,7 @@ logger = get_logger("server")
 #: state before reclaiming the worker pool and releasing the database. Bounded
 #: so a wedged sample cannot prevent the process from exiting.
 SHUTDOWN_DRAIN_SECONDS = 30.0
+RESCAN_SHUTDOWN_DRAIN_SECONDS = 15.0
 
 # Only the static mount is served from here; templates are rendered by
 # ``malguard.dashboard.routes``, which owns the Jinja environment.
@@ -120,8 +121,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         try:
             from malguard.forensics.rescan_store import rescan_store
             rescan_store.stop_scheduler()
+            if not await run_in_threadpool(
+                rescan_store.wait_idle, RESCAN_SHUTDOWN_DRAIN_SECONDS
+            ):
+                logger.warning(
+                    "%d rescan job(s) still active after %.0fs; shutdown will continue",
+                    rescan_store.active_jobs,
+                    RESCAN_SHUTDOWN_DRAIN_SECONDS,
+                )
         except Exception:
-            logger.exception("rescan scheduler stop failed")
+            logger.exception("rescan scheduler stop/drain failed")
         # Shutdown order is load-bearing. Jobs that are already running are
         # allowed to finish *first*, while the worker pool is still up and the
         # engine is still open, so a result cannot be written through a pool

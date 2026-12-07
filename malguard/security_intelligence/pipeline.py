@@ -22,7 +22,6 @@ from typing import Any
 
 from config.settings import settings
 from malguard.common.types import MLResult, RiskResult
-from malguard.forensics.yara_rules import yara_rule_store
 from malguard.security_intelligence.attack import (
     ATTACKDataset,
     ATTACKDatasetLoader,
@@ -55,7 +54,6 @@ from malguard.security_intelligence.risk_engine import (
 )
 from malguard.security_intelligence.stix import STIXValidator
 from malguard.security_intelligence.threat_intelligence import MISPService
-from malguard.security_intelligence.yara import YaraScanner
 
 
 @dataclass
@@ -139,9 +137,6 @@ class SecurityIntelligenceService:
     """
 
     def __init__(self) -> None:
-        self.yara_scanner = YaraScanner(
-            rule_store=yara_rule_store,
-        )
         self.ioc_extractor = IOCExtractor()
         self.capa_runner = CapaRunner()
         self.misp_service = MISPService()
@@ -173,11 +168,11 @@ class SecurityIntelligenceService:
     ) -> SecurityIntelligenceResult:
         """Run all applicable engines and produce a complete intelligence result.
 
-        ``storage_path`` is required for YARA (it scans the file on disk). IOC
-        and capa use worker-produced payloads when supplied, so the API never
-        re-reads or re-parses the upload for those engines. ``features`` and
-        ``ml_result`` come from the existing ML pipeline; ``baseline_risk_result``
-        is the existing RiskEngine output.
+        File-touching engines (YARA, IOC and capa) consume worker-produced
+        outputs. The API process does not reopen the uploaded sample for those
+        engines. storage_path remains available to non-parser integrations.
+        features and ml_result come from the existing ML pipeline;
+        baseline_risk_result is the existing RiskEngine output.
         """
         start = time.time()
         store = EvidenceStore(
@@ -193,14 +188,21 @@ class SecurityIntelligenceService:
         enrichment = worker_enrichment if isinstance(worker_enrichment, dict) else {}
         worker_ioc = enrichment.get("ioc") if isinstance(enrichment.get("ioc"), dict) else None
         worker_capa = enrichment.get("capa") if isinstance(enrichment.get("capa"), dict) else None
+        worker_yara = enrichment.get("yara") if isinstance(enrichment.get("yara"), dict) else None
 
-        # ---- YARA ---------------------------------------------------------
-        yara_result = self._run_yara(
-            store, collector, storage_path, file_type, file_sha256, analysis_id
+        # ---- YARA (supervised worker result) -------------------------------
+        yara_result = self._run_yara_from_worker(
+            store, worker_yara, file_sha256, analysis_id
         )
         engine_verdicts["yara"] = yara_result
-        if yara_result.status == EngineStatus.ERROR.value:
-            limitations.append(f"yara: {yara_result.error}")
+        if yara_result.status in (
+            EngineStatus.ERROR.value,
+            EngineStatus.PARTIAL_ANALYSIS.value,
+        ):
+            limitations.append(
+                f"yara: {yara_result.status}"
+                + (f" ({yara_result.error})" if yara_result.error else "")
+            )
         elif yara_result.status in (
             EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
             EngineStatus.DISABLED.value,
@@ -229,7 +231,10 @@ class SecurityIntelligenceService:
         deob_verdict = self._deobfuscation_verdict(deobfuscation_result)
         if deob_verdict is not None:
             engine_verdicts["deobfuscator"] = deob_verdict
-            if deob_verdict.status in (EngineStatus.ERROR.value, EngineStatus.PARTIAL_ANALYSIS.value):
+            if deob_verdict.status in (
+                EngineStatus.ERROR.value,
+                EngineStatus.PARTIAL_ANALYSIS.value,
+            ):
                 limitations.append(f"deobfuscator: {deob_verdict.error or deob_verdict.status}")
 
         # ---- Mandiant capa -----------------------------------------------
@@ -408,7 +413,11 @@ class SecurityIntelligenceService:
             return None
         status = str(deobfuscation_result.get("status") or "not_detected")
         if status == "not_detected" and not deobfuscation_result.get("obfuscation_detected"):
-            return EngineVerdict(engine="deobfuscator", status=EngineStatus.COMPLETED_NO_FINDINGS.value, evidence_count=0)
+            return EngineVerdict(
+                engine="deobfuscator",
+                status=EngineStatus.COMPLETED_NO_FINDINGS.value,
+                evidence_count=0,
+            )
         mapped = {
             "success": EngineStatus.COMPLETED_WITH_FINDINGS.value,
             "detected": EngineStatus.COMPLETED_WITH_FINDINGS.value,
@@ -427,48 +436,81 @@ class SecurityIntelligenceService:
             runtime_ms=deobfuscation_result.get("processing_ms"),
         )
 
-    def _run_yara(
-        self,
+    @staticmethod
+    def _run_yara_from_worker(
         store: EvidenceStore,
-        collector: EvidenceCollector,
-        storage_path: str | None,
-        file_type: str,
+        worker_yara: dict[str, Any] | None,
         file_sha256: str | None,
         analysis_id: str,
     ) -> EngineVerdict:
-        if not self.yara_scanner.is_available():
-            return EngineVerdict(
-                engine="yara",
-                status=EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
-                evidence_count=0,
-                error="YARA engine not installed",
-            )
-        if storage_path is None:
+        """Consume YARA evidence returned by the confined worker.
+
+        There is deliberately no API-side fallback that opens the sample path.
+        Missing, malformed or cross-analysis worker output is an engine error,
+        never a benign/no-findings result.
+        """
+        if not isinstance(worker_yara, dict):
             return EngineVerdict(
                 engine="yara",
                 status=EngineStatus.ERROR.value,
                 evidence_count=0,
-                error="no storage path for YARA analysis",
+                error="worker did not return YARA output; API-side file scanning is disabled",
             )
+
         try:
-            result = self.yara_scanner.scan(
-                storage_path,
-                analysis_id=analysis_id,
-                file_sha256=file_sha256,
-                collector=collector,
-            )
-            scan_result = result["result"]
-            evidence = result["evidence"]
+            status = EngineStatus(str(worker_yara.get("status") or "error"))
+            raw_evidence = worker_yara.get("evidence")
+            if not isinstance(raw_evidence, list) or len(raw_evidence) > 100:
+                raise ValueError("worker YARA evidence list is malformed")
+
+            evidence: list[Evidence] = []
+            for item in raw_evidence:
+                if not isinstance(item, dict):
+                    raise ValueError("worker YARA evidence item is malformed")
+                entry = Evidence.from_dict(item)
+                if entry.analysis_id != analysis_id:
+                    raise ValueError("worker YARA evidence belongs to another analysis")
+                if entry.file_sha256 != file_sha256:
+                    raise ValueError("worker YARA evidence file hash does not match")
+                if canonical_engine_name(entry.engine) not in {"yara", "yara_x"}:
+                    raise ValueError("worker returned non-YARA evidence in the YARA payload")
+                evidence.append(entry)
+
+            if status == EngineStatus.COMPLETED_NO_FINDINGS and evidence:
+                raise ValueError("YARA returned evidence with a no-findings status")
+            if status == EngineStatus.COMPLETED_WITH_FINDINGS and not evidence:
+                raise ValueError("YARA returned findings status without evidence")
+            if status not in {
+                EngineStatus.COMPLETED_WITH_FINDINGS,
+                EngineStatus.COMPLETED_NO_FINDINGS,
+                EngineStatus.NOT_CONFIGURED,
+                EngineStatus.DISABLED,
+                EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE,
+                EngineStatus.ERROR,
+                EngineStatus.TIMEOUT,
+                EngineStatus.PARTIAL_ANALYSIS,
+            }:
+                raise ValueError("worker returned an unsupported YARA status")
+            if status not in {
+                EngineStatus.COMPLETED_WITH_FINDINGS,
+                EngineStatus.COMPLETED_NO_FINDINGS,
+                EngineStatus.PARTIAL_ANALYSIS,
+            } and evidence:
+                raise ValueError("YARA result status does not permit evidence")
+
             store.add_many(evidence)
-            status = EngineStatus(scan_result.get("status", EngineStatus.ERROR.value))
+            runtime_ms = worker_yara.get("runtime_ms")
+            if not isinstance(runtime_ms, (int, float)):
+                runtime_ms = None
+            error = worker_yara.get("error")
             return EngineVerdict(
                 engine="yara",
                 status=status.value,
                 evidence_count=len(evidence),
-                error=scan_result.get("error"),
-                runtime_ms=scan_result.get("scan_time_ms"),
+                error=str(error)[:1000] if error is not None else None,
+                runtime_ms=float(runtime_ms) if runtime_ms is not None else None,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - malformed worker data is not clean
             return EngineVerdict(
                 engine="yara",
                 status=EngineStatus.ERROR.value,
@@ -492,6 +534,16 @@ class SecurityIntelligenceService:
             return self._run_ioc_from_worker(
                 store, collector, storage_path, file_sha256, analysis_id,
                 worker_ioc, deobfuscation_result=deobfuscation_result,
+            )
+        if settings.worker_os_sandbox_enabled:
+            return EngineVerdict(
+                engine="ioc_extractor",
+                status=EngineStatus.ERROR.value,
+                evidence_count=0,
+                error=(
+                    "isolated worker did not return IOC results; "
+                    "API-side file reads are disabled"
+                ),
             )
         if storage_path is None:
             return EngineVerdict(
@@ -566,7 +618,11 @@ class SecurityIntelligenceService:
                 EngineStatus.COMPLETED_NO_FINDINGS,
             )
             iocs = (
-                [IOC.from_dict(item) for item in (worker_ioc.get("iocs") or []) if isinstance(item, dict)]
+                [
+                    IOC.from_dict(item)
+                    for item in (worker_ioc.get("iocs") or [])
+                    if isinstance(item, dict)
+                ]
                 if completed
                 else []
             )
@@ -596,7 +652,12 @@ class SecurityIntelligenceService:
                 error=f"{type(exc).__name__}: {exc}",
             )
 
-    def _extract_decoded_iocs(self, deobfuscation_result: dict[str, Any] | None, *, source: ExtractionSource):
+    def _extract_decoded_iocs(
+        self,
+        deobfuscation_result: dict[str, Any] | None,
+        *,
+        source: ExtractionSource,
+    ):
         if not isinstance(deobfuscation_result, dict):
             return []
         decoded = deobfuscation_result.get("decoded_content")
@@ -620,7 +681,13 @@ class SecurityIntelligenceService:
         )
 
     @staticmethod
-    def _add_ioc_evidence(store, collector, analysis_id: str, file_sha256: str | None, iocs) -> None:
+    def _add_ioc_evidence(
+        store,
+        collector,
+        analysis_id: str,
+        file_sha256: str | None,
+        iocs,
+    ) -> None:
         from malguard.security_intelligence.models import EvidenceSource
 
         for ioc in iocs:
@@ -630,7 +697,10 @@ class SecurityIntelligenceService:
                 tags.append("ioc")
             basis = "IOC extracted from file content"
             if origin == "decoded":
-                basis = "IOC extracted from statically decoded content; transformation provenance recorded"
+                basis = (
+                    "IOC extracted from statically decoded content; "
+                    "transformation provenance recorded"
+                )
             store.add(
                 Evidence(
                     evidence_id=collector._next_id(),
@@ -646,16 +716,28 @@ class SecurityIntelligenceService:
                     confidence=ConfidenceLevel.UNVERIFIED,
                     confidence_basis=basis,
                     source=EvidenceSource.IOC_EXTRACTOR,
-                    source_reference=source_location_or_ref(getattr(ioc, "source_location", None), getattr(ioc, "source_reference", None)),
+                    source_reference=source_location_or_ref(
+                        getattr(ioc, "source_location", None),
+                        getattr(ioc, "source_reference", None),
+                    ),
                     file_offset=ioc.file_offset,
                     tags=tags,
-                    raw_evidence_reference=f"ioc:{origin}:{ioc.indicator_type}:{ioc.normalized_value}",
+                    raw_evidence_reference=(
+                        f"ioc:{origin}:{ioc.indicator_type}:"
+                        f"{ioc.normalized_value}"
+                    ),
                     limitations=(["decoded_content_only"] if origin == "decoded" else []),
                 )
             )
 
     @staticmethod
-    def _add_deobfuscation_evidence(store, collector, analysis_id: str, file_sha256: str | None, deob: dict[str, Any]) -> None:
+    def _add_deobfuscation_evidence(
+        store,
+        collector,
+        analysis_id: str,
+        file_sha256: str | None,
+        deob: dict[str, Any],
+    ) -> None:
         from malguard.security_intelligence.models import EvidenceSource
 
         status = str(deob.get("status") or "not_detected")
@@ -677,7 +759,11 @@ class SecurityIntelligenceService:
                 finding_type="deobfuscation",
                 description=desc,
                 severity=severity,
-                confidence=ConfidenceLevel.STRONG_STATIC if deob.get("decoded") else ConfidenceLevel.WEAK_CONTEXTUAL,
+                confidence=(
+                    ConfidenceLevel.STRONG_STATIC
+                    if deob.get("decoded")
+                    else ConfidenceLevel.WEAK_CONTEXTUAL
+                ),
                 confidence_basis="bounded static decode/analysis; no execution performed",
                 source=EvidenceSource.STATIC_ANALYZER,
                 source_reference=deob.get("source_location"),
@@ -1010,6 +1096,16 @@ class SecurityIntelligenceService:
         if worker_capa is not None:
             return self._run_capa_from_worker(
                 store, collector, file_sha256, analysis_id, worker_capa
+            )
+        if settings.worker_os_sandbox_enabled:
+            return EngineVerdict(
+                engine="capa",
+                status=EngineStatus.ERROR.value,
+                evidence_count=0,
+                error=(
+                    "isolated worker did not return capa results; "
+                    "API-side file scans are disabled"
+                ),
             )
         # Input compatibility is independent of tool installation. Report an
         # unsupported file as such even on hosts where the optional capa binary

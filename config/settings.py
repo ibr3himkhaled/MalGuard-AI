@@ -170,6 +170,9 @@ class Settings(BaseSettings):
     max_queued_analyses: int = 8
     # Soft per-worker RSS ceiling polled by the supervisor (psutil).
     max_worker_memory_mb: int = 2048
+    #: Require a nested Linux Bubblewrap sandbox for production parser workers.
+    worker_os_sandbox_enabled: bool = False
+    worker_sandbox_binary: str = "bwrap"
     #: Require the Linux worker seccomp network-deny filter. Enabled by production Compose.
     require_worker_seccomp: bool = False
     # How long a worker may stay idle before the supervisor reclaims it.

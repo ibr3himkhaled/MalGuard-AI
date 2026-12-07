@@ -146,33 +146,73 @@ The API always reaches a terminal `completed`/`failed` status; no request is
 left in `processing` forever. Progress is reported as **stage names only** —
 there are no fabricated percentages anywhere in the pipeline.
 
-## 7. What this is NOT — read this before trusting it
+## 7. Linux worker namespace boundary — read this before trusting it
 
-1. This is not a complete malware sandbox. The worker now receives a minimal
-   environment, a worker-only signing key and no automatically loaded repository
-   .env file. It still runs as the same user as the API and shares writable
-   application data volumes. A parser exploit can access files available to that
-   UID and modify those writable volumes.
-2. Linux production workers apply RLIMIT_AS, RLIMIT_FSIZE, RLIMIT_CORE and
-   RLIMIT_NOFILE limits before parser imports. Production also requires a
-   libseccomp filter that blocks worker network socket operations.
-3. The production container drops capabilities, sets no-new-privileges,
-   makes its root filesystem read-only, bounds its temporary filesystem and
-   applies a PID limit. The data, report, dataset and upload volumes remain
-   writable to the application UID.
-4. Windows development does not receive Linux resource limits or seccomp.
-   Its memory limit remains supervisor-observed, not kernel-enforced.
-5. No per-worker UID, mount namespace, chroot, Landlock policy or isolated
-   worker container exists yet. The controls above do not replace a VM,
-   micro-VM, gVisor or a dedicated analysis sandbox.
-6. Never treat a public, unrestricted malware-upload endpoint as safe. Use
-   authentication and isolate the service from production credentials and
-   data until a stronger per-worker filesystem boundary exists.
+Linux production now has a Bubblewrap execution path, enabled by
+`MALGUARD_WORKER_OS_SANDBOX_ENABLED=true`. The worker pool runs a preflight
+before becoming available and fails closed if the host cannot create the
+required namespaces. When the preflight succeeds, each parser worker is
+launched with separate user, network, IPC and PID namespaces. Its filesystem
+view is read-only except for a private `/tmp`; the API data directory is
+overlaid with a private tmpfs, and only the active upload plus optional
+retention sample directories are exposed read-only. Dataset, model and
+experimental-model paths are also explicitly read-only. The worker receives
+a fresh worker-only signing key and no API/database credentials.
 
-Bottom line: the worker is process-separated and materially constrained on
-Linux production, including network denial, but it is not safe to run arbitrary
-hostile parsers with access to valuable shared data. For an internet-facing
-deployment, use a separate worker host or a stronger sandbox boundary.
+The outer Docker service additionally drops capabilities, sets
+`no-new-privileges`, uses the custom AppArmor profile and seccomp policy,
+keeps a read-only root filesystem, bounds temporary storage and limits PIDs.
+The AppArmor profile is installed on the Linux host by
+`docker/install-sandbox-profiles.sh`; it requires AppArmor ABI 4.0.
+The outer custom seccomp profile permits the namespace/mount syscalls
+Bubblewrap needs during setup while retaining a deny-by-default policy. After
+Bubblewrap has created the namespaces and execs the parser worker, the worker
+stacks a stricter filter: it denies network sockets, mount and namespace
+changes (including namespace flags passed to `clone`), process inspection,
+kernel instrumentation and host-administration syscalls. This second filter
+is necessary because the worker inherits the outer container filter.
+
+**Verification status: not yet integration-verified on a supported production
+host.** The current GitHub-hosted Docker runner refused the Bubblewrap
+preflight with `No permissions to create new namespace`. Unit tests can
+validate command construction and fail-closed behaviour, but they cannot prove
+that a particular host kernel, Docker policy and AppArmor profile permit the
+nested namespace. Do not mark the deployment sandbox operational until the
+manual host verification in `docs/deployment/WORKER_SANDBOX.md` passes.
+
+This is still not a VM or micro-VM boundary and it shares the host kernel.
+Windows development retains process supervision without Bubblewrap namespaces,
+Linux RLIMIT controls or seccomp. Do not expose unrestricted malware uploads
+to an internet-facing service; keep authentication enabled and use a separate
+worker host or stronger isolation boundary for high-risk deployments.
+
+Residual constraints:
+1. The worker process remains managed by the same container service identity.
+   The namespace and read-only mounts reduce the files it can affect, but they
+   do not protect against a kernel escape or a flaw in the host container runtime.
+2. If the host disables unprivileged user namespaces, production startup fails
+   closed. Do not work around this by using `--privileged`, host
+   `CAP_SYS_ADMIN`, `seccomp=unconfined`, or `apparmor=unconfined`.
+3. Windows development does not receive Linux resource limits or namespace
+   isolation; its memory limit remains supervisor-observed, not kernel-enforced.
+4. YARA now runs inside the supervised worker. The API exports a bounded
+   snapshot of the active, validated ruleset; the worker verifies every
+   source digest and the ruleset manifest before compiling and scanning. The
+   API validates each returned Evidence record against the dispatched analysis
+   id and sample SHA-256. There is no API-side YARA fallback when the snapshot
+   or worker result is missing: the engine reports an explicit error.
+5. `RescanStore._rescan_one()` now uses the shared `analysis_executor` and
+   `execute_preserving_sample()`. Rescan jobs reserve the same global
+   in-flight capacity, still dispatch parsers through the shared WorkerPool,
+   and release the capacity through the normal executor wrapper. The retained
+   source is not cleaned up, re-retained, or copied into quarantine by the
+   rescan path. Shutdown stops the scheduler and drains active rescan jobs
+   before stopping the worker pool and database.
+
+Bottom line: Bubblewrap is a bounded parser-worker control, not a complete
+sandbox for every sample-processing stage. YARA and the rescan lifecycle remain
+explicit follow-up work; do not describe the entire MalGuard analysis pipeline
+as isolated.
 
 ## 8. Residual issues
 

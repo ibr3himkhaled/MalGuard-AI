@@ -53,6 +53,10 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+      # Install the host AppArmor profile before bringing this service up.
+      - apparmor=malguard-bwrap
+      - seccomp=./docker/seccomp-bubblewrap.json
+      - systempaths=unconfined
     pids_limit: 256
 
     ports:
@@ -70,6 +74,7 @@ services:
       MALGUARD_DATA_DIR: /srv/data
       MALGUARD_UPLOAD_DIR: /srv/data/uploads
       MALGUARD_QUARANTINE_DIR: /srv/data/quarantine
+      MALGUARD_RETENTION_DIR: /srv/data/retention
       # SEC-20 retention is opt-in: the default keeps no copy of malicious files.
       MALGUARD_QUARANTINE_MALICIOUS: ${MALGUARD_QUARANTINE_MALICIOUS:-false}
       MALGUARD_REPORT_DIR: /srv/data/reports
@@ -85,6 +90,7 @@ services:
       MALGUARD_ENABLE_FIRST_RUN_SETUP: "false"
       MALGUARD_TRUSTED_PROXIES: ${MALGUARD_TRUSTED_PROXIES:-}
       MALGUARD_REQUIRE_WORKER_SECCOMP: "true"
+      MALGUARD_WORKER_OS_SANDBOX_ENABLED: "true"
 
       # --- secrets. No defaults. A missing value must fail the deployment, not
       # silently produce a service with no authentication.

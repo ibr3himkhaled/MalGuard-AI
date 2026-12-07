@@ -158,6 +158,7 @@ class ScriptInferenceResult:
             "error": self.error,
             "ml_error": self.ml_error,
             "disclaimer": self.disclaimer,
+            "governance": self.governance,
             # Heuristic static analysis results (all languages)
             "heuristic_severity": self.heuristic_severity,
             "heuristic_score": self.heuristic_score,

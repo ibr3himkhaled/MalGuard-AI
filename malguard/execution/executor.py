@@ -1,13 +1,14 @@
 """Bounded, asynchronous orchestration of analysis jobs.
 
-The API process keeps everything that is cheap and central -- status
-transitions, ML inference through the single
-:class:`malguard.ml.inference.InferenceService`, risk scoring and history
-persistence -- while the expensive, untrusted parsing is delegated to a
-supervised worker process (see :mod:`malguard.execution.pool`). Process
-isolation is not an OS sandbox: workers have no OS-level memory, filesystem or
-network confinement, so the pool's timeout/RSS/tree-kill supervision is the
-only boundary, not a hardened security boundary.
+The API process keeps central operations -- status transitions, ML inference
+through the single :class:`malguard.ml.inference.InferenceService`, risk
+scoring and history persistence -- while untrusted file parsing and
+file-touching enrichment are delegated to :mod:`malguard.execution.pool`.
+On Linux production, Bubblewrap, seccomp, AppArmor and per-job read-only sample
+staging add an OS boundary; each worker is single-use. Development and Windows
+modes retain process-tree timeout/RSS supervision without the Linux namespace
+boundary. Even the Linux mode is not a VM: it shares the host kernel and
+container runtime, and its host integration must be verified before deployment.
 
 Only this module submits work to the pool, so there is exactly one place where
 the bounded queue is enforced and exactly one place where an analysis can
@@ -27,7 +28,7 @@ import queue
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -60,10 +61,7 @@ from malguard.ml.enforcement import (
 )
 from malguard.ml.inference import InferenceService, UnsupportedFileType
 from malguard.ml.model_selection import ModelSelectionManager
-from malguard.ml.pe_subtypes import (
-    detect_pe_subtype,
-    detect_pe_subtype_from_path,
-)
+from malguard.ml.pe_subtypes import detect_pe_subtype
 from malguard.ml.schema import FeatureSchemaMismatch
 from malguard.monitoring.metrics import (
     record_analysis_completed,
@@ -128,7 +126,7 @@ logger = get_logger("execution.executor")
 #: Legacy PowerPoint family extensions and the PresentationML sniff are shared
 #: with the worker's secondary-extraction module; imported under their historic
 #: names so existing callers keep working.
-from malguard.execution.secondary_features import (  # noqa: E402 - after logger
+from malguard.execution.secondary_features import (  # noqa: E402 - after logger  # isort: skip
     LEGACY_PPT_SUFFIXES as _LEGACY_PPT_SUFFIXES,
     is_presentationml_package as _is_presentationml_package,
     precomputed_section,
@@ -561,14 +559,37 @@ class AnalysisExecutor:
 
     # ------------------------------------------------------------- pipeline
 
-    def _execute(
+    def execute_preserving_sample(
         self,
         job: AnalysisJob,
         context: JobContext,
         stages: queue.SimpleQueue[dict[str, Any]],
     ) -> dict[str, Any]:
+        """Run a reserved analysis without mutating its retained source sample.
+
+        Retro-hunt jobs share this executor's capacity counter and worker pool,
+        but their source file is owned by retention storage, not by the upload
+        lifecycle. The caller runs this blocking method from its rescan thread.
+        """
+        self.reserve()
+        return self._execute(job, context, stages, preserve_sample=True)
+
+    def _execute(
+        self,
+        job: AnalysisJob,
+        context: JobContext,
+        stages: queue.SimpleQueue[dict[str, Any]],
+        *,
+        preserve_sample: bool = False,
+    ) -> dict[str, Any]:
         """Blocking analysis pipeline. Never raises; always releases capacity."""
         try:
+            if preserve_sample:
+                return self._analyze(
+                    job, context, stages, preserve_sample=True
+                )
+            # Preserve the legacy call shape for normal analyses and their
+            # injected executor doubles.
             return self._analyze(job, context, stages)
         except _AnalysisFailure as failure:
             logger.warning("Analysis %s failed: %s", job.analysis_id, failure.cause)
@@ -577,11 +598,12 @@ class AnalysisExecutor:
             logger.exception("Analysis %s failed", job.analysis_id)
             return self._terminal_failure(job, context, exc, failure_trace(job.analysis_id, exc))
         finally:
-            try:
-                self._maybe_retain_sample(job, context)
-            except Exception:  # noqa: BLE001
-                logger.exception("managed retention hook failed for %s", job.analysis_id)
-            cleanup_upload(Path(job.storage_path))
+            if not preserve_sample:
+                try:
+                    self._maybe_retain_sample(job, context)
+                except Exception:  # noqa: BLE001
+                    logger.exception("managed retention hook failed for %s", job.analysis_id)
+                cleanup_upload(Path(job.storage_path))
             self.release()
 
     def _terminal_failure(
@@ -636,6 +658,8 @@ class AnalysisExecutor:
         job: AnalysisJob,
         context: JobContext,
         stages: queue.SimpleQueue[dict[str, Any]],
+        *,
+        preserve_sample: bool = False,
     ) -> dict[str, Any]:
         trace = DecisionTrace(job.analysis_id)
         progress = 0
@@ -676,6 +700,17 @@ class AnalysisExecutor:
                 outcome = self._pool.run_job(job, self._stage_collector(stages))
             observed = getattr(outcome, "enrichment", None)
             worker_enrichment = observed if isinstance(observed, dict) else None
+            if settings.worker_os_sandbox_enabled:
+                # The sandboxed API must consume parser results only from the
+                # confined worker. A missing bundle becomes an explicit error
+                # envelope so downstream format gates cannot silently re-open
+                # the original sample in this process.
+                if worker_enrichment is None:
+                    worker_enrichment = {}
+                if not isinstance(worker_enrichment.get("secondary"), dict):
+                    worker_enrichment["secondary"] = {
+                        "_error": "isolated worker did not provide secondary features"
+                    }
             self._record_worker_stages(trace, outcome)
             features = self._require_features(outcome, job)
             progress = 3
@@ -688,6 +723,15 @@ class AnalysisExecutor:
                 # supervision; do not feed the untrusted bytes to the decoder
                 # a second time in the API process.
                 deobfuscation_result = worker_enrichment["deobfuscation"]
+            elif settings.worker_os_sandbox_enabled:
+                deobfuscation_result = {
+                    "analysis_id": job.analysis_id,
+                    "file_type": job.file_type,
+                    "original_hash": context.file_hash,
+                    "status": "error",
+                    "decoded": False,
+                    "errors": ["isolated worker did not provide deobfuscation output"],
+                }
             else:
                 deobfuscation_result = self._run_deobfuscation(job, context, features)
             if deobfuscation_result is not None:
@@ -786,7 +830,11 @@ class AnalysisExecutor:
             # excluded: they are deleted after comparison and must not create
             # alerts pointing at nonexistent analysis ids.
             try:
-                if si_result and si_result.evidence_store and not str(job.analysis_id).startswith("rescan-"):
+                if (
+                    si_result
+                    and si_result.evidence_store
+                    and not str(job.analysis_id).startswith("rescan-")
+                ):
                     normalizer = IOCNormalizer()
                     validator = IOCValidator()
                     for ev in si_result.evidence_store.all():
@@ -841,6 +889,8 @@ class AnalysisExecutor:
                 result_fingerprints = (
                     fingerprints if isinstance(fingerprints, list) else None
                 )
+            elif settings.worker_os_sandbox_enabled:
+                result_fingerprints = None
             else:
                 try:
                     storage_path = Path(job.storage_path)
@@ -960,7 +1010,11 @@ class AnalysisExecutor:
             analysis_evidence=(
                 {
                     **(evidence.as_dict() if evidence is not None else {}),
-                    **({"security_intelligence": si_result.to_dict()} if si_result is not None else {}),
+                    **(
+                        {"security_intelligence": si_result.to_dict()}
+                        if si_result is not None
+                        else {}
+                    ),
                     **({"deobfuscation": deobfuscation_result} if deobfuscation_result else {}),
                 }
                 if (evidence is not None or si_result is not None or deobfuscation_result)
@@ -974,7 +1028,13 @@ class AnalysisExecutor:
             outcome_evidence=list(system.findings) or None,
         )
         self._attach_consistency(analysis_result, job.analysis_id)
-        quarantined = _quarantine_if_malicious(Path(job.storage_path), analysis_result.verdict)
+        # A retro-hunt reads from managed retention storage. Never create a
+        # second quarantine copy as a side effect of rescanning that source.
+        quarantined = (
+            False
+            if preserve_sample
+            else _quarantine_if_malicious(Path(job.storage_path), analysis_result.verdict)
+        )
         analysis_store.save(job.analysis_id, analysis_result, quarantined=quarantined)
         # Record successful completion metrics
         record_analysis_completed(time.monotonic() - start_time)
@@ -995,12 +1055,60 @@ class AnalysisExecutor:
             from malguard.analyzers.deobfuscation import DeobfuscationEngine, DeobfuscationLimits
 
             limits = DeobfuscationLimits(
-                max_input_bytes=min(int(getattr(settings, "deobfuscation_max_input_bytes", 1024 * 1024)), 4 * 1024 * 1024),
-                max_decoded_bytes=min(int(getattr(settings, "deobfuscation_max_decoded_bytes", 256 * 1024)), 1024 * 1024),
-                max_depth=min(int(getattr(settings, "deobfuscation_max_depth", 4)), 8),
-                max_processing_seconds=min(float(getattr(settings, "deobfuscation_max_processing_seconds", 2.0)), 5.0),
-                max_extracted_strings=min(int(getattr(settings, "deobfuscation_max_extracted_strings", 64)), 256),
-                max_decode_attempts=min(int(getattr(settings, "deobfuscation_max_decode_attempts", 32)), 128),
+                max_input_bytes=min(
+                    int(
+                        getattr(
+                            settings,
+                            "deobfuscation_max_input_bytes",
+                            1024 * 1024,
+                        )
+                    ),
+                    4 * 1024 * 1024,
+                ),
+                max_decoded_bytes=min(
+                    int(
+                        getattr(
+                            settings,
+                            "deobfuscation_max_decoded_bytes",
+                            256 * 1024,
+                        )
+                    ),
+                    1024 * 1024,
+                ),
+                max_depth=min(
+                    int(getattr(settings, "deobfuscation_max_depth", 4)),
+                    8,
+                ),
+                max_processing_seconds=min(
+                    float(
+                        getattr(
+                            settings,
+                            "deobfuscation_max_processing_seconds",
+                            2.0,
+                        )
+                    ),
+                    5.0,
+                ),
+                max_extracted_strings=min(
+                    int(
+                        getattr(
+                            settings,
+                            "deobfuscation_max_extracted_strings",
+                            64,
+                        )
+                    ),
+                    256,
+                ),
+                max_decode_attempts=min(
+                    int(
+                        getattr(
+                            settings,
+                            "deobfuscation_max_decode_attempts",
+                            32,
+                        )
+                    ),
+                    128,
+                ),
             )
             engine = DeobfuscationEngine(limits)
             result = engine.deobfuscate_file(
@@ -1013,9 +1121,18 @@ class AnalysisExecutor:
             payload = result.to_dict()
             # Keep decoded content inert and bounded in analysis evidence/features.
             decoded = payload.get("decoded_content")
-            if isinstance(decoded, str) and len(decoded.encode("utf-8", errors="replace")) > limits.max_decoded_bytes:
-                payload["decoded_content"] = decoded.encode("utf-8", errors="replace")[: limits.max_decoded_bytes].decode("utf-8", errors="replace")
-                payload["warnings"] = list(payload.get("warnings") or []) + ["decoded content truncated for storage"]
+            if (
+                isinstance(decoded, str)
+                and len(decoded.encode("utf-8", errors="replace"))
+                > limits.max_decoded_bytes
+            ):
+                encoded = decoded.encode("utf-8", errors="replace")
+                payload["decoded_content"] = encoded[
+                    : limits.max_decoded_bytes
+                ].decode("utf-8", errors="replace")
+                payload["warnings"] = list(payload.get("warnings") or []) + [
+                    "decoded content truncated for storage"
+                ]
                 payload["partially_decoded"] = True
             # Decoded content is inert evidence only; never feed as verdict/ML features.
             return payload
@@ -1279,6 +1396,10 @@ class AnalysisExecutor:
         )
         if not isinstance(secondary, dict):
             secondary = None
+        if settings.worker_os_sandbox_enabled and secondary is None:
+            secondary = {
+                "_error": "isolated worker did not provide secondary features"
+            }
         if file_type == "apk":
             apk_payload = (worker_enrichment or {}).get("apk")
             return self._predict_apk(
@@ -1286,7 +1407,12 @@ class AnalysisExecutor:
                 apk_payload=apk_payload if isinstance(apk_payload, dict) else None,
             )
         if file_type == "script":
-            return self._predict_script(storage_path, file_name)
+            script_payload = (worker_enrichment or {}).get("script")
+            return self._predict_script(
+                storage_path,
+                file_name,
+                script_payload=script_payload if isinstance(script_payload, dict) else None,
+            )
         if file_type == "legacy_office":
             return self._predict_legacy_office(storage_path, file_name, secondary)
         if file_type == "ooxml":
@@ -1322,11 +1448,7 @@ class AnalysisExecutor:
                     features,
                     file_type=file_type,
                     target_analyzer=target,  # type: ignore[arg-type]
-                    pe_detection=(
-                        detect_pe_subtype_from_path(storage_path)
-                        if storage_path
-                        else None
-                    ),
+                    pe_detection=detect_pe_subtype(features),
                 )
             else:
                 ml_result = self.inference_service.predict(
@@ -1441,6 +1563,15 @@ class AnalysisExecutor:
         timeout/RSS/tree-kill supervision.
         """
         if apk_payload is None:
+            if settings.worker_os_sandbox_enabled:
+                return (
+                    None,
+                    (
+                        "isolated worker did not provide APK inference output; "
+                        "API-side parsing is disabled"
+                    ),
+                    "unavailable",
+                )
             if not storage_path:
                 logger.warning("APK analysis has no storage path: %s", file_name)
                 return None, "no storage path for APK analysis", "unavailable"
@@ -1502,7 +1633,11 @@ class AnalysisExecutor:
         return None, str(ml_error), outcome
 
     def _predict_script(
-        self, storage_path: str | None, file_name: str
+        self,
+        storage_path: str | None,
+        file_name: str,
+        *,
+        script_payload: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score a script upload with the experimental v0.1.0 script inference service.
 
@@ -1511,17 +1646,45 @@ class AnalysisExecutor:
         inference. The storage path is required; without it the script cannot
         be scored.
         """
-        if not storage_path:
-            logger.warning("Script analysis has no storage path: %s", file_name)
-            return None, "no storage path for script analysis", "unavailable"
-        try:
-            service = _script_inference_service()
-            result = service.analyze(Path(storage_path))
-        except Exception as exc:  # noqa: BLE001 - service failure is reported
-            logger.warning(
-                "Script inference service unavailable for %s: %s", file_name, exc
+        if script_payload is not None:
+            try:
+                from malguard.mobile.script_inference import ScriptInferenceResult
+
+                allowed_fields = {item.name for item in fields(ScriptInferenceResult)}
+                result = ScriptInferenceResult(
+                    **{
+                        key: value
+                        for key, value in script_payload.items()
+                        if key in allowed_fields
+                    }
+                )
+            except Exception as exc:  # noqa: BLE001 - malformed worker data is unavailable
+                return (
+                    None,
+                    f"invalid isolated script inference result: {type(exc).__name__}",
+                    "unavailable",
+                )
+        elif settings.worker_os_sandbox_enabled:
+            return (
+                None,
+                (
+                    "isolated worker did not provide script inference output; "
+                    "API-side parsing is disabled"
+                ),
+                "unavailable",
             )
-            return None, f"{type(exc).__name__}: {exc}", "unavailable"
+        else:
+            if not storage_path:
+                logger.warning("Script analysis has no storage path: %s", file_name)
+                return None, "no storage path for script analysis", "unavailable"
+            try:
+                service = _script_inference_service()
+                result = service.analyze(Path(storage_path))
+            except Exception as exc:  # noqa: BLE001 - service failure is reported
+                logger.warning(
+                    "Script inference service unavailable for %s: %s", file_name, exc
+                )
+                return None, f"{type(exc).__name__}: {exc}", "unavailable"
 
         if result.status == "completed" and result.prediction != "Inconclusive":
             from malguard.common.types import MLResult
@@ -2291,7 +2454,23 @@ class AnalysisExecutor:
             from malguard.ml.archive_schemas import FORMAT_BY_TARGET, TARGET_BY_FORMAT
 
             path = _Path(storage_path)
-            fmt = self._identify_archive_format(path)
+            precomputed, section_problem = precomputed_section(
+                secondary, "archive", "archive"
+            )
+            if section_problem:
+                return None, section_problem, "unavailable"
+            if precomputed is not None:
+                fmt = str(precomputed.get("format") or "")
+                if not fmt:
+                    return None, "worker did not provide the archive format", "unavailable"
+            elif settings.worker_os_sandbox_enabled:
+                return (
+                    None,
+                    "isolated worker did not provide archive format; API-side parsing is disabled",
+                    "unavailable",
+                )
+            else:
+                fmt = self._identify_archive_format(path)
             if fmt is None:
                 logger.info(
                     "Archive ML withheld for %s: no recognizable archive structure", file_name
@@ -2308,11 +2487,6 @@ class AnalysisExecutor:
             # analyzer). A bundle that exists but lacks this section is an
             # explicit unavailability: the API process never re-parses the
             # untrusted upload after the worker already declined to.
-            precomputed, section_problem = precomputed_section(
-                secondary, "archive", "archive"
-            )
-            if section_problem:
-                return None, section_problem, "unavailable"
             extraction: dict[str, Any] | None = None
             if precomputed is not None:
                 if precomputed.get("format") != fmt:
@@ -2678,8 +2852,6 @@ class AnalysisExecutor:
         try:
             from malguard.ml.pe_subtypes import CLR_HEADER_FEATURE, PESubtype
 
-            if storage_path:
-                return detect_pe_subtype_from_path(storage_path).subtype.value
             if "machine" in features and CLR_HEADER_FEATURE in features:
                 return detect_pe_subtype(features).subtype.value
             return PESubtype.UNKNOWN.value
@@ -2703,14 +2875,23 @@ class AnalysisExecutor:
         record; anything else is recorded as absent-with-reason rather than
         guessed into shape.
         """
-        trace.record(
-            TraceStage.WORKER_DISPATCH,
-            EventKind.COMPLETED,
-            "worker reported a result",
-            elapsed_seconds=round(outcome.elapsed_seconds, 3),
-            ok=outcome.ok,
-            **({"error_kind": outcome.error_kind} if not outcome.ok else {}),  # type: ignore[arg-type]
-        )
+        if outcome.ok:
+            trace.record(
+                TraceStage.WORKER_DISPATCH,
+                EventKind.COMPLETED,
+                "worker reported a result",
+                elapsed_seconds=round(outcome.elapsed_seconds, 3),
+                ok=True,
+            )
+        else:
+            trace.record(
+                TraceStage.WORKER_DISPATCH,
+                EventKind.COMPLETED,
+                "worker reported a result",
+                elapsed_seconds=round(outcome.elapsed_seconds, 3),
+                ok=False,
+                error_kind=outcome.error_kind,
+            )
         for stage_name in outcome.stages:
             stage = _WORKER_STAGE_EVENTS.get(stage_name)
             if stage is not None:
