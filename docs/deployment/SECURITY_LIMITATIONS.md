@@ -39,6 +39,10 @@ output is missing.
 The outer Docker service drops all capabilities, sets
 `no-new-privileges`, retains a read-only root filesystem and PID/tmpfs limits,
 and uses a dedicated AppArmor profile plus a deny-by-default seccomp policy.
+The outer seccomp policy permits Bubblewrap's setup syscalls; after namespace
+creation, the worker stacks a stricter filter that blocks network sockets,
+mount/namespace changes, namespace-creating `clone` flags, process inspection,
+kernel instrumentation and host-administration syscalls.
 The AppArmor profile must be installed on the host with
 `docker/install-sandbox-profiles.sh` (AppArmor ABI 4.0 required). The worker
 pool performs a Bubblewrap preflight before accepting analysis jobs and fails
