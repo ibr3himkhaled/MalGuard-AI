@@ -1,13 +1,14 @@
 """Bounded, asynchronous orchestration of analysis jobs.
 
-The API process keeps everything that is cheap and central -- status
-transitions, ML inference through the single
-:class:`malguard.ml.inference.InferenceService`, risk scoring and history
-persistence -- while the expensive, untrusted parsing is delegated to a
-supervised worker process (see :mod:`malguard.execution.pool`). Process
-isolation is not an OS sandbox: workers have no OS-level memory, filesystem or
-network confinement, so the pool's timeout/RSS/tree-kill supervision is the
-only boundary, not a hardened security boundary.
+The API process keeps central operations -- status transitions, ML inference
+through the single :class:`malguard.ml.inference.InferenceService`, risk
+scoring and history persistence -- while untrusted file parsing and
+file-touching enrichment are delegated to :mod:`malguard.execution.pool`.
+On Linux production, Bubblewrap, seccomp, AppArmor and per-job read-only sample
+staging add an OS boundary; each worker is single-use. Development and Windows
+modes retain process-tree timeout/RSS supervision without the Linux namespace
+boundary. Even the Linux mode is not a VM: it shares the host kernel and
+container runtime, and its host integration must be verified before deployment.
 
 Only this module submits work to the pool, so there is exactly one place where
 the bounded queue is enforced and exactly one place where an analysis can
