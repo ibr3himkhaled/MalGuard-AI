@@ -874,8 +874,9 @@ class WorkerPool:
                         handle.close()
                     except Exception:  # pragma: no cover
                         pass
-            if worker.sample_dir is not None:
-                shutil.rmtree(worker.sample_dir, ignore_errors=True)
+            sample_dir = getattr(worker, "sample_dir", None)
+            if sample_dir is not None:
+                shutil.rmtree(sample_dir, ignore_errors=True)
 
     def _kill(self, worker: _Worker, reason: str) -> None:
         logger.warning(
@@ -1106,7 +1107,8 @@ class WorkerPool:
 
         dispatched_job = job
         if settings.worker_os_sandbox_enabled:
-            if worker.sample_dir is None:
+            sample_dir = getattr(worker, "sample_dir", None)
+            if sample_dir is None:
                 return self._failure(
                     worker,
                     WORKER_STATE_UNAVAILABLE,
@@ -1115,7 +1117,7 @@ class WorkerPool:
                     stages,
                 )
             try:
-                dispatched_job = _stage_worker_sample(job, worker.sample_dir)
+                dispatched_job = _stage_worker_sample(job, sample_dir)
             except Exception:  # noqa: BLE001 - fail closed and reclaim worker
                 logger.warning(
                     "could not stage sample for isolated analysis %s",
