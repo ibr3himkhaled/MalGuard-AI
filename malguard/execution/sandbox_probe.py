@@ -168,9 +168,14 @@ def main() -> int:
     sentinel_created = False
 
     try:
-        sample_path.write_text(sample_content, encoding="utf-8")
+        # Exclusive creation prevents the probe from overwriting an existing
+        # upload or host-data file, even in the astronomically unlikely event
+        # of a nonce collision.
+        with sample_path.open("x", encoding="utf-8") as handle:
+            handle.write(sample_content)
         sample_created = True
-        sentinel_path.write_text(host_sentinel_content, encoding="utf-8")
+        with sentinel_path.open("x", encoding="utf-8") as handle:
+            handle.write(host_sentinel_content)
         sentinel_created = True
 
         secret_digest = hashlib.sha256(settings.secret_key.encode("utf-8")).hexdigest()
