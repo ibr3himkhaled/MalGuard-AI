@@ -12,14 +12,18 @@ The central :class:`malguard.ml.inference.InferenceService` stays in the API
 process; the experimental APK candidate is an exception handled by the
 ``apk_infer`` op so its external decoder is supervised by the same pool.
 
-Linux production workers apply kernel resource limits before parser imports
-and install a required seccomp filter that denies network socket operations.
-The production container also drops capabilities, uses a read-only root
-filesystem, bounds temporary storage and limits PIDs. Windows development keeps
-the process-tree RSS/time supervisor without Linux seccomp or RLIMIT controls.
-This is still not a complete OS sandbox: workers share the application UID and
-writable data volumes, so a parser exploit can access files available to that
-identity.
+Linux production workers run inside Bubblewrap user, mount, PID, IPC and
+network namespaces, apply kernel resource limits before parser imports, and
+install a required seccomp filter that denies network socket operations. Each
+job receives one SHA-256-verified copy of its sample in a private read-only
+mount; the worker process is terminated after that job and is never reused for
+another user's sample. Shared upload, retention, database and credential stores
+are not mounted into the worker. The production container also drops
+capabilities, uses a read-only root filesystem, bounds temporary storage and
+limits PIDs. Windows development keeps the persistent process-pool supervisor
+without Linux namespace, seccomp or RLIMIT isolation. This is still not a VM:
+the worker shares the host kernel and container runtime, so a kernel/runtime
+escape remains outside this boundary.
 """
 
 from __future__ import annotations
