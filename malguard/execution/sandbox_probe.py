@@ -85,8 +85,8 @@ except OSError:
 
 for namespace, parent_identity in expected["parent_namespaces"].items():
     try:
-        worker_identity = os.readlink(f"/proc/self/ns/{namespace}")
-        checks[f"{namespace}_namespace_is_private"] = worker_identity != parent_identity
+        worker_identity = os.readlink(f"/proc/self/ns/{{namespace}}")
+        checks[f"{{namespace}}_namespace_is_private"] = worker_identity != parent_identity
     except OSError:
         checks[f"{namespace}_namespace_is_private"] = False
 
