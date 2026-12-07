@@ -16,6 +16,16 @@ from typing import Any
 MAX_WORKER_YARA_RULES = 1000
 MAX_WORKER_YARA_SNAPSHOT_BYTES = 8 * 1024 * 1024
 
+
+def _is_sha256_digest(value: object) -> bool:
+    """Return whether value is a 64-character hexadecimal SHA-256 digest."""
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(character in "0123456789abcdefABCDEF" for character in value)
+    )
+
+
 _SCANNER_LOCK = threading.RLock()
 _SCANNER_CACHE_KEY: str | None = None
 _SCANNER_CACHE: Any = None
@@ -61,7 +71,9 @@ def build_yara_ruleset_snapshot() -> dict[str, Any]:
             source = str(row.source or "")
             source_digest = str(row.source_sha256 or "")
             actual_digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
-            if source_digest and source_digest.lower() != actual_digest:
+            if not _is_sha256_digest(source_digest):
+                raise ValueError("active YARA rule source digest is missing or malformed")
+            if source_digest.lower() != actual_digest:
                 raise ValueError("active YARA rule source digest mismatch")
 
             metadata = rule.metadata.to_dict()
@@ -83,13 +95,20 @@ def build_yara_ruleset_snapshot() -> dict[str, Any]:
                 }
             )
 
+        raw_manifest_digest = (
+            getattr(ruleset, "manifest_digest", None) if ruleset is not None else None
+        )
+        if rows and ruleset is None:
+            raise ValueError("active YARA ruleset manifest is unavailable")
+        if ruleset is not None and not _is_sha256_digest(raw_manifest_digest):
+            raise ValueError("active YARA ruleset manifest digest is missing or malformed")
         manifest_digest = (
-            str(ruleset.manifest_digest)
-            if ruleset is not None and ruleset.manifest_digest
+            str(raw_manifest_digest).lower()
+            if _is_sha256_digest(raw_manifest_digest)
             else None
         )
         calculated_digest = _manifest_digest(exported)
-        if manifest_digest and calculated_digest != manifest_digest:
+        if manifest_digest is not None and calculated_digest != manifest_digest:
             raise ValueError("active YARA ruleset changed while its snapshot was exported")
 
         snapshot: dict[str, Any] = {
@@ -150,12 +169,16 @@ class _SnapshotRuleStore:
 
             source_digest = str(item.get("source_sha256") or "")
             actual_digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
-            if source_digest and source_digest.lower() != actual_digest:
+            if not _is_sha256_digest(source_digest):
+                raise ValueError("YARA snapshot source digest is missing or malformed")
+            if source_digest.lower() != actual_digest:
                 raise ValueError("YARA snapshot source digest mismatch")
 
             metadata = YaraRuleMetadata(**metadata_payload)
             if metadata.rule_id != rule_id:
                 raise ValueError("YARA snapshot identity does not match metadata")
+            if metadata.version != version:
+                raise ValueError("YARA snapshot version does not match metadata")
 
             rule = YaraRule(
                 metadata=metadata,
@@ -214,11 +237,16 @@ def scan_yara_snapshot(
             raise ValueError("YARA snapshot exceeds worker size limit")
 
         rules = snapshot.get("rules")
-        if not isinstance(rules, list):
-            raise ValueError("YARA snapshot has no rule list")
-        if snapshot.get("manifest_digest"):
+        if not isinstance(rules, list) or len(rules) > MAX_WORKER_YARA_RULES:
+            raise ValueError("YARA snapshot has no valid rule list")
+        manifest_digest = snapshot.get("manifest_digest")
+        if rules and not _is_sha256_digest(manifest_digest):
+            raise ValueError("YARA ruleset manifest digest is missing or malformed")
+        if manifest_digest is not None:
+            if not _is_sha256_digest(manifest_digest):
+                raise ValueError("YARA ruleset manifest digest is malformed")
             actual_manifest = _manifest_digest(rules)
-            if actual_manifest != snapshot["manifest_digest"]:
+            if actual_manifest != manifest_digest.lower():
                 raise ValueError("YARA ruleset manifest digest mismatch")
 
         snapshot_key = hashlib.sha256(encoded).hexdigest()
