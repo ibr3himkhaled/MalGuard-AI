@@ -81,7 +81,7 @@ def test_sandbox_storage_validation_rejects_default_repo_data_dir(monkeypatch):
     monkeypatch.delenv("MALGUARD_DATA_DIR", raising=False)
     monkeypatch.delenv("MALGUARD_DATABASE_URL", raising=False)
 
-    with pytest.raises(RuntimeError, match="data storage under /srv/data"):
+    with pytest.raises(RuntimeError, match="MalGuard data storage to resolve under /srv/data"):
         pool_module._validate_sandbox_storage_paths()
 
 
@@ -207,8 +207,8 @@ def test_worker_sample_paths_map_to_read_only_mounts(tmp_path, monkeypatch):
 def test_worker_rejects_sample_paths_outside_sandbox_mounts(tmp_path, monkeypatch):
     uploads = tmp_path / "uploads"
     retention = tmp_path / "retention"
-    uploads.mkdir()
-    retention.mkdir()
+    uploads.mkdir(exist_ok=True)
+    retention.mkdir(exist_ok=True)
     outside = tmp_path / "outside.bin"
     outside.write_bytes(b"not an allowed analysis sample")
 
