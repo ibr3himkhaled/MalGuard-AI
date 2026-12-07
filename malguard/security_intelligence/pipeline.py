@@ -533,7 +533,10 @@ class SecurityIntelligenceService:
                 engine="ioc_extractor",
                 status=EngineStatus.ERROR.value,
                 evidence_count=0,
-                error="isolated worker did not return IOC results; API-side file reads are disabled",
+                error=(
+                    "isolated worker did not return IOC results; "
+                    "API-side file reads are disabled"
+                ),
             )
         if storage_path is None:
             return EngineVerdict(
@@ -1058,7 +1061,10 @@ class SecurityIntelligenceService:
                 engine="capa",
                 status=EngineStatus.ERROR.value,
                 evidence_count=0,
-                error="isolated worker did not return capa results; API-side file scans are disabled",
+                error=(
+                    "isolated worker did not return capa results; "
+                    "API-side file scans are disabled"
+                ),
             )
         # Input compatibility is independent of tool installation. Report an
         # unsupported file as such even on hosts where the optional capa binary
