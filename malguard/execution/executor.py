@@ -28,7 +28,7 @@ import queue
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -1501,7 +1501,10 @@ class AnalysisExecutor:
             if settings.worker_os_sandbox_enabled:
                 return (
                     None,
-                    "isolated worker did not provide APK inference output; API-side parsing is disabled",
+                    (
+                        "isolated worker did not provide APK inference output; "
+                        "API-side parsing is disabled"
+                    ),
                     "unavailable",
                 )
             if not storage_path:
@@ -1580,7 +1583,6 @@ class AnalysisExecutor:
         """
         if script_payload is not None:
             try:
-                from dataclasses import fields
                 from malguard.mobile.script_inference import ScriptInferenceResult
 
                 allowed_fields = {item.name for item in fields(ScriptInferenceResult)}
@@ -1592,11 +1594,18 @@ class AnalysisExecutor:
                     }
                 )
             except Exception as exc:  # noqa: BLE001 - malformed worker data is unavailable
-                return None, f"invalid isolated script inference result: {type(exc).__name__}", "unavailable"
+                return (
+                    None,
+                    f"invalid isolated script inference result: {type(exc).__name__}",
+                    "unavailable",
+                )
         elif settings.worker_os_sandbox_enabled:
             return (
                 None,
-                "isolated worker did not provide script inference output; API-side parsing is disabled",
+                (
+                    "isolated worker did not provide script inference output; "
+                    "API-side parsing is disabled"
+                ),
                 "unavailable",
             )
         else:
