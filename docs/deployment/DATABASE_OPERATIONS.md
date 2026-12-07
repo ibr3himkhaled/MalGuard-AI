@@ -18,9 +18,14 @@ Resolution order:
    `env_prefix` is `MALGUARD_`).
 2. Otherwise `MALGUARD_DATA_DIR` + the fixed filename `malguard.db`.
 
-If the URL is not a SQLite file URL the resolution fails loudly. PostgreSQL is
-not supported: the application is SQLite-only, and no PostgreSQL driver is
-imported anywhere in the request path.
+The deployment and migration runbooks are verified against SQLite. The
+SQLAlchemy engine layer can accept non-SQLite DSNs (and the dependency set
+includes a PostgreSQL driver), but this repository's production Compose,
+migration/backup/restore procedure and CI matrix do not certify PostgreSQL as a
+supported deployment backend. Treat PostgreSQL and other remote backends as
+**unverified** until a dedicated end-to-end migration, persistence, backup and
+restore matrix passes. A URL being parseable or an engine being constructible is
+not production-support evidence.
 
 The application prints the resolution **at startup, before serving**, because a
 process that silently opens the wrong database is worse than one that refuses.
@@ -61,6 +66,19 @@ so they cannot be given a default that quietly means "safe".
 | `MALGUARD_REQUIRE_DISPOSABLE_DB` | When truthy, any operation that would write to the database refuses unless the target is provably not production. |
 | `MALGUARD_REQUIRE_DISPOSABLE_STORES` | The same, for the credential store (`users.json`) and other stores. |
 | `MALGUARD_ALLOW_PRODUCTION_DB` | The one signal that can re-permit production. It is required *in addition to* `--allow-production`; neither alone is enough. |
+
+### Engine guard for test processes
+
+The pytest session also guards SQLAlchemy engine creation before connecting.
+SQLite files are checked against canonical protected paths, and in-memory
+SQLite is allowed. A remote/non-SQLite DSN is refused by default because its
+identity cannot be checked against local protected-file paths.
+
+A test job may set `MALGUARD_TEST_ALLOW_NON_SQLITE_DB=1` only when it has
+provisioned a dedicated disposable external database. This is an explicit
+operator assertion, not an identity check; never set it for a shared or
+production DSN. The separate `MALGUARD_ALLOW_PRODUCTION_DB` override remains
+the deliberate operator escape hatch described below.
 
 `require_disposable()` refuses exactly two cases:
 
