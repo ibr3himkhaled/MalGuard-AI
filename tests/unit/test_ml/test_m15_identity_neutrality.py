@@ -104,6 +104,27 @@ def valid_pe_image(tmp_path: Path) -> Path:
     return image
 
 
+def test_authenticode_bootstraps_signify_compatibility_before_thrember(
+    valid_pe_image: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from signify.authenticode.signed_file import SignedPEFile
+
+    from malguard.analyzers.pe.raw_record import _authenticode
+
+    # Simulate the cold-start state: current Signify has the renamed iterator,
+    # and no previous universal/thrember extraction has installed the alias.
+    monkeypatch.setattr(SignedPEFile, "iter_signed_datas", None, raising=False)
+    result = _authenticode(
+        valid_pe_image,
+        coff_timestamp=0,
+        data=valid_pe_image.read_bytes(),
+    )
+
+    assert callable(SignedPEFile.iter_signed_datas)
+    assert result["parse_error"] == 0
+    assert result["num_certs"] == 0
+
+
 def test_real_pe_extraction_is_deterministic_per_run(
     valid_pe_image: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
