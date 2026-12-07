@@ -108,6 +108,9 @@ def test_general_via_fast_general_info_is_bit_identical_to_thrembers(
     catches it and falls back to ``{}``, as always). It is pinned separately
     below; the numeric comparison covers every non-empty corpus entry.
     """
+    from malguard.ml.universal_features import _ensure_thrember_signify_compatibility
+
+    _ensure_thrember_signify_compatibility()
     import thrember.features
 
     original = thrember.features.GeneralFileInfo()
@@ -189,8 +192,13 @@ def test_context_flow_equals_standalone_flow_exactly(realistic_pe_bytes, tmp_pat
     computation shape); the context path must produce the identical merged
     vector -- byte for byte.
     """
+    from malguard.ml.universal_features import (
+        _ensure_thrember_signify_compatibility,
+        flatten_features,
+    )
+
+    _ensure_thrember_signify_compatibility()
     from malguard.analyzers.pe.analyzer import PEAnalyzer
-    from malguard.ml.universal_features import flatten_features
 
     path = tmp_path / "parity.exe"
     path.write_bytes(realistic_pe_bytes)
@@ -398,7 +406,10 @@ def test_concurrent_analyses_compute_their_own_statistics(
         universal = extract_universal_features(path.read_bytes(), context=context)
         record = build_pe_raw_record(path, context=context)
         return {
-            "counts_id": id(context.byte_counts()),
+            # Retain the actual cache object; comparing id() values after the
+            # context is released can produce false failures when CPython
+            # reuses an address for a later allocation.
+            "counts": context.byte_counts(),
             "first": context.first_seen_order(),
             "strings": record["strings"],
             "universal_keys": len(universal),
@@ -434,7 +445,7 @@ def test_concurrent_analyses_compute_their_own_statistics(
     a, b = results["a"], results["b"]
     assert a["first"] == expected["first"] == b["first"]
     assert a["strings"] == expected["strings"] == b["strings"]
-    assert a["counts_id"] != b["counts_id"]
+    assert a["counts"] is not b["counts"]
 
 
 # ============================== M22: overlay statistics ======================
