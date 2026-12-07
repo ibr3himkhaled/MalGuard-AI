@@ -81,6 +81,10 @@ ALLOW_PRODUCTION_ENV = "MALGUARD_ALLOW_PRODUCTION_DB"
 #: production. Alembic and the seed script honour it; see ``require_disposable``.
 REQUIRE_DISPOSABLE_ENV = "MALGUARD_REQUIRE_DISPOSABLE_DB"
 
+#: Explicit opt-in for a separately provisioned disposable non-SQLite test DB.
+#: This does not verify its identity; it is an operator assertion.
+TEST_ALLOW_NON_SQLITE_ENV = "MALGUARD_TEST_ALLOW_NON_SQLITE_DB"
+
 
 class UnsafeDatabaseTargetError(RuntimeError):
     """Raised when an operation would touch a database it must not touch.
@@ -605,12 +609,12 @@ def _compute_protected_targets() -> frozenset[str]:
 
 
 def assert_test_database_target_disposable(url: str, *, purpose: str) -> None:
-    """Refuse an engine URL that resolves to protected storage in a test run.
+    """Refuse database targets whose disposability cannot be established.
 
-    The comparison is canonical and case-normalised, and deliberately refuses
-    before an engine is built, so no connection (and therefore no WAL sidecar,
-    no checkpoint, no write) can exist first. In-memory databases and
-    non-SQLite backends have no protected filesystem target and pass.
+    SQLite file targets are checked against canonical protected paths. In-memory
+    SQLite remains allowed. External/non-SQLite databases are refused by
+    default because this process cannot infer whether a remote DSN points at a
+    production or disposable instance.
     """
     if not test_database_guard_engaged():
         return
@@ -618,8 +622,18 @@ def assert_test_database_target_disposable(url: str, *, purpose: str) -> None:
         # Same escape hatch as Alembic's guard: explicit, documented, audited.
         return
     parsed = _from_url(url, f"engine target ({purpose})")
+    if not parsed.is_sqlite and not _truthy(
+        os.environ.get(TEST_ALLOW_NON_SQLITE_ENV)
+    ):
+        raise UnsafeDatabaseTargetError(
+            f"refusing to {purpose}: non-SQLite database targets cannot be "
+            "verified as disposable while the test database guard is active. "
+            f"Set {TEST_ALLOW_NON_SQLITE_ENV}=1 only when this URL points to a "
+            "dedicated disposable test database. The opt-in is an operator "
+            "assertion; it does not verify the remote database identity."
+        )
     if parsed.path is None:
-        return  # in-memory SQLite, or a non-SQLite backend
+        return  # in-memory SQLite, or an explicitly opted-in external database
     if os.path.normcase(str(parsed.path)) not in protected_database_targets():
         return
     raise UnsafeDatabaseTargetError(
