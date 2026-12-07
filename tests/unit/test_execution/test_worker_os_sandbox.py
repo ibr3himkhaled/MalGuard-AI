@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import io
 import subprocess
 from pathlib import Path
 from unittest import mock
@@ -11,11 +13,9 @@ from malguard.execution import pool as pool_module
 from malguard.execution import worker as worker_module
 
 
-def test_sandbox_command_drops_secrets_and_keeps_worker_flag_true(tmp_path):
-    upload_dir = tmp_path / "uploads"
-    retention_dir = tmp_path / "retention"
-    upload_dir.mkdir(exist_ok=True)
-    retention_dir.mkdir(exist_ok=True)
+def test_sandbox_command_drops_secrets_and_mounts_only_private_sample(tmp_path):
+    sample_dir = tmp_path / "per-worker-sample"
+    sample_dir.mkdir()
     source_env = {
         "PATH": "/usr/bin",
         "PYTHONPATH": "/srv/app",
@@ -28,8 +28,6 @@ def test_sandbox_command_drops_secrets_and_keeps_worker_flag_true(tmp_path):
     with (
         mock.patch.object(settings, "worker_os_sandbox_enabled", True),
         mock.patch.object(settings, "worker_sandbox_binary", "bwrap"),
-        mock.patch.object(settings, "upload_dir", str(upload_dir)),
-        mock.patch.object(settings, "retention_dir", str(retention_dir)),
         mock.patch.object(pool_module.sys, "platform", "linux"),
         mock.patch.object(pool_module.shutil, "which", return_value="/usr/bin/bwrap"),
     ):
@@ -37,6 +35,7 @@ def test_sandbox_command_drops_secrets_and_keeps_worker_flag_true(tmp_path):
             ["python", "-m", "malguard.execution.worker"],
             source_env,
             Path("/srv/app"),
+            sample_source=sample_dir,
         )
 
     assert command[0] == "/usr/bin/bwrap"
@@ -53,6 +52,12 @@ def test_sandbox_command_drops_secrets_and_keeps_worker_flag_true(tmp_path):
     root_mount = command.index("--ro-bind")
     assert command[root_mount : root_mount + 3] == ["--ro-bind", "/", "/"]
     assert ["--ro-bind-try", "/srv/datasets", "/srv/datasets"][0] in command
+    assert [
+        "--ro-bind", str(sample_dir.resolve()), "/tmp/malguard-uploads"
+    ] == command[command.index("--ro-bind", 3) : command.index("--ro-bind", 3) + 3]
+    assert str(settings.upload_path) not in command
+    assert str(settings.retention_path) not in command
+    assert "MALGUARD_WORKER_RETENTION_SOURCE" not in command
     assert "api-session-secret" not in repr(command)
     assert "api-token-secret" not in repr(command)
     assert "MALGUARD_SECRET_KEY" not in env
@@ -73,6 +78,125 @@ def test_sandbox_command_fails_when_bubblewrap_is_missing(tmp_path):
     ):
         with pytest.raises(pool_module.WorkerUnavailable, match="unavailable"):
             pool_module._sandbox_command(["python"], {}, tmp_path)
+
+
+def test_sandbox_command_requires_private_sample_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "worker_os_sandbox_enabled", True)
+    monkeypatch.setattr(settings, "worker_sandbox_binary", "bwrap")
+    monkeypatch.setattr(pool_module.sys, "platform", "linux")
+    monkeypatch.setattr(pool_module.shutil, "which", lambda _: "/usr/bin/bwrap")
+
+    with pytest.raises(WorkerUnavailable, match="private per-worker sample directory"):
+        pool_module._sandbox_command(["python"], {}, tmp_path)
+
+
+def test_stage_worker_sample_copies_and_verifies_only_one_file(tmp_path, monkeypatch):
+    from malguard.execution.contracts import AnalysisJob
+
+    upload_dir = tmp_path / "uploads"
+    retention_dir = tmp_path / "retention"
+    sample_dir = tmp_path / "worker-sample"
+    upload_dir.mkdir()
+    retention_dir.mkdir()
+    sample_dir.mkdir()
+    original = upload_dir / "customer-a.exe"
+    payload = b"single customer sample payload"
+    original.write_bytes(payload)
+    monkeypatch.setattr(settings, "upload_dir", str(upload_dir))
+    monkeypatch.setattr(settings, "retention_dir", str(retention_dir))
+
+    job = AnalysisJob(
+        analysis_id="stage-copy-1",
+        storage_path=str(original),
+        file_name="customer-a.exe",
+        file_type="pe",
+        sha256=hashlib.sha256(payload).hexdigest(),
+        file_size=len(payload),
+    )
+    staged = pool_module._stage_worker_sample(job, sample_dir)
+
+    assert staged.analysis_id == job.analysis_id
+    assert staged.file_name == job.file_name
+    assert staged.storage_path != job.storage_path
+    assert Path(staged.storage_path).parent == sample_dir
+    assert Path(staged.storage_path).read_bytes() == payload
+    assert list(sample_dir.iterdir()) == [Path(staged.storage_path)]
+
+
+def test_stage_worker_sample_rejects_source_outside_upload_and_retention(tmp_path, monkeypatch):
+    from malguard.execution.contracts import AnalysisJob
+
+    upload_dir = tmp_path / "uploads"
+    retention_dir = tmp_path / "retention"
+    sample_dir = tmp_path / "worker-sample"
+    outside = tmp_path / "private.db"
+    upload_dir.mkdir()
+    retention_dir.mkdir()
+    sample_dir.mkdir()
+    outside.write_bytes(b"not an analysis sample")
+    monkeypatch.setattr(settings, "upload_dir", str(upload_dir))
+    monkeypatch.setattr(settings, "retention_dir", str(retention_dir))
+
+    job = AnalysisJob(
+        analysis_id="stage-outside-1",
+        storage_path=str(outside),
+        file_name="private.db",
+        file_type="unknown",
+        sha256=hashlib.sha256(outside.read_bytes()).hexdigest(),
+        file_size=outside.stat().st_size,
+    )
+    with pytest.raises(WorkerUnavailable, match="outside allowed upload/retention"):
+        pool_module._stage_worker_sample(job, sample_dir)
+    assert list(sample_dir.iterdir()) == []
+
+
+def test_stage_worker_sample_rejects_digest_mismatch(tmp_path, monkeypatch):
+    from malguard.execution.contracts import AnalysisJob
+
+    upload_dir = tmp_path / "uploads"
+    retention_dir = tmp_path / "retention"
+    sample_dir = tmp_path / "worker-sample"
+    upload_dir.mkdir()
+    retention_dir.mkdir()
+    sample_dir.mkdir()
+    source = upload_dir / "sample.exe"
+    source.write_bytes(b"changed content")
+    monkeypatch.setattr(settings, "upload_dir", str(upload_dir))
+    monkeypatch.setattr(settings, "retention_dir", str(retention_dir))
+
+    job = AnalysisJob(
+        analysis_id="stage-digest-1",
+        storage_path=str(source),
+        file_name="sample.exe",
+        file_type="pe",
+        sha256="0" * 64,
+        file_size=source.stat().st_size,
+    )
+    with pytest.raises(WorkerUnavailable, match="digest changed"):
+        pool_module._stage_worker_sample(job, sample_dir)
+    assert list(sample_dir.iterdir()) == []
+
+
+def test_sandbox_worker_is_terminated_and_sample_dir_removed_after_each_job(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "worker_os_sandbox_enabled", True)
+    sample_dir = tmp_path / "worker-sample"
+    sample_dir.mkdir()
+    (sample_dir / "sample.exe").write_bytes(b"sample")
+    proc = mock.Mock()
+    proc.stdin = io.BytesIO()
+    proc.stdout = None
+    proc.stderr = None
+    proc.poll.return_value = 0
+    worker = pool_module._Worker(proc, sample_dir=sample_dir)
+    pool = pool_module.WorkerPool(max_workers=1)
+    pool._workers.append(worker)
+
+    pool._release(worker)
+
+    assert proc.wait.called
+    assert not sample_dir.exists()
+    assert pool.stats()["workers"] == 0
+    assert pool.stats()["jobs_completed"] == 1
 
 
 def test_sandbox_storage_validation_rejects_default_repo_data_dir(monkeypatch):
