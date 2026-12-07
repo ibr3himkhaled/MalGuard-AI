@@ -38,18 +38,36 @@ def build_valid_pe(
     opt = bytearray(opt_size)
     if opt_size:
         struct.pack_into("<H", opt, 0x00, magic)
-        struct.pack_into("<I", opt, 0x10, 0x1000)  # AddressOfEntryPoint (PE32+)
+        struct.pack_into("<I", opt, 0x04, 0x200)  # SizeOfCode
+        struct.pack_into("<I", opt, 0x08, 0x200)  # SizeOfInitializedData
+        struct.pack_into("<I", opt, 0x10, 0x1000)  # AddressOfEntryPoint
         struct.pack_into("<I", opt, 0x14, 0x1000)  # BaseOfCode
-        struct.pack_into("<I", opt, 0x18, 0x200000)  # ImageBase (PE32+)
-        struct.pack_into("<I", opt, 0x1C, 0x1000)  # SectionAlignment
-        struct.pack_into("<I", opt, 0x20, 0x200)  # FileAlignment
+        if magic == 0x10B:
+            # PE32 has BaseOfData followed by a 32-bit ImageBase.
+            struct.pack_into("<I", opt, 0x18, 0x2000)  # BaseOfData
+            struct.pack_into("<I", opt, 0x1C, 0x400000)  # ImageBase
+            number_of_directories_offset = 0x5C
+        else:
+            # PE32+ has a 64-bit ImageBase and no BaseOfData field.
+            struct.pack_into("<Q", opt, 0x18, 0x140000000)  # ImageBase
+            number_of_directories_offset = 0x6C
+        struct.pack_into("<I", opt, 0x20, 0x1000)  # SectionAlignment
+        struct.pack_into("<I", opt, 0x24, 0x200)  # FileAlignment
+        struct.pack_into("<H", opt, 0x28, 6)  # MajorOperatingSystemVersion
+        struct.pack_into("<H", opt, 0x2C, 6)  # MajorImageVersion
+        struct.pack_into("<H", opt, 0x30, 6)  # MajorSubsystemVersion
         struct.pack_into("<I", opt, 0x38, 0x2000)  # SizeOfImage
         struct.pack_into("<I", opt, 0x3C, 0x200)  # SizeOfHeaders
-        struct.pack_into("<H", opt, 0x46, 6)  # Subsystem (interactive)
+        struct.pack_into("<H", opt, 0x44, 3)  # IMAGE_SUBSYSTEM_WINDOWS_CUI
+        struct.pack_into("<H", opt, 0x46, 0x8140)  # DYNAMIC_BASE | NX_COMPAT | TERMINAL_SERVER_AWARE
+        struct.pack_into("<I", opt, number_of_directories_offset, 16)
     data = bytearray(bytes(dos) + bytes(pe) + bytes(opt))
     for index in range(num_sections):
         section = bytearray(40)
         section[0:6] = f".tx{index:02d}\x00\x00".encode()[:8]
+        struct.pack_into("<I", section, 8, 0x100)  # VirtualSize
+        struct.pack_into("<I", section, 12, 0x1000)  # VirtualAddress
+        struct.pack_into("<I", section, 36, 0x60000020)  # CODE | EXECUTE | READ
         if virtual_only:
             struct.pack_into("<II", section, 16, 0, 0)
         else:
