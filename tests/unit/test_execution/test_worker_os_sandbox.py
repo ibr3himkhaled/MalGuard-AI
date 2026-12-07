@@ -344,20 +344,19 @@ def test_worker_pool_does_not_start_when_sandbox_preflight_fails():
     assert instance._reaper is None
 
 
-def test_worker_sample_paths_map_to_read_only_mounts(tmp_path, monkeypatch):
-    uploads = tmp_path / "uploads"
-    retention = tmp_path / "retention"
-    monkeypatch.setenv("MALGUARD_WORKER_UPLOAD_SOURCE", str(uploads))
+def test_worker_sample_paths_map_only_the_private_staged_sample(tmp_path, monkeypatch):
+    sample_root = tmp_path / "worker-samples" / "one-job"
+    shared_retention = tmp_path / "retention"
+    monkeypatch.setenv("MALGUARD_WORKER_UPLOAD_SOURCE", str(sample_root))
     monkeypatch.setenv("MALGUARD_WORKER_UPLOAD_TARGET", "/tmp/malguard-uploads")
-    monkeypatch.setenv("MALGUARD_WORKER_RETENTION_SOURCE", str(retention))
-    monkeypatch.setenv("MALGUARD_WORKER_RETENTION_TARGET", "/tmp/malguard-retention")
+    monkeypatch.delenv("MALGUARD_WORKER_RETENTION_SOURCE", raising=False)
+    monkeypatch.delenv("MALGUARD_WORKER_RETENTION_TARGET", raising=False)
 
-    assert worker_module._sandbox_storage_path(str(uploads / "a" / "sample.exe")) == (
-        Path("/tmp/malguard-uploads") / "a" / "sample.exe"
+    assert worker_module._sandbox_storage_path(str(sample_root / "sample.exe")) == (
+        Path("/tmp/malguard-uploads") / "sample.exe"
     )
-    assert worker_module._sandbox_storage_path(str(retention / "sample.pdf")) == (
-        Path("/tmp/malguard-retention") / "sample.pdf"
-    )
+    with pytest.raises(ValueError, match="outside configured worker sandbox mounts"):
+        worker_module._sandbox_storage_path(str(shared_retention / "sample.bin"))
 
 
 def test_live_sandbox_probe_program_compiles_and_checks_boundaries():
