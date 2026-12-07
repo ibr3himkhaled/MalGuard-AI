@@ -62,21 +62,34 @@ def _open_protocol_streams(proto: int):
 
 
 def _sandbox_storage_path(raw_path: str) -> Path:
-    """Translate a host sample path to its read-only Bubblewrap bind mount."""
+    """Translate a host sample path to an allowed read-only sandbox mount.
+
+    When Bubblewrap supplied mount mappings, a sample outside those roots is
+    rejected. Falling back to its original host path would let a malformed job
+    read arbitrary files through the sandbox's read-only root bind.
+    """
     path = Path(raw_path).expanduser().resolve()
-    for source_name, target_name in (
+    mappings = (
         ("MALGUARD_WORKER_UPLOAD_SOURCE", "MALGUARD_WORKER_UPLOAD_TARGET"),
         ("MALGUARD_WORKER_RETENTION_SOURCE", "MALGUARD_WORKER_RETENTION_TARGET"),
-    ):
+    )
+    sandbox_configured = False
+    for source_name, target_name in mappings:
         source = os.environ.get(source_name)
         target = os.environ.get(target_name)
-        if not source or not target:
+        if not source and not target:
             continue
+        sandbox_configured = True
+        if not source or not target:
+            raise ValueError("worker sandbox sample mount mapping is incomplete")
         try:
             relative = path.relative_to(Path(source).expanduser().resolve())
         except ValueError:
             continue
         return Path(target) / relative
+
+    if sandbox_configured:
+        raise ValueError("analysis sample path is outside configured worker sandbox mounts")
     return path
 
 
