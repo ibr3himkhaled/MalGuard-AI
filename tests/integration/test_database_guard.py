@@ -13,7 +13,8 @@ an engine exists: no connection, no WAL sidecar, no write.
 
 Each test here asserts one scenario from the M15.1 isolation matrix; the
 protected production file is never opened by any of them -- refusal happens at
-URL construction, and every allowed target is disposable or in-memory.
+URL construction. Allowed targets are disposable or in-memory SQLite, except
+for external DSNs that a test operator explicitly attests are disposable.
 """
 
 from __future__ import annotations
