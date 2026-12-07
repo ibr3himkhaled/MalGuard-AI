@@ -75,8 +75,10 @@ or if the service fails its startup preflight. Do not use
    `"passed": true` and every check must be `true`. It verifies namespace
    startup, read-only sample access, hidden host data, isolated writable worker
    tmpfs, API secret/database URL isolation, AppArmor enforce mode, active
-   seccomp filters, `no_new_privs`, and blocked network-socket syscalls. The
-   probe creates uniquely named benign files under the configured upload and
+   seccomp filters, `no_new_privs`, blocked network-socket syscalls, and
+   distinct user, network, IPC, PID and mount namespace identities compared
+   with the API process. The probe creates uniquely named benign files under
+   the configured upload and
    data directories using exclusive creation, checks that the host sentinel is
    unchanged after the worker exits, and removes only the files it created.
    It does not submit an analysis or replace the end-to-end check below.
