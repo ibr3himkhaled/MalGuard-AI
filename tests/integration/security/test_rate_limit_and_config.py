@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from starlette.testclient import TestClient
 
-from tests.conftest import ADMIN_USERNAME
+from tests.conftest import ADMIN_PASSWORD, ADMIN_USERNAME
 
 
 @pytest.fixture(autouse=True)
@@ -66,6 +66,64 @@ class TestRateLimiting:
             401,
         ]
         assert _login_attempt(anonymous_client).status_code == 429
+
+    def test_account_login_limit_is_shared_across_source_ips(self, monkeypatch) -> None:
+        from malguard.api.server import app
+        from config.settings import settings
+
+        monkeypatch.setattr(settings, "login_account_rate_limit_per_15_minutes", 3)
+        username = f"shared-account-{uuid.uuid4().hex}"
+        with TestClient(app, client=("198.51.100.10", 1234)) as first, TestClient(
+            app, client=("203.0.113.20", 2345)
+        ) as second:
+            first.get("/api/v1/auth/csrf")
+            second.get("/api/v1/auth/csrf")
+
+            def attempt(client: TestClient):
+                return client.post(
+                    "/api/v1/auth/login",
+                    json={"username": username, "password": "wrong"},
+                    headers=_csrf(client),
+                )
+
+            assert [
+                attempt(first).status_code,
+                attempt(second).status_code,
+                attempt(first).status_code,
+            ] == [401, 401, 401]
+            blocked = attempt(second)
+            assert blocked.status_code == 429
+            assert blocked.json()["error"] == "rate_limited"
+            assert int(blocked.headers["retry-after"]) >= 1
+
+    def test_successful_login_resets_the_account_attempt_budget(self, monkeypatch) -> None:
+        from malguard.api.server import app
+        from config.settings import settings
+
+        monkeypatch.setattr(settings, "login_account_rate_limit_per_15_minutes", 2)
+        with TestClient(app, client=("198.51.100.31", 1234)) as first, TestClient(
+            app, client=("203.0.113.41", 2345)
+        ) as second:
+            first.get("/api/v1/auth/csrf")
+            second.get("/api/v1/auth/csrf")
+            wrong = first.post(
+                "/api/v1/auth/login",
+                json={"username": ADMIN_USERNAME, "password": "wrong-password"},
+                headers=_csrf(first),
+            )
+            assert wrong.status_code == 401
+            success = second.post(
+                "/api/v1/auth/login",
+                json={"username": ADMIN_USERNAME, "password": ADMIN_PASSWORD},
+                headers=_csrf(second),
+            )
+            assert success.status_code == 200
+            after_reset = first.post(
+                "/api/v1/auth/login",
+                json={"username": ADMIN_USERNAME, "password": "wrong-password"},
+                headers=_csrf(first),
+            )
+            assert after_reset.status_code == 401
 
     def test_blocked_response_explains_when_to_retry(
         self, anonymous_client: TestClient, monkeypatch
@@ -130,6 +188,7 @@ class TestRateLimiting:
         assert shipped.admin_rate_limit_per_minute < shipped.rate_limit_per_minute
         # A login budget above a handful would not slow guessing meaningfully.
         assert shipped.login_rate_limit_per_minute <= 10
+        assert shipped.login_account_rate_limit_per_15_minutes == 20
         # Security ceilings in the template operators copy must not undo the
         # hardened Settings defaults (SEC-008, SEC-009, M5, SEC-20).
         assert shipped.cookie_secure is True
