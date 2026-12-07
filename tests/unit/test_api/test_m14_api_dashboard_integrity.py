@@ -121,9 +121,17 @@ def test_response_carries_no_feature_vector() -> None:
     response = build_analysis_response("m14-l-vec", _result())
     payload = json.loads(response.model_dump_json())
     assert "features" not in payload
-    blob = json.dumps(payload)
-    assert "7.5" not in blob
-    assert "1024.0" not in blob
+    def contains_float(value: object, expected: float) -> bool:
+        if isinstance(value, dict):
+            return any(contains_float(item, expected) for item in value.values())
+        if isinstance(value, list):
+            return any(contains_float(item, expected) for item in value)
+        # Match JSON numeric values only. String timestamps may contain the same
+        # character sequence (for example "...17.5...") without exposing a feature.
+        return type(value) is float and value == expected
+
+    assert not contains_float(payload, 7.5)
+    assert not contains_float(payload, 1024.0)
 
 
 def test_legacy_consumers_keep_working() -> None:

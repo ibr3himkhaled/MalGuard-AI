@@ -68,6 +68,27 @@ from malguard.ml.pe_features import (
 
 logger = get_logger("pe_raw_record")
 
+
+def _ensure_signify_compatibility() -> None:
+    """Restore the legacy iterator name used by the frozen thrember wheel.
+
+    The PE contract's Authenticode stage runs before the universal/thrember
+    extractor is initialized. It must therefore establish this compatibility
+    itself rather than relying on a later call to
+    ``universal_features._ensure_thrember_signify_compatibility()``.
+    """
+    if callable(getattr(SignedPEFile, "iter_signed_datas", None)):
+        return
+    iterator = getattr(SignedPEFile, "iter_embedded_signatures", None)
+    if not callable(iterator):
+        raise RuntimeError(
+            "Installed Signify exposes neither iter_signed_datas nor "
+            "iter_embedded_signatures; Authenticode feature extraction "
+            "cannot run safely."
+        )
+    setattr(SignedPEFile, "iter_signed_datas", iterator)
+
+
 # --------------------------------------------------------------------------
 # Conventions
 # --------------------------------------------------------------------------
@@ -784,6 +805,7 @@ def _authenticode(
         "program_name": None,
     }
 
+    _ensure_signify_compatibility()
     try:
         if data is None:
             handle: io.BytesIO | io.BufferedReader

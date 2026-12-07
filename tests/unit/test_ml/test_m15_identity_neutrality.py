@@ -97,14 +97,46 @@ def _extract_pe_vector(storage_path: str) -> dict[str, float]:
 @pytest.fixture()
 def valid_pe_image(tmp_path: Path) -> Path:
     image = tmp_path / "valid.exe"
-    image.write_bytes(_build_valid_pe_bytes())
+    # build_valid_pe declares a 0x200-byte raw section at file offset 0x200.
+    # Pad the test image through the end of that section so pefile receives a
+    # complete PE rather than a truncated raw-data range.
+    image.write_bytes(_build_valid_pe_bytes().ljust(0x400, b"\x00"))
     return image
 
 
-def test_real_pe_extraction_is_deterministic_per_run(valid_pe_image: Path) -> None:
+def test_authenticode_bootstraps_signify_compatibility_before_thrember(
+    valid_pe_image: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from signify.authenticode.signed_file import SignedPEFile
+
+    from malguard.analyzers.pe.raw_record import _authenticode
+
+    # Simulate the cold-start state: current Signify has the renamed iterator,
+    # and no previous universal/thrember extraction has installed the alias.
+    monkeypatch.setattr(SignedPEFile, "iter_signed_datas", None, raising=False)
+    result = _authenticode(
+        valid_pe_image,
+        coff_timestamp=0,
+        data=valid_pe_image.read_bytes(),
+    )
+
+    assert callable(SignedPEFile.iter_signed_datas)
+    assert result["parse_error"] == 0
+    assert result["num_certs"] == 0
+
+
+def test_real_pe_extraction_is_deterministic_per_run(
+    valid_pe_image: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    import logging
+
+    caplog.set_level(logging.INFO, logger="malguard.analyzers.pe.analyzer")
     first = _extract_pe_vector(str(valid_pe_image))
     second = _extract_pe_vector(str(valid_pe_image))
-    assert first == second
+    assert first == second, (
+        "Repeated PE extraction changed its feature contract. Analyzer diagnostics:\\n"
+        f"{caplog.text}"
+    )
     assert list(first) == list(second)  # value *and* key order stable
     assert first, "a valid PE produced an empty vector"
 

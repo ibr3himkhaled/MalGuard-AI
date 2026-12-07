@@ -17,7 +17,8 @@ complement to, not a replacement for, the M4 bounded admission control
 | --- | --- | --- |
 | `MALGUARD_RATE_LIMIT_WINDOW_SECONDS` | 60 | window length |
 | `MALGUARD_RATE_LIMIT_PER_MINUTE` | 600 | authenticated reads, `default` bucket |
-| `MALGUARD_LOGIN_RATE_LIMIT_PER_MINUTE` | 5 | `POST /api/v1/auth/login`, `.../setup` |
+| `MALGUARD_LOGIN_RATE_LIMIT_PER_MINUTE` | 5 | `POST /api/v1/auth/login`, `.../setup`, per source address |
+| `MALGUARD_LOGIN_ACCOUNT_RATE_LIMIT_PER_15_MINUTES` | 20 | Login attempts per normalized username over 15 minutes, independent of source IP |
 | `MALGUARD_UPLOAD_RATE_LIMIT_PER_MINUTE` | 10 | upload and analyze |
 | `MALGUARD_ANALYSIS_RATE_LIMIT_PER_MINUTE` | 10 | analysis submissions |
 | `MALGUARD_REPORT_RATE_LIMIT_PER_MINUTE` | 30 | report generation/download |
@@ -28,6 +29,13 @@ authenticates a human is tight. `/api/v1/health/live` uses the `none` bucket and
 is never limited, so throttling can never make a health check fail.
 
 A non-positive limit disables throttling for that bucket.
+
+A login request must pass both its source-address limit and the account
+limit. The account key is a SHA-256 digest of the trimmed, case-folded username;
+the raw username is not used as a limiter key. A successful login clears that
+account's window. Both buckets are in-memory and process-local, so multiple API
+processes do not share one account budget; use one API process or add a shared
+limiter backend before horizontal scaling.
 
 ## Algorithm
 
