@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import errno
 import hashlib
 import json
 import os
@@ -193,6 +194,33 @@ def _corpus_path(raw: str) -> Path:
     return path if path.is_absolute() else REPO_ROOT / path
 
 
+#: Filesystem errors that mean an *optional* corpus is not reachable from this
+#: checkout. Anything else is a real I/O defect and must not become a skip.
+_UNAVAILABLE_ERRNOS = frozenset(
+    {errno.ENOENT, errno.ENOTDIR, errno.EACCES, errno.EPERM, errno.ENODEV}
+)
+_UNAVAILABLE_WINERRORS = frozenset({2, 3, 5, 53, 433})
+
+
+def _optional_path_exists(raw: str) -> bool:
+    """Whether an optional corpus path is reachable here.
+
+    ``Path.exists()`` returns ``False`` for a missing path but re-raises
+    errors such as Windows' "device does not exist" (WinError 433) when the
+    drive is not mounted. An unreachable optional corpus is unavailable;
+    any *other* filesystem error is a defect and propagates.
+    """
+    try:
+        return _corpus_path(raw).exists()
+    except OSError as exc:
+        if (
+            exc.errno in _UNAVAILABLE_ERRNOS
+            or getattr(exc, "winerror", None) in _UNAVAILABLE_WINERRORS
+        ):
+            return False
+        raise
+
+
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """Skip deployment-dependent tests only where the deployment is absent.
 
@@ -211,7 +239,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         marker = item.get_closest_marker("requires_model_artifacts")
         if marker is not None:
             if marker.args:
-                missing = [p for p in marker.args if not _corpus_path(p).exists()]
+                missing = [p for p in marker.args if not _optional_path_exists(p)]
                 if missing:
                     item.add_marker(
                         pytest.mark.skip(
@@ -224,7 +252,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
                 continue
         corpus = item.get_closest_marker("requires_external_corpus")
         if corpus is not None and corpus.args:
-            missing = [p for p in corpus.args if not _corpus_path(p).exists()]
+            missing = [p for p in corpus.args if not _optional_path_exists(p)]
             if missing:
                 item.add_marker(
                     pytest.mark.skip(
