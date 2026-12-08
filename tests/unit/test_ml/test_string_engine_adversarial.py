@@ -11,6 +11,12 @@ M28 engine and the reference thrember StringExtractor.
 """
 from __future__ import annotations
 
+from malguard.ml.universal_features import _ensure_thrember_signify_compatibility
+
+# The frozen thrember wheel uses legacy Signify names; without the bridge its
+# import fails and this whole module silently collects zero tests.
+_ensure_thrember_signify_compatibility()
+
 try:
     from thrember.features import StringExtractor as ReferenceSE
 except ImportError as exc:

@@ -26,8 +26,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import requires_models
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CORPUS = REPO_ROOT / "datasets" / "ember2024"
 EVIDENCE = REPO_ROOT / "docs" / "audit" / "evidence" / "m9_1" / "cardinality_verification.json"
@@ -71,7 +69,6 @@ def evidence() -> dict:
     return json.loads(EVIDENCE.read_text(encoding="utf-8"))
 
 
-@requires_models
 class TestEvidenceIsComplete:
     def test_covers_every_file(self, evidence):
         assert evidence["summary"]["corpus"]["files"] == 128
@@ -91,6 +88,7 @@ class TestEvidenceIsComplete:
         assert rows == corpus["physical_rows"]
         assert distinct == corpus["distinct_canonical_samples"]
 
+    @requires_corpus
     def test_every_entry_names_a_real_file(self, evidence):
         for entry in evidence["per_file"]:
             assert (CORPUS / entry["file"]).is_file(), entry["file"]
