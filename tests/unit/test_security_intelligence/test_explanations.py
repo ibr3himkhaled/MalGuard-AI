@@ -88,3 +88,68 @@ def test_html_finding_is_not_labelled_ml() -> None:
     finding = SecurityExplainer().explain_findings("a1", None, [evidence]).findings[0]
 
     assert finding.what_it_indicates is None
+
+
+def test_coverage_names_exclusions_instead_of_counting_them_as_completed() -> None:
+    """Unsupported/unconfigured engines are named, not folded into the total."""
+    explanation = SecurityExplainer().explain_findings(
+        "a1",
+        None,
+        [],
+        engine_statuses={
+            "yara": "completed_no_findings",
+            "ioc": "completed_with_findings",
+            "capa": "unsupported_input",
+            "attck": "not_applicable",
+            "misp": "not_configured",
+            "deobfuscator": "disabled",
+        },
+    )
+
+    summary = explanation.technical_summary
+    assert "applicable and configured engines completed: 2 of 2" in summary
+    assert "unsupported for this input: CAPA" in summary
+    assert "not applicable: ATT&CK" in summary
+    assert "not configured: MISP" in summary
+    assert "disabled: Deobfuscation" in summary
+    assert "2 of 6" not in summary
+    assert explanation.missing_evidence == []
+
+
+def test_coverage_keeps_failures_in_the_denominator() -> None:
+    explanation = SecurityExplainer().explain_findings(
+        "a1",
+        None,
+        [],
+        engine_statuses={
+            "yara": "completed_no_findings",
+            "ioc": "timeout",
+            "capa": "not_configured",
+        },
+    )
+
+    assert "applicable and configured engines completed: 1 of 2" in explanation.technical_summary
+    assert "did not complete: IOC=timeout" in explanation.technical_summary
+    assert explanation.missing_evidence == ["IOC: timeout"]
+
+
+def test_not_run_is_a_coverage_gap_not_an_exclusion() -> None:
+    """An applicable engine that never ran stays in the denominator.
+
+    Only engines that could not apply were excluded. Counting ``not_run`` as an
+    exclusion would silently erase a real gap in coverage.
+    """
+    explanation = SecurityExplainer().explain_findings(
+        "a1",
+        None,
+        [],
+        engine_statuses={
+            "yara": "completed_no_findings",
+            "capa": "not_run",
+            "misp": "not_configured",
+        },
+    )
+
+    assert "applicable and configured engines completed: 1 of 2" in explanation.technical_summary
+    assert "did not complete: CAPA=not_run" in explanation.technical_summary
+    assert explanation.missing_evidence == ["CAPA: not_run"]

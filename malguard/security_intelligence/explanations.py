@@ -19,6 +19,25 @@ if TYPE_CHECKING:
     from malguard.security_intelligence.models import Evidence
 
 
+#: Display labels for the engine inventory. Keys are the inventory slugs.
+_ENGINE_LABELS = {
+    "attck": "ATT&CK",
+    "capa": "CAPA",
+    "misp": "MISP",
+    "ioc": "IOC",
+    "yara": "YARA",
+    "deobfuscator": "Deobfuscation",
+}
+
+
+def _engine_label(name: str) -> str:
+    return _ENGINE_LABELS.get(str(name).strip().lower(), str(name))
+
+
+def _engine_labels(names) -> str:
+    return ", ".join(_engine_label(name) for name in sorted(names))
+
+
 @dataclass
 class FeatureAttribution:
     """One feature's contribution to a model prediction."""
@@ -286,39 +305,88 @@ class SecurityExplainer:
             )
         summary = " ".join(summary_parts)
 
-        # Technical summary counts engines that *ran*, not engines that
-        # happened to produce evidence. A completed engine with no findings is
-        # a real result, and the old wording ("0 evidence items from 0
-        # engine(s)") erased it.
+        # Technical summary counts engines that actually applied to this input
+        # and were configured. Unsupported, not-applicable, unconfigured and
+        # disabled engines were never candidates to complete, so they are named
+        # separately instead of inflating the denominator.
         completed_statuses = {
             "completed_with_findings",
             "completed_no_findings",
+        }
+        excluded_statuses = {
+            "unsupported_input",
+            "not_applicable",
+            "not_configured",
+            "disabled",
         }
         statuses = dict(engine_statuses or {})
         completed = sorted(
             engine for engine, status in statuses.items()
             if status in completed_statuses
         )
+        configured = sorted(
+            engine for engine, status in statuses.items()
+            if status not in excluded_statuses
+        )
+        unsupported = sorted(
+            engine for engine, status in statuses.items()
+            if status == "unsupported_input"
+        )
+        not_applicable = sorted(
+            engine for engine, status in statuses.items()
+            if status == "not_applicable"
+        )
+        not_configured = sorted(
+            engine for engine, status in statuses.items()
+            if status == "not_configured"
+        )
+        disabled = sorted(
+            engine for engine, status in statuses.items()
+            if status == "disabled"
+        )
         incomplete = {
             engine: status
             for engine, status in statuses.items()
             if status not in completed_statuses
+            and status not in excluded_statuses
         }
-        total = len(statuses)
-        technical_summary = (
-            f"{len(evidence_list)} evidence item(s); "
-            f"{len(completed)} of {total} applicable engine(s) completed"
-        )
+        if statuses:
+            technical_summary = (
+                f"{len(evidence_list)} evidence item(s); applicable and "
+                f"configured engines completed: {len(completed)} of "
+                f"{len(configured)}"
+            )
+        else:
+            technical_summary = (
+                f"{len(evidence_list)} evidence item(s); no engine statuses "
+                "were recorded"
+            )
         if completed:
-            technical_summary += f" ({', '.join(completed)})"
+            technical_summary += f" ({_engine_labels(completed)})"
+        if unsupported:
+            technical_summary += (
+                f"; unsupported for this input: {_engine_labels(unsupported)}"
+            )
+        if not_applicable:
+            technical_summary += (
+                f"; not applicable: {_engine_labels(not_applicable)}"
+            )
+        if not_configured:
+            technical_summary += (
+                f"; not configured: {_engine_labels(not_configured)}"
+            )
+        if disabled:
+            technical_summary += f"; disabled: {_engine_labels(disabled)}"
         if incomplete:
             rendered = ", ".join(
-                f"{engine}={status}" for engine, status in sorted(incomplete.items())
+                f"{_engine_label(engine)}={status}"
+                for engine, status in sorted(incomplete.items())
             )
-            technical_summary += f"; not completed: {rendered}"
+            technical_summary += f"; did not complete: {rendered}"
 
         missing = [
-            f"{eng}: {status}" for eng, status in sorted(incomplete.items())
+            f"{_engine_label(eng)}: {status}"
+            for eng, status in sorted(incomplete.items())
         ]
 
         return SecurityExplanation(

@@ -62,3 +62,24 @@ def test_no_execution_strings_present_in_result_only():
     assert "eval(" in (r.decoded_content or "")
     # The engine must not execute; success here means we returned text only.
     assert r.status == DeobfuscationStatus.SUCCESS
+
+
+def test_base64_byte_decode_without_usable_text_is_not_a_successful_recovery():
+    """Decoded bytes exist, but they are not recovered script text.
+
+    ``_safe_text`` falls back to latin-1, so any byte blob becomes a string.
+    The result must keep the decode fact (hash and size) while refusing to
+    call it successful text/script recovery.
+    """
+    payload = base64.b64encode(bytes(range(0x80, 0x94))).decode()
+    text = f"$x=[Convert]::FromBase64String('{payload}')"
+    r = DeobfuscationEngine().deobfuscate_content(
+        text, file_type="script", detected_language="powershell"
+    )
+
+    assert r.decoded is True
+    assert r.decoded_usable_text is False
+    assert r.decoded_hash
+    assert r.decoded_size
+    assert r.status != DeobfuscationStatus.SUCCESS
+    assert any("not usable script text" in w for w in r.warnings)
