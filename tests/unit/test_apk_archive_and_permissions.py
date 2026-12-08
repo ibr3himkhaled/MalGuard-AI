@@ -6,15 +6,20 @@ import struct
 import zipfile
 from pathlib import Path
 
+from config.settings import settings
 from malguard.analyzers.apk.archive import (
     inspect_apk_archive,
     shannon_entropy,
 )
 from malguard.analyzers.apk.permissions import (
+    DANGEROUS_PERMISSIONS,
+    PERMISSION_CATEGORIES,
+    PERMISSION_REGISTRY,
+    PROTECTION_LEVELS,
+    classify_permission,
     classify_permissions,
     parse_manifest_permissions,
 )
-from config.settings import settings
 
 
 def _zip(path: Path, entries: list[tuple[str, bytes]], compression=zipfile.ZIP_DEFLATED) -> Path:
@@ -216,7 +221,9 @@ def test_analyzer_exposes_structured_permissions_and_declares_extensions(tmp_pat
     assert report.missing_required_count == 0
 
 
-def test_unparsed_manifest_values_are_marked_as_policy_defaults(tmp_path: Path, monkeypatch) -> None:
+def test_unparsed_manifest_values_are_marked_as_policy_defaults(
+    tmp_path: Path, monkeypatch
+) -> None:
     from malguard.analyzers.apk import features as apk_features
 
     monkeypatch.setattr(apk_features, "_analyze_with_androguard", lambda _path: None)
@@ -350,3 +357,128 @@ def _start_element(tag_index: int, attributes: list[tuple[int, int, int]]) -> by
         0,
     )
     return header + node + attr_ext + attr_bytes
+
+
+def test_platform_protection_levels_drive_classification_not_names() -> None:
+    normal = classify_permission(
+        "android.permission.INTERNET", min_sdk=21, target_sdk=33
+    )
+    dangerous = classify_permission(
+        "android.permission.READ_PHONE_STATE", min_sdk=21, target_sdk=33
+    )
+    restricted = classify_permission(
+        "android.permission.RECEIVE_MMS", min_sdk=21, target_sdk=33
+    )
+    special = classify_permission(
+        "android.permission.WRITE_SETTINGS", min_sdk=21, target_sdk=33
+    )
+    storage = classify_permission(
+        "android.permission.WRITE_EXTERNAL_STORAGE", min_sdk=21, target_sdk=33
+    )
+
+    assert normal.protection_level == "normal"
+    assert normal.dangerous is False
+    assert normal.effective_dangerous is False
+    assert normal.risk_points == 0.0
+
+    assert dangerous.protection_level == "dangerous"
+    assert dangerous.effective_dangerous is True
+    assert dangerous.risk_points == 5.0
+
+    assert restricted.protection_level == "dangerous"
+    assert restricted.restricted is True
+    assert restricted.effective_dangerous is True
+
+    assert special.protection_level == "special_access"
+    assert special.special_access is True
+    assert special.dangerous is False
+
+    # Dangerous by platform classification, but ineffective for this SDK range.
+    assert storage.dangerous is True
+    assert storage.protection_level == "deprecated_or_ineffective"
+    assert storage.effective_dangerous is False
+    assert storage.risk_points == 0.0
+    assert storage.sdk_note
+
+
+def test_unknown_and_custom_permissions_are_preserved_and_unscored() -> None:
+    custom = classify_permission("com.vendor.permission.SPECIAL")
+    unknown = classify_permission("android.permission.NOT_A_REAL_PERMISSION")
+
+    assert custom.custom is True
+    assert custom.risk_category == "custom"
+    assert custom.dangerous is False
+    assert custom.risk_points == 0.0
+    assert custom.rationale
+
+    assert unknown.custom is False
+    assert unknown.risk_category == "unknown"
+    assert unknown.dangerous is False
+    assert unknown.risk_points == 0.0
+    assert unknown.rationale
+
+
+def test_classification_is_deduped_by_full_name_and_keeps_requested_flag() -> None:
+    records = classify_permissions(
+        [
+            "android.permission.CAMERA",
+            "android.permission.CAMERA",
+            "com.vendor.permission.SPECIAL",
+        ],
+        min_sdk=21,
+        target_sdk=33,
+    )
+
+    assert [record.name for record in records] == [
+        "android.permission.CAMERA",
+        "com.vendor.permission.SPECIAL",
+    ]
+    assert all(record.requested is True for record in records)
+    # A manifest declaration never claims a runtime grant.
+    assert all(record.granted is None for record in records)
+
+
+def test_registry_metadata_is_consistent_and_documented() -> None:
+    for name, definition in PERMISSION_REGISTRY.items():
+        assert name.startswith("android.permission.")
+        assert definition.level in PROTECTION_LEVELS
+        assert definition.group
+        assert definition.summary
+    assert set(PERMISSION_CATEGORIES) == set(PERMISSION_REGISTRY)
+    assert PERMISSION_CATEGORIES["android.permission.CAMERA"] == "camera"
+    assert DANGEROUS_PERMISSIONS == {
+        name
+        for name, definition in PERMISSION_REGISTRY.items()
+        if definition.level == "dangerous"
+    }
+
+
+def test_extraction_does_not_count_a_deprecated_request_as_effective(
+    tmp_path: Path,
+) -> None:
+    from malguard.analyzers.apk.analyzer import APKAnalyzer
+
+    manifest = (
+        b'<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+        b'<uses-sdk android:minSdkVersion="21" android:targetSdkVersion="33"/>'
+        b'<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>'
+        b'<uses-permission android:name="android.permission.CAMERA"/>'
+        b"</manifest>"
+    )
+    apk = _zip(
+        tmp_path / "deprecated.apk",
+        [("AndroidManifest.xml", manifest), ("classes.dex", b"dex\n035\x00")],
+    )
+
+    features = APKAnalyzer().extract_features(apk)
+    records = {record["name"]: record for record in features["permission_details"]}
+
+    # The platform still classifies the request as dangerous ...
+    assert records["android.permission.READ_EXTERNAL_STORAGE"]["dangerous"] is True
+    # ... but it grants nothing for this target SDK, so it is not scored.
+    assert (
+        records["android.permission.READ_EXTERNAL_STORAGE"]["risk_category"]
+        == "deprecated_or_ineffective"
+    )
+    assert features["dangerous_permissions"] == 1
+    assert features["dangerous_permission_unbounded"] == 1

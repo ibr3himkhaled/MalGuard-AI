@@ -6,15 +6,19 @@ score, and it silently conflated a manifest declaration with runtime use.
 
 This module reads the manifest declaration (bounded, no extraction) and returns
 one record per unique permission: the full name, a short display name, the
-MalGuard sensitivity category, whether the conservative sensitivity policy
-matches it, whether it is a vendor/custom permission, the SDK context, and the
-``maxSdkVersion`` when the manifest declares one.
+Android protection level for the declared SDK range (normal, dangerous,
+special access/app-op, signature/privileged, deprecated, custom or unknown), the
+platform permission group, the SDK context, and the ``maxSdkVersion`` when the
+manifest declares one. Nothing is inferred from a keyword in the name.
 
 Hard rules:
 
 * A declared permission is **not** evidence that it was granted or used. The
   wording everywhere keeps "declared/requested" distinct from "granted/used".
-* Unknown/custom permission names are preserved, never dropped.
+* Normal permissions are not dangerous and carry no risk points; special-access
+  app-ops are assessed separately from runtime-dialog permissions.
+* Unknown/custom permission names are preserved, never dropped, and never
+  assumed dangerous.
 * Duplicates are removed by full name while keeping manifest order.
 * The parser is bounded: a fixed manifest read limit, chunk-count/offset
   validation, and no extraction to disk. It handles compiled binary AXML and a
@@ -29,56 +33,280 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-#: MalGuard's conservative sensitivity policy. ``INTERNET`` and
-#: ``ACCESS_NETWORK_STATE`` are Android "normal" permissions, but they are kept
-#: here because this repository has always treated them as worth explaining.
-#: The flag is a policy statement, not a claim about Android's runtime grant.
-PERMISSION_CATEGORIES: dict[str, str] = {
-    "android.permission.READ_SMS": "sms",
-    "android.permission.SEND_SMS": "sms",
-    "android.permission.RECEIVE_SMS": "sms",
-    "android.permission.RECEIVE_MMS": "sms",
-    "android.permission.CALL_PHONE": "phone",
-    "android.permission.CALL_PRIVILEGED": "phone",
-    "android.permission.PROCESS_OUTGOING_CALLS": "phone",
-    "android.permission.READ_CALL_LOG": "phone",
-    "android.permission.WRITE_CALL_LOG": "phone",
-    "android.permission.READ_PHONE_STATE": "phone",
-    "android.permission.ANSWER_PHONE_CALLS": "phone",
-    "android.permission.READ_CONTACTS": "contacts",
-    "android.permission.WRITE_CONTACTS": "contacts",
-    "android.permission.GET_ACCOUNTS": "contacts",
-    "android.permission.ACCESS_FINE_LOCATION": "location",
-    "android.permission.ACCESS_COARSE_LOCATION": "location",
-    "android.permission.ACCESS_BACKGROUND_LOCATION": "location",
-    "android.permission.RECORD_AUDIO": "microphone",
-    "android.permission.CAMERA": "camera",
-    "android.permission.INTERNET": "network",
-    "android.permission.ACCESS_NETWORK_STATE": "network",
-    "android.permission.CHANGE_NETWORK_STATE": "network",
-    "android.permission.ACCESS_WIFI_STATE": "network",
-    "android.permission.CHANGE_WIFI_STATE": "network",
-    "android.permission.READ_EXTERNAL_STORAGE": "storage",
-    "android.permission.WRITE_EXTERNAL_STORAGE": "storage",
-    "android.permission.MANAGE_EXTERNAL_STORAGE": "storage",
-    "android.permission.READ_MEDIA_IMAGES": "storage",
-    "android.permission.READ_MEDIA_VIDEO": "storage",
-    "android.permission.READ_MEDIA_AUDIO": "storage",
-    "android.permission.INSTALL_PACKAGES": "packages",
-    "android.permission.DELETE_PACKAGES": "packages",
-    "android.permission.REQUEST_INSTALL_PACKAGES": "packages",
-    "android.permission.REQUEST_DELETE_PACKAGES": "packages",
-    "android.permission.SYSTEM_ALERT_WINDOW": "system",
-    "android.permission.GET_TASKS": "system",
-    "android.permission.BIND_ACCESSIBILITY_SERVICE": "accessibility",
-    "android.permission.PACKAGE_USAGE_STATS": "system",
-    "android.permission.WRITE_SETTINGS": "system",
-    "android.permission.RECEIVE_BOOT_COMPLETED": "system",
-    "android.permission.READ_CALENDAR": "calendar",
-    "android.permission.WRITE_CALENDAR": "calendar",
+#: Android protection levels used by this registry. ``special_access`` is the
+#: app-op form (``signature|appop|pre23|preinstalled`` on the platform); it is
+#: kept separate because it is enabled in Settings, not by a runtime dialog.
+PROTECTION_LEVELS = (
+    "normal",
+    "dangerous",
+    "signature",
+    "signature_or_system",
+    "special_access",
+    "deprecated_or_ineffective",
+    "custom",
+    "unknown",
+)
+
+
+@dataclass(frozen=True)
+class PermissionDefinition:
+    """Platform metadata for one ``android.permission.*`` name.
+
+    ``level`` is the platform protection level from the Android SDK manifest
+    permission reference. ``deprecated_at_target_sdk`` /
+    ``deprecated_at_min_sdk`` model releases where the request stops being
+    honoured, so scoring reflects the declared SDK range instead of guessing
+    from the name.
+    """
+
+    level: str
+    group: str
+    summary: str
+    restricted: bool = False
+    deprecated_at_target_sdk: int | None = None
+    deprecated_at_min_sdk: int | None = None
+    deprecation_note: str | None = None
+
+
+#: The registry. Every entry names a real platform permission and its declared
+#: protection level; nothing is inferred from a keyword in the name.
+PERMISSION_REGISTRY: dict[str, PermissionDefinition] = {
+    # Normal: granted at install, no runtime prompt.
+    "android.permission.INTERNET": PermissionDefinition(
+        "normal", "network", "Open network sockets."
+    ),
+    "android.permission.ACCESS_NETWORK_STATE": PermissionDefinition(
+        "normal", "network", "Read network connectivity state."
+    ),
+    "android.permission.CHANGE_NETWORK_STATE": PermissionDefinition(
+        "normal", "network", "Change network connectivity state."
+    ),
+    "android.permission.ACCESS_WIFI_STATE": PermissionDefinition(
+        "normal", "network", "Read Wi-Fi state."
+    ),
+    "android.permission.CHANGE_WIFI_STATE": PermissionDefinition(
+        "normal", "network", "Change Wi-Fi state."
+    ),
+    "android.permission.RECEIVE_BOOT_COMPLETED": PermissionDefinition(
+        "normal", "system", "Receive the boot-completed broadcast."
+    ),
+    "android.permission.FOREGROUND_SERVICE": PermissionDefinition(
+        "normal", "system", "Run a foreground service."
+    ),
+    "android.permission.VIBRATE": PermissionDefinition(
+        "normal", "device", "Control the vibrator."
+    ),
+    "android.permission.WAKE_LOCK": PermissionDefinition(
+        "normal", "device", "Keep the CPU or screen awake."
+    ),
+    "android.permission.SET_ALARM": PermissionDefinition(
+        "normal", "system", "Set an exact alarm (legacy name)."
+    ),
+    "android.permission.REQUEST_DELETE_PACKAGES": PermissionDefinition(
+        "normal", "packages", "Request deletion of a package."
+    ),
+    "android.permission.QUERY_ALL_PACKAGES": PermissionDefinition(
+        "normal", "packages", "Query installed packages (Play policy restricted).",
+    ),
+    "android.permission.USE_EXACT_ALARM": PermissionDefinition(
+        "normal", "system", "Use exact alarms (API 33+, Play policy restricted)."
+    ),
+    # Dangerous runtime permissions.
+    "android.permission.READ_PHONE_STATE": PermissionDefinition(
+        "dangerous", "phone", "Read phone state and identity."
+    ),
+    "android.permission.READ_PHONE_NUMBERS": PermissionDefinition(
+        "dangerous", "phone", "Read the device phone number."
+    ),
+    "android.permission.CALL_PHONE": PermissionDefinition(
+        "dangerous", "phone", "Place a phone call."
+    ),
+    "android.permission.ANSWER_PHONE_CALLS": PermissionDefinition(
+        "dangerous", "phone", "Answer incoming calls (API 26+)."
+    ),
+    "android.permission.PROCESS_OUTGOING_CALLS": PermissionDefinition(
+        "dangerous",
+        "phone",
+        "Observe/redirect outgoing calls.",
+        deprecated_at_min_sdk=29,
+        deprecation_note="Deprecated in API 29; ignored on Android 10+.",
+    ),
+    "android.permission.RECEIVE_SMS": PermissionDefinition(
+        "dangerous", "sms", "Receive SMS messages.", restricted=True
+    ),
+    "android.permission.READ_SMS": PermissionDefinition(
+        "dangerous", "sms", "Read SMS messages.", restricted=True
+    ),
+    "android.permission.SEND_SMS": PermissionDefinition(
+        "dangerous", "sms", "Send SMS messages.", restricted=True
+    ),
+    "android.permission.RECEIVE_MMS": PermissionDefinition(
+        "dangerous", "sms", "Receive MMS messages.", restricted=True
+    ),
+    "android.permission.READ_CALL_LOG": PermissionDefinition(
+        "dangerous", "phone", "Read the call log.", restricted=True
+    ),
+    "android.permission.WRITE_CALL_LOG": PermissionDefinition(
+        "dangerous", "phone", "Write the call log.", restricted=True
+    ),
+    "android.permission.READ_CONTACTS": PermissionDefinition(
+        "dangerous", "contacts", "Read the contacts provider."
+    ),
+    "android.permission.WRITE_CONTACTS": PermissionDefinition(
+        "dangerous", "contacts", "Write the contacts provider."
+    ),
+    "android.permission.GET_ACCOUNTS": PermissionDefinition(
+        "dangerous", "contacts", "List accounts on the device."
+    ),
+    "android.permission.ACCESS_FINE_LOCATION": PermissionDefinition(
+        "dangerous", "location", "Access precise location."
+    ),
+    "android.permission.ACCESS_COARSE_LOCATION": PermissionDefinition(
+        "dangerous", "location", "Access approximate location."
+    ),
+    "android.permission.ACCESS_BACKGROUND_LOCATION": PermissionDefinition(
+        "dangerous", "location", "Access location while in the background (API 29+)."
+    ),
+    "android.permission.RECORD_AUDIO": PermissionDefinition(
+        "dangerous", "microphone", "Record audio."
+    ),
+    "android.permission.CAMERA": PermissionDefinition(
+        "dangerous", "camera", "Take pictures or record video."
+    ),
+    "android.permission.READ_CALENDAR": PermissionDefinition(
+        "dangerous", "calendar", "Read calendar events."
+    ),
+    "android.permission.WRITE_CALENDAR": PermissionDefinition(
+        "dangerous", "calendar", "Write calendar events."
+    ),
+    "android.permission.POST_NOTIFICATIONS": PermissionDefinition(
+        "dangerous", "notifications", "Post notifications (API 33+ runtime grant)."
+    ),
+    "android.permission.READ_EXTERNAL_STORAGE": PermissionDefinition(
+        "dangerous",
+        "storage",
+        "Read shared storage.",
+        deprecated_at_target_sdk=33,
+        deprecation_note=(
+            "Ignored for apps targeting Android 13+; READ_MEDIA_* replaces it."
+        ),
+    ),
+    "android.permission.WRITE_EXTERNAL_STORAGE": PermissionDefinition(
+        "dangerous",
+        "storage",
+        "Write shared storage.",
+        deprecated_at_target_sdk=30,
+        deprecation_note=(
+            "Scoped storage: has no effect for apps targeting Android 11+ "
+            "(API 30) unless legacy storage is explicitly allowed."
+        ),
+    ),
+    "android.permission.READ_MEDIA_IMAGES": PermissionDefinition(
+        "dangerous", "storage", "Read image media (API 33+)."
+    ),
+    "android.permission.READ_MEDIA_VIDEO": PermissionDefinition(
+        "dangerous", "storage", "Read video media (API 33+)."
+    ),
+    "android.permission.READ_MEDIA_AUDIO": PermissionDefinition(
+        "dangerous", "storage", "Read audio media (API 33+)."
+    ),
+    # Special access / app-op: enabled by the user in system settings.
+    "android.permission.SYSTEM_ALERT_WINDOW": PermissionDefinition(
+        "special_access",
+        "system",
+        "Draw overlays over other apps (app-op).",
+    ),
+    "android.permission.WRITE_SETTINGS": PermissionDefinition(
+        "special_access",
+        "system",
+        "Modify system settings (app-op, not a runtime dialog).",
+    ),
+    "android.permission.PACKAGE_USAGE_STATS": PermissionDefinition(
+        "special_access",
+        "system",
+        "Read app usage statistics (app-op).",
+    ),
+    "android.permission.MANAGE_EXTERNAL_STORAGE": PermissionDefinition(
+        "special_access",
+        "storage",
+        "All-files access (app-op; API 30+).",
+    ),
+    "android.permission.REQUEST_INSTALL_PACKAGES": PermissionDefinition(
+        "special_access",
+        "packages",
+        "Install unknown packages (app-op).",
+    ),
+    "android.permission.SCHEDULE_EXACT_ALARM": PermissionDefinition(
+        "special_access",
+        "system",
+        "Schedule exact alarms (special app access on API 31+).",
+    ),
+    # Signature / privileged: not grantable to ordinary third-party apps.
+    "android.permission.INSTALL_PACKAGES": PermissionDefinition(
+        "signature_or_system", "packages", "Install packages (privileged)."
+    ),
+    "android.permission.DELETE_PACKAGES": PermissionDefinition(
+        "signature_or_system", "packages", "Delete packages (privileged)."
+    ),
+    "android.permission.CALL_PRIVILEGED": PermissionDefinition(
+        "signature_or_system", "phone", "Place privileged calls."
+    ),
+    "android.permission.BIND_ACCESSIBILITY_SERVICE": PermissionDefinition(
+        "signature", "accessibility", "Bind an accessibility service."
+    ),
+    "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE": PermissionDefinition(
+        "signature", "notifications", "Bind a notification listener."
+    ),
+    "android.permission.BIND_VPN_SERVICE": PermissionDefinition(
+        "signature", "system", "Bind a VPN service."
+    ),
+    "android.permission.BIND_DEVICE_ADMIN": PermissionDefinition(
+        "signature", "system", "Bind a device-admin receiver."
+    ),
+    "android.permission.WRITE_SECURE_SETTINGS": PermissionDefinition(
+        "signature_or_system", "system", "Write secure settings."
+    ),
+    "android.permission.READ_PRIVILEGED_PHONE_STATE": PermissionDefinition(
+        "signature_or_system", "phone", "Read privileged phone state."
+    ),
+    "android.permission.GET_TASKS": PermissionDefinition(
+        "signature_or_system",
+        "system",
+        "Deprecated task-listing permission.",
+        deprecated_at_min_sdk=21,
+        deprecation_note="Deprecated in API 21; no longer granted to new apps.",
+    ),
 }
 
-DANGEROUS_PERMISSIONS: frozenset[str] = frozenset(PERMISSION_CATEGORIES)
+#: Backwards-compatible view of the platform "dangerous" level. An entry here is
+#: dangerous by classification, even where a given target SDK makes it
+#: ineffective.
+PERMISSION_CATEGORIES: dict[str, str] = {
+    name: definition.group for name, definition in PERMISSION_REGISTRY.items()
+}
+
+DANGEROUS_PERMISSIONS: frozenset[str] = frozenset(
+    name
+    for name, definition in PERMISSION_REGISTRY.items()
+    if definition.level == "dangerous"
+)
+
+#: Scoring categories. Only ``dangerous_runtime`` and ``special_access`` carry
+#: points; everything else is disclosed without fabricated risk.
+RISK_CATEGORIES = (
+    "dangerous_runtime",
+    "special_access",
+    "normal",
+    "privileged",
+    "deprecated_or_ineffective",
+    "custom",
+    "unknown",
+)
+
+DANGEROUS_POINTS_PER_CAPABILITY = 5.0
+DANGEROUS_POINTS_CAP = 20.0
+SPECIAL_ACCESS_POINTS_PER_CAPABILITY = 5.0
+SPECIAL_ACCESS_POINTS_CAP = 10.0
 
 ANDROID_PERMISSION_PREFIX = "android.permission."
 
@@ -102,7 +330,11 @@ _USES_PERMISSION_TAGS = ("uses-permission", "uses-permission-sdk-23")
 
 @dataclass(frozen=True)
 class PermissionRecord:
-    """One declared permission, with the context needed to explain it."""
+    """One declared permission, with the context needed to explain it.
+
+    A record is a **request** read from the manifest. ``granted`` is always
+    ``None`` here because static inspection cannot observe a runtime grant.
+    """
 
     name: str
     short_name: str
@@ -113,6 +345,18 @@ class PermissionRecord:
     max_sdk_version: int | None = None
     min_sdk: int | None = None
     target_sdk: int | None = None
+    protection_level: str = "unknown"
+    base_protection_level: str = "unknown"
+    effective_dangerous: bool = False
+    special_access: bool = False
+    restricted: bool = False
+    deprecated: bool = False
+    risk_category: str = "unknown"
+    risk_points: float = 0.0
+    rationale: str = ""
+    sdk_note: str | None = None
+    requested: bool = True
+    granted: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -125,6 +369,20 @@ class PermissionRecord:
             "max_sdk_version": self.max_sdk_version,
             "min_sdk": self.min_sdk,
             "target_sdk": self.target_sdk,
+            "protection_level": self.protection_level,
+            "base_protection_level": self.base_protection_level,
+            "effective_dangerous": self.effective_dangerous,
+            "special_access": self.special_access,
+            "restricted": self.restricted,
+            "deprecated": self.deprecated,
+            "risk_category": self.risk_category,
+            "risk_points": self.risk_points,
+            "rationale": self.rationale,
+            "sdk_note": self.sdk_note,
+            "requested": self.requested,
+            # Static inspection never observes a grant; the field exists so a
+            # consumer can never mistake a declaration for a runtime grant.
+            "granted": self.granted,
         }
 
 
@@ -143,6 +401,88 @@ class ManifestPermissions:
     reason: str | None = None
 
 
+def _effective_level(
+    definition: PermissionDefinition,
+    *,
+    min_sdk: int | None,
+    target_sdk: int | None,
+) -> tuple[str, str | None]:
+    """Return the level that applies for this declared SDK range.
+
+    Version gates are only applied when the relevant SDK value is known; an
+    absent ``targetSdkVersion`` keeps the platform-level classification rather
+    than guessing a deprecation.
+    """
+    if (
+        definition.deprecated_at_target_sdk is not None
+        and target_sdk is not None
+        and target_sdk >= definition.deprecated_at_target_sdk
+    ):
+        return "deprecated_or_ineffective", definition.deprecation_note
+    if (
+        definition.deprecated_at_min_sdk is not None
+        and min_sdk is not None
+        and min_sdk >= definition.deprecated_at_min_sdk
+    ):
+        return "deprecated_or_ineffective", definition.deprecation_note
+    return definition.level, None
+
+
+def _risk_category(level: str) -> str:
+    return {
+        "dangerous": "dangerous_runtime",
+        "special_access": "special_access",
+        "normal": "normal",
+        "signature": "privileged",
+        "signature_or_system": "privileged",
+        "deprecated_or_ineffective": "deprecated_or_ineffective",
+        "custom": "custom",
+        "unknown": "unknown",
+    }.get(level, "unknown")
+
+
+def _rationale(
+    definition: PermissionDefinition | None,
+    level: str,
+    sdk_note: str | None,
+) -> str:
+    if definition is None:
+        if level == "custom":
+            return (
+                "Vendor- or app-defined permission: the Android platform does "
+                "not assign it a protection level here, so it is not assumed "
+                "dangerous and scores no points."
+            )
+        return (
+            "Not present in the Android permission registry; classification is "
+            "unknown. It is not assumed dangerous."
+        )
+    base = {
+        "normal": "Platform protection level: normal. Granted at install; not a "
+        "dangerous runtime permission.",
+        "dangerous": "Platform protection level: dangerous (runtime). The user "
+        "must grant it at runtime; a manifest declaration is only a request.",
+        "special_access": "Special app access / app-op. The user enables it in "
+        "system settings; it is not an ordinary runtime dialog.",
+        "signature": "Platform protection level: signature. Not grantable to "
+        "ordinary third-party apps.",
+        "signature_or_system": "Platform protection level: signature or "
+        "privileged. Not grantable to ordinary third-party apps.",
+        "deprecated_or_ineffective": "Deprecated or ineffective for this SDK "
+        "range; declaring it does not grant the capability.",
+    }.get(level, "")
+    if definition.summary:
+        base = f"{definition.summary} {base}"
+    if definition.restricted:
+        base += (
+            " Hard-restricted permission: only the default handler role (or a "
+            "privileged app) can receive it."
+        )
+    if sdk_note:
+        base += f" {sdk_note}"
+    return base
+
+
 def classify_permission(
     name: str,
     *,
@@ -151,23 +491,50 @@ def classify_permission(
     target_sdk: int | None = None,
     source: str = "AndroidManifest.xml",
 ) -> PermissionRecord:
-    """Normalise one permission name and attach its sensitivity policy."""
+    """Normalise one permission name and attach platform classification."""
     full = str(name or "").strip()
     short = full.rsplit(".", 1)[-1] if full else ""
     custom = bool(full) and not full.startswith(ANDROID_PERMISSION_PREFIX)
-    category = PERMISSION_CATEGORIES.get(full)
-    if category is None:
-        category = "custom" if custom else "unknown"
+    definition = PERMISSION_REGISTRY.get(full)
+    if definition is not None:
+        level, sdk_note = _effective_level(
+            definition, min_sdk=min_sdk, target_sdk=target_sdk
+        )
+        group = definition.group
+    elif custom:
+        level, sdk_note, group = "custom", None, "custom"
+    else:
+        level, sdk_note, group = "unknown", None, "unknown"
+
+    risk_category = _risk_category(level)
+    points = {
+        "dangerous_runtime": DANGEROUS_POINTS_PER_CAPABILITY,
+        "special_access": SPECIAL_ACCESS_POINTS_PER_CAPABILITY,
+    }.get(risk_category, 0.0)
     return PermissionRecord(
         name=full,
         short_name=short,
-        category=category,
-        dangerous=full in DANGEROUS_PERMISSIONS,
+        category=group,
+        # ``dangerous`` keeps the platform classification even when this SDK
+        # range makes the request ineffective.
+        dangerous=bool(definition and definition.level == "dangerous"),
         custom=custom,
         source=source,
         max_sdk_version=max_sdk_version,
         min_sdk=min_sdk,
         target_sdk=target_sdk,
+        protection_level=level,
+        base_protection_level=definition.level if definition else level,
+        effective_dangerous=risk_category == "dangerous_runtime",
+        special_access=level == "special_access",
+        restricted=bool(definition and definition.restricted),
+        deprecated=level == "deprecated_or_ineffective",
+        risk_category=risk_category,
+        risk_points=points,
+        rationale=_rationale(definition, level, sdk_note),
+        sdk_note=sdk_note,
+        requested=True,
+        granted=None,
     )
 
 
@@ -427,10 +794,18 @@ def _string_at(strings: list[str], index: int) -> str:
 __all__ = [
     "ANDROID_PERMISSION_PREFIX",
     "DANGEROUS_PERMISSIONS",
+    "DANGEROUS_POINTS_CAP",
+    "DANGEROUS_POINTS_PER_CAPABILITY",
     "MANIFEST_READ_BOUND",
     "ManifestPermissions",
     "PERMISSION_CATEGORIES",
+    "PERMISSION_REGISTRY",
+    "PROTECTION_LEVELS",
+    "PermissionDefinition",
     "PermissionRecord",
+    "RISK_CATEGORIES",
+    "SPECIAL_ACCESS_POINTS_CAP",
+    "SPECIAL_ACCESS_POINTS_PER_CAPABILITY",
     "classify_permission",
     "classify_permissions",
     "parse_manifest_permissions",

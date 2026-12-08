@@ -93,6 +93,8 @@ class TestRiskEngine:
         result = self.engine.compute({"dangerous_permissions": 3}, None)
         assert result.level != "inconclusive"
         assert result.score > 0
-        finding = next(f for f in result.breakdown if f.factor_name == "Dangerous Permissions")
-        assert "3 sensitive permissions" in finding.description
+        finding = next(
+            f for f in result.breakdown if f.factor_name == "Dangerous Runtime Permissions"
+        )
+        assert "3 dangerous runtime permission(s)" in finding.description
         assert "not evidence" in finding.description

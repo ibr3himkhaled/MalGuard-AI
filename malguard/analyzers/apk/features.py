@@ -10,6 +10,7 @@ from malguard.analyzers.apk.archive import (
 from malguard.analyzers.apk.permissions import (
     DANGEROUS_PERMISSIONS,
     PermissionRecord,
+    classify_permission,
     classify_permissions,
     parse_manifest_permissions,
 )
@@ -238,38 +239,38 @@ def _set_permission_features(
     target_sdk: int | None = None,
 ) -> None:
     """Write the deduped, normalised permission structure and its counts."""
-    if min_sdk is not None or target_sdk is not None:
-        records = [
-            PermissionRecord(
-                name=record.name,
-                short_name=record.short_name,
-                category=record.category,
-                dangerous=record.dangerous,
-                custom=record.custom,
-                source=record.source,
-                max_sdk_version=record.max_sdk_version,
-                min_sdk=(
-                    record.min_sdk if record.min_sdk is not None else min_sdk
-                ),
-                target_sdk=(
-                    record.target_sdk
-                    if record.target_sdk is not None
-                    else target_sdk
-                ),
-            )
-            for record in records
-        ]
-    uncertain = [record for record in records if record.max_sdk_version is None]
-    uncertain_count = sum(1 for record in uncertain if record.dangerous)
+    # Re-classify once the SDK values are known: classification (including
+    # deprecation for this SDK range) must not depend on parse order.
+    records = [
+        classify_permission(
+            record.name,
+            max_sdk_version=record.max_sdk_version,
+            min_sdk=record.min_sdk if record.min_sdk is not None else min_sdk,
+            target_sdk=(
+                record.target_sdk
+                if record.target_sdk is not None
+                else target_sdk
+            ),
+            source=record.source,
+        )
+        for record in records
+    ]
     features["permission_count"] = len(records)
     features["num_permissions"] = len(records)
+    # Count by platform level, not by registry membership: a normal permission
+    # is never a dangerous one.
     features["dangerous_permissions"] = sum(
-        1 for record in records if record.dangerous
+        1 for record in records if record.risk_category == "dangerous_runtime"
     )
-    # A dangerous permission with no maxSdkVersion is declared for the whole
-    # supported SDK range. Inverting the set is the exact statement, not a
-    # guess about what the app does with it.
-    features["dangerous_permission_unbounded"] = uncertain_count
+    # A dangerous runtime permission with no maxSdkVersion is declared for the
+    # whole supported SDK range. Inverting the set is the exact statement, not
+    # a guess about what the app does with it.
+    features["dangerous_permission_unbounded"] = sum(
+        1
+        for record in records
+        if record.risk_category == "dangerous_runtime"
+        and record.max_sdk_version is None
+    )
     features["permission_details"] = [record.to_dict() for record in records]
 
 

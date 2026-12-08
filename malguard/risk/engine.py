@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+from malguard.analyzers.apk.permissions import (
+    DANGEROUS_POINTS_CAP,
+    DANGEROUS_POINTS_PER_CAPABILITY,
+    SPECIAL_ACCESS_POINTS_CAP,
+    SPECIAL_ACCESS_POINTS_PER_CAPABILITY,
+)
 from malguard.common.constants import (
     EVIDENCE_MODEL_SIGNAL,
     ML_SIGNAL_MAX_WEIGHT,
@@ -7,6 +13,66 @@ from malguard.common.constants import (
     RiskLevel,
 )
 from malguard.common.types import FeatureVector, MLResult, RiskFinding, RiskResult, Severity
+
+#: Bound on permission evidence rendered into one finding. A manifest may
+#: declare thousands of unique names, or one enormous name; the finding keeps
+#: the count and a representative sample rather than growing with the input.
+_MAX_RENDERED_PERMISSIONS = 12
+_MAX_RENDERED_PERMISSION_CHARS = 120
+
+
+def _permission_bucket(record: dict) -> str:
+    """Return the scoring bucket for one permission record.
+
+    New records carry ``risk_category`` from the platform registry. Legacy
+    stored records only carried ``dangerous``; they are treated as a dangerous
+    runtime claim rather than re-guessing the name, so history is not restated.
+    """
+    bucket = str(record.get("risk_category") or "")
+    if bucket:
+        return bucket
+    if record.get("dangerous"):
+        return "dangerous_runtime"
+    if record.get("custom"):
+        return "custom"
+    return "unknown"
+
+
+def _permission_group_counts(records: list[dict]) -> str:
+    counts: dict[str, int] = {}
+    for record in records:
+        group = str(record.get("category") or "unknown")
+        counts[group] = counts.get(group, 0) + 1
+    return ", ".join(f"{group}={count}" for group, count in sorted(counts.items()))
+
+
+def _render_permission(record: dict) -> str:
+    name = str(record.get("name") or "?")
+    if len(name) > _MAX_RENDERED_PERMISSION_CHARS:
+        name = name[: _MAX_RENDERED_PERMISSION_CHARS - 3] + "..."
+    group = str(record.get("category") or "unknown")
+    text = f"{name} [{group}"
+    level = record.get("protection_level") or record.get("risk_category")
+    if level:
+        text += f", {level}"
+    text += "]"
+    max_sdk = record.get("max_sdk_version")
+    if max_sdk is not None:
+        text += f" (maxSdkVersion={max_sdk})"
+    note = record.get("sdk_note")
+    if note:
+        text += f" ({note})"
+    return text
+
+
+def _render_permissions(records: list[dict]) -> str:
+    rendered = "; ".join(
+        _render_permission(record) for record in records[:_MAX_RENDERED_PERMISSIONS]
+    )
+    omitted = len(records) - _MAX_RENDERED_PERMISSIONS
+    if omitted > 0:
+        rendered += f" (+{omitted} more)"
+    return rendered
 
 
 class RiskEngine:
@@ -303,55 +369,115 @@ class RiskEngine:
             # Structured path: one record per unique declared permission. The
             # count is derived from the records (never from a second count), so
             # a duplicate declaration cannot be scored twice.
-            dangerous = []
-            seen: set[str] = set()
+            unique: dict[str, dict] = {}
             for record in permission_details:
                 if not isinstance(record, dict):
                     continue
                 name = str(record.get("name") or "")
-                if not name or name in seen or not record.get("dangerous"):
-                    continue
-                seen.add(name)
-                dangerous.append(record)
+                if name and name not in unique:
+                    unique[name] = record
+
+            dangerous: list[dict] = []
+            special: list[dict] = []
+            others: list[dict] = []
+            for record in unique.values():
+                bucket = _permission_bucket(record)
+                if bucket == "dangerous_runtime":
+                    dangerous.append(record)
+                elif bucket == "special_access":
+                    special.append(record)
+                else:
+                    others.append(record)
+
             if dangerous:
-                contribution = min(len(dangerous) * 5.0, 20.0)
-                rendered = []
-                for record in dangerous[:8]:
-                    label = str(record.get("name"))
-                    suffix = f" [{record.get('category')}]"
-                    max_sdk = record.get("max_sdk_version")
-                    if max_sdk is not None:
-                        suffix += f" (maxSdkVersion={max_sdk})"
-                    rendered.append(f"{label}{suffix}")
-                if len(dangerous) > 8:
-                    rendered.append(f"(+{len(dangerous) - 8} more)")
+                contribution = min(
+                    len(dangerous) * DANGEROUS_POINTS_PER_CAPABILITY,
+                    DANGEROUS_POINTS_CAP,
+                )
+                groups = _permission_group_counts(dangerous)
                 factors.append(
                     RiskFinding(
-                        factor_name="Dangerous Permissions",
+                        factor_name="Dangerous Runtime Permissions",
                         contribution=round(contribution, 1),
                         description=(
-                            f"Manifest declares {len(dangerous)} sensitive "
-                            f"permission(s), contributing {contribution:.1f} "
-                            "points (5.0 each, capped at 20.0): "
-                            + "; ".join(rendered)
-                            + ". A manifest declaration is not evidence that a "
-                            "permission was granted or used at runtime."
+                            f"Manifest declares {len(dangerous)} dangerous "
+                            "runtime permission(s) needing a runtime grant, "
+                            f"contributing {contribution:.1f} points "
+                            f"({DANGEROUS_POINTS_PER_CAPABILITY:.1f} each, "
+                            f"capped at {DANGEROUS_POINTS_CAP:.1f}); by group: "
+                            f"{groups}: "
+                            + _render_permissions(dangerous)
+                            + ". A manifest declaration is a request, not "
+                            "evidence that a permission was granted or used at "
+                            "runtime."
                         ),
                         severity=Severity.MEDIUM,
                         category="permissions",
                     )
                 )
+
+            if special:
+                contribution = min(
+                    len(special) * SPECIAL_ACCESS_POINTS_PER_CAPABILITY,
+                    SPECIAL_ACCESS_POINTS_CAP,
+                )
+                factors.append(
+                    RiskFinding(
+                        factor_name="Special Access Permissions",
+                        contribution=round(contribution, 1),
+                        description=(
+                            f"Manifest declares {len(special)} special-access "
+                            "permission(s) (app-ops enabled in system settings, "
+                            "not ordinary runtime dialogs), contributing "
+                            f"{contribution:.1f} points "
+                            f"({SPECIAL_ACCESS_POINTS_PER_CAPABILITY:.1f} each, "
+                            f"capped at {SPECIAL_ACCESS_POINTS_CAP:.1f}); by "
+                            f"group: {_permission_group_counts(special)}: "
+                            + _render_permissions(special)
+                            + ". A declaration is not evidence that the user "
+                            "enabled the app-op."
+                        ),
+                        severity=Severity.MEDIUM,
+                        category="permissions",
+                    )
+                )
+
+            if others:
+                # Disclosed, never scored: a normal permission is granted at
+                # install and is not a dangerous capability, and privileged
+                # permissions are not grantable to ordinary apps.
+                factors.append(
+                    RiskFinding(
+                        factor_name="Other Declared Permissions (not scored)",
+                        contribution=0.0,
+                        description=(
+                            f"{len(others)} declared permission(s) carry no "
+                            "risk points under this policy; platform "
+                            "classification shown: "
+                            + _render_permissions(others)
+                            + ". Normal permissions are granted at install and "
+                            "are not dangerous; privileged levels are not "
+                            "grantable to ordinary third-party apps; deprecated "
+                            "requests do not grant the capability."
+                        ),
+                        severity=Severity.LOW,
+                        category="permissions",
+                    )
+                )
         elif isinstance(dangerous_perms, (int, float)) and dangerous_perms > 0:
-            contrib = min(dangerous_perms * 5.0, 20.0)
+            contrib = min(
+                dangerous_perms * DANGEROUS_POINTS_PER_CAPABILITY,
+                DANGEROUS_POINTS_CAP,
+            )
             factors.append(
                 RiskFinding(
-                    factor_name="Dangerous Permissions",
+                    factor_name="Dangerous Runtime Permissions",
                     contribution=round(contrib, 1),
                     description=(
-                        f"Manifest declares {int(dangerous_perms)} sensitive "
-                        "permissions (count only; names unavailable). A manifest "
-                        "declaration is not evidence that a permission was "
-                        "granted or used at runtime."
+                        f"Manifest declares {int(dangerous_perms)} dangerous "
+                        "runtime permission(s) (count only; names unavailable). "
+                        "A manifest declaration is a request, not evidence that "
+                        "a permission was granted or used at runtime."
                     ),
                     severity=Severity.MEDIUM,
                     category="permissions",
