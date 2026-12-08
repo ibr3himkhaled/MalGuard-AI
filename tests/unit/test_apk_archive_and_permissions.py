@@ -359,6 +359,23 @@ def _start_element(tag_index: int, attributes: list[tuple[int, int, int]]) -> by
     return header + node + attr_ext + attr_bytes
 
 
+def test_manifest_parser_does_not_run_whole_program_dex_analysis(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The manifest parser must not pay for a DEX xref build it discards."""
+    from malguard.analyzers.apk import features as apk_features
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("AnalyzeAPK must not be used for manifest features")
+
+    monkeypatch.setattr("androguard.misc.AnalyzeAPK", forbidden)
+    apk = _zip(tmp_path / "axml.apk", [("AndroidManifest.xml", _build_axml())])
+
+    parser = apk_features._analyze_with_androguard(apk)
+
+    assert parser is not None
+
+
 def test_platform_protection_levels_drive_classification_not_names() -> None:
     normal = classify_permission(
         "android.permission.INTERNET", min_sdk=21, target_sdk=33

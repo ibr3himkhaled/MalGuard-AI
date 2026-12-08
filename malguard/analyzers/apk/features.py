@@ -200,7 +200,7 @@ def _analyze_with_androguard(file_path: Path):
     the values androguard alone could have measured as defaults.
     """
     try:
-        from androguard.misc import AnalyzeAPK
+        from androguard.core.apk import APK
     except ImportError:
         logger.warning(
             "androguard not installed; APK permissions come from the bounded "
@@ -208,8 +208,7 @@ def _analyze_with_androguard(file_path: Path):
         )
         return None
     try:
-        a, _, _ = AnalyzeAPK(str(file_path))
-        return a
+        return APK(str(file_path))
     except Exception as e:  # noqa: BLE001 - parser failure is reported as default
         logger.warning(f"androguard failed to parse {file_path}: {e}")
         return None
