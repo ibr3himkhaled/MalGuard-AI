@@ -29,11 +29,13 @@ if ($nodeMajor -lt 22 -or ($nodeMajor -eq 22 -and $nodeMinor -lt 12)) {
 
 Push-Location $FrontendRoot
 try {
-    # Install only when the lockfile changes or the local Vite install is absent.
-    # This avoids a network install on every GUI launch while keeping npm ci
-    # reproducible after dependency updates.
+    # Install only when either package manifest changes or the local Vite
+    # install is absent. This avoids a network install on every GUI launch
+    # while keeping npm ci reproducible after dependency updates.
+    $packageHash = (Get-FileHash -LiteralPath 'package.json' -Algorithm SHA256).Hash
     $lockHash = (Get-FileHash -LiteralPath 'package-lock.json' -Algorithm SHA256).Hash
-    $dependencyStamp = Join-Path 'node_modules' '.malguard-package-lock.sha256'
+    $dependencyFingerprint = $packageHash + ':' + $lockHash
+    $dependencyStamp = Join-Path 'node_modules' '.malguard-package-fingerprint.sha256'
     $viteEntrypoint = Join-Path 'node_modules' 'vite\bin\vite.js'
     $installedLockHash = ''
 
@@ -41,13 +43,13 @@ try {
         $installedLockHash = (Get-Content -LiteralPath $dependencyStamp -Raw).Trim()
     }
 
-    if ($installedLockHash -ne $lockHash -or -not (Test-Path -LiteralPath $viteEntrypoint -PathType Leaf)) {
+    if ($installedLockHash -ne $dependencyFingerprint -or -not (Test-Path -LiteralPath $viteEntrypoint -PathType Leaf)) {
         Write-Host 'Installing frontend dependencies from package-lock.json (npm ci)...'
         & npm ci --no-audit --no-fund
         if ($LASTEXITCODE -ne 0) {
             throw "npm ci failed with exit code $LASTEXITCODE"
         }
-        Set-Content -LiteralPath $dependencyStamp -Value $lockHash -NoNewline -Encoding Ascii
+        Set-Content -LiteralPath $dependencyStamp -Value $dependencyFingerprint -NoNewline -Encoding Ascii
     }
 
     Write-Host 'Building the React console...'
