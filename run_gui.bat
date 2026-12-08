@@ -82,7 +82,7 @@ REM  Clear an inherited rollback switch so this launcher consistently starts
 REM  the current React UI. Other deployment entrypoints keep their rollback.
 set "MALGUARD_FRONTEND_LEGACY="
 echo  Preparing the React console...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\ensure_frontend_build.ps1"
+"%PY%" -X utf8 "%~dp0scripts\ensure_frontend_build.py"
 if errorlevel 1 (
     echo.
     echo  [X] The React console could not be built. Fix the error above and retry.
