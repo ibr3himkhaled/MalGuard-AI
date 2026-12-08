@@ -27,6 +27,16 @@
 # extraction checks when you do. Digest recorded 2026-10-01.
 ARG PYTHON_BASE=python@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e
 
+# Build the React console separately so Node/npm never enter the production
+# runtime image. The lockfile is authoritative and npm ci must stay reproducible.
+FROM node:22-bookworm-slim AS frontend_builder
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+
 # ---------------------------------------------------------------------------
 # stage 1: build the environment
 # ---------------------------------------------------------------------------
@@ -168,6 +178,8 @@ WORKDIR /srv/app
 COPY --from=builder /build/malguard/ /srv/app/malguard/
 COPY --from=builder /build/config/ /srv/app/config/
 COPY alembic.ini pyproject.toml ./
+# Ship the built React SPA at the path resolved by malguard.frontend.spa._dist_dir().
+COPY --from=frontend_builder --chown=10001:10001 /frontend/dist/ /srv/app/frontend/dist/
 ENV PYTHONPATH=/srv/app
 
 # The container runs unprivileged. The directories the process writes to are

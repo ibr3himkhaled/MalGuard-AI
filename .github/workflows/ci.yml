@@ -292,6 +292,25 @@ jobs:
       - name: Build
         id: build_image
         run: docker build -t malguard:ci -f Dockerfile .
+      - name: React console is bundled and registered in the runtime image
+        run: |
+          docker run --rm --entrypoint python malguard:ci -c '
+          from pathlib import Path
+          from fastapi import FastAPI
+          from malguard.frontend.spa import register_spa
+
+          dist = Path("/srv/app/frontend/dist")
+          assert (dist / "index.html").is_file(), "React index.html is missing from the image"
+          assets = dist / "assets"
+          assert assets.is_dir(), "React assets directory is missing from the image"
+          assert any(assets.glob("*.js")), "React JavaScript bundle is missing from the image"
+
+          app = FastAPI()
+          assert register_spa(app), "React SPA routes did not register"
+          paths = {route.path for route in app.routes}
+          assert "/dashboard" in paths and "/login" in paths, paths
+          print("React console assets are present and SPA routes register")
+          '
       - name: The oscrypto OpenSSL 3 patch is applied and self-checking
         run: |
           docker run --rm --entrypoint python \
