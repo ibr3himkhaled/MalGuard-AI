@@ -131,6 +131,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
@@ -139,7 +142,7 @@ jobs:
       - name: Run the same frontend build helper as run_gui.bat
         shell: pwsh
         run: |
-          ./scripts/ensure_frontend_build.ps1
+          python scripts/ensure_frontend_build.py
           if (-not (Test-Path -LiteralPath 'frontend/dist/index.html' -PathType Leaf)) {
             throw 'The Windows GUI launcher did not produce frontend/dist/index.html.'
           }
