@@ -32,7 +32,9 @@ def _run_npm(npm: str, arguments: Sequence[str]) -> None:
     # npm is distributed as npm.cmd on Windows. Batch files require cmd.exe;
     # all arguments here are fixed literals, never user-provided input.
     if os.name == "nt":
-        command = subprocess.list2cmdline([npm, *arguments])
+        # cmd.exe resolves npm.cmd through PATHEXT using the PATH configured
+        # by Node's installer. The command and arguments are fixed constants.
+        command = "npm " + " ".join(arguments)
         subprocess.run(command, cwd=FRONTEND, check=True, shell=True)
     else:
         _run([npm, *arguments], cwd=FRONTEND, label=" ".join(arguments))
