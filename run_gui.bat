@@ -2,10 +2,10 @@
 REM ============================================================================
 REM  MalGuard AI - start the app for GUI testing.
 REM
-REM  There is no separate frontend process. One FastAPI app serves both the JSON
-REM  API and the server-rendered dashboard (Jinja templates plus a compiled
-REM  Tailwind stylesheet mounted at /static), so "backend and frontend" is a
-REM  single command. See malguard/dashboard/routes.py.
+REM  One FastAPI app serves both the JSON API and the compiled React console.
+REM  This launcher builds frontend\dist before starting the server; otherwise
+REM  the app falls back to the legacy Jinja templates.
+REM  Node.js >=22.12.0 and npm are required for the local React build.
 REM
 REM  This script deliberately does NOT migrate the database. server_entry
 REM  force-sets migrate_on_startup=False precisely because a boot-time
@@ -75,7 +75,29 @@ if not exist "%PY%" (
     exit /b 1
 )
 
-REM --- 2. can it start at all? --------------------------------------------
+REM --- 2. build the React console used by the local FastAPI server -----------
+REM  Docker builds this asset in its image. A source-tree launch needs the
+REM  equivalent local build; otherwise register_spa() falls back to Jinja.
+REM  Clear an inherited rollback switch so this launcher consistently starts
+REM  the current React UI. Other deployment entrypoints keep their rollback.
+set "MALGUARD_FRONTEND_LEGACY="
+echo  Preparing the React console...
+"%PY%" -X utf8 "%~dp0scripts\ensure_frontend_build.py"
+if errorlevel 1 (
+    echo.
+    echo  [X] The React console could not be built. Fix the error above and retry.
+    echo.
+    pause
+    exit /b 1
+)
+if not exist "%~dp0frontend\dist\index.html" (
+    echo  [X] frontend\dist\index.html is missing after the build.
+    echo.
+    pause
+    exit /b 1
+)
+
+REM --- 3. can it start at all? --------------------------------------------
 "%PY%" -X utf8 -c "import malguard.api.server" >nul 2>&1
 if errorlevel 1 (
     echo  [X] The app cannot be imported. Try:
@@ -88,7 +110,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-REM --- 3. is the port already taken? ---------------------------------------
+REM --- 4. is the port already taken? ---------------------------------------
 "%PY%" -X utf8 -c "import socket,sys;s=socket.socket();r=s.connect_ex(('127.0.0.1',%PORT%));s.close();sys.exit(0 if r else 1)"
 if errorlevel 1 (
     echo  [!] Something is already listening on port %PORT%.
@@ -98,7 +120,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-REM --- 4. show which database this will open -------------------------------
+REM --- 5. show which database this will open -------------------------------
 REM  A switch being set is not evidence that it took effect, so the resolved
 REM  target is printed rather than assumed. Read the path before trusting it.
 echo  [1/3] Resolved database target and schema status:
@@ -106,7 +128,7 @@ echo.
 "%PY%" -X utf8 -m malguard.api.server_entry --check-only --port %PORT%
 echo.
 
-REM --- 5. is there an account to log in with? ------------------------------
+REM --- 6. is there an account to log in with? ------------------------------
 REM  data\users.json holds the accounts; an empty list is the literal
 REM  '"users": []' with a space after the colon, which is what the search
 REM  matches. With no account there is nothing to sign in to, so the browser
@@ -128,7 +150,7 @@ if defined NEEDSUSER (
     echo.
 )
 
-REM --- 6. a session key, so cookies survive for the life of this window -----
+REM --- 7. a session key, so cookies survive for the life of this window -----
 REM  .env ships MALGUARD_SECRET_KEY empty on purpose; in development the app
 REM  then invents a random key per process and logs that the trade-off was
 REM  taken. Generating one here leaves .env untouched and keeps that quiet, at
@@ -147,11 +169,11 @@ if not defined MALGUARD_SECRET_KEY (
     echo.
 )
 
-REM --- 7. open the browser once the port answers ----------------------------
+REM --- 8. open the browser once the port answers ----------------------------
 start "" /b powershell -NoProfile -WindowStyle Hidden -Command ^
   "for($i=0;$i -lt 120;$i++){try{$c=New-Object Net.Sockets.TcpClient;$c.Connect('127.0.0.1',%PORT%);$c.Close();Start-Process '%HOME_URL%';break}catch{Start-Sleep -Milliseconds 500}}"
 
-REM --- 8. serve -------------------------------------------------------------
+REM --- 9. serve -------------------------------------------------------------
 echo  [3/3] Starting. Your browser opens at:  %HOME_URL%
 echo        Sign in:                          %URL%login
 echo        API docs:                         %URL%docs

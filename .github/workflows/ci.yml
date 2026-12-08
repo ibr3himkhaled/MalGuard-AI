@@ -126,6 +126,27 @@ jobs:
       - name: Build
         run: npm run build
 
+  frontend_windows_launcher:
+    name: Windows GUI launcher React build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Run the same frontend build helper as run_gui.bat
+        shell: pwsh
+        run: |
+          python scripts/ensure_frontend_build.py
+          if (-not (Test-Path -LiteralPath 'frontend/dist/index.html' -PathType Leaf)) {
+            throw 'The Windows GUI launcher did not produce frontend/dist/index.html.'
+          }
+
   alembic:
     name: Alembic
     runs-on: ubuntu-latest
@@ -435,7 +456,7 @@ jobs:
   gate:
     name: Quality gate
     runs-on: ubuntu-latest
-    needs: [lint, types, frontend, frontend_react, alembic, test, coverage, image, dependency_audit]
+    needs: [lint, types, frontend, frontend_react, frontend_windows_launcher, alembic, test, coverage, image, dependency_audit]
     if: always()
     steps:
       - name: Require every job to have succeeded
@@ -445,6 +466,7 @@ jobs:
           TYPES_RESULT: ${{ needs.types.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           FRONTEND_REACT_RESULT: ${{ needs.frontend_react.result }}
+          FRONTEND_WINDOWS_LAUNCHER_RESULT: ${{ needs.frontend_windows_launcher.result }}
           ALEMBIC_RESULT: ${{ needs.alembic.result }}
           TEST_RESULT: ${{ needs.test.result }}
           COVERAGE_RESULT: ${{ needs.coverage.result }}
@@ -464,6 +486,7 @@ jobs:
           check_job types "$TYPES_RESULT"
           check_job frontend "$FRONTEND_RESULT"
           check_job frontend_react "$FRONTEND_REACT_RESULT"
+          check_job frontend_windows_launcher "$FRONTEND_WINDOWS_LAUNCHER_RESULT"
           check_job alembic "$ALEMBIC_RESULT"
           check_job test "$TEST_RESULT"
           check_job coverage "$COVERAGE_RESULT"

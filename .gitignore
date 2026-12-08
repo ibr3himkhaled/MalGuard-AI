@@ -64,6 +64,10 @@ Thumbs.db
 /dist/
 /build/
 
+# React frontend build output and installed JavaScript dependencies
+/frontend/dist/
+/frontend/node_modules/
+
 # Desktop build output and local build logs
 /desktop/target/
 /pyinstaller.log
