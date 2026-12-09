@@ -17,7 +17,7 @@ The documentation tree is grouped by subject. Start with the project [README](..
 - [Frontend](frontend/) and [desktop](desktop/) — client interfaces and desktop packaging.
 - [Design](design/) and [product](product/) — UX and product documentation.
 - [Release](release/) and [reports](reports/) — release notes and project reports.
-- [Current release gate (2026-12-07)](release/2026-12-07_CURRENT_RELEASE_GATE.md) — verified CI snapshot and outstanding Windows acceptance checks.
+- [Current release gate (2026-12-09)](release/2026-12-09_CURRENT_RELEASE_GATE.md) — verified CI snapshot and the executed Windows acceptance record; supersedes the 2026-12-07/2026-12-08 gates.
 - [Historical milestone reports](reports/milestones/README.md) — preserved M30–M49 completion records.
 - [Archived audit evidence](audit/archive/2026-11/README.md) and [quality sign-offs](quality/archive/2026-11/README.md) — historical November 2026 verification.
 - [Archived APK activation report](reports/archive/2026-11/README.md) and [APK acquisition status](datasets/acquisition/README.md) — retained dataset/model evidence.
