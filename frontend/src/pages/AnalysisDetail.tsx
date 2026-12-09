@@ -36,7 +36,7 @@ import { ExplanationPanel } from '@/components/analysis/ExplanationPanel'
 import { AuthenticodePanel } from '@/components/analysis/AuthenticodePanel'
 import { NotRecorded } from '@/components/analysis/NotRecorded'
 import { Disclosure, PanelReveal, Stagger } from '@/components/motion/Primitives'
-import { capitalize, formatBytes, formatPercent } from '@/lib/utils'
+import { capitalize, formatBytes, formatPercent, isCalibratedStatus } from '@/lib/utils'
 
 type ExplanationLocal = {
   base_value: number
@@ -97,7 +97,7 @@ function VerdictHero({ workspace }: { workspace: AnalysisWorkspace }) {
               {result.ml_prediction_status ? ` (${result.ml_prediction_status})` : ''}
             </span>
             <span>
-              {result.ml_calibration_status === 'calibrated' ? 'calibrated' : 'uncalibrated score'}
+              {isCalibratedStatus(result.ml_calibration_status) ? 'calibrated' : 'uncalibrated score'}
             </span>
           </div>
           <div className="mg-gauge">

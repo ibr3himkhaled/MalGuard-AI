@@ -26,10 +26,14 @@ __all__ = [
     "ThresholdConfigurationError",
     "ThresholdDeclaration",
     "calibration_status",
+    "is_calibrated",
     "resolve_threshold",
 ]
 
 ESTIMATOR_DEFAULT_SOURCE = "estimator_default"
+
+#: Prefix of a calibration status that records a real calibration procedure.
+CALIBRATED_PREFIX = "calibrated"
 
 
 class ThresholdConfigurationError(ValueError):
@@ -117,3 +121,16 @@ def calibration_status(provenance: Mapping[str, Any] | None) -> str:
         if method:
             return f"calibrated:{method}"
     return "not_recorded"
+
+
+def is_calibrated(status: str | None) -> bool:
+    """Whether a calibration status names a recorded calibration procedure.
+
+    :func:`calibration_status` returns ``"calibrated:<method>"`` when a
+    procedure is recorded, and ``"not_recorded"`` otherwise. Consumers must
+    test the prefix, not equality with the bare ``"calibrated"``: the method
+    suffix is part of the value, so an equality test silently presents every
+    calibrated model as uncalibrated. This is the single reader of that
+    convention for the API, the PDF report and the dashboard.
+    """
+    return bool(status) and str(status).startswith(CALIBRATED_PREFIX)

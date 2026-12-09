@@ -21,6 +21,7 @@ from malguard.api.schemas import (
 from malguard.common.display import static_analysis, static_analysis_label
 from malguard.common.redaction import redact_paths
 from malguard.common.types import AnalysisResult
+from malguard.ml.threshold import is_calibrated
 
 
 def _severity_value(finding) -> str:
@@ -73,7 +74,7 @@ def _confidence_semantics(ml) -> str | None:
         "probability of the malicious class (the model's positive class); "
         "it is not a threat-severity score"
     )
-    if (ml.calibration_status or "not_recorded") != "calibrated":
+    if not is_calibrated(ml.calibration_status):
         text += (
             "; the value is an uncalibrated model score, not a real-world "
             "likelihood"
