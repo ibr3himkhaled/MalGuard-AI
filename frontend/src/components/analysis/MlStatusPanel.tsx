@@ -62,8 +62,11 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
   let detail: string | null = null
 
   if (result.ml_error) {
-    statusText = 'Inference error'
-    statusTone = 'critical'
+    // An abstention because the input is outside the model's validated domain
+    // is not an inference failure; label it as the deliberate abstention it is.
+    const outOfDomain = /validated domain/i.test(result.ml_error)
+    statusText = outOfDomain ? 'Out of validated domain' : 'Inference error'
+    statusTone = outOfDomain ? 'warning' : 'critical'
     detail = result.ml_error
   } else if (ml_declined) {
     statusText = 'Declined'

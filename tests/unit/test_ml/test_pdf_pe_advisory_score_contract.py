@@ -90,6 +90,14 @@ def test_positive_class_is_the_malicious_class() -> None:
 def test_high_advisory_score_does_not_change_the_static_score() -> None:
     """A report-only malicious prediction contributes nothing to the risk score."""
     high = _advisory_ml(shadow_prediction=1, confidence=0.9891)
+    # The model's real answer is the shadow class; ``prediction`` is the
+    # non-enforcing placeholder. Verify the effective semantics, not the
+    # placeholder, so this test cannot pass by reading prediction=0.
+    assert high.prediction == 0
+    assert high.report_only is True
+    assert high.effective_prediction == 1
+    assert high.prediction_is_advisory is True
+
     features = {"file_size": 1085.0}
     without = risk_engine.compute(features, None)
     with_ml = risk_engine.compute(features, high)

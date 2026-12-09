@@ -65,3 +65,12 @@ repository regression tests that pin these invariants are
   record (`malguard/analyzers/pe/raw_record.py:PARITY_NOTES`); they moved the
   fixture's score by 0.6 percentage points without changing the class.
 - Static analysis is not proof; a low static risk score is not a clean verdict.
+
+## Update 2026-12-09 — the two fixtures are now withheld
+
+Following an independent evaluation (PE: 0.75% FPR on 402 real Windows binaries;
+PDF: 1.10% FPR on 1,001 real documents) both fixtures were confirmed to be
+out-of-distribution synthetic inputs. An applicability-domain gate now withholds
+their score with an explicit reason instead of presenting it. See
+[PDF_PE_APPLICABILITY_DOMAIN.md](PDF_PE_APPLICABILITY_DOMAIN.md). Both models
+remain report-only and enforcement stays disabled.

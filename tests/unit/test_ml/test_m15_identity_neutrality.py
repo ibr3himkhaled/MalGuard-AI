@@ -316,9 +316,11 @@ def test_same_file_two_executions_two_identities_identical_outcomes(
     assert short.risk_result.score == long.risk_result.score
     assert short.risk_result.level == long.risk_result.level
     assert short.risk_result.breakdown == long.risk_result.breakdown
-    # The stub model is advisory, so low static risk stays ``low_risk``: the
-    # point is that both identities get the same outcome, not that it is clean.
-    assert short.verdict == long.verdict == "low_risk"
+    # The fixture is a 1,024-byte synthetic PE: outside the model's validated
+    # domain, so ML is withheld and both identities get the same honest
+    # ``inconclusive`` outcome. The point is that the identity does not change
+    # the result, not that the result is clean.
+    assert short.verdict == long.verdict == "inconclusive"
 
     # -- extraction provenance classes identical
     assert (
