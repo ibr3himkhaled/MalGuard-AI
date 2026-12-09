@@ -1,6 +1,6 @@
 import type { AnalysisWorkspace } from '@/lib/types'
 import { DefinitionList, Panel, StatusBadge } from '@/components/common'
-import { formatPercent } from '@/lib/utils'
+import { formatPercent, isCalibratedStatus } from '@/lib/utils'
 import { enforcementSummary, fallbackSummary } from '@/lib/mlDashboard'
 
 type Tone = 'neutral' | 'success' | 'warning' | 'high' | 'critical' | 'info'
@@ -11,6 +11,7 @@ function capitalise(value: string | null): string {
 }
 
 function calibrationLabel(value: string | null): string {
+  if (isCalibratedStatus(value)) return 'Calibrated'
   if (!value || value === 'not_recorded') return 'Not recorded'
   return capitalise(value)
 }

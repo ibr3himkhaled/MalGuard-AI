@@ -24,6 +24,7 @@ from malguard.ml.capability_view import (
 )
 from malguard.ml.explainability.local_explanation import UNIT_LOG_ODDS
 from malguard.ml.inference import model_capability
+from malguard.ml.threshold import is_calibrated
 from malguard.report import design
 
 
@@ -243,7 +244,7 @@ class ReportGenerator:
                     self.styles["Normal"],
                 )
             )
-            if (result.ml_result.calibration_status or "not_recorded") != "calibrated":
+            if not is_calibrated(result.ml_result.calibration_status):
                 story.append(
                     Paragraph(
                         "This value is an uncalibrated model score, not a real-world "
@@ -270,7 +271,7 @@ class ReportGenerator:
                     "Calibration: "
                     + (
                         "Calibrated"
-                        if result.ml_result.calibration_status == "calibrated"
+                        if is_calibrated(result.ml_result.calibration_status)
                         else "Not recorded"
                     ),
                     self.styles["Normal"],

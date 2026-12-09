@@ -31,3 +31,14 @@ export function formatBytes(value: number | null | undefined): string {
   }
   return `${scaled.toFixed(1)} ${units[unit]}`
 }
+
+/**
+ * Whether a calibration status names a recorded calibration procedure.
+ *
+ * The API emits `"calibrated:<method>"` when a procedure is recorded and
+ * `"not_recorded"` otherwise. Test the prefix, not equality with the bare
+ * `"calibrated"`, or every calibrated model is presented as uncalibrated.
+ */
+export function isCalibratedStatus(status: string | null | undefined): boolean {
+  return typeof status === 'string' && status.startsWith('calibrated')
+}
