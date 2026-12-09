@@ -61,8 +61,27 @@ describe('MlStatusPanel advisory predictions', () => {
     expect(screen.queryByText(/benign/i)).not.toBeInTheDocument()
   })
 
-  it('shows an enforced prediction as enforced, using the same class field', () => {
+  it('labels an out-of-domain abstention as such, not as an inference error', () => {
     render(
+      <MlStatusPanel
+        workspace={workspaceFor({
+          ml_error:
+            "PE input is outside the Win32 model's validated domain: " +
+            '78 non-zero model features and 1024 bytes; the score is withheld.',
+          model_name: null,
+          ml_confidence: null,
+        })}
+      />,
+    )
+
+    expect(screen.getByText('Out of validated domain')).toBeInTheDocument()
+    expect(screen.queryByText('Inference error')).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/outside the Win32 model's validated domain/),
+    ).toBeInTheDocument()
+  })
+
+  it('shows an enforced prediction as enforced, using the same class field', () => {    render(
       <MlStatusPanel
         workspace={workspaceFor({
           ml_prediction: 1,

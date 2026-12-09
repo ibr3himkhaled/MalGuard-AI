@@ -243,11 +243,14 @@ def test_scenario_01_valid_extraction_with_observed_features(
     assert payload["status"] == AnalysisStatus.COMPLETED.value
     saved = analysis_store.get(analysis_id)
     assert saved is not None
-    # The stubbed model is advisory, so the measured low static risk decides:
-    # the analysis completes with a verdict, and the model opinion does not
-    # escalate it to malicious.
-    assert saved.verdict == "low_risk"
-    assert saved.verdict != "malicious"
+    # The fixture is a 1,024-byte synthetic PE: outside the Win32 model's
+    # validated domain, so ML is withheld rather than scored. The analysis still
+    # completes, with an honest inconclusive verdict -- never a false malicious
+    # and never a fabricated benign result -- and the abstention reason is
+    # recorded. This is the domain gate, not a model opinion.
+    assert saved.verdict == "inconclusive"
+    assert saved.verdict not in {"malicious", "benign", "low_risk"}
+    assert saved.ml_error and "validated domain" in saved.ml_error
     assert saved.extraction_provenance["observed_names"] == sorted(
         outcome.features
     )
@@ -508,9 +511,12 @@ def test_scenario_13_diagnostics_failure_keeps_the_analysis(
     assert payload["status"] == AnalysisStatus.COMPLETED.value
     saved = analysis_store.get(analysis_id)
     assert saved is not None
-    # Diagnostics are observability; the evidence-derived outcome is unchanged
-    # (the stubbed model is advisory, so low static risk stays low_risk).
-    assert saved.verdict == "low_risk"
+    # Diagnostics are observability; the evidence-derived outcome is unchanged.
+    # The synthetic 1,024-byte PE is outside the model's validated domain, so ML
+    # is withheld and the honest verdict is inconclusive; the diagnostics crash
+    # changes nothing about that.
+    assert saved.verdict == "inconclusive"
+    assert saved.ml_error and "validated domain" in saved.ml_error
     assert saved.feature_diagnostics is not None
     assert saved.feature_diagnostics["diagnostics_failed"] is True
 
