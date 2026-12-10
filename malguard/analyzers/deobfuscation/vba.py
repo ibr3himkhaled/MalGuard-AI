@@ -53,23 +53,79 @@ def decode(text: str, guard) -> list[tuple[str, str, DeobfuscationStatus, str | 
     return [(f"vba_{tech}" if not tech.startswith("vba_") else tech, out, status, loc, warnings) for tech, out, status, loc, warnings in raw]
 
 
+def _load_parser():
+    """The oletools parser class, or raise :class:`VbaExtractionUnavailable`."""
+    try:
+        from oletools.olevba3 import VBA_Parser
+    except Exception as exc:  # noqa: BLE001 - optional dependency
+        raise VbaExtractionUnavailable("VBA parser library is unavailable") from exc
+    return VBA_Parser
+
+
+def _ooxml_vba_project_present(file_path: Path) -> bool | None:
+    """Whether the OPC package itself carries a VBA project.
+
+    The package is the evidence: a ``vbaProject.bin`` part under the Word,
+    Excel or PowerPoint tree. ``None`` means the package could not be
+    inspected, which is a different answer from "no project".
+    """
+    try:
+        from malguard.analyzers.ooxml.package import inspect_package
+
+        summary = inspect_package(Path(file_path))
+    except Exception:  # noqa: BLE001 - inspection is best effort
+        return None
+    if not summary.package_readable:
+        return None
+    return bool(summary.has_vba_project)
+
+
+def _fallback_without_parser(
+    file_path: Path, *, prefix: str, reason: VbaExtractionUnavailable
+) -> VbaExtraction:
+    """Answer from the package when the parser cannot, else re-raise.
+
+    An OOXML package names its VBA project as a member, so the membership
+    itself answers "is there a project" without the parser. A project that is
+    present but uninspected is reported as present *and* incomplete -- never
+    as source that was not extracted, and never as "no macros".
+    """
+    if prefix == "ooxml":
+        present = _ooxml_vba_project_present(file_path)
+        if present is False:
+            return VbaExtraction(macros_present=False)
+        if present is True:
+            return VbaExtraction(
+                macros_present=True,
+                incomplete_reason=(
+                    "VBA project is present in the package but its source "
+                    f"could not be inspected: {reason}"
+                ),
+            )
+    raise reason
+
+
 def _extract(file_path: Path, *, prefix: str) -> VbaExtraction:
     """Extract VBA source without executing it.
 
-    Raises :class:`VbaExtractionUnavailable` when the parser cannot answer;
-    returns ``macros_present=False`` only when the package itself says there
-    is no VBA project.
+    Raises :class:`VbaExtractionUnavailable` when neither the parser nor the
+    package itself can answer; returns ``macros_present=False`` only when the
+    package says there is no VBA project.
     """
     try:
-        from oletools.olevba3 import VBA_Parser
-    except Exception as exc:
-        raise VbaExtractionUnavailable("VBA parser library is unavailable") from exc
+        VBA_Parser = _load_parser()
+    except VbaExtractionUnavailable as exc:
+        return _fallback_without_parser(file_path, prefix=prefix, reason=exc)
     try:
         parser = VBA_Parser(str(file_path))
-    except Exception as exc:
-        raise VbaExtractionUnavailable(
-            "VBA parser could not open the package"
-        ) from exc
+    except Exception:  # noqa: BLE001 - parser-level open failure
+        return _fallback_without_parser(
+            file_path,
+            prefix=prefix,
+            reason=VbaExtractionUnavailable(
+                "VBA parser could not open the package"
+            ),
+        )
     try:
         try:
             macros_present = bool(parser.detect_vba_macros())

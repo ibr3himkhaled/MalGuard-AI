@@ -3,6 +3,8 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
+import pytest
+
 from malguard.analyzers.deobfuscation import (
     DeobfuscationEngine,
     DeobfuscationLimits,
@@ -151,3 +153,80 @@ def test_vba_language_is_claimed_only_with_extracted_source(
     assert result is not None
     assert result.detected_language == "vba"
     assert result.status is not DeobfuscationStatus.FAILED
+
+
+def _parser_unavailable() -> vba.VbaExtraction:
+    raise vba.VbaExtractionUnavailable("VBA parser library is unavailable")
+
+
+def test_macro_free_package_is_answered_from_the_package_without_a_parser(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(vba, "_load_parser", _parser_unavailable)
+    monkeypatch.setattr(vba, "_ooxml_vba_project_present", lambda _path: False)
+
+    extraction = vba.extract_ooxml_vba(_office_file(tmp_path))
+
+    assert extraction.macros_present is False
+    assert extraction.incomplete_reason is None
+
+
+def test_present_project_without_a_parser_is_present_but_incomplete(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(vba, "_load_parser", _parser_unavailable)
+    monkeypatch.setattr(vba, "_ooxml_vba_project_present", lambda _path: True)
+
+    extraction = vba.extract_ooxml_vba(_office_file(tmp_path))
+
+    assert extraction.macros_present is True
+    assert extraction.incomplete_reason
+
+
+def test_uninspectable_package_still_reports_incomplete(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(vba, "_load_parser", _parser_unavailable)
+    monkeypatch.setattr(vba, "_ooxml_vba_project_present", lambda _path: None)
+
+    with pytest.raises(vba.VbaExtractionUnavailable):
+        vba.extract_ooxml_vba(_office_file(tmp_path))
+
+
+def test_engine_answers_macro_free_package_without_an_error(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import zipfile
+
+    monkeypatch.setattr(vba, "_load_parser", _parser_unavailable)
+    path = tmp_path / "sample.docx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr("word/document.xml", "<w:document/>")
+
+    result = DeobfuscationEngine().deobfuscate_file(path, file_type="ooxml")
+
+    assert result is not None
+    assert result.status is DeobfuscationStatus.NOT_DETECTED
+    assert result.detected_language is None
+    assert result.errors == []
+    assert any("no VBA project" in warning for warning in result.warnings)
+
+
+def test_package_evidence_reads_a_real_ooxml_container(tmp_path: Path) -> None:
+    import zipfile
+
+    plain = tmp_path / "plain.docx"
+    with zipfile.ZipFile(plain, "w") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr("word/document.xml", "<w:document/>")
+    assert vba._ooxml_vba_project_present(plain) is False
+
+    macro = tmp_path / "macro.docm"
+    with zipfile.ZipFile(macro, "w") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr("word/document.xml", "<w:document/>")
+        archive.writestr("word/vbaProject.bin", b"inert fixture")
+    assert vba._ooxml_vba_project_present(macro) is True
+
+    assert vba._ooxml_vba_project_present(tmp_path / "missing.docx") is None
