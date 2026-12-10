@@ -429,6 +429,23 @@ def _ensure_thrember_signify_compatibility() -> None:
             )
         setattr(signed_pe_file, "iter_signed_datas", iterator)
 
+    # Signify 0.9.x returns an iterable, len()-able ``CertificateStore`` from
+    # ``SignedData.certificates``; the frozen thrember wheel slices it
+    # (``certs[:-1]``), which the older list-returning API allowed. Add
+    # indexing over the same underlying certificate list so the Authenticode
+    # stage runs. Certificate identity, order, and the resulting feature values
+    # are unchanged -- only the missing operation is restored.
+    from signify.authenticode.signed_data import CertificateStore
+
+    if "__getitem__" not in CertificateStore.__dict__:
+
+        def _certificate_store_getitem(self, index):
+            return self.data[index]
+
+        # ``setattr`` (not attribute assignment) so static type-checkers do not
+        # treat the class as subscriptable.
+        setattr(CertificateStore, "__getitem__", _certificate_store_getitem)
+
 
 def _get_extractor():
     """Return the process-wide ``thrember`` extractor (imported lazily)."""
