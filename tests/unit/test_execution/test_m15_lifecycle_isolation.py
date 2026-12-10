@@ -383,7 +383,14 @@ def test_optionally_failing_diagnostics_never_fails_the_analysis(
         raise RuntimeError("diagnostics exploded")
 
     monkeypatch.setattr(executor_module, "diagnose_features", _explode)
-    executor = AnalysisExecutor(pool=_ScriptedPool([_ok_outcome({"a": 1.0})]))
+    # The PDF model is withheld when the recorded structure is not validated;
+    # this test isolates the diagnostics failure, so its fixture is a
+    # structurally validated PDF.
+    outcome = _ok_outcome({"a": 1.0})
+    outcome.structural["status"] = "validated"
+    outcome.structural["complete"] = True
+    outcome.structural["downstream_eligible"] = True
+    executor = AnalysisExecutor(pool=_ScriptedPool([outcome]))
     payload = executor._execute(job, _context(analysis_id), _queue())
     assert payload["status"] == AnalysisStatus.COMPLETED.value
     saved = analysis_store.get(analysis_id)
