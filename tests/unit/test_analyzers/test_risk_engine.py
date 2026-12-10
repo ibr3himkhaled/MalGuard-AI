@@ -25,6 +25,37 @@ class TestRiskEngine:
         assert result.score > 0
         assert any(f.factor_name == "High Entropy" for f in result.breakdown)
 
+    def test_compressed_pdf_entropy_is_context_not_packing(self) -> None:
+        result = self.engine.compute(
+            {
+                "entropy": 7.9,
+                "pdf_standard_filter_count": 19,
+                "has_javascript": False,
+                "has_launch_action": False,
+                "has_open_action": False,
+                "has_embedded_files": False,
+            },
+            None,
+        )
+        assert not any(f.factor_name == "High Entropy" for f in result.breakdown)
+        context = [
+            f for f in result.breakdown if f.factor_name == "Compressed PDF Content"
+        ]
+        assert context
+        assert context[0].contribution == 0.0
+        assert result.score == 0.0
+
+    def test_pdf_with_active_content_keeps_the_entropy_signal(self) -> None:
+        result = self.engine.compute(
+            {
+                "entropy": 7.9,
+                "pdf_standard_filter_count": 19,
+                "has_javascript": True,
+            },
+            None,
+        )
+        assert any(f.factor_name == "High Entropy" for f in result.breakdown)
+
     def test_suspicious_apis_increase_risk(self) -> None:
         result = self.engine.compute(
             {"suspicious_api_count": 10},

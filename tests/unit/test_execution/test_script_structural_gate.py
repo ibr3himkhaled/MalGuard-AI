@@ -55,6 +55,30 @@ def test_missing_structural_record_is_withheld() -> None:
 
 def test_other_file_types_are_not_gated_here() -> None:
     assert _reason("pe", {"status": "not_checked"}) is None
+
+
+def test_validated_pdf_is_eligible() -> None:
+    assert (
+        _reason(
+            "pdf",
+            {"status": "validated", "complete": True, "downstream_eligible": True},
+        )
+        is None
+    )
+
+
+def test_recorded_invalid_pdf_structure_withholds_ml() -> None:
+    reason = _reason(
+        "pdf",
+        {"status": "invalid", "complete": True, "downstream_eligible": False},
+    )
+    assert reason is not None
+    assert "pdf structural validation is invalid" in reason
+
+
+def test_pdf_without_a_recorded_structural_result_keeps_historical_behaviour() -> None:
+    # Older records predate the PDF validator; they are not retroactively
+    # withheld. A recorded non-validated state is what gates inference.
     assert _reason("pdf", None) is None
 
 

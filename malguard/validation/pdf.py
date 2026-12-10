@@ -67,8 +67,15 @@ def _validate_classic_xref(
     handle,
     xref_offset: int,
     checks: list[CheckOutcome],
+    *,
+    xref_stm: int | None = None,
 ) -> None:
-    """Validate a classic ``xref`` table at ``xref_offset``. Bounded."""
+    """Validate a classic ``xref`` table at ``xref_offset``. Bounded.
+
+    ``xref_stm`` is a declared ``/XRefStm`` offset from the latest trailer.
+    Hybrid-reference files keep a classic section (often ``0 0``) and defer
+    the entries to an xref stream; that stream is verified here.
+    """
     handle.seek(xref_offset)
     window = handle.read(2 * 1024 * 1024)
     if not window.startswith(b"xref"):
@@ -80,10 +87,19 @@ def _validate_classic_xref(
             )
         )
         return
-    pos = len(b"xref\n")
+
+    def skip_ws(pos: int) -> int:
+        # PDF whitespace includes CR/LF/NUL/space/tab; producers pad the
+        # keyword and subsections with blank lines.
+        while pos < len(window) and window[pos : pos + 1] in b" \t\r\n\x00\x0c":
+            pos += 1
+        return pos
+
+    pos = skip_ws(len(b"xref"))
     subsections = 0
     validated_entries = 0
     while subsections < _MAX_XREF_SUBSECTIONS:
+        pos = skip_ws(pos)
         m = _SUBSECTION_RE.match(window, pos)
         if m is None:
             break
@@ -126,14 +142,41 @@ def _validate_classic_xref(
             )
             return
         pos += (count - scan) * 20  # skipped entries stayed inside the bound
-    if subsections == 0:
+
+    if xref_stm is not None:
+        verified = _xref_stream_wellformed(handle, xref_stm)
         checks.append(
             CheckOutcome(
-                "xref_wellformed",
-                False,
-                "no well-formed xref subsection follows the xref keyword",
+                "xref_stream",
+                verified,
+                (
+                    f"hybrid-reference section defers to a well-formed xref "
+                    f"stream at offset {xref_stm}"
+                    if verified
+                    else f"/XRefStm offset {xref_stm} does not resolve to an "
+                    "xref stream object with /Type/XRef and /Size"
+                ),
             )
         )
+        if not verified:
+            checks.append(
+                CheckOutcome(
+                    "xref_wellformed",
+                    False,
+                    f"declared /XRefStm offset {xref_stm} is not a usable "
+                    "cross-reference stream",
+                )
+            )
+            return
+
+    if subsections == 0:
+        detail = "no well-formed xref subsection follows the xref keyword"
+        if xref_stm is not None:
+            detail = (
+                "xref section declares no subsections; /XRefStm was declared "
+                "but the classic section itself is malformed"
+            )
+        checks.append(CheckOutcome("xref_wellformed", False, detail))
         return
     checks.append(
         CheckOutcome(
@@ -142,6 +185,20 @@ def _validate_classic_xref(
             f"{validated_entries} xref entries validated across {subsections} "
             "subsection(s)",
         )
+    )
+
+
+def _xref_stream_wellformed(handle, offset: int) -> bool:
+    """Whether ``offset`` is an xref stream object with the required dict."""
+    handle.seek(offset)
+    region = handle.read(_STREAM_DICT_BYTES)
+    if _OBJ_RE.match(region) is None:
+        return False
+    return (
+        re.search(rb"/Type[ \t]*/XRef\b", region) is not None
+        and re.search(rb"/Size[ \t]+[0-9]+", region) is not None
+        # PDF's stream keyword carries no leading slash; reject ``endstream``.
+        and re.search(rb"(?<!end)stream\b", region) is not None
     )
 
 
@@ -249,6 +306,19 @@ def _classic_trailer_checks(
                 "document declares /Encrypt; content access requires credentials",
             )
         )
+
+
+def _declared_xref_stream(tail: bytes, startxref_pos: int) -> int | None:
+    """The /XRefStm offset in the latest trailer, if one is declared."""
+    trailer_pos = tail.rfind(b"trailer", 0, startxref_pos)
+    if trailer_pos == -1:
+        return None
+    region = tail[trailer_pos:startxref_pos]
+    match = re.search(rb"/XRefStm[ \t\r\n]+([0-9]+)", region)
+    if match is None:
+        return None
+    value = int(match.group(1))
+    return value if value > 0 else None
 
 
 def validate_pdf(path: Path) -> StructuralValidationResult:
@@ -386,7 +456,14 @@ def validate_pdf(path: Path) -> StructuralValidationResult:
                                 f"points at a classic xref section at offset {xref_offset}",
                             )
                         )
-                        _validate_classic_xref(handle, xref_offset, checks)
+                        _validate_classic_xref(
+                            handle,
+                            xref_offset,
+                            checks,
+                            xref_stm=_declared_xref_stream(
+                                tail, last.start()
+                            ),
+                        )
                         _classic_trailer_checks(tail, last.start(), checks, root_obj)
                     else:
                         checks.append(
