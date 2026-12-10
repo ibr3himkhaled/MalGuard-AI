@@ -1128,25 +1128,29 @@ class AnalysisExecutor:
     ) -> str | None:
         """Reason to withhold ML, or ``None`` when the structure is verified.
 
-        Only ``script`` is gated here. Its dedicated model is a text scorer and
-        the pipeline has no other check that the upload was text before it is
-        handed over. ``VALIDATED`` is the only structural state that means the
-        bytes were verified; every other state (including an absent record)
-        withholds with its own named reason rather than scoring blind.
+        Scripts are gated unconditionally: their dedicated model is a text
+        scorer and nothing else proves the upload was text. PDFs are gated when
+        the worker recorded a structural result and it is not ``VALIDATED``;
+        an absent historical record keeps the prior behaviour. ``VALIDATED`` is
+        the only structural state that means the bytes were verified.
         """
-        if file_type != "script":
+        if file_type not in {"script", "pdf"}:
             return None
         structural = getattr(outcome, "structural", None)
         if not isinstance(structural, dict):
-            return "structural validation not performed; script ML withheld"
+            # Historical records may predate a validator. Script ML cannot run
+            # blind; PDF keeps its prior behaviour when no result was recorded.
+            if file_type == "script":
+                return "structural validation not performed; script ML withheld"
+            return None
         status = str(structural.get("status") or "not_checked")
         complete = bool(structural.get("complete", False))
         eligible = bool(structural.get("downstream_eligible", False))
-        if status == "validated" and eligible:
+        if status == "validated" and (eligible or file_type == "pdf"):
             return None
         return (
-            f"ML inference withheld: script structural validation is {status} "
-            f"(complete={complete}, downstream_eligible={eligible})"
+            f"ML inference withheld: {file_type} structural validation is "
+            f"{status} (complete={complete}, downstream_eligible={eligible})"
         )
 
     def _predict(
@@ -3012,6 +3016,16 @@ class AnalysisExecutor:
                 # selects its own names, so these are extensions, not schema
                 # violations.
                 extended_names = PE_ANALYZER_EXTENSION_NAMES
+            elif file_type == "pdf":
+                from malguard.analyzers.pdf.features import (
+                    PDF_ANALYZER_EXTENSION_NAMES,
+                )
+
+                # JavaScript/launch/form/embedded-file/stream observations are
+                # independent static security evidence outside the 231-feature
+                # model contract. Declaring them extensions keeps them visible
+                # without reporting them as schema violations.
+                extended_names = PDF_ANALYZER_EXTENSION_NAMES
             return diagnose_features(
                 diagnosed,
                 contract=contract,

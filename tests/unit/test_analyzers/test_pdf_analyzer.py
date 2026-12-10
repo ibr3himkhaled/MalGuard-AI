@@ -28,6 +28,27 @@ class TestPDFFeatures:
         assert len(SUSPICIOUS_JS_KEYWORDS) > 10
         assert len(SUSPICIOUS_PDF_KEYWORDS) > 5
 
+    def test_stream_count_excludes_endstream(self, tmp_path: Path) -> None:
+        path = tmp_path / "sample.pdf"
+        path.write_bytes(
+            b"%PDF-1.4\n1 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n"
+        )
+        features = extract_pdf_features(path)
+
+        assert features["num_streams"] == 1
+        assert features["has_encoded_streams"] is False
+        assert features["pdf_standard_filter_count"] == 0
+
+    def test_standard_filter_count_is_context(self, tmp_path: Path) -> None:
+        path = tmp_path / "filtered.pdf"
+        path.write_bytes(
+            b"%PDF-1.7\n1 0 obj\n<< /Filter/FlateDecode /Length 0 >>\n"
+            b"stream\n\nendstream\nendobj\n2 0 obj\n<< /Filter/DCTDecode >>\n"
+        )
+        features = extract_pdf_features(path)
+
+        assert features["pdf_standard_filter_count"] == 2
+
     def test_extract_basic_pdf(self, tmp_path: Path) -> None:
         file_path = tmp_path / "test.pdf"
         content = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n%%EOF"

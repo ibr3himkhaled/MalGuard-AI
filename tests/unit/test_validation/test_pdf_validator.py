@@ -275,3 +275,82 @@ class TestHonestBoundary:
         result = validate_pdf(tmp_path / "does_not_exist.pdf")
         assert result.status is StructuralStatus.INDETERMINATE
         assert result.reason is not None
+
+
+def _build_crlf_pdf(*, blank_line: bool = False) -> bytes:
+    """Classic xref with CRLF line endings (and optional padding blank line)."""
+    buf = bytearray(b"%PDF-1.4\r\n")
+    offsets = {}
+    offsets[1] = _emit(buf, 1, "<< /Type /Catalog /Pages 2 0 R >>")
+    offsets[2] = _emit(buf, 2, "<< /Type /Pages /Kids [] /Count 0 >>")
+    xref_offset = len(buf)
+    buf += b"xref\r\n"
+    if blank_line:
+        buf += b"\r\n"
+    buf += b"0 2\r\n0000000000 65535 f\r\n"
+    for num in (1, 2):
+        buf += f"{offsets[num]:010d} 00000 n\r\n".encode()
+    buf += b"trailer\r\n<< /Size 3 /Root 1 0 R >>\r\nstartxref\r\n"
+    buf += str(xref_offset).encode() + b"\r\n%%EOF\r\n"
+    return bytes(buf)
+
+
+def _build_hybrid_pdf(*, bad_stream: bool = False) -> bytes:
+    """Hybrid-reference section: classic ``0 0`` plus a declared /XRefStm."""
+    buf = bytearray(b"%PDF-1.5\n")
+    offsets = {}
+    offsets[1] = _emit(buf, 1, "<< /Type /Catalog /Pages 2 0 R >>")
+    offsets[2] = _emit(buf, 2, "<< /Type /Pages /Kids [] /Count 0 >>")
+    stream_offset = len(buf)
+    if bad_stream:
+        buf += b"3 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n"
+    else:
+        buf += (
+            b"3 0 obj\n"
+            b"<</Type/XRef/Size 4/W[1 4 2]/Root 1 0 R/Length 0>>\n"
+            b"stream\n\nendstream\nendobj\n"
+        )
+    classic_offset = len(buf)
+    buf += b"xref\r\n0 0\r\ntrailer\r\n"
+    buf += f"<</Size 4/Root 1 0 R/XRefStm {stream_offset}>>\r\n".encode()
+    buf += b"startxref\r\n" + str(classic_offset).encode() + b"\r\n%%EOF\r\n"
+    return bytes(buf)
+
+
+def _build_no_subsection_pdf() -> bytes:
+    buf = bytearray(b"%PDF-1.4\n")
+    _emit(buf, 1, "<< /Type /Catalog /Pages 2 0 R >>")
+    xref_offset = len(buf)
+    buf += b"xref\r\ntrailer\r\n<< /Size 2 /Root 1 0 R >>\r\n"
+    buf += b"startxref\r\n" + str(xref_offset).encode() + b"\r\n%%EOF\r\n"
+    return bytes(buf)
+
+
+class TestRevisionForms:
+    def test_crlf_classic_xref_is_validated(self, pdf_file) -> None:
+        # The reported sample writes ``xref\\r\\n``; assuming ``xref\\n`` made
+        # a valid table look like it had no subsection.
+        result = validate_pdf(pdf_file(_build_crlf_pdf()))
+        assert result.status is StructuralStatus.VALIDATED
+
+    def test_blank_line_after_xref_keyword_is_tolerated(self, pdf_file) -> None:
+        result = validate_pdf(pdf_file(_build_crlf_pdf(blank_line=True)))
+        assert result.status is StructuralStatus.VALIDATED
+
+    def test_hybrid_reference_with_xref_stream_is_validated(self, pdf_file) -> None:
+        result = validate_pdf(pdf_file(_build_hybrid_pdf()))
+        assert result.status is StructuralStatus.VALIDATED
+        assert any(c.name == "xref_stream" and c.passed for c in result.checks)
+
+    def test_hybrid_reference_with_unusable_xref_stream_is_invalid(
+        self, pdf_file
+    ) -> None:
+        result = validate_pdf(pdf_file(_build_hybrid_pdf(bad_stream=True)))
+        assert result.status is StructuralStatus.INVALID
+        assert any(c.name == "xref_stream" and not c.passed for c in result.checks)
+
+    def test_xref_without_subsection_or_stream_is_invalid(self, pdf_file) -> None:
+        result = validate_pdf(pdf_file(_build_no_subsection_pdf()))
+        assert result.status is StructuralStatus.INVALID
+        failed = {c.name for c in result.checks if not c.passed}
+        assert "xref_wellformed" in failed

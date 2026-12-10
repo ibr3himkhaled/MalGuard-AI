@@ -26,6 +26,38 @@ SUSPICIOUS_PDF_KEYWORDS: set[str] = {
     "/AcroForm", "/RichMedia",
 }
 
+#: Standard content filters. A PDF whose whole-file entropy is explained by
+#: these streams is compressed, not packed; the risk engine uses the count as
+#: context instead of treating compression as an obfuscation signal.
+STANDARD_PDF_FILTERS: tuple[bytes, ...] = (
+    b"/FlateDecode",
+    b"/DCTDecode",
+    b"/JPXDecode",
+    b"/CCITTFaxDecode",
+    b"/LZWDecode",
+)
+
+#: Static PDF security observations outside the 231-feature model contract.
+#: They remain independently valuable evidence and must never be reported as
+#: schema violations.
+PDF_ANALYZER_EXTENSION_NAMES: tuple[str, ...] = (
+    "has_acroform",
+    "has_embedded_files",
+    "has_encoded_streams",
+    "has_javascript",
+    "has_launch_action",
+    "has_obfuscated_hex",
+    "has_open_action",
+    "js_size",
+    "num_embedded_files",
+    "num_objects",
+    "num_pages",
+    "num_streams",
+    "num_suspicious_keywords",
+    "pdf_standard_filter_count",
+    "suspicious_js_keywords",
+)
+
 
 def extract_pdf_features(file_path: Path) -> FeatureVector:
     try:
@@ -48,6 +80,7 @@ def extract_pdf_features(file_path: Path) -> FeatureVector:
         "num_pages": 0,
         "entropy": 0.0,
         "has_obfuscated_hex": False,
+        "pdf_standard_filter_count": 0,
         "has_encoded_streams": False,
     }
 
@@ -58,13 +91,16 @@ def extract_pdf_features(file_path: Path) -> FeatureVector:
         return features
 
     features["entropy"] = round(_shannon_entropy(raw), 4)
+    features["pdf_standard_filter_count"] = sum(
+        raw.count(filter_name) for filter_name in STANDARD_PDF_FILTERS
+    )
 
     raw_str = raw.decode("latin-1")
 
     obj_matches = re.findall(r"\b(\d+)\s+(\d+)\s+obj\b", raw_str)
     features["num_objects"] = len(obj_matches)
 
-    stream_matches = re.findall(r"stream\s", raw_str)
+    stream_matches = re.findall(rb"(?<!end)stream\s", raw)
     features["num_streams"] = len(stream_matches)
 
     endstream_matches = re.findall(r"endstream", raw_str)

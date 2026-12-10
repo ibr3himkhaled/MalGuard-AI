@@ -209,6 +209,25 @@ class RiskEngine:
 
         pe = pe_evidence if isinstance(pe_evidence, dict) else {}
         entropy = features.get("entropy", 0)
+        # PDF: whole-file entropy is dominated by standard content filters.
+        # When the document carries no active content, compression is context,
+        # not a packing signal. Unexplained high entropy still uses the generic
+        # rule below.
+        _pdf_filter_count = features.get("pdf_standard_filter_count")
+        pdf_compressed_context = bool(
+            isinstance(_pdf_filter_count, (int, float))
+            and not isinstance(_pdf_filter_count, bool)
+            and _pdf_filter_count > 0
+            and not any(
+                features.get(name)
+                for name in (
+                    "has_javascript",
+                    "has_launch_action",
+                    "has_open_action",
+                    "has_embedded_files",
+                )
+            )
+        )
         if features.get("apk_entropy_basis") == "container":
             # An APK's whole-file entropy is mostly the entropy of a compressed
             # ZIP container. It is preserved for reference but is not a
@@ -255,7 +274,7 @@ class RiskEngine:
                         category="structural",
                     )
                 )
-        elif isinstance(entropy, (int, float)) and entropy > 6.0:
+        elif isinstance(entropy, (int, float)) and entropy > 6.0 and not pdf_compressed_context:
             contrib = min((entropy - 6.0) / 2.0 * 20.0, 20.0)
             # Name the measurements the factor is derived from: whole-file
             # Shannon entropy, plus the highest section entropy when the
@@ -292,6 +311,30 @@ class RiskEngine:
                     contribution=round(contrib, 1),
                     description=detail,
                     severity=Severity.HIGH if entropy > 7.0 else Severity.MEDIUM,
+                    category="structural",
+                )
+            )
+        elif (
+            isinstance(entropy, (int, float))
+            and entropy > 6.0
+            and pdf_compressed_context
+        ):
+            # Compressed PDF content is reported for context with no risk
+            # contribution. This is a category correction, not suppression:
+            # genuine packing indicators (active content, unfiltered high
+            # entropy) still take the generic path.
+            count = int(_pdf_filter_count or 0)
+            factors.append(
+                RiskFinding(
+                    factor_name="Compressed PDF Content",
+                    contribution=0.0,
+                    description=(
+                        f"File entropy is {entropy:.2f}; {count} standard content "
+                        "filter(s) (Flate/JPEG/JPX/CCITT/LZW) explain compressed "
+                        "content. Compression is not packing evidence and does "
+                        "not raise risk by itself."
+                    ),
+                    severity=Severity.LOW,
                     category="structural",
                 )
             )

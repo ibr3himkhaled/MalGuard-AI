@@ -191,3 +191,22 @@ def test_pe_analyzer_extensions_are_not_reported_as_unexpected() -> None:
     assert report.missing_required_count == 0
     assert report.unexpected_count == 0
     assert "unexpected_feature_names" not in report.warnings
+
+
+def test_pdf_static_extensions_are_not_reported_as_unexpected() -> None:
+    from malguard.analyzers.pdf.features import PDF_ANALYZER_EXTENSION_NAMES
+
+    vector = {name: 0.0 for name in UNIVERSAL_SCHEMA.feature_names}
+    vector.update({name: 0 for name in PDF_ANALYZER_EXTENSION_NAMES})
+
+    report = AnalysisExecutor._diagnose(
+        vector,
+        "pdf",
+        None,
+        SimpleNamespace(schema_id=UNIVERSAL_SCHEMA.schema_id),
+    )
+
+    assert report.contract_id == UNIVERSAL_SCHEMA.schema_id
+    assert report.missing_required_count == 0
+    assert report.unexpected_count == 0
+    assert "unexpected_feature_names" not in report.warnings
