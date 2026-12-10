@@ -51,10 +51,60 @@ class WorkerEnrichmentTests(unittest.TestCase):
         enrichment = result["enrichment"]
         self.assertEqual(enrichment["ioc"]["status"], "completed_with_findings")
         self.assertEqual(len(enrichment["ioc"]["iocs"]), 1)
+        # A script is not a capa-supported format, so input compatibility
+        # decides the state even though the binary is also absent here.
+        self.assertEqual(
+            enrichment["capa"]["status"], "unsupported_input"
+        )
+        self.assertEqual(enrichment["deobfuscation"]["status"], "not_detected")
+
+    def test_unsupported_format_is_decided_before_tool_availability(self) -> None:
+        """A format capa cannot read is 'unsupported', not a missing service.
+
+        The binary is absent here, so availability is also False. The input
+        answer must still be unsupported_input and capa must never be invoked.
+        """
+        with mock.patch(
+            "malguard.security_intelligence.capa.runner.CapaRunner.is_available",
+            return_value=False,
+        ), mock.patch(
+            "malguard.security_intelligence.capa.runner.CapaRunner.run",
+            side_effect=AssertionError("capa must not run for an unsupported input"),
+        ):
+            enrichment = worker._enrichment(
+                _job(self.path, "ooxml"), self.path, {}
+            )
+        self.assertEqual(enrichment["capa"]["status"], "unsupported_input")
+        self.assertEqual(enrichment["capa"]["matches"], [])
+
+    def test_supported_format_with_missing_binary_is_unavailable(self) -> None:
+        """A supported format with no binary is a genuine missing service."""
+        with mock.patch(
+            "malguard.security_intelligence.capa.runner.CapaRunner.is_available",
+            return_value=False,
+        ):
+            enrichment = worker._enrichment(_job(self.path, "pe"), self.path, {})
         self.assertEqual(
             enrichment["capa"]["status"], "external_service_unavailable"
         )
-        self.assertEqual(enrichment["deobfuscation"]["status"], "not_detected")
+
+    def test_supported_format_with_binary_invokes_capa(self) -> None:
+        payload = {
+            "status": "completed_no_findings",
+            "matches": [],
+            "error": None,
+            "runtime_ms": 1.0,
+        }
+        with mock.patch(
+            "malguard.security_intelligence.capa.runner.CapaRunner"
+        ) as runner_cls:
+            runner = runner_cls.return_value
+            runner.is_format_supported.return_value = True
+            runner.is_available.return_value = True
+            runner.run.return_value.to_dict.return_value = payload
+            enrichment = worker._enrichment(_job(self.path, "pe"), self.path, {})
+        runner.run.assert_called_once()
+        self.assertEqual(enrichment["capa"]["status"], "completed_no_findings")
 
     def test_engine_failures_are_explicit_not_empty_success(self) -> None:
         frames: list[dict] = []
