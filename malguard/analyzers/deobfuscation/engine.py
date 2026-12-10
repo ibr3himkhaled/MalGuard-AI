@@ -150,20 +150,39 @@ class DeobfuscationEngine:
         result = DeobfuscationResult(
             analysis_id=analysis_id,
             file_type=file_type,
-            detected_language="vba",
+            # Only set once the package itself evidences a VBA project. A
+            # macro-free DOCX must not claim a detected language.
+            detected_language=None,
             original_hash=original_hash,
         )
         start = time.monotonic()
         try:
-            streams = vba.extract_ooxml_vba(file_path) if file_type == "ooxml" else vba.extract_legacy_office_vba(file_path)
+            extraction = (
+                vba.extract_ooxml_vba(file_path)
+                if file_type == "ooxml"
+                else vba.extract_legacy_office_vba(file_path)
+            )
+        except vba.VbaExtractionUnavailable as exc:
+            result.status = DeobfuscationStatus.FAILED
+            result.errors.append(f"vba inspection incomplete: {exc}")
+            result.processing_ms = (time.monotonic() - start) * 1000
+            return result
         except Exception as exc:  # noqa: BLE001
             result.status = DeobfuscationStatus.FAILED
             result.errors.append(f"vba extraction failed: {type(exc).__name__}")
             result.processing_ms = (time.monotonic() - start) * 1000
             return result
-        if not streams:
+        if not extraction.macros_present:
+            result.warnings.append("no VBA project found in the package")
             result.processing_ms = (time.monotonic() - start) * 1000
             return result
+        result.detected_language = "vba"
+        if extraction.incomplete_reason:
+            result.status = DeobfuscationStatus.FAILED
+            result.errors.append(extraction.incomplete_reason)
+            result.processing_ms = (time.monotonic() - start) * 1000
+            return result
+        streams = extraction.streams
 
         # Analyze each macro stream independently with shared limits budget.
         guard = LimitGuard(self.limits)

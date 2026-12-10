@@ -15,8 +15,13 @@ export function formatValue(value: unknown, fallback = '—'): string {
 
 export function formatPercent(value: number | null | undefined, digits = 1): string {
   if (value === null || value === undefined) return '—'
-  const scaled = Math.abs(value) <= 1 ? value * 100 : value
-  return `${scaled.toFixed(digits)}%`
+  const scaled = value * 100
+  if (!Number.isFinite(scaled)) return '—'
+  if (scaled === 0) return '0.0%'
+  const magnitude = Math.abs(scaled)
+  if (magnitude >= 0.1) return `${scaled.toFixed(digits)}%`
+  const decimals = Math.min(12, Math.max(1, 1 - Math.floor(Math.log10(magnitude))))
+  return `${scaled.toFixed(decimals)}%`
 }
 
 export function formatBytes(value: number | null | undefined): string {

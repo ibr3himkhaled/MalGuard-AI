@@ -13,9 +13,10 @@ describe('presentation helpers', () => {
     expect(formatValue(0)).toBe('0')
   })
 
-  it('accepts both ratio and percentage confidence inputs', () => {
+  it('formats model scores as ratios without losing a tiny non-zero value', () => {
     expect(formatPercent(0.875)).toBe('87.5%')
-    expect(formatPercent(87.5)).toBe('87.5%')
+    expect(formatPercent(0.0000078)).toBe('0.00078%')
+    expect(formatPercent(0)).toBe('0.0%')
     expect(formatPercent(null)).toBe('—')
   })
 

@@ -14,7 +14,7 @@ from malguard.api.analysis_store import analysis_store
 from malguard.api.presentation import build_analysis_response
 from malguard.api.routes.health import SERVICE_VERSION
 from malguard.common.constants import ALL_EXTENSIONS, FileType
-from malguard.common.display import outcome_label
+from malguard.common.display import format_score_percent, outcome_label
 from malguard.common.redaction import redact_paths
 from malguard.dashboard.observability import (
     render_safe_consistency,
@@ -103,6 +103,8 @@ templates = Jinja2Templates(directory=str(templates_dir))
 templates.env.globals["csp_nonce"] = csp_nonce
 # One human spelling for an outcome on every template surface.
 templates.env.filters["outcome_label"] = outcome_label
+# Non-zero model scores stay visible even below 0.1%.
+templates.env.filters["score_percent"] = format_score_percent
 
 
 def footer_stats() -> dict:
@@ -337,8 +339,13 @@ def _capability_label(capability) -> str:
 
 def _to_dict(aid: str, r) -> dict:
     confidence = None
+    confidence_display = "—"
     if r.ml_result and r.ml_result.confidence is not None:
-        confidence = round(r.ml_result.confidence * 100, 1)
+        # Keep enough precision that a real but tiny score does not become
+        # 0.0%. The display string applies the same significant-digit rule as
+        # the PDF and the SPA.
+        confidence = round(r.ml_result.confidence * 100, 6)
+        confidence_display = format_score_percent(r.ml_result.confidence)
     return {
         "id": aid,
         "file_name": r.file_name,
@@ -353,6 +360,7 @@ def _to_dict(aid: str, r) -> dict:
         "verdict": r.verdict,
         "is_malicious": r.is_malicious,
         "confidence": confidence,
+        "confidence_display": confidence_display,
         "model_name": r.ml_result.model_name if r.ml_result else None,
         # An analysis with no ML result is not a failed one: unsupported file
         # formats and inactive models both land here, and the UI must say which
@@ -411,14 +419,21 @@ async def dashboard_index(request: Request):
     recent = [_to_dict(aid, r) for aid, r in recent_page.items]
 
     confidences = [
-        r.ml_result.confidence * 100
+        r.ml_result.confidence
         for _, r in recent_page.items
         if r.ml_result and r.ml_result.confidence is not None
     ]
     # Labelled from the recent page only. The previous version averaged over
     # every result ever stored, which made the figure move as history grew and
     # could not be reproduced; the template names the sample size.
-    avg_confidence = round(sum(confidences) / len(confidences), 1) if confidences else None
+    avg_confidence = (
+        sum(confidences) / len(confidences) if confidences else None
+    )
+    avg_confidence_display = (
+        format_score_percent(avg_confidence)
+        if avg_confidence is not None
+        else None
+    )
 
     risk_data = {"low": 0, "medium": 0, "high": 0, "critical": 0}
     for _, r in recent_page.items:
@@ -458,6 +473,7 @@ async def dashboard_index(request: Request):
         {
             "stats": stats,
             "avg_confidence": avg_confidence,
+            "avg_confidence_display": avg_confidence_display,
             "confidence_sample": len(confidences),
             "recent": recent,
             "recent_scope": "your 10 most recent analyses"

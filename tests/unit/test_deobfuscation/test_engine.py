@@ -1,8 +1,14 @@
 from __future__ import annotations
 
 import base64
+from pathlib import Path
 
-from malguard.analyzers.deobfuscation import DeobfuscationEngine, DeobfuscationLimits, DeobfuscationStatus
+from malguard.analyzers.deobfuscation import (
+    DeobfuscationEngine,
+    DeobfuscationLimits,
+    DeobfuscationStatus,
+)
+from malguard.analyzers.deobfuscation import vba
 
 
 def test_powershell_encoded_command_utf16le():
@@ -83,3 +89,65 @@ def test_base64_byte_decode_without_usable_text_is_not_a_successful_recovery():
     assert r.decoded_size
     assert r.status != DeobfuscationStatus.SUCCESS
     assert any("not usable script text" in w for w in r.warnings)
+
+
+def _office_file(tmp_path: Path) -> Path:
+    path = tmp_path / "sample.docx"
+    path.write_bytes(b"inert fixture bytes")
+    return path
+
+
+def test_macro_free_package_does_not_claim_a_detected_language(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        vba,
+        "extract_ooxml_vba",
+        lambda _path: vba.VbaExtraction(macros_present=False),
+    )
+
+    result = DeobfuscationEngine().deobfuscate_file(
+        _office_file(tmp_path), file_type="ooxml"
+    )
+
+    assert result is not None
+    assert result.detected_language is None
+    assert result.status is DeobfuscationStatus.NOT_DETECTED
+    assert any("no VBA project" in warning for warning in result.warnings)
+
+
+def test_inspection_failure_is_not_reported_as_no_macros(
+    tmp_path: Path, monkeypatch
+) -> None:
+    def unavailable(_path: Path) -> vba.VbaExtraction:
+        raise vba.VbaExtractionUnavailable("VBA parser library is unavailable")
+
+    monkeypatch.setattr(vba, "extract_ooxml_vba", unavailable)
+
+    result = DeobfuscationEngine().deobfuscate_file(
+        _office_file(tmp_path), file_type="ooxml"
+    )
+
+    assert result is not None
+    assert result.detected_language is None
+    assert result.status is DeobfuscationStatus.FAILED
+    assert any("inspection incomplete" in error for error in result.errors)
+
+
+def test_vba_language_is_claimed_only_with_extracted_source(
+    tmp_path: Path, monkeypatch
+) -> None:
+    stream = ("ooxml:vba:word/vbaProject.bin:Module1", "Sub AutoOpen()\nEnd Sub")
+    monkeypatch.setattr(
+        vba,
+        "extract_ooxml_vba",
+        lambda _path: vba.VbaExtraction(macros_present=True, streams=(stream,)),
+    )
+
+    result = DeobfuscationEngine().deobfuscate_file(
+        _office_file(tmp_path), file_type="ooxml"
+    )
+
+    assert result is not None
+    assert result.detected_language == "vba"
+    assert result.status is not DeobfuscationStatus.FAILED

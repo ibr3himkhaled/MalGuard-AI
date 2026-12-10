@@ -30,10 +30,10 @@
                the model behind "scored only if confident" makes a refusal look like a
                failure. #}
             {% if result.ml_confidence is not none %}
-            <span class="text-surface-600" title="{{ result.ml_confidence_semantics or '' }}">Model score: <strong class="text-surface-900">{{ (result.ml_confidence * 100)|round(1) }}%</strong> <span class="text-xs text-surface-500">malicious-class probability{% if result.ml_calibration_status and result.ml_calibration_status != 'calibrated' %}, uncalibrated{% endif %}</span></span>
+            <span class="text-surface-600" title="{{ result.ml_confidence_semantics or '' }}">Model score: <strong class="text-surface-900">{{ result.ml_confidence|score_percent }}</strong> <span class="text-xs text-surface-500">malicious-class probability{% if result.ml_calibration_status and result.ml_calibration_status != 'calibrated' %}, uncalibrated{% endif %}</span></span>
             <span class="text-surface-600">Model prediction: <strong class="text-surface-900">{{ result.ml_predicted_class|title if result.ml_predicted_class else 'Not available' }}</strong>{% if result.ml_prediction_status %} <span class="text-xs text-surface-500">({{ result.ml_prediction_status|capitalize }})</span>{% endif %}</span>
             {% if result.ml_threshold is not none %}
-            <span class="text-surface-600">threshold: <strong class="text-surface-900">{{ '%.1f%%'|format(result.ml_threshold * 100) }}</strong></span>
+            <span class="text-surface-600">threshold: <strong class="text-surface-900">{{ result.ml_threshold|score_percent }}</strong></span>
             {% endif %}
             <span class="text-surface-600">Calibration: <strong class="text-surface-900">{% if result.ml_calibration_status == 'calibrated' %}Calibrated{% else %}Not recorded{% endif %}</strong></span>
             <span class="text-surface-600">Enforcement: <strong class="text-surface-900">{% if result.ml_effective_enforcement_mode == 'report_only' %}Report-only{% elif result.ml_effective_enforcement_mode %}Enforced{% else %}Not available{% endif %}</strong></span>
@@ -701,7 +701,12 @@
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
             <div class="space-y-1">
                 <p><span class="text-surface-500">Status:</span> <span class="font-medium text-surface-900">{{ deob.status|replace('_',' ')|title }}</span></p>
+                {% set deob_file_type = deob.file_type or result.file_type %}
+                {% if deob_file_type in ['ooxml', 'legacy_office'] %}
+                <p><span class="text-surface-500">Macro evidence:</span> <span class="font-medium text-surface-900">{% if deob.detected_language == 'vba' %}VBA project confirmed{% elif deob.status == 'failed' %}VBA inspection incomplete{% else %}No VBA project found{% endif %}</span></p>
+                {% else %}
                 <p><span class="text-surface-500">Language:</span> <span class="font-medium text-surface-900">{{ deob.detected_language or 'unknown' }}</span></p>
+                {% endif %}
                 <p><span class="text-surface-500">Obfuscation detected:</span> <span class="font-medium text-surface-900">{{ 'Yes' if deob.obfuscation_detected else 'No' }}</span></p>
                 <p><span class="text-surface-500">Decoded:</span> <span class="font-medium text-surface-900">{{ 'Yes' if deob.decoded else ('Partial' if deob.partially_decoded else 'No') }}</span></p>
                 <p><span class="text-surface-500">Depth reached:</span> <span class="font-medium text-surface-900">{{ deob.depth_reached or 0 }}</span></p>

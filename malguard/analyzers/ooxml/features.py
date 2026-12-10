@@ -18,6 +18,16 @@ from malguard.common.types import FeatureVector
 
 ANALYSIS_MODE_STATIC_HEURISTIC = "static_heuristic"
 
+#: Non-numeric labels carried beside the measurements. They identify how the
+#: package was inspected; none is a model input, so diagnostics must not judge
+#: their string values as feature types.
+OOXML_METADATA_KEYS: tuple[str, ...] = (
+    "analysis_mode",
+    "ooxml_subtype",
+    "ooxml_family",
+    "truncated_reason",
+)
+
 #: Every feature key this extractor can emit, so the observable contract is
 #: enumerable in one place.
 OOXML_FEATURE_KEYS: tuple[str, ...] = (

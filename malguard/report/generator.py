@@ -12,7 +12,12 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, 
 
 from config.settings import settings
 from malguard.common.constants import EVIDENCE_MODEL_SIGNAL
-from malguard.common.display import outcome_label, static_analysis, static_analysis_label
+from malguard.common.display import (
+    format_score_percent,
+    outcome_label,
+    static_analysis,
+    static_analysis_label,
+)
 from malguard.common.redaction import redact_host_paths
 from malguard.common.types import AnalysisResult
 from malguard.common.utils.file_utils import safe_ensure_dir
@@ -209,7 +214,7 @@ class ReportGenerator:
             story.append(
                 Paragraph(
                     f"Model score (probability of the malicious class): "
-                    f"{result.ml_result.confidence:.1%}",
+                    f"{format_score_percent(result.ml_result.confidence)}",
                     self.styles["Normal"],
                 )
             )
@@ -306,7 +311,7 @@ class ReportGenerator:
             if result.ml_result.threshold is not None:
                 story.append(
                     Paragraph(
-                        f"Decision threshold: {result.ml_result.threshold:.1%} "
+                        f"Decision threshold: {format_score_percent(result.ml_result.threshold)} "
                         f"(source: {_text(result.ml_result.threshold_source)}). "
                         "The model score is compared with this frozen threshold; "
                         "it is not a calibrated real-world likelihood.",
@@ -677,9 +682,22 @@ class ReportGenerator:
         story = [Paragraph("Deobfuscation Analysis", self.styles["Heading2"])]
         status = str(deob.get("status") or "not_detected")
         techniques = ", ".join(str(t) for t in (deob.get("techniques_applied") or [])[:8]) or "none"
+        file_type = str(deob.get("file_type") or result.file_type or "")
+        if file_type in {"ooxml", "legacy_office"}:
+            if deob.get("detected_language") == "vba":
+                language_line = "Macro evidence: VBA project confirmed"
+            elif status == "failed":
+                language_line = "Macro evidence: VBA inspection incomplete"
+            else:
+                language_line = "Macro evidence: no VBA project found"
+        else:
+            language_line = (
+                "Detected language: "
+                f"{_text(deob.get('detected_language') or 'unknown')}"
+            )
         for line in [
             f"Status: {_text(status)}",
-            f"Detected language: {_text(deob.get('detected_language') or 'unknown')}",
+            language_line,
             f"Obfuscation detected: {'yes' if deob.get('obfuscation_detected') else 'no'}",
             f"Decoded: {'yes' if deob.get('decoded') else ('partial' if deob.get('partially_decoded') else 'no')}",
             f"Depth reached: {deob.get('depth_reached', 0)}",
@@ -688,8 +706,22 @@ class ReportGenerator:
             story.append(Paragraph(line, self.styles["Normal"]))
         if deob.get("limit_reached"):
             story.append(Paragraph(f"Safety limit reached: {_text(deob.get('limit_reached'))}", self.styles["Normal"]))
-        if deob.get("warnings"):
-            story.append(Paragraph(f"Warnings: {_text('; '.join(str(w) for w in deob.get('warnings')[:3]))}", self.styles["Normal"]))
+        warnings = deob.get("warnings") or []
+        if warnings:
+            story.append(
+                Paragraph(
+                    f"Warnings: {_text('; '.join(str(w) for w in warnings[:3]))}",
+                    self.styles["Normal"],
+                )
+            )
+        errors = deob.get("errors") or []
+        if errors:
+            story.append(
+                Paragraph(
+                    f"Errors: {_text('; '.join(str(e) for e in errors[:3]))}",
+                    self.styles["Normal"],
+                )
+            )
         decoded = deob.get("decoded_content")
         if isinstance(decoded, str) and decoded.strip():
             preview = decoded[:600] + ("… [truncated]" if len(decoded) > 600 else "")

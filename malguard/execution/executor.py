@@ -872,7 +872,11 @@ class AnalysisExecutor:
                     result_fingerprints = None
 
             diagnostics = self._diagnose(
-                features, job.file_type, outcome.extraction, ml_result
+                features,
+                job.file_type,
+                outcome.extraction,
+                ml_result,
+                worker_enrichment=worker_enrichment,
             )
             self._record_diagnostics(trace, diagnostics)
             progress = 6
@@ -2880,7 +2884,14 @@ class AnalysisExecutor:
     # --------------------------------------------------- diagnostics/envelope
 
     @staticmethod
-    def _diagnose(features: dict[str, Any], file_type: str, extraction, ml_result=None):
+    def _diagnose(
+        features: dict[str, Any],
+        file_type: str,
+        extraction,
+        ml_result=None,
+        *,
+        worker_enrichment: dict[str, Any] | None = None,
+    ):
         """Feature-quality diagnostics for one extracted vector.
 
         Read-only over the vector. A diagnostics failure is captured as an
@@ -2891,14 +2902,37 @@ class AnalysisExecutor:
         be reported as 165 "unexpected" names just because the universal
         contract is smaller. When no model ran, the current contract for the
         file type is used as the best available declaration.
+
+        OOXML is scored from a second, format-specific vector built in the
+        worker (``secondary.ooxml``); the analyzer's container vector is a
+        different dict. When a model scored that second vector, diagnostics
+        must describe the vector the model actually saw, or every DOCX report
+        claims 43 required names are missing from a 28-name container dict.
         """
         try:
             contract = None
-            if file_type in _CONTRACT_TYPES:
+            extended_names: tuple[str, ...] | frozenset[str] | None = None
+            diagnosed = features
+            if file_type == "ooxml":
+                from malguard.analyzers.ooxml.features import OOXML_METADATA_KEYS
+
+                # ``analysis_mode``/``ooxml_subtype``/``ooxml_family``/
+                # ``truncated_reason`` are labels, not model inputs. Judging
+                # their string values as feature types manufactures mismatches.
+                extended_names = OOXML_METADATA_KEYS
+                if ml_result is not None:
+                    scored = AnalysisExecutor._scored_ooxml_features(
+                        worker_enrichment
+                    )
+                    if scored is not None:
+                        diagnosed = scored
+                        contract = AnalysisExecutor._diagnostic_contract(
+                            file_type, ml_result
+                        )
+            elif file_type in _CONTRACT_TYPES:
                 contract = AnalysisExecutor._diagnostic_contract(
                     file_type, ml_result
                 )
-            extended_names = None
             if file_type == "apk":
                 from malguard.analyzers.apk.features import (
                     APK_STATIC_FEATURE_NAMES,
@@ -2906,7 +2940,7 @@ class AnalysisExecutor:
 
                 extended_names = APK_STATIC_FEATURE_NAMES
             return diagnose_features(
-                features,
+                diagnosed,
                 contract=contract,
                 extraction=extraction,
                 extended_names=extended_names,
@@ -2914,6 +2948,23 @@ class AnalysisExecutor:
         except Exception as exc:  # noqa: BLE001 - diagnostics, not enforcement
             logger.exception("feature diagnostics failed for this analysis")
             return failed_diagnostics(exc)
+
+    @staticmethod
+    def _scored_ooxml_features(
+        worker_enrichment: dict[str, Any] | None,
+    ) -> dict[str, Any] | None:
+        """The worker-built OOXML vector the dedicated model scored, if any."""
+        if not isinstance(worker_enrichment, dict):
+            return None
+        secondary = worker_enrichment.get("secondary")
+        if not isinstance(secondary, dict):
+            return None
+        section = secondary.get("ooxml")
+        if not isinstance(section, dict):
+            return None
+        key = "pptx_features" if section.get("is_presentationml") else "features"
+        candidate = section.get(key)
+        return candidate if isinstance(candidate, dict) else None
 
     @staticmethod
     def _diagnostic_contract(file_type: str, ml_result=None):

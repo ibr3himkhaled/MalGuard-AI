@@ -8,6 +8,7 @@ spelled one way in the API, another in the dashboard and a third in the PDF.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - import for typing only
@@ -47,6 +48,47 @@ def static_analysis_label(status: str | None) -> str | None:
     return STATIC_ANALYSIS_LABELS.get(str(status or ""))
 
 
+def format_score_percent(value: float | None, digits: int = 1) -> str:
+    """Format a 0..1 model score as a percentage without flattening tiny values.
+
+    ``0.0000078`` is a real measurement, not zero: one decimal place would
+    print ``0.0%`` and read as "no signal". Below 0.1% the value keeps two
+    significant digits instead.
+    """
+    if value is None:
+        return "—"
+    try:
+        scaled = float(value) * 100.0
+    except (TypeError, ValueError):
+        return "—"
+    if not math.isfinite(scaled):
+        return "—"
+    if scaled == 0.0:
+        return "0.0%"
+    magnitude = abs(scaled)
+    if magnitude >= 0.1:
+        return f"{scaled:.{max(0, digits)}f}%"
+    decimals = min(12, max(1, 1 - math.floor(math.log10(magnitude))))
+    return f"{scaled:.{decimals}f}%"
+
+
+def _recorded_structural(result: "AnalysisResult") -> tuple[str | None, str | None]:
+    """Recorded structural status/reason, or ``(None, None)`` when absent."""
+    evidence = result.analysis_evidence
+    if not isinstance(evidence, dict):
+        return None, None
+    sections = evidence.get("sections")
+    if not isinstance(sections, dict):
+        return None, None
+    entry = sections.get("structural")
+    if not isinstance(entry, dict) or entry.get("recorded") is not True:
+        return None, None
+    content = entry.get("content")
+    if not isinstance(content, dict):
+        return None, None
+    return str(content.get("status") or ""), content.get("reason")
+
+
 def static_analysis(result: "AnalysisResult") -> tuple[str, str | None]:
     """Classify the static-analysis evidence recorded on ``result``.
 
@@ -54,6 +96,10 @@ def static_analysis(result: "AnalysisResult") -> tuple[str, str | None]:
     also what an unscored run returns. The extraction provenance is the
     authority for whether features were read, and a populated breakdown always
     wins so real findings are never hidden.
+
+    A recorded structural result that is not ``validated`` also makes the
+    analysis incomplete: extraction can finish while the package structure was
+    never verified, and that must not read as a completed assessment.
     """
     if result.risk_result.breakdown:
         return "findings", None
@@ -87,6 +133,13 @@ def static_analysis(result: "AnalysisResult") -> tuple[str, str | None]:
     if extraction_status != "complete":
         reason = content.get("extraction_error") or (
             f"feature extraction reported '{extraction_status or 'no status'}'"
+        )
+        return "incomplete", str(reason)
+
+    structural_status, structural_reason = _recorded_structural(result)
+    if structural_status is not None and structural_status != "validated":
+        reason = structural_reason or (
+            f"structural validation reported '{structural_status or 'no status'}'"
         )
         return "incomplete", str(reason)
 
