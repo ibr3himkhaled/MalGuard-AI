@@ -243,14 +243,14 @@ def test_scenario_01_valid_extraction_with_observed_features(
     assert payload["status"] == AnalysisStatus.COMPLETED.value
     saved = analysis_store.get(analysis_id)
     assert saved is not None
-    # The fixture is a 1,024-byte synthetic PE: outside the Win32 model's
-    # validated domain, so ML is withheld rather than scored. The analysis still
-    # completes, with an honest inconclusive verdict -- never a false malicious
-    # and never a fabricated benign result -- and the abstention reason is
-    # recorded. This is the domain gate, not a model opinion.
-    assert saved.verdict == "inconclusive"
-    assert saved.verdict not in {"malicious", "benign", "low_risk"}
-    assert saved.ml_error and "validated domain" in saved.ml_error
+    # This matrix stubs the whole ML service, so the applicability gate (which
+    # runs inside InferenceService, before the model) is intentionally bypassed
+    # here and a stubbed advisory result reaches the verdict. The gate itself is
+    # covered by tests/unit/test_ml/test_applicability_domain.py. The point of
+    # this scenario is that a valid extraction reaches inference and yields a
+    # verdict from the advisory model without escalating it.
+    assert saved.verdict == "low_risk"
+    assert saved.verdict != "malicious"
     assert saved.extraction_provenance["observed_names"] == sorted(
         outcome.features
     )
@@ -512,11 +512,9 @@ def test_scenario_13_diagnostics_failure_keeps_the_analysis(
     saved = analysis_store.get(analysis_id)
     assert saved is not None
     # Diagnostics are observability; the evidence-derived outcome is unchanged.
-    # The synthetic 1,024-byte PE is outside the model's validated domain, so ML
-    # is withheld and the honest verdict is inconclusive; the diagnostics crash
-    # changes nothing about that.
-    assert saved.verdict == "inconclusive"
-    assert saved.ml_error and "validated domain" in saved.ml_error
+    # (This matrix stubs the ML service, so the applicability gate is bypassed
+    # here; the diagnostics crash still changes nothing about the verdict.)
+    assert saved.verdict == "low_risk"
     assert saved.feature_diagnostics is not None
     assert saved.feature_diagnostics["diagnostics_failed"] is True
 

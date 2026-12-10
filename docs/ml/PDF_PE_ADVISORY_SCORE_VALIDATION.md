@@ -68,9 +68,11 @@ repository regression tests that pin these invariants are
 
 ## Update 2026-12-09 — the two fixtures are now withheld
 
-Following an independent evaluation (PE: 0.75% FPR on 402 real Windows binaries;
-PDF: 1.10% FPR on 1,001 real documents) both fixtures were confirmed to be
-out-of-distribution synthetic inputs. An applicability-domain gate now withholds
-their score with an explicit reason instead of presenting it. See
-[PDF_PE_APPLICABILITY_DOMAIN.md](PDF_PE_APPLICABILITY_DOMAIN.md). Both models
+Following an independent evaluation (PE: **0.25% real benign FPR, 1/400**, 95%
+Wilson CI 0.044%–1.40% on 400 real Windows binaries — the two synthetic fixtures
+are counted separately, giving a 3/402 ≈ 0.746% diagnostic rate that is *not* the
+real-world FPR; PDF: 1.10% FPR on 1,001 real documents) both fixtures were
+confirmed to be out-of-distribution synthetic inputs. An applicability-domain
+gate now withholds their score with an explicit reason instead of presenting it.
+See [PDF_PE_APPLICABILITY_DOMAIN.md](PDF_PE_APPLICABILITY_DOMAIN.md). Both models
 remain report-only and enforcement stays disabled.

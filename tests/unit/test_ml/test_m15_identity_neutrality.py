@@ -316,11 +316,10 @@ def test_same_file_two_executions_two_identities_identical_outcomes(
     assert short.risk_result.score == long.risk_result.score
     assert short.risk_result.level == long.risk_result.level
     assert short.risk_result.breakdown == long.risk_result.breakdown
-    # The fixture is a 1,024-byte synthetic PE: outside the model's validated
-    # domain, so ML is withheld and both identities get the same honest
-    # ``inconclusive`` outcome. The point is that the identity does not change
-    # the result, not that the result is clean.
-    assert short.verdict == long.verdict == "inconclusive"
+    # This test stubs the ML service, so the applicability gate is bypassed and
+    # the stub's advisory benign result reaches the verdict. The point is that
+    # the execution identity does not change the outcome, not what it is.
+    assert short.verdict == long.verdict == "low_risk"
 
     # -- extraction provenance classes identical
     assert (
