@@ -14,6 +14,22 @@ if TYPE_CHECKING:
 
 logger = get_logger("pe_features")
 
+#: Static PE analyzer outputs that sit outside the PE/hybrid model contract.
+#: They are deliberate measurements (histogram, header/signature indicators,
+#: entropy aggregates, suspicious-API count), never model inputs, so feature
+#: diagnostics must report them as declared extensions rather than as
+#: "unexpected" schema violations.
+PE_ANALYZER_EXTENSION_NAMES: tuple[str, ...] = (
+    *(f"byte_histogram_{i}" for i in range(16)),
+    "has_debug",
+    "has_relocation",
+    "has_signature",
+    "has_tls_callbacks",
+    "section_max_entropy",
+    "section_min_entropy",
+    "suspicious_api_count",
+)
+
 SUSPICIOUS_APIS: set[str] = {
     "CreateRemoteThread", "WriteProcessMemory", "ReadProcessMemory",
     "VirtualAllocEx", "VirtualProtectEx", "CreateProcess",

@@ -211,3 +211,102 @@ def test_an_ambiguous_identity_keeps_the_prediction_but_not_a_verdict() -> None:
     assert "registry_identity_ambiguous" in response.ml_enforcement_reason
     assert response.verdict == "suspicious"
     assert response.is_malicious is None
+
+
+def test_an_ambiguous_identity_is_withheld_by_the_prediction_boundary() -> None:
+    """The predictor must not return a scored result for an ambiguous identity.
+
+    ``_govern_ml_result`` annotates the reason; the executor's prediction
+    boundary then discards the result entirely, so no probability and no SHAP
+    explanation is ever presented.
+    """
+    from malguard.execution.executor import AnalysisExecutor
+
+    governed = _governed(
+        _record(is_active=True, experimental=False, enforcement_approved=True),
+        _record(is_active=True, report_only=True),
+    )
+
+    assert AnalysisExecutor._withhold_ambiguous_identity(governed) is None
+    assert AnalysisExecutor._withhold_ambiguous_identity(
+        _governed(_record(is_active=True, report_only=True), None)
+    ) is not None
+
+
+def test_a_different_artifact_reusing_the_identity_does_not_make_it_ambiguous() -> None:
+    """Production first; a different digest is a different candidate."""
+    production = ModelRecord(
+        name=NAME,
+        version=VERSION,
+        model_type="lightgbm",
+        target_analyzer="pe",
+        model=object(),
+        feature_names=[],
+        provenance={"artifact_sha256": "a" * 64},
+        sidecar={
+            "is_active": True,
+            "experimental": False,
+            "enforcement_approved": True,
+        },
+    )
+    experimental = ModelRecord(
+        name=NAME,
+        version=VERSION,
+        model_type="lightgbm",
+        target_analyzer="pe",
+        model=object(),
+        feature_names=[],
+        provenance={"artifact_sha256": "b" * 64},
+        sidecar={"is_active": False, "report_only": True},
+    )
+
+    governed = _executor(production, experimental)._govern_ml_result(
+        MLResult(
+            prediction=1,
+            confidence=0.93,
+            model_name=NAME,
+            model_version=VERSION,
+        )
+    )
+
+    assert "registry_identity_ambiguous" not in governed.enforcement_reason
+    assert governed.enforcement_eligible is True
+
+
+def test_an_unknown_digest_still_fails_closed_as_ambiguous() -> None:
+    production = ModelRecord(
+        name=NAME,
+        version=VERSION,
+        model_type="lightgbm",
+        target_analyzer="pe",
+        model=object(),
+        feature_names=[],
+        provenance={"artifact_sha256": "a" * 64},
+        sidecar={
+            "is_active": True,
+            "experimental": False,
+            "enforcement_approved": True,
+        },
+    )
+    experimental = ModelRecord(
+        name=NAME,
+        version=VERSION,
+        model_type="lightgbm",
+        target_analyzer="pe",
+        model=object(),
+        feature_names=[],
+        provenance={},
+        sidecar={"is_active": True, "report_only": True},
+    )
+
+    governed = _executor(production, experimental)._govern_ml_result(
+        MLResult(
+            prediction=1,
+            confidence=0.93,
+            model_name=NAME,
+            model_version=VERSION,
+        )
+    )
+
+    assert "registry_identity_ambiguous" in governed.enforcement_reason
+    assert governed.enforcement_eligible is False

@@ -142,6 +142,32 @@ def test_supported_format_with_missing_engine_stays_partial():
     assert assessment.evidence_coverage == "partial"
 
 
+def test_pe_inventory_has_no_deobfuscation_slot():
+    """PE never runs deobfuscation, so the slot must not be in its inventory.
+
+    Counting a slot policy never invokes made an otherwise complete PE run
+    look partial. Scripts are still deobfuscated and keep the slot.
+    """
+    from malguard.security_intelligence.models import ENGINE_INVENTORY, applicable_engines
+
+    pe = applicable_engines("pe")
+    assert "deobfuscator" not in pe
+    assert set(pe) == set(ENGINE_INVENTORY) - {"deobfuscator"}
+    assert "deobfuscator" in applicable_engines("script")
+
+
+def test_extended_risk_names_the_authoritative_score():
+    """20 is authoritative; 12 is a labelled evidence-weighted diagnostic."""
+    engine = ExtendedRiskEngine()
+    assessment = engine.assess({}, None, baseline_risk_result=_baseline())
+    payload = engine.to_dict(assessment)
+
+    assert payload["authoritative_score"] == assessment.baseline_score == 30.0
+    assert payload["authoritative_score_name"] == "baseline_static_score"
+    assert payload["combined_score"] == assessment.combined_score == 18.0
+    assert payload["combined_score_role"] == "diagnostic"
+
+
 def test_score_basis_does_not_claim_an_ml_signal():
     assessment = ExtendedRiskEngine().assess({}, None, baseline_risk_result=_baseline())
     assert assessment.score_basis.startswith("baseline risk score 30.0")

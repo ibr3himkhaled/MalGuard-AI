@@ -17,7 +17,7 @@ from malguard.common.types import FeatureVector, ValidationResult
 from malguard.ml.dotnet_hybrid_schema import META_FEATURE_NAMES as DOTNET_META_FEATURE_NAMES
 from malguard.ml.dotnet_metadata_features import extract_features as extract_dotnet_metadata
 from malguard.ml.ember_pe_features import extract_ember_pe_features
-from malguard.ml.pe_features import flatten_pe_features
+from malguard.ml.pe_features import vectorize_pe_record
 from malguard.ml.pe_schema import FEATURE_NAMES as PE_FEATURE_NAMES
 from malguard.ml.pe_subtypes import PESubtype, detect_pe_subtype
 from malguard.ml.universal_features import (
@@ -28,6 +28,24 @@ from malguard.ml.universal_features import (
 from malguard.security.limits import get_max_size_for_analyzer
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_layer_provenance(
+    defaults: set[str] | None,
+    contract_defaults: set[str] | None,
+    measured_names: set[str],
+) -> None:
+    """Drop default markers for names a later layer actually measured.
+
+    Analyzers report defaults per layer; the merge then overrides earlier
+    values with later ones. A name whose final value came from a measured
+    layer is not a policy fill, even when a lower layer could not derive it --
+    keeping the stale marker made complete model inputs look partial.
+    """
+    if defaults is not None:
+        defaults.difference_update(measured_names)
+    if contract_defaults is not None:
+        contract_defaults.difference_update(measured_names)
 
 
 class PEAnalyzer(BaseAnalyzer):
@@ -101,6 +119,7 @@ class PEAnalyzer(BaseAnalyzer):
         # This provides the 'machine' and 'dd_15_size' features needed for WIN64 detection.
         pe_contract_features: dict[str, float] = {}
         ember_pe_features: dict[str, float] = {}
+        zero_filled: list[str] = []
         if not file_path.is_file():
             # A missing input has no PE contract to parse. The legacy static
             # layer supplies its documented zero/default indicators, while
@@ -189,6 +208,10 @@ class PEAnalyzer(BaseAnalyzer):
         #    the ML schema check refuses the vector (abstention) rather than
         #    scoring fabricated zeros.
         dotnet_hybrid_features: dict[str, float] = {}
+        #: Names the .NET training-path block actually derived. A name that
+        #: block could not derive stays default-origin; an absent name is not
+        #: turned into a measurement just because the block runs for .NET.
+        dotnet_measured: set[str] = set()
         if detection is not None and detection.subtype is PESubtype.DOTNET:
             raw_bytes = context.data if context is not None else None
             if raw_bytes is None:
@@ -207,10 +230,9 @@ class PEAnalyzer(BaseAnalyzer):
                 with redirect_stdout(sink), redirect_stderr(io.StringIO()):
                     raw = extract_raw_features(raw_bytes)
                     if raw:
-                        flat = flatten_pe_features(raw)
-                        dotnet_hybrid_features.update(
-                            {name: float(flat.get(name, 0.0)) for name in PE_FEATURE_NAMES}
-                        )
+                        row, pe_missing = vectorize_pe_record(raw, PE_FEATURE_NAMES)
+                        dotnet_hybrid_features.update(dict(zip(PE_FEATURE_NAMES, row)))
+                        dotnet_measured.update(set(PE_FEATURE_NAMES) - set(pe_missing))
                         meta_vec, meta_diag = extract_dotnet_metadata(raw_bytes)
                         if meta_diag.get("ok"):
                             dotnet_hybrid_features.update(
@@ -221,6 +243,7 @@ class PEAnalyzer(BaseAnalyzer):
                                     )
                                 }
                             )
+                            dotnet_measured.update(DOTNET_META_FEATURE_NAMES)
                         else:
                             logger.info(
                                 "Managed .NET metadata extraction failed for %s "
@@ -264,5 +287,15 @@ class PEAnalyzer(BaseAnalyzer):
         features.update(static_features)
         features.update(ember_pe_features)  # Win64 features last = highest precedence
         features.update(dotnet_hybrid_features)  # DOTNET training-path values, highest precedence
+
+        # The merge decides origin: a stale default from a lower layer whose
+        # name a later layer measured is not a policy fill.
+        measured_names = (
+            (set(pe_contract_features) - set(zero_filled))
+            | set(static_features)
+            | set(ember_pe_features)
+            | dotnet_measured
+        )
+        _resolve_layer_provenance(defaults_out, contract_defaults_out, measured_names)
 
         return features
