@@ -514,6 +514,13 @@ class ExtendedRiskEngine:
             "baseline_score": assessment.baseline_score,
             "evidence_score": assessment.evidence_score,
             "combined_score": assessment.combined_score,
+            # One documented authoritative value: the static baseline score
+            # the verdict and every user-facing surface use. The combined
+            # score is an evidence-weighted diagnostic and must never be
+            # presented as the same field.
+            "authoritative_score": assessment.baseline_score,
+            "authoritative_score_name": "baseline_static_score",
+            "combined_score_role": "diagnostic",
             "score_basis": assessment.score_basis,
             "limitations": assessment.limitations,
             "engine_limitations": assessment.engine_limitations,

@@ -32,7 +32,41 @@ from malguard.security_intelligence.ioc.validator import IOCValidator
 #: avoid matching benign strings. No arbitrary "suspicious string" matching.
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _DOMAIN_RE = re.compile(r"\b(?:[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}\b")
-_URL_RE = re.compile(r"\bhttps?://[^\s<>\"]{3,200}\b", re.IGNORECASE)
+#: Printable URL characters only. Excludes whitespace, quotes, angle brackets,
+#: control bytes and non-ASCII, so a candidate terminates at the first byte
+#: that cannot belong to a URL instead of swallowing adjacent binary/resource
+#: data. Percent-encoding is included.
+_URL_CHARS = r"A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%"
+_URL_RE = re.compile(rf"\bhttps?://[{_URL_CHARS}]{{3,200}}", re.IGNORECASE)
+_HOST_LABEL_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+
+#: Hosts that are XML/schema authorities by definition. A URI on one of these
+#: hosts names a namespace identifier, not a network endpoint. This is a
+#: structural rule about identifier registries, not a vendor allowlist: any
+#: other host (including other Microsoft hosts) is still extracted.
+_SCHEMA_HOSTS = frozenset(
+    {
+        "schemas.openxmlformats.org",
+        "schemas.xmlsoap.org",
+    }
+)
+
+#: Path markers for documentation/legal references. A URL carrying one is an
+#: embedded reference, not a network endpoint; it stays an indicator but is
+#: tagged ``reference`` (structural path rule, never a domain allowlist).
+_REFERENCE_PATH_MARKERS = (
+    "/privacy",
+    "/terms",
+    "/legal",
+    "/license",
+    "/licence",
+    "/eula",
+    "/cookie",
+    "/about",
+    "/contact",
+    "/support",
+    "/documentation",
+)
 _SHA256_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
 _SHA1_RE = re.compile(r"\b[0-9a-fA-F]{40}\b")
 _MD5_RE = re.compile(r"\b[0-9a-fA-F]{32}\b")
@@ -57,6 +91,70 @@ _NON_INDICATOR_URLS = frozenset(
 
 def _is_non_indicator_url(value: str) -> bool:
     return value.strip().lower() in _NON_INDICATOR_URLS
+
+
+def _is_schema_identifier_url(value: str) -> bool:
+    """Whether a well-formed URI is an XML/XAML namespace identifier."""
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if host in _SCHEMA_HOSTS:
+        return True
+    path = (parsed.path or "").lower()
+    if host == "www.w3.org" and (
+        path.startswith("/xml") or "/xmlschema" in path or path.startswith("/1999/")
+    ):
+        return True
+    # XAML/CLR namespace identifiers on Microsoft hosts. Other paths on the
+    # same host (including the exact SMI namespace's /payload variant) remain
+    # extractable; only the identifier-structured paths are excluded. The
+    # domain boundary is explicit: ``evil-microsoft.com`` must not match.
+    on_microsoft = host == "microsoft.com" or host.endswith(".microsoft.com")
+    return on_microsoft and (
+        "/xaml" in path or "/winfx/" in path or "xmlns" in path
+    )
+
+
+def _url_tags(value: str) -> list[str]:
+    """``reference`` for documentation/legal paths, else ``network``."""
+    try:
+        path = (urlparse(value).path or "").lower()
+    except ValueError:
+        return ["network"]
+    if any(marker in path for marker in _REFERENCE_PATH_MARKERS):
+        return ["reference"]
+    return ["network"]
+
+
+def _valid_url_candidate(value: str) -> bool:
+    """Bounded syntactic validity for an extracted URL candidate."""
+    if not value or len(value) > 200:
+        return False
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ord(ch) > 0x7E for ch in value):
+        return False
+    try:
+        parsed = urlparse(value)
+        port = parsed.port
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in {"http", "https"}:
+        return False
+    host = (parsed.hostname or "").strip().rstrip(".")
+    if not host:
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    labels = host.split(".")
+    if len(labels) < 2 or not all(_HOST_LABEL_RE.match(label) for label in labels):
+        return False
+    if not re.fullmatch(r"[A-Za-z]{2,63}", labels[-1]):
+        return False
+    return port is None or (0 < port <= 65535)
 
 
 #: Bare ``name.tld`` tokens where the TLD is also a common source-file
@@ -139,10 +237,11 @@ class IOCExtractor:
         :meth:`extract_from_analyzer_result`.
         """
         text = data[: 4 * 1024 * 1024]  # bounded: first 4 MB only
-        try:
-            haystack = text.decode("utf-8", errors="replace")
-        except Exception:
-            haystack = ""
+        # ``latin-1`` maps one byte to one character, so ``match.start()`` is
+        # the exact byte offset preserved on the indicator. URL/host syntax is
+        # ASCII, which this decoding preserves; invalid UTF-8 no longer
+        # collapses or shifts offsets.
+        haystack = text.decode("latin-1")
         return self.extract_from_text(haystack, source, max_iocs=max_iocs)
 
     def extract_from_text(
@@ -174,7 +273,12 @@ class IOCExtractor:
             if len(iocs) >= max_iocs:
                 break
             url = match.group(0)
-            if _is_non_indicator_url(url) or _is_local_or_placeholder_host(url):
+            if (
+                _is_non_indicator_url(url)
+                or _is_local_or_placeholder_host(url)
+                or not _valid_url_candidate(url)
+                or _is_schema_identifier_url(url)
+            ):
                 continue
             ioc = IOC(
                 indicator_type=IndicatorType.URL,
@@ -185,7 +289,7 @@ class IOCExtractor:
                 file_offset=match.start(),
                 context=self._bounded_context(haystack, match.start()),
                 associated_file_hash=source.file_sha256,
-                tags=["network"],
+                tags=_url_tags(url),
             )
             self._apply_provenance(ioc, **provenance)
             iocs.append(ioc)

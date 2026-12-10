@@ -34,14 +34,18 @@ def test_pe_diagnostics_use_the_model_contract() -> None:
 
     assert report.contract_id == PE_SCHEMA.schema_id
     assert report.missing_required_count == 0
-    assert report.unexpected_names == ("suspicious_api_count",)
+    # ``suspicious_api_count`` is a declared PE analyzer extension, not a
+    # model input, so it is not a schema violation.
+    assert report.unexpected_count == 0
+    assert "suspicious_api_count" not in report.unexpected_names
 
 
 def test_pe_diagnostics_fall_back_to_pe_contract_without_a_model() -> None:
     report = AnalysisExecutor._diagnose(_pe_vector(), "pe", None, None)
 
     assert report.contract_id == PE_SCHEMA.schema_id
-    assert report.unexpected_names == ("suspicious_api_count",)
+    assert report.unexpected_count == 0
+    assert "suspicious_api_count" not in report.unexpected_names
 
 
 def test_pdf_diagnostics_stay_on_the_universal_contract() -> None:
@@ -168,3 +172,22 @@ def test_archive_container_metadata_is_not_judged_as_a_feature_type() -> None:
     # ``truncated_reason`` is a label, not a model input.
     assert report.type_mismatch_count == 0
     assert "type_mismatches" not in report.warnings
+
+
+def test_pe_analyzer_extensions_are_not_reported_as_unexpected() -> None:
+    from malguard.analyzers.pe.features import PE_ANALYZER_EXTENSION_NAMES
+
+    vector = {name: 0.0 for name in PE_SCHEMA.feature_names}
+    vector.update({name: 0.0 for name in PE_ANALYZER_EXTENSION_NAMES})
+
+    report = AnalysisExecutor._diagnose(
+        vector,
+        "pe",
+        None,
+        SimpleNamespace(schema_id=PE_SCHEMA.schema_id),
+    )
+
+    assert report.contract_id == PE_SCHEMA.schema_id
+    assert report.missing_required_count == 0
+    assert report.unexpected_count == 0
+    assert "unexpected_feature_names" not in report.warnings

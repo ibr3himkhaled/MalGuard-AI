@@ -54,6 +54,7 @@ from malguard.forensics.similarity import SimilarityFingerprinter
 from malguard.forensics.watchlist_alerts import alert_store, watchlist_store
 from malguard.ml.applicability import OutOfDomainInput, assess_applicability
 from malguard.ml.enforcement import (
+    AMBIGUOUS_REGISTRY_IDENTITY,
     EnforcementPolicyError,
     apply_decision,
     decide_enforcement,
@@ -1171,7 +1172,15 @@ class AnalysisExecutor:
             storage_path,
             worker_enrichment=worker_enrichment,
         )
-        return self._govern_ml_result(result), error, outcome
+        result = self._govern_ml_result(result)
+        # Mandatory fail-safe: an identity that is still ambiguous after
+        # artifact-level reconciliation must not produce a scored prediction.
+        # The prediction is discarded before it reaches the result envelope, so
+        # no probability and no SHAP explanation is presented for it.
+        withheld = self._withhold_ambiguous_identity(result)
+        if withheld is None and result is not None:
+            return None, str(result.enforcement_reason), "withheld"
+        return withheld, error, outcome
 
     def _model_records(self, result: Any) -> list[Any]:
         """Every registry record behind a prediction, production first.
@@ -1198,6 +1207,42 @@ class AnalysisExecutor:
                 records.append(record)
         return records
 
+    @staticmethod
+    def _same_artifact_records(records: list[Any]) -> list[Any]:
+        """Records that can describe the same artifact as the first one.
+
+        The production registry is read first and its artifact digest is
+        verified at load. A record declaring a *different* digest names a
+        different candidate that reused the identity, so it cannot grant or
+        contradict this artifact's governance. A record with no digest stays:
+        unknown identity is reconciled and fails closed.
+        """
+        if not records:
+            return records
+
+        def digest(record: Any) -> str | None:
+            provenance = getattr(record, "provenance", None)
+            if isinstance(provenance, dict):
+                value = provenance.get("artifact_sha256")
+                if value:
+                    return str(value).strip().lower()
+            return None
+
+        canonical = digest(records[0])
+        if not canonical:
+            return records
+        return [
+            record for record in records if digest(record) in (None, canonical)
+        ]
+
+    @staticmethod
+    def _withhold_ambiguous_identity(result: Any) -> Any:
+        """Discard a prediction whose registry identity remains ambiguous."""
+        if result is None:
+            return None
+        reason = str(getattr(result, "enforcement_reason", "") or "")
+        return None if reason.startswith(AMBIGUOUS_REGISTRY_IDENTITY) else result
+
     def _govern_ml_result(
         self, result: Any, sidecar: dict[str, Any] | None = None
     ) -> Any:
@@ -1221,7 +1266,7 @@ class AnalysisExecutor:
                 result.governance_applied = True
                 return result
         else:
-            records = self._model_records(result)
+            records = self._same_artifact_records(self._model_records(result))
             if records:
                 ambiguous = reconcile_registry_identity(
                     str(result.model_name),
@@ -2957,6 +3002,16 @@ class AnalysisExecutor:
                 )
 
                 extended_names = APK_STATIC_FEATURE_NAMES
+            elif file_type == "pe":
+                from malguard.analyzers.pe.features import (
+                    PE_ANALYZER_EXTENSION_NAMES,
+                )
+
+                # Histogram/header/entropy/API indicators are deliberate PE
+                # analyzer outputs outside the model contract; the model
+                # selects its own names, so these are extensions, not schema
+                # violations.
+                extended_names = PE_ANALYZER_EXTENSION_NAMES
             return diagnose_features(
                 diagnosed,
                 contract=contract,

@@ -131,8 +131,12 @@ def applicable_engines(file_type: str | None) -> tuple[str, ...]:
     is never silently removed from the denominator.
     """
     normalised = str(file_type or "").strip().lower()
-    if normalised in {"", "unknown", "pe", "script"}:
+    if normalised in {"", "unknown", "script"}:
         return ENGINE_INVENTORY
+    # APK and every binary format have no deobfuscation slot: the pipeline
+    # never runs it for them, and counting a slot that policy does not invoke
+    # would penalise coverage for work that was never applicable. If a
+    # deobfuscation result is ever produced, the caller still adds it back.
     return tuple(name for name in ENGINE_INVENTORY if name != "deobfuscator")
 
 

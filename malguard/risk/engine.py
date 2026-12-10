@@ -279,6 +279,13 @@ class RiskEngine:
                         f"{item['name']}={float(item['entropy']):.2f}"
                         for item in named[:4]
                     )
+            # The measurement is reproducible, but a near-maximum value is
+            # also expected for compressed/encrypted installer payloads. The
+            # factor stays a heuristic, not proof of maliciousness.
+            detail += (
+                "; near-maximum entropy is also expected for compressed or "
+                "encrypted installer payloads and is not proof of maliciousness"
+            )
             factors.append(
                 RiskFinding(
                     factor_name="High Entropy",
