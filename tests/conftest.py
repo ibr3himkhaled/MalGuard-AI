@@ -24,6 +24,12 @@ os.environ.setdefault("MALGUARD_FRONTEND_LEGACY", "1")
 import pytest
 from fastapi.testclient import TestClient
 
+# The recovered thrember reference imports a name the pinned signify release no
+# longer re-exports. Install the alias before any test imports the reference.
+from malguard.ml._thrember_compat import ensure_thrember_compat
+
+ensure_thrember_compat()
+
 from malguard.api.server import app
 from tests.support.minimal_pe import build_minimal_pe
 

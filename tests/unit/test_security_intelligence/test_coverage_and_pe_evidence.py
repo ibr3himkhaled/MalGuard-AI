@@ -76,6 +76,72 @@ def test_all_engines_completed_is_full_and_extraction_status_is_separate():
     assert assessment.coverage["risk_scoring"] == "baseline_only"
 
 
+def test_ooxml_coverage_excludes_unsupported_and_not_applicable_engines():
+    """CAPA cannot read an OOXML package; ATT&CK has no capability input.
+
+    Both states are non-failures, so neither may enter the configured
+    denominator. With the three engines that do apply completing, the run is
+    full coverage and (extraction complete + structure validated) complete.
+    """
+    completed = EngineStatus.COMPLETED_NO_FINDINGS.value
+    assessment = ExtendedRiskEngine().assess(
+        {},
+        None,
+        baseline_risk_result=_baseline(),
+        engine_statuses={
+            "yara": completed,
+            "ioc": EngineStatus.COMPLETED_WITH_FINDINGS.value,
+            "deobfuscator": completed,
+            "capa": EngineStatus.UNSUPPORTED_INPUT.value,
+            "attck": EngineStatus.NOT_APPLICABLE.value,
+            "misp": EngineStatus.NOT_CONFIGURED.value,
+        },
+        extraction={"status": "complete", "extraction_error": None},
+        structural={"status": "validated", "complete": True},
+        file_type="ooxml",
+    )
+
+    coverage = assessment.coverage
+    assert coverage["engines_configured_total"] == 3
+    assert coverage["engines_completed"] == 3
+    assert coverage["engine_execution"] == "full"
+    assert coverage["analysis_complete"] is True
+    assert assessment.evidence_coverage == "full"
+
+
+def test_supported_format_with_missing_engine_stays_partial():
+    """A supported format whose engine is genuinely unavailable is partial.
+
+    CAPA is applicable to PE, so its unavailability is a real gap; ATT&CK is
+    skipped because its only input failed. Both stay in the denominator and
+    the analysis is not complete.
+    """
+    completed = EngineStatus.COMPLETED_NO_FINDINGS.value
+    assessment = ExtendedRiskEngine().assess(
+        {},
+        None,
+        baseline_risk_result=_baseline(),
+        engine_statuses={
+            "yara": completed,
+            "ioc": completed,
+            "deobfuscator": completed,
+            "capa": EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
+            "attck": EngineStatus.SKIPPED_DEPENDENCY_FAILED.value,
+            "misp": EngineStatus.NOT_CONFIGURED.value,
+        },
+        extraction={"status": "complete", "extraction_error": None},
+        structural={"status": "validated", "complete": True},
+        file_type="pe",
+    )
+
+    coverage = assessment.coverage
+    assert coverage["engines_configured_total"] == 5
+    assert coverage["engines_completed"] == 3
+    assert coverage["engine_execution"] == "partial"
+    assert coverage["analysis_complete"] is False
+    assert assessment.evidence_coverage == "partial"
+
+
 def test_score_basis_does_not_claim_an_ml_signal():
     assessment = ExtendedRiskEngine().assess({}, None, baseline_risk_result=_baseline())
     assert assessment.score_basis.startswith("baseline risk score 30.0")

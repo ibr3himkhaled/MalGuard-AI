@@ -266,17 +266,22 @@ def _enrichment(job: AnalysisJob, path: Path, features: dict, send=None) -> dict
         from malguard.security_intelligence.capa.runner import CapaRunner
 
         runner = CapaRunner()
-        if not runner.is_available():
-            result["capa"] = {
-                "status": EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
-                "matches": [],
-                "error": "capa binary not installed",
-            }
-        elif not runner.is_format_supported(job.file_type):
+        # Input compatibility is a property of the file, not of this host, so
+        # it is decided before tool availability: an unsupported format must
+        # never be reported as a missing service (which would also count it in
+        # the applicable/configured engine denominator). Mirrors
+        # SecurityIntelligenceService._run_capa's ordering.
+        if not runner.is_format_supported(job.file_type):
             result["capa"] = {
                 "status": EngineStatus.UNSUPPORTED_INPUT.value,
                 "matches": [],
                 "error": f"capa does not support {job.file_type}",
+            }
+        elif not runner.is_available():
+            result["capa"] = {
+                "status": EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
+                "matches": [],
+                "error": "capa binary not installed",
             }
         else:
             if send is not None:
