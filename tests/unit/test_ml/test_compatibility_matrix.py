@@ -193,23 +193,6 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
         ),
         "schema_version": "1.0.0",
     },
-    # Mach-O is statically parsed but has no compatible ML candidate.
-    "macho": {
-        "supported_file_types": (),
-        "unsupported_file_types": (
-            "pe",
-            "apk",
-            "pdf",
-            "script",
-            "archive",
-            "ooxml",
-            "legacy_office",
-            "elf",
-            "msi",
-            "unknown",
-        ),
-        "schema_version": "1.0.0",
-    },
     # Dedicated Word/Excel OOXML contracts. Each is permitted the ``ooxml``
     # container but is narrowed to one structural subtype by the routing layer
     # and the executor; the compatibility matrix is a policy record, not a claim
@@ -310,11 +293,6 @@ class TestCompatibilityMatrix:
             expected = EXPECTED_COMPATIBILITY[target]
             assert row["supported_file_types"] == list(expected["supported_file_types"]), target
             expected_unsupported = set(expected["unsupported_file_types"])
-            # Mach-O is a known file family but no registered candidate is
-            # permitted to score it. Keep the unsupported verdict explicit
-            # rather than making the newly supported analyzer disappear.
-            if "macho" in KNOWN_FILE_TYPES and "macho" not in expected["supported_file_types"]:
-                expected_unsupported.add("macho")
             assert set(row["unsupported_file_types"]) == expected_unsupported, target
 
     def test_matrix_records_the_schema_version(self) -> None:

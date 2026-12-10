@@ -34,7 +34,6 @@ The application recognizes these file families:
 | Android APK | APK packages | Package structure, permissions, components, intents and static indicators |
 | PDF | PDF documents | Document structure, actions, embedded objects and suspicious features |
 | Linux ELF | ELF executables and shared objects | ELF headers, sections, symbols and static metadata |
-| macOS Mach-O | Mach-O binaries | Mach-O headers and load-command structure |
 | Scripts | Supported script formats | Lexical, pattern, command and obfuscation indicators |
 | Archives | ZIP, RAR, 7z, TAR and GZIP | Container metadata and bounded member inspection |
 | Office Open XML | DOCX, DOCM, XLSX, XLSM, PPTX and related packages | Package structure, relationships, macros and document-specific indicators |

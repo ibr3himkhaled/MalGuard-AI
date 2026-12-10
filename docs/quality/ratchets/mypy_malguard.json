@@ -585,16 +585,6 @@
     "message": "Argument 2 to \"_int_cell\" has incompatible type \"int | None\"; expected \"int\""
   },
   {
-    "code": "assignment",
-    "file": "malguard/analyzers/macho/parser.py",
-    "message": "Incompatible types in assignment (expression has type \"str\", variable has type \"int\")"
-  },
-  {
-    "code": "assignment",
-    "file": "malguard/analyzers/macho/parser.py",
-    "message": "Incompatible types in assignment (expression has type \"str | int\", variable has type \"str | None\")"
-  },
-  {
     "code": "arg-type",
     "file": "malguard/security_intelligence/provenance.py",
     "message": "Argument \"acquired_at\" to \"EvidenceIntegrityRecord\" has incompatible type \"Any | None\"; expected \"str\""
@@ -930,16 +920,6 @@
     "message": "Argument 1 to \"round\" has incompatible type \"float | int | str | bool\"; expected \"_SupportsRound2[float]\""
   },
   {
-    "code": "assignment",
-    "file": "malguard/analyzers/macho/features.py",
-    "message": "Incompatible types in assignment (expression has type \"MachOThin\", variable has type \"dict[Any, Any]\")"
-  },
-  {
-    "code": "arg-type",
-    "file": "malguard/analyzers/macho/features.py",
-    "message": "Argument 1 to \"summarize_thin\" has incompatible type \"dict[Any, Any]\"; expected \"MachOThin\""
-  },
-  {
     "code": "union-attr",
     "file": "malguard/api/routes/auth.py",
     "message": "Item \"None\" of \"Any | None\" has no attribute \"username\""
@@ -1248,11 +1228,6 @@
     "code": "attr-defined",
     "file": "malguard/ml/training/experiment.py",
     "message": "\"Mapping[str, Any]\" has no attribute \"selection_rank\""
-  },
-  {
-    "code": "assignment",
-    "file": "malguard/analyzers/macho/analyzer.py",
-    "message": "Incompatible types in assignment (expression has type \"dict[Any, Any]\", target has type \"float | int | str | bool\")"
   },
   {
     "code": "assignment",

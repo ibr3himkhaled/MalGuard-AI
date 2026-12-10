@@ -36,7 +36,6 @@ from malguard.common.constants import (
     ARCHIVE_EXTENSIONS,
     ELF_EXTENSIONS,
     LEGACY_OFFICE_EXTENSIONS,
-    MACHO_EXTENSIONS,
     MSI_EXTENSIONS,
     OOXML_EXTENSIONS,
     PDF_EXTENSIONS,
@@ -120,19 +119,6 @@ class FileTypeDetector:
     MAGIC_RAR = (b"Rar!\x1a\x07",)
     MAGIC_7Z = (b"7z\xbc\xaf\x27\x1c",)
     MAGIC_GZ = (b"\x1f\x8b",)
-    #: Mach-O thin (32/64, both endiannesses) and fat/universal container.
-    MAGIC_MACHO_THIN = (
-        b"\xfe\xed\xfa\xce",  # MH_MAGIC    32-bit big-endian
-        b"\xce\xfa\xed\xfe",  # MH_CIGAM    32-bit little-endian
-        b"\xfe\xed\xfa\xcf",  # MH_MAGIC_64 64-bit big-endian
-        b"\xcf\xfa\xed\xfe",  # MH_CIGAM_64 64-bit little-endian
-    )
-    MAGIC_MACHO_FAT = (
-        b"\xca\xfe\xba\xbe",  # FAT_MAGIC    big-endian
-        b"\xbe\xba\xfe\xca",  # FAT_CIGAM    little-endian
-        b"\xca\xfe\xba\xbf",  # FAT_MAGIC_64 big-endian
-        b"\xbf\xba\xfe\xca",  # FAT_CIGAM_64 little-endian
-    )
 
     def detect(self, file_path: Path) -> ValidationResult:
         """Classify a file on disk. The APK check reads the ZIP directory only."""
@@ -154,8 +140,6 @@ class FileTypeDetector:
             file_type = self._confirm_msi(file_path)
         if file_type is FileType.ELF:
             file_type = self._confirm_elf(file_path)
-        if file_type is FileType.MACHO:
-            file_type = self._confirm_macho(file_path)
         return self._result(file_type, ext, magic, len(magic))
 
     def detect_from_bytes(self, data: bytes, filename: str) -> ValidationResult:
@@ -175,8 +159,6 @@ class FileTypeDetector:
             file_type = self._confirm_msi(io.BytesIO(data))
         if file_type is FileType.ELF:
             file_type = self._confirm_elf(io.BytesIO(data))
-        if file_type is FileType.MACHO:
-            file_type = self._confirm_macho(io.BytesIO(data))
         return self._result(file_type, ext, magic, len(data))
 
     def _classify(self, ext: str, magic: bytes) -> FileType:
@@ -189,10 +171,6 @@ class FileTypeDetector:
             # alone are NOT the family claim: the header structure is
             # validated by the confirm step below before ``elf`` is final.
             return FileType.ELF
-        if magic.startswith(self.MAGIC_MACHO_THIN + self.MAGIC_MACHO_FAT):
-            # Mach-O/fat magic is content-first and unambiguous, but the header
-            # structure must validate before claiming the family.
-            return FileType.MACHO
         if magic.startswith(self.MAGIC_PDF):
             return FileType.PDF
         if magic.startswith(self.MAGIC_PE):
@@ -211,9 +189,6 @@ class FileTypeDetector:
             return FileType.ARCHIVE
         if magic.startswith(self.MAGIC_RAR + self.MAGIC_7Z + self.MAGIC_GZ):
             return FileType.ARCHIVE
-        if magic.startswith(self.MAGIC_MACHO_THIN + self.MAGIC_MACHO_FAT):
-            # Confirmed structurally by caller; magic alone is not enough.
-            return FileType.ARCHIVE if ext in ARCHIVE_EXTENSIONS else FileType.UNKNOWN
         # No content signature. An extension alone cannot claim a family that
         # must carry one -- refusing here is what keeps text-as-PDF and
         # binary-as-EXE out of a model they were never measured for.
@@ -223,7 +198,6 @@ class FileTypeDetector:
             or ext in MSI_EXTENSIONS
             or ext in APK_EXTENSIONS
             or ext in OOXML_EXTENSIONS
-            or ext in MACHO_EXTENSIONS
         ):
             return FileType.UNKNOWN
         # Signatureless families: the extension is the contract.
@@ -383,23 +357,6 @@ class FileTypeDetector:
             return FileType.UNKNOWN
         return FileType.ELF if validate_elf_header(header) else FileType.UNKNOWN
 
-    def _confirm_macho(self, source) -> FileType:
-        """Mach-O/fat only when enough structure validates; else unknown.
-
-        Magic bytes are not enough. A thin Mach-O must have a readable header
-        with supported class/endian/filetype and ncmds/sizeofcmds within bounds.
-        A fat container must have a valid arch table with bounded, in-range,
-        non-overlapping slices whose headers also validate as thin Mach-O.
-        Only bounded bytes are read.
-        """
-        from malguard.analyzers.macho.parser import classify_macho_source
-
-        try:
-            kind = classify_macho_source(source)
-        except OSError:
-            return FileType.UNKNOWN
-        return FileType.MACHO if kind is not None else FileType.UNKNOWN
-
     def _result(
         self, file_type: FileType, ext: str, magic: bytes, size: int
     ) -> ValidationResult:
@@ -471,14 +428,6 @@ class FileTypeDetector:
                 f"identification and a parseable ELF header); refusing to "
                 f"treat a {ext} file whose body is not an ELF binary as one"
             )
-        macho_magics = FileTypeDetector.MAGIC_MACHO_THIN + FileTypeDetector.MAGIC_MACHO_FAT
-        if ext in MACHO_EXTENSIONS or magic.startswith(macho_magics):
-            return (
-                "content is not a structurally valid Mach-O or fat/universal "
-                "binary (supported thin/fat magic, readable header/arch table, "
-                "bounded load commands and slice offsets/sizes); refusing to "
-                "treat it as Mach-O"
-            )
         if ext in ARCHIVE_EXTENSIONS:
             return f"content carries no archive signature; refusing to treat as {ext} archive"
         if not magic:
@@ -529,10 +478,6 @@ class FileTypeDetector:
             }.get(ext, "text/plain")
         if ext in APK_EXTENSIONS:
             return "application/vnd.android.package-archive"
-        if ext in MACHO_EXTENSIONS or magic.startswith(
-            self.MAGIC_MACHO_THIN + self.MAGIC_MACHO_FAT
-        ):
-            return "application/x-mach-binary"
         if ext in OOXML_EXTENSIONS:
             ooxml_mime = {
                 ".docx": (

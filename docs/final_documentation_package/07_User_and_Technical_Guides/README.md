@@ -13,7 +13,7 @@ SQLite file, no external services required.
 
 ## What it does
 
-- Accepts PE/ELF/Mach-O samples (and archives), validates them by content
+- Accepts PE/ELF samples (and archives), validates them by content
   sniffing rather than by extension, and analyses them out of process.
 - Scores a sample with an ensemble of XGBoost, LightGBM and scikit-learn models
   and explains the score per risk factor.

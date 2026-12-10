@@ -47,10 +47,6 @@
             <span class="text-surface-600">PE subtype: <strong class="text-surface-900">{{ pe_subtype_label }}</strong></span>
             <span class="text-surface-300">|</span>
             {% endif %}
-            {% if result.file_type == 'macho' and result.format_details %}
-            <span class="text-surface-600">Mach-O: <strong class="text-surface-900">{{ result.format_details.kind|upper }}</strong></span>
-            <span class="text-surface-300">|</span>
-            {% endif %}
             <span class="text-surface-600">Status: <strong class="text-surface-900">{{ result.status|capitalize }}</strong></span>
             <span class="text-surface-300">|</span>
             <span class="text-surface-600">Date: <strong class="text-surface-900">{{ result.created_at[:10] if result.created_at else 'N/A' }}</strong></span>
@@ -144,9 +140,6 @@
                 <strong>No model verdict for this file.</strong>
                 {% if result.ml_error %}{{ result.ml_error }}{% else %}Machine-learning inference was not performed, so no malware probability is reported.{% endif %}
                 {% if result.is_scored %}The risk score below comes from the rule-based risk engine only.{% else %}No risk score was produced either, so this file has no score at all.{% endif %}
-                {% if result.file_type == 'macho' %}
-                Mach-O files are statically analyzed only; no compatible validated Mach-O ML model is registered.
-                {% endif %}
                 {% endif %}
             </p>
             {% if ml_declined %}
@@ -696,44 +689,6 @@
             </div>
         </div>
     </div>
-
-    {% if result.file_type == 'macho' and result.format_details %}
-    <!-- Mach-O Analysis -->
-    <div class="card p-6" id="macho-analysis">
-        <div class="flex items-center gap-2 mb-4">
-            <svg class="w-5 h-5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h16"/></svg>
-            <h2 class="text-lg font-semibold text-surface-900">Mach-O Analysis</h2>
-        </div>
-        {% set macho = result.format_details %}
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm mb-3">
-            <div><span class="text-surface-500">Kind</span><p class="font-medium text-surface-900">{{ macho.kind|upper }}</p></div>
-            <div><span class="text-surface-500">Architectures</span><p class="font-medium text-surface-900">{{ (macho.architectures or [])|join(', ') or 'unknown' }}</p></div>
-            <div><span class="text-surface-500">Analyzed slices</span><p class="font-medium text-surface-900">{{ (macho.analyzed_slices or [])|length }}</p></div>
-        </div>
-        {% if macho.malformed_slices %}
-        <p class="text-xs text-amber-700 mb-2">Malformed/unreadable slices: {{ macho.malformed_slices|length }}. Reported and skipped; safe slices continued.</p>
-        {% endif %}
-        {% if macho.unsupported_slices %}
-        <p class="text-xs text-amber-700 mb-2">Unsupported/not-inspected slices: {{ macho.unsupported_slices|length }}.</p>
-        {% endif %}
-        {% for s in (macho.analyzed_slices or [])[:2] %}
-        <div class="border border-surface-200 rounded-lg p-3 mb-3">
-            <p class="text-xs font-semibold text-surface-700 mb-2">Slice {{ loop.index }}: {{ s.cpu_type_name }} {{ '64-bit' if s.is_64bit else '32-bit' }} {{ s.endian }}</p>
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
-                <div><span class="text-surface-500">Filetype</span><p class="text-surface-900">{{ s.filetype_name }}</p></div>
-                <div><span class="text-surface-500">Segments</span><p class="text-surface-900">{{ s.segment_count }}</p></div>
-                <div><span class="text-surface-500">Sections</span><p class="text-surface-900">{{ s.section_count }}</p></div>
-                <div><span class="text-surface-500">Dylibs</span><p class="text-surface-900">{{ (s.dylibs or [])|length }}</p></div>
-                <div><span class="text-surface-500">Symbols</span><p class="text-surface-900">{{ (s.symbols or {}).get('count', 0) }}</p></div>
-                <div><span class="text-surface-500">Code signature</span><p class="text-surface-900">{{ 'present (not cryptographically verified)' if (s.code_signature or {}).get('present') else 'not present' }}</p></div>
-                <div><span class="text-surface-500">Encryption info</span><p class="text-surface-900">{{ 'present' if (s.encryption or {}).get('cryptid', 0) else 'not present' }}</p></div>
-                <div><span class="text-surface-500">Entrypoint</span><p class="text-surface-900">{{ s.entrypoint_type or 'unknown' }}</p></div>
-            </div>
-        </div>
-        {% endfor %}
-        <p class="text-xs text-surface-500">Static structural observations only. Code-signature/encryption/import presence is not a malware verdict; ML withheld unless a dedicated validated Mach-O model is registered.</p>
-    </div>
-    {% endif %}
 
     <!-- Deobfuscation Analysis -->
     <div class="card p-6" id="deobfuscation-analysis">

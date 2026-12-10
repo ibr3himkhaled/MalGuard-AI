@@ -135,7 +135,6 @@ None (no reproducible bugs found).
 - Archive (.zip): tested (real Napierone ZIP). ✓
 - ELF: not tested (no real ELF sample available locally in a usable form; ELF not listed as primary supported type; testing unsupported extension covered general case). Reason: `NOT TESTED` due to unavailability.
 - DOC/DOCX/Office: not tested (no suitable real Office sample staged; unsupported extension case already covered). `NOT TESTED`.
-- ELF, Mach-O, unknown binaries with no extension: `NOT TESTED` (no real samples).
 
 ## 15. Remaining limitations
 

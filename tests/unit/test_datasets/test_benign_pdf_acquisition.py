@@ -190,8 +190,5 @@ def test_no_raw_samples_tracked_in_repo() -> None:
         parts = pathlib.PurePosixPath(entry).parts
         if "security_intelligence" in parts and "operational_verification" in parts:
             continue
-        # Synthetic Mach-O fixture with a misleading .pdf suffix for detector tests.
-        if entry == "tests/fixtures/macho/macho_named.pdf":
-            continue
         leaked.append(entry)
     assert leaked == []

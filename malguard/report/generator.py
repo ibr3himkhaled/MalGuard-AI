@@ -340,11 +340,6 @@ class ReportGenerator:
                         f"; PE subtype: {_text(self._pe_subtype_label(result.pe_subtype))}"
                         if result.file_type == "pe"
                         else ""
-                    )
-                    + (
-                        f"; Mach-O kind: {_text(((result.features or {}).get('macho') or {}).get('kind', 'unknown'))}"
-                        if result.file_type == "macho"
-                        else ""
                     ),
                     self.styles["Normal"],
                 )

@@ -157,7 +157,7 @@ class TestFilterValidation:
 
     def test_unknown_file_type_is_rejected_when_the_build_knows_its_formats(self) -> None:
         with pytest.raises(InvalidHistoryQuery):
-            build_query(file_type="macho", known_file_types=frozenset({"pe", "apk"}))
+            build_query(file_type="definitely-not-a-format", known_file_types=frozenset({"pe", "apk"}))
 
     @pytest.mark.parametrize(
         "bad", ["2026-13-01", "28-09-2026", "yesterday", "2026-09-28T00:00:00Z"]

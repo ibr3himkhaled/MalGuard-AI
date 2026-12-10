@@ -151,3 +151,37 @@ class TestDetectPath:
             path.write_bytes(data)
             result = file_type_detector.detect(path)
             assert result.file_type == expected, name
+
+
+class TestMachOSupportRemoved:
+    """Mach-O static analysis was removed; it must be rejected as unsupported.
+
+    A Mach-O magic (thin or fat) must be ``unknown`` whatever the extension,
+    must not be routed to the PE analyzer, and must not produce a valid
+    analysis. This locks the removal, not a feature toggle.
+    """
+
+    _THIN = b"\xcf\xfa\xed\xfe" + b"\x00" * 60  # MH_MAGIC_64 little-endian
+    _FAT = b"\xca\xfe\xba\xbe" + b"\x00" * 60  # FAT_MAGIC big-endian
+
+    def test_thin_macho_is_rejected(self) -> None:
+        for name in ("sample.macho", "lib.dylib", "kernel.kext", "thing.bundle"):
+            result = file_type_detector.detect_from_bytes(
+                self._THIN + b"\x00" * 512, name
+            )
+            assert result.file_type == "unknown", name
+            assert result.valid is False, name
+
+    def test_fat_macho_is_rejected(self) -> None:
+        result = file_type_detector.detect_from_bytes(
+            self._FAT + b"\x00" * 512, "universal.macho"
+        )
+        assert result.file_type == "unknown"
+        assert result.valid is False
+
+    def test_macho_bytes_named_exe_are_not_routed_to_pe(self) -> None:
+        result = file_type_detector.detect_from_bytes(
+            self._THIN + b"\x00" * 512, "disguised.exe"
+        )
+        assert result.file_type != "pe"
+        assert result.valid is False
