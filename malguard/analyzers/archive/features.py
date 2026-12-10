@@ -78,6 +78,10 @@ class _Scan:
 
     def observe(self, name: str, size: int) -> None:
         features = self.features
+        # Container records (RAR5 main/end-of-archive headers) carry no member
+        # name. They are not members and must never reach ``Path()``.
+        if not name:
+            return
         p = Path(name)
         ext = p.suffix.lower()
         self.exts.add(ext)
@@ -139,6 +143,11 @@ _POST_SCAN_AGGREGATES: frozenset[str] = frozenset(
         "num_extensions_unique",
     }
 )
+
+#: Non-numeric labels carried beside the archive measurements. They describe
+#: how the container was inspected and are never model inputs, so diagnostics
+#: must not judge their string values as feature types.
+ARCHIVE_METADATA_KEYS: tuple[str, ...] = ("truncated_reason",)
 
 
 def extract_archive_features(
@@ -264,6 +273,12 @@ def _analyze_rar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
         def charge(info) -> None:
             if not budget.within_time_budget():
                 raise _BudgetStop
+            # ``rarfile`` invokes the callback for the RAR5 main and
+            # end-of-archive headers too; they carry ``filename=None`` and are
+            # container records, not members. Skipping them keeps the walk
+            # alive instead of aborting it into a policy-filled vector.
+            if not getattr(info, "filename", None):
+                return
             if info.is_dir():
                 if not scan.account_directory(info.filename, budget):
                     raise _BudgetStop

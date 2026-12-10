@@ -103,3 +103,68 @@ def test_ooxml_container_metadata_is_not_judged_as_a_feature_type() -> None:
     # mismatch just because the model input is numeric.
     assert report.type_mismatch_count == 0
     assert "type_mismatches" not in report.warnings
+
+
+def _archive_container_vector() -> dict[str, object]:
+    """The analyzer's 17-name archive vector, metadata label included."""
+    return {
+        "file_size": 99_811_213,
+        "num_files": 448,
+        "num_dirs": 44,
+        "suspicious_file_count": 1,
+        "has_executable": True,
+        "has_script": False,
+        "nested_archive_depth": 0,
+        "max_nested_depth": 0,
+        "compression_ratio": 0.9,
+        "has_suspicious_filename": False,
+        "suspicious_filename_score": 0,
+        "num_extensions_unique": 12,
+        "largest_file_size": 1_000,
+        "total_uncompressed_size": 500_000,
+        "limits_truncated": False,
+        "truncated_reason": None,
+        "unsafe_path_count": 0,
+    }
+
+
+def test_archive_diagnostics_describe_the_vector_the_model_scored() -> None:
+    from malguard.ml.archive_schemas import RAR_SCHEMA
+
+    scored = {name: 0.0 for name in RAR_SCHEMA.feature_names}
+    scored["rar_entry_count"] = 492.0
+    scored["rar_archive_readable"] = 1.0
+
+    report = AnalysisExecutor._diagnose(
+        _archive_container_vector(),
+        "archive",
+        None,
+        SimpleNamespace(schema_id=RAR_SCHEMA.schema_id),
+        worker_enrichment={
+            "secondary": {
+                "archive": {
+                    "format": "rar",
+                    "features": scored,
+                    "extraction": {"readable": True, "truncated": False},
+                }
+            }
+        },
+    )
+
+    assert report.contract_id == RAR_SCHEMA.schema_id
+    assert report.observed_count == len(RAR_SCHEMA.feature_names)
+    assert report.measured_count == len(RAR_SCHEMA.feature_names)
+    assert report.missing_required_count == 0
+    assert report.unexpected_count == 0
+    assert report.type_mismatch_count == 0
+    assert report.warnings == ()
+
+
+def test_archive_container_metadata_is_not_judged_as_a_feature_type() -> None:
+    report = AnalysisExecutor._diagnose(
+        _archive_container_vector(), "archive", None, None
+    )
+
+    # ``truncated_reason`` is a label, not a model input.
+    assert report.type_mismatch_count == 0
+    assert "type_mismatches" not in report.warnings
