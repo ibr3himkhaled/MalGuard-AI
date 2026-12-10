@@ -105,9 +105,15 @@ def extract_rar_features_with_status(
     def charge(info) -> None:
         if not budget.within_time_budget():
             raise _BudgetStop
+        # RAR5 main/end-of-archive headers carry ``filename=None``; they are
+        # container records, not members. Counting them inflated the entry
+        # count and put a ``None`` into the member walk.
+        name = getattr(info, "filename", None)
+        if not name:
+            return
         is_dir = bool(getattr(info, "is_dir", lambda: False)())
         declared = 0 if is_dir else int(getattr(info, "file_size", 0) or 0)
-        if not budget.count_entry(info.filename, declared):
+        if not budget.count_entry(name, declared):
             raise _BudgetStop
 
         state["entry_count"] += 1
@@ -118,7 +124,6 @@ def extract_rar_features_with_status(
         if not is_file:
             return
 
-        name = info.filename
         stem = Path(name).stem
         ext = Path(name).suffix.lower()
         state["file_count"] += 1

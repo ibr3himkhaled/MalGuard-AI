@@ -2933,6 +2933,24 @@ class AnalysisExecutor:
                 contract = AnalysisExecutor._diagnostic_contract(
                     file_type, ml_result
                 )
+            elif file_type == "archive":
+                from malguard.analyzers.archive.features import (
+                    ARCHIVE_METADATA_KEYS,
+                )
+
+                # ``truncated_reason`` is a label, not a model input. Archives
+                # are scored from a second, format-specific vector built in the
+                # worker (``secondary.archive``); when a model scored that
+                # vector, diagnostics must describe the vector the model saw,
+                # not the analyzer's generic container dict.
+                extended_names = ARCHIVE_METADATA_KEYS
+                if ml_result is not None:
+                    scored, label = AnalysisExecutor._scored_archive_features(
+                        worker_enrichment
+                    )
+                    if scored is not None:
+                        diagnosed = scored
+                        contract = AnalysisExecutor._archive_contract(label)
             if file_type == "apk":
                 from malguard.analyzers.apk.features import (
                     APK_STATIC_FEATURE_NAMES,
@@ -2948,6 +2966,39 @@ class AnalysisExecutor:
         except Exception as exc:  # noqa: BLE001 - diagnostics, not enforcement
             logger.exception("feature diagnostics failed for this analysis")
             return failed_diagnostics(exc)
+
+    @staticmethod
+    def _scored_archive_features(
+        worker_enrichment: dict[str, Any] | None,
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        """The worker-built archive vector the dedicated model scored, and its
+        structural format label (``rar``/``zip``/``sevenzip``/``tar``/``gzip``).
+        """
+        if not isinstance(worker_enrichment, dict):
+            return None, None
+        secondary = worker_enrichment.get("secondary")
+        if not isinstance(secondary, dict):
+            return None, None
+        section = secondary.get("archive")
+        if not isinstance(section, dict):
+            return None, None
+        candidate = section.get("features")
+        if not isinstance(candidate, dict):
+            return None, None
+        label = section.get("format")
+        return candidate, (str(label) if label else None)
+
+    @staticmethod
+    def _archive_contract(label: str | None):
+        """The dedicated archive schema for one structural format label."""
+        if not label:
+            return None
+        from malguard.ml.archive_schemas import ARCHIVE_SCHEMAS
+
+        for schema in ARCHIVE_SCHEMAS:
+            if schema.label == label:
+                return schema
+        return None
 
     @staticmethod
     def _scored_ooxml_features(
