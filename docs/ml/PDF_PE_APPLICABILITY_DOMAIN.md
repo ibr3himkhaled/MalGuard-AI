@@ -18,7 +18,9 @@ Independent evaluation on real files, this machine, static extraction only:
 
 | Model | Reference set | Result |
 |---|---|---|
-| PE `win32_candidate v0.3.0` | 402 real 32-bit Windows binaries (`SysWOW64`) | FPR **0.75%** (95% CI 0.25–2.17%) at the declared threshold 0.4174 |
+| PE `win32_candidate v0.3.0` | **400 real 32-bit Windows binaries** (`SysWOW64`) | FPR **0.25%** (1/400; 95% Wilson CI 0.044%–1.40%) at the declared threshold 0.4174 |
+| PE synthetic fixtures | 2 tiny OOD PEs | 2/2 positive before the gate; both now withheld |
+| PE combined diagnostic set | 400 real + 2 synthetic = 402 | 3/402 ≈ 0.746% — a fixture-inclusive diagnostic rate, **not** the real-world FPR |
 | PDF `pdf_xgboost_unified_candidate v1.0.0` | 1,001 real documents (NapierOne) | FPR **1.10%** at threshold 0.5 |
 | PDF (in-domain sanity) | 2,000 EMBER2024 PDF test rows | benign FPR 2.2%, malicious recall 97.2% |
 
@@ -28,8 +30,18 @@ outliers, and they are structurally degenerate.
 ## The gate
 
 A file is outside the validated domain when its model-input vector is too sparse
-and/or its size is too small. Thresholds sit below the minimum observed over the
-independent reference sets, with margin:
+and/or its size is too small. The rule is **model-specific**: it is bound to the
+model identity and subtype it was validated for (`win32_candidate`/Win32) and is
+never applied to a different model or subtype by inheritance. The non-zero count
+is taken over the **selected model's own feature contract**, so unrelated
+analyzer metadata cannot inflate it; the file size comes from the real on-disk
+size (or the analyzer's recorded size). If the size is unavailable the rule
+cannot be evaluated and the result is a documented abstention, never an assumed
+pass. The gate runs **before** inference, in
+`InferenceService._score_with` (PE) and `AnalysisExecutor._predict_pdf` (PDF).
+
+Thresholds sit below the minimum observed over the independent reference sets,
+with margin:
 
 | Constant | Reference minimum | Gate | Margin |
 |---|---|---|---|
@@ -38,8 +50,9 @@ independent reference sets, with margin:
 | PDF non-zero model features | 86 / 1,001 PDFs | 70 | +16 |
 | PDF file size | 7,624 B | 2,048 B | +5,576 B |
 
-An all-zero vector (a synthetic probe, not a file) is never gated. Only `pe` and
-`pdf` are gated; every other format is unchanged.
+An all-zero model vector is **not** a free pass: for a real upload (known size) a
+degenerate vector is out of domain and withheld, exactly like any other sparse
+input. Only `pe` and `pdf` are gated; every other format is unchanged.
 
 ## Validated behaviour
 

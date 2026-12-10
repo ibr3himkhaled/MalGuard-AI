@@ -63,6 +63,7 @@ from pathlib import Path
 
 from malguard.common.types import MLResult
 from malguard.core.exceptions import ModelNotFound
+from malguard.ml.applicability import OutOfDomainInput, assess_applicability
 from malguard.ml.capability import InvalidActivationMetadata, ModelCapability, parse_is_active
 from malguard.ml.compatibility import FileFormat, ModelCompatibility, get_compatibility
 from malguard.ml.engine import MLEngine
@@ -353,6 +354,7 @@ class InferenceService:
         features: dict[str, float | int | str | bool],
         *,
         detection: SubtypeDetection | None = None,
+        file_size: int | None = None,
     ) -> MLResult:
         """Route a PE upload to an **active** model whose capability covers its subtype.
 
@@ -369,7 +371,7 @@ class InferenceService:
             if not self._is_active_pe_model(decision.model_label):
                 self._log_decision(decision)
                 raise ExperimentalCandidateInactive(decision.model_label)
-            return self._score_with(decision, features)
+            return self._score_with(decision, features, file_size=file_size)
         if decision.outcome is RoutingOutcome.UNSUPPORTED_SUBTYPE:
             self._log_decision(decision)
             raise PESubtypeNotValidated(decision)
@@ -396,7 +398,11 @@ class InferenceService:
         )
 
     def _score_with(
-        self, decision: RoutingDecision, features: dict[str, float | int | str | bool]
+        self,
+        decision: RoutingDecision,
+        features: dict[str, float | int | str | bool],
+        *,
+        file_size: int | None = None,
     ) -> MLResult:
         label = decision.model_label or ""
         if not self._is_active_pe_model(label):
@@ -436,6 +442,39 @@ class InferenceService:
                 f"PE routing selected {label} for subtype '{decision.subtype.value}', "
                 "but the extracted feature vector does not satisfy that model's "
                 f"schema contract: {compatibility.describe()}"
+            )
+        # Applicability preflight, BEFORE any inference. Uses the resolved model
+        # identity and its own feature contract, so the gate and the scoring
+        # below cannot disagree about which model is answering. A model with no
+        # registered rule is not gated by another model's thresholds.
+        record = engine.registry.load(name, version)
+        feature_names = getattr(record, "feature_names", None) if record else None
+        applicability = assess_applicability(
+            "pe",
+            features,
+            model_name=name,
+            model_version=version,
+            subtype=decision.subtype.value,
+            feature_names=feature_names,
+            file_size=file_size,
+        )
+        if not applicability.in_domain:
+            self._log_decision(decision)
+            logger.info(
+                "PE applicability withheld for %s v%s (subtype %s): %s",
+                name,
+                version,
+                decision.subtype.value,
+                applicability.reason,
+            )
+            raise OutOfDomainInput(applicability.reason or "input outside validated domain")
+        if not applicability.rule_applied:
+            logger.info(
+                "no applicability-domain rule is registered for %s v%s "
+                "(subtype %s); the domain gate was not applied",
+                name,
+                version,
+                decision.subtype.value,
             )
         result = engine.predict(features, model_name=name, model_version=version)
         return self._apply_sidecar_threshold(engine, name, version, result)
@@ -554,6 +593,7 @@ class InferenceService:
         file_type: str,
         target_analyzer: str = "universal",
         pe_detection: SubtypeDetection | None = None,
+        file_size: int | None = None,
     ) -> MLResult:
         """Score ``features`` for a compatible file type.
 
@@ -570,7 +610,7 @@ class InferenceService:
         # Check for cross-process model refresh before predicting
         maybe_refresh_on_generation_change(self)
         if target_analyzer == "pe":
-            return self.predict_pe(features, detection=pe_detection)
+            return self.predict_pe(features, detection=pe_detection, file_size=file_size)
         self.check(file_type, target_analyzer)
         resolved = self._resolve_route_selection(target_analyzer)
         enforced = self._may_enforce(resolved)

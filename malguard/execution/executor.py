@@ -52,7 +52,7 @@ from malguard.execution.contracts import WORKER_STATE_OK, AnalysisJob, WorkerOut
 from malguard.execution.pool import WorkerPool, analysis_pool
 from malguard.forensics.similarity import SimilarityFingerprinter
 from malguard.forensics.watchlist_alerts import alert_store, watchlist_store
-from malguard.ml.applicability import assess_applicability
+from malguard.ml.applicability import OutOfDomainInput, assess_applicability
 from malguard.ml.enforcement import (
     EnforcementPolicyError,
     apply_decision,
@@ -1319,6 +1319,15 @@ class AnalysisExecutor:
             target = "universal"
         try:
             if file_type == "pe":
+                pe_size = None
+                if storage_path:
+                    try:
+                        pe_size = Path(storage_path).stat().st_size
+                    except OSError:
+                        pe_size = None
+                # The applicability preflight runs inside the service, before the
+                # model's prediction function, using the resolved model identity
+                # and its own feature contract (see malguard/ml/applicability.py).
                 ml_result = self.inference_service.predict(
                     features,
                     file_type=file_type,
@@ -1328,30 +1337,8 @@ class AnalysisExecutor:
                         if storage_path
                         else None
                     ),
+                    file_size=pe_size,
                 )
-                # Applicability gate: a structurally degenerate PE is outside the
-                # population the Win32 model was trained on. Applied *after* the
-                # service resolves a model, so routing/eligibility refusals keep
-                # their more specific explanations. Withholds the score rather
-                # than present an unsupportable malicious-class value (see
-                # malguard/ml/applicability.py for the validated thresholds).
-                if ml_result is not None:
-                    pe_size = None
-                    if storage_path:
-                        try:
-                            pe_size = Path(storage_path).stat().st_size
-                        except OSError:
-                            pe_size = None
-                    applicability = assess_applicability(
-                        "pe", features, file_size=pe_size
-                    )
-                    if not applicability.in_domain:
-                        logger.info(
-                            "PE ML withheld for %s: %s",
-                            file_name,
-                            applicability.reason,
-                        )
-                        return None, applicability.reason, "withheld"
             else:
                 ml_result = self.inference_service.predict(
                     features,
@@ -1359,7 +1346,7 @@ class AnalysisExecutor:
                     target_analyzer=target,  # type: ignore[arg-type]
                 )
             return ml_result, None, "predicted"
-        except (UnsupportedFileType, FeatureSchemaMismatch) as exc:
+        except (UnsupportedFileType, FeatureSchemaMismatch, OutOfDomainInput) as exc:
             logger.info("ML prediction withheld for %s (%s): %s", file_name, file_type, exc)
             return None, str(exc), "withheld"
         except Exception as exc:  # noqa: BLE001 - reported as an inconclusive run
@@ -1415,15 +1402,28 @@ class AnalysisExecutor:
                     "withheld",
                 )
             # Applicability gate: a structurally degenerate PDF is outside the
-            # population the PDF model was trained on. Withhold the score rather
-            # than present an unsupportable malicious-class value (see
-            # malguard/ml/applicability.py for the validated thresholds).
-            applicability = assess_applicability("pdf", features)
+            # population the PDF model was trained on. Evaluated against the
+            # resolved model's own feature contract, before engine.predict.
+            record = engine.registry.load(model_name, model_version)
+            applicability = assess_applicability(
+                "pdf",
+                features,
+                model_name=model_name,
+                model_version=model_version,
+                feature_names=getattr(record, "feature_names", None) if record else None,
+            )
             if not applicability.in_domain:
                 logger.info(
                     "PDF ML withheld for %s: %s", file_name, applicability.reason
                 )
                 return None, applicability.reason, "withheld"
+            if not applicability.rule_applied:
+                logger.info(
+                    "no applicability-domain rule is registered for %s v%s; "
+                    "the domain gate was not applied",
+                    model_name,
+                    model_version,
+                )
             result = engine.predict(
                 features,  # type: ignore[arg-type]
                 model_name=model_name,

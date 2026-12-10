@@ -29,6 +29,20 @@ pytestmark = requires_model_artifacts
 ZERO_FEATURES = {name: 0.0 for name in FEATURE_NAMES}
 
 
+def _in_domain_pdf_features() -> dict[str, float]:
+    """A vector that clears the PDF applicability rule (>=70 non-zero, >=2048 B).
+
+    The rule is documented in ``malguard/ml/applicability.py``; a bare zero
+    vector is now intentionally out of domain, so a routing test that wants a
+    prediction must supply an in-domain input.
+    """
+    features = {name: 0.0 for name in FEATURE_NAMES}
+    for name in FEATURE_NAMES[:80]:
+        features[name] = 1.0
+    features["file_size"] = 65536.0
+    return features
+
+
 @pytest.fixture(scope="module")
 def executor() -> AnalysisExecutor:
     return AnalysisExecutor()
@@ -38,7 +52,9 @@ def test_pdf_routes_to_dedicated_pdf_model(executor: AnalysisExecutor) -> None:
     selected = executor._resolve_selected_model("pdf")
     assert selected is not None
     expected_name, expected_version, _sidecar = selected
-    result, error, outcome = executor._predict(ZERO_FEATURES, "pdf", "probe.pdf")
+    result, error, outcome = executor._predict(
+        _in_domain_pdf_features(), "pdf", "probe.pdf"
+    )
     assert outcome == "predicted", (outcome, error)
     assert result.model_name == expected_name
     assert result.model_version == expected_version
