@@ -21,8 +21,6 @@ from __future__ import annotations
 
 import re
 
-import pytest
-
 from malguard.ml.universal_features import (
     _fast_string_extractor,
     _get_extractor,
@@ -31,18 +29,8 @@ from malguard.ml.universal_features import (
 
 
 def _original_string_extractor():
-    # The recovered EMBER2024 thrember wheel imports
-    # ``signify.authenticode.SignedPEFile`` at module scope, which signify 0.9.3
-    # (the pinned Authenticode version) no longer exports. Production uses the
-    # local batched extractor; this reference implementation is only available
-    # where thrember's own import contract is satisfied.
-    try:
-        from thrember.features import StringExtractor
-    except ImportError as exc:  # pragma: no cover - environment dependent
-        pytest.skip(
-            "recovered thrember is not importable under the pinned signify: "
-            f"{exc}"
-        )
+    from thrember.features import StringExtractor
+
     return StringExtractor()
 
 
