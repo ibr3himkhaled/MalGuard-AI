@@ -109,8 +109,10 @@ def _is_schema_identifier_url(value: str) -> bool:
         return True
     # XAML/CLR namespace identifiers on Microsoft hosts. Other paths on the
     # same host (including the exact SMI namespace's /payload variant) remain
-    # extractable; only the identifier-structured paths are excluded.
-    return host.endswith("microsoft.com") and (
+    # extractable; only the identifier-structured paths are excluded. The
+    # domain boundary is explicit: ``evil-microsoft.com`` must not match.
+    on_microsoft = host == "microsoft.com" or host.endswith(".microsoft.com")
+    return on_microsoft and (
         "/xaml" in path or "/winfx/" in path or "xmlns" in path
     )
 

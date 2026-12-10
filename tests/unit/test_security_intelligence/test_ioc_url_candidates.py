@@ -77,6 +77,13 @@ def test_byte_offsets_are_exact_for_binary_prefixed_content() -> None:
     assert urls[0].file_offset == 3
 
 
+def test_lookalike_microsoft_domain_is_not_a_schema_exclusion() -> None:
+    # ``evil-microsoft.com`` ends with the vendor label but is a different
+    # domain; it must remain an extracted indicator.
+    url = "http://evil-microsoft.com/winfx/2006/xaml"
+    assert _urls(url) == [url]
+
+
 def test_repeated_urls_are_deduplicated_by_normalized_value() -> None:
     text = "http://example.com/a then http://example.com/a again"
     assert _urls(text) == ["http://example.com/a"]
