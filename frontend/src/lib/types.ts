@@ -348,6 +348,7 @@ export interface AnalysisResult {
   decision_trace: Record<string, unknown> | null
   feature_diagnostics: Record<string, unknown> | null
   consistency_report: Record<string, unknown> | null
+  deobfuscation?: Record<string, unknown> | null
   pe_subtype: string | null
   authenticode?: AuthenticodeEvidence | null
   ml_fallback?: {

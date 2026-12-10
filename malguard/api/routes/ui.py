@@ -120,7 +120,7 @@ async def ui_dashboard(request: Request) -> dict[str, Any]:
             "risk_score": result.risk_result.score if result.is_scored else None,
             "is_scored": result.is_scored,
             "confidence": (
-                round(result.ml_result.confidence * 100, 1)
+                result.ml_result.confidence
                 if result.ml_result and result.ml_result.confidence is not None
                 else None
             ),
@@ -166,7 +166,7 @@ async def ui_dashboard(request: Request) -> dict[str, Any]:
     return {
         "stats": stats,
         "avg_confidence": (
-            round(sum(confidences) / len(confidences), 1) if confidences else None
+            sum(confidences) / len(confidences) if confidences else None
         ),
         "confidence_sample": len(confidences),
         "recent": recent,

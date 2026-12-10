@@ -34,6 +34,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from malguard.evidence.diagnostics import MAX_LISTED_NAMES
+
+#: Names carried per issue. Equal to the producer's own bound so a rendered
+#: list can never be longer than the recorded one.
+MAX_DIAGNOSTIC_NAMES = MAX_LISTED_NAMES
+
 #: The evidence sections the template reads.
 EVIDENCE_SECTIONS = (
     "structural",
@@ -96,9 +102,48 @@ def render_safe_trace(trace: Any) -> dict[str, Any] | None:
     }
 
 
+def _diag_count(diagnostics: dict[str, Any], key: str, default: int = 0) -> int:
+    """One non-negative count, or ``default`` when the payload has no number.
+
+    ``bool`` is an ``int`` in Python and is never a count here.
+    """
+    value = diagnostics.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    return int(value)
+
+
+def _diag_optional_count(diagnostics: dict[str, Any], key: str) -> int | None:
+    """Like :func:`_diag_count`, but ``None`` stays ``None``.
+
+    ``measured_count`` is ``None`` when no contract was supplied, which is a
+    different statement from a measured zero; the panel keys its wording off
+    that difference.
+    """
+    value = diagnostics.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(value)
+
+
+def _diag_names(diagnostics: dict[str, Any], key: str) -> list[str]:
+    """A bounded list of affected feature names. Absence is an empty list."""
+    value = diagnostics.get(key)
+    if not isinstance(value, list):
+        return []
+    return [str(name) for name in value[:MAX_DIAGNOSTIC_NAMES]]
+
+
 def render_safe_diagnostics(diagnostics: Any) -> dict[str, Any] | None:
     """Shape a feature-diagnostics report for rendering. ``None`` when there
-    is nothing renderable."""
+    is nothing renderable.
+
+    The counts and the bounded name lists are carried through: a warning
+    that names the affected features is only useful if the names survive
+    shaping, and "0 missing" must be readable rather than implied.
+    """
     if not isinstance(diagnostics, dict):
         return None
     raw_warnings = diagnostics.get("warnings")
@@ -107,7 +152,19 @@ def render_safe_diagnostics(diagnostics: Any) -> dict[str, Any] | None:
     ] if isinstance(raw_warnings, list) else []
     return {
         "diagnostics_version": str(diagnostics.get("diagnostics_version", "")),
-        "observed_count": int(diagnostics.get("observed_count", 0) or 0),
+        "observed_count": _diag_count(diagnostics, "observed_count"),
+        "measured_count": _diag_optional_count(diagnostics, "measured_count"),
+        "contract_id": str(diagnostics.get("contract_id") or ""),
+        "expected_count": _diag_count(diagnostics, "expected_count"),
+        "missing_required_count": _diag_count(diagnostics, "missing_required_count"),
+        "missing_required_names": _diag_names(diagnostics, "missing_required_names"),
+        "unexpected_count": _diag_count(diagnostics, "unexpected_count"),
+        "unexpected_names": _diag_names(diagnostics, "unexpected_names"),
+        "policy_filled_count": _diag_count(diagnostics, "policy_filled_count"),
+        "policy_filled_names": _diag_names(diagnostics, "policy_filled_names"),
+        "type_mismatch_count": _diag_count(diagnostics, "type_mismatch_count"),
+        "type_mismatch_names": _diag_names(diagnostics, "type_mismatch_names"),
+        "model_input_status": str(diagnostics.get("model_input_status") or ""),
         "warnings": warnings,
         "diagnostics_failed": bool(diagnostics.get("diagnostics_failed", False)),
     }

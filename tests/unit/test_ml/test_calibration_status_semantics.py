@@ -17,10 +17,10 @@ from malguard.common.types import AnalysisResult, MLResult, RiskResult
 from malguard.ml.threshold import calibration_status, is_calibrated
 
 
-def _ml(calibration: str) -> MLResult:
+def _ml(calibration: str, *, confidence: float = 0.62) -> MLResult:
     return MLResult(
         prediction=1,
-        confidence=0.62,
+        confidence=confidence,
         model_name="pdf_xgboost_unified_candidate",
         model_version="1.0.0",
         threshold=0.5,
@@ -60,7 +60,7 @@ def test_api_semantics_do_not_call_a_calibrated_model_uncalibrated() -> None:
     assert "not a real-world likelihood" in uncalibrated.lower()
 
 
-def _report_text(tmp_path: Path, calibration: str) -> str:
+def _report_text(tmp_path: Path, calibration: str, confidence: float = 0.62) -> str:
     import pymupdf
 
     from malguard.report.generator import ReportGenerator
@@ -71,7 +71,7 @@ def _report_text(tmp_path: Path, calibration: str) -> str:
         sha256="b" * 64,
         file_size=1085,
         is_malicious=None,
-        ml_result=_ml(calibration),
+        ml_result=_ml(calibration, confidence=confidence),
         risk_result=RiskResult(0.5, "low"),
         explanation="static analysis summary",
         features={},
@@ -95,3 +95,10 @@ def test_pdf_report_marks_a_calibrated_score_as_calibrated(tmp_path: Path) -> No
     plain = _report_text(tmp_path, "not_recorded")
     assert "Calibration: Not recorded" in plain
     assert "uncalibrated model score" in plain
+
+
+def test_pdf_report_does_not_flatten_a_tiny_nonzero_score(tmp_path: Path) -> None:
+    text = _report_text(tmp_path, "not_recorded", confidence=0.0000078)
+
+    assert "0.00078%" in text
+    assert "Model score (probability of the malicious class): 0.0%" not in text

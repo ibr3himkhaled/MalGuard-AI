@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'motion/react'
 import { Download, Network, ShieldQuestion } from 'lucide-react'
 import { api } from '@/lib/api'
-import type { AnalysisWorkspace, AttributionRecord, IndicatorType, RiskFinding } from '@/lib/types'
+import type { AnalysisResult, AnalysisWorkspace, AttributionRecord, IndicatorType, RiskFinding } from '@/lib/types'
 import {
   Table,
   TableBody,
@@ -242,8 +242,155 @@ function EvidenceDisclosure({
   )
 }
 
-function statusLabel(status?: string | null) {
-  const s = (status || 'unknown').toLowerCase()
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function numeric(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : []
+}
+
+/** What bounded package inspection established, or "not recorded". */
+export function StructuralValidationPanel({
+  evidence,
+}: {
+  evidence?: Record<string, unknown> | null
+}) {
+  const sections = asRecord(evidence?.sections)
+  const structural = asRecord(sections?.structural)
+  if (!structural || structural.recorded !== true) {
+    return <NotRecorded integration="Structural validation" />
+  }
+  const content = asRecord(structural.content) ?? {}
+  const status = String(content.status ?? 'unknown')
+  const reason = typeof content.reason === 'string' && content.reason ? content.reason : null
+  const checks = (Array.isArray(content.checks) ? content.checks : [])
+    .map(asRecord)
+    .filter((check): check is Record<string, unknown> => check !== null)
+  const tone = status === 'validated' ? 'success' : status === 'invalid' ? 'critical' : 'warning'
+  return (
+    <Panel title="Structural validation" eyebrow="Format integrity">
+      <DefinitionList
+        items={[
+          {
+            label: 'Status',
+            value: <StatusBadge tone={tone}>{capitalize(status)}</StatusBadge>,
+          },
+          {
+            label: 'Complete',
+            value: <span className="mg-mono">{String(content.complete ?? 'unknown')}</span>,
+          },
+        ]}
+      />
+      {reason && <p className="mt-2 text-[11px] text-text-subtle">{reason}</p>}
+      {checks.length > 0 && (
+        <ul className="mt-2 space-y-1 text-[11px] text-text-subtle">
+          {checks.map((check, index) => (
+            <li key={index} className="flex items-start gap-2">
+              <StatusBadge tone={check.passed === true ? 'success' : 'critical'}>
+                {check.passed === true ? 'Passed' : 'Failed'}
+              </StatusBadge>
+              <span>
+                <span className="mg-mono">{String(check.name ?? 'check')}</span>
+                {typeof check.evidence === 'string' && check.evidence ? `: ${check.evidence}` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  )
+}
+
+/** Office macro evidence: never a guessed language. */
+export function MacroEvidencePanel({ result }: { result: AnalysisResult }) {
+  const office = result.file_type === 'ooxml' || result.file_type === 'legacy_office'
+  if (!office) return null
+  const deob = result.deobfuscation
+  if (!deob) return <NotRecorded integration="Macro evidence" />
+  const language = typeof deob.detected_language === 'string' ? deob.detected_language : null
+  const status = String(deob.status ?? '')
+  const errors = stringList(deob.errors)
+  const confirmed = language === 'vba'
+  const incomplete = !confirmed && status === 'failed'
+  const text = confirmed ? 'VBA project confirmed' : incomplete ? 'VBA inspection incomplete' : 'No VBA project found'
+  const tone = confirmed ? 'success' : incomplete ? 'warning' : 'neutral'
+  return (
+    <Panel title="Macro evidence" eyebrow="Deobfuscation">
+      <DefinitionList
+        items={[
+          { label: 'Macro evidence', value: <StatusBadge tone={tone}>{text}</StatusBadge> },
+          ...(status
+            ? [{ label: 'Inspection status', value: <span className="mg-mono">{capitalize(status)}</span> }]
+            : []),
+        ]}
+      />
+      {errors.length > 0 && <p className="mt-2 text-[11px] text-text-subtle">{errors[0]}</p>}
+    </Panel>
+  )
+}
+
+/** Counts and the affected feature names, not just a warning keyword. */
+export function FeatureDiagnosticsPanel({
+  diagnostics,
+}: {
+  diagnostics?: Record<string, unknown> | null
+}) {
+  if (!diagnostics || Object.keys(diagnostics).length === 0) {
+    return <NotRecorded integration="Feature diagnostics" />
+  }
+  const measured = numeric(diagnostics.measured_count)
+  const observed = numeric(diagnostics.observed_count) ?? 0
+  const expected = numeric(diagnostics.expected_count) ?? 0
+  const warnings = stringList(diagnostics.warnings)
+  const modelInput =
+    typeof diagnostics.model_input_status === 'string' && diagnostics.model_input_status
+      ? diagnostics.model_input_status
+      : null
+  const groups = [
+    { label: 'missing', values: stringList(diagnostics.missing_required_names) },
+    { label: 'unexpected', values: stringList(diagnostics.unexpected_names) },
+    { label: 'policy-filled', values: stringList(diagnostics.policy_filled_names) },
+    { label: 'type mismatch', values: stringList(diagnostics.type_mismatch_names) },
+  ].filter((group) => group.values.length > 0)
+  return (
+    <Panel title="Feature diagnostics" eyebrow="Input validation">
+      <p className="text-[12px] text-text-subtle">
+        {measured !== null ? `${measured} of ${expected} measured` : `${observed} observed names`},{' '}
+        {numeric(diagnostics.policy_filled_count) ?? 0} policy-filled,{' '}
+        {numeric(diagnostics.unexpected_count) ?? 0} unexpected,{' '}
+        {numeric(diagnostics.missing_required_count) ?? 0} missing; model input{' '}
+        {modelInput ?? 'not recorded'}, {warnings.length} warning(s)
+      </p>
+      {warnings.length > 0 && (
+        <ul className="mt-2 space-y-1 text-[11px] text-warning">
+          {warnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
+      )}
+      {groups.map((group) => (
+        <p key={group.label} className="mt-2 text-[11px] text-text-subtle">
+          <span className="font-medium">
+            {group.label} ({group.values.length}):
+          </span>{' '}
+          <span className="mg-mono">{group.values.join(', ')}</span>
+        </p>
+      ))}
+      <p className="mt-2 text-[11px] text-text-subtle">
+        Heuristic software diagnostics; they do not change this verdict.
+      </p>
+    </Panel>
+  )
+}
+
+function statusLabel(status?: string | null) {  const s = (status || 'unknown').toLowerCase()
   if (s === 'attributed') return 'Attributed'
   if (s === 'candidate') return 'Candidate'
   if (s === 'inconclusive') return 'Inconclusive'
@@ -500,6 +647,9 @@ function AnalysisDetailContent() {
         </div>
         <div className="space-y-4 lg:col-span-8">
           <PanelReveal><StaticFindings breakdown={result.breakdown} status={result.static_analysis_status} label={result.static_analysis_label} reason={result.static_analysis_reason} /></PanelReveal>
+          <PanelReveal><StructuralValidationPanel evidence={result.evidence} /></PanelReveal>
+          <PanelReveal><MacroEvidencePanel result={result} /></PanelReveal>
+          <PanelReveal><FeatureDiagnosticsPanel diagnostics={result.feature_diagnostics} /></PanelReveal>
           <PanelReveal><TopFeatures features={workspace.top_features} /></PanelReveal>
           <PanelReveal><AttributionPanel analysisId={analysisId} /></PanelReveal>
           <PanelReveal><RescanHistory analysisId={analysisId} /></PanelReveal>
@@ -509,7 +659,6 @@ function AnalysisDetailContent() {
           </div>
           <EvidenceDisclosure title="Security intelligence" eyebrow="Threat intel" integration="Security intelligence" record={workspace.security_intelligence} />
           <EvidenceDisclosure title="Decision trace" eyebrow="Model reasoning" integration="Decision trace" record={result.decision_trace} />
-          <EvidenceDisclosure title="Feature diagnostics" eyebrow="Input validation" integration="Feature diagnostics" record={result.feature_diagnostics} />
           <EvidenceDisclosure title="Consistency report" eyebrow="Cross-checks" integration="Consistency report" record={result.consistency_report} />
           <RelatedSamples sampleSha256={result.sha256} />
         </div>

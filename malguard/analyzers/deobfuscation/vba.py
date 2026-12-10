@@ -4,10 +4,29 @@ import base64
 import binascii
 import hashlib
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import vbscript
 from .models import DeobfuscationResult, DeobfuscationStatus, DecodingLayer
+
+
+class VbaExtractionUnavailable(RuntimeError):
+    """The VBA parser could not be loaded or could not inspect the package.
+
+    Distinct from "no VBA project": that answer is evidence about the file,
+    while this one says the inspection never produced an answer.
+    """
+
+
+@dataclass(frozen=True)
+class VbaExtraction:
+    """What package inspection could establish about VBA macros."""
+
+    macros_present: bool
+    streams: tuple[tuple[str, str], ...] = ()
+    #: Set when the parser saw a VBA project but could not recover its source.
+    incomplete_reason: str | None = None
 
 
 _VBA_KEYWORDS = re.compile(r"\b(Sub|Function|End Sub|Dim |Attribute VB_|AutoOpen|Document_Open)\b", re.I)
@@ -34,26 +53,109 @@ def decode(text: str, guard) -> list[tuple[str, str, DeobfuscationStatus, str | 
     return [(f"vba_{tech}" if not tech.startswith("vba_") else tech, out, status, loc, warnings) for tech, out, status, loc, warnings in raw]
 
 
-def extract_ooxml_vba(file_path: Path) -> list[tuple[str, str]]:
-    """Return list of (location, vba_source) from OOXML without executing."""
+def _load_parser():
+    """The oletools parser class, or raise :class:`VbaExtractionUnavailable`."""
     try:
         from oletools.olevba3 import VBA_Parser
-    except Exception:
-        return []
+    except Exception as exc:  # noqa: BLE001 - optional dependency
+        raise VbaExtractionUnavailable("VBA parser library is unavailable") from exc
+    return VBA_Parser
+
+
+def _ooxml_vba_project_present(file_path: Path) -> bool | None:
+    """Whether the OPC package itself carries a VBA project.
+
+    The package is the evidence: a ``vbaProject.bin`` part under the Word,
+    Excel or PowerPoint tree. ``None`` means the package could not be
+    inspected, which is a different answer from "no project".
+    """
+    try:
+        from malguard.analyzers.ooxml.package import inspect_package
+
+        summary = inspect_package(Path(file_path))
+    except Exception:  # noqa: BLE001 - inspection is best effort
+        return None
+    if not summary.package_readable:
+        return None
+    return bool(summary.has_vba_project)
+
+
+def _fallback_without_parser(
+    file_path: Path, *, prefix: str, reason: VbaExtractionUnavailable
+) -> VbaExtraction:
+    """Answer from the package when the parser cannot, else re-raise.
+
+    An OOXML package names its VBA project as a member, so the membership
+    itself answers "is there a project" without the parser. A project that is
+    present but uninspected is reported as present *and* incomplete -- never
+    as source that was not extracted, and never as "no macros".
+    """
+    if prefix == "ooxml":
+        present = _ooxml_vba_project_present(file_path)
+        if present is False:
+            return VbaExtraction(macros_present=False)
+        if present is True:
+            return VbaExtraction(
+                macros_present=True,
+                incomplete_reason=(
+                    "VBA project is present in the package but its source "
+                    f"could not be inspected: {reason}"
+                ),
+            )
+    raise reason
+
+
+def _extract(file_path: Path, *, prefix: str) -> VbaExtraction:
+    """Extract VBA source without executing it.
+
+    Raises :class:`VbaExtractionUnavailable` when neither the parser nor the
+    package itself can answer; returns ``macros_present=False`` only when the
+    package says there is no VBA project.
+    """
+    try:
+        VBA_Parser = _load_parser()
+    except VbaExtractionUnavailable as exc:
+        return _fallback_without_parser(file_path, prefix=prefix, reason=exc)
     try:
         parser = VBA_Parser(str(file_path))
-    except Exception:
-        return []
+    except Exception:  # noqa: BLE001 - parser-level open failure
+        return _fallback_without_parser(
+            file_path,
+            prefix=prefix,
+            reason=VbaExtractionUnavailable(
+                "VBA parser could not open the package"
+            ),
+        )
     try:
-        if not parser.detect_vba_macros():
-            return []
-        streams = []
-        for subfilename, stream_path, vba_filename, vba_code in parser.extract_macros():
-            if not vba_code:
-                continue
-            loc = f"ooxml:{subfilename or 'vba'}:{stream_path or ''}:{vba_filename or 'macro'}"
-            streams.append((loc, str(vba_code)))
-        return streams
+        try:
+            macros_present = bool(parser.detect_vba_macros())
+        except Exception as exc:
+            raise VbaExtractionUnavailable("VBA macro detection failed") from exc
+        if not macros_present:
+            return VbaExtraction(macros_present=False)
+
+        streams: list[tuple[str, str]] = []
+        try:
+            for subfilename, stream_path, vba_filename, vba_code in parser.extract_macros():
+                if not vba_code:
+                    continue
+                loc = (
+                    f"{prefix}:{subfilename or 'vba'}:{stream_path or ''}:"
+                    f"{vba_filename or 'macro'}"
+                )
+                streams.append((loc, str(vba_code)))
+        except Exception as exc:
+            raise VbaExtractionUnavailable(
+                "VBA macro source extraction failed"
+            ) from exc
+        if not streams:
+            return VbaExtraction(
+                macros_present=True,
+                incomplete_reason=(
+                    "VBA project detected but no macro source was extracted"
+                ),
+            )
+        return VbaExtraction(macros_present=True, streams=tuple(streams))
     finally:
         try:
             parser.close()
@@ -61,27 +163,11 @@ def extract_ooxml_vba(file_path: Path) -> list[tuple[str, str]]:
             pass
 
 
-def extract_legacy_office_vba(file_path: Path) -> list[tuple[str, str]]:
-    try:
-        from oletools.olevba3 import VBA_Parser
-    except Exception:
-        return []
-    try:
-        parser = VBA_Parser(str(file_path))
-    except Exception:
-        return []
-    try:
-        if not parser.detect_vba_macros():
-            return []
-        streams = []
-        for subfilename, stream_path, vba_filename, vba_code in parser.extract_macros():
-            if not vba_code:
-                continue
-            loc = f"ole:{subfilename or 'vba'}:{stream_path or ''}:{vba_filename or 'macro'}"
-            streams.append((loc, str(vba_code)))
-        return streams
-    finally:
-        try:
-            parser.close()
-        except Exception:
-            pass
+def extract_ooxml_vba(file_path: Path) -> VbaExtraction:
+    """Inspect an OOXML package for VBA source without executing it."""
+    return _extract(file_path, prefix="ooxml")
+
+
+def extract_legacy_office_vba(file_path: Path) -> VbaExtraction:
+    """Inspect a legacy OLE Office file for VBA source without executing it."""
+    return _extract(file_path, prefix="ole")

@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from malguard.api.presentation import build_analysis_response
-from malguard.common.display import outcome_label
+from malguard.common.display import format_score_percent, outcome_label
 from malguard.common.types import (
     AnalysisResult,
     MLResult,
@@ -66,6 +66,16 @@ def _extraction(status: str, *, error: str | None = None) -> dict:
             }
         }
     }
+
+
+def _structure(status: str, reason: str | None = None) -> dict:
+    """A completed extraction plus one recorded structural result."""
+    payload = _extraction("complete")
+    payload["sections"]["structural"] = {
+        "recorded": True,
+        "content": {"status": status, "reason": reason},
+    }
+    return payload
 
 
 def _payload(**kwargs) -> object:
@@ -131,3 +141,77 @@ def test_outcome_labels_are_human_readable_but_api_values_are_unchanged() -> Non
     payload = _payload()
     assert payload.verdict == "low_risk"
     assert payload.static_analysis_status == "unavailable"
+
+
+def test_unvalidated_structure_makes_the_analysis_incomplete() -> None:
+    payload = _payload(
+        evidence=_structure(
+            "not_checked", "no structural validator for this format"
+        )
+    )
+
+    assert payload.static_analysis_status == "incomplete"
+    assert payload.static_analysis_label == "Static analysis incomplete"
+    assert payload.static_analysis_reason == "no structural validator for this format"
+
+
+def test_validated_structure_keeps_the_empty_result_complete() -> None:
+    payload = _payload(evidence=_structure("validated"))
+
+    assert payload.static_analysis_status == "completed_empty"
+    assert payload.static_analysis_reason is None
+
+
+def test_tiny_nonzero_scores_are_not_flattened_to_zero() -> None:
+    assert format_score_percent(0.0000078) == "0.00078%"
+    assert format_score_percent(0.875) == "87.5%"
+    assert format_score_percent(0.0) == "0.0%"
+    assert format_score_percent(None) == "—"
+
+
+def test_diagnostics_shaping_keeps_counts_and_affected_names() -> None:
+    from malguard.dashboard.observability import render_safe_diagnostics
+
+    shaped = render_safe_diagnostics(
+        {
+            "diagnostics_version": "1",
+            "observed_count": 43,
+            "measured_count": 42,
+            "contract_id": "a7d915eca7c007c4",
+            "expected_count": 43,
+            "missing_required_count": 1,
+            "missing_required_names": ["pptx_entropy_mean"],
+            "unexpected_count": 1,
+            "unexpected_names": ["analysis_mode"],
+            "policy_filled_count": 0,
+            "policy_filled_names": [],
+            "type_mismatch_count": 0,
+            "type_mismatch_names": [],
+            "model_input_status": "complete",
+            "warnings": ["missing_required_features"],
+            "diagnostics_failed": False,
+        }
+    )
+
+    assert shaped is not None
+    # A warning is only actionable if the record of which features it concerns
+    # survives shaping, so neither the counts nor the names may be dropped.
+    assert shaped["measured_count"] == 42
+    assert shaped["expected_count"] == 43
+    assert shaped["missing_required_count"] == 1
+    assert shaped["missing_required_names"] == ["pptx_entropy_mean"]
+    assert shaped["unexpected_names"] == ["analysis_mode"]
+    assert shaped["model_input_status"] == "complete"
+    assert shaped["warnings"] == ["missing_required_features"]
+
+
+def test_diagnostics_shaping_keeps_an_absent_measured_count_absent() -> None:
+    from malguard.dashboard.observability import render_safe_diagnostics
+
+    shaped = render_safe_diagnostics({"observed_count": 28, "warnings": []})
+
+    assert shaped is not None
+    # No contract was supplied, which is not the same statement as a measured
+    # zero; the panel reads this difference.
+    assert shaped["measured_count"] is None
+    assert shaped["observed_count"] == 28

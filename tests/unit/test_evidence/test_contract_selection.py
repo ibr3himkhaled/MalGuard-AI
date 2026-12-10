@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 from malguard.execution.executor import AnalysisExecutor
 from malguard.execution.worker import _extraction_provenance
+from malguard.ml.ooxml_document_schema import DOCX_SCHEMA
 from malguard.ml.pe_schema import PE_SCHEMA
 from malguard.ml.universal_schema import UNIVERSAL_SCHEMA
 
@@ -56,3 +57,49 @@ def test_pe_extraction_provenance_uses_the_pe_contract() -> None:
 
     assert record["contract_id"] == PE_SCHEMA.schema_id
     assert record["extra_names"] == ["suspicious_api_count"]
+
+
+def _ooxml_container_vector() -> dict[str, object]:
+    """The analyzer's 28-name container dict, metadata labels included."""
+    return {
+        "analysis_mode": "static_heuristic",
+        "ooxml_subtype": "docx",
+        "ooxml_family": "word",
+        "truncated_reason": None,
+        "package_readable": True,
+        "has_content_types": True,
+    }
+
+
+def test_ooxml_diagnostics_describe_the_vector_the_model_scored() -> None:
+    scored = {name: 0.0 for name in DOCX_SCHEMA.feature_names}
+
+    report = AnalysisExecutor._diagnose(
+        _ooxml_container_vector(),
+        "ooxml",
+        None,
+        SimpleNamespace(schema_id=DOCX_SCHEMA.schema_id),
+        worker_enrichment={
+            "secondary": {"ooxml": {"features": scored, "is_presentationml": False}}
+        },
+    )
+
+    assert report.contract_id == DOCX_SCHEMA.schema_id
+    assert report.missing_required_count == 0
+    assert report.unexpected_count == 0
+    assert report.type_mismatch_count == 0
+    for flag in (
+        "missing_required_features",
+        "unexpected_feature_names",
+        "type_mismatches",
+    ):
+        assert flag not in report.warnings
+
+
+def test_ooxml_container_metadata_is_not_judged_as_a_feature_type() -> None:
+    report = AnalysisExecutor._diagnose(_ooxml_container_vector(), "ooxml", None, None)
+
+    # Four string/null labels are present; none may be reported as a type
+    # mismatch just because the model input is numeric.
+    assert report.type_mismatch_count == 0
+    assert "type_mismatches" not in report.warnings

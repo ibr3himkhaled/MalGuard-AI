@@ -48,8 +48,8 @@
     </dl>
 
     <p class="text-sm text-surface-500">
-        {% if avg_confidence is not none %}
-            Average malicious-class model score: {{ avg_confidence }}% across {{ confidence_sample }} scored analyses.
+        {% if avg_confidence_display is not none %}
+            Average malicious-class model score: {{ avg_confidence_display }} across {{ confidence_sample }} scored analyses.
         {% else %}
             Average malicious-class model score: unavailable — no analysis has produced a compatible model score yet.
         {% endif %}
@@ -151,7 +151,7 @@
                                 {{ r.verdict|outcome_label }}
                             </span>
                         </td>
-                        <td class="px-6 py-3.5 text-sm text-surface-700">{{ r.confidence ~ '%' if r.confidence is not none else '—' }}</td>
+                        <td class="px-6 py-3.5 text-sm text-surface-700">{{ r.confidence_display if r.confidence is not none else '—' }}</td>
                         <td class="px-6 py-3.5">
                             <span class="text-sm font-semibold risk-{{ r.risk_level }}">
                                 {% if r.risk_score is not none %}{{ r.risk_score }}/100{% else %}Not scored{% endif %}
