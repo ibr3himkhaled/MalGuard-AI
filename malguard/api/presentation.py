@@ -21,6 +21,7 @@ from malguard.api.schemas import (
 from malguard.common.display import static_analysis, static_analysis_label
 from malguard.common.redaction import redact_paths
 from malguard.common.types import AnalysisResult
+from malguard.evidence.correlation import correlate
 from malguard.ml.threshold import is_calibrated
 
 
@@ -171,6 +172,9 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         decision_trace=result.analysis_trace,
         feature_diagnostics=result.feature_diagnostics,
         consistency_report=result.consistency_report,
+        # Static + ML evidence correlation. Presentation-only: derived here from
+        # the existing result, never written back, never a scoring input.
+        evidence_correlation=correlate(result).as_dict(),
         deobfuscation=(
             getattr(result, "deobfuscation", None)
             or (
