@@ -131,10 +131,6 @@ def test_no_raw_samples_tracked_in_repo() -> None:
         parts = pathlib.PurePosixPath(p).parts
         if "security_intelligence" in parts and "operational_verification" in parts:
             continue
-        # A synthetic Mach-O binary fixture deliberately carries a .pdf name
-        # to exercise signature-first file-type validation; it is not a PDF sample.
-        if p == "tests/fixtures/macho/macho_named.pdf":
-            continue
         leaked.append(p)
     assert leaked == []
     assert not any((ROOT / "uploads").rglob("*.pdf"))

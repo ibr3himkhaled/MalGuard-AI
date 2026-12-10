@@ -271,27 +271,6 @@ class CapabilityRegistry:
                 notes=("Static analysis only; CFB directory + database streams inspected",
                        "No table rows decoded, no Custom Actions executed, no ML classification"),
             ),
-            AnalysisCapability(
-                file_type=FileType.MACHO.value,
-                display_name="Mach-O Binary (thin/fat)",
-                has_static_analyzer=FileType.MACHO.value in analyzed_types,
-                static_features=("header", "load_commands", "segments", "sections",
-                                "dylibs", "symbols", "code_signature", "entitlements"),
-                has_dynamic_analysis=False,
-                dynamic_environment=None,
-                dynamic_limitations="No macOS execution/dynamic analysis",
-                has_ai_static=False,
-                ai_static_model=None,
-                ai_static_evidence_class="None",
-                has_ai_dynamic=False,
-                ai_dynamic_model=None,
-                supports_hybrid=False,
-                hybrid_notes="No compatible Mach-O ML model; no dynamic environment",
-                operational=True,
-                notes=("Static analysis only; thin and fat/universal supported",
-                       "Malformed/unsupported slices reported without crashing analysis",
-                       "ML prediction explicitly withheld until a dedicated validated model exists"),
-            ),
         ]
 
         for rec in records:

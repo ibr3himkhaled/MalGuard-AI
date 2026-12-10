@@ -33,7 +33,6 @@ KNOWN_FILE_TYPES: tuple[str, ...] = (
     FileType.LEGACY_OFFICE.value,
     FileType.ELF.value,
     FileType.MSI.value,
-    FileType.MACHO.value,
     FileType.UNKNOWN.value,
 )
 
@@ -262,14 +261,6 @@ MSI_RATIONALE = (
     "scores and shadow verdicts are recorded, nothing is enforced."
 )
 
-MACHO_RATIONALE = (
-    "Mach-O (thin and fat/universal) binaries are analyzed statically only. "
-    "No Mach-O model is trained, validated, registered, or active in this "
-    "deployment, so the universal PE/ELF/PDF/APK model families must never "
-    "score Mach-O files. ML prediction is explicitly withheld with a reason "
-    "until a dedicated, validated Mach-O model and schema are registered."
-)
-
 # ---------------------------------------------------------------------------
 # Archive-format rationale strings. Each archive format is a distinct
 # population with its own dedicated candidate, schema, and serving route.
@@ -332,12 +323,6 @@ MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {
         supported_file_types=(),
         schema_version=SCHEMA_VERSION,
         rationale=UNIVERSAL_RATIONALE,
-    ),
-    "macho": ModelCompatibility(
-        target_analyzer="macho",
-        supported_file_types=(),
-        schema_version=SCHEMA_VERSION,
-        rationale=MACHO_RATIONALE,
     ),
     "pdf": ModelCompatibility(
         target_analyzer="pdf",

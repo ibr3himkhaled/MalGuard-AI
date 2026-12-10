@@ -22,10 +22,6 @@ class FileType(str, Enum):
     #: Windows Installer database packages (.msi), CFB containers. Static
     #: analysis only: no model may score this family (see ml.compatibility).
     MSI = "msi"
-    #: macOS/iOS Mach-O binaries, thin or fat/universal. Static analysis only:
-    #: no compatible model may score this family until a dedicated Mach-O model
-    #: is validated and registered (see ml.compatibility).
-    MACHO = "macho"
     UNKNOWN = "unknown"
 
 
@@ -93,9 +89,6 @@ LEGACY_OFFICE_EXTENSIONS: set[str] = {".doc", ".xls", ".ppt"}
 #: extension only opens the gate. Extensionless (``probe``) naming stays
 #: outside ``ALL_EXTENSIONS`` exactly as before.
 ELF_EXTENSIONS: set[str] = {".elf", ".so"}
-#: Mach-O binaries and fat/universal containers. Magic/structure confirms the
-#: family; extensions are a naming hint, never a claim.
-MACHO_EXTENSIONS: set[str] = {".macho", ".dylib", ".kext", ".bundle"}
 
 ALL_EXTENSIONS: set[str] = (
     PE_EXTENSIONS
@@ -107,7 +100,6 @@ ALL_EXTENSIONS: set[str] = (
     | OOXML_EXTENSIONS
     | LEGACY_OFFICE_EXTENSIONS
     | ELF_EXTENSIONS
-    | MACHO_EXTENSIONS
 )
 
 RISK_THRESHOLDS: dict[RiskLevel, int] = {

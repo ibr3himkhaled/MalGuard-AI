@@ -1298,19 +1298,6 @@ class AnalysisExecutor:
             return self._predict_archive(storage_path, file_name, secondary)
         if file_type == "pdf":
             return self._predict_pdf(features, file_name)
-        if file_type == "macho":
-            # Static-only: no compatible validated Mach-O model is registered.
-            # Never fall back to PE/ELF/universal models.
-            logger.info(
-                "ML prediction withheld for %s (macho): no compatible validated Mach-O model",
-                file_name,
-            )
-            return (
-                None,
-                "No compatible, validated Mach-O ML model is registered for Mach-O files; "
-                "ML prediction withheld.",
-                "withheld",
-            )
         if file_type == "pe":
             target = "pe"
         elif file_type == "elf":

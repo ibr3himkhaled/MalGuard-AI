@@ -154,12 +154,8 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         error=result.error,
         ml_error=result.ml_error,
         pe_subtype=result.pe_subtype,
-        format_details=(
-            result.features.get("macho")
-            if isinstance(getattr(result, "features", None), dict)
-            and result.file_type == "macho"
-            else None
-        ),
+        # Kept for API compatibility; no supported format populates it.
+        format_details=None,
         # PE-only Authenticode evidence, produced once during extraction and
         # carried on the result. Absent for non-PE files and legacy records.
         authenticode=(

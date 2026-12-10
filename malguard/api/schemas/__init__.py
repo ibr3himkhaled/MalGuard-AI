@@ -190,7 +190,8 @@ class AnalysisResponse(BaseModel):
     #: deliberately the same value here, and the UI must read ``ml_error`` to tell
     #: them apart rather than inferring a subtype it was not given.
     pe_subtype: str | None = None
-    #: Format-specific static details (e.g. Mach-O thin/fat slices, archs).
+    #: Format-specific static details for formats that expose them. Currently
+    #: unused by the supported formats; kept for API compatibility.
     format_details: dict[str, Any] | None = None
     #: Authenticode signature verification result, or ``None`` when the file
     #: is not a PE or when no Authenticode record was produced. Contains

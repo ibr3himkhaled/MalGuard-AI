@@ -394,7 +394,6 @@ _FORMAT_VALIDATORS = {
     "pe": "malguard.validation.pe:validate_pe_structure",
     "elf": "malguard.validation.elf:validate_elf_structure",
     "msi": "malguard.validation.msi:validate_msi_structure",
-    "macho": "malguard.validation.macho:validate_macho_structure",
     "ooxml": "malguard.validation.ooxml:validate_ooxml_structure",
     "legacy_office": "malguard.validation.legacy_office:validate_legacy_office_structure",
     "script": "malguard.validation.script:validate_script_structure",
@@ -408,7 +407,7 @@ _CONTRACT_TYPES = frozenset({"pdf", "apk", "pe"})
 #: This is the authoritative list for capability reporting.
 _ALL_ANALYZED_TYPES = frozenset({
     "pe", "apk", "pdf", "script", "archive", "ooxml",
-    "legacy_office", "elf", "msi", "macho"
+    "legacy_office", "elf", "msi"
 })
 
 

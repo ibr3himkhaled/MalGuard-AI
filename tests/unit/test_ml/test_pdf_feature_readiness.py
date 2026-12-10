@@ -227,7 +227,6 @@ def test_report_matches_json_and_no_raw_pdfs_tracked(readiness: dict) -> None:
         p for p in tracked
         if p.startswith(("experiments/", "docs/", "scripts/", "tests/"))
         and pathlib.PurePosixPath(p).suffix.lower() == ".pdf"
-        and p != "tests/fixtures/macho/macho_named.pdf"
     ]
     assert leaked == [], leaked
     # the derived feature matrix lives outside the repository tree

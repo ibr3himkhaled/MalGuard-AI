@@ -11,7 +11,6 @@ from malguard.common.constants import (
     ARCHIVE_EXTENSIONS,
     ELF_EXTENSIONS,
     LEGACY_OFFICE_EXTENSIONS,
-    MACHO_EXTENSIONS,
     MSI_EXTENSIONS,
     OOXML_EXTENSIONS,
     PDF_EXTENSIONS,
@@ -118,13 +117,6 @@ UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "Linux ELF (static analysis)",
         _types_in_order((".elf", ".so"), ELF_EXTENSIONS),
-    ),
-    (
-        "macOS Mach-O (static analysis)",
-        _types_in_order(
-            (".macho", ".dylib", ".kext", ".bundle"),
-            MACHO_EXTENSIONS,
-        ),
     ),
     (
         "Windows Installer (static analysis)",
