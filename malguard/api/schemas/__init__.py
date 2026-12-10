@@ -177,6 +177,12 @@ class AnalysisResponse(BaseModel):
     #: never ran. Findings describe recorded contradictions between stage
     #: records; they are observations, never verdict inputs.
     consistency_report: dict[str, Any] | None = None
+    #: Static + ML evidence correlation. A report-only cross-check of whether
+    #: the two analyzers' existing outputs support each other, disagree, or
+    #: cannot be compared. Derived at presentation time; it never changes the
+    #: risk score, the verdict or any eligibility flag. ``None`` on results
+    #: produced before this field existed.
+    evidence_correlation: dict[str, Any] | None = None
     #: Bounded, static-only deobfuscation findings. Decoded content is inert.
     deobfuscation: dict[str, Any] | None = None
     #: The PE subtype this upload was detected as. ``None`` for a non-PE, and

@@ -756,6 +756,35 @@ class ReportGenerator:
         story.append(Spacer(1, 0.15 * inch))
         return story
 
+    def _correlation_section(self, result: AnalysisResult) -> list:
+        """Static + ML evidence correlation (report-only, never a verdict input)."""
+        from malguard.evidence.correlation import correlate
+
+        correlation = correlate(result)
+        story: list = [
+            Paragraph("Static + ML Evidence Correlation", self.styles["Heading2"])
+        ]
+        story.append(
+            Paragraph(f"Status: {_text(correlation.status)}", self.styles["Normal"])
+        )
+        story.append(Paragraph(_text(correlation.summary), self.styles["Normal"]))
+        if correlation.ml is not None:
+            story.append(
+                Paragraph(
+                    "Model: "
+                    f"{_text(correlation.ml.get('model_name'))} "
+                    f"v{_text(correlation.ml.get('model_version'))} "
+                    f"({_text(correlation.ml.get('prediction_status'))})",
+                    self.styles["Normal"],
+                )
+            )
+        for item in correlation.limitations:
+            story.append(
+                Paragraph(f"&bull; {_text(item)}", self.styles["Italic"])
+            )
+        story.append(Spacer(1, 0.15 * inch))
+        return story
+
     def generate_pdf(self, result: AnalysisResult, output_path: Path | None = None) -> Path:
         if output_path is None:
             output_path = self.report_dir / f"report_{result.sha256[:16]}.pdf"
@@ -822,6 +851,7 @@ class ReportGenerator:
         # page instead of being buried beneath the file-identity block.
         story.append(PageBreak())
         story.extend(self._ml_section(result))
+        story.extend(self._correlation_section(result))
         story.extend(self._authenticode_section(result))
         story.extend(self._capability_section(result))
         story.extend(self._shap_section(result))
