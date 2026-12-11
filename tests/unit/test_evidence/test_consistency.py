@@ -267,19 +267,41 @@ def test_verdict_event_disagreement_is_a_violation() -> None:
     assert "verdict_event_mismatch" in _codes(report)
 
 
-def test_extraction_complete_claim_with_policy_fills_is_a_violation() -> None:
+def test_extraction_complete_claim_with_missing_key_is_a_violation() -> None:
     result = _result(
         features={"entropy": 0.0},
         ml_error=None,
         extraction_provenance={
             "envelope_version": "1",
             "status": "complete",
-            "observed_names": ["file_size"],
-            "default_value_names": ["file_size"],
+            "observed_names": ["entropy"],
+            "defaulted_names": ["file_size"],
         },
     )
     report = check_consistency(result)
     assert "extraction_overstated" in _codes(report)
+
+
+def test_extraction_complete_with_optional_policy_fills_is_not_overstated() -> None:
+    # COMPLETE means every contract key is present. An optional key whose
+    # value is a documented policy fill is named in provenance but does not
+    # contradict the status; the 68 PE-contract ``bent_*`` defaults are the
+    # shipped example and they are not Win64 model inputs.
+    result = _result(
+        features={"entropy": 0.0},
+        ml_error=None,
+        extraction_provenance={
+            "envelope_version": "1",
+            "status": "complete",
+            "observed_names": ["entropy"],
+            "contract_default_value_names": ["entropy"],
+            "contract_id": "4e90a866324b0758",
+            "contract_version": "1.2.0",
+        },
+    )
+    report = check_consistency(result)
+    assert "extraction_overstated" not in _codes(report)
+    assert "extraction_policy_fills" in _codes(report)
 
 
 def test_evidence_section_divergence_is_a_violation() -> None:

@@ -39,11 +39,13 @@ from malguard.ml.pe_constants import (
 )
 from malguard.ml.pe_schema import FEATURE_NAMES
 from malguard.ml.pe_subtypes import (
+    KERNEL_MODE_COVERAGE_GAP,
     MACHINE_32BIT_CODES,
     MACHINE_64BIT_CODES,
     PESubtype,
     SubtypeRoutingError,
     detect_pe_subtype,
+    kernel_mode_coverage_gap,
     parse_supported_subtypes,
     require_supported_subtype,
     subtype_capability_provenance,
@@ -148,6 +150,28 @@ class TestSubtypeDetection:
         detection = detect_pe_subtype(_features(machine=332.0, clr=72.0))
         assert detection.machine == 332.0
         assert detection.clr_header_size == 72.0
+
+
+class TestKernelModeCoverageGap:
+    """A native-subsystem driver is outside the user-mode model population."""
+
+    def test_native_subsystem_is_named_as_a_coverage_gap(self):
+        assert kernel_mode_coverage_gap({"subsystem": 1.0}) == KERNEL_MODE_COVERAGE_GAP
+
+    def test_native_subsystem_string_encoding_is_understood(self):
+        # The static encoder may emit the symbolic name.
+        assert kernel_mode_coverage_gap({"subsystem": "IMAGE_SUBSYSTEM_NATIVE"}) == (
+            KERNEL_MODE_COVERAGE_GAP
+        )
+
+    def test_a_user_mode_image_has_no_driver_gap(self):
+        assert kernel_mode_coverage_gap({"subsystem": 3.0}) is None
+        assert kernel_mode_coverage_gap({"subsystem": 2.0}) is None
+
+    def test_a_missing_or_junk_subsystem_proves_no_gap(self):
+        assert kernel_mode_coverage_gap({}) is None
+        assert kernel_mode_coverage_gap({"subsystem": None}) is None
+        assert kernel_mode_coverage_gap({"subsystem": "not a subsystem"}) is None
 
 
 # ---------------------------------------------------------------------------

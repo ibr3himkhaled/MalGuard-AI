@@ -48,6 +48,30 @@ def test_pe_diagnostics_fall_back_to_pe_contract_without_a_model() -> None:
     assert "suspicious_api_count" not in report.unexpected_names
 
 
+def test_win64_diagnostics_use_the_ember_contract_and_declare_other_layers() -> None:
+    from malguard.ml.ember_pe_schema import EMBER_PE_SCHEMA
+    from malguard.ml.pe_schema import FEATURE_NAMES as PE_FEATURE_NAMES
+
+    # The WIN64 vector the model scores, plus the PE contract layer the
+    # analyzer also measures for subtype detection and the static indicators.
+    vector = {name: 0.0 for name in EMBER_PE_SCHEMA.feature_names}
+    vector.update({name: 0.0 for name in PE_FEATURE_NAMES})
+    vector["suspicious_api_count"] = 1.0
+    report = AnalysisExecutor._diagnose(
+        vector,
+        "pe",
+        None,
+        SimpleNamespace(schema_id=EMBER_PE_SCHEMA.schema_id),
+    )
+
+    assert report.contract_id == EMBER_PE_SCHEMA.schema_id
+    assert report.missing_required_count == 0
+    assert report.measured_count == len(EMBER_PE_SCHEMA.feature_names)
+    assert report.unexpected_count == 0
+    assert "unexpected_feature_names" not in report.warnings
+    assert report.extended_count >= len(PE_FEATURE_NAMES)
+
+
 def test_pdf_diagnostics_stay_on_the_universal_contract() -> None:
     vector = {name: 0.0 for name in UNIVERSAL_SCHEMA.feature_names}
     report = AnalysisExecutor._diagnose(vector, "pdf", None, None)
@@ -61,6 +85,21 @@ def test_pe_extraction_provenance_uses_the_pe_contract() -> None:
 
     assert record["contract_id"] == PE_SCHEMA.schema_id
     assert record["extra_names"] == ["suspicious_api_count"]
+
+
+def test_win64_extraction_provenance_uses_the_ember_contract() -> None:
+    # A native Win64 image is scored by a model reading the 2,568-column
+    # EMBER contract. Completeness must describe that vector, not the
+    # 373-column Win32 layer the analyzer also measures for subtype detection.
+    from malguard.ml.ember_pe_schema import EMBER_PE_SCHEMA
+
+    vector = {name: 0.0 for name in EMBER_PE_SCHEMA.feature_names}
+    vector["machine"] = 34404.0  # AMD64
+    vector["dd_15_size"] = 0.0  # no CLR header -> win64, not dotnet
+    record = _extraction_provenance("pe", "pe", vector, None)
+
+    assert record["contract_id"] == EMBER_PE_SCHEMA.schema_id
+    assert record["status"] == "complete"
 
 
 def _ooxml_container_vector() -> dict[str, object]:

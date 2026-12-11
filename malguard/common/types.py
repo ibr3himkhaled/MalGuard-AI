@@ -313,11 +313,19 @@ class AnalysisResult:
             from malguard.validation.pdf import content_coverage_gap
 
             content_gap = content_coverage_gap(self.structural_validation)
+        driver_coverage_gap = None
+        if self.file_type == "pe" and self.features:
+            # Lazy for the same reason: keep the types module importable
+            # before the ML package has finished initializing.
+            from malguard.ml.pe_subtypes import kernel_mode_coverage_gap
+
+            driver_coverage_gap = kernel_mode_coverage_gap(self.features)
         return determine_system_outcome(
             status=self.status,
             risk_result=self.risk_result,
             ml_result=self.ml_result,
             content_gap=content_gap,
+            driver_coverage_gap=driver_coverage_gap,
         ).outcome
 
     @property

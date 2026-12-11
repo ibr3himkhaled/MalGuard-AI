@@ -17,6 +17,7 @@ Pinned behaviour:
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 from malguard.evidence.diagnostics import (
     DIAGNOSTICS_VERSION,
@@ -134,6 +135,31 @@ class TestCoverage:
         assert report.missing_required_count == len(
             UNIVERSAL_SCHEMA.required_keys
         ) - 3
+
+    def test_out_of_contract_policy_fill_is_not_a_model_input_fill(self) -> None:
+        # The PE analyzer records 68 ``bent_*`` defaults for the 373-column
+        # Win32 contract while a Win64 model reads the 2,568 EMBER columns.
+        # Those fills are present values, but not fills of this model input.
+        contract = SimpleNamespace(
+            required_keys=("alpha",),
+            optional_keys=("beta",),
+            schema_id="test-contract",
+            schema_version="1",
+        )
+        vector = {"alpha": 1.0, "beta": 2.0, "bent_0": 0.0}
+        report = diagnose_features(
+            vector,
+            contract=contract,
+            extraction={
+                "status": "complete",
+                "contract_default_value_names": ["bent_0"],
+            },
+        )
+        assert report.policy_filled_count == 0
+        assert report.policy_filled == ()
+        assert "policy_filled_features" not in report.warnings
+        assert report.measured_count == 2
+        assert report.unexpected_count == 1
 
     def test_no_contract_names_expected_count_is_none(self) -> None:
         report = diagnose_features({"entropy": 5.0})

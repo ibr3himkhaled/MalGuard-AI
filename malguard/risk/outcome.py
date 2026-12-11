@@ -152,6 +152,39 @@ def _enforced(ml_result: Any) -> bool:
     )
 
 
+def _coverage_limited_outcome(
+    *,
+    gap: str,
+    finding: str,
+    reason: str,
+    findings: tuple[str, ...],
+    level: str,
+    score_text: str,
+    ml_result: Any,
+) -> SystemOutcome:
+    """Apply the coverage-gap policy shared by PDF content and PE population gaps.
+
+    A gap never creates a malicious finding, but it can preserve one: an
+    enforced malicious prediction and a suspicious static assessment survive.
+    Everything else fails closed to inconclusive.
+    """
+    coverage_findings = (*findings, finding)
+    if _enforced(ml_result) and ml_result.prediction == 1:
+        return SystemOutcome(
+            MALICIOUS,
+            f"The enforced model predicted the malicious class; {gap}.",
+            coverage_findings,
+        )
+    if level in _SUSPICIOUS_LEVELS:
+        return SystemOutcome(
+            SUSPICIOUS,
+            f"{level.capitalize()} risk from static indicators (score {score_text}); "
+            f"{gap}. Review is required.",
+            coverage_findings,
+        )
+    return SystemOutcome(INCONCLUSIVE, reason, coverage_findings)
+
+
 def determine_system_outcome(
     *,
     status: str,
@@ -159,6 +192,7 @@ def determine_system_outcome(
     ml_result: Any,
     evidence: Iterable[Any] | None = None,
     content_gap: str | None = None,
+    driver_coverage_gap: str | None = None,
 ) -> SystemOutcome:
     """Decide the system outcome from recorded evidence.
 
@@ -167,10 +201,11 @@ def determine_system_outcome(
 
     ``content_gap`` names content the analysis could not inspect (today: a
     PDF that declares encryption, whose strings and stream bodies are
-    ciphertext). A low static score over uninspected content is not evidence
-    of cleanliness, so it can never yield ``low_risk`` or ``benign``; an
-    existing suspicious assessment and a confirmed/enforced malicious result
-    are preserved rather than downgraded.
+    ciphertext). ``driver_coverage_gap`` names an input population the model
+    was not validated on (a kernel-mode/native-subsystem PE). Either gap means
+    a low static score is not evidence of cleanliness, so it can never yield
+    ``low_risk`` or ``benign``; an existing suspicious assessment and a
+    confirmed/enforced malicious result are preserved rather than downgraded.
     """
     if status == "failed":
         return SystemOutcome(FAILED, "The analysis failed; no detection outcome exists.")
@@ -199,26 +234,33 @@ def determine_system_outcome(
             )
 
     if content_gap:
-        coverage_findings = (*findings, "Encrypted content not inspected")
-        if _enforced(ml_result) and ml_result.prediction == 1:
-            return SystemOutcome(
-                MALICIOUS,
-                f"The enforced model predicted the malicious class; {content_gap}.",
-                coverage_findings,
-            )
-        if level in _SUSPICIOUS_LEVELS:
-            return SystemOutcome(
-                SUSPICIOUS,
-                f"{level.capitalize()} risk from static indicators "
-                f"(score {score_text}); {content_gap}. Review is required.",
-                coverage_findings,
-            )
-        return SystemOutcome(
-            INCONCLUSIVE,
-            f"The analysis could not inspect all content: {content_gap}. "
-            "Static evidence alone cannot support a clean outcome; analyst "
-            "review is required.",
-            coverage_findings,
+        return _coverage_limited_outcome(
+            gap=content_gap,
+            finding="Encrypted content not inspected",
+            reason=(
+                f"The analysis could not inspect all content: {content_gap}. "
+                "Static evidence alone cannot support a clean outcome; analyst "
+                "review is required."
+            ),
+            findings=findings,
+            level=level,
+            score_text=score_text,
+            ml_result=ml_result,
+        )
+
+    if driver_coverage_gap:
+        return _coverage_limited_outcome(
+            gap=driver_coverage_gap,
+            finding="Kernel-mode/native image coverage not validated",
+            reason=(
+                "The analysis could not validate this input population: "
+                f"{driver_coverage_gap}. Static evidence alone cannot support a "
+                "clean outcome; analyst review is required."
+            ),
+            findings=findings,
+            level=level,
+            score_text=score_text,
+            ml_result=ml_result,
         )
 
     if ml_result is None:

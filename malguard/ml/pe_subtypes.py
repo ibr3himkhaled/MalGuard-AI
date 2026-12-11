@@ -56,7 +56,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Final, Iterable, Mapping
 
-from malguard.ml.pe_constants import MACHINE_CODES
+from malguard.ml.pe_constants import MACHINE_CODES, SUBSYSTEM_CODES
 
 __all__ = [
     "PESubtype",
@@ -68,9 +68,54 @@ __all__ = [
     "MACHINE_32BIT_CODES",
     "CLR_HEADER_FEATURE",
     "CLR_HEADER_MIN_SIZE",
+    "KERNEL_MODE_SUBSYSTEMS",
+    "KERNEL_MODE_COVERAGE_GAP",
+    "kernel_mode_coverage_gap",
     "parse_supported_subtypes",
     "subtype_capability_provenance",
 ]
+
+#: Subsystems that do not run in the Win32/Win64 user-mode population the PE
+#: models were trained and measured on. ``NATIVE`` is what a kernel driver
+#: declares: WireGuard's ``wireguard.sys`` reports subsystem 1 while its only
+#: imports are ``NDIS.SYS``/``NETIO.SYS``/``ntoskrnl.exe``/``cng.sys``.
+#: ``NATIVE_WINDOWS`` is the older native user-mode variant and is grouped with
+#: it because the same user-mode model population does not cover it.
+KERNEL_MODE_SUBSYSTEMS: Final[frozenset[float]] = frozenset(
+    float(SUBSYSTEM_CODES[name])
+    for name in ("IMAGE_SUBSYSTEM_NATIVE", "IMAGE_SUBSYSTEM_NATIVE_WINDOWS")
+)
+
+#: Coverage statement, not a verdict: no shipped PE model records a
+#: driver-specific evaluation, so a score for this image is outside the
+#: measured population.
+# shortcut: subsystem != driver capability; upgrade with a driver-aware model.
+KERNEL_MODE_COVERAGE_GAP: Final[str] = (
+    "kernel-mode/native-subsystem image is outside the validated Win32/Win64 "
+    "user-mode model population and no driver-specific model evaluation is "
+    "recorded"
+)
+
+
+def kernel_mode_coverage_gap(features: Mapping[str, Any]) -> str | None:
+    """Name the Win64-model coverage gap for a kernel-mode/native image.
+
+    ``subsystem`` is a contract feature, so this uses only an observed header
+    fact -- never the filename, signer, hash or a byte pattern. ``None`` means
+    the image is not in the native subsystem family, not that it is benign.
+    """
+    raw = features.get("subsystem")
+    if isinstance(raw, str):
+        code = SUBSYSTEM_CODES.get(raw)
+        subsystem = float(code) if code is not None else None
+    else:
+        try:
+            subsystem = float(raw) if raw is not None else None
+        except (TypeError, ValueError):
+            subsystem = None
+    if subsystem is not None and subsystem in KERNEL_MODE_SUBSYSTEMS:
+        return KERNEL_MODE_COVERAGE_GAP
+    return None
 
 
 class PESubtype(str, Enum):
