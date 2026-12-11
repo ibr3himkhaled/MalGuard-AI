@@ -10,10 +10,13 @@ the same honesty rules:
   bounded xref-entry validation) -- they enforce resource limits, they do
   not silently succeed;
 * the classic cross-reference table *and* the cross-reference *stream* form
-  (PDF 1.5+) are both supported; free-list-head validation applies only
-  where the format requires it (a subsection starting at object 0), so
-  incremental updates (multiple ``startxref`` sections) are handled by
-  validating the last one without rejecting legitimate mid-file subsections;
+  (PDF 1.5+) are both supported; stream entries are decoded with a bounded
+  Flate decoder and their types, ranges and in-use object headers are checked,
+  while unsupported filters or predictors are reported as INDETERMINATE
+  rather than validated; free-list-head validation applies only where the
+  format requires it (a subsection starting at object 0), so incremental
+  updates (multiple ``startxref`` sections) are handled by validating the last
+  one without rejecting legitimate mid-file subsections;
 * a bounded run that cannot see enough of the file reports a partial
   (``complete=False``) run instead of guessing;
 * structural validity is not a benignness statement, and an internal error
@@ -23,10 +26,13 @@ the same honesty rules:
 from __future__ import annotations
 
 import re
+import zlib
 from pathlib import Path
+from typing import NamedTuple
 
 from malguard.ml.document_features import ANALYSIS_WINDOW
 from malguard.validation.result import (
+    MAX_EVIDENCE_LENGTH,
     CheckOutcome,
     StructuralStatus,
     StructuralValidationResult,
@@ -49,11 +55,28 @@ _MAX_XREF_SUBSECTIONS = 4
 _MAX_XREF_ENTRIES_VALIDATED = 2048
 _STREAM_DICT_BYTES = 8192
 
+#: Bounds for xref-stream decoding.  These are safety limits, not format
+#: limits: a stream beyond them is reported as not fully validated rather
+#: than decoded without limit.
+_MAX_XREF_STREAM_ENTRIES = 65_536
+_MAX_XREF_STREAM_BYTES = 8 * 1024 * 1024
+_MAX_XREF_SIZE = 10_000_000
+_MAX_XREF_FIELD_WIDTH = 8
+_MAX_PREV_DEPTH = 32
+_MAX_OBJ_STREAM_INDEX = 2**31 - 1
+_MAX_OBJ_HEADER_BYTES = 64
+_STREAM_TERMINATOR_BYTES = 256
+_PREV_SECTION_WINDOW = 2 * 1024 * 1024
+
 _HEADER_RE = re.compile(rb"%PDF-(\d+\.\d+)")
 _STARTXREF_RE = re.compile(rb"startxref[ \t\r\n]+([0-9]+)")
 _SUBSECTION_RE = re.compile(rb"([0-9]+)[ \t]+([0-9]+)[ \t]*\r?\n")
 _ENTRY_RE = re.compile(rb"([0-9]{10}) ([0-9]{5}) ([fn])(\r\n| \n|\n|\r)")
 _OBJ_RE = re.compile(rb"([0-9]+)[ \t]+[0-9]+[ \t]+obj\b")
+_OBJ_HEADER_RE = re.compile(rb"([0-9]+)[ \t]+([0-9]+)[ \t]+obj\b")
+_STREAM_START_RE = re.compile(rb"(?<!end)stream[ \t]*(?:\r\n|\n|\r)")
+_PREV_RE = re.compile(rb"/Prev[ \t\r\n]+([0-9]+)")
+_INDIRECT_RE = re.compile(rb"[ \t]+[0-9]+[ \t]+R\b")
 
 
 def _covered_fully(head_len: int, tail_start: int, file_size: int) -> bool:
@@ -68,13 +91,15 @@ def _validate_classic_xref(
     xref_offset: int,
     checks: list[CheckOutcome],
     *,
+    file_size: int,
     xref_stm: int | None = None,
+    unsupported: list[str],
 ) -> None:
     """Validate a classic ``xref`` table at ``xref_offset``. Bounded.
 
     ``xref_stm`` is a declared ``/XRefStm`` offset from the latest trailer.
     Hybrid-reference files keep a classic section (often ``0 0``) and defer
-    the entries to an xref stream; that stream is verified here.
+    the entries to an xref stream; that stream is deeply validated here.
     """
     handle.seek(xref_offset)
     window = handle.read(2 * 1024 * 1024)
@@ -144,21 +169,20 @@ def _validate_classic_xref(
         pos += (count - scan) * 20  # skipped entries stayed inside the bound
 
     if xref_stm is not None:
-        verified = _xref_stream_wellformed(handle, xref_stm)
-        checks.append(
-            CheckOutcome(
-                "xref_stream",
-                verified,
-                (
-                    f"hybrid-reference section defers to a well-formed xref "
-                    f"stream at offset {xref_stm}"
-                    if verified
-                    else f"/XRefStm offset {xref_stm} does not resolve to an "
-                    "xref stream object with /Type/XRef and /Size"
-                ),
+        verdict = _validate_xref_stream(handle, xref_stm, file_size)
+        if verdict.status == "ok":
+            checks.append(
+                CheckOutcome(
+                    "xref_stream",
+                    True,
+                    f"hybrid-reference section defers to a decoded xref stream "
+                    f"at offset {xref_stm}: {verdict.detail}",
+                )
             )
-        )
-        if not verified:
+        elif verdict.status == "invalid":
+            checks.append(
+                CheckOutcome("xref_stream", False, verdict.detail)
+            )
             checks.append(
                 CheckOutcome(
                     "xref_wellformed",
@@ -168,6 +192,8 @@ def _validate_classic_xref(
                 )
             )
             return
+        else:
+            unsupported.append(f"hybrid /XRefStm at offset {xref_stm}: {verdict.detail}")
 
     if subsections == 0:
         detail = "no well-formed xref subsection follows the xref keyword"
@@ -188,17 +214,464 @@ def _validate_classic_xref(
     )
 
 
-def _xref_stream_wellformed(handle, offset: int) -> bool:
-    """Whether ``offset`` is an xref stream object with the required dict."""
+class _XrefStreamVerdict(NamedTuple):
+    status: str  # "ok" | "invalid" | "unsupported"
+    detail: str
+    prev: int | None = None
+
+
+def _parse_prev(region: bytes) -> int | None:
+    match = _PREV_RE.search(region)
+    return int(match.group(1)) if match else None
+
+
+def _direct_int(region: bytes, key: bytes) -> int | None:
+    """A direct non-negative integer value for ``/key``, else ``None``."""
+    match = re.search(rb"/" + key + rb"[ \t]+([0-9]+)", region)
+    if match is None or _INDIRECT_RE.match(region[match.end() :]):
+        return None
+    return int(match.group(1))
+
+
+def _validate_xref_stream(
+    handle, offset: int, file_size: int
+) -> _XrefStreamVerdict:
+    """Decode and validate one xref stream, bounded by explicit limits.
+
+    The dictionary, stream boundaries, filter, entry layout, entry types and
+    in-use object offsets are checked.  Type-2 entries are checked as
+    references only; object-stream contents are never parsed here.
+    """
+    if not 0 < offset < file_size:
+        return _XrefStreamVerdict(
+            "invalid", f"/XRefStm offset {offset} lies outside the file"
+        )
+
     handle.seek(offset)
     region = handle.read(_STREAM_DICT_BYTES)
     if _OBJ_RE.match(region) is None:
-        return False
-    return (
-        re.search(rb"/Type[ \t]*/XRef\b", region) is not None
-        and re.search(rb"/Size[ \t]+[0-9]+", region) is not None
-        # PDF's stream keyword carries no leading slash; reject ``endstream``.
-        and re.search(rb"(?<!end)stream\b", region) is not None
+        return _XrefStreamVerdict(
+            "invalid", f"offset {offset} is not an indirect object header"
+        )
+    stream_match = _STREAM_START_RE.search(region)
+    if stream_match is None:
+        return _XrefStreamVerdict(
+            "invalid", f"xref stream object at {offset} has no stream keyword"
+        )
+    dict_text = region[: stream_match.start()]
+
+    if re.search(rb"/Type[ \t]*/XRef\b", dict_text) is None:
+        return _XrefStreamVerdict(
+            "invalid", f"object at {offset} does not declare /Type /XRef"
+        )
+
+    if re.search(rb"/Size[ \t]+[0-9]+[ \t]+[0-9]+[ \t]+R", dict_text):
+        return _XrefStreamVerdict(
+            "unsupported", "xref stream /Size is an indirect reference"
+        )
+    size = _direct_int(dict_text, b"Size")
+    if size is None:
+        return _XrefStreamVerdict("invalid", "xref stream lacks a direct /Size")
+    if size < 1:
+        return _XrefStreamVerdict(
+            "invalid", f"xref stream /Size {size} is not positive"
+        )
+    if size > _MAX_XREF_SIZE:
+        return _XrefStreamVerdict(
+            "unsupported",
+            f"xref stream /Size {size} exceeds the {_MAX_XREF_SIZE} bound",
+        )
+
+    widths_match = re.search(rb"/W[ \t]*\[([^\]]{0,256})\]", dict_text)
+    if widths_match is None:
+        return _XrefStreamVerdict("invalid", "xref stream lacks a /W array")
+    width_tokens = widths_match.group(1).split()
+    if len(width_tokens) != 3:
+        return _XrefStreamVerdict(
+            "invalid", "/W must contain exactly 3 integers"
+        )
+    if any(not token.isdigit() for token in width_tokens):
+        return _XrefStreamVerdict(
+            "invalid", "/W values must be non-negative integers"
+        )
+    widths = tuple(int(token) for token in width_tokens)
+    if sum(widths) == 0:
+        return _XrefStreamVerdict("invalid", "/W defines zero-width entries")
+    if any(width > _MAX_XREF_FIELD_WIDTH for width in widths):
+        return _XrefStreamVerdict(
+            "unsupported",
+            f"/W field width exceeds the {_MAX_XREF_FIELD_WIDTH}-byte bound",
+        )
+
+    index_match = re.search(rb"/Index[ \t]*\[([^\]]{0,4096})\]", dict_text)
+    if b"/Index" in dict_text and index_match is None:
+        return _XrefStreamVerdict(
+            "invalid", "xref stream /Index is not a bracket array"
+        )
+    default_index = index_match is None
+    if index_match is None:
+        pairs = [(0, size)]
+    else:
+        index_tokens = index_match.group(1).split()
+        if not index_tokens or len(index_tokens) % 2:
+            return _XrefStreamVerdict(
+                "invalid", "/Index must contain start/count pairs"
+            )
+        if any(not token.isdigit() for token in index_tokens):
+            return _XrefStreamVerdict(
+                "invalid", "/Index values must be non-negative integers"
+            )
+        index_values = [int(token) for token in index_tokens]
+        pairs = list(zip(index_values[0::2], index_values[1::2], strict=True))
+
+    total_entries = sum(count for _start, count in pairs)
+    if total_entries > _MAX_XREF_STREAM_ENTRIES:
+        return _XrefStreamVerdict(
+            "unsupported",
+            f"/Index describes {total_entries} entries, above the "
+            f"{_MAX_XREF_STREAM_ENTRIES}-entry bound",
+        )
+    covered: set[int] = set()
+    for start, count in pairs:
+        if start > size or start + count > size:
+            return _XrefStreamVerdict(
+                "invalid",
+                f"/Index range {start}..{start + count - 1} exceeds /Size {size}",
+            )
+        for num in range(start, start + count):
+            if num in covered:
+                return _XrefStreamVerdict(
+                    "invalid", f"/Index ranges overlap at object {num}"
+                )
+            covered.add(num)
+
+    filter_match = re.search(
+        rb"/Filter[ \t]*(\[[^\]]*\]|/[A-Za-z0-9]+)", dict_text
+    )
+    if b"/Filter" in dict_text and filter_match is None:
+        return _XrefStreamVerdict(
+            "invalid", "xref stream /Filter is malformed"
+        )
+    filters = (
+        re.findall(rb"/([A-Za-z0-9]+)", filter_match.group(1))
+        if filter_match is not None
+        else []
+    )
+    if filter_match is not None and not filters:
+        return _XrefStreamVerdict(
+            "invalid", "xref stream /Filter array is empty"
+        )
+    if b"/DecodeParms" in dict_text:
+        return _XrefStreamVerdict(
+            "unsupported", "xref stream /DecodeParms (predictors) not supported"
+        )
+    if filters and filters != [b"FlateDecode"]:
+        names = b", ".join(filters).decode("ascii", "replace")
+        return _XrefStreamVerdict(
+            "unsupported", f"unsupported xref stream filter chain: {names}"
+        )
+
+    if re.search(rb"/Length[ \t]+[0-9]+[ \t]+[0-9]+[ \t]+R", dict_text):
+        return _XrefStreamVerdict(
+            "unsupported", "xref stream /Length is an indirect reference"
+        )
+    length = _direct_int(dict_text, b"Length")
+    if length is None:
+        return _XrefStreamVerdict(
+            "invalid", "xref stream lacks a direct /Length"
+        )
+    if length > _MAX_XREF_STREAM_BYTES:
+        return _XrefStreamVerdict(
+            "unsupported",
+            f"stream /Length {length} exceeds the "
+            f"{_MAX_XREF_STREAM_BYTES}-byte bound",
+        )
+    data_start = offset + stream_match.end()
+    if data_start + length > file_size:
+        return _XrefStreamVerdict(
+            "invalid", "xref stream data extends past end of file"
+        )
+    handle.seek(data_start)
+    payload = handle.read(length)
+    if len(payload) != length:
+        return _XrefStreamVerdict(
+            "invalid", "xref stream data is truncated"
+        )
+    handle.seek(data_start + length)
+    terminator = handle.read(_STREAM_TERMINATOR_BYTES)
+    if re.match(rb"[ \t\r\n\x00]*endstream\b", terminator) is None:
+        return _XrefStreamVerdict(
+            "invalid", "xref stream is not terminated by endstream"
+        )
+
+    if filters:
+        try:
+            decompressor = zlib.decompressobj()
+            decoded = decompressor.decompress(
+                payload, _MAX_XREF_STREAM_BYTES + 1
+            )
+            if (
+                len(decoded) > _MAX_XREF_STREAM_BYTES
+                or decompressor.unconsumed_tail
+            ):
+                return _XrefStreamVerdict(
+                    "unsupported",
+                    "decompressed xref stream exceeds the "
+                    f"{_MAX_XREF_STREAM_BYTES}-byte bound",
+                )
+            decoded += decompressor.flush()
+        except zlib.error:
+            return _XrefStreamVerdict(
+                "invalid", "xref stream Flate data does not decompress"
+            )
+        if len(decoded) > _MAX_XREF_STREAM_BYTES:
+            return _XrefStreamVerdict(
+                "unsupported",
+                "decompressed xref stream exceeds the "
+                f"{_MAX_XREF_STREAM_BYTES}-byte bound",
+            )
+        if not decompressor.eof:
+            return _XrefStreamVerdict(
+                "invalid", "xref stream Flate data is truncated"
+            )
+        if decompressor.unused_data.strip(b" \t\r\n\x00"):
+            return _XrefStreamVerdict(
+                "invalid", "xref stream Flate data has trailing bytes"
+            )
+    else:
+        decoded = payload
+
+    entry_size = sum(widths)
+    expected = total_entries * entry_size
+    if len(decoded) != expected:
+        return _XrefStreamVerdict(
+            "invalid",
+            f"decoded xref stream has {len(decoded)} bytes, expected "
+            f"{expected} for {total_entries} entries",
+        )
+
+    entries: dict[int, tuple[int, int, int]] = {}
+    cursor = 0
+    for start, count in pairs:
+        for num in range(start, start + count):
+            fields = [0, 0, 0]
+            for index, width in enumerate(widths):
+                if width:
+                    fields[index] = int.from_bytes(
+                        decoded[cursor : cursor + width], "big"
+                    )
+                    cursor += width
+            entry_type = fields[0] if widths[0] else 1
+            if entry_type not in (0, 1, 2):
+                return _XrefStreamVerdict(
+                    "invalid",
+                    f"invalid xref entry type {entry_type} for object {num}",
+                )
+            entries[num] = (entry_type, fields[1], fields[2])
+
+    type0 = type1 = type2 = 0
+    for num, (entry_type, field2, field3) in entries.items():
+        if entry_type == 0:
+            type0 += 1
+            if field2 >= size:
+                return _XrefStreamVerdict(
+                    "invalid",
+                    f"free entry {num} points past /Size at object {field2}",
+                )
+            if field3 > 65535:
+                return _XrefStreamVerdict(
+                    "invalid",
+                    f"free entry {num} has generation {field3} above 65535",
+                )
+            if num == 0:
+                if field3 != 65535:
+                    return _XrefStreamVerdict(
+                        "invalid",
+                        "object 0 free entry must have generation 65535",
+                    )
+            elif field2 == num:
+                return _XrefStreamVerdict(
+                    "invalid", f"free entry {num} points to itself"
+                )
+        elif entry_type == 1:
+            type1 += 1
+            if not 0 < field2 < file_size:
+                return _XrefStreamVerdict(
+                    "invalid",
+                    f"in-use entry {num} offset {field2} lies outside the file",
+                )
+            if field3 > 65535:
+                return _XrefStreamVerdict(
+                    "invalid",
+                    f"in-use entry {num} has generation {field3} above 65535",
+                )
+            handle.seek(field2)
+            header = handle.read(_MAX_OBJ_HEADER_BYTES)
+            header_match = _OBJ_HEADER_RE.match(header)
+            if header_match is None:
+                return _XrefStreamVerdict(
+                    "invalid",
+                    f"in-use entry {num} offset {field2} is not an "
+                    "indirect object header",
+                )
+            found_num = int(header_match.group(1))
+            found_gen = int(header_match.group(2))
+            if found_num != num:
+                return _XrefStreamVerdict(
+                    "invalid",
+                    f"in-use entry {num} points at object {found_num} "
+                    f"at offset {field2}",
+                )
+            if found_gen != field3:
+                return _XrefStreamVerdict(
+                    "invalid",
+                    f"in-use entry {num} generation {field3} does not match "
+                    f"header generation {found_gen}",
+                )
+        else:
+            type2 += 1
+            if not 0 < field2 < size:
+                return _XrefStreamVerdict(
+                    "invalid",
+                    f"type-2 entry {num} object-stream number {field2} "
+                    f"is outside /Size {size}",
+                )
+            if field2 == num:
+                return _XrefStreamVerdict(
+                    "invalid", f"type-2 entry {num} references itself"
+                )
+            if field3 > _MAX_OBJ_STREAM_INDEX:
+                return _XrefStreamVerdict(
+                    "invalid", f"type-2 entry {num} index {field3} is out of range"
+                )
+            referenced = entries.get(field2)
+            if referenced is not None and referenced[0] != 1:
+                return _XrefStreamVerdict(
+                    "invalid",
+                    f"type-2 entry {num} references object {field2}, which "
+                    "is not in use in this section",
+                )
+            if referenced is not None and referenced[2] != 0:
+                return _XrefStreamVerdict(
+                    "invalid",
+                    f"type-2 entry {num} references object stream {field2} "
+                    "with a non-zero generation",
+                )
+
+    if default_index:
+        index_note = f"default /Index [0 {size}]"
+    else:
+        index_note = "declared /Index [" + " ".join(
+            str(value) for pair in pairs for value in pair
+        ) + "]"
+        if len(index_note) > 200:
+            index_note = "declared /Index ranges"
+    detail = (
+        f"decoded {total_entries} entries ({type1} in-use offsets verified, "
+        f"{type2} object-stream reference(s) range-checked only, "
+        f"{type0} free entries field-checked); {index_note}"
+    )
+    return _XrefStreamVerdict("ok", detail, _parse_prev(dict_text))
+
+
+def _xref_section_prev(
+    handle, offset: int, file_size: int
+) -> tuple[str | None, int | None]:
+    """Resolve one ``/Prev`` target to a section kind and its own ``/Prev``."""
+    if not 0 < offset < file_size:
+        return None, None
+    handle.seek(offset)
+    window = handle.read(_PREV_SECTION_WINDOW)
+    full_window = len(window) == _PREV_SECTION_WINDOW
+    if window.startswith(b"xref"):
+        trailer_pos = window.find(b"trailer")
+        if trailer_pos == -1:
+            return ("unsupported", None) if full_window else (None, None)
+        startxref_pos = window.find(b"startxref", trailer_pos)
+        if startxref_pos == -1 and full_window:
+            return "unsupported", None
+        end = (
+            startxref_pos
+            if startxref_pos != -1
+            else min(len(window), trailer_pos + 4096)
+        )
+        return "classic", _parse_prev(window[trailer_pos:end])
+    if _OBJ_RE.match(window) is None:
+        return None, None
+    stream_match = _STREAM_START_RE.search(window)
+    if stream_match is None:
+        return ("unsupported", None) if full_window else (None, None)
+    dict_text = window[: stream_match.start()]
+    if re.search(rb"/Type[ \t]*/XRef\b", dict_text) is None:
+        return None, None
+    return "stream", _parse_prev(dict_text)
+
+
+def _check_prev_chain(
+    handle,
+    first_prev: int | None,
+    latest_offset: int,
+    file_size: int,
+    checks: list[CheckOutcome],
+    unsupported: list[str],
+) -> None:
+    """Walk the bounded ``/Prev`` chain, rejecting broken links and cycles."""
+    if first_prev is None:
+        return
+    seen = {latest_offset}
+    offset: int | None = first_prev
+    depth = 0
+    while offset is not None:
+        if offset in seen:
+            checks.append(
+                CheckOutcome(
+                    "xref_prev_chain",
+                    False,
+                    f"/Prev chain cycles back to offset {offset}",
+                )
+            )
+            return
+        if depth >= _MAX_PREV_DEPTH:
+            unsupported.append(
+                f"/Prev chain exceeds the {_MAX_PREV_DEPTH}-section "
+                "validation bound"
+            )
+            return
+        if not 0 < offset < file_size:
+            checks.append(
+                CheckOutcome(
+                    "xref_prev_chain",
+                    False,
+                    f"/Prev offset {offset} lies outside the file",
+                )
+            )
+            return
+        seen.add(offset)
+        kind, prev = _xref_section_prev(handle, offset, file_size)
+        if kind == "unsupported":
+            unsupported.append(
+                f"/Prev offset {offset} could not be resolved within the "
+                f"{_PREV_SECTION_WINDOW}-byte bound"
+            )
+            return
+        if kind is None:
+            checks.append(
+                CheckOutcome(
+                    "xref_prev_chain",
+                    False,
+                    f"/Prev offset {offset} does not resolve to a "
+                    "cross-reference section",
+                )
+            )
+            return
+        depth += 1
+        offset = prev
+    checks.append(
+        CheckOutcome(
+            "xref_prev_chain",
+            True,
+            f"{depth} previous cross-reference section(s) resolved; no cycles",
+        )
     )
 
 
@@ -207,8 +680,11 @@ def _stream_dict_checks(
     xref_offset: int,
     checks: list[CheckOutcome],
     root_obj: list[int | None],
-) -> None:
-    """Validate a cross-reference *stream* object's dict (PDF 1.5+ form)."""
+    *,
+    file_size: int,
+    unsupported: list[str],
+) -> int | None:
+    """Validate a cross-reference *stream* object's dict and entries."""
     handle.seek(xref_offset)
     region = handle.read(_STREAM_DICT_BYTES + 64)
     obj_match = _OBJ_RE.match(region)
@@ -220,7 +696,7 @@ def _stream_dict_checks(
                 "startxref does not resolve to an xref stream object header",
             )
         )
-        return
+        return None
     dict_text = region[obj_match.end() :]
     has_size = re.search(rb"/Size[ \t]+[0-9]+", dict_text) is not None
     if not has_size:
@@ -231,7 +707,7 @@ def _stream_dict_checks(
                 "cross-reference stream dict lacks /Size",
             )
         )
-        return
+        return None
     root = re.search(rb"/Root[ \t]+([0-9]+)[ \t]+[0-9]+[ \t]+R", dict_text)
     if root:
         root_obj[0] = int(root.group(1))
@@ -251,6 +727,14 @@ def _stream_dict_checks(
                 "document declares /Encrypt; content access requires credentials",
             )
         )
+    verdict = _validate_xref_stream(handle, xref_offset, file_size)
+    if verdict.status == "ok":
+        checks.append(CheckOutcome("xref_entries", True, verdict.detail))
+    elif verdict.status == "invalid":
+        checks.append(CheckOutcome("xref_entries", False, verdict.detail))
+    else:
+        unsupported.append(verdict.detail)
+    return verdict.prev
 
 
 def _classic_trailer_checks(
@@ -317,8 +801,15 @@ def _declared_xref_stream(tail: bytes, startxref_pos: int) -> int | None:
     match = re.search(rb"/XRefStm[ \t\r\n]+([0-9]+)", region)
     if match is None:
         return None
-    value = int(match.group(1))
-    return value if value > 0 else None
+    return int(match.group(1))
+
+
+def _declared_prev(tail: bytes, startxref_pos: int) -> int | None:
+    """The /Prev offset in the latest classic trailer, if declared."""
+    trailer_pos = tail.rfind(b"trailer", 0, startxref_pos)
+    if trailer_pos == -1:
+        return None
+    return _parse_prev(tail[trailer_pos:startxref_pos])
 
 
 def validate_pdf(path: Path) -> StructuralValidationResult:
@@ -329,6 +820,7 @@ def validate_pdf(path: Path) -> StructuralValidationResult:
     """
     checks: list[CheckOutcome] = []
     root_obj: list[int | None] = [None]
+    unsupported: list[str] = []
     file_size = 0
     tail_start = 0
 
@@ -447,7 +939,22 @@ def validate_pdf(path: Path) -> StructuralValidationResult:
                                 f"offset {xref_offset}",
                             )
                         )
-                        _stream_dict_checks(handle, xref_offset, checks, root_obj)
+                        prev = _stream_dict_checks(
+                            handle,
+                            xref_offset,
+                            checks,
+                            root_obj,
+                            file_size=file_size,
+                            unsupported=unsupported,
+                        )
+                        _check_prev_chain(
+                            handle,
+                            prev,
+                            xref_offset,
+                            file_size,
+                            checks,
+                            unsupported,
+                        )
                     elif resolved.startswith(b"xref"):
                         checks.append(
                             CheckOutcome(
@@ -456,15 +963,26 @@ def validate_pdf(path: Path) -> StructuralValidationResult:
                                 f"points at a classic xref section at offset {xref_offset}",
                             )
                         )
+                        prev = _declared_prev(tail, last.start())
                         _validate_classic_xref(
                             handle,
                             xref_offset,
                             checks,
+                            file_size=file_size,
                             xref_stm=_declared_xref_stream(
                                 tail, last.start()
                             ),
+                            unsupported=unsupported,
                         )
                         _classic_trailer_checks(tail, last.start(), checks, root_obj)
+                        _check_prev_chain(
+                            handle,
+                            prev,
+                            xref_offset,
+                            file_size,
+                            checks,
+                            unsupported,
+                        )
                     else:
                         checks.append(
                             CheckOutcome(
@@ -507,6 +1025,15 @@ def validate_pdf(path: Path) -> StructuralValidationResult:
             failed = [c for c in checks if not c.passed]
             if failed:
                 status = StructuralStatus.INVALID
+            elif unsupported:
+                return StructuralValidationResult(
+                    file_type="pdf",
+                    status=StructuralStatus.INDETERMINATE,
+                    validator=_validator_id(),
+                    complete=False,
+                    reason="; ".join(unsupported)[:MAX_EVIDENCE_LENGTH],
+                    checks=tuple(checks),
+                )
             elif not covered and catalog_check_run:
                 return StructuralValidationResult(
                     file_type="pdf",

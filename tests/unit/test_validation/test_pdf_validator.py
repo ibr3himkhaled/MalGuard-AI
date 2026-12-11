@@ -8,6 +8,7 @@ validator was tuned to.
 
 from __future__ import annotations
 
+import zlib
 from pathlib import Path
 
 import pytest
@@ -79,12 +80,23 @@ def build_incremental_pdf() -> bytes:
 def build_xref_stream_pdf() -> bytes:
     """PDF 1.5-style: startxref resolves to a cross-reference *stream* object."""
     buf = bytearray(b"%PDF-1.5\n")
-    _emit(buf, 1, "<< /Type /Catalog /Pages 2 0 R >>")
-    _emit(buf, 2, "<< /Type /Pages /Kids [] /Count 0 >>")
+    offsets = {
+        1: _emit(buf, 1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        2: _emit(buf, 2, "<< /Type /Pages /Kids [] /Count 0 >>"),
+    }
     xref_offset = len(buf)
+    offsets[3] = xref_offset
+    rows = b"".join(
+        (b"\x00" + b"\x00" * 4 + b"\xff\xff")
+        if num == 0
+        else (b"\x01" + offsets[num].to_bytes(4, "big") + b"\x00\x00")
+        for num in range(4)
+    )
+    data = zlib.compress(rows, 9)
     buf += (
-        b"3 0 obj\n<< /Type /XRef /Size 3 /Root 1 0 R /W [1 4 2] /Length 34 >>\n"
-        b"stream\n" + b"\x00" * 34 + b"\nendstream\nendobj\n"
+        b"3 0 obj\n<< /Type /XRef /Size 4 /Root 1 0 R /W [1 4 2] "
+        b"/Filter /FlateDecode /Length " + str(len(data)).encode() + b" >>\n"
+        b"stream\n" + data + b"\nendstream\nendobj\n"
     )
     buf += (
         b"startxref\n" + str(xref_offset).encode() + b"\n%%EOF\n"
@@ -296,22 +308,32 @@ def _build_crlf_pdf(*, blank_line: bool = False) -> bytes:
 
 
 def _build_hybrid_pdf(*, bad_stream: bool = False) -> bytes:
-    """Hybrid-reference section: classic ``0 0`` plus a declared /XRefStm."""
+    """Hybrid-reference section: classic entries plus a declared /XRefStm."""
     buf = bytearray(b"%PDF-1.5\n")
-    offsets = {}
-    offsets[1] = _emit(buf, 1, "<< /Type /Catalog /Pages 2 0 R >>")
-    offsets[2] = _emit(buf, 2, "<< /Type /Pages /Kids [] /Count 0 >>")
+    offsets = {
+        1: _emit(buf, 1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        2: _emit(buf, 2, "<< /Type /Pages /Kids [] /Count 0 >>"),
+    }
     stream_offset = len(buf)
     if bad_stream:
         buf += b"3 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n"
     else:
+        rows = b"".join(
+            (b"\x00" + b"\x00" * 4 + b"\xff\xff")
+            if num == 0
+            else (b"\x01" + offsets[num].to_bytes(4, "big") + b"\x00\x00")
+            for num in range(3)
+        )
+        data = zlib.compress(rows, 9)
         buf += (
-            b"3 0 obj\n"
-            b"<</Type/XRef/Size 4/W[1 4 2]/Root 1 0 R/Length 0>>\n"
-            b"stream\n\nendstream\nendobj\n"
+            b"3 0 obj\n<</Type/XRef/Size 3/W[1 4 2]/Root 1 0 R"
+            b"/Filter/FlateDecode/Length " + str(len(data)).encode() + b">>\n"
+            b"stream\n" + data + b"\nendstream\nendobj\n"
         )
     classic_offset = len(buf)
-    buf += b"xref\r\n0 0\r\ntrailer\r\n"
+    buf += b"xref\r\n0 1\r\n0000000000 65535 f\r\n"
+    buf += f"3 1\r\n{stream_offset:010d} 00000 n\r\n".encode()
+    buf += b"trailer\r\n"
     buf += f"<</Size 4/Root 1 0 R/XRefStm {stream_offset}>>\r\n".encode()
     buf += b"startxref\r\n" + str(classic_offset).encode() + b"\r\n%%EOF\r\n"
     return bytes(buf)
