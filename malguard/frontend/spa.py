@@ -58,9 +58,21 @@ def register_spa(app: FastAPI) -> bool:
         # The client router resolves the path; the server only serves the shell.
         return HTMLResponse(content=document)
 
+    async def finding_page(analysis_id: str, finding_id: str) -> HTMLResponse:
+        # Direct refresh of a finding-evidence URL: the client router owns the
+        # view, the server only serves the shell.
+        return HTMLResponse(content=document)
+
     for path in _PAGE_PATHS:
         app.add_api_route(
             path, console_page, methods=["GET"], response_class=HTMLResponse,
             include_in_schema=False,
         )
+    app.add_api_route(
+        "/dashboard/analysis/{analysis_id}/findings/{finding_id}",
+        finding_page,
+        methods=["GET"],
+        response_class=HTMLResponse,
+        include_in_schema=False,
+    )
     return True

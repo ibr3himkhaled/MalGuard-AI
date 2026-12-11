@@ -3,6 +3,7 @@ import type {
   AuthMe,
   Bootstrap,
   DashboardSummary,
+  FindingEvidence,
   GraphResponse,
   HistoryPageData,
   HistoryQueryParams,
@@ -118,6 +119,10 @@ export const api = {
     return apiFetch<HistoryPageData>(`/api/v1/analyze${suffix ? `?${suffix}` : ''}`)
   },
   analysis: (id: string) => apiFetch<AnalysisWorkspace>(`/api/v1/ui/analysis/${encodeURIComponent(id)}`),
+  findingEvidence: (analysisId: string, findingId: string) =>
+    apiFetch<FindingEvidence>(
+      `/api/v1/analyze/${encodeURIComponent(analysisId)}/findings/${encodeURIComponent(findingId)}/evidence`,
+    ),
   analysisStatus: (id: string) =>
     apiFetch<{ analysis_id: string; status: string; error?: string | null; ml_error?: string | null }>(
       `/api/v1/analyze/${encodeURIComponent(id)}`,

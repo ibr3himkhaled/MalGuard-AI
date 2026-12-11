@@ -748,7 +748,7 @@ class AnalysisExecutor:
                 record_prediction_error("inference_unavailable")
 
             risk_result, explanation = self._score(
-                features, ml_result, outcome.pe_indicators
+                features, ml_result, outcome.pe_indicators, job.file_type
             )
             self._record_risk(trace, risk_result)
             stages.put({"event": "stage", "stage": "risk_assessment"})
@@ -1003,6 +1003,7 @@ class AnalysisExecutor:
             system_outcome=system.outcome,
             outcome_reason=system.reason,
             outcome_evidence=list(system.findings) or None,
+            finding_evidence=risk_result.finding_evidence,
         )
         self._attach_consistency(analysis_result, job.analysis_id)
         quarantined = _quarantine_if_malicious(Path(job.storage_path), analysis_result.verdict)
@@ -2787,8 +2788,15 @@ class AnalysisExecutor:
             return "unknown"
 
     @staticmethod
-    def _score(features: dict[str, Any], ml_result, pe_evidence: dict | None = None):
-        risk_result = risk_engine.compute(features, ml_result, pe_evidence=pe_evidence)
+    def _score(
+        features: dict[str, Any],
+        ml_result,
+        pe_evidence: dict | None = None,
+        file_type: str = "",
+    ):
+        risk_result = risk_engine.compute(
+            features, ml_result, pe_evidence=pe_evidence, file_type=file_type
+        )
         return risk_result, risk_explainer.explain(risk_result)
 
     # --------------------------------------------------- trace recording

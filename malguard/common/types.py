@@ -190,6 +190,10 @@ class RiskResult:
     model_confidence: float | None = None
     model_name: str | None = None
     model_version: str | None = None
+    #: Per-finding evidence snapshot captured by the engine at scoring time.
+    #: Observability only: keyed by stable finding id, it is persisted in the
+    #: observability payload and never feeds back into the score.
+    finding_evidence: dict[str, Any] | None = None
 
 
 @dataclass
@@ -285,6 +289,10 @@ class AnalysisResult:
     #: reason so a reload does not have to re-run the policy against evidence
     #: that was not loaded.
     outcome_evidence: list[str] | None = None
+    #: Per-finding evidence snapshot (see :class:`RiskResult`). Persisted in the
+    #: observability JSON so a finding stays explainable after a restart.
+    #: ``None`` means the snapshot was never recorded (historical row).
+    finding_evidence: dict[str, Any] | None = None
 
     @property
     def verdict(self) -> str:

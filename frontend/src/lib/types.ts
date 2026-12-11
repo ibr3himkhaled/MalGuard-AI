@@ -283,6 +283,37 @@ export interface RiskFinding {
   severity: string
   category: string
   evidence: string
+  finding_id: string
+}
+
+export interface FindingEvidenceItem {
+  evidence_id: string
+  kind: string
+  label: string
+  source: string
+  feature: string | null
+  fields: Record<string, unknown>
+  limitations: string | null
+}
+
+export interface FindingEvidence {
+  analysis_id: string
+  finding_id: string
+  factor_name: string
+  description: string
+  category: string
+  severity: string
+  evidence_kind: string
+  contribution: number
+  score_before: number | null
+  score_after: number | null
+  score_basis: string
+  recorded: boolean
+  unavailable_reason: string | null
+  evidence: FindingEvidenceItem[]
+  limitations: string[]
+  provenance: Record<string, unknown>
+  capability: Record<string, unknown> | null
 }
 
 export interface AuthenticodeEvidence {

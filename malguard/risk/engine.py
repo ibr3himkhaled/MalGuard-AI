@@ -13,6 +13,7 @@ from malguard.common.constants import (
     RiskLevel,
 )
 from malguard.common.types import FeatureVector, MLResult, RiskFinding, RiskResult, Severity
+from malguard.evidence.findings import build_finding_evidence
 
 #: Bound on permission evidence rendered into one finding. A manifest may
 #: declare thousands of unique names, or one enormous name; the finding keeps
@@ -108,6 +109,7 @@ class RiskEngine:
         ml_result: MLResult | None,
         *,
         pe_evidence: dict | None = None,
+        file_type: str = "",
     ) -> RiskResult:
         if not features:
             return RiskResult(
@@ -170,6 +172,14 @@ class RiskEngine:
             model_confidence=ml_result.confidence if ml_result else None,
             model_name=ml_result.model_name if ml_result else None,
             model_version=ml_result.model_version if ml_result else None,
+            finding_evidence=build_finding_evidence(
+                breakdown=factors,
+                features=features,
+                pe_evidence=pe_evidence,
+                ml_result=ml_result,
+                file_type=file_type,
+                score_basis=basis,
+            ),
         )
 
     def _collect_factors(

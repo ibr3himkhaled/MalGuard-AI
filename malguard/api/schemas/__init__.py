@@ -18,6 +18,44 @@ class RiskFindingSchema(BaseModel):
     #: the file; "model_signal" is a probabilistic model output and is never a
     #: confirmed behaviour (milestone M6).
     evidence: str = "static_indicator"
+    #: Stable per-analysis identity for this finding. Deterministic from the
+    #: factor name (which the database makes unique per analysis); never an
+    #: array index. Existing clients may ignore it.
+    finding_id: str = ""
+
+
+class FindingEvidenceItemSchema(BaseModel):
+    evidence_id: str
+    kind: str
+    label: str
+    source: str
+    feature: str | None = None
+    fields: dict[str, Any]
+    limitations: str | None = None
+
+
+class FindingEvidenceResponse(BaseModel):
+    """Evidence for one recorded risk finding, as captured at scoring time."""
+
+    analysis_id: str
+    finding_id: str
+    factor_name: str
+    description: str = ""
+    category: str
+    severity: str
+    evidence_kind: str = "static_indicator"
+    contribution: float
+    score_before: float | None
+    score_after: float | None
+    score_basis: str
+    #: ``False`` for historical analyses that predate the snapshot. The
+    #: contribution is still shown; evidence is not invented.
+    recorded: bool
+    unavailable_reason: str | None = None
+    evidence: list[FindingEvidenceItemSchema] = []
+    limitations: list[str] = []
+    provenance: dict[str, Any] = {}
+    capability: dict[str, Any] | None = None
 
 
 class LocalExplanationSchema(BaseModel):

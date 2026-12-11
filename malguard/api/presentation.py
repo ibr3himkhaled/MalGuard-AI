@@ -22,6 +22,7 @@ from malguard.common.display import static_analysis, static_analysis_label
 from malguard.common.redaction import redact_paths
 from malguard.common.types import AnalysisResult
 from malguard.evidence.correlation import correlate
+from malguard.evidence.findings import finding_id_for
 from malguard.ml.threshold import is_calibrated
 
 
@@ -141,6 +142,7 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
                 severity=_severity_value(f),
                 category=f.category,
                 evidence=f.evidence,
+                finding_id=finding_id_for(f.factor_name),
             )
             for f in risk.breakdown
         ],

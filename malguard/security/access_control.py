@@ -42,6 +42,9 @@ AUXILIARY_PATHS: tuple[str, ...] = (
     "/dashboard/threat-intel",
     "/dashboard/attack-coverage",
     "/dashboard/attribution",
+    # The per-finding evidence view is an SPA deep link too: it must survive a
+    # direct refresh before the client router has run.
+    "/dashboard/analysis/{analysis_id}/findings/{finding_id}",
 )
 
 
@@ -198,6 +201,13 @@ POLICY: tuple[Rule, ...] = (
         "authenticated",
         "default",
         "SSE progress",
+    ),
+    _rule(
+        "GET",
+        "/api/v1/analyze/{analysis_id}/findings/{finding_id}/evidence",
+        "authenticated",
+        "default",
+        "risk finding evidence",
     ),
     # -- authenticated: reports -----------------------------------------
     _rule("GET", "/api/v1/reports/summary/download", "authenticated", "report", "summary PDF"),
@@ -882,6 +892,13 @@ POLICY: tuple[Rule, ...] = (
         "GET", "/dashboard/attribution", "authenticated", "default", "attribution explorer page"
     ),
     _rule("GET", "/dashboard/analysis/{analysis_id}", "authenticated", "default", "analysis page"),
+    _rule(
+        "GET",
+        "/dashboard/analysis/{analysis_id}/findings/{finding_id}",
+        "authenticated",
+        "default",
+        "risk finding evidence page",
+    ),
     _rule(
         "POST",
         "/dashboard/analysis/{analysis_id}/cases",

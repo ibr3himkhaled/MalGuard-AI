@@ -15,11 +15,13 @@ from malguard.api.analysis_store import analysis_store
 from malguard.api.presentation import build_analysis_response
 from malguard.api.schemas import (
     AnalysisResponse,
+    FindingEvidenceResponse,
     HistoryItemSchema,
     HistoryPageSchema,
     UploadResponse,
 )
 from malguard.common.constants import AnalysisStatus, RiskLevel, Verdict
+from malguard.common.redaction import redact_paths
 from malguard.common.types import AnalysisResult, ValidationResult
 from malguard.common.utils.file_utils import safe_ensure_dir
 from malguard.common.utils.logger import get_logger
@@ -27,6 +29,8 @@ from malguard.core.events import event_bus
 from malguard.core.exceptions import FileTooLarge, FileTypeNotSupported, QueueAtCapacity
 from malguard.core.file_type_detector import file_type_detector
 from malguard.core.task_queue import task_queue
+from malguard.evidence.capabilities import capability_for
+from malguard.evidence.findings import finding_id_for
 from malguard.execution.contracts import AnalysisJob, limits_from_settings
 from malguard.execution.executor import (
     JobContext,
@@ -393,6 +397,65 @@ async def stream_analysis(analysis_id: str, request: Request):
 async def get_analysis(analysis_id: str, request: Request):
     result = _authorized_get(analysis_id, principal_of(request))
     return _to_response(analysis_id, result)
+
+
+@router.get(
+    "/{analysis_id}/findings/{finding_id}/evidence",
+    response_model=FindingEvidenceResponse,
+)
+async def get_finding_evidence(analysis_id: str, finding_id: str, request: Request):
+    """Evidence captured for one risk finding at the time it was scored.
+
+    Authorization and ownership are the same as the analysis detail route: a
+    record the caller may not read is a 404, so existence is not disclosed.
+    A finding id that is not part of *this* analysis is a 404 as well; the
+    snapshot is looked up only inside that analysis, so one analysis can never
+    serve another's evidence.
+    """
+    result = _authorized_get(analysis_id, principal_of(request))
+    finding = next(
+        (
+            item
+            for item in result.risk_result.breakdown
+            if finding_id_for(item.factor_name) == finding_id
+        ),
+        None,
+    )
+    if finding is None:
+        raise HTTPException(status_code=404, detail="Finding not found")
+
+    snapshot = result.finding_evidence
+    records = snapshot.get("findings") if isinstance(snapshot, dict) else None
+    record = records.get(finding_id) if isinstance(records, dict) else None
+    if not isinstance(record, dict):
+        record = {}
+
+    payload = {
+        "analysis_id": analysis_id,
+        "finding_id": finding_id,
+        "factor_name": record.get("factor_name") or finding.factor_name,
+        "description": record.get("description") or (finding.description or ""),
+        "category": record.get("category") or finding.category,
+        "severity": record.get("severity")
+        or getattr(finding.severity, "value", str(finding.severity)),
+        "evidence_kind": record.get("evidence_kind")
+        or getattr(finding, "evidence", "static_indicator"),
+        "contribution": record.get("contribution", finding.contribution),
+        "score_before": record.get("score_before") if record else None,
+        "score_after": record.get("score_after") if record else None,
+        "score_basis": record.get("score_basis") or result.risk_result.score_basis,
+        "recorded": bool(record),
+        "unavailable_reason": (
+            None
+            if record
+            else "per-finding evidence was not recorded for this analysis"
+        ),
+        "evidence": record.get("evidence") or [],
+        "limitations": record.get("limitations") or [],
+        "provenance": record.get("provenance") or {},
+        "capability": capability_for(result.file_name),
+    }
+    return FindingEvidenceResponse.model_validate(redact_paths(payload))
 
 
 def _authorized_get(analysis_id: str, principal: Principal | None) -> AnalysisResult:

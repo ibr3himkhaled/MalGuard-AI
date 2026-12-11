@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import type { RiskFinding } from '@/lib/types'
 import { StaticFindings } from './AnalysisDetail'
@@ -10,6 +11,7 @@ const FINDING: RiskFinding = {
   severity: 'high',
   category: 'structure',
   evidence: 'observed',
+  finding_id: 'f_test',
 }
 
 describe('StaticFindings', () => {
@@ -60,5 +62,18 @@ describe('StaticFindings', () => {
 
     expect(screen.getByText('Static analysis evidence unavailable')).toBeInTheDocument()
     expect(screen.queryByText(/no risk findings recorded/i)).not.toBeInTheDocument()
+  })
+
+  it('links each finding to its evidence page when the analysis id is known', () => {
+    render(
+      <MemoryRouter>
+        <StaticFindings breakdown={[FINDING]} status="findings" analysisId="a1" />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('link', { name: /open evidence for macro_part_count/i })).toHaveAttribute(
+      'href',
+      '/dashboard/analysis/a1/findings/f_test',
+    )
   })
 })

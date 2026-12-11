@@ -107,6 +107,9 @@ OBSERVABILITY_FIELDS = (
     # across a restart without a second migration.
     "outcome_reason",
     "outcome_evidence",
+    # Per-finding evidence snapshot captured by the risk engine. Keyed by the
+    # stable finding id; absence means a historical row, not empty evidence.
+    "finding_evidence",
 )
 
 
