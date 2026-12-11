@@ -158,11 +158,19 @@ def determine_system_outcome(
     risk_result: Any,
     ml_result: Any,
     evidence: Iterable[Any] | None = None,
+    content_gap: str | None = None,
 ) -> SystemOutcome:
     """Decide the system outcome from recorded evidence.
 
     ``evidence`` is optional; it is the Security Intelligence evidence list.
     A caller that has none still gets a correct outcome from risk and ML.
+
+    ``content_gap`` names content the analysis could not inspect (today: a
+    PDF that declares encryption, whose strings and stream bodies are
+    ciphertext). A low static score over uninspected content is not evidence
+    of cleanliness, so it can never yield ``low_risk`` or ``benign``; an
+    existing suspicious assessment and a confirmed/enforced malicious result
+    are preserved rather than downgraded.
     """
     if status == "failed":
         return SystemOutcome(FAILED, "The analysis failed; no detection outcome exists.")
@@ -189,6 +197,29 @@ def determine_system_outcome(
                 f"Authoritative evidence confirms malware: {confirmed}.",
                 findings,
             )
+
+    if content_gap:
+        coverage_findings = (*findings, "Encrypted content not inspected")
+        if _enforced(ml_result) and ml_result.prediction == 1:
+            return SystemOutcome(
+                MALICIOUS,
+                f"The enforced model predicted the malicious class; {content_gap}.",
+                coverage_findings,
+            )
+        if level in _SUSPICIOUS_LEVELS:
+            return SystemOutcome(
+                SUSPICIOUS,
+                f"{level.capitalize()} risk from static indicators "
+                f"(score {score_text}); {content_gap}. Review is required.",
+                coverage_findings,
+            )
+        return SystemOutcome(
+            INCONCLUSIVE,
+            f"The analysis could not inspect all content: {content_gap}. "
+            "Static evidence alone cannot support a clean outcome; analyst "
+            "review is required.",
+            coverage_findings,
+        )
 
     if ml_result is None:
         # No detection model ran. Static risk alone is not a detection outcome;

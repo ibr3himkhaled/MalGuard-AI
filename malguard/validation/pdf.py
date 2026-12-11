@@ -29,7 +29,7 @@ from __future__ import annotations
 import re
 import zlib
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from malguard.ml.document_features import ANALYSIS_WINDOW
 from malguard.validation.result import (
@@ -41,6 +41,53 @@ from malguard.validation.result import (
 
 VALIDATOR_NAME = "pdf_structural"
 VALIDATOR_VERSION = "1"
+
+#: Passing check recorded when a trailer or xref-stream dictionary declares
+#: ``/Encrypt``. Structural validity and content inspection are different
+#: questions, so this note is what downstream outcome logic reads to tell them
+#: apart.
+ENCRYPTION_DECLARED_CHECK = "encryption_declared"
+
+#: What declared encryption means for this decrypt-free pipeline: string
+#: values and stream bodies are ciphertext, so a static byte scan cannot
+#: inspect them even when the document opens without a password.
+ENCRYPTED_CONTENT_GAP = (
+    "the document declares /Encrypt, so encrypted strings and stream data "
+    "were not inspected"
+)
+
+#: Evidence text for :data:`ENCRYPTION_DECLARED_CHECK`. It states the
+#: inspection limit instead of implying the encrypted content was read.
+_ENCRYPTION_EVIDENCE = (
+    "document declares /Encrypt; encrypted strings and stream data were not "
+    "inspected"
+)
+
+
+def content_coverage_gap(structural: Any) -> str | None:
+    """Return the inspection gap the structural evidence proves, or ``None``.
+
+    Accepts either the serialized ``as_dict`` form (what the worker sends) or
+    a :class:`StructuralValidationResult`. Only a *passing* encryption-
+    declaration note qualifies: an absent or failed check says nothing about
+    content coverage, and the absence of a gap here is not a claim that every
+    byte was parsed.
+    """
+    if structural is None:
+        return None
+    checks = (
+        structural.get("checks")
+        if isinstance(structural, dict)
+        else getattr(structural, "checks", None)
+    )
+    for check in checks or ():
+        if isinstance(check, dict):
+            name, passed = check.get("name"), check.get("passed")
+        else:
+            name, passed = getattr(check, "name", None), getattr(check, "passed", False)
+        if name == ENCRYPTION_DECLARED_CHECK and passed is True:
+            return ENCRYPTED_CONTENT_GAP
+    return None
 
 #: Bytes read from the file end for %%EOF/startxref/trailer checks. Those
 #: structures are, by format definition, the tail of the document, so a
@@ -889,9 +936,9 @@ def _stream_dict_checks(
     if b"/Encrypt" in dict_text:
         checks.append(
             CheckOutcome(
-                "encryption_declared",
+                ENCRYPTION_DECLARED_CHECK,
                 True,
-                "document declares /Encrypt; content access requires credentials",
+                _ENCRYPTION_EVIDENCE,
             )
         )
     verdict = _validate_xref_stream(handle, xref_offset, file_size)
@@ -952,9 +999,9 @@ def _classic_trailer_checks(
     if b"/Encrypt" in dict_text:
         checks.append(
             CheckOutcome(
-                "encryption_declared",
+                ENCRYPTION_DECLARED_CHECK,
                 True,
-                "document declares /Encrypt; content access requires credentials",
+                _ENCRYPTION_EVIDENCE,
             )
         )
 
@@ -1159,6 +1206,20 @@ def validate_pdf(path: Path) -> StructuralValidationResult:
                                 "to a cross-reference structure",
                             )
                         )
+
+            # An incremental update may inherit /Encrypt from an earlier
+            # trailer instead of repeating it in the latest one. The tail
+            # window holds every trailer of a bounded file, so one bounded
+            # token search closes that gap without guessing at encryption.
+            if not any(c.name == ENCRYPTION_DECLARED_CHECK for c in checks):
+                if re.search(rb"/Encrypt\b", tail) is not None:
+                    checks.append(
+                        CheckOutcome(
+                            ENCRYPTION_DECLARED_CHECK,
+                            True,
+                            _ENCRYPTION_EVIDENCE,
+                        )
+                    )
 
             # -- catalog_object ------------------------------------------------
             covered = _covered_fully(len(head), tail_start, file_size)

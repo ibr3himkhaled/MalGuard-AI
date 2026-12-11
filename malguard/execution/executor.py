@@ -894,6 +894,16 @@ class AnalysisExecutor:
             )
             raise _AnalysisFailure(exc, trace) from exc
 
+        # Structural validity is not inspection coverage: a PDF that declares
+        # encryption is structurally valid while its encrypted strings and
+        # stream bodies were never read. Name that gap so the outcome cannot
+        # turn a low score over uninspected content into a clean answer.
+        content_gap = None
+        if job.file_type == "pdf" and outcome is not None:
+            from malguard.validation.pdf import content_coverage_gap
+
+            content_gap = content_coverage_gap(outcome.structural)
+
         # The outcome is decided from evidence before the envelope is built, so
         # the trace, the envelope and the saved record all quote one decision.
         system = determine_system_outcome(
@@ -905,6 +915,7 @@ class AnalysisExecutor:
                 if si_result is not None and si_result.evidence_store is not None
                 else ()
             ),
+            content_gap=content_gap,
         )
 
         # The envelope is observability metadata; its failure must never turn
@@ -920,6 +931,7 @@ class AnalysisExecutor:
                 risk_result,
                 diagnostics,
                 system,
+                content_gap,
             )
         except Exception:  # noqa: BLE001 - metadata, detected, never fatal
             logger.exception(
@@ -3120,6 +3132,7 @@ class AnalysisExecutor:
         risk_result,
         diagnostics,
         system,
+        content_gap: str | None = None,
     ) -> AnalysisEvidence:
         """Assemble the canonical evidence envelope from produced facts.
 
@@ -3171,6 +3184,10 @@ class AnalysisExecutor:
             "is_malicious": _malicious_flag(system.outcome),
             "reason": system.reason,
             "evidence": list(system.findings),
+            # ``None`` means no coverage gap was proven, not that every byte
+            # was parsed. A non-null value names content the analysis could
+            # not inspect and that constrained the verdict above.
+            "coverage_gap": content_gap,
         }
         return AnalysisEvidence(
             analysis_id=job.analysis_id,

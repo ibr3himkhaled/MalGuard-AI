@@ -306,10 +306,18 @@ class AnalysisResult:
             return self.system_outcome
         if self.stored_verdict in LEGACY_VERDICTS:
             return self.stored_verdict
+        content_gap = None
+        if self.file_type == "pdf":
+            # Lazy: the PDF validator pulls the document-feature extractor,
+            # and this module is imported while types are still initializing.
+            from malguard.validation.pdf import content_coverage_gap
+
+            content_gap = content_coverage_gap(self.structural_validation)
         return determine_system_outcome(
             status=self.status,
             risk_result=self.risk_result,
             ml_result=self.ml_result,
+            content_gap=content_gap,
         ).outcome
 
     @property
