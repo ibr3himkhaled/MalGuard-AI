@@ -11,9 +11,10 @@ the same honesty rules:
   not silently succeed;
 * the classic cross-reference table *and* the cross-reference *stream* form
   (PDF 1.5+) are both supported; stream entries are decoded with a bounded
-  Flate decoder and their types, ranges and in-use object headers are checked,
-  while unsupported filters or predictors are reported as INDETERMINATE
-  rather than validated; free-list-head validation applies only where the
+  Flate decoder and optional PNG predictor, and their types, ranges and
+  in-use object headers are checked, while unsupported filters or predictor
+  variants are reported as INDETERMINATE rather than validated;
+  free-list-head validation applies only where the
   format requires it (a subsection starting at object 0), so incremental
   updates (multiple ``startxref`` sections) are handled by validating the last
   one without rejecting legitimate mid-file subsections;
@@ -233,6 +234,160 @@ def _direct_int(region: bytes, key: bytes) -> int | None:
     return int(match.group(1))
 
 
+class _PngPredictor(NamedTuple):
+    columns: int
+
+
+def _parse_decode_parms(
+    dict_text: bytes,
+) -> tuple[str, _PngPredictor | None, str]:
+    """Parse direct /DecodeParms, supporting PNG predictors only.
+
+    Returns ``(status, predictor, detail)``; status is ``ok``, ``invalid``
+    or ``unsupported``.  TIFF prediction, indirect parameters and colour
+    layouts other than one 8-bit component are left unsupported rather
+    than guessed.
+    """
+    match = re.search(rb"/DecodeParms", dict_text)
+    if match is None:
+        return "ok", None, ""
+    rest = dict_text[match.end() :].lstrip(b" \t\r\n")
+    if rest.startswith(b"null") and not rest[4:5].isalnum():
+        return "ok", None, ""
+    if rest.startswith(b"<<"):
+        end = rest.find(b">>")
+        if end == -1:
+            return "invalid", None, "xref stream /DecodeParms is unterminated"
+        params = rest[2:end]
+    elif rest.startswith(b"["):
+        end = rest.find(b"]")
+        if end == -1:
+            return (
+                "invalid",
+                None,
+                "xref stream /DecodeParms array is unterminated",
+            )
+        inner = rest[1:end].strip()
+        if not (inner.startswith(b"<<") and inner.endswith(b">>")):
+            return (
+                "unsupported",
+                None,
+                "xref stream /DecodeParms array does not contain one "
+                "dictionary",
+            )
+        params = inner[2:-2]
+    else:
+        return (
+            "unsupported",
+            None,
+            "xref stream /DecodeParms is indirect or not a dictionary",
+        )
+
+    for key in (b"Predictor", b"Columns", b"Colors", b"BitsPerComponent"):
+        if b"/" + key in params and _direct_int(params, key) is None:
+            name = key.decode("ascii")
+            return (
+                "unsupported",
+                None,
+                f"xref stream /DecodeParms /{name} is indirect or "
+                "non-integer",
+            )
+    predictor = _direct_int(params, b"Predictor")
+    if predictor is None or predictor == 1:
+        return "ok", None, ""
+    if predictor == 2:
+        return (
+            "unsupported",
+            None,
+            "TIFF predictor 2 is not supported for xref streams",
+        )
+    if predictor < 10 or predictor > 15:
+        return (
+            "unsupported",
+            None,
+            f"xref stream PNG predictor {predictor} is not supported",
+        )
+    colors = _direct_int(params, b"Colors")
+    bits = _direct_int(params, b"BitsPerComponent")
+    if colors not in (None, 1) or bits not in (None, 8):
+        return (
+            "unsupported",
+            None,
+            "PNG predictor requires /Colors 1 and /BitsPerComponent 8",
+        )
+    columns = _direct_int(params, b"Columns")
+    if columns is None:
+        columns = 1
+    if columns < 1:
+        return (
+            "invalid",
+            None,
+            "xref stream /DecodeParms /Columns is not positive",
+        )
+    if columns > _MAX_XREF_STREAM_BYTES:
+        return (
+            "unsupported",
+            None,
+            "xref stream /DecodeParms /Columns exceeds the byte bound",
+        )
+    return "ok", _PngPredictor(columns), ""
+
+
+def _apply_png_predictor(
+    data: bytes, columns: int
+) -> tuple[str, str, bytes]:
+    """Reverse PNG row prediction, bounded by the decoded input size."""
+    out = bytearray()
+    previous = bytearray(columns)
+    pos = 0
+    while pos < len(data):
+        if len(data) - pos < columns + 1:
+            return "invalid", "PNG predictor row is truncated", b""
+        filter_type = data[pos]
+        row = bytearray(data[pos + 1 : pos + 1 + columns])
+        pos += 1 + columns
+        if filter_type == 1:
+            for index in range(1, columns):
+                row[index] = (row[index] + row[index - 1]) & 0xFF
+        elif filter_type == 2:
+            for index in range(columns):
+                row[index] = (row[index] + previous[index]) & 0xFF
+        elif filter_type == 3:
+            for index in range(columns):
+                left = row[index - 1] if index else 0
+                row[index] = (
+                    row[index] + ((left + previous[index]) >> 1)
+                ) & 0xFF
+        elif filter_type == 4:
+            for index in range(columns):
+                left = row[index - 1] if index else 0
+                above = previous[index]
+                upper_left = previous[index - 1] if index else 0
+                estimate = left + above - upper_left
+                distance_left = abs(estimate - left)
+                distance_above = abs(estimate - above)
+                distance_upper_left = abs(estimate - upper_left)
+                if (
+                    distance_left <= distance_above
+                    and distance_left <= distance_upper_left
+                ):
+                    predicted = left
+                elif distance_above <= distance_upper_left:
+                    predicted = above
+                else:
+                    predicted = upper_left
+                row[index] = (row[index] + predicted) & 0xFF
+        elif filter_type != 0:
+            return (
+                "invalid",
+                f"PNG predictor row has invalid filter type {filter_type}",
+                b"",
+            )
+        out += row
+        previous = row
+    return "ok", "", bytes(out)
+
+
 def _validate_xref_stream(
     handle, offset: int, file_size: int
 ) -> _XrefStreamVerdict:
@@ -361,10 +516,9 @@ def _validate_xref_stream(
         return _XrefStreamVerdict(
             "invalid", "xref stream /Filter array is empty"
         )
-    if b"/DecodeParms" in dict_text:
-        return _XrefStreamVerdict(
-            "unsupported", "xref stream /DecodeParms (predictors) not supported"
-        )
+    parms_status, predictor, parms_detail = _parse_decode_parms(dict_text)
+    if parms_status != "ok":
+        return _XrefStreamVerdict(parms_status, parms_detail)
     if filters and filters != [b"FlateDecode"]:
         names = b", ".join(filters).decode("ascii", "replace")
         return _XrefStreamVerdict(
@@ -440,6 +594,19 @@ def _validate_xref_stream(
             )
     else:
         decoded = payload
+
+    if predictor is not None:
+        if not filters:
+            return _XrefStreamVerdict(
+                "invalid",
+                "xref stream declares a predictor without a filter",
+            )
+        predictor_status, predictor_detail, predicted = (
+            _apply_png_predictor(decoded, predictor.columns)
+        )
+        if predictor_status != "ok":
+            return _XrefStreamVerdict(predictor_status, predictor_detail)
+        decoded = predicted
 
     entry_size = sum(widths)
     expected = total_entries * entry_size

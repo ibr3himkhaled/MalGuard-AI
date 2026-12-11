@@ -43,6 +43,55 @@ def _pack(entries: list[Entry], widths: tuple[int, int, int]) -> bytes:
     return bytes(out)
 
 
+def _png_encode(data: bytes, columns: int, filter_type: int) -> bytes:
+    """Encode rows with one PNG predictor filter type per row."""
+    out = bytearray()
+    previous = bytes(columns)
+    for pos in range(0, len(data), columns):
+        row = data[pos : pos + columns]
+        if filter_type == 0:
+            encoded = row
+        elif filter_type == 1:
+            encoded = bytes(
+                (row[i] - (row[i - 1] if i else 0)) & 0xFF
+                for i in range(columns)
+            )
+        elif filter_type == 2:
+            encoded = bytes(
+                (row[i] - previous[i]) & 0xFF for i in range(columns)
+            )
+        elif filter_type == 3:
+            encoded = bytes(
+                (
+                    row[i]
+                    - (((row[i - 1] if i else 0) + previous[i]) >> 1)
+                )
+                & 0xFF
+                for i in range(columns)
+            )
+        else:
+            encoded_bytes = bytearray()
+            for i in range(columns):
+                left = row[i - 1] if i else 0
+                above = previous[i]
+                upper_left = previous[i - 1] if i else 0
+                estimate = left + above - upper_left
+                distance_left = abs(estimate - left)
+                distance_above = abs(estimate - above)
+                distance_upper_left = abs(estimate - upper_left)
+                if distance_left <= distance_above and distance_left <= distance_upper_left:
+                    predicted = left
+                elif distance_above <= distance_upper_left:
+                    predicted = above
+                else:
+                    predicted = upper_left
+                encoded_bytes.append((row[i] - predicted) & 0xFF)
+            encoded = bytes(encoded_bytes)
+        out += bytes([filter_type]) + encoded
+        previous = row
+    return bytes(out)
+
+
 def _standard_entries(offsets: dict[int, int], size: int) -> list[Entry]:
     return [
         (num, 1, offsets[num], 0)
@@ -79,6 +128,7 @@ def _stream_pdf(
     objects: dict[int, bytes] | None = None,
     data: bytes | None = None,
     length: int | None = None,
+    raw_transform: Callable[[bytes], bytes] | None = None,
     payload_transform: Callable[[bytes], bytes] | None = None,
 ) -> bytes:
     objects = objects or {1: CATALOG, 2: PAGES}
@@ -92,6 +142,8 @@ def _stream_pdf(
         else _standard_entries(offsets, size)
     )
     raw = _pack(entries, widths)
+    if raw_transform is not None:
+        raw = raw_transform(raw)
     if data is not None:
         payload = data
     elif compress and filter_value is not None:
@@ -222,6 +274,32 @@ class TestValidStructures:
         evidence = next(c.evidence for c in result.checks if c.name == "xref_entries")
         assert "default /Index [0 4]" in evidence
 
+    @pytest.mark.parametrize(
+        ("predictor", "filter_type"),
+        [(10, 0), (11, 1), (12, 2), (13, 3), (14, 4), (15, 0)],
+    )
+    def test_png_predictor_xref_stream_is_validated(
+        self, pdf_file, predictor: int, filter_type: int
+    ) -> None:
+        def entries(offsets: dict[int, int]) -> list[Entry]:
+            return [(num, 1, offsets[num], 0) for num in (1, 2, 3)]
+
+        data = _stream_pdf(
+            index=[1, 3],
+            widths=(1, 3, 0),
+            entry_factory=entries,
+            extra_dict=(
+                b" /DecodeParms << /Predictor "
+                + str(predictor).encode()
+                + b" /Columns 4 >>"
+            ),
+            raw_transform=lambda raw: _png_encode(raw, 4, filter_type),
+        )
+        result = validate_pdf(pdf_file(data))
+        assert result.status is StructuralStatus.VALIDATED
+        evidence = next(c.evidence for c in result.checks if c.name == "xref_entries")
+        assert "decoded 3 entries" in evidence
+
     def test_hybrid_reference_is_validated(self, pdf_file) -> None:
         result = validate_pdf(pdf_file(_hybrid_pdf()))
         assert result.status is StructuralStatus.VALIDATED
@@ -283,6 +361,51 @@ class TestMalformedStructures:
         result = validate_pdf(pdf_file(data))
         assert result.status is StructuralStatus.INVALID
         assert "xref_entries" in result.failed_checks
+
+    def test_truncated_predictor_row_is_invalid(self, pdf_file) -> None:
+        data = _stream_pdf(
+            widths=(1, 3, 0),
+            extra_dict=b" /DecodeParms << /Predictor 12 /Columns 4 >>",
+            raw_transform=lambda raw: _png_encode(raw, 4, 2)[:-2],
+        )
+        result = validate_pdf(pdf_file(data))
+        assert result.status is StructuralStatus.INVALID
+        evidence = next(c.evidence for c in result.checks if c.name == "xref_entries")
+        assert "predictor" in evidence.lower()
+
+    def test_invalid_predictor_row_filter_is_invalid(self, pdf_file) -> None:
+        data = _stream_pdf(
+            widths=(1, 3, 0),
+            extra_dict=b" /DecodeParms << /Predictor 12 /Columns 4 >>",
+            raw_transform=lambda raw: b"".join(
+                b"\x09" + raw[pos : pos + 4]
+                for pos in range(0, len(raw), 4)
+            ),
+        )
+        result = validate_pdf(pdf_file(data))
+        assert result.status is StructuralStatus.INVALID
+        evidence = next(c.evidence for c in result.checks if c.name == "xref_entries")
+        assert "filter type" in evidence.lower()
+
+    def test_tiff_predictor_is_indeterminate(self, pdf_file) -> None:
+        data = _stream_pdf(
+            widths=(1, 3, 0),
+            extra_dict=b" /DecodeParms << /Predictor 2 /Columns 4 >>",
+        )
+        result = validate_pdf(pdf_file(data))
+        assert result.status is StructuralStatus.INDETERMINATE
+        assert result.reason is not None
+
+    def test_predictor_with_unsupported_colors_is_indeterminate(
+        self, pdf_file
+    ) -> None:
+        data = _stream_pdf(
+            widths=(1, 3, 0),
+            extra_dict=b" /DecodeParms << /Predictor 12 /Columns 4 /Colors 3 >>",
+        )
+        result = validate_pdf(pdf_file(data))
+        assert result.status is StructuralStatus.INDETERMINATE
+        assert result.reason is not None
 
     @pytest.mark.parametrize(
         "widths",
