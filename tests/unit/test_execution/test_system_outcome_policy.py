@@ -115,6 +115,42 @@ def test_completed_low_risk_with_advisory_model_is_low_risk_not_inconclusive() -
     assert "High Entropy" in outcome.findings
 
 
+def test_kernel_image_coverage_gap_blocks_low_risk() -> None:
+    outcome = determine_system_outcome(
+        status="completed",
+        risk_result=_risk("low", 0.0),
+        ml_result=_ml(prediction=0, confidence=0.01, eligible=False),
+        driver_coverage_gap="kernel-mode image has no validated model",
+    )
+
+    assert outcome.outcome == INCONCLUSIVE
+    assert outcome.outcome != LOW_RISK
+    assert "Kernel-mode/native image coverage not validated" in outcome.findings
+    assert "input population" in outcome.reason.lower()
+
+
+def test_kernel_image_gap_preserves_a_suspicious_static_result() -> None:
+    outcome = determine_system_outcome(
+        status="completed",
+        risk_result=_risk("medium", 35.0),
+        ml_result=_ml(prediction=0, confidence=0.1, eligible=False),
+        driver_coverage_gap="kernel-mode image has no validated model",
+    )
+
+    assert outcome.outcome == SUSPICIOUS
+
+
+def test_enforced_malicious_prediction_survives_kernel_gap() -> None:
+    outcome = determine_system_outcome(
+        status="completed",
+        risk_result=_risk("low", 0.0),
+        ml_result=_ml(prediction=1, confidence=0.99, eligible=True),
+        driver_coverage_gap="kernel-mode image has no validated model",
+    )
+
+    assert outcome.outcome == MALICIOUS
+
+
 def test_medium_risk_with_high_severity_finding_is_suspicious() -> None:
     outcome = determine_system_outcome(
         status="completed",

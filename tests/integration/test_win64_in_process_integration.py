@@ -619,23 +619,22 @@ class TestWin64ProductionGate:
         assert diagnostics.get("diagnostics_failed") is False, f"Diagnostics failed: {diagnostics}"
 
         # The observed_count should be ~2964
-        # (231 universal + 373 PE contract + 30 static + 2568 Win64 EMBER)
+        # (373 PE contract + 30 static + 2568 Win64 EMBER, minus 7 overlaps)
         observed = diagnostics.get("observed_count", 0)
         assert observed >= 2900, f"Expected ~2964 features observed, got {observed}"
 
-        # The unexpected_count should be high due to Win64 EMBER features
-        # (beyond universal 231)
-        unexpected = diagnostics.get("unexpected_count", 0)
-        assert unexpected >= 2500, (
-            f"Expected ~2733 unexpected (Win64 EMBER) features, got {unexpected}"
-        )
+        # The Win64 EMBER vector is the active model contract. The 373-name PE
+        # contract layer and the static indicators are declared analyzer
+        # extensions, not schema surprises, so nothing is "unexpected" and the
+        # 2,568 model inputs are all measured.
+        assert diagnostics.get("unexpected_count", 0) == 0, diagnostics
+        assert diagnostics.get("policy_filled_count", 0) == 0, diagnostics
+        assert diagnostics.get("measured_count") == 2568, diagnostics
+        assert diagnostics.get("extended_count", 0) >= 370, diagnostics
 
-        # Verify the warnings indicate unexpected features
-        # (Win64 EMBER features beyond universal schema)
-        warnings = diagnostics.get("warnings", [])
-        assert "unexpected_feature_names" in warnings, (
-            f"Expected unexpected_feature_names warning: {warnings}"
-        )
+        # Extensions are still reported as such; the warning names them apart
+        # from a contract violation.
+        assert "unexpected_feature_names" not in diagnostics.get("warnings", [])
 
 
 class TestWin64ActiveProduction:

@@ -607,19 +607,23 @@ def check_consistency(
     if isinstance(extraction, dict):
         status_name = extraction.get("status")
         claims_complete = status_name == "complete"
-        policy_or_missing = bool(
+        # ``COMPLETE`` is defined by the extraction contract as "every contract
+        # key is present, and no required key was default-filled". Optional
+        # keys that are present but policy-filled are recorded separately and
+        # are allowed (the 68 ``bent_*`` PE-contract defaults are the shipped
+        # example). Only a missing key or an extraction error contradicts the
+        # claim and is an overstatement.
+        missing_or_error = bool(
             extraction.get("defaulted_names")
             or extraction.get("unavailable_names")
-            or extraction.get("default_value_names")
-            or extraction.get("contract_default_value_names")
+            or extraction.get("extraction_error")
         )
         observed = bool(extraction.get("observed_names"))
-        if claims_complete and (policy_or_missing or not observed):
+        if claims_complete and (missing_or_error or not observed):
             collector.violation(
                 "extraction_overstated",
                 "the extraction envelope claims complete status while "
-                "recording policy-filled, missing or unobserved contract "
-                "keys",
+                "recording missing contract keys or an extraction error",
             )
         _check_extraction_integrity(extraction, features, collector)
 
@@ -672,8 +676,9 @@ def check_consistency(
     ):
         collector.warning(
             "extraction_policy_fills",
-            "some feature values in the model input were policy fills rather "
-            "than measurements; the extraction envelope names them",
+            "some extracted values were policy fills rather than measurements; "
+            "the extraction envelope names them and its contract identity says "
+            "whether they are model inputs",
         )
     return ConsistencyReport(
         findings=tuple(collector.findings),

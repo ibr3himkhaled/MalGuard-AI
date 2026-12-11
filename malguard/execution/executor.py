@@ -904,6 +904,17 @@ class AnalysisExecutor:
 
             content_gap = content_coverage_gap(outcome.structural)
 
+        # Model/detector coverage is a separate fact from structural validity.
+        # A kernel-mode/native-subsystem PE is scored by a user-mode PE model
+        # with no recorded driver evaluation, so a low static score over it is
+        # not evidence of a clean file. Name that gap so the outcome cannot
+        # turn it into a clean ``low_risk`` answer.
+        driver_coverage_gap = None
+        if job.file_type == "pe" and outcome is not None:
+            from malguard.ml.pe_subtypes import kernel_mode_coverage_gap
+
+            driver_coverage_gap = kernel_mode_coverage_gap(features)
+
         # The outcome is decided from evidence before the envelope is built, so
         # the trace, the envelope and the saved record all quote one decision.
         system = determine_system_outcome(
@@ -916,6 +927,7 @@ class AnalysisExecutor:
                 else ()
             ),
             content_gap=content_gap,
+            driver_coverage_gap=driver_coverage_gap,
         )
 
         # The envelope is observability metadata; its failure must never turn
@@ -932,6 +944,7 @@ class AnalysisExecutor:
                 diagnostics,
                 system,
                 content_gap,
+                driver_coverage_gap,
             )
         except Exception:  # noqa: BLE001 - metadata, detected, never fatal
             logger.exception(
@@ -2992,7 +3005,7 @@ class AnalysisExecutor:
                         )
             elif file_type in _CONTRACT_TYPES:
                 contract = AnalysisExecutor._diagnostic_contract(
-                    file_type, ml_result
+                    file_type, ml_result, diagnosed
                 )
             elif file_type == "archive":
                 from malguard.analyzers.archive.features import (
@@ -3022,12 +3035,23 @@ class AnalysisExecutor:
                 from malguard.analyzers.pe.features import (
                     PE_ANALYZER_EXTENSION_NAMES,
                 )
+                from malguard.ml.ember_pe_schema import (
+                    EMBER_PE_FEATURE_NAMES,
+                )
+                from malguard.ml.pe_schema import FEATURE_NAMES as PE_FEATURE_NAMES
 
-                # Histogram/header/entropy/API indicators are deliberate PE
-                # analyzer outputs outside the model contract; the model
-                # selects its own names, so these are extensions, not schema
-                # violations.
-                extended_names = PE_ANALYZER_EXTENSION_NAMES
+                # Every PE analyzer layer that is not the routed model's
+                # contract is a deliberate measurement, not a schema
+                # surprise: the Win64 model reads the 2,568 EMBER names, while
+                # subtype detection and the Win32 model read the 373-name PE
+                # contract, and the static indicators sit outside both.
+                # ``diagnose_features`` still skips whichever set is the
+                # active contract, so this union is safe for every PE model.
+                extended_names = (
+                    *PE_ANALYZER_EXTENSION_NAMES,
+                    *PE_FEATURE_NAMES,
+                    *EMBER_PE_FEATURE_NAMES,
+                )
             elif file_type == "pdf":
                 from malguard.analyzers.pdf.features import (
                     PDF_ANALYZER_EXTENSION_NAMES,
@@ -3099,7 +3123,7 @@ class AnalysisExecutor:
         return candidate if isinstance(candidate, dict) else None
 
     @staticmethod
-    def _diagnostic_contract(file_type: str, ml_result=None):
+    def _diagnostic_contract(file_type: str, ml_result=None, features=None):
         """Resolve the schema the model input was built against."""
         schema_id = str(getattr(ml_result, "schema_id", "") or "")
         if schema_id:
@@ -3109,9 +3133,21 @@ class AnalysisExecutor:
                 if getattr(schema, "schema_id", None) == schema_id:
                     return schema
         if file_type == "pe":
+            # No model answered (withheld, inactive, unsupported). The best
+            # available declaration is the contract the detected subtype's
+            # model reads: the 2,568-column EMBER vector for native Win64, the
+            # 373-column Win32 contract otherwise.
             try:
                 from malguard.ml.pe_schema import PE_SCHEMA
+                from malguard.ml.pe_subtypes import PESubtype, detect_pe_subtype
 
+                if (
+                    isinstance(features, dict)
+                    and detect_pe_subtype(features).subtype is PESubtype.WIN64
+                ):
+                    from malguard.ml.ember_pe_schema import EMBER_PE_SCHEMA
+
+                    return EMBER_PE_SCHEMA
                 return PE_SCHEMA
             except Exception:  # pragma: no cover - broken install
                 pass
@@ -3133,6 +3169,7 @@ class AnalysisExecutor:
         diagnostics,
         system,
         content_gap: str | None = None,
+        driver_coverage_gap: str | None = None,
     ) -> AnalysisEvidence:
         """Assemble the canonical evidence envelope from produced facts.
 
@@ -3185,9 +3222,9 @@ class AnalysisExecutor:
             "reason": system.reason,
             "evidence": list(system.findings),
             # ``None`` means no coverage gap was proven, not that every byte
-            # was parsed. A non-null value names content the analysis could
-            # not inspect and that constrained the verdict above.
-            "coverage_gap": content_gap,
+            # was parsed. A non-null value names content or an input population
+            # the analysis could not cover and that constrained the verdict.
+            "coverage_gap": content_gap or driver_coverage_gap,
         }
         return AnalysisEvidence(
             analysis_id=job.analysis_id,

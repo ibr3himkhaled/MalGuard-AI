@@ -529,14 +529,20 @@ def _extraction_provenance(
     if file_type in _CONTRACT_TYPES:
         contract = UNIVERSAL_SCHEMA
         if file_type == "pe":
-            # The PE analyzer emits the PE contract (a superset of the
-            # universal one) plus static indicators. Measuring completeness
-            # against the universal subset reported every PE-only feature as
-            # "extra" and every PE-only required key as defaulted.
+            # The PE analyzer emits several layers. The routed model reads one
+            # of two contracts: the 373-column Win32 PE contract, or -- for a
+            # native Win64 image -- the 2,568-column EMBER contract. Measuring
+            # completeness against the wrong one reports the model's own
+            # inputs as "extra" and its required keys as defaulted.
             try:
+                from malguard.ml.ember_pe_schema import EMBER_PE_SCHEMA
                 from malguard.ml.pe_schema import PE_SCHEMA
+                from malguard.ml.pe_subtypes import PESubtype, detect_pe_subtype
 
-                contract = PE_SCHEMA
+                if detect_pe_subtype(features).subtype is PESubtype.WIN64:
+                    contract = EMBER_PE_SCHEMA
+                else:
+                    contract = PE_SCHEMA
             except Exception:  # pragma: no cover - broken install
                 pass
     return build_extraction_record(

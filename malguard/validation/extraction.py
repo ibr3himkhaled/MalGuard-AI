@@ -46,8 +46,11 @@ class ExtractionStatus(str, Enum):
     ``COMPLETE``  -- the analyzer returned a non-empty feature set and every
     required contract key it declares was observed.
     ``PARTIAL``   -- the analyzer returned something, but at least one
-    contract key is only policy-filled or the extraction recorded an error;
-    the numeric vector looks contract-shaped without being fully measured.
+    contract key is missing or a *required* key is only policy-filled, or the
+    extraction recorded an error; the numeric vector looks contract-shaped
+    without being fully measured. Optional keys that are present but
+    policy-filled do not forbid ``COMPLETE``: every column exists, and the
+    envelope names which values are policy artifacts.
     ``FAILED``    -- nothing was observed at all (extraction raised or
     produced no features); an error note is recorded.
     """

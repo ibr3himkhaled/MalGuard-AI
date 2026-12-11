@@ -365,12 +365,19 @@ def diagnose_features(
             warning_flags.add("extraction_error")
         # Both collectors are guaranteed by the envelope to name only observed
         # features; intersect with the vector so a stale/corrupt record cannot
-        # claim a fill for a value that is not present.
+        # claim a fill for a value that is not present. A fill is also only a
+        # *model-input* fill when the name belongs to the contract the routed
+        # model reads: the PE analyzer records 68 optional ``bent_*`` defaults
+        # for the 373-column Win32 contract, while a Win64 model reads the
+        # 2,568 EMBER columns. Subtracting those out-of-contract names used to
+        # report 2,500 measured inputs for a fully observed 2,568-column vector.
         for key in ("default_value_names", "contract_default_value_names"):
             raw_names = extraction.get(key)
             if isinstance(raw_names, (list, tuple)):
                 policy_filled.extend(
-                    str(name) for name in raw_names if name in observed
+                    str(name)
+                    for name in raw_names
+                    if name in observed and (contract is None or name in contract_ids)
                 )
     # A key can appear in both provenance lists; count it once.
     policy_filled = list(dict.fromkeys(policy_filled))
