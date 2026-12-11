@@ -9,6 +9,7 @@ const Dashboard = lazy(() => import('@/pages/Dashboard'))
 const Upload = lazy(() => import('@/pages/Upload'))
 const Models = lazy(() => import('@/pages/Models'))
 const AnalysisDetail = lazy(() => import('@/pages/AnalysisDetail'))
+const FindingEvidencePage = lazy(() => import('@/pages/FindingEvidence'))
 const Reports = lazy(() => import('@/pages/Reports'))
 const History = lazy(() => import('@/pages/History'))
 const About = lazy(() => import('@/pages/About'))
@@ -71,6 +72,7 @@ export function App() {
         <Route path="/dashboard/attack-coverage" element={<RequireAuth><AttackCoverage /></RequireAuth>} />
         <Route path="/dashboard/attribution" element={<RequireAuth><AttributionExplorer /></RequireAuth>} />
         <Route path="/dashboard/analysis/:id" element={<RequireAuth><AnalysisDetail /></RequireAuth>} />
+        <Route path="/dashboard/analysis/:id/findings/:findingId" element={<RequireAuth><FindingEvidencePage /></RequireAuth>} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Suspense>

@@ -199,6 +199,13 @@ POLICY: tuple[Rule, ...] = (
         "default",
         "SSE progress",
     ),
+    _rule(
+        "GET",
+        "/api/v1/analyze/{analysis_id}/findings/{finding_id}/evidence",
+        "authenticated",
+        "default",
+        "risk finding evidence",
+    ),
     # -- authenticated: reports -----------------------------------------
     _rule("GET", "/api/v1/reports/summary/download", "authenticated", "report", "summary PDF"),
     _rule("GET", "/api/v1/reports/{analysis_id}", "authenticated", "report", "report metadata"),

@@ -1,6 +1,6 @@
 "use client"
 
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'motion/react'
@@ -138,11 +138,13 @@ export function StaticFindings({
   status,
   label,
   reason,
+  analysisId,
 }: {
   breakdown: RiskFinding[]
   status?: string | null
   label?: string | null
   reason?: string | null
+  analysisId?: string
 }) {
   if (breakdown && breakdown.length > 0) {
     return (
@@ -162,7 +164,19 @@ export function StaticFindings({
             <TableBody>
               {breakdown.map((finding) => (
                 <TableRow key={finding.factor_name}>
-                  <TableCell className="mg-mono">{finding.factor_name}</TableCell>
+                  <TableCell className="mg-mono">
+                    {analysisId ? (
+                      <Link
+                        to={`/dashboard/analysis/${encodeURIComponent(analysisId)}/findings/${encodeURIComponent(finding.finding_id)}`}
+                        className="underline decoration-dotted underline-offset-2 hover:text-signal"
+                        aria-label={`Open evidence for ${finding.factor_name}`}
+                      >
+                        {finding.factor_name}
+                      </Link>
+                    ) : (
+                      finding.factor_name
+                    )}
+                  </TableCell>
                   <TableCell className="font-mono text-[10.5px] text-ink-3">{finding.category}</TableCell>
                   <TableCell className="mg-mono text-right">{signed(finding.contribution)}</TableCell>
                   <TableCell>
@@ -646,7 +660,7 @@ function AnalysisDetailContent() {
           </PanelReveal>
         </div>
         <div className="space-y-4 lg:col-span-8">
-          <PanelReveal><StaticFindings breakdown={result.breakdown} status={result.static_analysis_status} label={result.static_analysis_label} reason={result.static_analysis_reason} /></PanelReveal>
+          <PanelReveal><StaticFindings breakdown={result.breakdown} status={result.static_analysis_status} label={result.static_analysis_label} reason={result.static_analysis_reason} analysisId={analysisId} /></PanelReveal>
           <PanelReveal><StructuralValidationPanel evidence={result.evidence} /></PanelReveal>
           <PanelReveal><MacroEvidencePanel result={result} /></PanelReveal>
           <PanelReveal><FeatureDiagnosticsPanel diagnostics={result.feature_diagnostics} /></PanelReveal>
