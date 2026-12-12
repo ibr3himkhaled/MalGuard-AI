@@ -74,8 +74,17 @@ def test_spa_route_serves_build_when_present(monkeypatch) -> None:
     assert register_spa(app) is True
     with TestClient(app) as spa_client:
         response = spa_client.get("/dashboard")
-    assert response.status_code == 200, response.text
-    assert 'id="root"' in response.text
+        assert response.status_code == 200, response.text
+        assert 'id="root"' in response.text
+
+        # The client router owns these paths; a hard refresh must serve the
+        # shell rather than 404. The model-explanation route is the newest one.
+        model_page = spa_client.get("/dashboard/analysis/abc123/model-explanation")
+        finding_page = spa_client.get("/dashboard/analysis/abc123/findings/f_1")
+
+    assert model_page.status_code == 200, model_page.text
+    assert 'id="root"' in model_page.text
+    assert finding_page.status_code == 200, finding_page.text
 
 
 def test_build_assets_are_publicly_served(monkeypatch) -> None:
