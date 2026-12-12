@@ -108,7 +108,9 @@ class ApkModelHandle:
 
     @property
     def model_name(self) -> str:
-        return "apk_candidate_v0.3.0"
+        # Derived from the reviewed sidecar so a new pinned release does not
+        # need an execution-path edit.
+        return f"{self.sidecar.get('name') or 'apk_candidate'}_v{self.version}"
 
     @property
     def model_label(self) -> str:

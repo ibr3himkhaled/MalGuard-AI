@@ -138,6 +138,13 @@ class ApkInferenceService:
         self._ensure_loaded()
         return self._feature_adapter
 
+    def _model_identity(self) -> tuple[str, str]:
+        """Candidate name/version from the selected handle, never a literal."""
+        handle = self._model_handle
+        if handle is None:
+            return "apk_candidate", "unknown"
+        return handle.model_name, handle.version
+
     def _score(self, csr_matrix_input) -> tuple[float, int]:
         """Run XGBoost inference on a CSR matrix.
 
@@ -181,6 +188,7 @@ class ApkInferenceService:
         """
         apk_path = Path(apk_path)
         file_name = apk_path.name
+        model_name, model_version = self._model_identity()
 
         # Compute SHA-256 early for the result record.
         try:
@@ -192,8 +200,8 @@ class ApkInferenceService:
                 package_name=None,
                 version_name=None,
                 version_code=None,
-                model="apk_candidate_v0.3.0",
-                model_version="0.3.0",
+                model=model_name,
+                model_version=model_version,
                 status="failed",
                 prediction=RESULT_INCONCLUSIVE,
                 error=f"cannot read file: {exc}",
@@ -210,8 +218,8 @@ class ApkInferenceService:
                 package_name=None,
                 version_name=None,
                 version_code=None,
-                model="apk_candidate_v0.3.0",
-                model_version="0.3.0",
+                model=model_name,
+                model_version=model_version,
                 status="failed",
                 prediction=RESULT_INCONCLUSIVE,
                 error=str(exc),
@@ -230,8 +238,8 @@ class ApkInferenceService:
                 package_name=None,
                 version_name=None,
                 version_code=None,
-                model="apk_candidate_v0.3.0",
-                model_version="0.3.0",
+                model=model_name,
+                model_version=model_version,
                 status="failed",
                 prediction=RESULT_INCONCLUSIVE,
                 error=str(exc),
@@ -252,8 +260,8 @@ class ApkInferenceService:
                 package_name=None,
                 version_name=None,
                 version_code=None,
-                model="apk_candidate_v0.3.0",
-                model_version="0.3.0",
+                model=model_name,
+                model_version=model_version,
                 status="failed",
                 prediction=RESULT_INCONCLUSIVE,
                 error=f"feature extraction failed: {extraction_result.error_message}",
@@ -275,14 +283,14 @@ class ApkInferenceService:
                 package_name=None,
                 version_name=None,
                 version_code=None,
-                model="apk_candidate_v0.3.0",
-                model_version="0.3.0",
+                model=model_name,
+                model_version=model_version,
                 status="completed",
                 prediction=RESULT_INCONCLUSIVE,
                 probability=0.0,
                 threshold=self.model_handle.threshold,
                 active_features=0,
-                feature_count=EXPECTED_V030_FEATURES,
+                feature_count=self.model_handle.n_features,
                 error=(
                     "no LAMDA features extracted: the extractor found insufficient "
                     "information for a meaningful assessment. Result is inconclusive, "
@@ -304,12 +312,12 @@ class ApkInferenceService:
                 package_name=None,
                 version_name=None,
                 version_code=None,
-                model="apk_candidate_v0.3.0",
-                model_version="0.3.0",
+                model=model_name,
+                model_version=model_version,
                 status="failed",
                 prediction=RESULT_INCONCLUSIVE,
                 active_features=active_features,
-                feature_count=EXPECTED_V030_FEATURES,
+                feature_count=self.model_handle.n_features,
                 error=f"inference failed: {type(exc).__name__}: {exc}",
                 ml_error=str(exc),
                 extraction_metadata=self.feature_adapter.feature_metadata(
@@ -326,14 +334,14 @@ class ApkInferenceService:
             package_name=None,
             version_name=None,
             version_code=None,
-            model="apk_candidate_v0.3.0",
-            model_version="0.3.0",
+            model=model_name,
+            model_version=model_version,
             status="completed",
             prediction=prediction_label,
             probability=probability,
             threshold=self.model_handle.threshold,
             active_features=active_features,
-            feature_count=EXPECTED_V030_FEATURES,
+            feature_count=self.model_handle.n_features,
             extraction_metadata=self.feature_adapter.feature_metadata(
                 extraction_result
             ),
@@ -378,7 +386,9 @@ class ApkInferenceService:
             risk_result=RiskResult(
                 score=inf.probability,
                 level="high" if inf.prediction == RESULT_SUSPICIOUS else "low",
-                score_basis="experimental APK static model (v0.3.0)",
+                score_basis=(
+                    f"experimental APK static model (v{inf.model_version})"
+                ),
                 model_confidence=inf.probability,
                 model_name=inf.model,
                 model_version=inf.model_version,
