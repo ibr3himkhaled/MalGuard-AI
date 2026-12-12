@@ -1548,6 +1548,9 @@ def _explanation_from_dict(data: dict | None) -> LocalExplanation | None:
         contributions=tuple(
             (c["feature"], c["contribution"]) for c in data.get("contributions", [])
         ),
+        feature_values=tuple(
+            (f["feature"], f["value"]) for f in data.get("feature_values", [])
+        ),
         total_contribution=data.get("total_contribution", 0.0),
         reference_output=data.get("reference_output", 0.0),
         additivity_error=data.get("additivity_error", 0.0),

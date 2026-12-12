@@ -44,6 +44,22 @@ def test_verified_local_explanation_is_adapted_without_invention() -> None:
     assert result.top_positive[0].contribution == 0.5
 
 
+def test_feature_values_reach_the_attribution() -> None:
+    explanation = LocalExplanation(
+        method="shap",
+        base_value=0.12,
+        contributions=(("entropy", 0.5), ("num_sections", -0.2)),
+        feature_values=(("entropy", 7.9), ("num_sections", 3.0)),
+        total_contribution=0.3,
+        reference_output=0.42,
+        verified=True,
+    )
+    result = ModelExplainer().explain_ml_result(_MLResult(local_explanation=explanation))
+
+    assert result.top_positive[0].feature_value == 7.9
+    assert result.top_negative[0].feature_value == 3.0
+
+
 def test_unavailable_explanation_keeps_the_reason() -> None:
     explanation = LocalExplanation.unavailable("additivity check failed")
     result = ModelExplainer().explain_ml_result(_MLResult(local_explanation=explanation))

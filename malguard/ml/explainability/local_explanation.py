@@ -73,6 +73,10 @@ class LocalExplanation:
     baseline: str = "zero-feature reference row"
     base_value: float = 0.0
     contributions: tuple[tuple[str, float], ...] = ()
+    #: The input value each returned contribution was computed from, in the
+    #: same order as :attr:`contributions`. Kept beside the contribution so a
+    #: report can show "what the model saw" without re-reading the vector.
+    feature_values: tuple[tuple[str, float], ...] = ()
     total_contribution: float = 0.0
     reference_output: float = 0.0
     additivity_error: float = 0.0
@@ -106,6 +110,10 @@ class LocalExplanation:
             "contributions": [
                 {"feature": name, "contribution": value}
                 for name, value in self.contributions
+            ],
+            "feature_values": [
+                {"feature": name, "value": value}
+                for name, value in self.feature_values
             ],
             "reason": self.reason,
         }
@@ -302,6 +310,9 @@ class LocalExplainer:
         contributions = tuple(
             (feature_names[i], float(values[i])) for i in kept if abs(values[i]) > 0.0
         )
+        feature_values = tuple(
+            (feature_names[i], float(X[0, i])) for i in kept if abs(values[i]) > 0.0
+        )
 
         return LocalExplanation(
             method=METHOD_SHAP,
@@ -309,6 +320,7 @@ class LocalExplainer:
             unit=unit,
             base_value=base,
             contributions=contributions,
+            feature_values=feature_values,
             total_contribution=float(values.sum()),
             reference_output=reference,
             additivity_error=error,

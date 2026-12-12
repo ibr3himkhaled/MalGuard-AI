@@ -135,7 +135,10 @@ def _cfb_directory(
         return None
 
     def sector_offset(sector_id: int) -> int:
-        offset = 512 + sector_id * sector_size
+        # MS-CFB 2.1: sector N starts at (N + 1) * sector_size. The shared
+        # document walker uses the same rule; ``512 + N * size`` only happens
+        # to match for 512-byte sectors and mis-walks 4 KiB (v4) files.
+        offset = (sector_id + 1) * sector_size
         if offset < 0 or offset + sector_size > len(window):
             return -1
         return offset
@@ -206,16 +209,24 @@ def _cfb_directory(
     types: list[int] = []
     directory = read_chain(directory_start, 8192)
     for entry_offset in range(0, len(directory) - 127, 128):
-        raw_name = directory[entry_offset : entry_offset + 64]
-        entry_type = int.from_bytes(
-            directory[entry_offset + 66 : entry_offset + 68], "little"
+        name_len = int.from_bytes(
+            directory[entry_offset + 64 : entry_offset + 66], "little"
         )
+        # Entry type is a single byte at offset 66; offset 67 is the red-black
+        # tree colour. Reading two bytes folded the colour bit (0x100) into the
+        # type and silently dropped half the directory entries.
+        entry_type = directory[entry_offset + 66]
         if entry_type not in (_OLE_ENTRY_STREAM, _OLE_ENTRY_STORAGE):
             continue
+        # UTF-16LE names interleave NUL bytes, so splitting on b"\x00\x00"
+        # truncated the final code unit and left an odd byte count. The stored
+        # name length (including its 2-byte terminator) is authoritative.
+        if not (2 <= name_len <= 64):
+            continue
         try:
-            name = raw_name.split(b"\x00\x00", 1)[0].decode(
-                "utf-16-le", errors="replace"
-            )
+            name = directory[
+                entry_offset : entry_offset + name_len - 2
+            ].decode("utf-16-le")
         except UnicodeDecodeError:  # pragma: no cover - defensive
             continue
         name = name.strip("\x00").lower()
@@ -242,7 +253,7 @@ def _read_cfb_stream(
     """Read one named stream through the FAT chain, bounded by ``cap``."""
     if not directory:
         return b""
-    streams, _storages, starts, sizes, types = directory
+    streams, _storages, starts, sizes, _types = directory
     sector_shift = int.from_bytes(window[30:32], "little")
     sector_size = 1 << sector_shift
     fat_sectors: list[int] = []
@@ -254,21 +265,24 @@ def _read_cfb_stream(
         fat_sectors.append(sid0)
     fat: list[int] = []
     for sector_id in fat_sectors[:fat_count]:
-        off = 512 + sector_id * sector_size
+        off = (sector_id + 1) * sector_size
         if off < 0 or off + sector_size > len(window):
             break
         fat.extend(
             int.from_bytes(window[off + 4 * i : off + 4 * i + 4], "little")
             for i in range(sector_size // 4)
         )
-    for sname, start, size, etype in zip(streams, starts, sizes, types):
-        if sname == name_lower and etype == _OLE_ENTRY_STREAM:
+    # ``streams`` only ever holds stream entries, so its parallel arrays are
+    # aligned. Zipping ``types`` in as well misaligned the tuple whenever a
+    # storage entry appeared earlier in the directory.
+    for sname, start, size in zip(streams, starts, sizes):
+        if sname == name_lower:
             want = min(size, cap)
             out = bytearray()
             s = start
             steps = 0
             while 0 <= s < len(fat) and s < 0xFFFFFFFA and steps < (cap // sector_size) + 8:
-                off = 512 + s * sector_size
+                off = (s + 1) * sector_size
                 if off < 0 or off + sector_size > len(window):
                     break
                 out += window[off : off + sector_size]

@@ -193,13 +193,15 @@ class ModelExplainer:
             le = ml_result.local_explanation
             attributions = []
             # LocalExplanation stores signed (feature_name, contribution) pairs
-            # in contribution order; feature values are not retained there.
+            # in contribution order, with the matching input values beside them
+            # when the explanation retained them (older records do not).
+            input_values = dict(getattr(le, "feature_values", ()) or ())
             all_contribs = []
             for name, contrib in le.contributions:
                 all_contribs.append(
                     (
                         name,
-                        None,
+                        input_values.get(name),
                         contrib,
                         "positive"
                         if contrib > 0

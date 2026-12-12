@@ -899,10 +899,24 @@ class AnalysisExecutor:
         # stream bodies were never read. Name that gap so the outcome cannot
         # turn a low score over uninspected content into a clean answer.
         content_gap = None
+        content_gap_finding = "Encrypted content not inspected"
         if job.file_type == "pdf" and outcome is not None:
             from malguard.validation.pdf import content_coverage_gap
 
             content_gap = content_coverage_gap(outcome.structural)
+        elif job.file_type == "legacy_office" and outcome is not None:
+            # A legacy Office file whose compound structure or VBA source was
+            # not read was not inspected either. Name that gap so an
+            # uninspected file cannot be presented as a clean low-risk result.
+            from malguard.validation.legacy_office import (
+                content_coverage_gap as legacy_content_coverage_gap,
+            )
+
+            content_gap = legacy_content_coverage_gap(
+                outcome.structural, deobfuscation_result
+            )
+            if content_gap:
+                content_gap_finding = "Legacy Office content not fully inspected"
 
         # Model/detector coverage is a separate fact from structural validity.
         # A kernel-mode/native-subsystem PE is scored by a user-mode PE model
@@ -927,6 +941,7 @@ class AnalysisExecutor:
                 else ()
             ),
             content_gap=content_gap,
+            content_gap_finding=content_gap_finding,
             driver_coverage_gap=driver_coverage_gap,
         )
 
@@ -3033,6 +3048,27 @@ class AnalysisExecutor:
                     if scored is not None:
                         diagnosed = scored
                         contract = AnalysisExecutor._archive_contract(label)
+            elif file_type == "legacy_office":
+                from malguard.analyzers.legacy_office.features import (
+                    LEGACY_OFFICE_METADATA_KEYS,
+                )
+
+                # ``analysis_mode``/``legacy_subtype``/``subtype_evidence`` are
+                # labels, not model inputs. Legacy PowerPoint is scored from a
+                # second, format-specific vector built in the worker
+                # (``secondary.legacy_ppt``); when a model scored that vector,
+                # diagnostics must describe the vector the model saw, not the
+                # analyzer's container dict.
+                extended_names = LEGACY_OFFICE_METADATA_KEYS
+                if ml_result is not None:
+                    scored = AnalysisExecutor._scored_legacy_ppt_features(
+                        worker_enrichment
+                    )
+                    if scored is not None:
+                        diagnosed = scored
+                        contract = AnalysisExecutor._diagnostic_contract(
+                            file_type, ml_result
+                        )
             if file_type == "apk":
                 from malguard.analyzers.apk.features import (
                     APK_STATIC_FEATURE_NAMES,
@@ -3112,6 +3148,19 @@ class AnalysisExecutor:
             if schema.label == label:
                 return schema
         return None
+
+    @staticmethod
+    def _scored_legacy_ppt_features(
+        worker_enrichment: dict[str, Any] | None,
+    ) -> dict[str, Any] | None:
+        """The worker-built legacy PowerPoint vector the model scored, if any."""
+        if not isinstance(worker_enrichment, dict):
+            return None
+        secondary = worker_enrichment.get("secondary")
+        if not isinstance(secondary, dict):
+            return None
+        section = secondary.get("legacy_ppt")
+        return section if isinstance(section, dict) else None
 
     @staticmethod
     def _scored_ooxml_features(

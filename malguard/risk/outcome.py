@@ -192,6 +192,7 @@ def determine_system_outcome(
     ml_result: Any,
     evidence: Iterable[Any] | None = None,
     content_gap: str | None = None,
+    content_gap_finding: str = "Encrypted content not inspected",
     driver_coverage_gap: str | None = None,
 ) -> SystemOutcome:
     """Decide the system outcome from recorded evidence.
@@ -236,7 +237,7 @@ def determine_system_outcome(
     if content_gap:
         return _coverage_limited_outcome(
             gap=content_gap,
-            finding="Encrypted content not inspected",
+            finding=content_gap_finding,
             reason=(
                 f"The analysis could not inspect all content: {content_gap}. "
                 "Static evidence alone cannot support a clean outcome; analyst "
