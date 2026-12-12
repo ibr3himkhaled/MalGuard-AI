@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -10,6 +11,7 @@ from malguard.common.types import MLResult
 from malguard.core.exceptions import ModelNotFound
 from malguard.ml.explainability.local_explanation import (
     SCOPE_GLOBAL,
+    FeatureProvenance,
     global_importance_kind,
     local_explainer,
 )
@@ -331,6 +333,9 @@ class MLEngine:
             model.feature_names,
             cache_key=(model.name, model.version),
         )
+        explanation = self._with_feature_provenance(
+            explanation, feature_vector, model.feature_names, features, schema
+        )
 
         result = MLResult(
             prediction=int(prediction[0]),
@@ -363,6 +368,49 @@ class MLEngine:
             getattr(model, "calibration_status", "not_recorded")
         )
         return result
+
+    @staticmethod
+    def _with_feature_provenance(
+        explanation: Any,
+        feature_vector: NDArray[np.float64],
+        feature_names: list[str],
+        features: dict,
+        schema: Any,
+    ) -> Any:
+        """Attach the exact model-vector position and status to each explained value.
+
+        Only the retained contributions are recorded, so the stored provenance
+        stays bounded; ``model_feature_count`` states the full vector width.
+        Nothing is attached to a refused explanation.
+        """
+        if not getattr(explanation, "feature_values", ()):
+            return explanation
+        positions = {name: index for index, name in enumerate(feature_names)}
+        transform = schema.preprocessing if schema is not None else "identity"
+        schema_id = schema.schema_id if schema is not None else ""
+        provenance = tuple(
+            FeatureProvenance(
+                feature=name,
+                position=positions.get(name, -1),
+                value=value,
+                value_type=str(feature_vector.dtype),
+                measurement_status=(
+                    "measured" if name in features else "policy_default_zero"
+                ),
+                transform=transform,
+                schema_id=schema_id,
+            )
+            for name, value in explanation.feature_values
+        )
+        return replace(
+            explanation,
+            feature_provenance=provenance,
+            detail={
+                **explanation.detail,
+                "model_feature_count": len(feature_names),
+                "captured_positions": "explained_contributions",
+            },
+        )
 
     def _check_pe_subtype_capability(self, model, features):
         """Refuse to score a PE subtype the model was never measured on.

@@ -22,6 +22,7 @@ from malguard.evidence.capabilities import (
     capability_matrix,
 )
 from malguard.evidence.findings import build_finding_evidence, finding_id_for
+from malguard.ml.compatibility import MODEL_COMPATIBILITY, permitted_formats
 from malguard.risk.engine import RiskEngine
 
 
@@ -36,6 +37,7 @@ def test_capability_matrix_covers_all_33_extensions_once() -> None:
     # The matrix is the evidence-side view of the same gate the upload
     # sanitizer uses; a drifted set would silently claim coverage.
     assert set(extensions) == ALL_EXTENSIONS
+    assert len({row["family"] for row in rows}) == 9
 
 
 def test_every_capability_names_a_real_analyzer_module() -> None:
@@ -46,6 +48,19 @@ def test_every_capability_names_a_real_analyzer_module() -> None:
         assert row["parser"]
         assert row["evidence"]
         assert row["ml_availability"]
+
+
+def test_every_capability_names_real_model_routes() -> None:
+    for row in capability_matrix():
+        routes = row["ml_routes"]
+        assert isinstance(routes, list) and routes, row["extension"]
+        for route in routes:
+            assert route in MODEL_COMPATIBILITY, (row["extension"], route)
+            assert row["file_type"] in permitted_formats(route), (
+                row["extension"],
+                route,
+            )
+        assert all(route in str(row["ml_availability"]) for route in routes)
 
 
 def test_capability_for_resolves_only_the_extension() -> None:

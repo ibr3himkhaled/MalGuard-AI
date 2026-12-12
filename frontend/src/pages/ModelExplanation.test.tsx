@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -47,6 +47,26 @@ const WORKSPACE = {
       { feature: 'ppt_stream_count', contribution: -1.4237 },
     ],
     feature_values: [{ feature: 'ppt_entropy_mean', value: 7.6124 }],
+    feature_provenance: [
+      {
+        feature: 'ppt_entropy_mean',
+        position: 0,
+        value: 7.6124,
+        value_type: 'float64',
+        measurement_status: 'measured',
+        transform: 'none',
+        schema_id: 'schema1',
+      },
+      {
+        feature: 'ppt_stream_count',
+        position: 3,
+        value: 2.0794,
+        value_type: 'float64',
+        measurement_status: 'policy_default_zero',
+        transform: 'none',
+        schema_id: 'schema1',
+      },
+    ],
     reason: null,
   },
   explanation_state: { state: 'local', available: true, reason: 'verified' },
@@ -142,5 +162,21 @@ describe('ModelExplanation', () => {
 
     expect(screen.getByText(/Mean Shannon entropy/)).toBeInTheDocument()
     expect(screen.getAllByText(/extract_ppt_features/).length).toBeGreaterThan(0)
+    expect(screen.getByText('#0')).toBeInTheDocument()
+    expect(screen.getByText('measured')).toBeInTheDocument()
+  })
+
+  it('filters the contribution table by feature name', async () => {
+    analysis.mockResolvedValue(WORKSPACE)
+    renderPage()
+
+    await screen.findAllByText('ppt_entropy_mean')
+    fireEvent.change(screen.getByLabelText('Search feature names'), {
+      target: { value: 'stream' },
+    })
+
+    const table = screen.getByRole('table')
+    expect(within(table).queryByText('ppt_entropy_mean')).not.toBeInTheDocument()
+    expect(within(table).getByText('ppt_stream_count')).toBeInTheDocument()
   })
 })
