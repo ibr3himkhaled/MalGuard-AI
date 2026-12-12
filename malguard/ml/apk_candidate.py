@@ -155,9 +155,9 @@ def discover_apk_candidates(model_dir: Path | str | None = None) -> list[dict[st
                 continue
             artifact_sha = _sha256_file(artifact_path)
             sidecar_sha = _sha256_file(sidecar_path)
-            profile = VERIFIED_ARTIFACT_PROFILES.get(
-                (artifact_sha or "", sidecar_sha or "")
-            )
+            if artifact_sha is None or sidecar_sha is None:
+                continue
+            profile = VERIFIED_ARTIFACT_PROFILES.get((artifact_sha, sidecar_sha))
             if profile is None:
                 continue
             schema_sha = hashlib.sha256(
