@@ -1,6 +1,51 @@
 from __future__ import annotations
 
+import struct
+
 from malguard.security_intelligence.ioc.extractor import ExtractionSource, IOCExtractor
+from tests.conftest import build_legacy_office_cfb
+
+
+def _entry_offset(raw: bytes, name: str) -> int:
+    sector_size = 1 << int.from_bytes(raw[30:32], "little")
+    base = (int.from_bytes(raw[48:52], "little") + 1) * sector_size
+    for slot in range(sector_size // 128):
+        offset = base + slot * 128
+        name_len = int.from_bytes(raw[offset + 64 : offset + 66], "little")
+        if name_len > 2 and raw[offset : offset + name_len - 2].decode(
+            "utf-16-le"
+        ) == name:
+            return offset
+    raise AssertionError(f"no directory entry named {name!r}")
+
+
+def _cfb_with_word_body(body: bytes) -> bytes:
+    """A synthetic CFB whose WordDocument stream really holds ``body``."""
+    raw = bytearray(build_legacy_office_cfb((("WordDocument", 2),)))
+    sector_size = 1 << int.from_bytes(raw[30:32], "little")
+    entry = _entry_offset(raw, "WordDocument")
+    stream_id = len(raw) // sector_size - 1
+    fat_sector = int.from_bytes(raw[76:80], "little")
+    struct.pack_into(
+        "<I", raw, (fat_sector + 1) * sector_size + 4 * stream_id, 0xFFFFFFFE
+    )
+    struct.pack_into("<I", raw, entry + 116, stream_id)
+    struct.pack_into("<I", raw, entry + 120, len(body))
+    return bytes(raw) + body.ljust(sector_size, b"\x00")
+
+
+def test_cfb_ioc_offset_names_the_stream_it_lands_in() -> None:
+    body = b"\x00" * 16 + b"http://evil.example/x" + b"\x00" * 16
+    data = _cfb_with_word_body(body)
+    source = ExtractionSource(
+        analyzer="file_scanner", file_path="sample.doc", file_sha256="a" * 64
+    )
+
+    iocs = IOCExtractor().extract_from_bytes(data, source)
+
+    url = next(ioc for ioc in iocs if ioc.indicator_type == "url")
+    assert url.file_offset is not None
+    assert url.file_region == "worddocument +0x10"
 
 
 def test_decoded_ioc_has_provenance():

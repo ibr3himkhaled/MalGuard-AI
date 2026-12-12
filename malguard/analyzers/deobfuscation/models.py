@@ -98,6 +98,11 @@ class DeobfuscationResult:
     detected_language: str | None
     original_hash: str
     status: DeobfuscationStatus = DeobfuscationStatus.NOT_DETECTED
+    #: Explicit account of the VBA inspection, separate from ``status``:
+    #: ``absent`` (membership says there is no project), ``inspected`` (the
+    #: parser ran), ``parser_unavailable`` (project present, source not read),
+    #: ``malformed`` (the package directory could not be read) or ``skipped``.
+    vba_inspection: str | None = None
     obfuscation_detected: bool = False
     decoded: bool = False
     #: True when the decoded bytes also look like usable text. ``decoded``
@@ -133,6 +138,7 @@ class DeobfuscationResult:
             "detected_language": self.detected_language,
             "original_hash": self.original_hash,
             "status": self.status.value,
+            "vba_inspection": self.vba_inspection,
             "obfuscation_detected": self.obfuscation_detected,
             "decoded": self.decoded,
             "decoded_usable_text": self.decoded_usable_text,

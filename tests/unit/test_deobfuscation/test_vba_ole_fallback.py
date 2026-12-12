@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from malguard.analyzers.deobfuscation import vba
+from malguard.analyzers.deobfuscation import run_static_deobfuscation, vba
 from tests.conftest import build_legacy_office_cfb_fixture
 
 
@@ -41,6 +41,8 @@ def test_macro_free_ole_file_is_a_completed_answer(
     assert extraction.macros_present is False
     assert extraction.incomplete_reason is None
     assert extraction.streams == ()
+    # The answer came from the directory, not from the missing parser.
+    assert extraction.inspected is False
 
 
 def test_present_but_unparsed_vba_project_is_incomplete(
@@ -61,5 +63,31 @@ def test_unreadable_container_is_not_reported_as_macro_free(
     """An unknown container must re-raise, not claim the file has no macros."""
     path = _write(tmp_path, b"not a compound file")
 
-    with pytest.raises(vba.VbaExtractionUnavailable):
+    with pytest.raises(vba.VbaExtractionUnavailable) as raised:
         vba.extract_legacy_office_vba(path)
+
+    assert raised.value.malformed is True
+
+
+def test_engine_reports_absent_vba_explicitly(
+    tmp_path: Path, parser_unavailable: None
+) -> None:
+    path = _write(tmp_path, build_legacy_office_cfb_fixture("doc"))
+
+    result = run_static_deobfuscation(path, file_type="legacy_office")
+
+    assert result is not None
+    assert result["vba_inspection"] == "absent"
+    assert any("absent" in warning for warning in result["warnings"])
+
+
+def test_engine_reports_a_malformed_container_explicitly(
+    tmp_path: Path, parser_unavailable: None
+) -> None:
+    path = _write(tmp_path, b"not a compound file")
+
+    result = run_static_deobfuscation(path, file_type="legacy_office")
+
+    assert result is not None
+    assert result["vba_inspection"] == "malformed"
+    assert result["status"] == "failed"

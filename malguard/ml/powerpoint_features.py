@@ -29,7 +29,7 @@ import io
 import math
 import re
 import zipfile
-from typing import Sequence
+from typing import Any, Sequence
 
 from malguard.ml.powerpoint_schema import (
     PPT_FEATURES,
@@ -48,6 +48,7 @@ _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _ZIP_MAGIC = b"PK\x03\x04"
 _OLE_ENTRY_STREAM = 2
 _OLE_ENTRY_STORAGE = 1
+_OLE_ENTRY_ROOT = 5
 
 _IPV4_RE = re.compile(rb"\d{1,3}(?:\.\d{1,3}){3}")
 _LONG_NUMERIC_RE = re.compile(rb"(?<!\d)\d{8,}(?!\d)")
@@ -117,14 +118,8 @@ def _printable_ratio(window: bytes) -> float:
 # ---------------------------------------------------------------------------
 
 
-def _cfb_directory(
-    window: bytes,
-) -> tuple[list[str], list[str], list[int], list[int], list[int]] | None:
-    """Walk the CFB directory; return ``(stream_names, storage_names,
-    stream_start_sectors, stream_sizes, entry_types)`` all lower-cased.
-
-    ``None`` when the compound structure cannot be walked.
-    """
+def _cfb_parts(window: bytes) -> tuple[bytes, list[int], int] | None:
+    """Directory bytes, FAT table and sector size; ``None`` when unreadable."""
     if len(window) < 512 or not window.startswith(_OLE_MAGIC):
         return None
     sector_shift = int.from_bytes(window[30:32], "little")
@@ -183,11 +178,6 @@ def _cfb_directory(
             for i in range(sector_size // 4)
         )
 
-    def chain_next(sector_id: int) -> int:
-        if 0 <= sector_id < len(fat):
-            return fat[sector_id]
-        return 0xFFFFFFFE
-
     def read_chain(sector_id: int, limit: int) -> bytes:
         out = bytearray()
         seen = 0
@@ -199,16 +189,62 @@ def _cfb_directory(
             seen += 1
             if seen >= limit:
                 break
-            sector_id = chain_next(sector_id)
+            sector_id = fat[sector_id]
         return bytes(out)
 
-    streams: list[str] = []
-    storages: list[str] = []
-    starts: list[int] = []
-    sizes: list[int] = []
-    types: list[int] = []
-    directory = read_chain(directory_start, 8192)
-    for entry_offset in range(0, len(directory) - 127, 128):
+    return read_chain(directory_start, 8192), fat, sector_size
+
+
+def _cfb_directory_bytes(window: bytes) -> bytes | None:
+    """Read the directory sector chain; ``None`` when it cannot be walked."""
+    parts = _cfb_parts(window)
+    return parts[0] if parts is not None else None
+
+
+def cfb_stream_offset(window: bytes, offset: int) -> tuple[str, int] | None:
+    """``(stream name, offset inside that stream)`` for one absolute file offset.
+
+    Walks each regular-FAT stream chain, so the answer is exact even for a
+    fragmented stream. Mini-stream contents are excluded: their sector ids are a
+    second address space and mapping them needs the mini FAT.
+    """
+    parts = _cfb_parts(window)
+    if parts is None:
+        return None
+    directory, fat, sector_size = parts
+    mini_cutoff = int.from_bytes(window[56:60], "little")
+    for entry in _cfb_entry_records(directory):
+        if entry["type"] != _OLE_ENTRY_STREAM:
+            continue
+        size = entry["size"]
+        if size <= 0 or size < mini_cutoff:
+            continue
+        sector_id = entry["start"]
+        relative = 0
+        seen = 0
+        while 0 <= sector_id < len(fat) and sector_id < 0xFFFFFFFA:
+            sector_start = (sector_id + 1) * sector_size
+            if sector_start <= offset < sector_start + sector_size:
+                inside = offset - sector_start
+                if relative + inside < size:
+                    return entry["name"].lower(), relative + inside
+                return None
+            relative += sector_size
+            seen += 1
+            if seen > len(fat):
+                break
+            sector_id = fat[sector_id]
+    return None
+
+
+def _cfb_entry_records(directory: bytes) -> list[dict[str, Any]]:
+    """Parse directory slots, keeping the tree links ``cfb_object_entries`` walks.
+
+    ``slot`` is the absolute directory index, which is what the left/right/child
+    fields of a CFB entry refer to.
+    """
+    records: list[dict[str, Any]] = []
+    for slot, entry_offset in enumerate(range(0, len(directory) - 127, 128)):
         name_len = int.from_bytes(
             directory[entry_offset + 64 : entry_offset + 66], "little"
         )
@@ -216,7 +252,11 @@ def _cfb_directory(
         # tree colour. Reading two bytes folded the colour bit (0x100) into the
         # type and silently dropped half the directory entries.
         entry_type = directory[entry_offset + 66]
-        if entry_type not in (_OLE_ENTRY_STREAM, _OLE_ENTRY_STORAGE):
+        if entry_type not in (
+            _OLE_ENTRY_STREAM,
+            _OLE_ENTRY_STORAGE,
+            _OLE_ENTRY_ROOT,
+        ):
             continue
         # UTF-16LE names interleave NUL bytes, so splitting on b"\x00\x00"
         # truncated the final code unit and left an odd byte count. The stored
@@ -229,19 +269,128 @@ def _cfb_directory(
             ].decode("utf-16-le")
         except UnicodeDecodeError:  # pragma: no cover - defensive
             continue
-        name = name.strip("\x00").lower()
+        name = name.strip("\x00")
         if not name:
             continue
-        start = int.from_bytes(directory[entry_offset + 116 : entry_offset + 120], "little")
-        size = int.from_bytes(directory[entry_offset + 120 : entry_offset + 128], "little")
+        records.append(
+            {
+                "slot": slot,
+                "name": name,
+                "type": entry_type,
+                "left": int.from_bytes(
+                    directory[entry_offset + 68 : entry_offset + 72], "little"
+                ),
+                "right": int.from_bytes(
+                    directory[entry_offset + 72 : entry_offset + 76], "little"
+                ),
+                "child": int.from_bytes(
+                    directory[entry_offset + 76 : entry_offset + 80], "little"
+                ),
+                "start": int.from_bytes(
+                    directory[entry_offset + 116 : entry_offset + 120], "little"
+                ),
+                "size": int.from_bytes(
+                    directory[entry_offset + 120 : entry_offset + 128], "little"
+                ),
+            }
+        )
+    return records
+
+
+def _cfb_directory(
+    window: bytes,
+) -> tuple[list[str], list[str], list[int], list[int], list[int]] | None:
+    """Walk the CFB directory; return ``(stream_names, storage_names,
+    stream_start_sectors, stream_sizes, entry_types)`` all lower-cased.
+
+    ``None`` when the compound structure cannot be walked.
+    """
+    directory = _cfb_directory_bytes(window)
+    if directory is None:
+        return None
+    streams: list[str] = []
+    storages: list[str] = []
+    starts: list[int] = []
+    sizes: list[int] = []
+    types: list[int] = []
+    for entry in _cfb_entry_records(directory):
+        entry_type = entry["type"]
+        name = entry["name"].lower()
         if entry_type == _OLE_ENTRY_STREAM:
             streams.append(name)
-            starts.append(start)
-            sizes.append(size)
-        else:
+            starts.append(entry["start"])
+            sizes.append(entry["size"])
+        elif entry_type == _OLE_ENTRY_STORAGE:
             storages.append(name)
+        else:
+            continue
         types.append(entry_type)
     return streams, storages, starts, sizes, types
+
+
+def cfb_object_entries(window: bytes, *, limit: int = 64) -> list[dict[str, Any]]:
+    """Bounded paths of directory entries beneath an ``ObjectPool`` storage.
+
+    Names and sizes come from the compound directory only; no stream body is
+    read, so an embedded object is reported as present and inert, never
+    inspected or executed.
+    """
+    directory = _cfb_directory_bytes(window)
+    if directory is None:
+        return []
+    records = _cfb_entry_records(directory)
+    by_slot = {record["slot"]: record for record in records}
+    root = next(
+        (record for record in records if record["type"] == _OLE_ENTRY_ROOT), None
+    )
+    if root is None:
+        return []
+
+    def siblings(slot: int):
+        """In-order walk of one red-black sibling tree, cycle-guarded."""
+        stack: list[int] = []
+        seen: set[int] = set()
+        while stack or slot != 0xFFFFFFFF:
+            while slot != 0xFFFFFFFF and slot in by_slot and slot not in seen:
+                seen.add(slot)
+                stack.append(slot)
+                slot = by_slot[slot]["left"]
+            if not stack:
+                break
+            current = stack.pop()
+            yield current
+            slot = by_slot[current]["right"]
+
+    collected: list[tuple[str, dict[str, Any]]] = []
+
+    def walk(slot: int, parent: str, depth: int) -> None:
+        if depth > 8:
+            return
+        for child_slot in siblings(slot):
+            entry = by_slot[child_slot]
+            path = f"{parent}/{entry['name']}" if parent else entry["name"]
+            collected.append((path, entry))
+            if len(collected) >= limit:
+                return
+            if (
+                entry["type"] == _OLE_ENTRY_STORAGE
+                and entry["child"] != 0xFFFFFFFF
+            ):
+                walk(entry["child"], path, depth + 1)
+
+    if root["child"] != 0xFFFFFFFF:
+        walk(root["child"], "", 0)
+    return [
+        {
+            "path": path,
+            "type": (
+                "storage" if entry["type"] == _OLE_ENTRY_STORAGE else "stream"
+            ),
+            "size": entry["size"],
+        }
+        for path, entry in collected
+        if "objectpool" in (part.lower() for part in path.split("/"))
+    ]
 
 
 def _read_cfb_stream(

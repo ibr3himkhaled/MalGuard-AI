@@ -164,21 +164,38 @@ class DeobfuscationEngine:
             )
         except vba.VbaExtractionUnavailable as exc:
             result.status = DeobfuscationStatus.FAILED
+            result.vba_inspection = (
+                "malformed" if getattr(exc, "malformed", False) else "parser_unavailable"
+            )
             result.errors.append(f"vba inspection incomplete: {exc}")
             result.processing_ms = (time.monotonic() - start) * 1000
             return result
         except Exception as exc:  # noqa: BLE001
             result.status = DeobfuscationStatus.FAILED
+            result.vba_inspection = "failed"
             result.errors.append(f"vba extraction failed: {type(exc).__name__}")
             result.processing_ms = (time.monotonic() - start) * 1000
             return result
         if not extraction.macros_present:
-            result.warnings.append("no VBA project found in the package")
+            result.vba_inspection = (
+                "inspected" if extraction.inspected else "absent"
+            )
+            result.warnings.append(
+                "VBA project absent: the parser inspected the package and found "
+                "no macros"
+                if extraction.inspected
+                else (
+                    "VBA project absent: package membership names no VBA "
+                    "project (source not inspected: parser unavailable)"
+                )
+            )
             result.processing_ms = (time.monotonic() - start) * 1000
             return result
         result.detected_language = "vba"
+        result.vba_inspection = "inspected"
         if extraction.incomplete_reason:
             result.status = DeobfuscationStatus.FAILED
+            result.vba_inspection = "incomplete"
             result.errors.append(extraction.incomplete_reason)
             result.processing_ms = (time.monotonic() - start) * 1000
             return result

@@ -3061,9 +3061,13 @@ class AnalysisExecutor:
                 # analyzer's container dict.
                 extended_names = LEGACY_OFFICE_METADATA_KEYS
                 if ml_result is not None:
-                    scored = AnalysisExecutor._scored_legacy_ppt_features(
+                    scored = AnalysisExecutor._scored_legacy_document_features(
                         worker_enrichment
                     )
+                    if scored is None:
+                        scored = AnalysisExecutor._scored_legacy_ppt_features(
+                            worker_enrichment
+                        )
                     if scored is not None:
                         diagnosed = scored
                         contract = AnalysisExecutor._diagnostic_contract(
@@ -3148,6 +3152,18 @@ class AnalysisExecutor:
             if schema.label == label:
                 return schema
         return None
+
+    @staticmethod
+    def _scored_legacy_document_features(
+        worker_enrichment: dict[str, Any] | None,
+    ) -> dict[str, Any] | None:
+        """The worker-built 88-feature legacy Word/Excel vector, if any."""
+        if not isinstance(worker_enrichment, dict):
+            return None
+        secondary = worker_enrichment.get("secondary")
+        if not isinstance(secondary, dict):
+            return None
+        return precomputed_section(secondary, "legacy_document", "legacy document")[0]
 
     @staticmethod
     def _scored_legacy_ppt_features(

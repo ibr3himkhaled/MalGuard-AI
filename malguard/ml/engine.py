@@ -117,6 +117,18 @@ def _registered_schemas() -> tuple[Any, ...]:
         schemas.extend((PPT_SCHEMA, PPTX_SCHEMA))
     except Exception:  # pragma: no cover - only on a broken install
         pass
+    # The 88-feature serving contract of the legacy Word/Excel document models.
+    # The 89-name training contract adds ``document_type_code``; inference never
+    # supplies it, so binding the models to the measured 88 names is what makes
+    # their recorded schema a real contract and their diagnostics honest.
+    try:
+        from malguard.ml.document_malware_schema import (
+            DOCUMENT_MALWARE_MEASURED_SCHEMA as _DOCUMENT_MEASURED,
+        )
+
+        schemas.append(_DOCUMENT_MEASURED)
+    except Exception:  # pragma: no cover - only on a broken install
+        pass
     return tuple(schemas)
 
 
