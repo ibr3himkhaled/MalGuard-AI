@@ -57,18 +57,19 @@ def test_upload_auto_detects_route_without_any_selection_input(
 def test_bootstrap_reports_full_backend_derived_coverage(client: TestClient) -> None:
     payload = client.get("/api/v1/ui/bootstrap").json()
     caps = payload["capabilities"]
-    assert len(caps["routes"]) == 18
-    assert len(caps["matrix"]) == 54
+    assert len(caps["routes"]) == 19
+    assert len(caps["matrix"]) == 57
 
     for family in PRIMARY_ALGORITHMS:
         row = caps["matrix_algorithms"][family]
-        assert row["production_routes"] == 18
-        assert row["technically_available_routes"] == 18
-        assert row["model_route_combinations"] == 18
+        with_candidate = 19 if family == "XGBoost" else 18
+        assert row["production_routes"] == 19
+        assert row["technically_available_routes"] == with_candidate
+        assert row["model_route_combinations"] == with_candidate
 
     # Exactly one automatic winner per production route, never "unavailable".
     winners = [r for r in caps["routes"] if r["selected_candidate"]]
-    assert len(winners) == 18
+    assert len(winners) == 19
     assert {r["route"] for r in winners} == set(PRODUCTION_ROUTES)
     assert all(r["selection_status"] in {"active", "degraded"} for r in winners)
 
@@ -77,12 +78,19 @@ def test_bootstrap_reports_full_backend_derived_coverage(client: TestClient) -> 
 def test_manifest_proves_every_combination_executes() -> None:
     manifest = load_manifest()
     assert manifest is not None
-    assert len(manifest.records) == 54
+    assert len(manifest.records) == 57
     assert {r.route for r in manifest.records} == set(PRODUCTION_ROUTES)
     assert {r.algorithm for r in manifest.records} == set(PRIMARY_ALGORITHMS)
+    executable = [r for r in manifest.records if r.candidate_id]
     assert all(
         r.load_success and r.schema_match and r.inference_success
-        for r in manifest.records
+        for r in executable
     )
+    # The only non-executable cells are the APK families with no candidate.
+    assert {
+        (r.route, r.algorithm)
+        for r in manifest.records
+        if not r.candidate_id
+    } == {("apk", "Random Forest"), ("apk", "LightGBM")}
     # Smoke evidence is execution proof only; the manifest never stores accuracy.
     assert all("accuracy" not in r.to_dict() for r in manifest.records)

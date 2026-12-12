@@ -37,8 +37,8 @@ class _SpyPool(WorkerPool):
         )
         self.outcome.enrichment = {"deobfuscation": None}
 
-    def run_job(self, job, on_stage=None, *, op="run", enrich=False):
-        self.calls.append({"op": op, "enrich": enrich})
+    def run_job(self, job, on_stage=None, *, op="run", enrich=False, inference=None):
+        self.calls.append({"op": op, "enrich": enrich, "inference": inference})
         if on_stage is not None:
             on_stage("feature_extraction")
         return self.outcome
@@ -77,7 +77,10 @@ class ExecutorEnrichmentWiringTests(unittest.TestCase):
                 executor.security_intelligence.analyze.return_value = None
                 executor._analyze(job, context, stages)
 
-        self.assertEqual(pool.calls, [{"op": "run", "enrich": True}])
+        # A non-APK job carries no central inference selection.
+        self.assertEqual(
+            pool.calls, [{"op": "run", "enrich": True, "inference": None}]
+        )
         self.assertEqual(
             executor.security_intelligence.analyze.call_args.kwargs["model_state"],
             "withheld",

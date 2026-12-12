@@ -1,4 +1,4 @@
-"""End-to-end guarantees for the 18-route x 3-algorithm matrix.
+"""End-to-end guarantees for the 19-route x 3-algorithm matrix.
 
 These tests assert properties of the *deployed* model directory. They skip only
 when that deployment is genuinely absent (a clean checkout); wherever the
@@ -34,7 +34,12 @@ _EXPECTED_ESTIMATOR = {
 
 def _deployed() -> bool:
     for route in PRODUCTION_ROUTES:
-        for family in PRIMARY_ALGORITHM_FAMILIES:
+        # APK ships one verified XGBoost candidate; the matrix keeps its two
+        # empty family cells explicit instead of fabricating candidates.
+        families = (
+            ("XGBoost",) if route == "apk" else PRIMARY_ALGORITHM_FAMILIES
+        )
+        for family in families:
             cell = next(
                 (c for c in build_matrix(model_dir=_MODEL_DIR, routes=(route,)).cells
                  if c.algorithm == family),
@@ -42,6 +47,10 @@ def _deployed() -> bool:
             )
             if cell is None or not cell.candidate_name:
                 return False
+            if route == "apk":
+                if not cell.artifact_present:
+                    return False
+                continue
             sidecar = _MODEL_DIR / f"{cell.candidate_name}_v{cell.candidate_version}.json"
             artifact = sidecar.with_suffix(".joblib")
             if not sidecar.is_file() or not artifact.is_file():
@@ -51,23 +60,26 @@ def _deployed() -> bool:
 
 pytestmark = pytest.mark.skipif(
     not _deployed(),
-    reason="the 18 x 3 trained deployment is not present in this checkout",
+    reason="the production model deployment is not present in this checkout",
 )
 
 
-def test_matrix_has_exactly_54_cells_across_18_identical_routes():
+def test_matrix_has_exactly_57_cells_across_19_routes():
     report = build_matrix(model_dir=_MODEL_DIR)
-    assert len(report.cells) == 54
+    assert len(report.cells) == 57
     routes = {c.route for c in report.cells}
     assert routes == set(PRODUCTION_ROUTES)
-    assert len(routes) == 18
+    assert len(routes) == 19
     for route in routes:
         families = {c.algorithm for c in report.cells if c.route == route}
         assert families == set(PRIMARY_ALGORITHM_FAMILIES)
 
 
-def test_every_cell_has_a_trained_real_candidate_with_an_artifact():
-    for cell in build_matrix(model_dir=_MODEL_DIR).cells:
+def test_every_non_apk_cell_has_a_trained_real_candidate_with_an_artifact():
+    cells = build_matrix(model_dir=_MODEL_DIR).cells
+    for cell in cells:
+        if cell.route == "apk":
+            continue
         assert cell.training_status == "TRAINED", (cell.route, cell.algorithm, cell.state)
         assert cell.state in {"SELECTED", "VALIDATED", "TRAINED"}, (
             cell.route, cell.algorithm, cell.state, cell.reason
@@ -78,9 +90,27 @@ def test_every_cell_has_a_trained_real_candidate_with_an_artifact():
         artifact = _MODEL_DIR / f"{cell.candidate_name}_v{cell.candidate_version}.joblib"
         assert artifact.is_file() and artifact.stat().st_size > 0
 
+    apk = {cell.algorithm: cell for cell in cells if cell.route == "apk"}
+    assert apk["XGBoost"].candidate_name == "apk_candidate"
+    assert apk["XGBoost"].training_status == "TRAINED"
+    assert apk["XGBoost"].artifact_present
+    for family in ("Random Forest", "LightGBM"):
+        assert apk[family].state == "UNAVAILABLE"
+        assert apk[family].candidate_id == ""
+
 
 def test_artifacts_load_and_declare_the_right_algorithm():
     for cell in build_matrix(model_dir=_MODEL_DIR).cells:
+        if not cell.candidate_id:
+            # Empty APK family cells have nothing to load.
+            assert cell.route == "apk"
+            continue
+        if cell.route == "apk":
+            # The APK pair is staged in experiments/ and is verified by the
+            # dedicated loader/discovery; its artifact is not in models/.
+            assert cell.artifact_present
+            assert cell.feature_schema_hash
+            continue
         sidecar = _MODEL_DIR / f"{cell.candidate_name}_v{cell.candidate_version}.json"
         meta = json.loads(sidecar.read_text(encoding="utf-8-sig"))
         assert _algorithm(meta) == cell.algorithm, (
@@ -118,9 +148,10 @@ def test_route_inventory_is_identical_across_backend_and_api(client: TestClient)
 def test_api_statistics_are_derived_from_the_live_matrix(client: TestClient):
     data = client.get("/api/v1/models/matrix").json()
     cells = data["cells"]
-    assert len(cells) == 54
-    assert all(cell["artifact_present"] for cell in cells)
-    assert all(cell["training_status"] == "TRAINED" for cell in cells)
+    assert len(cells) == 57
+    trained = [cell for cell in cells if cell["candidate_id"]]
+    assert all(cell["artifact_present"] for cell in trained)
+    assert all(cell["training_status"] == "TRAINED" for cell in trained)
 
     algorithms = {
         a["name"]: a for a in client.get("/api/v1/models/algorithms").json()["algorithms"]
