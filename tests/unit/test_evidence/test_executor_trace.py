@@ -235,6 +235,120 @@ class TestDiagnosticsStages:
 
 
 # --------------------------------------------------------------------------
+# Partial analyses keep the observations the analyzer did make
+# --------------------------------------------------------------------------
+
+
+def _apk_partial_outcome() -> WorkerOutcome:
+    """An APK run whose vector is contract-partial but whose archive and
+    manifest *were* inspected: the case the explorer must not show as empty.
+    """
+    features = {
+        "entropy": 0.0,
+        "suspicious_api_count": 2,
+        "apk_archive": {
+            "entry_count": 2,
+            "manifest_present": True,
+            "suspicious_entries": [],
+            "entries": [
+                {"name": "AndroidManifest.xml", "compressed_size": 512},
+                {"name": "classes.dex", "compressed_size": 4096},
+            ],
+        },
+        "permission_manifest_parsed": True,
+        "permission_manifest_reason": None,
+        "permission_details": [
+            {
+                "name": "android.permission.INTERNET",
+                "short_name": "INTERNET",
+                "requested": True,
+                "granted": None,
+            }
+        ],
+        "num_permissions": 1,
+        "min_sdk": 8,
+    }
+    structural = {
+        "contract_version": "1.0.0",
+        "file_type": "apk",
+        "status": "validated",
+        "validator": "apk_structural_v1",
+        "parser_available": True,
+        "signature_only_detection": False,
+        "reason": None,
+        "complete": True,
+        "downstream_eligible": True,
+        "checks": [],
+    }
+    extraction = {
+        "envelope_version": "1",
+        "file_type": "apk",
+        "status": "partial",
+        "observed_names": sorted(features),
+        "unavailable_names": [],
+        "unexpected_names": [],
+        "extra_names": [
+            "apk_archive",
+            "min_sdk",
+            "num_permissions",
+            "permission_details",
+            "permission_manifest_parsed",
+            "permission_manifest_reason",
+        ],
+        "default_value_names": ["entropy"],
+        "contract_default_value_names": [],
+        "extraction_error": None,
+    }
+    return WorkerOutcome(
+        ok=True,
+        features=features,
+        stages=["feature_extraction"],
+        error=None,
+        error_kind=None,
+        elapsed_seconds=0.1,
+        worker_pid=4242,
+        structural=structural,
+        extraction=extraction,
+    )
+
+
+class TestPartialAnalysisKeepsObservations:
+    def test_archive_and_manifest_observations_survive_persistence(
+        self, stubbed_ml, cleaned_job
+    ) -> None:
+        executor = AnalysisExecutor(pool=_FakePool(_apk_partial_outcome()))
+        job = cleaned_job("apk-partial", file_type="apk")
+        executor._execute(job, _context(job.analysis_id), _queue())
+        saved = _get_saved(job.analysis_id)
+
+        sections = saved.analysis_evidence["sections"]
+        assert sections["observations"]["recorded"] is True
+        values = sections["observations"]["content"]["values"]
+        assert values["apk_archive"]["entries"][0]["name"] == "AndroidManifest.xml"
+        assert values["permission_manifest_parsed"] is True
+        assert values["permission_details"][0]["granted"] is None
+
+        # The fill reason is captured with the value, so the panel can explain
+        # why a present model input is not a measurement.
+        detail = saved.feature_diagnostics["policy_filled_detail"]
+        assert detail["entropy"]["reason"] == "extractor_fallback"
+        assert detail["entropy"]["value"] == 0.0
+
+        # Recording did not promote the run: partial extraction stays partial.
+        assert sections["extraction"]["content"]["status"] == "partial"
+
+    def test_no_declared_extensions_means_no_observation_section(
+        self, successful_outcome, stubbed_ml, cleaned_job
+    ) -> None:
+        """A PDF run that declares no extras records none -- no empty shell."""
+        executor = AnalysisExecutor(pool=_FakePool(successful_outcome))
+        job = cleaned_job("pdf-no-extras")
+        executor._execute(job, _context(job.analysis_id), _queue())
+        saved = _get_saved(job.analysis_id)
+        assert saved.analysis_evidence["sections"]["observations"]["recorded"] is False
+
+
+# --------------------------------------------------------------------------
 # Withheld vs unavailable inference
 # --------------------------------------------------------------------------
 

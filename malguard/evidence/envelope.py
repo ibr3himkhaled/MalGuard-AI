@@ -5,7 +5,8 @@ analysis actually produced, with each section's presence stated explicitly:
 
 * structural validation   (M10 ``StructuralValidationResult``, verbatim dict)
 * extraction provenance   (M10 ``ExtractionRecord``, verbatim dict)
-* feature diagnostics     (M11 WS-E report, names and counts only)
+* extraction observations (declared non-contract analyzer values, bounded)
+* feature diagnostics     (M11 WS-E report, names, counts and fill reasons)
 * pending diagnostics are carried in the feature-diagnostics section;
   analyzer availability lives in the trace and the structural section.
 
@@ -41,6 +42,7 @@ MAX_ENVELOPE_TEXT = 400
 SECTIONS = (
     "structural",
     "extraction",
+    "observations",
     "diagnostics",
     "inference",
     "risk",
@@ -69,6 +71,10 @@ class AnalysisEvidence:
     analysis_id: str
     structural: dict[str, Any] | None = None
     extraction: dict[str, Any] | None = None
+    #: Declared non-contract analyzer values (archive inventory, manifest
+    #: permission records, signature metadata). Bounded by
+    #: ``evidence.observations``; ``None`` means the analyzer declared none.
+    observations: dict[str, Any] | None = None
     diagnostics: dict[str, Any] | None = None
     inference: dict[str, Any] | None = None
     risk: dict[str, Any] | None = None
@@ -152,6 +158,7 @@ def _contract_version_of(content: dict[str, Any]) -> str | None:
     for key in (
         "contract_version",  # structural
         "envelope_version",  # extraction
+        "observations_version",  # observations
         "diagnostics_version",  # feature diagnostics
     ):
         value = content.get(key)

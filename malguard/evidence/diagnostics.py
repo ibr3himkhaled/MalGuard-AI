@@ -34,7 +34,7 @@ proof of real-world detection performance.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from malguard.common.versions import version_supported
@@ -46,6 +46,19 @@ DIAGNOSTICS_VERSION = "1"
 #: by their counts. Contract feature names are public identifiers, but a
 #: response payload should stay inspectable rather than exhaustive.
 MAX_LISTED_NAMES = 20
+
+#: Maximum policy-filled names carried with their reason and value. This is a
+#: separate, larger bound because the Explorer has to explain the *whole*
+#: non-measured input set, not a sample of it; the count itself is unbounded.
+MAX_POLICY_DETAIL = 256
+
+#: Fill reasons. ``extractor_fallback`` means the format extractor emitted a
+#: documented default because the input does not carry that source data;
+#: ``contract_optional_default`` means the routed model's contract declares the
+#: key optional and filled its documented inference default. Neither is a
+#: measurement, and both were still model inputs.
+FILL_EXTRACTOR_FALLBACK = "extractor_fallback"
+FILL_CONTRACT_OPTIONAL = "contract_optional_default"
 
 #: Heuristic bound for "extremely large": |value| beyond this is reported
 #: independently of the non-finite check. Deliberately printed and labelled
@@ -79,7 +92,8 @@ def _bounded(names: list[str]) -> list[str]:
 
 @dataclass(frozen=True)
 class FeatureDiagnosticsReport:
-    """Aggregate feature-quality findings. Names and counts only."""
+    """Aggregate feature-quality findings. Names and counts only, plus the
+    per-name fill reason and value for the policy-filled set."""
 
     source: str = "feature_diagnostics"
     diagnostics_version: str = DIAGNOSTICS_VERSION
@@ -107,6 +121,11 @@ class FeatureDiagnosticsReport:
     #: vector; this is the only place that distinguishes them.
     policy_filled_count: int = 0
     policy_filled: tuple[str, ...] = ()
+    #: Per-name detail for the policy-filled set, so a reader can see the exact
+    #: value the model received and why it is not a measurement. Not truncated
+    #: by ``MAX_LISTED_NAMES`` (only by ``MAX_POLICY_DETAIL``): the point is to
+    #: explain the whole non-measured input set, not a sample.
+    policy_filled_detail: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: ``complete`` / ``partial`` / ``failed`` / ``unknown``, copied from the
     #: extraction envelope. ``unknown`` means no envelope was supplied.
     model_input_status: str = "unknown"
@@ -145,6 +164,9 @@ class FeatureDiagnosticsReport:
             "extended_names": list(self.extended_names),
             "policy_filled_count": self.policy_filled_count,
             "policy_filled_names": list(self.policy_filled),
+            "policy_filled_detail": {
+                name: dict(item) for name, item in self.policy_filled_detail.items()
+            },
             "model_input_status": self.model_input_status,
             "non_finite_count": self.non_finite_count,
             "non_finite_names": list(self.non_finite_names),
@@ -195,6 +217,13 @@ class FeatureDiagnosticsReport:
                 extended_names=tuple(data.get("extended_names", ())),
                 policy_filled_count=int(data.get("policy_filled_count", 0)),
                 policy_filled=tuple(data.get("policy_filled_names", ())),
+                policy_filled_detail={
+                    str(name): dict(item)
+                    for name, item in (
+                        data.get("policy_filled_detail") or {}
+                    ).items()
+                    if isinstance(item, dict)
+                },
                 model_input_status=str(data.get("model_input_status", "unknown")),
                 non_finite_count=int(data.get("non_finite_count", 0)),
                 non_finite_names=tuple(data.get("non_finite_names", ())),
@@ -354,6 +383,7 @@ def diagnose_features(
 
     extraction_error = None
     policy_filled: list[str] = []
+    fills: dict[str, str] = {}
     model_input_status = "unknown"
     if isinstance(extraction, dict):
         raw_status = extraction.get("status")
@@ -371,18 +401,37 @@ def diagnose_features(
         # for the 373-column Win32 contract, while a Win64 model reads the
         # 2,568 EMBER columns. Subtracting those out-of-contract names used to
         # report 2,500 measured inputs for a fully observed 2,568-column vector.
-        for key in ("default_value_names", "contract_default_value_names"):
+        #
+        # The two collectors are read in order so the reason travels with the
+        # name: a contract optional-key fill is the routed model's own
+        # documented default and wins over an extractor fallback for the same
+        # key, because the contract is the authority on what the model read.
+        for key, reason in (
+            ("default_value_names", FILL_EXTRACTOR_FALLBACK),
+            ("contract_default_value_names", FILL_CONTRACT_OPTIONAL),
+        ):
             raw_names = extraction.get(key)
             if isinstance(raw_names, (list, tuple)):
-                policy_filled.extend(
-                    str(name)
-                    for name in raw_names
-                    if name in observed and (contract is None or name in contract_ids)
-                )
+                for name in raw_names:
+                    name = str(name)
+                    if name not in observed:
+                        continue
+                    if contract is not None and name not in contract_ids:
+                        continue
+                    fills[name] = reason
+        policy_filled.extend(fills)
     # A key can appear in both provenance lists; count it once.
     policy_filled = list(dict.fromkeys(policy_filled))
     if policy_filled:
         warning_flags.add("policy_filled_features")
+
+    policy_filled_detail: dict[str, dict[str, Any]] = {}
+    for name in sorted(fills)[:MAX_POLICY_DETAIL]:
+        try:
+            fill_value: float | None = float(observed[name])
+        except (TypeError, ValueError, OverflowError):
+            fill_value = None
+        policy_filled_detail[name] = {"reason": fills[name], "value": fill_value}
 
     # Present but policy-filled is not measured, and an unexpected name is not
     # part of this contract. Report only the keys that were really extracted.
@@ -404,6 +453,7 @@ def diagnose_features(
         extended_names=tuple(_bounded(extended)),
         policy_filled_count=len(policy_filled),
         policy_filled=tuple(_bounded(policy_filled)),
+        policy_filled_detail=policy_filled_detail,
         model_input_status=model_input_status,
         non_finite_count=len(non_finite),
         non_finite_names=tuple(_bounded(non_finite)),
