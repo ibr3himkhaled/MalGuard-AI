@@ -33,6 +33,7 @@ _PAGE_PATHS = (
     "/dashboard/attack-coverage",
     "/dashboard/attribution",
     "/dashboard/analysis/{analysis_id}",
+    "/dashboard/analysis/{analysis_id}/model-explanation",
     "/dashboard/yara",
     "/dashboard/watchlist",
     "/dashboard/alerts",

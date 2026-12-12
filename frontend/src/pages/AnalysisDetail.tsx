@@ -33,23 +33,11 @@ import { IdentityPanel } from '@/components/analysis/IdentityPanel'
 import { VerdictRiskPanel } from '@/components/analysis/VerdictRiskPanel'
 import { MlStatusPanel } from '@/components/analysis/MlStatusPanel'
 import { ExplanationPanel } from '@/components/analysis/ExplanationPanel'
+import { FormatCapabilityPanel } from '@/components/analysis/FormatCapabilityPanel'
 import { AuthenticodePanel } from '@/components/analysis/AuthenticodePanel'
 import { NotRecorded } from '@/components/analysis/NotRecorded'
 import { Disclosure, PanelReveal, Stagger } from '@/components/motion/Primitives'
 import { capitalize, formatBytes, formatPercent, isCalibratedStatus } from '@/lib/utils'
-
-type ExplanationLocal = {
-  base_value: number
-  total_contribution: number
-  reference_output: number
-  additivity_error: number
-  method: string
-  unit: string
-  verified: boolean
-  omitted: number
-  contributions: Array<{ feature?: string; contribution?: number }>
-  reason?: string | null
-}
 
 const PIVOT_TYPES = new Set<IndicatorType>(['domain', 'ipv4', 'ipv6', 'url'])
 
@@ -200,6 +188,40 @@ export function StaticFindings({
       {status === 'incomplete' && reason && (
         <p className="mt-1 text-[11px] text-text-subtle">{reason}</p>
       )}
+    </Panel>
+  )
+}
+
+/**
+ * The Evidence Explorer entry for a model explanation when the static side is
+ * empty. The ML prediction is advisory; this entry never becomes a static
+ * finding, it only makes the stored per-prediction explanation reachable.
+ */
+function MlExplanationEntry({ workspace }: { workspace: AnalysisWorkspace }) {
+  const local = workspace.local_explanation
+  if (
+    workspace.explanation_state.state !== 'local' ||
+    !local ||
+    !local.available ||
+    workspace.result.breakdown.length > 0
+  ) {
+    return null
+  }
+  const outcome = local.verified ? 'a verified' : 'an unverified'
+  return (
+    <Panel title="Model explanation" eyebrow="Advisory prediction">
+      <p className="text-[12px] text-text-subtle">
+        Static analysis did not produce risk findings. The ML model produced an advisory
+        prediction with {outcome} per-prediction feature explanation. Its contributions are
+        not static findings and are not included in the risk score.
+      </p>
+      <Link
+        to={`/dashboard/analysis/${encodeURIComponent(workspace.result.analysis_id)}/model-explanation`}
+        className="mg-btn mg-btn-outline mg-btn-sm mt-3 inline-flex"
+        aria-label="Explore contributing features for this advisory prediction"
+      >
+        Explore contributing features
+      </Link>
     </Panel>
   )
 }
@@ -655,15 +677,23 @@ function AnalysisDetailContent() {
           <PanelReveal>
             <ExplanationPanel
               state={workspace.explanation_state}
-              local={workspace.local_explanation as unknown as ExplanationLocal | null}
+              local={workspace.local_explanation}
+              analysisId={analysisId}
             />
           </PanelReveal>
         </div>
         <div className="space-y-4 lg:col-span-8">
           <PanelReveal><StaticFindings breakdown={result.breakdown} status={result.static_analysis_status} label={result.static_analysis_label} reason={result.static_analysis_reason} analysisId={analysisId} /></PanelReveal>
+          <PanelReveal><MlExplanationEntry workspace={workspace} /></PanelReveal>
           <PanelReveal><StructuralValidationPanel evidence={result.evidence} /></PanelReveal>
           <PanelReveal><MacroEvidencePanel result={result} /></PanelReveal>
           <PanelReveal><FeatureDiagnosticsPanel diagnostics={result.feature_diagnostics} /></PanelReveal>
+          <PanelReveal>
+            <FormatCapabilityPanel
+              capability={workspace.evidence_capability}
+              fileName={result.file_name}
+            />
+          </PanelReveal>
           <PanelReveal><TopFeatures features={workspace.top_features} /></PanelReveal>
           <PanelReveal><AttributionPanel analysisId={analysisId} /></PanelReveal>
           <PanelReveal><RescanHistory analysisId={analysisId} /></PanelReveal>

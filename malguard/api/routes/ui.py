@@ -29,9 +29,12 @@ from malguard.dashboard.routes import (
     _visible_history,
     signup_state,
 )
+from malguard.evidence.capabilities import capability_for
 from malguard.history.query import MAX_PAGE_SIZE
 from malguard.ml import metric_display
 from malguard.ml.capability_view import NOT_VALIDATED_FOR_FORMAT_SUBTYPE, capability_view
+from malguard.ml.engine import registered_schema_metadata
+from malguard.ml.feature_glossary import definitions_for
 from malguard.ml.inference import model_capability
 from malguard.ml.registry.model_registry import ModelRegistry
 from malguard.security.authorization import AuthorizationError, authorize_analysis
@@ -211,6 +214,20 @@ async def ui_analysis(request: Request, analysis_id: str) -> dict[str, Any]:
     view = capability_view(capability)
     ml_declined = not result.ml_result
 
+    # Feature names come from the persisted explanation, so the explorer never
+    # offers a definition (or a value) for a feature this analysis did not
+    # actually score.
+    local = response.local_explanation
+    explained_features = (
+        [
+            str(item.get("feature"))
+            for item in local.contributions
+            if item.get("feature")
+        ]
+        if local is not None
+        else []
+    )
+
     return {
         "result": _render_safe_response(response),
         "security_intelligence": redact_paths(
@@ -231,7 +248,10 @@ async def ui_analysis(request: Request, analysis_id: str) -> dict[str, Any]:
         ),
         "local_explanation": response.local_explanation,
         "explanation_state": _explanation_state(response),
+        "model_schema": registered_schema_metadata(response.schema_id),
+        "feature_definitions": definitions_for(explained_features),
         "capability": view.as_context(),
+        "evidence_capability": capability_for(response.file_name),
         "capability_label": _capability_label(capability),
         "pe_subtype_label": _pe_subtype_label(response.pe_subtype),
         "ml_declined": ml_declined,

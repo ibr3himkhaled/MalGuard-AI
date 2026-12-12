@@ -120,6 +120,34 @@ def _registered_schemas() -> tuple[Any, ...]:
     return tuple(schemas)
 
 
+def registered_schema_metadata(schema_id: str | None) -> dict[str, Any] | None:
+    """The registered contract behind ``schema_id``, or ``None``.
+
+    Used by the explanation explorer to state which extractor produced the
+    model input and how the vector was assembled. A model served without a
+    registered contract has no recorded metadata; the caller must render that
+    as unavailable rather than inventing one.
+    """
+    if not schema_id:
+        return None
+    for schema in _registered_schemas():
+        if schema.schema_id != schema_id:
+            continue
+        return {
+            "schema_id": schema.schema_id,
+            "names_id": schema.names_id,
+            "label": schema.label,
+            "schema_version": schema.schema_version,
+            "feature_count": len(schema.feature_names),
+            "dtype": schema.dtype,
+            "extractor": schema.extractor,
+            "extractor_version": schema.extractor_version,
+            "preprocessing": schema.preprocessing,
+            "missing_value_policy": schema.missing_value_policy,
+        }
+    return None
+
+
 def _explicitly_compatible(model, schema) -> bool:
     """Whether ``schema`` explicitly declares ``model`` as a compatible model.
 

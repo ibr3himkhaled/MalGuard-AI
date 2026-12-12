@@ -1,4 +1,6 @@
+import { Link } from 'react-router-dom'
 import { DefinitionList, Panel, StatusBadge } from '@/components/common'
+import type { LocalExplanation } from '@/lib/types'
 import {
   Table,
   TableBody,
@@ -16,34 +18,31 @@ type ExplanationState = {
   kind?: string
 }
 
-type LocalExplanation = {
-  base_value: number
-  total_contribution: number
-  reference_output: number
-  additivity_error: number
-  method: string
-  unit: string
-  baseline?: string
-  verified: boolean
-  omitted: number
-  contributions: Array<{ feature?: string; contribution?: number }>
-  reason?: string | null
-}
-
 function signed(value: number | null | undefined) {
   const number = value ?? 0
   return `${number >= 0 ? '+' : ''}${number.toFixed(4)}`
 }
 
+function valueText(value: number | undefined): string {
+  if (value === undefined) return 'Unavailable'
+  if (Number.isInteger(value)) return String(value)
+  return String(Number(value.toFixed(6)))
+}
+
 export function ExplanationPanel({
   state,
   local,
+  analysisId,
 }: {
   state: ExplanationState
   local: LocalExplanation | null
+  analysisId?: string
 }) {
   const isLocal = state.state === 'local'
   const isGlobal = state.state === 'global'
+  const valuesByName = new Map(
+    (local?.feature_values ?? []).map((row) => [row.feature, row.value]),
+  )
 
   return (
     <Panel title="Explanation state" eyebrow="Model explainability">
@@ -86,12 +85,12 @@ export function ExplanationPanel({
                 value: <span className="mg-mono">{local.additivity_error.toExponential(2)}</span>,
               },
               {
-                label: 'Method',
-                value: <span className="mg-mono">{local.method}</span>,
-              },
-              {
                 label: 'Unit',
                 value: <span className="mg-mono">{local.unit}</span>,
+              },
+              {
+                label: 'Method',
+                value: <span className="mg-mono">{local.method}</span>,
               },
               {
                 label: 'Verified',
@@ -107,11 +106,18 @@ export function ExplanationPanel({
             Base value {local.base_value.toFixed(4)} plus{' '}
             {local.total_contribution.toFixed(4)} from all features equals{' '}
             {local.reference_output.toFixed(4)}, the model's own output for this file
-            (additivity verified, error {local.additivity_error.toExponential(2)}).{' '}
-            {local.omitted > 0
-              ? `${local.omitted} further contributing feature(s) are not listed individually.`
-              : ''}
+            (additivity verified, error {local.additivity_error.toExponential(2)}). These
+            are {local.unit} contributions, not risk-score points.
           </p>
+          {analysisId && (
+            <Link
+              to={`/dashboard/analysis/${encodeURIComponent(analysisId)}/model-explanation`}
+              className="mg-btn mg-btn-outline mg-btn-sm mt-3 inline-flex"
+              aria-label="Explore contributing features for this prediction"
+            >
+              Explore contributing features
+            </Link>
+          )}
           {local.contributions.length > 0 && (
             <div className="mt-4">
               <div className="mg-table-wrap">
@@ -120,30 +126,36 @@ export function ExplanationPanel({
                   <TableHeader>
                     <TableRow>
                       <TableHead>Feature</TableHead>
+                      <TableHead className="text-right w-28">Input value</TableHead>
                       <TableHead className="text-right w-24">Contribution</TableHead>
+                      <TableHead className="w-32">Direction</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {local.contributions.map((contribution, index) => (
-                      <TableRow key={index}>
-                        <TableCell>
-                          <span className="mg-mono" title={contribution.feature ?? ''}>
-                            {contribution.feature ?? '—'}
-                          </span>
-                        </TableCell>
-                        <TableCell className="mg-mono text-right">
-                          <span
-                            className={
-                              (contribution.contribution ?? 0) >= 0
-                                ? 'text-high'
-                                : 'text-success'
-                            }
-                          >
-                            {signed(contribution.contribution)}
-                          </span>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {local.contributions.map((contribution, index) => {
+                      const value = valuesByName.get(contribution.feature)
+                      const positive = (contribution.contribution ?? 0) >= 0
+                      return (
+                        <TableRow key={contribution.feature ?? index}>
+                          <TableCell>
+                            <span className="mg-mono" title={contribution.feature ?? ''}>
+                              {contribution.feature ?? '—'}
+                            </span>
+                          </TableCell>
+                          <TableCell className="mg-mono text-right">
+                            {valueText(value)}
+                          </TableCell>
+                          <TableCell className="mg-mono text-right">
+                            <span className={positive ? 'text-high' : 'text-success'}>
+                              {signed(contribution.contribution)}
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-[11px] text-text-subtle">
+                            {positive ? 'Toward malicious' : 'Away from malicious'}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
                   </TableBody>
                 </Table>
               </div>

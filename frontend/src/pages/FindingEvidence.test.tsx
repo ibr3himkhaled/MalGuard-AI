@@ -72,8 +72,7 @@ describe('FindingEvidence', () => {
     expect(evidence).toHaveBeenCalledWith('a1', 'f_test')
   })
 
-  it('does not pretend a historical finding has empty evidence', async () => {
-    evidence.mockResolvedValue({
+  it('does not pretend a historical finding has empty evidence', async () => {    evidence.mockResolvedValue({
       ...RECORDED,
       recorded: false,
       unavailable_reason: 'per-finding evidence was not recorded for this analysis',
@@ -87,5 +86,14 @@ describe('FindingEvidence', () => {
       await screen.findByText(/per-finding evidence was not recorded/i),
     ).toBeInTheDocument()
     expect(screen.getByText('not recorded')).toBeInTheDocument()
+  })
+
+  it('states when no capability row covers the extension instead of hiding the panel', async () => {
+    evidence.mockResolvedValue(RECORDED)
+    renderPage()
+
+    expect(
+      await screen.findByText(/no capability row is recorded for this extension/i),
+    ).toBeInTheDocument()
   })
 })

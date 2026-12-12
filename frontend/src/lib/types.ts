@@ -395,13 +395,46 @@ export interface AnalysisResult {
   } | null
 }
 
+export interface LocalExplanation {
+  available: boolean
+  method: string
+  scope: string
+  unit: string
+  baseline: string
+  base_value: number
+  reference_output: number
+  total_contribution: number
+  additivity_error: number
+  verified: boolean
+  omitted: number
+  contributions: Array<{ feature?: string; contribution?: number }>
+  feature_values?: Array<{ feature?: string; value?: number }>
+  reason?: string | null
+}
+
+export interface ModelSchemaMetadata {
+  schema_id: string
+  names_id: string
+  label: string
+  schema_version: string
+  feature_count: number
+  dtype: string
+  extractor: string
+  extractor_version: string
+  preprocessing: string
+  missing_value_policy: string
+}
+
 export interface AnalysisWorkspace {
   result: AnalysisResult
   security_intelligence: Record<string, unknown> | null
   top_features: Record<string, number>
-  local_explanation: Record<string, unknown> | null
+  local_explanation: LocalExplanation | null
   explanation_state: { state: string; available: boolean; reason: string; kind?: string }
+  model_schema: ModelSchemaMetadata | null
+  feature_definitions: Record<string, string>
   capability: Record<string, unknown>
+  evidence_capability: Record<string, unknown> | null
   capability_label: string
   pe_subtype_label: string
   ml_declined: boolean

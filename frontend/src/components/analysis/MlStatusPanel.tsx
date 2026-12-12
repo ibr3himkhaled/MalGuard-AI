@@ -1,4 +1,5 @@
 import type { AnalysisWorkspace } from '@/lib/types'
+import { Link } from 'react-router-dom'
 import { DefinitionList, Panel, StatusBadge } from '@/components/common'
 import { formatPercent, isCalibratedStatus } from '@/lib/utils'
 import { enforcementSummary, fallbackSummary } from '@/lib/mlDashboard'
@@ -187,6 +188,15 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
         <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-[11px] text-warning">
           Advisory prediction: {result.ml_enforcement_reason}
         </p>
+      )}
+      {workspace.explanation_state.state === 'local' && (
+        <Link
+          to={`/dashboard/analysis/${encodeURIComponent(result.analysis_id)}/model-explanation`}
+          className="mg-btn mg-btn-outline mg-btn-sm mt-3 inline-flex"
+          aria-label="Explore contributing features for this prediction"
+        >
+          Explore contributing features
+        </Link>
       )}
       {fallback && (
         <p className="mg-error mt-3" role="note">{fallback}</p>
