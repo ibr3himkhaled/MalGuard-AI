@@ -68,6 +68,7 @@ from malguard.ml.explainability.local_explanation import (
     SCOPE_GLOBAL,
     SCOPE_LOCAL,
     UNIT_LOG_ODDS,
+    FeatureProvenance,
     LocalExplanation,
 )
 from malguard.risk.outcome import stored_verdict_for
@@ -1550,6 +1551,18 @@ def _explanation_from_dict(data: dict | None) -> LocalExplanation | None:
         ),
         feature_values=tuple(
             (f["feature"], f["value"]) for f in data.get("feature_values", [])
+        ),
+        feature_provenance=tuple(
+            FeatureProvenance(
+                feature=str(item.get("feature", "")),
+                position=int(item.get("position", -1)),
+                value=float(item.get("value", 0.0)),
+                value_type=str(item.get("value_type", "")),
+                measurement_status=str(item.get("measurement_status", "")),
+                transform=str(item.get("transform", "")),
+                schema_id=str(item.get("schema_id", "")),
+            )
+            for item in data.get("feature_provenance", [])
         ),
         total_contribution=data.get("total_contribution", 0.0),
         reference_output=data.get("reference_output", 0.0),

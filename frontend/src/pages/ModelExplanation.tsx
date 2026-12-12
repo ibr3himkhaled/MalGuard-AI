@@ -4,7 +4,12 @@ import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import type { AnalysisWorkspace, LocalExplanation, ModelSchemaMetadata } from '@/lib/types'
+import type {
+  AnalysisWorkspace,
+  FeatureProvenance,
+  LocalExplanation,
+  ModelSchemaMetadata,
+} from '@/lib/types'
 import {
   ErrorState,
   LoadingBlock,
@@ -31,6 +36,7 @@ type FeatureRow = {
   feature: string
   contribution: number
   value: number | undefined
+  provenance?: FeatureProvenance
 }
 
 function signed(value: number, digits = 4): string {
@@ -57,6 +63,9 @@ function valueType(feature: string): string {
 
 function explanationRows(local: LocalExplanation): FeatureRow[] {
   const values = new Map((local.feature_values ?? []).map((row) => [row.feature, row.value]))
+  const provenance = new Map(
+    (local.feature_provenance ?? []).map((row) => [row.feature, row]),
+  )
   const rows: FeatureRow[] = []
   for (const item of local.contributions) {
     if (!item.feature || typeof item.contribution !== 'number') continue
@@ -64,6 +73,7 @@ function explanationRows(local: LocalExplanation): FeatureRow[] {
       feature: item.feature,
       contribution: item.contribution,
       value: values.get(item.feature),
+      provenance: provenance.get(item.feature),
     })
   }
   return rows.sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution))
@@ -197,6 +207,7 @@ function FeatureDetail({
 }) {
   const definition = definitions[row.feature]
   const positive = row.contribution >= 0
+  const provenance = row.provenance
   return (
     <div className="space-y-2 bg-surface-1 p-3 text-[11px]">
       <div>
@@ -209,7 +220,9 @@ function FeatureDetail({
         <span className="text-ink-3">Measured value: </span>
         <span className="mg-mono text-ink">
           {valueText(row.value)}
-          {row.value !== undefined ? ` (${valueType(row.feature)})` : ''}
+          {row.value !== undefined
+            ? ` (${provenance?.value_type || valueType(row.feature)})`
+            : ''}
         </span>
         {row.value === undefined && (
           <span className="text-text-subtle">
@@ -219,6 +232,30 @@ function FeatureDetail({
               : 'this historical analysis predates feature-value capture'}
           </span>
         )}
+      </div>
+      <div>
+        <span className="text-ink-3">Model input position: </span>
+        <span className="mg-mono text-ink-2">
+          {provenance ? `#${provenance.position}` : 'not recorded'}
+        </span>
+        {!provenance && valuesRetained && (
+          <span className="text-text-subtle"> — value kept, input position was not</span>
+        )}
+      </div>
+      <div>
+        <span className="text-ink-3">Measurement status: </span>
+        <span className="mg-mono text-ink-2">
+          {provenance?.measurement_status ?? 'not recorded'}
+        </span>
+        {provenance?.measurement_status === 'policy_default_zero' && (
+          <span className="text-text-subtle">
+            {' '}— the extractor omitted this key, so the engine's optional-key policy filled 0
+          </span>
+        )}
+      </div>
+      <div>
+        <span className="text-ink-3">Transform: </span>
+        <span className="mg-mono text-ink-2">{provenance?.transform ?? 'not recorded'}</span>
       </div>
       <div>
         <span className="text-ink-3">Contribution: </span>
@@ -247,7 +284,8 @@ function FeatureDetail({
         </div>
       )}
       <div className="text-text-subtle">
-        This feature may aggregate several streams or regions; the per-stream breakdown was
+        Source: the model input vector{provenance ? `, position #${provenance.position}` : ''}.
+        This feature may aggregate several streams or regions; the per-region breakdown was
         not stored for this analysis, so none is shown.
       </div>
     </div>
@@ -266,14 +304,18 @@ function FeatureTable({
   definitions: Record<string, string>
 }) {
   const [filter, setFilter] = useState<Direction>('all')
+  const [search, setSearch] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
   const valuesRetained = (local.feature_values?.length ?? 0) > 0
+  const query = search.trim().toLowerCase()
   const visible = useMemo(
     () =>
-      rows.filter((row) =>
-        filter === 'all' ? true : filter === 'positive' ? row.contribution >= 0 : row.contribution < 0,
-      ),
-    [rows, filter],
+      rows.filter((row) => {
+        const matchesDirection =
+          filter === 'all' ? true : filter === 'positive' ? row.contribution >= 0 : row.contribution < 0
+        return matchesDirection && (!query || row.feature.toLowerCase().includes(query))
+      }),
+    [rows, filter, query],
   )
 
   return (
@@ -296,10 +338,20 @@ function FeatureTable({
         </div>
       }
     >
-      <p className="mb-3 text-[11px] text-text-subtle">
-        {rows.length} persisted contribution(s); sorted by absolute contribution. Click a
-        feature to inspect its exact input value and provenance.
-      </p>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search feature names"
+          aria-label="Search feature names"
+          className="mg-input w-56 py-1 text-[11px]"
+        />
+        <p className="text-[11px] text-text-subtle">
+          {visible.length} of {rows.length} persisted contribution(s); sorted by absolute
+          contribution. Click a feature to inspect its exact input value and provenance.
+        </p>
+      </div>
       <div className="mg-table-wrap">
         <Table>
           <TableHeader>

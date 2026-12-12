@@ -409,7 +409,18 @@ export interface LocalExplanation {
   omitted: number
   contributions: Array<{ feature?: string; contribution?: number }>
   feature_values?: Array<{ feature?: string; value?: number }>
+  feature_provenance?: FeatureProvenance[]
   reason?: string | null
+}
+
+export interface FeatureProvenance {
+  feature: string
+  position: number
+  value: number
+  value_type: string
+  measurement_status: string
+  transform: string
+  schema_id: string
 }
 
 export interface ModelSchemaMetadata {

@@ -81,6 +81,9 @@ class LocalExplanationSchema(BaseModel):
     #: The model input value beside each contribution. Older records predate
     #: this field; an empty list means the values were not retained, not zero.
     feature_values: list[dict[str, Any]] = []
+    #: Inference-boundary provenance for each retained contribution: model
+    #: input position, value type, measurement status and transform contract.
+    feature_provenance: list[dict[str, Any]] = []
     reason: str | None = None
 
 

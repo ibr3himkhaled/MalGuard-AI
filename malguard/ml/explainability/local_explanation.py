@@ -64,6 +64,39 @@ ADDITIVITY_TOLERANCE = 1e-4
 
 
 @dataclass(frozen=True)
+class FeatureProvenance:
+    """Where one contribution's input value came from in the model vector.
+
+    Captured at the inference boundary (engine), not reconstructed later. The
+    position is the column index the model actually received, so a renamed or
+    reordered schema is visible rather than inferred from the feature name.
+    """
+
+    feature: str
+    position: int
+    value: float
+    value_type: str
+    #: ``measured`` when the extractor supplied the key; ``policy_default_zero``
+    #: when the engine's optional-key policy filled it in.
+    measurement_status: str
+    #: The registered contract's preprocessing, or ``identity`` when the
+    #: explainer consumed the same vector the model did.
+    transform: str
+    schema_id: str = ""
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "feature": self.feature,
+            "position": self.position,
+            "value": self.value,
+            "value_type": self.value_type,
+            "measurement_status": self.measurement_status,
+            "transform": self.transform,
+            "schema_id": self.schema_id,
+        }
+
+
+@dataclass(frozen=True)
 class LocalExplanation:
     """A verified (or explicitly refused) per-prediction explanation."""
 
@@ -77,6 +110,9 @@ class LocalExplanation:
     #: same order as :attr:`contributions`. Kept beside the contribution so a
     #: report can show "what the model saw" without re-reading the vector.
     feature_values: tuple[tuple[str, float], ...] = ()
+    #: Input provenance captured at the inference boundary, aligned with
+    #: :attr:`contributions`. Historical records keep an empty tuple, not zeros.
+    feature_provenance: tuple[FeatureProvenance, ...] = ()
     total_contribution: float = 0.0
     reference_output: float = 0.0
     additivity_error: float = 0.0
@@ -115,6 +151,7 @@ class LocalExplanation:
                 {"feature": name, "value": value}
                 for name, value in self.feature_values
             ],
+            "feature_provenance": [item.as_dict() for item in self.feature_provenance],
             "reason": self.reason,
         }
 

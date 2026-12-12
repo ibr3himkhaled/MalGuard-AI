@@ -39,10 +39,17 @@ class ExtensionCapability:
     parser: str
     evidence_kinds: tuple[str, ...]
     evidence_note: str
-    ml_availability: str
+    #: Registered ``target_analyzer`` routes permitted to score this file
+    #: type. Verified against ``MODEL_COMPATIBILITY`` by tests; never a
+    #: hand-written availability claim.
+    ml_routes: tuple[str, ...] = ()
     recognition: str = _RECOGNITION
     ml_selection: str = _SELECTION
     ml_enforcement: str = _ENFORCEMENT
+
+    @property
+    def ml_availability(self) -> str:
+        return f"dedicated route(s): {', '.join(self.ml_routes)}"
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -56,6 +63,7 @@ class ExtensionCapability:
             "evidence": list(self.evidence_kinds),
             "evidence_note": self.evidence_note,
             "ml_availability": self.ml_availability,
+            "ml_routes": list(self.ml_routes),
             "ml_selection": self.ml_selection,
             "ml_enforcement": self.ml_enforcement,
         }
@@ -72,7 +80,6 @@ _PE = ExtensionCapability(
         "Section and import evidence is recorded; section byte offsets are not "
         "emitted by this extractor and are not invented."
     ),
-    ml_availability="PE route schemas (route-specific model selection)",
 )
 
 _SCRIPT = ExtensionCapability(
@@ -85,7 +92,6 @@ _SCRIPT = ExtensionCapability(
     evidence_note=(
         "Script evidence is text-derived and inert; the file is never executed."
     ),
-    ml_availability="Universal-schema route (language-gated inference)",
 )
 
 _PDF = ExtensionCapability(
@@ -99,7 +105,6 @@ _PDF = ExtensionCapability(
         "PDF evidence is bounded lexical observation; object bodies are not "
         "decoded and offsets are not recorded."
     ),
-    ml_availability="Universal-schema route",
 )
 
 _OOXML = ExtensionCapability(
@@ -113,7 +118,6 @@ _OOXML = ExtensionCapability(
         "Macro project parts are observed by package name; macros are never "
         "executed, opened or analysed."
     ),
-    ml_availability="Universal-schema route",
 )
 
 _LEGACY_OFFICE = ExtensionCapability(
@@ -127,7 +131,6 @@ _LEGACY_OFFICE = ExtensionCapability(
         "OLE evidence is directory/stream-name observation within the bounded "
         "window; stream contents are not decoded."
     ),
-    ml_availability="Universal-schema route",
 )
 
 _ELF = ExtensionCapability(
@@ -141,7 +144,6 @@ _ELF = ExtensionCapability(
         "ELF observations are bounded header/section/dynamic metadata; byte "
         "offsets beyond the analysis window are reported as unavailable."
     ),
-    ml_availability="Universal-schema route",
 )
 
 _MSI = ExtensionCapability(
@@ -155,7 +157,6 @@ _MSI = ExtensionCapability(
         "MSI table evidence is decoded inventory; each table carries its own "
         "decoded/attempted/absent status and is never assumed."
     ),
-    ml_availability="Universal-schema route",
 )
 
 _ARCHIVE = ExtensionCapability(
@@ -169,7 +170,6 @@ _ARCHIVE = ExtensionCapability(
         "Archive evidence is member-name and budget observation; member content "
         "is not scanned recursively."
     ),
-    ml_availability="Universal-schema route",
 )
 
 _APK = ExtensionCapability(
@@ -183,8 +183,47 @@ _APK = ExtensionCapability(
         "Permission evidence is a manifest declaration, not a runtime grant; "
         "DEX is inspected for indicators and never executed."
     ),
-    ml_availability="Universal-schema route",
 )
+
+
+#: The registered model routes permitted to score each extension. This is the
+#: same route name the executor passes as ``target_analyzer`` and the contract
+#: registry keys on, so the matrix cannot claim a model that does not exist.
+ML_ROUTES_BY_EXTENSION: dict[str, tuple[str, ...]] = {
+    ".exe": ("win64",),
+    ".dll": ("win64",),
+    ".sys": ("win64",),
+    ".scr": ("win64",),
+    ".cpl": ("win64",),
+    ".ocx": ("win64",),
+    ".com": ("win64",),
+    ".ps1": ("script",),
+    ".bat": ("script",),
+    ".cmd": ("script",),
+    ".js": ("script",),
+    ".jse": ("script",),
+    ".vbs": ("script",),
+    ".wsf": ("script",),
+    ".pdf": ("pdf",),
+    ".docx": ("docx_ooxml",),
+    ".docm": ("docm_ooxml",),
+    ".xlsx": ("xlsx_ooxml",),
+    ".xlsm": ("xlsm_ooxml",),
+    ".pptx": ("powerpoint_ooxml",),
+    ".pptm": ("powerpoint_ooxml",),
+    ".doc": ("legacy_word",),
+    ".xls": ("legacy_office",),
+    ".ppt": ("legacy_powerpoint",),
+    ".elf": ("elf",),
+    ".so": ("elf",),
+    ".msi": ("msi",),
+    ".zip": ("zip",),
+    ".rar": ("rar",),
+    ".7z": ("sevenzip",),
+    ".tar": ("tar",),
+    ".gz": ("gzip",),
+    ".apk": ("apk",),
+}
 
 
 def _rows(spec: ExtensionCapability, extensions: tuple[str, ...]):
@@ -197,7 +236,7 @@ def _rows(spec: ExtensionCapability, extensions: tuple[str, ...]):
             parser=spec.parser,
             evidence_kinds=spec.evidence_kinds,
             evidence_note=spec.evidence_note,
-            ml_availability=spec.ml_availability,
+            ml_routes=ML_ROUTES_BY_EXTENSION[ext],
             recognition=spec.recognition,
             ml_selection=spec.ml_selection,
             ml_enforcement=spec.ml_enforcement,

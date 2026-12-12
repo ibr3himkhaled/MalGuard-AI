@@ -22,7 +22,11 @@ from fastapi.testclient import TestClient
 from malguard.api.analysis_store import analysis_store
 from malguard.common.types import AnalysisResult, MLResult, RiskResult
 from malguard.evidence.capabilities import capability_matrix
-from malguard.ml.explainability.local_explanation import UNIT_LOG_ODDS, LocalExplanation
+from malguard.ml.explainability.local_explanation import (
+    UNIT_LOG_ODDS,
+    FeatureProvenance,
+    LocalExplanation,
+)
 from malguard.ml.powerpoint_schema import PPT_SCHEMA
 
 
@@ -80,6 +84,30 @@ def _explanation(*, with_values: bool = True) -> LocalExplanation:
             if with_values
             else ()
         ),
+        feature_provenance=(
+            (
+                FeatureProvenance(
+                    feature="ppt_entropy_mean",
+                    position=0,
+                    value=7.6124,
+                    value_type="float64",
+                    measurement_status="measured",
+                    transform="none (raw feature vector)",
+                    schema_id=PPT_SCHEMA.schema_id,
+                ),
+                FeatureProvenance(
+                    feature="ppt_stream_count",
+                    position=3,
+                    value=2.0794,
+                    value_type="float64",
+                    measurement_status="policy_default_zero",
+                    transform="none (raw feature vector)",
+                    schema_id=PPT_SCHEMA.schema_id,
+                ),
+            )
+            if with_values
+            else ()
+        ),
         total_contribution=0.7558,
         reference_output=2.5701,
         verified=True,
@@ -101,6 +129,16 @@ def test_workspace_carries_values_contract_and_definitions(client: TestClient) -
         {"feature": "ppt_entropy_mean", "value": 7.6124},
         {"feature": "ppt_stream_count", "value": 2.0794},
     ]
+    assert local["feature_provenance"][0] == {
+        "feature": "ppt_entropy_mean",
+        "position": 0,
+        "value": 7.6124,
+        "value_type": "float64",
+        "measurement_status": "measured",
+        "transform": "none (raw feature vector)",
+        "schema_id": PPT_SCHEMA.schema_id,
+    }
+    assert local["feature_provenance"][1]["measurement_status"] == "policy_default_zero"
 
     schema = payload["model_schema"]
     assert schema is not None
@@ -125,6 +163,7 @@ def test_historical_explanation_without_values_is_not_backfilled(
     payload = client.get("/api/v1/ui/analysis/explain-legacy").json()
 
     assert payload["local_explanation"]["feature_values"] == []
+    assert payload["local_explanation"]["feature_provenance"] == []
     assert payload["local_explanation"]["contributions"]
 
 
