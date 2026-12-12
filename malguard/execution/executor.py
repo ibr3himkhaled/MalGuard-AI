@@ -42,6 +42,7 @@ from malguard.core.exceptions import QueueAtCapacity
 from malguard.core.task_queue import task_queue
 from malguard.evidence.diagnostics import diagnose_features, failed_diagnostics
 from malguard.evidence.envelope import AnalysisEvidence
+from malguard.evidence.observations import build_extraction_observations
 from malguard.evidence.trace import (
     DecisionTrace,
     EventKind,
@@ -958,6 +959,7 @@ class AnalysisExecutor:
                 risk_result,
                 diagnostics,
                 system,
+                features,
                 content_gap,
                 driver_coverage_gap,
             )
@@ -3241,6 +3243,7 @@ class AnalysisExecutor:
         risk_result,
         diagnostics,
         system,
+        features: dict[str, Any] | None = None,
         content_gap: str | None = None,
         driver_coverage_gap: str | None = None,
     ) -> AnalysisEvidence:
@@ -3303,6 +3306,12 @@ class AnalysisExecutor:
             analysis_id=job.analysis_id,
             structural=outcome.structural,
             extraction=outcome.extraction,
+            # Values the analyzer declared outside the routed model's contract:
+            # recorded here while they still exist in the run, never recomputed
+            # from a re-read of the file.
+            observations=build_extraction_observations(
+                features, (outcome.extraction or {}).get("extra_names")
+            ),
             diagnostics=diagnostics.as_dict() if diagnostics else None,
             inference=inference,
             risk=risk,

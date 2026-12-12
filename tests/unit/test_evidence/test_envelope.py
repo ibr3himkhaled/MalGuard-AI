@@ -40,7 +40,14 @@ class TestSectionStates:
             analysis_id="a1", structural=_structural()
         )
         assert envelope.state_of("structural") == "recorded"
-        for section in ("extraction", "diagnostics", "inference", "risk", "verdict"):
+        for section in (
+            "extraction",
+            "observations",
+            "diagnostics",
+            "inference",
+            "risk",
+            "verdict",
+        ):
             assert envelope.state_of(section) == "not_recorded"
 
     def test_unknown_section_name_is_rejected(self) -> None:
@@ -63,6 +70,7 @@ class TestSectionStates:
             risk={"score": 0.0, "level": "low"},
             verdict={"verdict": "malicious"},
             extraction={"status": "complete"},
+            observations={"values": {"num_activities": 1}},
             diagnostics={"warnings": []},
         )
         payload = envelope.as_dict()
@@ -87,6 +95,18 @@ class TestRoundTrip:
         first = envelope.as_dict()
         second = AnalysisEvidence.from_dict(first).as_dict()
         assert first == json.loads(json.dumps(second))
+
+    def test_legacy_envelope_without_section_reads_as_not_recorded(self) -> None:
+        """A pre-observations record must open with an honest absence."""
+        rebuilt = AnalysisEvidence.from_dict(
+            {
+                "evidence_version": EVIDENCE_VERSION,
+                "analysis_id": "legacy",
+                "sections": {"structural": {"recorded": False}},
+            }
+        )
+        assert rebuilt is not None
+        assert rebuilt.state_of("observations") == "not_recorded"
 
     def test_serialization_is_plain_json(self) -> None:
         envelope = AnalysisEvidence(

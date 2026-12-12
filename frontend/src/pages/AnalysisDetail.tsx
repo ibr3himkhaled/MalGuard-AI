@@ -372,6 +372,28 @@ export function MacroEvidencePanel({ result }: { result: AnalysisResult }) {
   )
 }
 
+/** Why a present model input is not a measurement. */
+const FILL_REASONS: Record<string, string> = {
+  contract_optional_default:
+    "optional key in the routed model's contract; filled with its documented inference default because the analyzer did not observe it",
+  extractor_fallback:
+    'documented extractor fallback: the input does not carry the source data this key measures',
+}
+
+function fillDetail(diagnostics: Record<string, unknown>) {
+  const detail = asRecord(diagnostics.policy_filled_detail) ?? {}
+  return Object.keys(detail)
+    .sort()
+    .map((name) => {
+      const item = asRecord(detail[name]) ?? {}
+      return {
+        name,
+        reason: typeof item.reason === 'string' ? item.reason : 'unknown',
+        value: numeric(item.value),
+      }
+    })
+}
+
 /** Counts and the affected feature names, not just a warning keyword. */
 export function FeatureDiagnosticsPanel({
   diagnostics,
@@ -389,12 +411,16 @@ export function FeatureDiagnosticsPanel({
     typeof diagnostics.model_input_status === 'string' && diagnostics.model_input_status
       ? diagnostics.model_input_status
       : null
+  const fills = fillDetail(diagnostics)
   const groups = [
     { label: 'missing', values: stringList(diagnostics.missing_required_names) },
     { label: 'unexpected', values: stringList(diagnostics.unexpected_names) },
-    { label: 'policy-filled', values: stringList(diagnostics.policy_filled_names) },
     { label: 'type mismatch', values: stringList(diagnostics.type_mismatch_names) },
   ].filter((group) => group.values.length > 0)
+  const contract = [diagnostics.contract_id, diagnostics.contract_version]
+    .filter(Boolean)
+    .map(String)
+    .join(' v')
   return (
     <Panel title="Feature diagnostics" eyebrow="Input validation">
       <p className="text-[12px] text-text-subtle">
@@ -419,12 +445,395 @@ export function FeatureDiagnosticsPanel({
           <span className="mg-mono">{group.values.join(', ')}</span>
         </p>
       ))}
+      {(fills.length > 0 || stringList(diagnostics.policy_filled_names).length > 0) && (
+        <details className="mt-3 border-t border-line pt-3">
+          <summary className="cursor-pointer text-[12px] text-ink-2">
+            Policy-filled inputs (
+            {numeric(diagnostics.policy_filled_count) ?? fills.length}
+            {contract ? `, contract ${contract}` : ''}) — not measurements
+          </summary>
+          <p className="mt-2 text-[11px] leading-relaxed text-text-subtle">
+            Each key below was present in the model input vector and was used in inference,
+            but its value came from a policy default rather than from the analyzer. None of
+            them is evidence about this file; the measured count above excludes all of them.
+          </p>
+          {fills.length > 0 ? (
+            <ul className="mt-2 space-y-1 text-[11px] text-text-subtle">
+              {fills.map((fill) => (
+                <li key={fill.name}>
+                  <span className="mg-mono text-ink-2">{fill.name}</span>
+                  {fill.value !== null ? <span className="mg-mono"> = {fill.value}</span> : null}
+                  {' — '}
+                  {FILL_REASONS[fill.reason] ?? `fill reason ${fill.reason}`}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 mg-mono text-[11px] text-text-subtle">
+              {stringList(diagnostics.policy_filled_names).join(', ')}
+            </p>
+          )}
+        </details>
+      )}
       <p className="mt-2 text-[11px] text-text-subtle">
         Heuristic software diagnostics; they do not change this verdict.
       </p>
     </Panel>
   )
 }
+
+function observationValues(
+  evidence?: Record<string, unknown> | null,
+): Record<string, unknown> | null {
+  const sections = asRecord(evidence?.sections)
+  const observations = asRecord(sections?.observations)
+  if (!observations || observations.recorded !== true) return null
+  return asRecord(asRecord(observations.content)?.values)
+}
+
+/**
+ * Values the analyzer declared outside the routed model's contract: archive
+ * inventory, permission records, signature metadata. These are observations,
+ * not risk findings and not model inputs.
+ */
+export function ExtractionObservationsPanel({
+  evidence,
+  skip = [],
+}: {
+  evidence?: Record<string, unknown> | null
+  skip?: string[]
+}) {
+  const values = observationValues(evidence)
+  const sections = asRecord(evidence?.sections)
+  const omitted = stringList(asRecord(asRecord(sections?.observations)?.content)?.omitted_names)
+  const declared = stringList(asRecord(asRecord(sections?.extraction)?.content)?.extra_names)
+  // A format that declares no non-contract names has nothing to observe yet;
+  // do not imply a missing section where none is applicable.
+  if (!values && declared.length === 0 && skip.length === 0) return null
+  const visible = Object.entries(values ?? {}).filter(([name]) => !skip.includes(name))
+  if (!values || visible.length === 0) {
+    return skip.length > 0 ? null : <NotRecorded integration="Extraction observations" />
+  }
+  return (
+    <Panel title="Extraction observations" eyebrow="Analyzer output">
+      <div className="space-y-4">
+        {visible.map(([name, value]) => {
+          const record = asRecord(value)
+          const entries = record && Array.isArray(record.entries) ? record.entries : null
+          if (record && entries) {
+            return (
+              <div key={name}>
+                <div className="mg-eyebrow mb-2">{name}</div>
+                <DefinitionList
+                  items={Object.entries(record)
+                    .filter(([key]) => key !== 'entries')
+                    .map(([key, item]) => ({
+                      label: key.replace(/_/g, ' '),
+                      value: <RecordValue value={item} />,
+                      mono: true,
+                    }))}
+                />
+                <ObservationTable rows={entries} name={name} />
+              </div>
+            )
+          }
+          if (Array.isArray(value) && value.every((item) => asRecord(item))) {
+            return (
+              <div key={name}>
+                <div className="mg-eyebrow mb-2">
+                  {name.replace(/_/g, ' ')} ({value.length})
+                </div>
+                <ObservationTable rows={value} name={name} />
+              </div>
+            )
+          }
+          return (
+            <div key={name} className="grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)] gap-2 text-[11px]">
+              <span className="mg-mono truncate text-ink-2" title={name}>
+                {name}
+              </span>
+              <span className="text-text-subtle">
+                <RecordValue value={value} />
+              </span>
+            </div>
+          )
+        })}
+        {omitted.length > 0 && (
+          <p className="text-[11px] text-text-subtle">
+            Bounded payload: {omitted.length} observation(s) were not stored (
+            {omitted.slice(0, 12).join(', ')}
+            {omitted.length > 12 ? ', …' : ''}).
+          </p>
+        )}
+      </div>
+    </Panel>
+  )
+}
+
+function ObservationTable({ rows, name }: { rows: unknown[]; name: string }) {
+  const records = rows.map(asRecord).filter((row): row is Record<string, unknown> => row !== null)
+  if (records.length === 0) return null
+  const columns = Object.keys(records[0]).filter((key) => key !== 'rationale').slice(0, 6)
+  return (
+    <div className="mg-table-wrap mt-1">
+      <Table>
+        <TableCaption>{`Bounded ${name.replace(/_/g, ' ')} recorded during extraction`}</TableCaption>
+        <TableHeader>
+          <TableRow>
+            {columns.map((column) => (
+              <TableHead key={column}>{column.replace(/_/g, ' ')}</TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {records.map((row, index) => (
+            <TableRow key={`${String(row.name ?? '')}-${index}`}>
+              {columns.map((column) => (
+                <TableCell key={column} className="mg-mono text-[11px]">
+                  <RecordValue value={row[column]} />
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
+
+/** Keys the Android adapter owns; the generic panel would show them raw. */
+const APK_OBSERVATION_KEYS = [
+  'apk_container_entropy',
+  'apk_entropy_basis',
+  'permission_manifest_parsed',
+  'permission_manifest_reason',
+  'permission_details',
+  'num_permissions',
+  'permission_count',
+  'dangerous_permissions',
+  'dangerous_permission_unbounded',
+  'num_activities',
+  'num_services',
+  'num_receivers',
+  'num_providers',
+  'num_intents',
+  'num_urls',
+  'num_api_calls',
+  'suspicious_api_count',
+  'has_dex',
+  'has_native_code',
+  'min_sdk',
+  'target_sdk',
+]
+
+/**
+ * Android adapter: what the bounded manifest parse established, what it did
+ * not, and which permissions/containers were observed. Presence of a
+ * permission is a manifest request, never a grant or a use.
+ */
+export function ApkEvidencePanel({
+  evidence,
+  fileType,
+}: {
+  evidence?: Record<string, unknown> | null
+  fileType?: string | null
+}) {
+  if (fileType !== 'apk') return null
+  const values = observationValues(evidence) ?? {}
+  const parsed =
+    typeof values.permission_manifest_parsed === 'boolean'
+      ? values.permission_manifest_parsed
+      : null
+  const reason =
+    typeof values.permission_manifest_reason === 'string' ? values.permission_manifest_reason : null
+  const permissions = Array.isArray(values.permission_details)
+    ? values.permission_details.map(asRecord).filter((row): row is Record<string, unknown> => row !== null)
+    : []
+  const counts = [
+    'num_permissions',
+    'dangerous_permissions',
+    'num_activities',
+    'num_services',
+    'num_receivers',
+    'num_providers',
+    'num_intents',
+    'num_urls',
+    'num_api_calls',
+    'suspicious_api_count',
+    'min_sdk',
+    'target_sdk',
+  ].filter((key) => values[key] !== undefined && values[key] !== null)
+  const manifestText =
+    parsed === true
+      ? 'Parsed'
+      : parsed === false
+        ? 'Not parsed'
+        : 'Not recorded'
+  const tone = parsed === true ? 'success' : parsed === false ? 'warning' : 'neutral'
+  return (
+    <Panel title="Android manifest" eyebrow="Format adapter">
+      <DefinitionList
+        items={[
+          {
+            label: 'Manifest parse',
+            value: (
+              <div>
+                <StatusBadge tone={tone}>{manifestText}</StatusBadge>
+                {reason && <p className="mt-1 text-[11px] text-text-subtle">{reason}</p>}
+              </div>
+            ),
+          },
+          {
+            label: 'Declared permissions',
+            value: (
+              <span className="mg-mono">
+                {String(values.permission_count ?? values.num_permissions ?? '—')}
+                {permissions.length > 0 ? ` read (${permissions.length} unique)` : ''}
+              </span>
+            ),
+          },
+          ...counts.map((key) => ({
+            label: key.replace(/_/g, ' '),
+            value: <RecordValue value={values[key]} />,
+            mono: true,
+          })),
+        ]}
+      />
+      {permissions.length > 0 && (
+        <>
+          <p className="mt-3 text-[11px] leading-relaxed text-text-subtle">
+            A declared permission is a manifest request. Static analysis cannot observe whether
+            the platform granted it or the app used it, so no grant state is shown.
+          </p>
+          <ObservationTable rows={permissions} name="declared permissions" />
+        </>
+      )}
+    </Panel>
+  )
+}
+
+/**
+ * Coverage is a separate fact from the risk score. A zero score over an
+ * incomplete inspection is not a clean result, and the UI says which parts
+ * were actually recorded.
+ */
+export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorkspace }) {
+  const { result } = workspace
+  const sections = asRecord(asRecord(result.evidence)?.sections) ?? {}
+  const sectionState = (name: string) => {
+    const section = asRecord(sections[name])
+    return section?.recorded === true ? 'recorded' : 'not recorded'
+  }
+  const structural = asRecord(asRecord(sections.structural)?.content)
+  const extraction = asRecord(asRecord(sections.extraction)?.content)
+  const engines = asRecord(
+    asRecord(asRecord(workspace.security_intelligence)?.engine_verdicts) ??
+      asRecord(workspace.security_intelligence)?.engine_states,
+  )
+  const engineStates = engines
+    ? Object.entries(engines)
+        .map(([engine, value]) => {
+          const state = asRecord(value)
+          return `${engine}: ${String(state?.status ?? value ?? 'unknown')}`
+        })
+        .join(' · ')
+    : null
+  const diagnostics = result.feature_diagnostics
+  const measured = numeric(diagnostics?.measured_count)
+  const expected = numeric(diagnostics?.expected_count)
+  return (
+    <Panel title="Evidence coverage" eyebrow="What was inspected">
+      <DefinitionList
+        items={[
+          { label: 'Analysis status', value: <span className="mg-mono">{result.status}</span> },
+          {
+            label: 'Static findings',
+            value: (
+              <span className="mg-mono">
+                {result.breakdown.length}
+                {result.static_analysis_status ? ` (${result.static_analysis_status})` : ''}
+              </span>
+            ),
+          },
+          {
+            label: 'Structural validation',
+            value: (
+              <span className="mg-mono">
+                {String(structural?.status ?? 'not recorded')}
+                {structural?.complete === true ? ' (complete)' : ''}
+              </span>
+            ),
+          },
+          {
+            label: 'Extraction',
+            value: (
+              <span className="mg-mono">
+                {String(extraction?.status ?? 'not recorded')} · {sectionState('observations')} observations
+              </span>
+            ),
+          },
+          {
+            label: 'Model input',
+            value: (
+              <span className="mg-mono">
+                {measured !== null && expected !== null ? `${measured} of ${expected} measured` : 'not recorded'}
+              </span>
+            ),
+          },
+          {
+            label: 'ML explanation',
+            value: <span className="mg-mono">{workspace.explanation_state.state}</span>,
+          },
+          {
+            label: 'Security engines',
+            value: <span className="text-[11px] text-text-subtle">{engineStates ?? 'not recorded'}</span>,
+          },
+        ]}
+      />
+      <p className="mt-2 text-[11px] leading-relaxed text-text-subtle">
+        Coverage describes what was observed, not how dangerous the file is, and not how sure
+        the verdict is. A zero risk score over a partial inspection is not a clean result.
+      </p>
+    </Panel>
+  )
+}
+
+/** Every limitation the stored evidence actually names, deduplicated. */
+export function AnalysisLimitationsPanel({ workspace }: { workspace: AnalysisWorkspace }) {
+  const security = asRecord(workspace.security_intelligence)
+  const extended = asRecord(security?.extended_risk)
+  const securityExplanation = asRecord(security?.security_explanation)
+  const diagnostics = workspace.result.feature_diagnostics
+  const consistency = asRecord(workspace.result.consistency_report)
+  const consistencyWarnings = (Array.isArray(consistency?.findings) ? consistency.findings : [])
+    .map(asRecord)
+    .filter((item): item is Record<string, unknown> => item !== null)
+    .map((item) => `${String(item.code ?? 'finding')}: ${String(item.detail ?? '')}`)
+  const items = [
+    ...stringList(security?.limitations),
+    ...stringList(extended?.limitations),
+    ...stringList(securityExplanation?.limitations),
+    ...stringList(diagnostics?.extraction_error ? [diagnostics.extraction_error] : []),
+    ...consistencyWarnings,
+    ...(workspace.explanation_state.available === false
+      ? [`Model explanation: ${workspace.explanation_state.reason}`]
+      : []),
+  ].filter((item) => item.trim().length > 0)
+  const unique = [...new Set(items)]
+  if (unique.length === 0) {
+    return <NotRecorded integration="Analysis limitations" />
+  }
+  return (
+    <Panel title="Analysis limitations" eyebrow="What this result cannot say">
+      <ul className="space-y-1 text-[11px] text-text-subtle">
+        {unique.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+    </Panel>
+  )
+}
+
 
 function statusLabel(status?: string | null) {  const s = (status || 'unknown').toLowerCase()
   if (s === 'attributed') return 'Attributed'
@@ -683,9 +1092,17 @@ function AnalysisDetailContent() {
           </PanelReveal>
         </div>
         <div className="space-y-4 lg:col-span-8">
+          <PanelReveal><AnalysisCoveragePanel workspace={workspace} /></PanelReveal>
           <PanelReveal><StaticFindings breakdown={result.breakdown} status={result.static_analysis_status} label={result.static_analysis_label} reason={result.static_analysis_reason} analysisId={analysisId} /></PanelReveal>
           <PanelReveal><MlExplanationEntry workspace={workspace} /></PanelReveal>
           <PanelReveal><StructuralValidationPanel evidence={result.evidence} /></PanelReveal>
+          <PanelReveal><ApkEvidencePanel evidence={result.evidence} fileType={result.file_type} /></PanelReveal>
+          <PanelReveal>
+            <ExtractionObservationsPanel
+              evidence={result.evidence}
+              skip={result.file_type === 'apk' ? APK_OBSERVATION_KEYS : []}
+            />
+          </PanelReveal>
           <PanelReveal><MacroEvidencePanel result={result} /></PanelReveal>
           <PanelReveal><FeatureDiagnosticsPanel diagnostics={result.feature_diagnostics} /></PanelReveal>
           <PanelReveal>
@@ -694,6 +1111,7 @@ function AnalysisDetailContent() {
               fileName={result.file_name}
             />
           </PanelReveal>
+          <PanelReveal><AnalysisLimitationsPanel workspace={workspace} /></PanelReveal>
           <PanelReveal><TopFeatures features={workspace.top_features} /></PanelReveal>
           <PanelReveal><AttributionPanel analysisId={analysisId} /></PanelReveal>
           <PanelReveal><RescanHistory analysisId={analysisId} /></PanelReveal>

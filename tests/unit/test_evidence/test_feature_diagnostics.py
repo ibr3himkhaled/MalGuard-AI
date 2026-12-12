@@ -136,6 +136,31 @@ class TestCoverage:
             UNIVERSAL_SCHEMA.required_keys
         ) - 3
 
+    def test_policy_fill_detail_names_the_reason_and_value(self) -> None:
+        keys = sorted(UNIVERSAL_SCHEMA.required_keys)[:2]
+        report = diagnose_features(
+            {keys[0]: 0.0, keys[1]: 7.0},
+            contract=UNIVERSAL_SCHEMA,
+            extraction={
+                "status": "partial",
+                "default_value_names": [keys[0]],
+                "contract_default_value_names": [keys[1], keys[0]],
+            },
+        )
+        assert report.policy_filled_count == 2
+        # The contract's documented default is the authority over the
+        # extractor's fallback for the same key.
+        assert report.policy_filled_detail[keys[0]]["reason"] == (
+            "contract_optional_default"
+        )
+        assert report.policy_filled_detail[keys[0]]["value"] == 0.0
+        assert report.policy_filled_detail[keys[1]]["reason"] == (
+            "contract_optional_default"
+        )
+        restored = FeatureDiagnosticsReport.from_dict(report.as_dict())
+        assert restored is not None
+        assert restored.policy_filled_detail == report.policy_filled_detail
+
     def test_out_of_contract_policy_fill_is_not_a_model_input_fill(self) -> None:
         # The PE analyzer records 68 ``bent_*`` defaults for the 373-column
         # Win32 contract while a Win64 model reads the 2,568 EMBER columns.
