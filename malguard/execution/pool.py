@@ -719,12 +719,16 @@ class WorkerPool:
         *,
         op: str = "run",
         enrich: bool = False,
+        inference: dict[str, Any] | None = None,
     ) -> WorkerOutcome:
         """Run one job in a worker process. Blocking; call from a thread.
 
         ``op`` and ``enrich`` extend the framed dispatch without changing the
         worker's result schema. Worker-produced enrichment is attached to the
         returned :class:`WorkerOutcome` as ``enrichment`` when present.
+        ``inference`` carries the centrally selected candidate (name, version,
+        artifact path and digest) for a route whose inference runs in the worker,
+        so the worker loads exactly what the selection resolved.
         """
         started = time.monotonic()
         try:
@@ -747,6 +751,8 @@ class WorkerPool:
         dispatch: dict[str, Any] = {"op": op, "job": job.to_payload()}
         if enrich:
             dispatch["enrich"] = True
+        if inference is not None:
+            dispatch["inference"] = inference
         try:
             write_frame(worker.stdin, dispatch)
         except Exception as exc:

@@ -61,7 +61,13 @@ def _open_protocol_streams(proto: int):
     return reader, writer
 
 
-def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
+def run_job(
+    job: AnalysisJob,
+    send,
+    *,
+    enrich: bool = False,
+    inference: dict | None = None,
+) -> None:
     """Extract features for one job and emit the terminal result frame.
 
     Every frame this function emits echoes ``job.analysis_id`` (M15 WS-B):
@@ -167,7 +173,9 @@ def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
         if enrich:
             # The upload is read here, once, inside the supervised process;
             # engine failures stay explicit and never become clean findings.
-            payload["enrichment"] = _enrichment(job, path, features, send)
+            payload["enrichment"] = _enrichment(
+                job, path, features, send, inference=inference
+            )
         send(payload)
     except Exception as exc:  # noqa: BLE001 - reported, never propagated
         send(
@@ -183,7 +191,14 @@ def run_job(job: AnalysisJob, send, *, enrich: bool = False) -> None:
         )
 
 
-def _enrichment(job: AnalysisJob, path: Path, features: dict, send=None) -> dict:
+def _enrichment(
+    job: AnalysisJob,
+    path: Path,
+    features: dict,
+    send=None,
+    *,
+    inference: dict | None = None,
+) -> dict:
     """Run the file-touching, stateless SI engines inside this worker.
 
     YARA is deliberately absent: its active ruleset and rule metadata live in
@@ -217,7 +232,7 @@ def _enrichment(job: AnalysisJob, path: Path, features: dict, send=None) -> dict
     # instead of leaving it unguarded in the API process.
     if job.file_type == "apk":
         try:
-            result["apk"] = _apk_result(job, path)
+            result["apk"] = _apk_result(job, path, inference=inference)
         except Exception as exc:  # noqa: BLE001
             result["apk"] = {
                 "status": "failed",
@@ -296,8 +311,16 @@ def _enrichment(job: AnalysisJob, path: Path, features: dict, send=None) -> dict
     return result
 
 
-def _apk_result(job: AnalysisJob, path: Path) -> dict:
-    """Run the experimental APK service here so apktool is pool-supervised."""
+def _apk_result(
+    job: AnalysisJob, path: Path, *, inference: dict | None = None
+) -> dict:
+    """Run the APK service here so apktool is pool-supervised.
+
+    The model is never chosen in this process. ``inference`` is the central
+    selection the API resolved: it names the artifact to load and the digest it
+    must have. When it is absent, the APK model is withheld instead of falling
+    back to a hardcoded candidate.
+    """
     import sys
 
     if not getattr(sys, "frozen", False):
@@ -305,10 +328,33 @@ def _apk_result(job: AnalysisJob, path: Path) -> dict:
         if src not in sys.path:
             sys.path.insert(0, src)
     from mobile.apk_inference import ApkInferenceService
+    from mobile.apk_model_loader import ApkModelLoadError, load_v030_model
 
     if not path.is_file():
         raise FileNotFoundError(f"upload no longer exists: {path.name}")
-    return ApkInferenceService().analyze(path).as_dict()
+    if not isinstance(inference, dict) or not inference.get("artifact_path"):
+        raise ApkModelLoadError(
+            "no central APK inference selection was provided; refusing to score "
+            "with an unselected model"
+        )
+    artifact_path = Path(str(inference["artifact_path"]))
+    expected = str(inference.get("artifact_sha256") or "")
+    sidecar_path = artifact_path.with_suffix(".json")
+    if not artifact_path.is_file() or not sidecar_path.is_file():
+        raise ApkModelLoadError(
+            f"selected APK artifact/sidecar is missing: {artifact_path}"
+        )
+    handle = load_v030_model(
+        artifact_dir=artifact_path.parent,
+        artifact_name=artifact_path.name,
+        sidecar_name=sidecar_path.name,
+    )
+    if expected and handle.artifact_sha256 != expected:
+        raise ApkModelLoadError(
+            "selected APK artifact hash mismatch: expected "
+            f"{expected[:16]}..., got {handle.artifact_sha256[:16]}..."
+        )
+    return ApkInferenceService(model_handle=handle).analyze(path).as_dict()
 
 
 def _bounded_deobfuscation(job: AnalysisJob, path: Path) -> dict | None:
@@ -340,7 +386,9 @@ def _bounded_deobfuscation(job: AnalysisJob, path: Path) -> dict | None:
     return payload
 
 
-def run_apk_inference(job: AnalysisJob, send) -> None:
+def run_apk_inference(
+    job: AnalysisJob, send, *, inference: dict | None = None
+) -> None:
     """Score one APK under the pool's timeout/RSS/tree-kill supervision.
 
     The external decoder (apktool) runs as a child of this process, so killing
@@ -348,7 +396,7 @@ def run_apk_inference(job: AnalysisJob, send) -> None:
     reported as such; it is never turned into a verdict.
     """
     try:
-        payload = _apk_result(job, Path(job.storage_path))
+        payload = _apk_result(job, Path(job.storage_path), inference=inference)
         send(
             {
                 "type": "result",
@@ -590,10 +638,15 @@ def serve(proto: int) -> int:
                 AnalysisJob.from_payload(frame.get("job") or {}),
                 send,
                 enrich=bool(frame.get("enrich")),
+                inference=frame.get("inference"),
             )
             continue
         if op == "apk_infer":
-            run_apk_inference(AnalysisJob.from_payload(frame.get("job") or {}), send)
+            run_apk_inference(
+                AnalysisJob.from_payload(frame.get("job") or {}),
+                send,
+                inference=frame.get("inference"),
+            )
             continue
 
         send(

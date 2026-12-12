@@ -88,28 +88,8 @@ from malguard.security_intelligence.ioc.normalizer import IOCNormalizer
 from malguard.security_intelligence.ioc.validator import IOCValidator
 from malguard.security_intelligence.pipeline import SecurityIntelligenceService
 
-#: APK static inference through the experimental v0.3.0 candidate.
-#: Imported lazily so the executor stays importable without the experimental
-#: module's heavier dependencies for deployments that never scan APKs.
-_APK_INFERENCE_SERVICE = None
-
 #: Script static inference through the experimental v0.1.0 candidate.
 _SCRIPT_INFERENCE_SERVICE = None
-
-
-def _apk_inference_service():
-    """Lazily build the APK v0.3.0 inference service.
-
-    Kept as a module-level function rather than a constructor argument so the
-    executor can be constructed without pulling in the experimental module for
-    deployments that never scan APKs.
-    """
-    global _APK_INFERENCE_SERVICE
-    if _APK_INFERENCE_SERVICE is None:
-        from malguard.mobile.apk_inference import ApkInferenceService
-
-        _APK_INFERENCE_SERVICE = ApkInferenceService()
-    return _APK_INFERENCE_SERVICE
 
 
 def _script_inference_service():
@@ -459,6 +439,21 @@ class AnalysisExecutor:
         )
         return resolved["model_name"], resolved["model_version"], sidecar_path
 
+    def _apk_inference_for(self, job: AnalysisJob) -> dict[str, Any] | None:
+        """Central APK selection handed to the supervision worker.
+
+        The worker must not choose a model. The API resolves the persisted
+        selection here and passes the exact artifact path and digest; an
+        unresolved selection yields ``None`` and the worker withholds ML.
+        """
+        if job.file_type != "apk":
+            return None
+        try:
+            return self.selection_manager.resolve_for_inference("apk")
+        except Exception:  # noqa: BLE001 - selection failure withholds ML
+            logger.exception("APK selection resolution failed for %s", job.analysis_id)
+            return None
+
     # ------------------------------------------------------------- capacity
 
     @property
@@ -673,7 +668,10 @@ class AnalysisExecutor:
                 # Only the real pool understands the enrichment extension;
                 # injected doubles keep the original two-argument contract.
                 outcome = self._pool.run_job(
-                    job, self._stage_collector(stages), enrich=True
+                    job,
+                    self._stage_collector(stages),
+                    enrich=True,
+                    inference=self._apk_inference_for(job),
                 )
             else:
                 outcome = self._pool.run_job(job, self._stage_collector(stages))
@@ -1553,21 +1551,21 @@ class AnalysisExecutor:
 
         The APK service performs its own LAMDA feature extraction via apktool
         2.9.3, so the worker's extracted features are not used for ML inference.
-        The fallback service call exists only for callers that bypass the
-        worker; the normal path consumes the payload that ran under the pool's
-        timeout/RSS/tree-kill supervision.
+        The worker is the only place the model is loaded; it scores exactly the
+        artifact the central selection resolved. If that payload is missing, ML
+        is withheld rather than falling back to a hardcoded candidate.
         """
         if apk_payload is None:
-            if not storage_path:
-                logger.warning("APK analysis has no storage path: %s", file_name)
-                return None, "no storage path for APK analysis", "unavailable"
-            try:
-                apk_payload = _apk_inference_service().analyze(Path(storage_path)).as_dict()
-            except Exception as exc:  # noqa: BLE001 - service failure is reported
-                logger.warning(
-                    "APK inference service unavailable for %s: %s", file_name, exc
-                )
-                return None, f"{type(exc).__name__}: {exc}", "unavailable"
+            logger.info(
+                "APK analysis has no worker inference result; withholding ML: %s",
+                file_name,
+            )
+            return (
+                None,
+                "APK analysis has no supervised inference result for the selected "
+                "candidate",
+                "withheld",
+            )
 
         status = str(apk_payload.get("status") or "failed")
         prediction = apk_payload.get("prediction")
@@ -1600,7 +1598,9 @@ class AnalysisExecutor:
                 sidecar=governance if isinstance(governance, dict) else None,
             )
             logger.info(
-                "APK v0.3.0 scored %s: probability=%.4f threshold=%.4f prediction=%s",
+                "APK %s v%s scored %s: probability=%.4f threshold=%.4f prediction=%s",
+                ml_result.model_name,
+                ml_result.model_version,
                 file_name,
                 apk_payload.get("probability", 0.0),
                 apk_payload.get("threshold", 0.0),
@@ -1615,7 +1615,7 @@ class AnalysisExecutor:
             or "APK analysis produced no verdict"
         )
         outcome = "withheld" if status == "completed" else "unavailable"
-        logger.info("APK v0.3.0 withheld for %s: %s", file_name, ml_error)
+        logger.info("APK scored withheld for %s: %s", file_name, ml_error)
         return None, str(ml_error), outcome
 
     def _predict_script(
