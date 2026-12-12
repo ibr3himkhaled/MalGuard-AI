@@ -13,6 +13,9 @@ Pinned properties:
 
 from __future__ import annotations
 
+import importlib
+
+from malguard.common.constants import ALL_EXTENSIONS
 from malguard.common.types import MLResult, RiskFinding, Severity
 from malguard.evidence.capabilities import (
     capability_for,
@@ -30,6 +33,19 @@ def test_capability_matrix_covers_all_33_extensions_once() -> None:
     assert {".exe", ".ps1", ".pdf", ".docm", ".xls", ".so", ".msi", ".7z", ".apk"} <= set(
         extensions
     )
+    # The matrix is the evidence-side view of the same gate the upload
+    # sanitizer uses; a drifted set would silently claim coverage.
+    assert set(extensions) == ALL_EXTENSIONS
+
+
+def test_every_capability_names_a_real_analyzer_module() -> None:
+    for row in capability_matrix():
+        module = importlib.import_module(str(row["analyzer"]))
+        assert module is not None, row["extension"]
+        assert row["family"]
+        assert row["parser"]
+        assert row["evidence"]
+        assert row["ml_availability"]
 
 
 def test_capability_for_resolves_only_the_extension() -> None:

@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { FindingEvidenceItem } from '@/lib/types'
+import { FormatCapabilityPanel } from '@/components/analysis/FormatCapabilityPanel'
 import {
   DefinitionList,
   ErrorState,
@@ -103,31 +104,6 @@ function EvidenceTable({ items }: { items: FindingEvidenceItem[] }) {
   )
 }
 
-function CapabilityPanel({ capability }: { capability: Record<string, unknown> }) {
-  return (
-    <Panel title="Format capability" eyebrow="Capability matrix" note={text(capability.evidence_note)}>
-      <DefinitionList
-        items={[
-          { label: 'Extension', value: text(capability.extension), mono: true },
-          { label: 'Family', value: text(capability.family) },
-          { label: 'Recognition', value: text(capability.recognition) },
-          { label: 'Analyzer', value: text(capability.analyzer), mono: true },
-          { label: 'Parser', value: text(capability.parser) },
-          {
-            label: 'Evidence',
-            value: Array.isArray(capability.evidence)
-              ? capability.evidence.map(text).join(', ')
-              : text(capability.evidence),
-          },
-          { label: 'ML availability', value: text(capability.ml_availability) },
-          { label: 'ML selection', value: text(capability.ml_selection) },
-          { label: 'ML enforcement', value: text(capability.ml_enforcement) },
-        ]}
-      />
-    </Panel>
-  )
-}
-
 export default function FindingEvidencePage() {
   const { id = '', findingId = '' } = useParams<{ id: string; findingId: string }>()
   const query = useQuery({
@@ -198,11 +174,9 @@ export default function FindingEvidencePage() {
             </Panel>
           </PanelReveal>
 
-          {data.capability && (
-            <PanelReveal>
-              <CapabilityPanel capability={data.capability} />
-            </PanelReveal>
-          )}
+          <PanelReveal>
+            <FormatCapabilityPanel capability={data.capability} />
+          </PanelReveal>
         </div>
 
         <div className="space-y-4 lg:col-span-8">
