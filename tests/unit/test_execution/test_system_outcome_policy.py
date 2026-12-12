@@ -606,3 +606,56 @@ def test_confidence_is_presented_as_malicious_class_probability() -> None:
     assert "malicious" in payload.ml_confidence_semantics.lower()
     assert "probability" in payload.ml_confidence_semantics.lower()
     assert payload.ml_enforcement_eligible is False
+
+
+# ---------------------------------------------------------------------------
+# Legacy Office: structural validity is not inspection coverage
+# ---------------------------------------------------------------------------
+
+
+def _legacy_result(
+    structural: dict | None, deobfuscation: dict | None
+) -> AnalysisResult:
+    return AnalysisResult(
+        file_name="sample.doc",
+        file_type="legacy_office",
+        sha256="e" * 64,
+        file_size=1024,
+        is_malicious=None,
+        ml_result=_ml(prediction=0, confidence=0.01, eligible=False),
+        risk_result=_risk("low", 3.0),
+        explanation="",
+        features={},
+        started_at=_now(),
+        completed_at=_now(),
+        status="completed",
+        structural_validation=structural,
+        deobfuscation=deobfuscation,
+    )
+
+
+def test_uninspected_legacy_word_cannot_be_presented_as_low_risk() -> None:
+    result = _legacy_result(
+        {"status": "indeterminate", "reason": "the directory could not be read"},
+        None,
+    )
+
+    assert result.verdict == INCONCLUSIVE
+
+
+def test_legacy_word_with_absent_vba_and_valid_structure_stays_low_risk() -> None:
+    result = _legacy_result(
+        {"status": "validated", "complete": True, "checks": []},
+        {"status": "not_detected", "vba_inspection": "absent"},
+    )
+
+    assert result.verdict == LOW_RISK
+
+
+def test_present_but_uninspected_legacy_vba_blocks_low_risk() -> None:
+    result = _legacy_result(
+        {"status": "validated", "complete": True, "checks": []},
+        {"status": "failed", "vba_inspection": "parser_unavailable"},
+    )
+
+    assert result.verdict == INCONCLUSIVE

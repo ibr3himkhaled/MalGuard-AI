@@ -10,6 +10,7 @@ malformed-ness stays a recorded warning and never becomes a score.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, cast
 
 from malguard.analyzers.legacy_office.package import CfbSummary, inspect_cfb_file
 from malguard.common.types import FeatureVector
@@ -23,6 +24,7 @@ LEGACY_OFFICE_METADATA_KEYS: tuple[str, ...] = (
     "analysis_mode",
     "legacy_subtype",
     "subtype_evidence",
+    "embedded_object_entries",
 )
 
 LEGACY_OFFICE_FEATURE_KEYS: tuple[str, ...] = (
@@ -46,6 +48,7 @@ LEGACY_OFFICE_FEATURE_KEYS: tuple[str, ...] = (
     "has_object_pool",
     "has_ole10native",
     "embedded_object_count",
+    "embedded_object_entries",
     # ------ risk-engine-facing keys (exact existing conventions) ------
     "num_embedded_files",
 )
@@ -54,10 +57,10 @@ LEGACY_OFFICE_FEATURE_KEYS: tuple[str, ...] = (
 def extract_legacy_office_features(file_path: Path) -> FeatureVector:
     """Run the bounded CFB inspection and lay out the feature vector."""
     summary = inspect_cfb_file(file_path)
-    return _features_from_summary(summary)
+    return cast(FeatureVector, _features_from_summary(summary))
 
 
-def _features_from_summary(summary: CfbSummary) -> FeatureVector:
+def _features_from_summary(summary: CfbSummary) -> dict[str, Any]:
     return {
         "analysis_mode": ANALYSIS_MODE_STATIC_HEURISTIC,
         "legacy_subtype": summary.subtype,
@@ -92,6 +95,12 @@ def _features_from_summary(summary: CfbSummary) -> FeatureVector:
             for name in set(summary.streams) | set(summary.storages)
             if name.startswith(("obj", "mbd", "ole10native"))
         ),
+        # Directory paths beneath ObjectPool, so the finding cites the object and
+        # its streams by name. Presence is structural context, never execution.
+        "embedded_object_entries": [
+            {"path": path, "type": kind, "size": size}
+            for path, kind, size in summary.object_entries
+        ],
         "num_embedded_files": sum(
             1
             for name in set(summary.streams) | set(summary.storages)

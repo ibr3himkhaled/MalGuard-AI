@@ -9,6 +9,8 @@ inside a bounded window.
 
 from __future__ import annotations
 
+import struct
+
 from malguard.core.file_type_detector import file_type_detector
 from tests.conftest import (
     build_legacy_office_cfb,  # noqa: F401  (re-exported use)
@@ -16,6 +18,38 @@ from tests.conftest import (
 )
 
 OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+
+
+def _entry_offset(raw: bytes, name: str) -> int:
+    sector_size = 1 << int.from_bytes(raw[30:32], "little")
+    directory_start = int.from_bytes(raw[48:52], "little")
+    base = (directory_start + 1) * sector_size
+    for slot in range(sector_size // 128):
+        offset = base + slot * 128
+        name_len = int.from_bytes(raw[offset + 64 : offset + 66], "little")
+        if name_len > 2 and raw[offset : offset + name_len - 2].decode(
+            "utf-16-le"
+        ) == name:
+            return offset
+    raise AssertionError(f"no directory entry named {name!r}")
+
+
+def _linked_object_pool() -> bytes:
+    """A synthetic CFB whose directory tree actually nests one object entry.
+
+    The shared builder writes flat directory slots, so the ObjectPool tree
+    walker sees no children until the red-black links are set here.
+    """
+    out = bytearray(build_legacy_office_cfb((("ObjectPool", 1), ("Obj1", 1))))
+    root = _entry_offset(out, "Root Entry")
+    pool = _entry_offset(out, "ObjectPool")
+    obj = _entry_offset(out, "Obj1")
+    for offset in (root, pool, obj):
+        for field_offset in (68, 72, 76):  # left, right, child
+            struct.pack_into("<I", out, offset + field_offset, 0xFFFFFFFF)
+    struct.pack_into("<I", out, root + 76, 1)  # Root -> ObjectPool
+    struct.pack_into("<I", out, pool + 76, 2)  # ObjectPool -> Obj1
+    return bytes(out)
 
 
 def _known_subtype_names(subtype: str) -> set[str]:
@@ -145,6 +179,21 @@ class TestBoundedStaticFeatures:
         assert "Embedded Objects" in names
         contributions = sum(f.contribution for f in risk_engine_result.breakdown)
         assert contributions == 6.0  # 2 x 3.0, exactly the engine's contract
+
+    def test_embedded_object_entries_name_the_pool_members(self, tmp_path) -> None:
+        """The finding must cite the object's own directory path, not a count."""
+        from malguard.evidence.findings import FACTOR_FEATURES
+
+        features = self._features(tmp_path, _linked_object_pool())
+
+        entries = features["embedded_object_entries"]
+        assert [entry["path"] for entry in entries] == [
+            "ObjectPool",
+            "ObjectPool/Obj1",
+        ]
+        assert entries[1]["type"] == "storage"
+        # The evidence builder is wired to cite those entries.
+        assert "embedded_object_entries" in FACTOR_FEATURES["Embedded Objects"]
 
     def test_vba_plus_embedded_stay_proportionate(self, tmp_path) -> None:
         features = self._features(

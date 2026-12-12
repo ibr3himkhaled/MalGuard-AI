@@ -18,6 +18,12 @@ class VbaExtractionUnavailable(RuntimeError):
     while this one says the inspection never produced an answer.
     """
 
+    def __init__(self, message: str, *, malformed: bool = False) -> None:
+        super().__init__(message)
+        #: True when the package itself could not be read, as opposed to the
+        #: optional parser library being absent.
+        self.malformed = malformed
+
 
 @dataclass(frozen=True)
 class VbaExtraction:
@@ -27,6 +33,8 @@ class VbaExtraction:
     streams: tuple[tuple[str, str], ...] = ()
     #: Set when the parser saw a VBA project but could not recover its source.
     incomplete_reason: str | None = None
+    #: True only when the optional parser actually ran and answered.
+    inspected: bool = False
 
 
 _VBA_KEYWORDS = re.compile(r"\b(Sub|Function|End Sub|Dim |Attribute VB_|AutoOpen|Document_Open)\b", re.I)
@@ -102,6 +110,10 @@ def _fallback_without_parser(
                     f"could not be inspected: {reason}"
                 ),
             )
+        raise VbaExtractionUnavailable(
+            "OOXML package could not be read; VBA presence could not be determined",
+            malformed=True,
+        )
     if prefix == "ole":
         # The compound file's own directory names its VBA storage/streams, so
         # membership answers "is there a project" without the parser. Without
@@ -118,6 +130,10 @@ def _fallback_without_parser(
                     f"source could not be inspected: {reason}"
                 ),
             )
+        raise VbaExtractionUnavailable(
+            "compound-file directory is unreadable; VBA presence could not be determined",
+            malformed=True,
+        )
     raise reason
 
 
@@ -177,7 +193,7 @@ def _extract(file_path: Path, *, prefix: str) -> VbaExtraction:
         except Exception as exc:
             raise VbaExtractionUnavailable("VBA macro detection failed") from exc
         if not macros_present:
-            return VbaExtraction(macros_present=False)
+            return VbaExtraction(macros_present=False, inspected=True)
 
         streams: list[tuple[str, str]] = []
         try:
@@ -199,8 +215,11 @@ def _extract(file_path: Path, *, prefix: str) -> VbaExtraction:
                 incomplete_reason=(
                     "VBA project detected but no macro source was extracted"
                 ),
+                inspected=True,
             )
-        return VbaExtraction(macros_present=True, streams=tuple(streams))
+        return VbaExtraction(
+            macros_present=True, streams=tuple(streams), inspected=True
+        )
     finally:
         try:
             parser.close()

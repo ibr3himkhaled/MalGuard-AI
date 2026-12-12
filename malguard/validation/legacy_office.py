@@ -17,6 +17,12 @@ Honesty rules:
 * only a PowerPoint file with a readable Document stream is walked for record
   headers. A non-empty stream with zero readable headers is ``INVALID``; a
   stream body left unread (truncated or bounded) is ``INDETERMINATE``;
+* a Word file is validated from its FIB and piece table, not from the CFB
+  header: the WordDocument stream must carry the FIB magic, the selected
+  ``0Table``/``1Table`` stream must be readable, the FIB's variable arrays must
+  fit, and the CLX range the FIB declares must lie inside that table stream and
+  parse. A Word 6/95 or otherwise pre-97 FIB is ``INDETERMINATE`` because this
+  validator only knows the Word 97+ layout;
 * record length anomalies and suspicious record types are recorded as passing
   observations beside the header count. They are not structural defects and
   never a verdict.
@@ -44,6 +50,15 @@ VALIDATOR_NAME = "legacy_office_structural"
 VALIDATOR_VERSION = "1"
 
 _PPT_DOCUMENT_STREAM = "powerpoint document"
+_WORD_DOCUMENT_STREAM = "worddocument"
+#: Word FIB magic (``wIdent``) and the ``fWhichTblStm`` bit of ``FibBase.flags``.
+_WORD_FIB_MAGIC = 0xA5EC
+_WORD_TABLE_STREAM_FLAG = 0x0200
+#: First nFib this validator knows: Word 97. Earlier writers use a different
+#: FIB layout, which is reported as unverified rather than guessed at.
+_WORD_97_NFIB = 0x00C1
+#: Index of the ``fcClx``/``lcbClx`` pair in ``FibRgFcLcb97``.
+_WORD_CLX_PAIR = 33
 
 
 def _validator_id() -> str:
@@ -64,10 +79,8 @@ def _indeterminate(
 
 
 def _validate_powerpoint_records(
-    path: Path, checks: list[CheckOutcome]
+    window: bytes, checks: list[CheckOutcome]
 ) -> StructuralValidationResult:
-    with path.open("rb") as handle:
-        window = handle.read(ANALYSIS_WINDOW)
     directory = _cfb_directory(window)
     if directory is None:
         return _indeterminate(
@@ -162,14 +175,296 @@ def _validate_powerpoint_records(
     )
 
 
+def _invalid(
+    check: CheckOutcome, checks: list[CheckOutcome]
+) -> StructuralValidationResult:
+    checks.append(check)
+    return StructuralValidationResult(
+        file_type="legacy_office",
+        status=StructuralStatus.INVALID,
+        validator=_validator_id(),
+        checks=tuple(checks),
+    )
+
+
+def _word_clx_check(data: bytes) -> tuple[bool, str]:
+    """Whether a bounded CLX parses as ``Prc* Pcdt`` (MS-DOC piece table)."""
+    index = 0
+    while index < len(data) and data[index] == 0x01:  # Prc
+        if index + 3 > len(data):
+            return False, "a Prc header is truncated"
+        length = int.from_bytes(data[index + 1 : index + 3], "little")
+        index += 3 + length
+        if index > len(data):
+            return False, "a Prc body extends past the declared CLX"
+    if index >= len(data):
+        return False, "the CLX ends without a Pcdt"
+    if data[index] != 0x02:
+        return False, f"unexpected CLX token 0x{data[index]:02x}"
+    if index + 5 > len(data):
+        return False, "the Pcdt length is truncated"
+    length = int.from_bytes(data[index + 1 : index + 5], "little")
+    if index + 5 + length > len(data):
+        return False, "the Pcdt body extends past the declared CLX"
+    if length < 4 or (length - 4) % 12 != 0:
+        return False, "the Pcdt length is not a whole PlcPcd"
+    return True, f"{(length - 4) // 12} piece(s)"
+
+
+def _validate_word_structure(
+    window: bytes, checks: list[CheckOutcome]
+) -> StructuralValidationResult:
+    directory = _cfb_directory(window)
+    if directory is None:
+        return _indeterminate(
+            "the compound-file directory could not be re-walked for the "
+            "WordDocument stream; its FIB and piece table are unverified",
+            checks,
+        )
+    streams, _storages, _starts, sizes, _types = directory
+    if _WORD_DOCUMENT_STREAM not in streams:
+        return _invalid(
+            CheckOutcome(
+                "word_document",
+                False,
+                "the directory declares a Word family but has no WordDocument "
+                "stream",
+            ),
+            checks,
+        )
+
+    expected = sizes[streams.index(_WORD_DOCUMENT_STREAM)]
+    body = _read_cfb_stream(window, directory, _WORD_DOCUMENT_STREAM, cap=len(window))
+    if not body:
+        if expected > 0:
+            return _indeterminate(
+                "the WordDocument stream body could not be read; its FIB is "
+                "unverified",
+                checks,
+            )
+        return _invalid(
+            CheckOutcome("word_document", False, "the WordDocument stream is empty"),
+            checks,
+        )
+    if expected > len(body):
+        return _indeterminate(
+            "the WordDocument stream was not read in full "
+            f"({len(body)} of {expected} byte(s) read); its FIB is only "
+            "partially verified",
+            checks,
+        )
+    checks.append(
+        CheckOutcome(
+            "word_document",
+            True,
+            f"{len(body)} byte(s) read from the WordDocument stream",
+        )
+    )
+
+    if len(body) < 34:
+        return _invalid(
+            CheckOutcome(
+                "word_fib",
+                False,
+                "the WordDocument stream is too short to hold a FIB and its "
+                "array counts",
+            ),
+            checks,
+        )
+    w_ident = int.from_bytes(body[0:2], "little")
+    n_fib = int.from_bytes(body[2:4], "little")
+    if w_ident != _WORD_FIB_MAGIC:
+        return _invalid(
+            CheckOutcome(
+                "word_fib",
+                False,
+                f"wIdent is 0x{w_ident:04x}, not the Word FIB magic "
+                f"0x{_WORD_FIB_MAGIC:04x}",
+            ),
+            checks,
+        )
+    checks.append(
+        CheckOutcome(
+            "word_fib", True, f"FIB magic present; nFib 0x{n_fib:04x}"
+        )
+    )
+    if n_fib < _WORD_97_NFIB:
+        return _indeterminate(
+            "the WordDocument stream uses a pre-97 FIB layout "
+            f"(nFib 0x{n_fib:04x}); this validator only knows Word 97+",
+            checks,
+        )
+
+    position = 32
+    csw = int.from_bytes(body[position : position + 2], "little")
+    position += 2
+    if position + csw * 2 > len(body):
+        return _invalid(
+            CheckOutcome("word_fib_arrays", False, "the FIB csw array is truncated"),
+            checks,
+        )
+    position += csw * 2
+    cslw = int.from_bytes(body[position : position + 2], "little")
+    position += 2
+    if position + cslw * 4 > len(body):
+        return _invalid(
+            CheckOutcome("word_fib_arrays", False, "the FIB cslw array is truncated"),
+            checks,
+        )
+    position += cslw * 4
+    cb = int.from_bytes(body[position : position + 2], "little")
+    position += 2
+    if position + cb * 8 > len(body):
+        return _invalid(
+            CheckOutcome(
+                "word_fib_arrays",
+                False,
+                "the FIB rgFcLcb pair array extends past the WordDocument stream",
+            ),
+            checks,
+        )
+    checks.append(
+        CheckOutcome(
+            "word_fib_arrays",
+            True,
+            f"csw={csw}, cslw={cslw}, cbRgFcLcb={cb}",
+        )
+    )
+
+    fc_min = int.from_bytes(body[24:28], "little")
+    fc_mac = int.from_bytes(body[28:32], "little")
+    if not (fc_min <= fc_mac <= len(body)):
+        return _invalid(
+            CheckOutcome(
+                "word_text_range",
+                False,
+                f"the FIB text range 0x{fc_min:x}-0x{fc_mac:x} lies outside the "
+                f"{len(body)}-byte WordDocument stream",
+            ),
+            checks,
+        )
+    checks.append(
+        CheckOutcome(
+            "word_text_range", True, f"text range 0x{fc_min:x}-0x{fc_mac:x}"
+        )
+    )
+
+    if cb <= _WORD_CLX_PAIR:
+        return _invalid(
+            CheckOutcome(
+                "word_clx",
+                False,
+                f"the FIB declares {cb} fc/lcb pair(s), so it has no CLX slot",
+            ),
+            checks,
+        )
+
+    table_flag = int.from_bytes(body[10:12], "little") & _WORD_TABLE_STREAM_FLAG
+    table_name = "1table" if table_flag else "0table"
+    if table_name not in streams:
+        return _invalid(
+            CheckOutcome(
+                "word_table_stream",
+                False,
+                f"the FIB selects the {table_name} stream, but the directory has "
+                "no such stream",
+            ),
+            checks,
+        )
+    table_expected = sizes[streams.index(table_name)]
+    table = _read_cfb_stream(window, directory, table_name, cap=len(window))
+    if not table:
+        if table_expected > 0:
+            return _indeterminate(
+                f"the {table_name} stream body could not be read; the piece "
+                "table is unverified",
+                checks,
+            )
+        return _invalid(
+            CheckOutcome(
+                "word_table_stream", False, f"the {table_name} stream is empty"
+            ),
+            checks,
+        )
+    if table_expected > len(table):
+        return _indeterminate(
+            f"the {table_name} stream was not read in full "
+            f"({len(table)} of {table_expected} byte(s) read); the piece table "
+            "is only partially verified",
+            checks,
+        )
+    checks.append(
+        CheckOutcome(
+            "word_table_stream",
+            True,
+            f"{len(table)} byte(s) read from the {table_name} stream",
+        )
+    )
+
+    pair = position + _WORD_CLX_PAIR * 8
+    fc_clx = int.from_bytes(body[pair : pair + 4], "little")
+    lcb_clx = int.from_bytes(body[pair + 4 : pair + 8], "little")
+    if lcb_clx == 0:
+        checks.append(
+            CheckOutcome(
+                "word_clx",
+                True,
+                "the FIB declares no CLX; no piece table to verify",
+            )
+        )
+        return StructuralValidationResult(
+            file_type="legacy_office",
+            status=StructuralStatus.VALIDATED,
+            validator=_validator_id(),
+            checks=tuple(checks),
+        )
+    clx_offset = fc_clx & 0x3FFFFFFF
+    if clx_offset + lcb_clx > len(table):
+        return _invalid(
+            CheckOutcome(
+                "word_clx",
+                False,
+                f"the FIB CLX range 0x{clx_offset:x}+{lcb_clx} lies outside the "
+                f"{len(table)}-byte {table_name} stream",
+            ),
+            checks,
+        )
+    ok, detail = _word_clx_check(table[clx_offset : clx_offset + lcb_clx])
+    if not ok:
+        return _invalid(
+            CheckOutcome("word_clx", False, f"the CLX does not parse: {detail}"),
+            checks,
+        )
+    checks.append(CheckOutcome("word_clx", True, detail))
+    return StructuralValidationResult(
+        file_type="legacy_office",
+        status=StructuralStatus.VALIDATED,
+        validator=_validator_id(),
+        checks=tuple(checks),
+    )
+
+
 def validate_legacy_office_structure(
     file_path: Path | str,
+    *,
+    data: bytes | None = None,
+    context: Any = None,
 ) -> StructuralValidationResult:
-    """Validate the CFB structure of one legacy OLE Office file."""
+    """Validate the compound and format structure of one legacy OLE file.
+
+    ``data`` is the analysis's shared byte snapshot when the worker has one;
+    ``context`` is accepted for the validator-call contract and is unused here
+    (the CFB walk is a bounded static read).
+    """
     checks: list[CheckOutcome] = []
     try:
         path = Path(file_path)
-        summary = inspect_cfb_file(path)
+        if data is not None:
+            window = data[:ANALYSIS_WINDOW]
+        else:
+            with path.open("rb") as handle:
+                window = handle.read(ANALYSIS_WINDOW)
+        summary = inspect_cfb_file(path, data=data)
 
         if not summary.signature_valid:
             checks.append(
@@ -229,7 +524,9 @@ def validate_legacy_office_structure(
         )
 
         if summary.subtype == "ppt":
-            return _validate_powerpoint_records(path, checks)
+            return _validate_powerpoint_records(window, checks)
+        if summary.subtype == "doc":
+            return _validate_word_structure(window, checks)
 
         return StructuralValidationResult(
             file_type="legacy_office",
@@ -292,6 +589,14 @@ def content_coverage_gap(
         )
 
     if isinstance(deobfuscation, dict):
+        inspection = str(deobfuscation.get("vba_inspection") or "")
+        if inspection == "malformed":
+            return "the compound-file directory could not be read; VBA presence is unverified"
+        if inspection in ("parser_unavailable", "incomplete"):
+            return (
+                "a VBA project is present but its source could not be "
+                "inspected"
+            )
         status = str(deobfuscation.get("status") or "")
         if status in ("failed", "error"):
             for error in deobfuscation.get("errors") or ():

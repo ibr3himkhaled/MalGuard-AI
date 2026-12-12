@@ -30,6 +30,7 @@ def run_static_deobfuscation(file_path, *, file_type: str, analysis_id: str | No
             "detected_language": None,
             "original_hash": "",
             "status": DeobfuscationStatus.FAILED.value,
+            "vba_inspection": None,
             "obfuscation_detected": False,
             "decoded": False,
             "decoded_usable_text": False,

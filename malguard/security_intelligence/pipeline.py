@@ -648,6 +648,7 @@ class SecurityIntelligenceService:
                     source=EvidenceSource.IOC_EXTRACTOR,
                     source_reference=source_location_or_ref(getattr(ioc, "source_location", None), getattr(ioc, "source_reference", None)),
                     file_offset=ioc.file_offset,
+                    file_region=getattr(ioc, "file_region", None),
                     tags=tags,
                     raw_evidence_reference=f"ioc:{origin}:{ioc.indicator_type}:{ioc.normalized_value}",
                     limitations=(["decoded_content_only"] if origin == "decoded" else []),

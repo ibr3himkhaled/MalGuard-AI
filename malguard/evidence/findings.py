@@ -91,6 +91,7 @@ FACTOR_FEATURES: dict[str, tuple[str, ...]] = {
         "num_embedded_files",
         "has_embedded_files",
         "embedded_object_count",
+        "embedded_object_entries",
         "active_x_count",
     ),
     "Archive Complexity": ("nested_archive_depth", "archive_depth"),
@@ -149,6 +150,10 @@ FEATURE_LIMITATIONS: dict[str, str] = {
     "num_embedded_files": "embedded objects counted by the parser; contents are not executed",
     "has_embedded_files": "presence flag from the parser; contents are not executed",
     "embedded_object_count": "embedded objects observed by name/structure; contents are inert",
+    "embedded_object_entries": (
+        "ObjectPool directory paths and sizes; an embedded object is structure, "
+        "not malicious by itself, and its contents are never inspected or run"
+    ),
     "active_x_count": "ActiveX parts observed by package structure; controls are not instantiated",
     "nested_archive_depth": "nested archive members observed one inspection level deep",
     "archive_depth": "archive nesting depth reported by the extractor",

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from malguard.ml.document_features import ANALYSIS_WINDOW, _ole_directory_inventory
+from malguard.ml.powerpoint_features import cfb_object_entries
 
 #: (subtype, entry-name) markers. A marker must be the file's own *directory
 #: entry*: embedded objects' internal streams never appear there, which is the
@@ -45,6 +46,10 @@ class CfbSummary:
     subtype: str  # "doc" | "xls" | "ppt" | "undetermined"
     subtype_conflict: bool
     subtype_evidence: str
+    #: ``(path, type, size)`` for every directory entry beneath an ``ObjectPool``
+    #: storage, or empty when the tree walk is unavailable. Names and sizes come
+    #: from the directory only; no embedded stream body is ever read.
+    object_entries: tuple[tuple[str, str, int], ...] = ()
 
 
 def _window(path: Path) -> bytes:
@@ -53,9 +58,21 @@ def _window(path: Path) -> bytes:
         return handle.read(ANALYSIS_WINDOW)
 
 
-def inspect_cfb_file(file_path: Path) -> CfbSummary:
-    window = _window(file_path)
-    file_size = file_path.stat().st_size
+def inspect_cfb_file(
+    file_path: Path, *, data: bytes | None = None
+) -> CfbSummary:
+    """Inspect one compound file.
+
+    ``data`` is the analysis's shared byte snapshot when the caller has one;
+    it is used instead of a second read of the same file.
+    """
+    window = data[:ANALYSIS_WINDOW] if data is not None else _window(file_path)
+    try:
+        file_size = file_path.stat().st_size
+    except OSError:
+        # A caller that supplied the bytes has everything the walk needs; the
+        # size claim then falls back to the bytes actually measured.
+        file_size = len(window)
     signature_valid = window.startswith(
         b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
     )
@@ -75,6 +92,10 @@ def inspect_cfb_file(file_path: Path) -> CfbSummary:
         )
     streams, storages, saw_root = inventory
     lowered = set(streams) | set(storages)
+    object_entries = tuple(
+        (str(entry["path"]), str(entry["type"]), int(entry["size"]))
+        for entry in cfb_object_entries(window)
+    )
 
     families = [
         subtype
@@ -101,4 +122,5 @@ def inspect_cfb_file(file_path: Path) -> CfbSummary:
         subtype=subtype,
         subtype_conflict=len(families) > 1,
         subtype_evidence=evidence,
+        object_entries=object_entries,
     )

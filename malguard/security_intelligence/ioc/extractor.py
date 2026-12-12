@@ -242,7 +242,23 @@ class IOCExtractor:
         # ASCII, which this decoding preserves; invalid UTF-8 no longer
         # collapses or shifts offsets.
         haystack = text.decode("latin-1")
-        return self.extract_from_text(haystack, source, max_iocs=max_iocs)
+        iocs = self.extract_from_text(haystack, source, max_iocs=max_iocs)
+        # A compound file's offsets are only meaningful if the stream they land
+        # in is named. Mapping them here keeps every caller's provenance exact;
+        # a mini-stream offset stays unmapped rather than being guessed.
+        if data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+            try:
+                from malguard.ml.powerpoint_features import cfb_stream_offset
+
+                for ioc in iocs:
+                    if ioc.file_offset is None:
+                        continue
+                    mapped = cfb_stream_offset(text, ioc.file_offset)
+                    if mapped is not None:
+                        ioc.file_region = f"{mapped[0]} +0x{mapped[1]:x}"
+            except Exception:  # noqa: BLE001 - provenance decoration only
+                pass
+        return iocs
 
     def extract_from_text(
         self,
