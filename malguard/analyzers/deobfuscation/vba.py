@@ -102,7 +102,52 @@ def _fallback_without_parser(
                     f"could not be inspected: {reason}"
                 ),
             )
+    if prefix == "ole":
+        # The compound file's own directory names its VBA storage/streams, so
+        # membership answers "is there a project" without the parser. Without
+        # this branch a macro-free OLE file was reported as an incomplete
+        # inspection merely because the optional parser library is absent.
+        present = _ole_vba_project_present(file_path)
+        if present is False:
+            return VbaExtraction(macros_present=False)
+        if present is True:
+            return VbaExtraction(
+                macros_present=True,
+                incomplete_reason=(
+                    "VBA project is present in the compound file but its "
+                    f"source could not be inspected: {reason}"
+                ),
+            )
     raise reason
+
+
+def _ole_vba_project_present(file_path: Path) -> bool | None:
+    """Whether the OLE/CFB directory names a VBA project, or ``None`` if unknown.
+
+    Reads only the bounded analysis window and the document feature module's
+    single CFB directory walker; no stream body is decoded and nothing is
+    executed.
+    """
+    from malguard.ml.document_features import (
+        ANALYSIS_WINDOW,
+        _ole_directory_inventory,
+    )
+
+    try:
+        with file_path.open("rb") as handle:
+            window = handle.read(ANALYSIS_WINDOW)
+    except OSError:
+        return None
+    inventory = _ole_directory_inventory(window)
+    if inventory is None:
+        return None
+    streams, storages, _saw_root = inventory
+    names = set(streams) | set(storages)
+    return any(
+        marker in name
+        for name in names
+        for marker in ("_vba_project_cur", "_vba_project", "vba", "macros")
+    )
 
 
 def _extract(file_path: Path, *, prefix: str) -> VbaExtraction:

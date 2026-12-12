@@ -315,12 +315,23 @@ class AnalysisResult:
         if self.stored_verdict in LEGACY_VERDICTS:
             return self.stored_verdict
         content_gap = None
+        content_gap_finding = "Encrypted content not inspected"
         if self.file_type == "pdf":
             # Lazy: the PDF validator pulls the document-feature extractor,
             # and this module is imported while types are still initializing.
             from malguard.validation.pdf import content_coverage_gap
 
             content_gap = content_coverage_gap(self.structural_validation)
+        elif self.file_type == "legacy_office":
+            from malguard.validation.legacy_office import (
+                content_coverage_gap as legacy_content_coverage_gap,
+            )
+
+            content_gap = legacy_content_coverage_gap(
+                self.structural_validation, self.deobfuscation
+            )
+            if content_gap:
+                content_gap_finding = "Legacy Office content not fully inspected"
         driver_coverage_gap = None
         if self.file_type == "pe" and self.features:
             # Lazy for the same reason: keep the types module importable
@@ -333,6 +344,7 @@ class AnalysisResult:
             risk_result=self.risk_result,
             ml_result=self.ml_result,
             content_gap=content_gap,
+            content_gap_finding=content_gap_finding,
             driver_coverage_gap=driver_coverage_gap,
         ).outcome
 

@@ -78,6 +78,9 @@ class LocalExplanationSchema(BaseModel):
     verified: bool
     omitted: int
     contributions: list[dict[str, Any]]
+    #: The model input value beside each contribution. Older records predate
+    #: this field; an empty list means the values were not retained, not zero.
+    feature_values: list[dict[str, Any]] = []
     reason: str | None = None
 
 

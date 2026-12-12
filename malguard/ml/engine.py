@@ -107,6 +107,16 @@ def _registered_schemas() -> tuple[Any, ...]:
         schemas.extend(_ARCHIVE_SCHEMAS)
     except Exception:  # pragma: no cover - only on a broken install
         pass
+    # The two dedicated PowerPoint contracts: legacy OLE ``.ppt`` (45 features)
+    # and OOXML ``.pptx`` (62). Registering them binds each model by its exact
+    # ordered names; without this the models are reported as ``unregistered``
+    # and diagnostics cannot resolve the vector the model actually scored.
+    try:
+        from malguard.ml.powerpoint_schema import PPT_SCHEMA, PPTX_SCHEMA
+
+        schemas.extend((PPT_SCHEMA, PPTX_SCHEMA))
+    except Exception:  # pragma: no cover - only on a broken install
+        pass
     return tuple(schemas)
 
 
