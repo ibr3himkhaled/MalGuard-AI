@@ -28,6 +28,11 @@ function inputCount(diagnostics: Record<string, unknown> | null, key: string): s
   return typeof value === 'number' && Number.isFinite(value) ? String(value) : 'unknown'
 }
 
+function inputNumber(diagnostics: Record<string, unknown> | null, key: string): number | null {
+  const value = diagnostics?.[key]
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
 function inputNames(diagnostics: Record<string, unknown> | null, key: string): string {
   const value = diagnostics?.[key]
   return Array.isArray(value) ? value.map(String).join(', ') : ''
@@ -41,7 +46,9 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
     typeof diagnostics?.model_input_status === 'string' ? diagnostics.model_input_status : null
   const inputDetail = diagnostics
     ? [
-        `${inputCount(diagnostics, 'measured_count')} of ${inputCount(diagnostics, 'expected_count')} measured`,
+        inputNumber(diagnostics, 'measured_count') !== null
+          ? `${inputCount(diagnostics, 'measured_count')} of ${inputCount(diagnostics, 'expected_count')} measured`
+          : `${inputCount(diagnostics, 'observed_count')} observed names`,
         `${inputCount(diagnostics, 'policy_filled_count')} policy-filled`,
         `${inputCount(diagnostics, 'unexpected_count')} unexpected`,
         `${inputCount(diagnostics, 'missing_required_count')} missing`,

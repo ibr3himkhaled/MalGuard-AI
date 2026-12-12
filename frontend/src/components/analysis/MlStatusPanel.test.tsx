@@ -124,6 +124,29 @@ describe('MlStatusPanel advisory predictions', () => {
     )
   })
 
+  it('reports observed names when no feature contract was supplied', () => {
+    render(
+      <MlStatusPanel
+        workspace={workspaceFor({
+          feature_diagnostics: {
+            model_input_status: 'complete',
+            observed_count: 21,
+            measured_count: null,
+            expected_count: 0,
+            policy_filled_count: 0,
+            unexpected_count: 0,
+            missing_required_count: 0,
+          },
+        })}
+      />,
+    )
+
+    expect(rowText('Model input')).toContain(
+      'complete: 21 observed names, 0 policy-filled, 0 unexpected, 0 missing',
+    )
+    expect(rowText('Model input')).not.toContain('unknown of 0')
+  })
+
   it('does not guess a class when the advisory prediction was not recorded', () => {
     render(
       <MlStatusPanel
