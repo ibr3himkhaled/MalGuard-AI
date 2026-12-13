@@ -1,20 +1,14 @@
 """Capability descriptors for dedicated inference services outside the central registry.
 
-APK (v0.3.0) and PowerShell script (v0.1.0) inference run through dedicated
-services that are lazy-loaded during analysis and never registered with
-``ModelSelectionManager``.  This module reports their configured/verified
-state for dashboard presentation *without* triggering model loading -- no
-``joblib.load``, no XGBoost booster initialisation.
+APK (v0.3.0) inference runs through a dedicated service that is lazy-loaded
+during analysis.  This module reports its configured/verified state for
+dashboard presentation *without* triggering model loading -- no ``joblib.load``,
+no XGBoost booster initialisation.
 
-The capability states reported here are independent of the central route
-registry:
-
-* ``dedicated`` -- a dedicated inference service is configured and its
-  artifact hash has been verified; ML inference is available for this format
-  through the dedicated path.
-* ``partial`` -- a dedicated inference service is configured but only for a
-  subset of the format's extensions (e.g. PowerShell scripts only; Batch,
-  JavaScript, VBScript remain static-analysis only).
+The capability state reported here is independent of the central route
+registry: ``dedicated`` means a dedicated inference service is configured and
+its artifact hash has been verified. The PowerShell candidate is now a central
+``powershell`` route and is reported from the central selection instead.
 
 Static-analysis availability is reported separately by the capability
 registry and is never changed by this module.
@@ -31,23 +25,12 @@ from typing import Any
 
 from malguard.common.constants import (
     APK_EXTENSIONS,
-    SCRIPT_EXTENSIONS,
     FileType,
 )
 
 #: APK candidate artifact and sidecar names.
 _APK_ARTIFACT_NAME = "apk_candidate_v0.3.0.joblib"
 _APK_SIDECAR_NAME = "apk_candidate_v0.3.0.json"
-
-#: Script candidate artifact and sidecar names.
-_SCRIPT_ARTIFACT_NAME = "powershell_candidate_v0.1.0.joblib"
-_SCRIPT_SIDECAR_NAME = "powershell_candidate_v0.1.0.sidecar.json"
-_SCRIPT_ARTIFACT_DIR = Path("experiments/exp-009-script-model")
-
-#: Protected artifact SHA-256 of the powershell_candidate v0.1.0 release.
-_SCRIPT_MODEL_SHA256 = (
-    "c362608873cf754dbbf2d73ec41167eabb6085df9b68ff8e08810bf55d6e7fc2"
-)
 
 #: APK verified (model, sidecar) SHA-256 pairs -> human-readable profile.
 #: Kept in step with malguard.mobile.apk_model_loader.VERIFIED_ARTIFACT_PROFILES.
@@ -315,128 +298,12 @@ def apk_capability() -> DedicatedCapability | None:
     )
 
 
-def script_capability() -> DedicatedCapability | None:
-    """Report script dedicated inference capability, or ``None`` if not available.
-
-    Only PowerShell content is AI-eligible; .bat/.cmd/.js/.jse/.vbs/.wsf
-    receive static analysis only.  Reports ``partial`` to reflect that the
-    Scripts group mixes ML-eligible and static-only extensions.
-    """
-    root = _repo_root()
-    artifact_dir = root / _SCRIPT_ARTIFACT_DIR
-    artifact_path = artifact_dir / _SCRIPT_ARTIFACT_NAME
-    sidecar_path = artifact_dir / _SCRIPT_SIDECAR_NAME
-
-    if not artifact_path.is_file() or not sidecar_path.is_file():
-        return DedicatedCapability(
-            file_type=FileType.SCRIPT.value,
-            label="Scripts",
-            extensions=tuple(sorted(SCRIPT_EXTENSIONS)),
-            model_name="powershell_candidate_v0.1.0",
-            model_version="0.1.0",
-            algorithm="XGBoost",
-            state="unavailable",
-            evidence_class=None,
-            enforcement_mode=None,
-            experimental=True,
-            report_only=True,
-            note=(
-                "Script ML model artifact not found; PowerShell and other "
-                "script languages static-analysis only."
-            ),
-            configured=False,
-            artifact_verified=False,
-        )
-
-    sidecar = _read_sidecar(sidecar_path)
-    if sidecar is None:
-        return DedicatedCapability(
-            file_type=FileType.SCRIPT.value,
-            label="Scripts",
-            extensions=tuple(sorted(SCRIPT_EXTENSIONS)),
-            model_name="powershell_candidate_v0.1.0",
-            model_version="0.1.0",
-            algorithm="XGBoost",
-            state="unavailable",
-            evidence_class=None,
-            enforcement_mode=None,
-            experimental=True,
-            report_only=True,
-            note=(
-                "Script ML sidecar could not be read; PowerShell and other "
-                "script languages static-analysis only."
-            ),
-            configured=False,
-            artifact_verified=False,
-        )
-
-    actual_hash = _sha256_file(artifact_path)
-    artifact_verified = actual_hash == _SCRIPT_MODEL_SHA256
-
-    version = str(sidecar.get("version", "0.1.0"))
-    is_active = bool(sidecar.get("is_active", False))
-    experimental = bool(sidecar.get("experimental", False))
-    from malguard.ml.enforcement import decide_enforcement
-
-    decision = decide_enforcement(sidecar)
-    report_only = not decision.enforceable
-
-    if not artifact_verified:
-        return DedicatedCapability(
-            file_type=FileType.SCRIPT.value,
-            label="Scripts",
-            extensions=tuple(sorted(SCRIPT_EXTENSIONS)),
-            model_name="powershell_candidate_v0.1.0",
-            model_version=version,
-            algorithm=_algorithm(sidecar),
-            state="unavailable",
-            evidence_class=_evidence_class(sidecar),
-            enforcement_mode=decision.effective_mode,
-            experimental=experimental,
-            report_only=report_only,
-            note=(
-                "Script ML artifact hash did not verify; PowerShell and other "
-                "script languages static-analysis only."
-            ),
-            configured=False,
-            artifact_verified=False,
-            configured_enforcement_mode=decision.configured_mode,
-        )
-
-    supported_types = sidecar.get("supported_script_types") or set()
-    powershell_eligible = "powershell" in supported_types
-
-    return DedicatedCapability(
-        file_type=FileType.SCRIPT.value,
-        label="Scripts",
-        extensions=tuple(sorted(SCRIPT_EXTENSIONS)),
-        model_name="powershell_candidate_v0.1.0",
-        model_version=version,
-        algorithm=_algorithm(sidecar),
-        state="partial",
-        evidence_class=_evidence_class(sidecar),
-        enforcement_mode=decision.effective_mode,
-        experimental=experimental,
-        report_only=report_only,
-        note=(
-            f"PowerShell ML via dedicated service (experimental v{version}); "
-            ".bat/.cmd/.js/.jse/.vbs/.wsf static-analysis only."
-        ),
-        configured=True,
-        artifact_verified=True,
-        configured_enforcement_mode=decision.configured_mode,
-    )
-
-
 def dedicated_capabilities() -> list[DedicatedCapability]:
     """All dedicated inference capabilities, or an empty list."""
     results: list[DedicatedCapability] = []
     apk = apk_capability()
     if apk is not None:
         results.append(apk)
-    script = script_capability()
-    if script is not None:
-        results.append(script)
     return results
 
 
@@ -444,6 +311,5 @@ __all__ = [
     "DedicatedCapability",
     "apk_capability",
     "apk_model_capability",
-    "script_capability",
     "dedicated_capabilities",
 ]

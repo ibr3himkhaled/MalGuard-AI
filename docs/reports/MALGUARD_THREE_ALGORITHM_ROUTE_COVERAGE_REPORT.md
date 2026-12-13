@@ -1,10 +1,11 @@
 # MalGuard — three-algorithm route coverage
 
 - Generated (UTC): 2026-11-21T14:35:15Z
-- Scope: the **historical 18-route run**. On 2026-12-13 the APK candidate became a
-  first-class route, so the live matrix is now 19 routes × 3 algorithms = 57
-  cells (55 with a registered candidate: APK has only an XGBoost candidate). The
-  figures below are still the record of this run and are not rewritten.
+- Scope: the **historical 18-route run**. On 2026-12-13 the APK and PowerShell
+  candidates became first-class routes, so the live matrix is now 20 routes × 3
+  algorithms = 60 cells (56 with a registered candidate: APK and PowerShell each
+  have only an XGBoost candidate). The figures below are still the record of this
+  run and are not rewritten.
 - Selection policy: `2.0.0`
 - Source of truth: on-disk model sidecars and the active selection policy, read through `malguard.ml.unified_matrix.build_matrix()` (the same function that feeds `/api/v1/models/matrix` and the GUI). No figure below is typed by hand.
 - Every figure is a recorded measurement. Missing evidence is shown as missing, never derived or filled in.

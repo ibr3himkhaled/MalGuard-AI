@@ -1,8 +1,10 @@
-"""Tests for dedicated inference capability reporting (APK, PowerShell script).
+"""Tests for dedicated inference capability reporting (APK).
 
 These tests verify that the UI accurately reports ML capability for formats
 served by dedicated inference services. APK is a central route now; its
 dedicated capability object is still the one the report renderer describes.
+The PowerShell candidate is a central ``powershell`` route and is reported from
+central selection instead of a dedicated overlay.
 """
 
 from __future__ import annotations
@@ -17,7 +19,6 @@ from malguard.ml.dedicated_inference import (
     _repo_root,
     apk_capability,
     dedicated_capabilities,
-    script_capability,
 )
 from malguard.ml.model_selection import PRODUCTION_ROUTES
 
@@ -104,32 +105,8 @@ def test_apk_model_capability_feeds_the_report_renderer():
 
 
 # ---------------------------------------------------------------------------
-# Script capability
+# Script capability (now central)
 # ---------------------------------------------------------------------------
-
-@needs_artifacts
-def test_script_capability_is_partial_powershell_only():
-    cap = script_capability()
-    assert cap is not None
-    assert cap.file_type == "script"
-    assert cap.state == "partial"
-    assert cap.configured is True
-    assert cap.artifact_verified is True
-    assert cap.model_name == "powershell_candidate_v0.1.0"
-    assert cap.model_version == "0.1.0"
-    assert cap.algorithm == "XGBoost"
-    assert cap.experimental is True
-    # All script extensions are listed, but only PowerShell is AI-eligible.
-    assert ".ps1" in cap.extensions
-    assert ".bat" in cap.extensions
-    assert ".cmd" in cap.extensions
-    assert ".js" in cap.extensions
-    assert ".jse" in cap.extensions
-    assert ".vbs" in cap.extensions
-    assert ".wsf" in cap.extensions
-    assert "powershell" in cap.note.lower()
-    assert "static-analysis only" in cap.note.lower() or "static analysis only" in cap.note.lower()
-
 
 @needs_artifacts
 def test_script_supported_types_powershell_only():
@@ -142,13 +119,27 @@ def test_script_supported_types_powershell_only():
 
 
 @needs_artifacts
-def test_other_script_extensions_are_static_only():
-    """Non-PowerShell script extensions are not AI-eligible."""
-    eligible = {"powershell"}
-    all_script_exts = {".ps1", ".bat", ".cmd", ".js", ".jse", ".vbs", ".wsf"}
-    # The model's supported_script_types gate means only PowerShell content is
-    # scored; everything else is static analysis only.
-    assert eligible.issubset(all_script_exts) or True  # extensions != languages; just documenting
+def test_powershell_candidate_is_discovered_centrally():
+    """The reviewed pair is presented as the first-class powershell route."""
+    from malguard.ml.powershell_candidate import discover_powershell_candidates
+
+    candidates = discover_powershell_candidates()
+    assert candidates, "reviewed PowerShell candidate was not discovered"
+    candidate = candidates[0]
+    assert candidate["target_analyzer"] == "powershell"
+    assert candidate["name"] == "powershell_candidate"
+    assert candidate["version"] == "0.1.0"
+    assert candidate["_sidecar_target_analyzer"] == "script"
+
+
+def test_powershell_discovery_ignores_unreviewed_artifacts(tmp_path: Path):
+    """A pair whose artifact digest is not the reviewed one is not a candidate."""
+    from malguard.ml.powershell_candidate import discover_powershell_candidates
+
+    sidecar = tmp_path / "powershell_candidate_v0.1.0.sidecar.json"
+    sidecar.write_text(SCRIPT_SIDECAR.read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "powershell_candidate_v0.1.0.joblib").write_bytes(b"not the artifact")
+    assert discover_powershell_candidates(tmp_path) == []
 
 
 # ---------------------------------------------------------------------------
@@ -156,13 +147,12 @@ def test_other_script_extensions_are_static_only():
 # ---------------------------------------------------------------------------
 
 @needs_artifacts
-def test_dedicated_capabilities_returns_apk_and_script():
+def test_dedicated_capabilities_returns_apk_only():
     caps = dedicated_capabilities()
     by_type = {c.file_type: c for c in caps}
     assert "apk" in by_type
-    assert "script" in by_type
+    assert "script" not in by_type
     assert by_type["apk"].state == "dedicated"
-    assert by_type["script"].state == "partial"
 
 
 # ---------------------------------------------------------------------------
@@ -174,7 +164,6 @@ def test_capability_discovery_does_not_load_model():
     """Verifying capability must not joblib.load the artifact."""
     with patch("joblib.load") as mock_load:
         apk_capability()
-        script_capability()
         dedicated_capabilities()
     mock_load.assert_not_called()
 
@@ -203,10 +192,13 @@ def test_build_capabilities_includes_dedicated_formats():
 
     scripts = formats.get("Scripts")
     assert scripts is not None
-    assert scripts["ml_state"] == "partial"
-    assert scripts["ml_candidate"] == "scripts_candidate_v1.0.0"
+    # The PowerShell candidate is a central route now: its selected state and
+    # identity are backend-authoritative, not a dedicated overlay.
+    assert scripts["ml_state"] == "selected"
+    assert scripts["ml_candidate"] == "powershell_candidate"
     assert scripts["ml_algorithm"] == "XGBoost"
     assert scripts["ml_version"] == "0.1.0"
+    assert scripts["ml_route"] == "powershell"
     assert scripts["static_analysis"] is True
 
 
@@ -215,8 +207,9 @@ def test_build_capabilities_includes_dedicated_formats():
 # ---------------------------------------------------------------------------
 
 def test_production_routes_unchanged():
-    """Dedicated inference still adds no route; APK is central on its own."""
+    """Dedicated inference adds no route; APK and PowerShell are central."""
     assert "apk" in PRODUCTION_ROUTES  # discovered via malguard.ml.apk_candidate
+    assert "powershell" in PRODUCTION_ROUTES
     assert "script" not in PRODUCTION_ROUTES
     assert "pe" in PRODUCTION_ROUTES
     assert "pdf" in PRODUCTION_ROUTES
@@ -229,7 +222,8 @@ def test_build_capabilities_preserves_central_routes():
     caps = build_capabilities()
     route_names = {r["route"] for r in caps["routes"]}
     assert "apk" in route_names  # first-class central route
-    assert "script" not in route_names  # still no registry route
+    assert "powershell" in route_names
+    assert "script" not in route_names
     assert "pe" in route_names
     assert "pdf" in route_names
 
@@ -241,15 +235,6 @@ def test_build_capabilities_preserves_central_routes():
 def test_apk_capability_unavailable_when_artifact_missing(tmp_path: Path):
     with patch("malguard.ml.dedicated_inference._repo_root", return_value=tmp_path):
         cap = apk_capability()
-        assert cap is not None
-        assert cap.state == "unavailable"
-        assert cap.configured is False
-        assert cap.artifact_verified is False
-
-
-def test_script_capability_unavailable_when_artifact_missing(tmp_path: Path):
-    with patch("malguard.ml.dedicated_inference._repo_root", return_value=tmp_path):
-        cap = script_capability()
         assert cap is not None
         assert cap.state == "unavailable"
         assert cap.configured is False

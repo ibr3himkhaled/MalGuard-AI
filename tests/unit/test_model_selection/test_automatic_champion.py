@@ -159,7 +159,7 @@ def test_all_gates_failing_route_still_gets_provisional_winner(tmp_path, monkeyp
 
 def test_recalculate_all_returns_one_winner_for_every_route() -> None:
     results = ModelSelectionManager().recalculate_all()
-    assert len(results) == 19
+    assert len(results) == 20
     assert set(results) == set(selection_module.PRODUCTION_ROUTES)
     assert all(record is not None for record in results.values())
     assert all(record.algorithm in PRIMARY_ALGORITHMS for record in results.values())

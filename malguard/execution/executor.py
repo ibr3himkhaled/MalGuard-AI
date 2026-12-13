@@ -88,23 +88,43 @@ from malguard.security_intelligence.ioc.normalizer import IOCNormalizer
 from malguard.security_intelligence.ioc.validator import IOCValidator
 from malguard.security_intelligence.pipeline import SecurityIntelligenceService
 
-#: Script static inference through the experimental v0.1.0 candidate.
-_SCRIPT_INFERENCE_SERVICE = None
+#: Script static inference services, keyed by the exact centrally selected
+#: candidate. A selection change loads a different entry; nothing is hardcoded.
+_SCRIPT_INFERENCE_SERVICES: dict[tuple[str, ...], Any] = {}
 
 
-def _script_inference_service():
-    """Lazily build the script v0.1.0 inference service.
+def _script_inference_service(selection: dict[str, Any] | None = None):
+    """Build (or reuse) the script inference service for a resolved candidate.
 
-    Kept as a module-level function rather than a constructor argument so the
-    executor can be constructed without pulling in the experimental module for
-    deployments that never scan scripts.
+    With ``selection``, the service is bound to the exact artifact, digest and
+    identity the central :class:`ModelSelectionManager` returned, so inference
+    follows the persisted selection rather than a module-level default. Called
+    without one, it keeps the historical dedicated-service behaviour for
+    direct callers.
     """
-    global _SCRIPT_INFERENCE_SERVICE
-    if _SCRIPT_INFERENCE_SERVICE is None:
-        from malguard.mobile.script_inference import ScriptInferenceService
+    from malguard.mobile.script_inference import ScriptInferenceService
 
-        _SCRIPT_INFERENCE_SERVICE = ScriptInferenceService()
-    return _SCRIPT_INFERENCE_SERVICE
+    if selection is None:
+        return ScriptInferenceService()
+    key = (
+        str(selection.get("model_name") or ""),
+        str(selection.get("model_version") or ""),
+        str(selection.get("artifact_path") or ""),
+        str(selection.get("sidecar_path") or ""),
+        str(selection.get("artifact_sha256") or ""),
+    )
+    service = _SCRIPT_INFERENCE_SERVICES.get(key)
+    if service is None:
+        sidecar_path = str(selection.get("sidecar_path") or "")
+        service = ScriptInferenceService(
+            artifact_path=Path(str(selection.get("artifact_path") or "")),
+            sidecar_path=Path(sidecar_path) if sidecar_path else None,
+            expected_sha256=str(selection.get("artifact_sha256") or "") or None,
+            model_name=str(selection.get("model_name") or ""),
+            model_version=str(selection.get("model_version") or ""),
+        )
+        _SCRIPT_INFERENCE_SERVICES[key] = service
+    return service
 
 logger = get_logger("execution.executor")
 
@@ -1621,18 +1641,58 @@ class AnalysisExecutor:
     def _predict_script(
         self, storage_path: str | None, file_name: str
     ) -> tuple[Any, str | None, str]:
-        """Score a script upload with the experimental v0.1.0 script inference service.
+        """Score a script upload with the centrally selected PowerShell candidate.
 
         The script service performs its own static feature extraction from the
         raw bytes, so the worker's extracted features are not used for ML
-        inference. The storage path is required; without it the script cannot
-        be scored.
+        inference. The candidate is resolved through the central selection
+        manager; the executor never names an artifact itself. ``None`` from the
+        resolver means ML is withheld -- static analysis continues and no
+        different format's model is substituted.
         """
         if not storage_path:
             logger.warning("Script analysis has no storage path: %s", file_name)
             return None, "no storage path for script analysis", "unavailable"
+        resolved = self.selection_manager.resolve_for_inference("powershell")
+        if resolved is None:
+            logger.info(
+                "PowerShell ML withheld for %s: no eligible candidate is "
+                "centrally selected for the powershell route",
+                file_name,
+            )
+            return (
+                None,
+                "no eligible PowerShell candidate is centrally selected; "
+                "ML withheld",
+                "withheld",
+            )
+        if not resolved.get("is_active"):
+            logger.info(
+                "PowerShell ML withheld for %s: selected candidate %s v%s is inactive",
+                file_name,
+                resolved.get("model_name"),
+                resolved.get("model_version"),
+            )
+            return (
+                None,
+                "the selected PowerShell candidate is not active; ML withheld",
+                "withheld",
+            )
+        artifact_path = str(resolved.get("artifact_path") or "")
+        if not artifact_path or not Path(artifact_path).is_file():
+            logger.warning(
+                "PowerShell ML withheld for %s: selected artifact is unavailable (%s)",
+                file_name,
+                artifact_path or "no path",
+            )
+            return (
+                None,
+                "the selected PowerShell candidate artifact is unavailable; "
+                "ML withheld",
+                "withheld",
+            )
         try:
-            service = _script_inference_service()
+            service = _script_inference_service(resolved)
             result = service.analyze(Path(storage_path))
         except Exception as exc:  # noqa: BLE001 - service failure is reported
             logger.warning(
@@ -1641,7 +1701,27 @@ class AnalysisExecutor:
             return None, f"{type(exc).__name__}: {exc}", "unavailable"
 
         if result.status == "completed" and result.prediction != "Inconclusive":
+            selected_identity = (
+                str(resolved.get("model_name") or ""),
+                str(resolved.get("model_version") or ""),
+            )
+            if (result.model, result.model_version) != selected_identity:
+                logger.error(
+                    "Script inference identity mismatch for %s: selected %s v%s, "
+                    "loaded %s v%s",
+                    file_name,
+                    *selected_identity,
+                    result.model,
+                    result.model_version,
+                )
+                return (
+                    None,
+                    "the loaded PowerShell model identity does not match the "
+                    "centrally selected candidate; ML withheld",
+                    "unavailable",
+                )
             from malguard.common.types import MLResult
+            from malguard.ml.script_schema import SCHEMA_ID as SCRIPT_SCHEMA_ID
 
             ml_result = MLResult(
                 prediction=1 if result.prediction == "Suspicious" else 0,
@@ -1652,8 +1732,8 @@ class AnalysisExecutor:
                 feature_importance_kind="unknown",
                 feature_importance_scope="global",
                 local_explanation=None,
-                feature_schema_id="script_static_v0.1.0",
-                schema_id="script_static_v0.1.0",
+                feature_schema_id=SCRIPT_SCHEMA_ID,
+                schema_id=SCRIPT_SCHEMA_ID,
                 active_features=result.active_features,
                 feature_count=result.feature_count,
                 detected_language=result.detected_language,
@@ -1674,8 +1754,10 @@ class AnalysisExecutor:
                 ),
             )
             logger.info(
-                "Script v0.1.0 scored %s: probability=%.4f threshold=%.4f "
+                "PowerShell %s v%s scored %s: probability=%.4f threshold=%.4f "
                 "prediction=%s language=%s",
+                result.model,
+                result.model_version,
                 file_name,
                 result.probability,
                 result.threshold,
@@ -1687,7 +1769,7 @@ class AnalysisExecutor:
         # Inconclusive or failed.
         ml_error = result.error or result.ml_error or "Script analysis produced no verdict"
         outcome = "withheld" if result.status == "completed" else "unavailable"
-        logger.info("Script v0.1.0 withheld for %s: %s", file_name, ml_error)
+        logger.info("PowerShell withheld for %s: %s", file_name, ml_error)
         return None, ml_error, outcome
 
     def _predict_legacy_office(

@@ -111,6 +111,22 @@ EXPECTED_COMPATIBILITY: dict[str, dict[str, Any]] = {
         ),
         "schema_version": "0.1.0",
     },
+    "powershell": {
+        "supported_file_types": ("script",),
+        "unsupported_file_types": (
+            "pe",
+            "apk",
+            "pdf",
+            "archive",
+            "ooxml",
+            "legacy_office",
+
+            "elf",
+            "msi",
+            "unknown",
+        ),
+        "schema_version": "0.1.0",
+    },
     "legacy_office": {
         "supported_file_types": ("legacy_office",),
         "unsupported_file_types": (

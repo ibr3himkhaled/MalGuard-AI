@@ -37,7 +37,7 @@ new test failures** caused by the renames.
 | Legacy Word `.doc` | `legacy_word_macro_robust_candidate` v0.3.0 | **`word_candidate` v0.3.0** | Active |
 | ELF | `ember_elf_candidate` v0.2.0 | **`elf_candidate` v0.2.0** | Active |
 | APK | `apk_candidate` v0.3.0 | unchanged (already conforms) | Active (dedicated path) |
-| SCRIPT / PowerShell | `script_candidate` v0.1.0 | **`powershell_candidate` v0.1.0** | Active (dedicated path) |
+| SCRIPT / PowerShell | `script_candidate` v0.1.0 | **`powershell_candidate` v0.1.0** | Active (central `powershell` route) |
 
 Complete machine-readable map: `experiments/model_naming_standardization/naming_map.json`.
 
@@ -126,7 +126,7 @@ already counted once). No activation state was changed by this audit.
 | PDF | Static EMBER2024-PDF features + ML | `pdf_candidate v0.3.0` | Active | ✅ ML |
 | ELF (.elf/.so) | Static EMBER2024-ELF features + ML | `elf_candidate v0.2.0` | Active | ✅ ML |
 | APK (dedicated path) | apktool LAMDA features + dedicated loader XGBoost ML | `apk_candidate v0.3.0` (service, unregistered) | Active | ✅ ML |
-| Script / PowerShell (.ps1) | Static 55-feature extractor + dedicated loader ML | `powershell_candidate v0.1.0` (service, unregistered) | Active (live probe: ai_scored=true) | ✅ ML |
+| Script / PowerShell (.ps1) | Static 55-feature extractor + dedicated loader ML | `powershell_candidate v0.1.0` (central `powershell` route) | Active (live probe: ai_scored=true) | ✅ ML |
 | Legacy Word (.doc) | Static document-malware features + ML | `word_candidate v0.3.0` | Active | ✅ ML |
 | Legacy Excel (.xls) | Static document-malware features + ML | `excel_candidate v0.3.0` | Active | ✅ ML |
 | Legacy PowerPoint (.ppt) | Static features + ML | `ppt_candidate v0.1.0` | Active (thr 0.941010) | ✅ ML |

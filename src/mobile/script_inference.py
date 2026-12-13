@@ -1,11 +1,11 @@
 """Static script inference for powershell_candidate v0.1.0.
 
-Loads the experimental script candidate v0.1.0 artifact with hash verification,
-reads its sidecar, validates feature dimensions against the v0.1.0 script schema,
-and exposes a ready-to-score model handle. The artifact is kept isolated from
-the production model registry: it is never registered, never activated, and is
-served for script uploads only, through the dedicated ``script`` capability
-contract.
+Loads the experimental PowerShell candidate artifact with hash verification,
+reads its sidecar, validates the 55-feature script contract in order, and
+exposes a ready-to-score model handle. The candidate is registered centrally as
+the ``powershell`` route; the executor passes the exact candidate the central
+selection resolved, so this service never chooses a model on its own and a
+selection change changes what is loaded.
 
 The PowerShell-only model is gated by a language eligibility check: only
 content-detected PowerShell scripts are scored. Python, JavaScript, Batch,
@@ -29,14 +29,20 @@ from malguard.analyzers.script.risk_analyzer import (
     analyze_script_file,
     static_result_to_dict,
 )
+from malguard.ml.powershell_candidate import (
+    POWERSHELL_ARTIFACT_SHA256 as SCRIPT_MODEL_SHA256,
+)
 from malguard.ml.script_features import (
     extract_script_features,
     sample_identity,
 )
-from malguard.ml.script_schema import FEATURE_COUNT, FEATURE_NAMES
-
-#: Protected artifact SHA-256 of the powershell_candidate v0.1.0 release.
-SCRIPT_MODEL_SHA256 = "c362608873cf754dbbf2d73ec41167eabb6085df9b68ff8e08810bf55d6e7fc2"
+from malguard.ml.script_schema import (
+    FEATURE_COUNT,
+    FEATURE_NAMES,
+)
+from malguard.ml.script_schema import (
+    SCHEMA_ID as SCRIPT_SCHEMA_ID,
+)
 
 if getattr(sys, "frozen", False):
     _PACKAGE_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
@@ -173,32 +179,51 @@ class ScriptModelLoadError(RuntimeError):
 
 def _load_script_model(
     artifact_dir: Path | None = None,
+    *,
+    artifact_path: Path | None = None,
+    sidecar_path: Path | None = None,
+    expected_sha256: str | None = None,
 ) -> tuple[Any, dict[str, Any], float]:
-    """Load the powershell_candidate v0.1.0 model, sidecar and threshold.
+    """Load a PowerShell candidate model, sidecar and threshold.
+
+    ``artifact_path``/``sidecar_path`` let the caller serve the exact candidate
+    the central selection resolved; the defaults keep the historical
+    ``experiments/exp-009-script-model`` location for direct callers.
 
     Returns ``(model, sidecar, threshold)``. The model is the XGBClassifier
     stored under the ``estimator`` key of the joblib payload. Raises
-    :class:`ScriptModelLoadError` on any failure.
+    :class:`ScriptModelLoadError` on any failure, including a digest, schema or
+    threshold mismatch: a drifted pair is never deserialized as this candidate.
     """
-    root = artifact_dir or DEFAULT_ARTIFACT_DIR
-    artifact_path = root / ARTIFACT_NAME
-    sidecar_path = root / SIDECAR_NAME
+    if artifact_path is not None:
+        artifact = Path(artifact_path)
+    else:
+        artifact = (Path(artifact_dir) if artifact_dir else DEFAULT_ARTIFACT_DIR) / ARTIFACT_NAME
+    if sidecar_path is not None:
+        sidecar_file = Path(sidecar_path)
+    else:
+        candidates = (
+            artifact.with_name(f"{artifact.stem}.sidecar.json"),
+            artifact.with_suffix(".json"),
+        )
+        sidecar_file = next((path for path in candidates if path.is_file()), candidates[0])
 
-    if not artifact_path.is_file():
-        raise ScriptModelLoadError(f"script v0.1.0 artifact not found: {artifact_path}")
-    if not sidecar_path.is_file():
-        raise ScriptModelLoadError(f"script v0.1.0 sidecar not found: {sidecar_path}")
+    if not artifact.is_file():
+        raise ScriptModelLoadError(f"script v0.1.0 artifact not found: {artifact}")
+    if not sidecar_file.is_file():
+        raise ScriptModelLoadError(f"script v0.1.0 sidecar not found: {sidecar_file}")
 
     # Verify artifact hash before deserialization.
-    actual_digest = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
-    if actual_digest != SCRIPT_MODEL_SHA256:
+    expected = str(expected_sha256 or SCRIPT_MODEL_SHA256)
+    actual_digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    if actual_digest != expected:
         raise ScriptModelLoadError(
             f"script v0.1.0 artifact hash mismatch: expected "
-            f"{SCRIPT_MODEL_SHA256[:16]}..., got {actual_digest[:16]}..."
+            f"{expected[:16]}..., got {actual_digest[:16]}..."
         )
 
     try:
-        sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
+        sidecar = json.loads(sidecar_file.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ScriptModelLoadError(f"script v0.1.0 sidecar is not valid JSON: {exc}") from exc
 
@@ -208,8 +233,25 @@ def _load_script_model(
                 f"script v0.1.0 sidecar missing required field: {field_name}"
             )
 
+    contract_names = [str(item) for item in FEATURE_NAMES]
+    if [str(item) for item in sidecar.get("feature_names") or []] != contract_names:
+        raise ScriptModelLoadError(
+            "script candidate sidecar feature list is not the 55-feature "
+            "script contract in order"
+        )
+    if str(sidecar.get("schema_id") or "") != SCRIPT_SCHEMA_ID:
+        raise ScriptModelLoadError(
+            f"script candidate schema id {sidecar.get('schema_id')!r} is not "
+            f"the contract id {SCRIPT_SCHEMA_ID!r}"
+        )
+    if int(sidecar.get("feature_count") or len(contract_names)) != FEATURE_COUNT:
+        raise ScriptModelLoadError(
+            f"script candidate declares {sidecar.get('feature_count')!r} features, "
+            f"the contract requires {FEATURE_COUNT}"
+        )
+
     try:
-        payload = joblib.load(str(artifact_path))
+        payload = joblib.load(str(artifact))
     except Exception as exc:  # noqa: BLE001 - any load failure is a load error
         raise ScriptModelLoadError(f"script v0.1.0 artifact failed to load: {exc}") from exc
 
@@ -219,7 +261,31 @@ def _load_script_model(
         )
 
     model = payload["estimator"]
+    payload_names = payload.get("feature_names")
+    if payload_names is not None and [str(item) for item in payload_names] != contract_names:
+        raise ScriptModelLoadError(
+            "script candidate artifact was trained on a different feature list/order"
+        )
+    payload_schema = payload.get("schema_id")
+    if payload_schema is not None and str(payload_schema) != SCRIPT_SCHEMA_ID:
+        raise ScriptModelLoadError(
+            f"script candidate artifact schema {payload_schema!r} is not the "
+            f"contract id {SCRIPT_SCHEMA_ID!r}"
+        )
+    bound = getattr(model, "n_features_in_", None)
+    if bound is not None and int(bound) != FEATURE_COUNT:
+        raise ScriptModelLoadError(
+            f"script candidate estimator expects {bound} features, the contract "
+            f"requires {FEATURE_COUNT}"
+        )
+
     threshold = float(sidecar.get("threshold", 0.5))
+    payload_threshold = payload.get("threshold")
+    if payload_threshold is not None and abs(float(payload_threshold) - threshold) > 1e-12:
+        raise ScriptModelLoadError(
+            "script candidate sidecar threshold does not match the artifact's "
+            "recorded threshold"
+        )
     return model, sidecar, threshold
 
 
@@ -236,12 +302,47 @@ class ScriptInferenceService:
     sidecar: dict[str, Any] = field(default_factory=dict, init=False)
     threshold: float = field(default=0.5, init=False)
     _loaded: bool = field(default=False, init=False)
+    #: Exact candidate resolved by central selection. ``None`` keeps the
+    #: historical experiments/ location for direct callers.
+    artifact_path: Path | None = None
+    sidecar_path: Path | None = None
+    expected_sha256: str | None = None
+    model_name: str | None = None
+    model_version: str | None = None
+
+    def _configured_paths(self) -> tuple[Path, Path]:
+        artifact = (
+            Path(self.artifact_path)
+            if self.artifact_path
+            else DEFAULT_ARTIFACT_DIR / ARTIFACT_NAME
+        )
+        sidecar = (
+            Path(self.sidecar_path)
+            if self.sidecar_path
+            else DEFAULT_ARTIFACT_DIR / SIDECAR_NAME
+        )
+        return artifact, sidecar
+
+    def _identity(self) -> tuple[str, str]:
+        if self._loaded:
+            return (
+                str(self.sidecar.get("name") or self.model_name or "powershell_candidate"),
+                str(self.sidecar.get("version") or self.model_version or "0.1.0"),
+            )
+        return (
+            str(self.model_name or "powershell_candidate"),
+            str(self.model_version or "0.1.0"),
+        )
 
     def _ensure_loaded(self) -> None:
-        """Load the model and sidecar on first use."""
+        """Load the selected model and sidecar on first use."""
         if self._loaded:
             return
-        self.model, self.sidecar, self.threshold = _load_script_model()
+        self.model, self.sidecar, self.threshold = _load_script_model(
+            artifact_path=self.artifact_path,
+            sidecar_path=self.sidecar_path,
+            expected_sha256=self.expected_sha256,
+        )
         self._loaded = True
 
     def _score(self, features: dict[str, float]) -> tuple[float, int]:
@@ -374,10 +475,8 @@ class ScriptInferenceService:
         # not provisioned on this host. Never deserialize the model for blocked
         # languages.
         language_eligible = eligible
-        artifact_available = (
-            (DEFAULT_ARTIFACT_DIR / ARTIFACT_NAME).is_file()
-            and (DEFAULT_ARTIFACT_DIR / SIDECAR_NAME).is_file()
-        )
+        artifact_file, sidecar_file = self._configured_paths()
+        artifact_available = artifact_file.is_file() and sidecar_file.is_file()
         if eligible:
             try:
                 self._ensure_loaded()
@@ -430,14 +529,15 @@ class ScriptInferenceService:
 
             # Abstain from AI inference. Return static findings only, no
             # fabricated probability or prediction.
+            model_name, model_version = self._identity()
             return ScriptInferenceResult(
                 file_name=file_name,
                 sha256=sha256,
                 detected_language=detected_language,
                 detection_score=detection_score,
                 detection_evidence=detection_evidence,
-                model="powershell_candidate_v0.1.0",
-                model_version="0.1.0",
+                model=model_name,
+                model_version=model_version,
                 feature_count=FEATURE_COUNT,
                 active_features=int(sum(1 for v in features.values() if v != 0.0)),
                 probability=None,
@@ -487,6 +587,7 @@ class ScriptInferenceService:
 
         prediction = self._classify(probability)
         active_features = int(sum(1 for v in features.values() if v != 0.0))
+        model_name, model_version = self._identity()
 
         return ScriptInferenceResult(
             file_name=file_name,
@@ -494,8 +595,8 @@ class ScriptInferenceService:
             detected_language=detected_language,
             detection_score=detection_score,
             detection_evidence=detection_evidence,
-            model="powershell_candidate_v0.1.0",
-            model_version="0.1.0",
+            model=model_name,
+            model_version=model_version,
             feature_count=FEATURE_COUNT,
             active_features=active_features,
             probability=probability,
