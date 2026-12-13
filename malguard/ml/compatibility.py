@@ -129,7 +129,8 @@ WIN64_RATIONALE = (
 
 APK_RATIONALE = (
     "apk_candidate v0.3.0 was trained and evaluated on LAMDA Android malware dataset "
-    "through the official LAMDA-compatible apktool feature extractor (4,561 binary features). "
+    "through the official LAMDA-compatible apktool feature extractor (4,561 binary "
+    "features, projected to the frozen 4,556-feature v0.3.0 vocabulary). "
     "The contract only scores APK uploads. The candidate is experimental and active, "
     "so this record permits routing to consider it for APK files while "
     "activation gates invocation."

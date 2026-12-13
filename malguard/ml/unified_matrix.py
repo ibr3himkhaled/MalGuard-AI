@@ -165,6 +165,12 @@ def _artifact_for(base: Path, meta: dict[str, Any] | None) -> Path | None:
     """Locate a candidate's serialized artifact without loading it."""
     if not meta:
         return None
+    # Discovered candidates (the APK pair staged in ``experiments/``) carry the
+    # exact verified location; never re-derive a path inside ``base``.
+    discovered = meta.get("_artifact_path")
+    if discovered:
+        path = Path(str(discovered))
+        return path if path.is_file() else None
     name = str(meta.get("name") or "")
     version = str(meta.get("version") or "")
     if not name:
@@ -288,6 +294,25 @@ def build_matrix(
         else tuple(dict.fromkeys((*PRODUCTION_ROUTES, *manager.discover_routes())))
     )
     sidecars = _load_sidecars(base)
+    # The reviewed APK pair may live outside the production model directory
+    # (``experiments/``). Report it in the same matrix without copying an
+    # artifact into ``models/``; skip it when it is already a registry sidecar.
+    from malguard.ml.apk_candidate import discover_apk_candidates
+
+    seen_sidecars = {
+        (str(m.get("name")), str(m.get("version")), str(m.get("target_analyzer")))
+        for _path, m in sidecars
+    }
+    for meta in discover_apk_candidates(base):
+        key = (
+            str(meta.get("name")),
+            str(meta.get("version")),
+            str(meta.get("target_analyzer")),
+        )
+        if key in seen_sidecars:
+            continue
+        seen_sidecars.add(key)
+        sidecars.append((Path(str(meta.get("_artifact_path"))), meta))
 
     selections = {route: manager.evaluate_candidates(route).selection for route in route_list}
     candidates_by_route = {

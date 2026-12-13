@@ -139,6 +139,8 @@ def verify_candidate_execution(cell: dict[str, Any], model_dir: Path) -> Verific
     if not name or not version:
         base.failure_reason = "no candidate registered for this cell"
         return base
+    if str(cell.get("route") or "") == "apk":
+        return _verify_apk_cell(cell, Path(model_dir), base)
     try:
         record = ModelRegistry(Path(model_dir)).load(name, version)
         if record is None:
@@ -176,6 +178,81 @@ def verify_candidate_execution(cell: dict[str, Any], model_dir: Path) -> Verific
     except Exception as exc:  # noqa: BLE001 - exact failure is the evidence
         base.failure_reason = f"{type(exc).__name__}: {exc}"
     return base
+
+
+def _verify_apk_cell(
+    cell: dict[str, Any], model_dir: Path, record: VerificationRecord
+) -> VerificationRecord:
+    """Verify the selected APK artifact with a real CSR smoke inference.
+
+    APK is not a registry model: it is a raw XGBoost ``Booster`` with duplicate
+    LAMDA feature names, so the pandas smoke frame used for registry models
+    cannot be built and must not be used. The selected artifact is located
+    through the central discovery, its digest must equal the one the matrix
+    recorded, and the smoke matrix is a CSR ``DMatrix`` with name validation
+    disabled -- the same representation serving uses.
+    """
+    from malguard.ml.apk_candidate import discover_apk_candidates
+
+    name = str(cell.get("candidate_name") or "")
+    version = str(cell.get("candidate_version") or "")
+    expected = str(cell.get("artifact_sha256") or "")
+    match = next(
+        (
+            meta
+            for meta in discover_apk_candidates(model_dir)
+            if str(meta.get("name")) == name and str(meta.get("version")) == version
+        ),
+        None,
+    )
+    if match is None:
+        record.failure_reason = (
+            f"no verified APK artifact/profile for {name} v{version}"
+        )
+        return record
+    artifact_path = Path(str(match.get("_artifact_path") or ""))
+    if not artifact_path.is_file():
+        record.failure_reason = f"APK artifact missing at {artifact_path}"
+        return record
+    actual = str(match.get("_artifact_sha256") or "")
+    if expected and actual != expected:
+        record.failure_reason = (
+            f"artifact hash mismatch: matrix records {expected[:16]}..., "
+            f"discovered {actual[:16]}..."
+        )
+        return record
+    record.artifact_sha256 = actual or expected
+    try:
+        from malguard.mobile.apk_model_loader import load_v030_model
+
+        sidecar_path = artifact_path.with_suffix(".json")
+        handle = load_v030_model(
+            artifact_dir=artifact_path.parent,
+            artifact_name=artifact_path.name,
+            sidecar_name=sidecar_path.name,
+        )
+        record.load_success = True
+        names = list(handle.sidecar.get("feature_names") or [])
+        record.feature_count = len(names)
+        record.schema_match = bool(names) and handle.n_features == len(names)
+        if not record.schema_match:
+            record.failure_reason = (
+                f"schema mismatch: sidecar declares n_features={handle.n_features}, "
+                f"{len(names)} feature names"
+            )
+            return record
+        import numpy as np
+        import xgboost as xgb
+        from scipy.sparse import csr_matrix
+
+        smoke = csr_matrix(np.zeros((1, len(names)), dtype=np.float32))
+        handle.model.predict(
+            xgb.DMatrix(smoke), output_margin=True, validate_features=False
+        )
+        record.inference_success = True
+    except Exception as exc:  # noqa: BLE001 - exact failure is the evidence
+        record.failure_reason = f"{type(exc).__name__}: {exc}"
+    return record
 
 
 def record_fallback_event(event: dict[str, Any]) -> Path:

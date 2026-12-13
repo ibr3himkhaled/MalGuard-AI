@@ -120,15 +120,15 @@ class CapabilityRegistry:
                 dynamic_environment=None,
                 dynamic_limitations="No Android emulator/sandbox integration",
                 has_ai_static=True,
-                ai_static_model="xgboost v0.3.0 (experimental, inactive)",
+                ai_static_model="xgboost v0.3.0 (experimental, provisional)",
                 ai_static_evidence_class="D (LAMDA temporal test, experimental)",
                 has_ai_dynamic=False,
                 ai_dynamic_model=None,
                 supports_hybrid=False,
                 hybrid_notes="Dynamic analysis unavailable; hybrid not possible",
                 operational=True,
-                notes=("APK static analysis operational; AI scoring via experimental "
-                       "v0.3.0 candidate (is_active=false)",
+                notes=("APK static analysis operational; AI scoring via the "
+                       "experimental v0.3.0 central route (provisional, report-only)",
                        "Universal model no longer scores APK; v0.3.0 uses 4,556 LAMDA features"),
             ),
             AnalysisCapability(

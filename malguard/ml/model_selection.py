@@ -16,6 +16,7 @@ overwrites, or deletes model artifacts, datasets, or schemas.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -45,6 +46,8 @@ __all__ = [
 
 SELECTION_POLICY_VERSION = "3.0.0"
 
+logger = logging.getLogger(__name__)
+
 #: Quality gates for automatic selection. A candidate whose recorded validation
 #: evidence falls below the recall floor or above the FPR ceiling is ineligible,
 #: however good its accuracy looks. ``None`` means the metric was not recorded
@@ -58,10 +61,11 @@ PRIMARY_ALGORITHM_FAMILIES: tuple[str, ...] = ("Random Forest", "XGBoost", "Ligh
 
 #: Production routes the executor serves, authoritative list.
 #: ``universal`` is excluded -- it is retired from scoring.
-#: ``apk``, ``script`` use dedicated inference services outside the model
-#: registry. ``archive`` dispatches to its per-format routes (zip, rar,
-#: sevenzip, tar, gzip). Only routes resolved through the model registry are
-#: listed here.
+#: ``script`` uses a dedicated inference service outside the model registry.
+#: ``apk`` is a central route whose candidate is discovered by
+#: :mod:`malguard.ml.apk_candidate` and served by the dedicated CSR scorer.
+#: ``archive`` dispatches to its per-format routes (zip, rar, sevenzip, tar,
+#: gzip).
 PRODUCTION_ROUTES: tuple[str, ...] = (
     "pe",
     "pdf",
@@ -81,6 +85,7 @@ PRODUCTION_ROUTES: tuple[str, ...] = (
     "tar",
     "gzip",
     "win64",
+    "apk",
 )
 
 #: Map route (target_analyzer) → file type it serves, from the compatibility
@@ -166,6 +171,9 @@ class CandidateEvaluation:
     effective_enforcement_mode: str = "report_only"
     enforcement_eligible: bool = False
     enforcement_reason: str = ""
+    #: Absolute path of the verified artifact when it lives outside ``model_dir``
+    #: (the APK candidate is staged in ``experiments/``). Empty for registry models.
+    artifact_path: str = ""
 
 
 @dataclass(frozen=True)
@@ -404,7 +412,10 @@ def _candidate_evaluations(
         version = str(meta.get("version") or "")
         target = str(meta.get("target_analyzer") or route)
         algo = _algorithm(meta)
-        artifact_sha = _artifact_digest(model_dir, name, version)
+        artifact_sha = _artifact_digest(model_dir, name, version) or (
+            str(meta.get("_artifact_sha256") or "") or None
+        )
+        artifact_path = str(meta.get("_artifact_path") or "")
         schema_id = (
             (meta.get("provenance") or {}).get("schema_id")
             or meta.get("schema_id")
@@ -483,7 +494,18 @@ def _candidate_evaluations(
         # selectable as a provisional Tier 2 winner, clearly marked as degraded.
         gate_failures: list[str] = []
         recall = vm.get("recall")
-        if isinstance(recall, (int, float)) and float(recall) < MIN_SELECTION_RECALL:
+        if recall is None and (
+            "false_positive_rate" in vm or "fpr" in vm
+        ):
+            # A candidate that records a false-positive rate but no validation
+            # recall has not measured the gate it must clear. This is APK v0.3.0
+            # today: it records validation MCC and the F-Droid benign FPR only.
+            gate_failures.append(
+                "validation recall is not recorded, so the recall quality gate "
+                "cannot be passed"
+            )
+            eligible = False
+        elif isinstance(recall, (int, float)) and float(recall) < MIN_SELECTION_RECALL:
             gate_failures.append(
                 f"validation recall {recall:.4f} is below the required "
                 f"{MIN_SELECTION_RECALL:.2f}"
@@ -525,6 +547,7 @@ def _candidate_evaluations(
             effective_enforcement_mode=enforcement.effective_mode,
             enforcement_eligible=enforcement.enforceable,
             enforcement_reason=enforcement.reason,
+            artifact_path=artifact_path,
         )
 
     return tuple(build(m) for m in candidates)
@@ -720,10 +743,10 @@ class ModelSelectionManager:
         The configured routes are the floor, never the ceiling: every route with
         a registered candidate sidecar is added, so a newly trained format cannot
         silently disappear from the matrix. Contracts that are not registry
-        routes (``universal``, ``archive``, ``apk``, ``script``) are excluded --
-        they are served by dedicated executors outside the model registry.
+        routes (``universal``, ``archive``, ``script``) are excluded. ``apk`` is
+        a first-class route discovered by :mod:`malguard.ml.apk_candidate`.
         """
-        excluded = {"universal", "archive", "apk", "script"}
+        excluded = {"universal", "archive", "script"}
         discovered: set[str] = set(PRODUCTION_ROUTES)
         for meta_path in sorted(self.model_dir.glob("*.json")):
             try:
@@ -742,7 +765,13 @@ class ModelSelectionManager:
 
         Read directly from the model directory (never unpickling artifacts),
         filtered to well-shaped sidecars with matching target_analyzer.
+        ``apk`` delegates to :func:`malguard.ml.apk_candidate.discover_apk_candidates`
+        because its reviewed artifact/sidecar pair may live in ``experiments/``.
         """
+        if route == "apk":
+            from malguard.ml.apk_candidate import discover_apk_candidates
+
+            return discover_apk_candidates(self.model_dir)
         found: list[dict[str, Any]] = []
         for meta_path in sorted(self.model_dir.glob("*.json")):
             try:
@@ -1020,8 +1049,15 @@ class ModelSelectionManager:
     def _save_persisted(self, payload: dict[str, Any]) -> None:
         path = route_selections_path(self.model_dir)
         tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
+        try:
+            tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError:
+            # A read-only deployment mounts models/ ``:ro``. The computed
+            # selection is still correct for this request; only the cache write
+            # is unavailable, so serve it from memory instead of failing the
+            # bootstrap/inference path.
+            logger.warning("selection store is not writable at %s", path)
 
     def _append_history(self, record: dict[str, Any]) -> None:
         path = selection_history_path(self.model_dir)
@@ -1142,6 +1178,7 @@ class ModelSelectionManager:
             "model_version": sel.version,
             "target_analyzer": route,
             "artifact_sha256": sel.artifact_sha256,
+            "artifact_path": (match.artifact_path if match else ""),
             "schema_id": sel.schema_id,
             "algorithm": sel.algorithm,
             "evidence_class": sel.evidence_class,

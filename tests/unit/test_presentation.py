@@ -283,7 +283,7 @@ def test_selection_quality_is_derived_and_covers_every_route(capabilities: dict)
         "with_problems",
         "total",
     }
-    assert quality["total"] == len(capabilities["routes"]) == 18
+    assert quality["total"] == len(capabilities["routes"]) == 19
     assert all(isinstance(value, int) and value >= 0 for value in quality.values())
 
 
@@ -295,7 +295,7 @@ def test_every_route_has_presentation_metadata_without_renaming(
         assert route["display"]["name"]
         assert route["display"]["file_types"]
         assert route["display"]["family"]
-    assert len({r["route"] for r in capabilities["routes"]}) == 18
+    assert len({r["route"] for r in capabilities["routes"]}) == 19
 
 
 def test_candidate_note_only_claims_report_only_when_applicable() -> None:

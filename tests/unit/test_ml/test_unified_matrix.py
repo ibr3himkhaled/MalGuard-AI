@@ -208,16 +208,24 @@ def test_matrix_cells_have_unique_identity(tmp_path):
 
 def test_technical_availability_counters_are_backend_derived() -> None:
     report = build_matrix()
-    assert len(report.cells) == 54
+    assert len(report.cells) == 57
     summary = {row["algorithm"]: row for row in report.summary()}
+    # APK is a real production route with one XGBoost candidate; its other two
+    # family cells stay explicitly unavailable rather than being hidden.
     for family in PRIMARY_ALGORITHMS:
         row = summary[family]
-        assert row["production_routes"] == 18
-        assert row["model_route_combinations"] == 18
-        assert row["technically_available_routes"] == 18
+        with_candidate = 19 if family == "XGBoost" else 18
+        assert row["production_routes"] == 19
+        assert row["model_route_combinations"] == with_candidate
+        assert row["technically_available_routes"] == with_candidate
         assert row["compatible_routes"] == row["technically_available_routes"]
-    assert sum(row["selected_routes"] for row in summary.values()) <= 18
-    assert all(cell.technical_availability for cell in report.cells)
+    assert sum(row["selected_routes"] for row in summary.values()) <= 19
+    assert all(
+        cell.technical_availability for cell in report.cells if cell.candidate_id
+    )
+    assert {c.algorithm for c in report.cells if c.route == "apk" and c.candidate_id} == {
+        "XGBoost"
+    }
 
 
 def test_matrix_exposes_separate_verification_components(tmp_path, monkeypatch):

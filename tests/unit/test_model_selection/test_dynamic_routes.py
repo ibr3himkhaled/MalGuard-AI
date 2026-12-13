@@ -38,11 +38,14 @@ def test_discover_routes_includes_registered_route_not_in_config(tmp_path):
 
 
 def test_discover_routes_excludes_non_registry_contracts(tmp_path):
-    for route in ("universal", "archive", "apk", "script"):
+    for route in ("universal", "archive", "script"):
         _sidecar(tmp_path, route)
     mgr = ModelSelectionManager(tmp_path)
     discovered = set(mgr.discover_routes())
-    assert discovered.isdisjoint({"universal", "archive", "apk", "script"})
+    assert discovered.isdisjoint({"universal", "archive", "script"})
+    # ``apk`` is a first-class central route now, discovered separately from a
+    # registry sidecar (see malguard.ml.apk_candidate).
+    assert "apk" in discovered
 
 
 def test_discover_routes_is_deterministic(tmp_path):

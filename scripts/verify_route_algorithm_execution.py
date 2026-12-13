@@ -17,7 +17,6 @@ if str(ROOT) not in sys.path:
 from config.settings import settings  # noqa: E402
 from malguard.ml.unified_matrix import build_matrix  # noqa: E402
 from malguard.ml.verification import (  # noqa: E402
-    MANIFEST_PATH,
     save_manifest,
     verify_candidate_execution,
 )
@@ -31,16 +30,22 @@ def main() -> int:
         records.append(record)
         status = "OK" if record.inference_success else f"FAIL: {record.failure_reason}"
         print(
-            f"[{index:02d}/54] {record.route}/{record.algorithm} "
+            f"[{index:02d}/{len(cells)}] {record.route}/{record.algorithm} "
             f"{record.candidate_version or '-'} -> {status}",
             flush=True,
         )
         # Release the large estimator before loading the next one.
         del record
     path = save_manifest(records)
-    failures = [r for r in records if not r.inference_success]
+    # An empty matrix cell (no candidate registered for that family) is not an
+    # execution failure; only a selected artifact that cannot execute is.
+    failures = [r for r in records if r.candidate_id and not r.inference_success]
+    executed = [r for r in records if r.candidate_id]
     print(f"manifest: {path}")
-    print(f"verified={len(records) - len(failures)} failed={len(failures)}")
+    print(
+        f"verified={len(executed) - len(failures)} failed={len(failures)} "
+        f"empty_cells={len(records) - len(executed)}"
+    )
     return 1 if failures else 0
 
 

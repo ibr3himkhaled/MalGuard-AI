@@ -161,6 +161,7 @@ ROUTE_DISPLAY: dict[str, tuple[str, str]] = {
     "tar": ("TAR archives", "Archives"),
     "gzip": ("GZIP archives", "Archives"),
     "win64": ("Windows PE (Win64)", "Windows executables"),
+    "apk": ("Android APK", "Mobile"),
 }
 
 _EXTENSION_FILE_TYPES = {
@@ -527,10 +528,14 @@ def _build_capabilities_uncached() -> dict[str, Any]:
                 elif len(statuses) == 1:
                     state = next(iter(statuses))
 
-        #: Dedicated inference capability overrides the central-route state.
-        #: APK and Scripts have no central registry route, so this is the only
-        #: place their ML availability is reported.
-        if dedicated is not None and dedicated.configured:
+        #: Dedicated inference services without a central route (PowerShell
+        #: script) are overlaid on their format group. APK is now a central
+        #: route, so its central selection wins and is never overridden here.
+        if (
+            dedicated is not None
+            and dedicated.configured
+            and route_info is None
+        ):
             state = dedicated.state
             candidate_name = display_candidate_name(dedicated.model_name)
             algorithm_name = dedicated.algorithm
@@ -544,7 +549,7 @@ def _build_capabilities_uncached() -> dict[str, Any]:
 
         if state == "unavailable":
             note = _unavailable_note(static_analysis, route_info is not None)
-        elif dedicated is not None:
+        elif dedicated is not None and route_info is None:
             note = dedicated.note
         else:
             note = _format_note(
