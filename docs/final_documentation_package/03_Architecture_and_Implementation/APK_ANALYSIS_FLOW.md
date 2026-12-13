@@ -208,3 +208,41 @@ upload (.apk)
 > **APK v0.3.0 is an experimental static malware assessment model. Independent
 > validation against a representative corpus of real-world Android malware has not
 > been completed. Its malware detection recall is unknown.**
+
+---
+
+## 12. Update 2026-12-13 — the APK candidate is a central route
+
+APK is now a first-class route (`apk`) in the central selection matrix as well as a
+dedicated inference capability. The central manager discovers the reviewed artifact
+under `MALGUARD_MODEL_DIR` or the configured experimental root, derives provenance
+from the sidecar's reviewed facts, persists its selection, and exposes it on the
+dashboard; the executor resolves the selected artifact path before scheduling the
+job, and the worker loads exactly that artifact, failing closed on a missing file
+or hash mismatch. The inference path itself is unchanged: LAMDA extraction, the
+frozen 4,556-feature projection, CSR sparse input, XGBoost margin → sigmoid.
+
+- The route resolves **provisional** (Tier 2, selection status `degraded`): the
+  sidecar records an external benign FPR (0.008) but no validation recall, so the
+  recall gate cannot pass. Enforcement stays `report_only`; the model stays
+  `experimental`. Selection only becomes usable for inference when a real
+  verification record exists in that environment.
+- The sidecar's test-split numbers (`test_metrics`, `per_year_test`) never feed
+  provenance or selection. They remain audit-trail evidence only; later test
+  years lose most recall (2025: 0.174), which is why the candidate is not
+  quality-approved.
+- The 231-feature universal contract is not the APK model input. Policy-filled
+  observation values (permissions, components, SDK levels, `has_dex`,
+  `has_native_code`) are recorded through `defaults_out` so they are never
+  presented as measurements. Two observation fields are structurally zero —
+  `num_api_calls` (androguard's `get_dex()` returns raw bytes, so the DEX-object
+  branch never matches) and `num_intents` (`get_intent_filters` is queried with
+  `"main"` as a component name). Neither is a model input or an enforcement
+  signal; they are documented rather than changed so stored evidence is not
+  silently reinterpreted.
+- Inference needs external, untracked assets: `experiments/apk_lamda_parity`
+  with its official sources (`feature_mapping.csv`, `vocabulary_selected.txt`,
+  `SmallCasePScoutPermApiDict.json`), `tools/apktool.jar`, and a JRE. A deployment
+  that supplies the reviewed model pair but not these assets selects the route
+  but cannot score: the failure is explicit and fail-closed, and APK remains
+  static-analysis-only. See `docs/reports/APK_CENTRAL_ROUTE_INTEGRATION_REPORT.md`.
