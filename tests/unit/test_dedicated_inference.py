@@ -1,8 +1,8 @@
 """Tests for dedicated inference capability reporting (APK, PowerShell script).
 
 These tests verify that the UI accurately reports ML capability for formats
-served by dedicated inference services outside the central ModelSelectionManager
-registry, without triggering model loading or changing PRODUCTION_ROUTES.
+served by dedicated inference services. APK is a central route now; its
+dedicated capability object is still the one the report renderer describes.
 """
 
 from __future__ import annotations
@@ -192,12 +192,14 @@ def test_build_capabilities_includes_dedicated_formats():
 
     android = formats.get("Android")
     assert android is not None
-    assert android["ml_state"] == "dedicated"
-    assert android["ml_candidate"] == "android_candidate_v3.0.0"
+    # APK is a central route now, so its central selection wins over the
+    # dedicated capability overlay; the script format still overlays.
+    assert android["ml_state"] == "selected"
+    assert android["ml_candidate"] == "apk_candidate"
     assert android["ml_algorithm"] == "XGBoost"
     assert android["ml_version"] == "0.3.0"
     assert android["static_analysis"] is True
-    assert android["ml_route"] is None  # no central route
+    assert android["ml_route"] == "apk"
 
     scripts = formats.get("Scripts")
     assert scripts is not None
@@ -213,8 +215,8 @@ def test_build_capabilities_includes_dedicated_formats():
 # ---------------------------------------------------------------------------
 
 def test_production_routes_unchanged():
-    """Dedicated inference must not add APK/script to PRODUCTION_ROUTES."""
-    assert "apk" not in PRODUCTION_ROUTES
+    """Dedicated inference still adds no route; APK is central on its own."""
+    assert "apk" in PRODUCTION_ROUTES  # discovered via malguard.ml.apk_candidate
     assert "script" not in PRODUCTION_ROUTES
     assert "pe" in PRODUCTION_ROUTES
     assert "pdf" in PRODUCTION_ROUTES
@@ -226,8 +228,8 @@ def test_build_capabilities_preserves_central_routes():
 
     caps = build_capabilities()
     route_names = {r["route"] for r in caps["routes"]}
-    assert "apk" not in route_names
-    assert "script" not in route_names
+    assert "apk" in route_names  # first-class central route
+    assert "script" not in route_names  # still no registry route
     assert "pe" in route_names
     assert "pdf" in route_names
 
