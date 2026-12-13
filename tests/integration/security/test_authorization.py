@@ -34,6 +34,22 @@ class TestPolicyCoverage:
             f"endpoints with no policy rule (they would 404 by deny-by-default): {missing}"
         )
 
+    def test_spa_deep_link_pages_have_a_policy_rule(self) -> None:
+        """The React shells are registered after this table; a miss 404s the page."""
+        from malguard.frontend.spa import _PAGE_PATHS
+
+        paths = [*_PAGE_PATHS, "/dashboard/analysis/{analysis_id}/findings/{finding_id}"]
+        missing = sorted(
+            path
+            for path in paths
+            if match_rule(
+                "GET",
+                path.replace("{analysis_id}", "0" * 32).replace("{finding_id}", "0" * 16),
+            )
+            is None
+        )
+        assert missing == [], f"SPA page shells without a policy rule: {missing}"
+
     @pytest.mark.parametrize("method,path", sorted(all_endpoints()))
     def test_no_protected_prefix_endpoint_is_public(self, method: str, path: str) -> None:
         if not path.startswith(PROTECTED_PREFIXES):

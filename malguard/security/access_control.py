@@ -45,6 +45,9 @@ AUXILIARY_PATHS: tuple[str, ...] = (
     # The per-finding evidence view is an SPA deep link too: it must survive a
     # direct refresh before the client router has run.
     "/dashboard/analysis/{analysis_id}/findings/{finding_id}",
+    # Same for the model-explanation view; without this entry a direct refresh
+    # of a built deployment is denied before authentication.
+    "/dashboard/analysis/{analysis_id}/model-explanation",
 )
 
 
@@ -892,6 +895,13 @@ POLICY: tuple[Rule, ...] = (
         "GET", "/dashboard/attribution", "authenticated", "default", "attribution explorer page"
     ),
     _rule("GET", "/dashboard/analysis/{analysis_id}", "authenticated", "default", "analysis page"),
+    _rule(
+        "GET",
+        "/dashboard/analysis/{analysis_id}/model-explanation",
+        "authenticated",
+        "default",
+        "model explanation page",
+    ),
     _rule(
         "GET",
         "/dashboard/analysis/{analysis_id}/findings/{finding_id}",
