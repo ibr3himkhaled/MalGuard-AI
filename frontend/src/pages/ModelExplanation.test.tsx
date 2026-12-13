@@ -16,6 +16,8 @@ const WORKSPACE = {
     schema_id: 'schema1',
     feature_schema_id: 'names1',
     ml_predicted_class: 'malicious',
+    ml_stored_prediction: 0,
+    ml_prediction_status: 'advisory',
     ml_confidence: 0.7618,
     ml_threshold: 0.5,
     ml_threshold_source: 'sidecar.threshold',
@@ -120,6 +122,7 @@ describe('ModelExplanation', () => {
     renderPage()
 
     expect((await screen.findAllByText('ppt_entropy_mean')).length).toBeGreaterThan(0)
+    expect(screen.getByText(/report-only placeholder/)).toBeInTheDocument()
     expect(screen.getAllByText('7.6124').length).toBeGreaterThan(0)
     expect(screen.getByText('+2.1795')).toBeInTheDocument()
     expect(screen.getByText('-1.4237')).toBeInTheDocument()

@@ -160,7 +160,17 @@ class AnalysisResponse(BaseModel):
     #: is always the positive (malicious) class score; this is the thresholded
     #: class the model predicted. Stating both stops a consumer from reading a
     #: 0.088 score as "8.8% benign".
+    #:
+    #: ``ml_prediction`` is the model's *actual* prediction. Report-only serving
+    #: stores a non-enforcing ``0`` in the detection row; that stored value is
+    #: exposed separately as ``ml_stored_prediction`` rather than overloading
+    #: this field, so ``ml_prediction`` and ``ml_predicted_class`` can never
+    #: disagree.
     ml_predicted_class: str | None = None
+    #: The enforcement-safe value persisted in the detection row. For report-only
+    #: serving this is the ``0`` placeholder, not the model's answer. ``None``
+    #: only when no ML result exists.
+    ml_stored_prediction: int | None = None
     #: ``advisory`` when the prediction was recorded without enforcement
     #: authority, ``enforced`` when it could set the system verdict. Report-only
     #: models keep their real answer in ``shadow_prediction``; this status makes

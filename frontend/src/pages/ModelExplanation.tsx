@@ -121,6 +121,12 @@ function PredictionPanel({ workspace }: { workspace: AnalysisWorkspace }) {
       <dl className="space-y-2 text-[11px]">
         {[
           ['Predicted class', result.ml_predicted_class ?? 'not available'],
+          [
+            'Stored prediction',
+            result.ml_prediction_status === 'advisory'
+              ? `${result.ml_stored_prediction ?? 'not recorded'} (report-only placeholder)`
+              : (result.ml_stored_prediction ?? 'not recorded'),
+          ],
           ['Malicious-class score', formatPercent(result.ml_confidence)],
           [
             'Decision threshold',

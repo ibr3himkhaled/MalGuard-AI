@@ -1488,7 +1488,7 @@ class AnalysisExecutor:
                 return None, "no eligible PDF model registered", "withheld"
             model_name, model_version, sidecar_path = resolved
             engine = self.inference_service.engine
-            threshold = self._legacy_threshold(sidecar_path)
+            threshold, threshold_source = self._legacy_threshold(sidecar_path)
             if threshold is None:
                 logger.warning(
                     "selected PDF model %s v%s declares no usable threshold; "
@@ -1536,6 +1536,7 @@ class AnalysisExecutor:
             # Apply the frozen validation-selected threshold, unchanged.
             result.prediction = int(result.confidence >= threshold)
             result.threshold = threshold
+            result.threshold_source = threshold_source
             logger.info(
                 "PDF model %s v%s scored %s: probability=%.4f threshold=%.4f "
                 "prediction=%s",
@@ -1910,7 +1911,7 @@ class AnalysisExecutor:
                 logger.info("no eligible %s model; ML withheld for %s", label, file_name)
                 return None, f"no eligible {label.lower()} model registered", "withheld"
             model_name, model_version, sidecar_path = resolved
-            threshold = self._legacy_threshold(sidecar_path)
+            threshold, threshold_source = self._legacy_threshold(sidecar_path)
             if threshold is None:
                 # Fail closed: a model without a usable declared threshold must
                 # not fall back to the estimator's default decision rule.
@@ -1939,6 +1940,7 @@ class AnalysisExecutor:
             # Apply the frozen validation-selected threshold, unchanged.
             result.prediction = int(result.confidence >= threshold)
             result.threshold = threshold
+            result.threshold_source = threshold_source
             logger.info(
                 "%s model %s v%s scored %s: probability=%.4f "
                 "threshold=%.4f prediction=%s",
@@ -2010,7 +2012,7 @@ class AnalysisExecutor:
                 logger.info("no eligible legacy PowerPoint model; ML withheld for %s", file_name)
                 return None, "no eligible legacy PowerPoint model registered", "withheld"
             model_name, model_version, sidecar_path = resolved
-            threshold = self._legacy_threshold(sidecar_path)
+            threshold, threshold_source = self._legacy_threshold(sidecar_path)
             if threshold is None:
                 logger.warning(
                     "selected legacy PowerPoint model %s v%s declares no usable "
@@ -2033,6 +2035,7 @@ class AnalysisExecutor:
                 return None, "legacy PowerPoint model produced no probability", "unavailable"
             result.prediction = int(result.confidence >= threshold)
             result.threshold = threshold
+            result.threshold_source = threshold_source
             logger.info(
                 "Legacy PowerPoint model %s v%s scored %s: probability=%.4f "
                 "threshold=%.4f prediction=%s",
@@ -2234,7 +2237,7 @@ class AnalysisExecutor:
                 logger.info("no eligible %s model; ML withheld for %s", target, file_name)
                 return None, f"no eligible {target} model registered", "withheld"
             model_name, model_version, sidecar_path = resolved
-            threshold = self._legacy_threshold(sidecar_path)
+            threshold, threshold_source = self._legacy_threshold(sidecar_path)
             if threshold is None:
                 logger.warning(
                     "selected %s model %s v%s declares no usable threshold; ML "
@@ -2264,6 +2267,7 @@ class AnalysisExecutor:
                 result.shadow_prediction = would
                 result.prediction = 0
                 result.threshold = threshold
+                result.threshold_source = threshold_source
                 logger.info(
                     "%s model %s v%s (report-only, structural_subtype=%s) scored "
                     "%s: probability=%.4f threshold=%.4f would-be=%s "
@@ -2280,6 +2284,7 @@ class AnalysisExecutor:
                 return result, None, "predicted"
             result.prediction = would
             result.threshold = threshold
+            result.threshold_source = threshold_source
             logger.info(
                 "%s model %s v%s scored %s (structural_subtype=%s): "
                 "probability=%.4f threshold=%.4f prediction=%s",
@@ -2391,7 +2396,7 @@ class AnalysisExecutor:
                 logger.info("no eligible MSI model; ML withheld for %s", file_name)
                 return None, "no eligible MSI model registered", "withheld"
             model_name, model_version, sidecar_path = resolved
-            threshold = self._legacy_threshold(sidecar_path)
+            threshold, threshold_source = self._legacy_threshold(sidecar_path)
             if threshold is None:
                 logger.warning(
                     "selected MSI model %s v%s declares no usable threshold; "
@@ -2418,6 +2423,7 @@ class AnalysisExecutor:
                 result.shadow_prediction = would
                 result.prediction = 0
                 result.threshold = threshold
+                result.threshold_source = threshold_source
                 logger.info(
                     "MSI model %s v%s (report-only) scored %s: "
                     "probability=%.4f threshold=%.4f would-be=%s "
@@ -2429,6 +2435,7 @@ class AnalysisExecutor:
                 return result, None, "predicted"
             result.prediction = would
             result.threshold = threshold
+            result.threshold_source = threshold_source
             logger.info(
                 "MSI model %s v%s scored %s: probability=%.4f "
                 "threshold=%.4f prediction=%s",
@@ -2616,7 +2623,7 @@ class AnalysisExecutor:
                 )
                 return None, "no eligible %s model registered" % target, "withheld"
             model_name, model_version, sidecar_path = resolved
-            threshold = self._legacy_threshold(sidecar_path)
+            threshold, threshold_source = self._legacy_threshold(sidecar_path)
             if threshold is None:
                 logger.warning(
                     "selected %s model %s v%s declares no usable threshold; "
@@ -2643,6 +2650,7 @@ class AnalysisExecutor:
                 result.shadow_prediction = would
                 result.prediction = 0
                 result.threshold = threshold
+                result.threshold_source = threshold_source
                 logger.info(
                     "%s model %s v%s (report-only) scored %s: "
                     "probability=%.4f threshold=%.4f would-be=%s "
@@ -2654,6 +2662,7 @@ class AnalysisExecutor:
                 return result, None, "predicted"
             result.prediction = would
             result.threshold = threshold
+            result.threshold_source = threshold_source
             logger.info(
                 "%s model %s v%s scored %s: probability=%.4f "
                 "threshold=%.4f prediction=%s",
@@ -2761,7 +2770,7 @@ class AnalysisExecutor:
                 logger.info("no eligible PowerPoint OOXML model; ML withheld for %s", file_name)
                 return None, "no eligible PowerPoint OOXML model registered", "withheld"
             model_name, model_version, sidecar_path = resolved
-            threshold = self._legacy_threshold(sidecar_path)
+            threshold, threshold_source = self._legacy_threshold(sidecar_path)
             if threshold is None:
                 logger.warning(
                     "selected PowerPoint OOXML model %s v%s declares no usable "
@@ -2792,6 +2801,7 @@ class AnalysisExecutor:
                 result.shadow_prediction = would
                 result.prediction = 0
                 result.threshold = threshold
+                result.threshold_source = threshold_source
                 logger.info(
                     "PowerPoint OOXML model %s v%s (report-only) scored %s: "
                     "probability=%.4f threshold=%.4f would-be=%s "
@@ -2803,6 +2813,7 @@ class AnalysisExecutor:
                 return result, None, "predicted"
             result.prediction = would
             result.threshold = threshold
+            result.threshold_source = threshold_source
             logger.info(
                 "PowerPoint OOXML model %s v%s scored %s: probability=%.4f "
                 "threshold=%.4f prediction=%s",
@@ -2839,13 +2850,15 @@ class AnalysisExecutor:
             return False
 
     @staticmethod
-    def _legacy_threshold(sidecar_path: Path) -> float | None:
-        """The frozen threshold declared by the selected model.
+    def _legacy_threshold(sidecar_path: Path) -> tuple[float | None, str]:
+        """The frozen threshold declared by the selected model, and its source.
 
         Read from the model's own sidecar in the production registry (the same
         file the registry integrity-verified the artifact against), so the
         decision rule lives with the model it belongs to and is never hardcoded
-        or adjusted at serving time.
+        or adjusted at serving time. The source string is returned with the
+        value so the analysis reports where the boundary came from instead of
+        leaving that field empty.
         """
         import json as _json
 
@@ -2856,9 +2869,10 @@ class AnalysisExecutor:
             # A declared but invalid threshold raises, and the caller withholds;
             # it never falls back to the estimator default. A missing threshold
             # returns None, which these legacy paths also treat as "withhold".
-            return resolve_threshold(meta).value
+            declaration = resolve_threshold(meta)
+            return declaration.value, declaration.source
         except Exception:  # noqa: BLE001 - fail closed on any sidecar problem
-            return None
+            return None, ""
 
     @staticmethod
     def _pe_subtype(
@@ -2990,7 +3004,16 @@ class AnalysisExecutor:
         if ml_result is not None:
             detail.update(
                 {
-                    "prediction": ml_result.prediction,
+                    # The model's actual answer, not the enforcement-safe stored
+                    # placeholder. Report-only keeps both so the trace can never
+                    # present the placeholder as the prediction.
+                    "prediction": ml_result.effective_prediction,
+                    "stored_prediction": ml_result.prediction,
+                    "shadow_prediction": ml_result.shadow_prediction,
+                    "report_only": ml_result.report_only,
+                    "prediction_status": (
+                        "advisory" if ml_result.prediction_is_advisory else "enforced"
+                    ),
                     "confidence": round(ml_result.confidence, 6),
                     "model_name": ml_result.model_name,
                     "model_version": ml_result.model_version,

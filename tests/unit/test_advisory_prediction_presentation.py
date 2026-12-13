@@ -69,7 +69,8 @@ def _payload(ml: MLResult):
 def test_supplied_report_only_case_displays_advisory_malicious() -> None:
     payload, _ = _payload(_ml(prediction=0, shadow_prediction=1, confidence=0.652038))
 
-    assert payload.ml_prediction == 0  # backward-compatible raw placeholder
+    assert payload.ml_prediction == 1  # the model's actual answer
+    assert payload.ml_stored_prediction == 0  # enforcement-safe stored placeholder
     assert payload.ml_predicted_class == "malicious"
     assert payload.ml_prediction_status == "advisory"
     assert payload.ml_confidence == 0.652038
@@ -81,6 +82,8 @@ def test_supplied_report_only_case_displays_advisory_malicious() -> None:
 def test_report_only_benign_shadow_displays_advisory_benign() -> None:
     payload, _ = _payload(_ml(prediction=0, shadow_prediction=0, confidence=0.1))
 
+    assert payload.ml_prediction == 0
+    assert payload.ml_stored_prediction == 0
     assert payload.ml_predicted_class == "benign"
     assert payload.ml_prediction_status == "advisory"
 
@@ -96,6 +99,8 @@ def test_enforced_prediction_displays_the_enforced_class() -> None:
         )
     )
 
+    assert payload.ml_prediction == 1
+    assert payload.ml_stored_prediction == 1
     assert payload.ml_predicted_class == "malicious"
     assert payload.ml_prediction_status == "enforced"
 
@@ -103,6 +108,8 @@ def test_enforced_prediction_displays_the_enforced_class() -> None:
 def test_missing_shadow_prediction_is_not_guessed_from_probability() -> None:
     payload, _ = _payload(_ml(prediction=0, shadow_prediction=None, confidence=0.9))
 
+    assert payload.ml_prediction is None
+    assert payload.ml_stored_prediction == 0
     assert payload.ml_predicted_class is None
     assert payload.ml_prediction_status == "advisory"
 

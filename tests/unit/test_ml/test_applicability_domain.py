@@ -303,7 +303,11 @@ def test_pdf_gate_runs_before_engine_predict(monkeypatch, tmp_path: Path) -> Non
         "_resolve_selected_model",
         lambda route: ("pdf_xgboost_unified_candidate", "1.0.0", tmp_path / "s.json"),
     )
-    monkeypatch.setattr(AnalysisExecutor, "_legacy_threshold", staticmethod(lambda p: 0.5))
+    monkeypatch.setattr(
+        AnalysisExecutor,
+        "_legacy_threshold",
+        staticmethod(lambda p: (0.5, "sidecar.threshold")),
+    )
     # Governance is exercised elsewhere; keep this test focused on call order.
     monkeypatch.setattr(
         AnalysisExecutor,

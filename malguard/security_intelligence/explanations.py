@@ -52,15 +52,46 @@ class FeatureAttribution:
 
 @dataclass
 class ModelExplanation:
-    """Layer A: why the ML model made its prediction."""
+    """Layer A: why the ML model made its prediction.
+
+    Two facts are kept apart on purpose:
+
+    * :attr:`prediction` is the class the model actually predicted. Report-only
+      serving stores a non-enforcing ``0`` in the detection row; the model's
+      real answer is the shadow class, and that is what is reported here.
+    * :attr:`stored_prediction` is the enforcement-safe value that was persisted.
+
+    :attr:`positive_class_score` is the probability of the malicious class.
+    :attr:`base_value` and :attr:`reference_output` are SHAP values on
+    :attr:`unit` (log-odds for tree and linear models), never probabilities.
+    ``raw_score`` and ``baseline_prediction`` are legacy aliases of the two
+    accurately named fields.
+    """
 
     model_name: str
     model_version: str
     schema_id: str | None = None
+    #: The class the model actually predicted (the advisory answer in report-only).
     prediction: int | None = None
+    #: The enforcement-safe value stored in the detection row (``0`` while shadow).
+    stored_prediction: int | None = None
+    shadow_prediction: int | None = None
+    report_only: bool = False
+    #: ``advisory`` when the prediction was recorded without enforcement authority.
+    prediction_status: str | None = None
+    #: Probability of the malicious (positive) class, in ``[0, 1]``.
+    positive_class_score: float | None = None
+    #: Legacy alias of :attr:`positive_class_score`.
     raw_score: float | None = None
     threshold: float | None = None
+    #: SHAP base value on :attr:`unit` scale. Not a predicted class.
+    base_value: float | None = None
+    #: Legacy alias of :attr:`base_value`.
     baseline_prediction: float | None = None
+    #: SHAP output reconstructed by the contributions, on :attr:`unit` scale.
+    reference_output: float | None = None
+    #: ``log_odds`` or ``probability``: the scale of the SHAP fields above.
+    unit: str | None = None
     method: str | None = None  # "shap_tree", "linear_coefficient", "permutation", "unavailable"
     available: bool = False
     reason: str | None = None  # why unavailable, if applicable
@@ -74,9 +105,17 @@ class ModelExplanation:
             "model_version": self.model_version,
             "schema_id": self.schema_id,
             "prediction": self.prediction,
+            "stored_prediction": self.stored_prediction,
+            "shadow_prediction": self.shadow_prediction,
+            "report_only": self.report_only,
+            "prediction_status": self.prediction_status,
+            "positive_class_score": self.positive_class_score,
             "raw_score": self.raw_score,
             "threshold": self.threshold,
+            "base_value": self.base_value,
             "baseline_prediction": self.baseline_prediction,
+            "reference_output": self.reference_output,
+            "unit": self.unit,
             "method": self.method,
             "available": self.available,
             "reason": self.reason,
@@ -163,6 +202,30 @@ class ModelExplainer:
     returns an explicit refusal.
     """
 
+    @staticmethod
+    def _prediction_facts(ml_result) -> dict[str, Any]:
+        """Separate the model's answer from the enforcement-safe stored value.
+
+        Uses the same rule as :attr:`MLResult.effective_prediction` but tolerates
+        duck-typed results (the adapter is tested with a minimal stand-in): a
+        report-only result's answer is its recorded shadow class, and a missing
+        shadow class stays ``None`` instead of being guessed from the score.
+        """
+        stored = getattr(ml_result, "prediction", None)
+        report_only = bool(getattr(ml_result, "report_only", False))
+        shadow = getattr(ml_result, "shadow_prediction", None)
+        canonical = shadow if report_only else stored
+        eligible = bool(getattr(ml_result, "enforcement_eligible", True))
+        return {
+            "prediction": canonical,
+            "stored_prediction": stored,
+            "shadow_prediction": shadow,
+            "report_only": report_only,
+            "prediction_status": (
+                "advisory" if report_only or not eligible else "enforced"
+            ),
+        }
+
     def explain_ml_result(
         self,
         ml_result,
@@ -233,10 +296,14 @@ class ModelExplainer:
                 model_name=model_name,
                 model_version=model_version,
                 schema_id=ml_result.schema_id or None,
-                prediction=ml_result.prediction,
+                **self._prediction_facts(ml_result),
+                positive_class_score=ml_result.confidence,
                 raw_score=ml_result.confidence,
                 threshold=ml_result.threshold,
+                base_value=le.base_value,
                 baseline_prediction=le.base_value,
+                reference_output=le.reference_output,
+                unit=le.unit,
                 method=le.method or "shap",
                 available=True,
                 top_positive=pos,
@@ -260,7 +327,8 @@ class ModelExplainer:
             model_name=model_name,
             model_version=model_version,
             schema_id=ml_result.schema_id or None,
-            prediction=ml_result.prediction,
+            **self._prediction_facts(ml_result),
+            positive_class_score=ml_result.confidence,
             raw_score=ml_result.confidence,
             threshold=ml_result.threshold,
             available=False,

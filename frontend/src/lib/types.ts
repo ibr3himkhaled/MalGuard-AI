@@ -347,6 +347,7 @@ export interface AnalysisResult {
   static_analysis_label: string | null
   risk_level: string
   ml_prediction: number | null
+  ml_stored_prediction: number | null
   ml_confidence: number | null
   ml_predicted_class: string | null
   ml_prediction_status: string | null

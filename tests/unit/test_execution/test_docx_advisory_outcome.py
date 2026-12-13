@@ -366,7 +366,8 @@ def test_docx_low_risk_survives_reload_api_dashboard_and_report(client) -> None:
     assert payload["is_malicious"] is None
     assert payload["risk_level"] == "low"
     assert payload["risk_score"] == 0.0
-    assert payload["ml_prediction"] == 0
+    assert payload["ml_prediction"] == 1
+    assert payload["ml_stored_prediction"] == 0
     assert payload["ml_predicted_class"] == "malicious"
     assert payload["ml_prediction_status"] == "advisory"
     assert payload["ml_confidence"] == pytest.approx(0.652038)

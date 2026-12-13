@@ -44,6 +44,28 @@ UNREGISTERED_MISSING_VALUE_POLICY = "every expected key is required"
 PE_TARGET_ANALYZER = "pe"
 
 
+def _positive_class_column(estimator: Any) -> int:
+    """Which probability column is the malicious (positive) class.
+
+    The estimator's own ``classes_`` metadata decides, so a candidate whose
+    labels are ordered ``[1, 0]`` is read correctly instead of having its
+    benign column published as a malware score. A declared class set that is
+    not the binary ``[0, 1]`` contract is refused; it is not guessed from the
+    column position. Estimators with no ``classes_`` (test doubles and old
+    wrapper shapes) keep the documented binary column-1 contract.
+    """
+    classes = getattr(estimator, "classes_", None)
+    if classes is None:
+        return 1
+    labels = np.asarray(classes).tolist()
+    if len(labels) != 2 or set(labels) != {0, 1}:
+        raise FeatureSchemaMismatch(
+            f"the model declares classes {labels}; binary serving requires "
+            "[0, 1] with 1 as the malicious class"
+        )
+    return labels.index(1)
+
+
 def _registered_schemas() -> tuple[Any, ...]:
     """Every feature contract this build knows how to validate against.
 
@@ -323,10 +345,11 @@ class MLEngine:
         feature_vector = self._vectorize(
             features, model.feature_names, zero_fill=schema.optional_keys if schema else None
         )
+        native = getattr(model, "model", model)
+        positive = _positive_class_column(native)
         prediction = model.predict(feature_vector)
         confidence = model.predict_proba(feature_vector)
         importance = model.get_feature_importance()
-        native = getattr(model, "model", model)
         explanation = local_explainer.explain(
             native,
             feature_vector,
@@ -339,7 +362,11 @@ class MLEngine:
 
         result = MLResult(
             prediction=int(prediction[0]),
-            confidence=float(confidence[0][1]) if confidence.ndim > 1 else float(confidence[0]),
+            confidence=(
+                float(confidence[0][positive])
+                if confidence.ndim > 1
+                else float(confidence[0])
+            ),
             model_name=model.name,
             model_version=model.version,
             feature_importance=dict(
