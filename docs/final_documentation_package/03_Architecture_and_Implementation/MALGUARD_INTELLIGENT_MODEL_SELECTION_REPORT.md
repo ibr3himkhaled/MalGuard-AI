@@ -353,7 +353,7 @@ Full repository regression: 5,103 passed, 76 failed, 197 skipped, 1 xfailed (42m
 
 2. **`legacy_office` / `legacy_word` unavailable:** No validation evidence exists for these routes. ML is withheld; static analysis continues. Future work: train and validate candidates on the legacy Office corpus.
 
-3. **APK and script routes:** Use separate inference services outside the model registry. Not managed by ModelSelectionManager. Future work: integrate if these services adopt the registry.
+3. **APK and PowerShell routes:** Both are now first-class central routes (`apk`, `powershell`) discovered by their adapters, evaluated and persisted by `ModelSelectionManager`, and served from the centrally selected artifact. The legacy `script` analyzer family remains static-only for non-PowerShell languages and is not a selection route.
 
 4. **Single-process persistence:** Selection file is local to the deployment root. Multi-process deployments must call `/selection/reevaluate` or refresh each process (documented via existing generation counter mechanism).
 

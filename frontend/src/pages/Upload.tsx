@@ -35,8 +35,7 @@ function mlScoringLabel(format: CapabilityFormat): string {
   switch (format.ml_state) {
     case 'selected': return 'Selected'
     case 'dedicated': return 'Dedicated service'
-    case 'partial': return 'Partial — PowerShell only'
-    case 'eligible': return 'Eligible — no model selected'
+    case 'eligible': return 'Eligible - no model selected'
     case 'candidate': return 'Report only'
     case 'insufficient_evidence': return 'Static analysis only'
     case 'incompatible': return 'Incompatible — static analysis only'
@@ -50,7 +49,6 @@ function mlTone(state: string): 'neutral' | 'success' | 'warning' {
   switch (state) {
     case 'selected': return 'success'
     case 'dedicated': return 'success'
-    case 'partial': return 'warning'
     case 'candidate': return 'warning'
     default: return 'neutral'
   }
@@ -352,11 +350,9 @@ export default function Upload() {
                       </td>
                       <td
                         title={
-                          format.ml_state === 'partial'
-                            ? 'ML scoring available for PowerShell scripts only; other script extensions are static-analysis only.'
-                            : format.ml_state === 'dedicated'
-                              ? 'ML scoring through a dedicated inference service outside the central model registry.'
-                              : undefined
+                          format.ml_state === 'dedicated'
+                            ? 'ML scoring through a dedicated inference service outside the central model registry.'
+                            : undefined
                         }
                       >
                         <StatusBadge tone={mlTone(format.ml_state)}>
@@ -364,14 +360,14 @@ export default function Upload() {
                         </StatusBadge>
                       </td>
                       <td className="min-w-0">
-                        {format.ml_state === 'selected' || format.ml_state === 'dedicated' || format.ml_state === 'partial' ? (
+                        {format.ml_state === 'selected' || format.ml_state === 'dedicated' ? (
                           <div className="font-medium text-foreground">{format.ml_candidate ?? '—'}</div>
                         ) : (
                           <span className="text-text-subtle">—</span>
                         )}
                       </td>
                       <td className="min-w-0">
-                        {format.ml_state === 'selected' || format.ml_state === 'dedicated' || format.ml_state === 'partial' ? (
+                        {format.ml_state === 'selected' || format.ml_state === 'dedicated' ? (
                           <div className="text-[11px] font-mono text-text-subtle">
                             {format.ml_algorithm ?? '—'} · v{formatVersion(format.ml_version)}
                           </div>

@@ -61,9 +61,12 @@ PRIMARY_ALGORITHM_FAMILIES: tuple[str, ...] = ("Random Forest", "XGBoost", "Ligh
 
 #: Production routes the executor serves, authoritative list.
 #: ``universal`` is excluded -- it is retired from scoring.
-#: ``script`` uses a dedicated inference service outside the model registry.
-#: ``apk`` is a central route whose candidate is discovered by
-#: :mod:`malguard.ml.apk_candidate` and served by the dedicated CSR scorer.
+#: ``script`` is the legacy analyzer family; the reviewed PowerShell candidate
+#: is served by the first-class ``powershell`` route instead.
+#: ``apk`` and ``powershell`` are central routes whose candidates are discovered
+#: by :mod:`malguard.ml.apk_candidate` and
+#: :mod:`malguard.ml.powershell_candidate` respectively, then served by their
+#: dedicated extractor/scorer.
 #: ``archive`` dispatches to its per-format routes (zip, rar, sevenzip, tar,
 #: gzip).
 PRODUCTION_ROUTES: tuple[str, ...] = (
@@ -86,6 +89,7 @@ PRODUCTION_ROUTES: tuple[str, ...] = (
     "gzip",
     "win64",
     "apk",
+    "powershell",
 )
 
 #: Map route (target_analyzer) → file type it serves, from the compatibility
@@ -96,6 +100,7 @@ ROUTE_FILE_TYPES: dict[str, str] = {
     "elf": FileFormat.ELF.value,
     "msi": FileFormat.MSI.value,
     "apk": FileFormat.APK.value,
+    "powershell": FileFormat.SCRIPT.value,
     "script": FileFormat.SCRIPT.value,
     "archive": FileFormat.ARCHIVE.value,
     "legacy_office": FileFormat.LEGACY_OFFICE.value,
@@ -174,6 +179,10 @@ class CandidateEvaluation:
     #: Absolute path of the verified artifact when it lives outside ``model_dir``
     #: (the APK candidate is staged in ``experiments/``). Empty for registry models.
     artifact_path: str = ""
+    #: Absolute path of the sidecar that describes ``artifact_path`` when the
+    #: file name does not follow the artifact's stem (PowerShell's tracked
+    #: experiment artifact). Empty for registry models.
+    sidecar_path: str = ""
 
 
 @dataclass(frozen=True)
@@ -416,6 +425,7 @@ def _candidate_evaluations(
             str(meta.get("_artifact_sha256") or "") or None
         )
         artifact_path = str(meta.get("_artifact_path") or "")
+        sidecar_path = str(meta.get("_sidecar_path") or "")
         schema_id = (
             (meta.get("provenance") or {}).get("schema_id")
             or meta.get("schema_id")
@@ -548,6 +558,7 @@ def _candidate_evaluations(
             enforcement_eligible=enforcement.enforceable,
             enforcement_reason=enforcement.reason,
             artifact_path=artifact_path,
+            sidecar_path=sidecar_path,
         )
 
     return tuple(build(m) for m in candidates)
@@ -743,8 +754,10 @@ class ModelSelectionManager:
         The configured routes are the floor, never the ceiling: every route with
         a registered candidate sidecar is added, so a newly trained format cannot
         silently disappear from the matrix. Contracts that are not registry
-        routes (``universal``, ``archive``, ``script``) are excluded. ``apk`` is
-        a first-class route discovered by :mod:`malguard.ml.apk_candidate`.
+        routes (``universal``, ``archive``, ``script``) are excluded. ``apk``
+        and ``powershell`` are first-class routes discovered by
+        :mod:`malguard.ml.apk_candidate` and
+        :mod:`malguard.ml.powershell_candidate`.
         """
         excluded = {"universal", "archive", "script"}
         discovered: set[str] = set(PRODUCTION_ROUTES)
@@ -765,13 +778,20 @@ class ModelSelectionManager:
 
         Read directly from the model directory (never unpickling artifacts),
         filtered to well-shaped sidecars with matching target_analyzer.
-        ``apk`` delegates to :func:`malguard.ml.apk_candidate.discover_apk_candidates`
-        because its reviewed artifact/sidecar pair may live in ``experiments/``.
+        ``apk`` and ``powershell`` delegate to their reviewed discovery
+        adapters because their artifact/sidecar pairs may live in
+        ``experiments/``.
         """
         if route == "apk":
             from malguard.ml.apk_candidate import discover_apk_candidates
 
             return discover_apk_candidates(self.model_dir)
+        if route == "powershell":
+            from malguard.ml.powershell_candidate import (
+                discover_powershell_candidates,
+            )
+
+            return discover_powershell_candidates(self.model_dir)
         found: list[dict[str, Any]] = []
         for meta_path in sorted(self.model_dir.glob("*.json")):
             try:
@@ -1179,6 +1199,7 @@ class ModelSelectionManager:
             "target_analyzer": route,
             "artifact_sha256": sel.artifact_sha256,
             "artifact_path": (match.artifact_path if match else ""),
+            "sidecar_path": (match.sidecar_path if match else ""),
             "schema_id": sel.schema_id,
             "algorithm": sel.algorithm,
             "evidence_class": sel.evidence_class,

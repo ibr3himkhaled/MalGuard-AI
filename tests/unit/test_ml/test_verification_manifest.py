@@ -1,4 +1,4 @@
-"""Contract tests for the persisted 57-cell execution verification manifest."""
+"""Contract tests for the persisted 60-cell execution verification manifest."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def test_manifest_knows_every_cell_and_detects_stale_evidence() -> None:
     ]
     manifest = VerificationManifest(records, generated_at="2026-11-21T00:00:00Z")
 
-    assert len(records) == 57
+    assert len(records) == 60
     assert manifest.is_stale(build_matrix()) is False
     assert manifest.record("zip", "XGBoost") is not None
     assert manifest.record("zip", "XGBoost").route == "zip"

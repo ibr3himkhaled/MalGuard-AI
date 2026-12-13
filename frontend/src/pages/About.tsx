@@ -94,7 +94,7 @@ export default function About() {
   }
 
   function formatBadge(state: string | null) {
-    const tone = state === 'selected' || state === 'dedicated' ? 'success' : state === 'partial' || state === 'candidate' ? 'warning' : state === 'unavailable' ? 'neutral' : 'info'
+    const tone = state === 'selected' || state === 'dedicated' ? 'success' : state === 'candidate' ? 'warning' : state === 'unavailable' ? 'neutral' : 'info'
     return <StatusBadge tone={tone}>{state ?? '—'}</StatusBadge>
   }
 
@@ -283,14 +283,14 @@ export default function About() {
                       {formatBadge(format.ml_state ?? 'unavailable')}
                     </TableCell>
                     <TableCell className="mg-mono min-w-0">
-                      {format.ml_state === 'selected' || format.ml_state === 'dedicated' || format.ml_state === 'partial' ? (
+                      {format.ml_state === 'selected' || format.ml_state === 'dedicated' ? (
                         <div>{format.ml_candidate ?? '—'}</div>
                       ) : (
                         '—'
                       )}
                     </TableCell>
                     <TableCell className="mg-mono min-w-0">
-                      {format.ml_state === 'selected' || format.ml_state === 'dedicated' || format.ml_state === 'partial' ? (
+                      {format.ml_state === 'selected' || format.ml_state === 'dedicated' ? (
                         <div className="text-[10px] font-normal text-text-subtle">
                           {format.ml_algorithm ?? '—'} · v{formatVersion(format.ml_version)}
                         </div>

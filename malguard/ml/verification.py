@@ -141,6 +141,8 @@ def verify_candidate_execution(cell: dict[str, Any], model_dir: Path) -> Verific
         return base
     if str(cell.get("route") or "") == "apk":
         return _verify_apk_cell(cell, Path(model_dir), base)
+    if str(cell.get("route") or "") == "powershell":
+        return _verify_powershell_cell(cell, Path(model_dir), base)
     try:
         record = ModelRegistry(Path(model_dir)).load(name, version)
         if record is None:
@@ -249,6 +251,81 @@ def _verify_apk_cell(
         handle.model.predict(
             xgb.DMatrix(smoke), output_margin=True, validate_features=False
         )
+        record.inference_success = True
+    except Exception as exc:  # noqa: BLE001 - exact failure is the evidence
+        record.failure_reason = f"{type(exc).__name__}: {exc}"
+    return record
+
+
+def _verify_powershell_cell(
+    cell: dict[str, Any], model_dir: Path, record: VerificationRecord
+) -> VerificationRecord:
+    """Verify the selected PowerShell artifact against its exact contract.
+
+    The candidate is not a generic registry model: it consumes the dedicated
+    55-feature script schema, so a shape check is the real proof. Verification
+    confirms the pinned artifact digest, the sidecar's feature list *in order*,
+    the contract schema id, and one real ``predict_proba`` smoke inference.
+    The uploaded sample is never executed; only the model is loaded.
+    """
+    from malguard.ml.powershell_candidate import discover_powershell_candidates
+    from malguard.ml.script_schema import FEATURE_COUNT, FEATURE_NAMES, SCHEMA_ID
+
+    name = str(cell.get("candidate_name") or "")
+    version = str(cell.get("candidate_version") or "")
+    expected = str(cell.get("artifact_sha256") or "")
+    match = next(
+        (
+            meta
+            for meta in discover_powershell_candidates(model_dir)
+            if str(meta.get("name")) == name and str(meta.get("version")) == version
+        ),
+        None,
+    )
+    if match is None:
+        record.failure_reason = (
+            f"no reviewed PowerShell artifact/schema for {name} v{version}"
+        )
+        return record
+    artifact_path = Path(str(match.get("_artifact_path") or ""))
+    sidecar_path = Path(str(match.get("_sidecar_path") or ""))
+    if not artifact_path.is_file():
+        record.failure_reason = f"PowerShell artifact missing at {artifact_path}"
+        return record
+    actual = str(match.get("_artifact_sha256") or "")
+    if expected and actual != expected:
+        record.failure_reason = (
+            f"artifact hash mismatch: matrix records {expected[:16]}..., "
+            f"discovered {actual[:16]}..."
+        )
+        return record
+    record.artifact_sha256 = actual or expected
+    try:
+        from malguard.mobile.script_inference import _load_script_model
+
+        model, sidecar, _threshold = _load_script_model(
+            artifact_path=artifact_path,
+            sidecar_path=sidecar_path,
+            expected_sha256=actual or None,
+        )
+        record.load_success = True
+        record.feature_count = FEATURE_COUNT
+        names = [str(item) for item in sidecar.get("feature_names") or []]
+        record.schema_match = (
+            names == [str(item) for item in FEATURE_NAMES]
+            and str(sidecar.get("schema_id") or "") == SCHEMA_ID
+            and int(getattr(model, "n_features_in_", 0)) == FEATURE_COUNT
+        )
+        if not record.schema_match:
+            record.failure_reason = (
+                "schema mismatch: the sidecar/estimator does not consume the "
+                f"{FEATURE_COUNT}-feature script contract in order"
+            )
+            return record
+        import numpy as np
+
+        smoke = np.zeros((1, FEATURE_COUNT), dtype=np.float64)
+        model.predict_proba(smoke)
         record.inference_success = True
     except Exception as exc:  # noqa: BLE001 - exact failure is the evidence
         record.failure_reason = f"{type(exc).__name__}: {exc}"

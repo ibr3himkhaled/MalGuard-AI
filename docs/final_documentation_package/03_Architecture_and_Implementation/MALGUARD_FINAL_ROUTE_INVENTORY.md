@@ -27,7 +27,7 @@ The Word/Excel OOXML revision is documented in
 
 ## 1. Active serving models (15)
 
-Thirteen registry models + two experimental services served outside the registry directory.
+Thirteen registry models plus two experimental candidates discovered outside the registry directory by their central routes (PowerShell and APK).
 
 | # | Model | Version | Target analyzer | Status | Threshold | Schema ID | Features | Serves |
 |---|-------|---------|-----------------|--------|-----------|-----------|----------|--------|
@@ -44,14 +44,16 @@ Thirteen registry models + two experimental services served outside the registry
 | 11 | `xlsm_candidate` | 0.1.0 | `xlsm_ooxml` | active, **report-only** | 0.944526 | `50d5fa709f5fd40a` | 44 | macro-enabled SpreadsheetML packages (incl. XLM-only) |
 | 12 | `elf_candidate` | 0.2.0 | `elf` | active | 0.436634 | ELF feature schema | ELF | ELF images |
 | 13 | `pdf_candidate` | 0.3.0 | `pdf` | active | 0.03 | `d0382dd831d6348a` | 231 | `.pdf` |
-| 14 | `powershell_candidate` | 0.1.0 | script (service) | active, experimental | 0.4618 | `script_static_v0.1.0` | — | PowerShell-eligible scripts |
-| 15 | `apk_candidate` | 0.3.0 | apk (service) | active, experimental | 0.25 | LAMDA projection | 4,556 | APK uploads |
+| 14 | `powershell_candidate` | 0.1.0 | `powershell` (central route) | active, experimental | 0.4618 | `26869606c400d673` | 55 | PowerShell-eligible scripts |
+| 15 | `apk_candidate` | 0.3.0 | `apk` (central route) | active, experimental | 0.25 | LAMDA projection | 4,556 | APK uploads |
 
-Plus the APK static-ML service: **`apk_candidate v0.3.0`** (experimental; not registered in the
-production registry by design; active artifact pair SHA-256 `fef1fe35…` / sidecar `010107af…`;
-preserved-original pair `ee9cd1f4…` / `d58b6061…`), serving APK uploads only, threshold 0.25,
-4,556 LAMDA features via the bundled apktool 2.9.3 jar. **Total serving models: 15 — thirteen
-registry models plus two experimental services (script, APK).**
+Both experimental candidates are staged outside `models/` and served through their central
+routes, not as unregistered side channels. `apk_candidate v0.3.0` uses active artifact pair
+SHA-256 `fef1fe35…` / sidecar `010107af…` (preserved-original pair `ee9cd1f4…` / `d58b6061…`),
+threshold 0.25, 4,556 LAMDA features via the bundled apktool 2.9.3 jar. `powershell_candidate
+v0.1.0` uses artifact SHA-256 `c3626088…`, threshold 0.4618, the 55-feature script contract
+(`26869606c400d673`), and is served only after content-based PowerShell detection. **Total
+serving models: 15 — thirteen registry models plus two experimental central-route candidates.**
 
 Every serving threshold above is read from the model's own sidecar and applied unchanged; none is
 modified at serving time.
@@ -171,7 +173,7 @@ with zero drift in the historical P5 manifest.
 | Identification | Content-based language detection (`.ps1` names do not force PowerShell on weak evidence) |
 | Analyzer | `analyzers/script` (static string/structure analysis only; nothing is ever executed or interpreted) |
 | Static capabilities | Dangerous-token/structure indicators, entropy and printable-run measurements |
-| ML | PowerShell-eligible content only → `powershell_candidate v0.1.0` experimental service (threshold 0.4618). `SCRIPT_AI_ELIGIBLE_LANGUAGES = {"powershell"}` — not widened |
+| ML | PowerShell-eligible content only → `powershell_candidate v0.1.0` on the first-class `powershell` route (threshold 0.4618, 55-feature contract `26869606c400d673`, experimental/report-only). `SCRIPT_AI_ELIGIBLE_LANGUAGES = {"powershell"}` — not widened |
 | Fallback | JavaScript/Python/Batch/VBScript → ineligible → withheld with the detected language named ("unsupported_language (detected language: javascript)" / "ambiguous_language (detected language: batch)") → verdict `inconclusive` |
 | Verification | Stage A 240 passed incl. `test_script_candidate`, `test_script_language_routing`, `test_script_language_quality`, `test_script_javascript_batch_detection`; demo scenarios 13–15 |
 | Limitations | Script ML for non-PowerShell languages is deferred post-defense |
@@ -200,7 +202,8 @@ with zero drift in the historical P5 manifest.
 ## 4. Counts and consistency rules
 
 - Recognized format families: **13** (pe, elf, apk, legacy_office, legacy_word*, legacy_powerpoint*, ooxml, pdf, script, rtf, odf, msi, archive) — `legacy_word` and `legacy_powerpoint` are serving gates within the `legacy_office` detection family.
-- Formats with **active ML inference**: pe (3 subtype routes), elf, apk, pdf, legacy doc/xls/ppt, **docx/docm/xlsx/xlsm (one dedicated route each)**, pptx/pptm, PowerShell scripts → **15 serving models**.
+- Central selection routes: **20**. `apk` and `powershell` are first-class routes, not dedicated overlays.
+- Formats with **active ML inference**: pe (3 subtype routes), elf, apk, pdf, legacy doc/xls/ppt, **docx/docm/xlsx/xlsm (one dedicated route each)**, pptx/pptm, PowerShell scripts (`powershell` route) → **15 serving models**.
 - Formats deliberately **static-only**: rtf/odf/msi/archives (universal inactive), JS/Python/Batch/VBScript scripts, templates. OpenDocument identification and static analysis remain, but no ODF ML route is claimed.
 - OOXML packages with an undetermined or malformed structure are not a serving route: they complete with static evidence and an ML withholding reason.
 - This inventory is generated from the registry and serving code — the active-model count is read from sidecar truth, not asserted by hand.

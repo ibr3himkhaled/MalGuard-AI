@@ -141,12 +141,23 @@ SCRIPT_RATIONALE = (
     "wwe123/Benign_and_malicious_PowerShell_scripts corpus (30,595 rows, "
     "26,242 after deduplication and label-conflict exclusion) through the "
     "malguard.ml.script_features static lexical extractor (55 features). "
-    "The contract only scores script uploads (.ps1, .psm1, .psd1, .py, "
-    ".js, .mjs, .cjs, .bat, .cmd, .vbs, .vbe). The candidate is experimental "
-    "and inactive, so this record permits routing to consider it for script "
-    "files while activation gates invocation. Only PowerShell has training "
-    "coverage; other script languages are detected by the static analyzer "
-    "but receive no ML verdict from this candidate."
+    "Only PowerShell content has training coverage; the candidate is served by "
+    "the first-class `powershell` route. Other script languages are detected "
+    "by the static analyzer but receive no ML verdict from this candidate. "
+    "The `script` record remains for the legacy analyzer family and is not an "
+    "automatic-selection route."
+)
+
+POWERSHELL_RATIONALE = (
+    "powershell_candidate v0.1.0 was trained and evaluated on the "
+    "wwe123/Benign_and_malicious_PowerShell_scripts corpus (30,595 rows, "
+    "26,242 after deduplication and label-conflict exclusion) through the "
+    "malguard.ml.script_features static lexical extractor (55 features, schema "
+    "26869606c400d673). The contract scores PowerShell content only: PowerShell "
+    "is the only language in the candidate's training population, and the "
+    "serving path still gates on content-detected PowerShell. The candidate is "
+    "experimental and active, so this record permits routing to consider it; "
+    "experimental maturity keeps the effective enforcement mode report-only."
 )
 
 LEGACY_OFFICE_RATIONALE = (
@@ -364,6 +375,14 @@ MODEL_COMPATIBILITY: dict[str, ModelCompatibility] = {
         ),
         schema_version="0.1.0",
         rationale=SCRIPT_RATIONALE,
+    ),
+    "powershell": ModelCompatibility(
+        target_analyzer="powershell",
+        supported_file_types=(
+            FileType.SCRIPT.value,
+        ),
+        schema_version="0.1.0",
+        rationale=POWERSHELL_RATIONALE,
     ),
     "legacy_office": ModelCompatibility(
         target_analyzer="legacy_office",

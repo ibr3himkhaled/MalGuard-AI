@@ -42,7 +42,6 @@ from malguard.security_intelligence.threat_intelligence.misp import MISPConfig
 #: changed -- this mapping is applied only at the presentation layer.
 CANDIDATE_DISPLAY_NAMES: dict[str, str] = {
     "win32_candidate": "windows_candidate_v3.0.0",
-    "powershell_candidate_v0.1.0": "scripts_candidate_v1.0.0",
     "pdf_xgboost_unified_candidate": "pdf_candidate_v1.0.0",
     "docm_ooxml_lightgbm_unified_candidate": "office documents_candidate_v1.0.0",
     "legacy_office_lightgbm_unified_candidate": "legacy documents_candidate_v1.0.0",
@@ -162,6 +161,7 @@ ROUTE_DISPLAY: dict[str, tuple[str, str]] = {
     "gzip": ("GZIP archives", "Archives"),
     "win64": ("Windows PE (Win64)", "Windows executables"),
     "apk": ("Android APK", "Mobile"),
+    "powershell": ("PowerShell (.ps1)", "Scripts"),
 }
 
 _EXTENSION_FILE_TYPES = {
@@ -462,9 +462,10 @@ def _build_capabilities_uncached() -> dict[str, Any]:
     for route_name_in_inventory in route_inventory:
         route_by_file_type.setdefault(_route_file_type(route_name_in_inventory), route_name_in_inventory)
 
-    #: Dedicated inference services (APK, PowerShell script) are not registry
-    #: routes, so their capabilities are looked up separately and overlaid on
-    #: the matching format group without touching PRODUCTION_ROUTES.
+    #: Dedicated inference services (APK) are not registry routes, so their
+    #: capability is looked up separately and overlaid on the matching format
+    #: group without touching PRODUCTION_ROUTES. PowerShell is a central route
+    #: now, so its selected state is never overridden by an overlay.
     dedicated_by_file_type: dict[str, DedicatedCapability] = {
         cap.file_type: cap for cap in dedicated_capabilities()
     }
@@ -528,9 +529,9 @@ def _build_capabilities_uncached() -> dict[str, Any]:
                 elif len(statuses) == 1:
                     state = next(iter(statuses))
 
-        #: Dedicated inference services without a central route (PowerShell
-        #: script) are overlaid on their format group. APK is now a central
-        #: route, so its central selection wins and is never overridden here.
+        #: Dedicated inference services without a central route are overlaid on
+        #: their format group. APK and PowerShell are central routes now, so
+        #: their central selection wins and is never overridden here.
         if (
             dedicated is not None
             and dedicated.configured
@@ -557,6 +558,11 @@ def _build_capabilities_uncached() -> dict[str, Any]:
                 candidate_name,
                 effective_enforcement_mode or enforcement_mode,
                 report_only=report_only,
+            )
+        if file_type == FileType.SCRIPT.value and state == "selected":
+            note = (
+                f"PowerShell ML model {candidate_name} v{version} is selected "
+                "centrally; other script extensions remain static-analysis only."
             )
 
         formats.append(
