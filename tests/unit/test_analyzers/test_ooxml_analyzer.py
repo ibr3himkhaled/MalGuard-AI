@@ -307,6 +307,11 @@ class TestFrontOfHouse:
         html = client.get("/dashboard/upload").text
         assert "Office documents (static analysis)" in html
         assert "static package analysis" in html or "analysed statically" in html
-        assert "ML classification is unavailable" in html
+        # A format whose route exists but has no trustworthy candidate states
+        # the same fact with the longer wording; both are truthful.
+        assert (
+            "ML classification is unavailable" in html
+            or "no ML candidate has trustworthy evaluation evidence" in html
+        )
         for ext in OOXML_EXTENSIONS:
             assert ext in html
