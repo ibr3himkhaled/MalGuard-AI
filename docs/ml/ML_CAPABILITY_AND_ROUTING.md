@@ -348,3 +348,46 @@ a feature list or a schema contract — and those two answer different questions
 The gaps are stated instead: Win64 and .NET PEs get a full static analysis and an ML
 refusal that names the missing coverage, and the refusal says acquiring training data
 for that subtype could close it.
+
+---
+
+## 11. One authority for PE architecture (2026-12)
+
+The capability router and the central selection manager used to resolve PE uploads
+independently. The manager picked a candidate for the generic `pe` route (which held the
+Win32 candidate), while `predict_pe` picked one from the header-derived subtype. A Win64
+upload could therefore be *selected* as `win32_candidate` and *executed* as
+`win64_candidate`, with the UI reporting both.
+
+The resolution contract is now:
+
+```
+detected subtype (DOS/COFF/optional-header evidence)
+        │
+        ├─► central route            win32 → pe, dotnet → pe, win64 → win64
+        │       └─► selected candidate (persisted per route/subtype)
+        │
+        └─► capability router        mandatory gate: the candidate must cover the subtype
+                └─► executed candidate
+```
+
+- `ModelSelectionManager.evaluate_candidates(route, subtype=...)` narrows the pool to
+  candidates that declare the detected subtype and persists the winner under
+  `route/subtype`. A Win64 upload can never resolve the generic route's Win32 default.
+- The central selection owns the chosen candidate; the capability router remains a
+  mandatory gate (schema, subtype declaration, deployment). When the two name different
+  candidates the run is **withheld** (`PEArchitectureSelectionDisagreement`), never
+  resolved by picking a side. When the central selection has no candidate for the
+  detected subtype the run is withheld with the subtype and route named
+  (`PEArchitectureSelectionUnavailable`).
+- Selected and executed identities are persisted separately. `ml_governance.selection`
+  records what selection named even when no prediction followed; `model_name`/`model_version`
+  record what actually executed. Selection evidence (quality gates, comparison status)
+  and execution status are separate facts and are rendered separately.
+- The generic `pe` format is labelled **Windows PE**, never "Win32". Architecture comes
+  only from a detected subtype: `win32 → Win32`, `win64 → Win64`, `dotnet → .NET`,
+  absent or `unknown → Not determined`. Legacy records without provenance show
+  `Not recorded` rather than a guessed architecture.
+- `machine` and the optional-header magic (`0x10B` PE32 / `0x20B` PE32+) are two
+  independent descriptions of the architecture. A contradiction between them is
+  `unknown` with a diagnostic reason, not a choice of either field.

@@ -53,6 +53,7 @@ from malguard.ml.capability_view import (
 from malguard.ml.compatibility import MODEL_COMPATIBILITY
 from malguard.ml.inference import model_capability
 from malguard.ml.model_selection import PRODUCTION_ROUTES
+from malguard.ml.pe_subtypes import subtype_label
 from malguard.ml.registry.model_registry import ModelRegistry
 from malguard.security.authorization import (
     AuthorizationError,
@@ -242,11 +243,7 @@ async def signup_page(request: Request):
 
 def _pe_subtype_label(subtype: str | None) -> str:
     """How the UI names a PE subtype, or why it cannot name one."""
-    if not subtype:
-        return "Not determined"
-    return {"win32": "Win32", "win64": "Win64", "dotnet": ".NET"}.get(
-        subtype, subtype.replace("_", " ").capitalize()
-    )
+    return subtype_label(subtype)
 
 
 def _explanation_state(response) -> dict:

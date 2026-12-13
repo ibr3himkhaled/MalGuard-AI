@@ -87,9 +87,12 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
   }
 
   const detected =
-    result.file_type === 'pe' && workspace.pe_subtype_label
-      ? `, subtype ${workspace.pe_subtype_label}`
+    result.file_type === 'pe' && (result.pe_subtype_label ?? workspace.pe_subtype_label)
+      ? `, subtype ${result.pe_subtype_label ?? workspace.pe_subtype_label}`
       : ''
+  const selected = result.ml_selected_model
+    ? `${result.ml_selected_model}${result.ml_selected_version ? ` v${result.ml_selected_version}` : ''}`
+    : 'Not recorded'
 
   return (
     <Panel title="ML status" eyebrow="Model">
@@ -108,6 +111,29 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
             label: 'Executed candidate identity',
             value: <span className="mg-mono">{candidate}</span>,
           },
+          ...(result.file_type === 'pe'
+            ? [
+                {
+                  label: 'Selected candidate',
+                  value: <span className="mg-mono">{selected}</span>,
+                },
+              ]
+            : []),
+          ...(result.ml_selection_status
+            ? [
+                {
+                  label: 'Selection status',
+                  value: (
+                    <div>
+                      <span className="text-[12px] text-foreground">{result.ml_selection_status}</span>
+                      {result.ml_selection_reason && (
+                        <p className="mt-1 text-[11px] text-text-subtle">{result.ml_selection_reason}</p>
+                      )}
+                    </div>
+                  ),
+                },
+              ]
+            : []),
           {
             label: 'Capability',
             value: <span className="text-[12px] text-foreground">{capability_label}</span>,

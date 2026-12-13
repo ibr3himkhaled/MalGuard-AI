@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from functools import cmp_to_key
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from malguard.ml.compatibility import (
     FileFormat,
@@ -30,6 +30,7 @@ from malguard.ml.compatibility import (
 )
 from malguard.ml.discovery import sidecar_violations
 from malguard.ml.enforcement import decide_enforcement
+from malguard.ml.pe_subtypes import parse_supported_subtypes
 from malguard.ml.registry.model_registry import ModelRegistry
 from malguard.ml.verification import load_manifest
 
@@ -41,6 +42,8 @@ __all__ = [
     "SELECTION_POLICY_VERSION",
     "route_selections_path",
     "selection_history_path",
+    "PE_SUBTYPE_ROUTES",
+    "pe_route_for_subtype",
     "_compare_candidates",
 ]
 
@@ -113,6 +116,23 @@ ROUTE_FILE_TYPES: dict[str, str] = {
     "gzip": FileFormat.ARCHIVE.value,
     "win64": FileFormat.PE.value,
 }
+
+#: The central route that owns each detected PE subtype's candidates. Win64 has
+#: its own route because ``win64_candidate`` was registered under it; Win32 and
+#: .NET candidates are registered under the generic ``pe`` route. Selection for
+#: an upload is always scoped to its detected subtype, so one route table can
+#: hold several subtypes without one of them becoming the format default.
+PE_SUBTYPE_ROUTES: dict[str, str] = {
+    "win32": "pe",
+    "win64": "win64",
+    "dotnet": "pe",
+}
+
+
+def pe_route_for_subtype(subtype: str | None) -> str | None:
+    """Central route that owns ``subtype``'s candidates, or ``None`` if unknown."""
+    value = (subtype or "").strip().lower()
+    return PE_SUBTYPE_ROUTES.get(value)
 
 
 def route_selections_path(model_dir: Path | None = None) -> Path:
@@ -728,11 +748,23 @@ class ModelSelectionManager:
         model_dir: Path | None = None,
         *,
         registry: ModelRegistry | None = None,
+        extra_model_dirs: Sequence[Path] | None = None,
     ) -> None:
         from config.settings import settings
 
         self.model_dir = Path(model_dir or settings.model_dir)
         self.registry = registry or ModelRegistry(self.model_dir)
+        #: Additional sidecar directories that hold candidates the router can
+        #: name (the experimental registry in a real deployment). Selection must
+        #: consider the same pool, or an experiments-only candidate would be
+        #: routed but never selected.
+        self.extra_model_dirs = tuple(
+            dict.fromkeys(
+                Path(path)
+                for path in (extra_model_dirs or ())
+                if Path(path) != self.model_dir
+            )
+        )
         self._route_cache: dict[str, RouteSelection] = {}
 
     # ---------------------------------------------------------------- discovery
@@ -773,39 +805,83 @@ class ModelSelectionManager:
 
             return discover_apk_candidates(self.model_dir)
         found: list[dict[str, Any]] = []
-        for meta_path in sorted(self.model_dir.glob("*.json")):
-            try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-                continue
-            if not isinstance(meta, dict):
-                continue
-            if str(meta.get("target_analyzer") or "").strip().lower() != route:
-                continue
-            # Name shape must look like a registry sidecar.
-            stem = meta_path.stem
-            import re
+        seen: set[tuple[str, str]] = set()
+        # Only PE routes are served from two registries: the subtype router
+        # already scans both, and a candidate staged in experiments must be
+        # selectable. Other formats keep resolving from the production
+        # directory alone, as the engine that loads them does.
+        directories = (
+            (self.model_dir, *self.extra_model_dirs)
+            if route in ("pe", "win64")
+            else (self.model_dir,)
+        )
+        for directory in directories:
+            for meta_path in sorted(directory.glob("*.json")):
+                try:
+                    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+                if not isinstance(meta, dict):
+                    continue
+                if str(meta.get("target_analyzer") or "").strip().lower() != route:
+                    continue
+                # Name shape must look like a registry sidecar.
+                stem = meta_path.stem
+                import re
 
-            if not re.match(r"^[A-Za-z0-9][A-Za-z0-9_]*_v[0-9][0-9A-Za-z.]*$", stem):
-                continue
-            found.append(meta)
+                if not re.match(
+                    r"^[A-Za-z0-9][A-Za-z0-9_]*_v[0-9][0-9A-Za-z.]*$", stem
+                ):
+                    continue
+                key = (str(meta.get("name") or ""), str(meta.get("version") or ""))
+                if key in seen:
+                    continue
+                seen.add(key)
+                if directory != self.model_dir:
+                    meta = dict(meta)
+                    meta["_artifact_path"] = str(meta_path.with_suffix(".joblib"))
+                    recorded = (meta.get("provenance") or {}).get("artifact_sha256")
+                    if recorded:
+                        meta["_artifact_sha256"] = str(recorded)
+                found.append(meta)
         found.sort(key=lambda m: (str(m.get("name") or ""), str(m.get("version") or "")))
         return found
 
     # ---------------------------------------------------------------- evaluation
 
-    def evaluate_candidates(self, route: str) -> RouteSelection:
+    def evaluate_candidates(
+        self, route: str, *, subtype: str | None = None
+    ) -> RouteSelection:
         """Evaluate every candidate for ``route`` and pick exactly one winner.
 
-        Tier 1 candidates pass every quality gate; when none do, the best
-        technically executable candidate is selected provisionally so the route
-        keeps analysis coverage without claiming validation. Results are cached
-        per instance and the automatic winner is persisted for inference.
+        With ``subtype`` set, the pool is narrowed to candidates that declare
+        that PE subtype and the selection is persisted under ``route/subtype``.
+        That keeps a PE upload's winner tied to the architecture actually
+        detected, instead of letting the generic ``pe`` route's default model
+        answer every PE. Tier 1 candidates pass every quality gate; when none do,
+        the best technically executable candidate is selected provisionally so the
+        route keeps analysis coverage without claiming validation. Results are
+        cached per instance and the automatic winner is persisted for inference.
         """
-        if route in self._route_cache:
-            return self._route_cache[route]
+        subtype_key = (subtype or "").strip().lower()
+        selection_key = f"{route}/{subtype_key}" if subtype_key else route
+        if selection_key in self._route_cache:
+            return self._route_cache[selection_key]
 
         meta_list = self.discover_candidates(route)
+        if subtype_key:
+            meta_list = [
+                meta
+                for meta in meta_list
+                if subtype_key
+                in {
+                    parsed.value
+                    for parsed in parse_supported_subtypes(
+                        meta.get("supported_pe_subtypes")
+                        or (meta.get("provenance") or {}).get("supported_pe_subtypes")
+                    )
+                }
+            ]
         candidates = _candidate_evaluations(self.model_dir, route, meta_list)
         # Legacy baselines are never automatic winners (design contract). Among
         # the three primary families only, manifest-verified artifacts compete
@@ -824,7 +900,7 @@ class ModelSelectionManager:
         )
         ranked = sorted(pool, key=cmp_to_key(_compare_candidates))
         recorded, recorded_candidate = _restore_recorded(
-            route, self._load_persisted().get(route), candidates
+            selection_key, self._load_persisted().get(selection_key), candidates
         )
         winner = recorded_candidate or (ranked[0] if ranked else None)
 
@@ -849,7 +925,7 @@ class ModelSelectionManager:
             tier = "quality_pass" if winner.eligible else "provisional"
             status = "active" if tier == "quality_pass" else "degraded"
             selection = SelectionRecord(
-                route=route,
+                route=selection_key,
                 selected_candidate=winner.name,
                 version=winner.version,
                 algorithm=winner.algorithm,
@@ -872,7 +948,7 @@ class ModelSelectionManager:
                 comparison_status=comparison_status,
             )
             payload = self._load_persisted()
-            payload[route] = selection.as_dict()
+            payload[selection_key] = selection.as_dict()
             self._save_persisted(payload)
 
         result = RouteSelection(
@@ -900,7 +976,7 @@ class ModelSelectionManager:
                 winner.enforcement_reason if winner is not None else "no candidate selected"
             ),
         )
-        self._route_cache[route] = result
+        self._route_cache[selection_key] = result
         return result
 
     def _selection_reason(
@@ -960,14 +1036,18 @@ class ModelSelectionManager:
 
     # ---------------------------------------------------------------- public API
 
-    def get_route_selection(self, route: str) -> SelectionRecord | None:
-        """Current persisted selection for ``route``, or ``None``."""
-        result = self.evaluate_candidates(route)
+    def get_route_selection(
+        self, route: str, *, subtype: str | None = None
+    ) -> SelectionRecord | None:
+        """Current persisted selection for ``route`` (or a PE subtype), or ``None``."""
+        result = self.evaluate_candidates(route, subtype=subtype)
         return result.selection
 
-    def get_available_candidates(self, route: str) -> tuple[CandidateEvaluation, ...]:
+    def get_available_candidates(
+        self, route: str, *, subtype: str | None = None
+    ) -> tuple[CandidateEvaluation, ...]:
         """All candidates discovered for ``route`` (eligible and ineligible)."""
-        return self.evaluate_candidates(route).candidates
+        return self.evaluate_candidates(route, subtype=subtype).candidates
 
     def get_eligible_candidates(self, route: str) -> tuple[CandidateEvaluation, ...]:
         """Eligible candidates for ``route``, ranked best first."""
@@ -1151,9 +1231,12 @@ class ModelSelectionManager:
         return selection
 
     def resolve_for_inference(
-        self, route: str
+        self, route: str, *, subtype: str | None = None
     ) -> dict[str, Any] | None:
         """Return the selected candidate's inference parameters for ``route``.
+
+        ``subtype`` scopes PE resolution to the detected architecture, so a
+        Win64 upload cannot resolve the generic route's Win32 default.
 
         Returns ``{"model_name", "model_version", "target_analyzer",
         "artifact_sha256", "schema_id", "algorithm", "evidence_class",
@@ -1162,13 +1245,13 @@ class ModelSelectionManager:
         treat ``None`` as "withhold ML" -- no silent activation. ``is_active``
         lets the invocation gate fail closed even for a recorded selection.
         """
-        sel = self.get_route_selection(route)
+        sel = self.get_route_selection(route, subtype=subtype)
         if sel is None:
             return None
         match = next(
             (
                 c
-                for c in self.get_available_candidates(route)
+                for c in self.get_available_candidates(route, subtype=subtype)
                 if c.name == sel.selected_candidate and c.version == sel.version
             ),
             None,
@@ -1197,5 +1280,9 @@ class ModelSelectionManager:
             ),
             "selection_policy_version": sel.selection_policy_version,
             "selection_reason": sel.selection_reason,
+            "selection_tier": sel.selection_tier,
+            "selection_status": sel.selection_status,
+            "comparison_status": sel.comparison_status,
+            "quality_gate_failures": list(sel.quality_gate_failures),
             "is_active": bool(match.is_active) if match else False,
         }

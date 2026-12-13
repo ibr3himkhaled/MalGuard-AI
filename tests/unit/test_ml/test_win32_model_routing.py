@@ -704,17 +704,23 @@ class TestModelMetadata:
 
 
 def _as_win64(payload: bytes) -> bytes:
-    """Rewrite the COFF machine word of a synthetic PE to AMD64.
+    """Rewrite a synthetic i386 PE in place to a coherent AMD64 PE32+ image.
 
     The integration fixtures are generated i386 images, so producing a Win64 one
-    means patching the machine field in place rather than shipping a second binary
-    fixture nothing else keeps in sync.
+    means patching the COFF machine word *and* the optional-header magic rather
+    than shipping a second binary fixture nothing else keeps in sync. Both are
+    patched because machine=AMD64 with a PE32 (0x10B) optional header is a
+    contradiction the detector refuses, correctly.
     """
     import struct
 
     e_lfanew = struct.unpack_from("<I", payload, 0x3C)[0]
-    at = e_lfanew + 4
-    return payload[:at] + struct.pack("<H", 0x8664) + payload[at + 2 :]
+    machine_at = e_lfanew + 4
+    magic_at = machine_at + 20
+    patched = bytearray(payload)
+    struct.pack_into("<H", patched, machine_at, 0x8664)  # IMAGE_FILE_MACHINE_AMD64
+    struct.pack_into("<H", patched, magic_at, 0x20B)  # PE32+ magic
+    return bytes(patched)
 
 
 def _upload(client: TestClient, name: str, payload: bytes) -> dict:

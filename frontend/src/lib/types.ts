@@ -381,6 +381,12 @@ export interface AnalysisResult {
   consistency_report: Record<string, unknown> | null
   deobfuscation?: Record<string, unknown> | null
   pe_subtype: string | null
+  pe_subtype_label?: string | null
+  ml_selected_model?: string | null
+  ml_selected_version?: string | null
+  ml_selection_route?: string | null
+  ml_selection_status?: string | null
+  ml_selection_reason?: string | null
   authenticode?: AuthenticodeEvidence | null
   ml_fallback?: {
     original_algorithm?: string

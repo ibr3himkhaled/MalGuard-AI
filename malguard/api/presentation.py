@@ -18,11 +18,16 @@ from malguard.api.schemas import (
     LocalExplanationSchema,
     RiskFindingSchema,
 )
-from malguard.common.display import static_analysis, static_analysis_label
+from malguard.common.display import (
+    selection_status_label,
+    static_analysis,
+    static_analysis_label,
+)
 from malguard.common.redaction import redact_paths
 from malguard.common.types import AnalysisResult
 from malguard.evidence.correlation import correlate
 from malguard.evidence.findings import finding_id_for
+from malguard.ml.pe_subtypes import subtype_label
 from malguard.ml.threshold import is_calibrated
 
 
@@ -84,10 +89,26 @@ def _confidence_semantics(ml) -> str | None:
     return text
 
 
+def _recorded_selection(result: AnalysisResult) -> dict | None:
+    """The selection block persisted alongside the prediction, if any.
+
+    A withheld run has no ``ml_result`` but still records which candidate the
+    selection layer named; reading it from the governance payload keeps the two
+    facts (selected vs executed) independent after a reload.
+    """
+    governance = result.ml_governance
+    if not isinstance(governance, dict):
+        return None
+    selection = governance.get("selection")
+    return selection if isinstance(selection, dict) else None
+
+
 def build_analysis_response(analysis_id: str, result: AnalysisResult) -> AnalysisResponse:
     ml = result.ml_result
     risk = result.risk_result
     static_status, static_reason = static_analysis(result)
+    selection = _recorded_selection(result)
+    is_pe = result.file_type == "pe"
 
     response = AnalysisResponse(
         analysis_id=analysis_id,
@@ -156,6 +177,16 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         error=result.error,
         ml_error=result.ml_error,
         pe_subtype=result.pe_subtype,
+        pe_subtype_label=(
+            subtype_label(result.pe_subtype)
+            if is_pe and result.pe_subtype
+            else None
+        ),
+        ml_selected_model=(selection or {}).get("selected_model"),
+        ml_selected_version=(selection or {}).get("selected_version"),
+        ml_selection_route=(selection or {}).get("route") or None,
+        ml_selection_status=selection_status_label(selection) if is_pe else None,
+        ml_selection_reason=(selection or {}).get("reason") or None,
         # Kept for API compatibility; no supported format populates it.
         format_details=None,
         # PE-only Authenticode evidence, produced once during extraction and

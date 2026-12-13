@@ -68,7 +68,7 @@ from malguard.ml.capability import InvalidActivationMetadata, ModelCapability, p
 from malguard.ml.compatibility import FileFormat, ModelCompatibility, get_compatibility
 from malguard.ml.engine import MLEngine
 from malguard.ml.model_refresh import maybe_refresh_on_generation_change
-from malguard.ml.model_selection import ModelSelectionManager
+from malguard.ml.model_selection import ModelSelectionManager, pe_route_for_subtype
 from malguard.ml.pe_routing import (
     RoutingDecision,
     RoutingOutcome,
@@ -136,6 +136,41 @@ class PESubtypeIndeterminate(UnsupportedFileType):
         )
 
 
+class PEArchitectureSelectionUnavailable(UnsupportedFileType):
+    """No central selection exists for the PE subtype that was detected.
+
+    The subtype router may name a capable candidate while the central manager
+    has nothing persisted or eligible for that architecture. Executing the
+    router's pick anyway would report a model the selection system never chose,
+    so the ML layer withholds and says which side is missing.
+    """
+
+    def __init__(self, subtype: str, route: str) -> None:
+        self.subtype = subtype
+        self.route = route
+        super().__init__(
+            "ML classification was withheld: the central selection has no "
+            f"verified candidate for the detected PE subtype '{subtype}' "
+            f"(route '{route}')."
+        )
+
+
+class PEArchitectureSelectionDisagreement(UnsupportedFileType):
+    """Central selection and subtype capability routing named different candidates."""
+
+    def __init__(self, subtype: str, route: str, selected: str, routed: str) -> None:
+        self.subtype = subtype
+        self.route = route
+        self.selected = selected
+        self.routed = routed
+        super().__init__(
+            "ML classification was withheld: the central selection for PE subtype "
+            f"'{subtype}' (route '{route}') chose {selected}, but subtype routing "
+            f"chose {routed}. Two authorities must not disagree about which model "
+            "produced a verdict."
+        )
+
+
 #: The headline of the deployment-gate refusal. A PE subtype can have a
 #: validated capability record and still be unusable, because the only model
 #: carrying it is experimental and inactive. This is that refusal and it must
@@ -178,13 +213,39 @@ class InferenceService:
     ) -> None:
         self.engine = engine or MLEngine()
         self._experimental_engine = experimental_engine
-        self.selection_manager = selection_manager or ModelSelectionManager()
+        if selection_manager is not None:
+            self.selection_manager = selection_manager
+        else:
+            # Selection must read the same registry the engine will load from.
+            # A caller that injects an isolated engine (tests, alternative
+            # deployments) would otherwise be resolved against the repository's
+            # default directory, and the two authorities could name different
+            # candidates for the same upload.
+            registry = getattr(self.engine, "registry", None)
+            extra_dirs = []
+            if experimental_engine is not None:
+                experimental_registry = getattr(experimental_engine, "registry", None)
+                if experimental_registry is not None:
+                    extra_dirs.append(experimental_registry.model_dir)
+            elif registry is not None:
+                try:
+                    extra_dirs.append(_experimental_registry(self.engine).model_dir)
+                except Exception:  # pragma: no cover - unreadable experiments dir
+                    pass
+            self.selection_manager = ModelSelectionManager(
+                model_dir=getattr(registry, "model_dir", None),
+                extra_model_dirs=extra_dirs,
+            )
         self._pe_models: list[tuple[str, ModelCapability]] | None = None
         self._last_selection: dict[str, object] = {
             "route": "",
             "selected_model": None,
             "selected_version": None,
             "algorithm": None,
+            "selection_tier": None,
+            "selection_status": "",
+            "comparison_status": None,
+            "quality_gate_failures": [],
             "enforcement_mode": "",
             "effective_enforcement_mode": "",
             "enforcement_eligible": False,
@@ -217,10 +278,28 @@ class InferenceService:
         """
         return dict(self._last_selection)
 
-    def _resolve_route_selection(self, route: str) -> dict | None:
+    def selection_for(self, subtype: str | None) -> dict[str, object] | None:
+        """Selection provenance for a detected PE subtype, independent of order.
+
+        The executor runs up to 64 analyses in parallel against one service, so
+        the last prediction's selection cannot be attributed to a given upload.
+        This recomputes the answer from the persisted selection for the subtype
+        the upload actually has.
+        """
+        route = pe_route_for_subtype(subtype)
+        if not route:
+            return None
+        resolved = self._resolve_route_selection(route, subtype=subtype)
+        return self._selection_record(resolved, route)
+
+    def _resolve_route_selection(
+        self, route: str, *, subtype: str | None = None
+    ) -> dict | None:
         """Consult the recorded selection; a resolution failure withholds ML use."""
         try:
-            return self.selection_manager.resolve_for_inference(route)
+            if subtype is None:
+                return self.selection_manager.resolve_for_inference(route)
+            return self.selection_manager.resolve_for_inference(route, subtype=subtype)
         except Exception:  # noqa: BLE001 - selection must fail closed
             logger.warning(
                 "model selection resolution failed for %r; no selected model will be enforced",
@@ -349,6 +428,44 @@ class InferenceService:
                 return bool(getattr(capability, "is_active", False))
         return False
 
+    def _selection_record(
+        self, resolved: dict | None, route: str
+    ) -> dict[str, object]:
+        """Selection provenance in one shape, without mutating request state."""
+        resolved = resolved or {}
+        return {
+            "route": route,
+            "selected_model": resolved.get("model_name"),
+            "selected_version": resolved.get("model_version"),
+            "algorithm": resolved.get("algorithm"),
+            "selection_tier": resolved.get("selection_tier"),
+            "selection_status": resolved.get("selection_status") or "",
+            "comparison_status": resolved.get("comparison_status"),
+            "quality_gate_failures": list(resolved.get("quality_gate_failures") or []),
+            "enforcement_mode": resolved.get("enforcement_mode") or "",
+            "effective_enforcement_mode": (
+                resolved.get("effective_enforcement_mode") or ""
+            ),
+            "enforcement_eligible": bool(
+                resolved.get("enforcement_eligible") is True
+            ),
+            "enforcement_reason": resolved.get("enforcement_reason") or "",
+            "enforced": False,
+            "selection_policy_version": (
+                resolved.get("selection_policy_version") or ""
+            ),
+            "selection_reason": resolved.get("selection_reason") or "",
+        }
+
+    def _remember_selection(self, resolved: dict | None, route: str) -> None:
+        """Record which candidate the *selection* decision named.
+
+        Kept separate from the executed model: when the two disagree the run is
+        withheld, and when execution never happens the selection is still
+        reported as its own fact.
+        """
+        self._last_selection = self._selection_record(resolved, route)
+
     def predict_pe(
         self,
         features: dict[str, float | int | str | bool],
@@ -367,7 +484,32 @@ class InferenceService:
         # Check for cross-process model refresh before routing
         maybe_refresh_on_generation_change(self)
         decision = route_pe(features, self.pe_models(), detection=detection)
+        subtype = decision.subtype.value
+        route = pe_route_for_subtype(subtype)
+        # The central selection is consulted for every identified subtype, not
+        # only when the router already agreed to predict: "selected" and
+        # "executed" are independent facts, and a withheld run still has to
+        # report which candidate the selection layer named.
+        resolved = (
+            self._resolve_route_selection(route, subtype=subtype) if route else None
+        )
+        self._remember_selection(resolved, route or "")
         if decision.outcome is RoutingOutcome.PREDICT:
+            routed_name, _, routed_version = (decision.model_label or "").partition(" v")
+            if resolved is None:
+                self._log_decision(decision)
+                raise PEArchitectureSelectionUnavailable(subtype, route or "")
+            if (
+                resolved.get("model_name") != routed_name
+                or str(resolved.get("model_version")) != routed_version
+            ):
+                self._log_decision(decision)
+                raise PEArchitectureSelectionDisagreement(
+                    subtype,
+                    route or "",
+                    f"{resolved.get('model_name')} v{resolved.get('model_version')}",
+                    decision.model_label or "nothing",
+                )
             if not self._is_active_pe_model(decision.model_label):
                 self._log_decision(decision)
                 raise ExperimentalCandidateInactive(decision.model_label)
@@ -614,23 +756,8 @@ class InferenceService:
         self.check(file_type, target_analyzer)
         resolved = self._resolve_route_selection(target_analyzer)
         enforced = self._may_enforce(resolved)
-        self._last_selection = {
-            "route": target_analyzer,
-            "selected_model": (resolved or {}).get("model_name"),
-            "selected_version": (resolved or {}).get("model_version"),
-            "algorithm": (resolved or {}).get("algorithm"),
-            "enforcement_mode": (resolved or {}).get("enforcement_mode") or "",
-            "effective_enforcement_mode": (
-                (resolved or {}).get("effective_enforcement_mode") or ""
-            ),
-            "enforcement_eligible": bool(
-                (resolved or {}).get("enforcement_eligible") is True
-            ),
-            "enforcement_reason": (resolved or {}).get("enforcement_reason") or "",
-            "enforced": enforced,
-            "selection_policy_version": (resolved or {}).get("selection_policy_version") or "",
-            "selection_reason": (resolved or {}).get("selection_reason") or "",
-        }
+        self._remember_selection(resolved, target_analyzer)
+        self._last_selection["enforced"] = enforced
         if enforced and resolved is not None:
             return self._apply_record_policy(
                 self.engine,

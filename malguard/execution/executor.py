@@ -283,31 +283,49 @@ class _WorkerRejection(RuntimeError):
         self.worker_error_kind = worker_error_kind or "analysis"
 
 
-def _ml_governance(ml_result) -> dict[str, Any] | None:
+def _ml_governance(
+    ml_result, selection: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
     """The ML serving policy that has no detection column.
 
     Persisted inside the observability JSON so a reload keeps the applied
     threshold, its provenance and the enforcement decision alongside the
-    prediction instead of reconstructing them from defaults.
+    prediction instead of reconstructing them from defaults. The selection
+    block is recorded even when no prediction followed: which candidate the
+    selection layer named is a separate fact from what executed.
     """
-    if ml_result is None:
-        return None
-    return {
-        "threshold": ml_result.threshold,
-        "threshold_source": ml_result.threshold_source,
-        "calibration_status": ml_result.calibration_status,
-        "enforcement_eligible": ml_result.enforcement_eligible,
-        "enforcement_reason": ml_result.enforcement_reason,
-        "configured_enforcement_mode": ml_result.configured_enforcement_mode,
-        "effective_enforcement_mode": ml_result.effective_enforcement_mode,
-        "experimental": ml_result.experimental,
-        # Report-only serving stores ``prediction=0`` as a placeholder and keeps
-        # the model's own answer in ``shadow_prediction``. Persist both so a
-        # reload can show the advisory class instead of falling back to the
-        # placeholder (or guessing it from the probability).
-        "report_only": ml_result.report_only,
-        "shadow_prediction": ml_result.shadow_prediction,
-    }
+    governance: dict[str, Any] = {}
+    if selection and selection.get("selected_model"):
+        governance["selection"] = {
+            "route": selection.get("route") or "",
+            "selected_model": selection.get("selected_model"),
+            "selected_version": selection.get("selected_version"),
+            "algorithm": selection.get("algorithm"),
+            "selection_tier": selection.get("selection_tier"),
+            "selection_status": selection.get("selection_status"),
+            "comparison_status": selection.get("comparison_status"),
+            "quality_gate_failures": selection.get("quality_gate_failures") or [],
+            "policy_version": selection.get("selection_policy_version"),
+            "reason": selection.get("selection_reason"),
+        }
+    if ml_result is not None:
+        governance.update({
+            "threshold": ml_result.threshold,
+            "threshold_source": ml_result.threshold_source,
+            "calibration_status": ml_result.calibration_status,
+            "enforcement_eligible": ml_result.enforcement_eligible,
+            "enforcement_reason": ml_result.enforcement_reason,
+            "configured_enforcement_mode": ml_result.configured_enforcement_mode,
+            "effective_enforcement_mode": ml_result.effective_enforcement_mode,
+            "experimental": ml_result.experimental,
+            # Report-only serving stores ``prediction=0`` as a placeholder and keeps
+            # the model's own answer in ``shadow_prediction``. Persist both so a
+            # reload can show the advisory class instead of falling back to the
+            # placeholder (or guessing it from the probability).
+            "report_only": ml_result.report_only,
+            "shadow_prediction": ml_result.shadow_prediction,
+        })
+    return governance or None
 
 
 def _malicious_flag(outcome: str) -> bool | None:
@@ -1014,7 +1032,12 @@ class AnalysisExecutor:
             ),
             similarity_fingerprints=result_fingerprints,
             deobfuscation=deobfuscation_result,
-            ml_governance=_ml_governance(ml_result),
+            ml_governance=_ml_governance(
+                ml_result,
+                self.inference_service.selection_for(pe_subtype)
+                if job.file_type == "pe"
+                else None,
+            ),
             system_outcome=system.outcome,
             outcome_reason=system.reason,
             outcome_evidence=list(system.findings) or None,

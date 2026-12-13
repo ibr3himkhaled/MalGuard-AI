@@ -143,7 +143,7 @@ REPORT_ONLY_NOTE = (
 
 #: Presentation-only labels. Canonical backend route IDs are never changed.
 ROUTE_DISPLAY: dict[str, tuple[str, str]] = {
-    "pe": ("Windows PE (Win32)", "Windows executables"),
+    "pe": ("Windows PE", "Windows executables"),
     "pdf": ("PDF documents", "Documents"),
     "elf": ("Linux ELF", "Executables"),
     "msi": ("Windows Installer (MSI)", "Windows executables"),
