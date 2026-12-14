@@ -42,6 +42,9 @@ from malguard.ml.pe_subtypes import (
     KERNEL_MODE_COVERAGE_GAP,
     MACHINE_32BIT_CODES,
     MACHINE_64BIT_CODES,
+    PE32_MAGIC,
+    PE32_PLUS_MAGIC,
+    PE_MAGIC_FEATURE,
     PESubtype,
     SubtypeRoutingError,
     detect_pe_subtype,
@@ -49,6 +52,7 @@ from malguard.ml.pe_subtypes import (
     parse_supported_subtypes,
     require_supported_subtype,
     subtype_capability_provenance,
+    subtype_label,
 )
 from malguard.ml.universal_schema import FEATURE_NAMES as V100_FEATURE_NAMES
 
@@ -150,6 +154,85 @@ class TestSubtypeDetection:
         detection = detect_pe_subtype(_features(machine=332.0, clr=72.0))
         assert detection.machine == 332.0
         assert detection.clr_header_size == 72.0
+
+
+class TestHeaderCoherence:
+    """Machine code and optional-header magic must not contradict each other.
+
+    Each field independently describes the architecture. A file where they
+    disagree is malformed or crafted, and picking either side would route it to
+    a model measured on a different population. The detector must refuse and
+    keep the evidence that made it refuse.
+    """
+
+    def test_pe32_plus_with_a_64_bit_machine_is_confirmed(self):
+        detection = detect_pe_subtype(
+            _features(machine=34404.0, **{PE_MAGIC_FEATURE: float(PE32_PLUS_MAGIC)})
+        )
+        assert detection.subtype is PESubtype.WIN64
+
+    def test_pe32_with_a_32_bit_machine_is_confirmed(self):
+        detection = detect_pe_subtype(
+            _features(machine=332.0, **{PE_MAGIC_FEATURE: float(PE32_MAGIC)})
+        )
+        assert detection.subtype is PESubtype.WIN32
+
+    def test_pe32_plus_with_a_32_bit_machine_is_unknown(self):
+        detection = detect_pe_subtype(
+            _features(machine=332.0, **{PE_MAGIC_FEATURE: float(PE32_PLUS_MAGIC)})
+        )
+        assert detection.subtype is PESubtype.UNKNOWN
+        assert "PE32+" in detection.reason
+        # The refusal keeps both readings so a reader can see the contradiction.
+        assert detection.machine == 332.0
+
+    def test_pe32_with_a_64_bit_machine_is_unknown(self):
+        detection = detect_pe_subtype(
+            _features(machine=34404.0, **{PE_MAGIC_FEATURE: float(PE32_MAGIC)})
+        )
+        assert detection.subtype is PESubtype.UNKNOWN
+        assert "PE32" in detection.reason
+
+    def test_a_magic_outside_the_two_defined_values_is_unknown(self):
+        detection = detect_pe_subtype(
+            _features(machine=34404.0, **{PE_MAGIC_FEATURE: float(0x999)})
+        )
+        assert detection.subtype is PESubtype.UNKNOWN
+        assert "0x10B" in detection.reason
+
+    def test_an_absent_magic_is_not_a_contradiction(self):
+        """Older feature vectors predate the magic field; they still route."""
+        assert detect_pe_subtype(_features(machine=34404.0)).subtype is PESubtype.WIN64
+        assert detect_pe_subtype(_features(machine=332.0)).subtype is PESubtype.WIN32
+
+    def test_a_zero_magic_is_treated_as_not_recorded(self):
+        detection = detect_pe_subtype(
+            _features(machine=34404.0, **{PE_MAGIC_FEATURE: 0.0})
+        )
+        assert detection.subtype is PESubtype.WIN64
+
+
+class TestSubtypeLabel:
+    """The label shown to a reader comes from the detected subtype alone."""
+
+    @pytest.mark.parametrize(
+        ("subtype", "expected"),
+        [
+            ("win32", "Win32"),
+            ("win64", "Win64"),
+            ("dotnet", ".NET"),
+            (PESubtype.WIN64, "Win64"),
+            ("unknown", "Not determined"),
+            (None, "Not determined"),
+            ("", "Not determined"),
+        ],
+    )
+    def test_labels(self, subtype, expected):
+        assert subtype_label(subtype) == expected
+
+    def test_the_generic_pe_format_is_never_labelled_win32(self):
+        """An undetected subtype is undetermined, not the default architecture."""
+        assert subtype_label(None) != "Win32"
 
 
 class TestKernelModeCoverageGap:

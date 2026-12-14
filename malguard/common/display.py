@@ -48,6 +48,33 @@ def static_analysis_label(status: str | None) -> str | None:
     return STATIC_ANALYSIS_LABELS.get(str(status or ""))
 
 
+def selection_status_label(selection: dict | None) -> str | None:
+    """Plain-language selection evidence state, or ``None`` when unrecorded.
+
+    Mirrors the frontend's route-level wording, but for one analysis. Selection
+    evidence is a different dimension from execution: a quality-approved model
+    can still be withheld, and a report-only model can score without being
+    quality-approved.
+    """
+    if not isinstance(selection, dict) or not selection.get("selected_model"):
+        return None
+    gates = selection.get("quality_gate_failures") or []
+    status = str(selection.get("selection_status") or "")
+    if status == "unavailable":
+        return "Technically unavailable"
+    if gates or status == "degraded":
+        return "Degraded (provisional)"
+    tier = selection.get("selection_tier")
+    if tier == "provisional":
+        return "Provisional"
+    comparison = selection.get("comparison_status")
+    if comparison and comparison != "comparable":
+        return "Insufficient evaluation evidence"
+    if tier == "quality_pass" and comparison == "comparable":
+        return "Quality-approved"
+    return "Provisional"
+
+
 def format_score_percent(value: float | None, digits: int = 1) -> str:
     """Format a 0..1 model score as a percentage without flattening tiny values.
 

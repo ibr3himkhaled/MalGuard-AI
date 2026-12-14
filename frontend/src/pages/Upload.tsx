@@ -22,7 +22,7 @@ import { Button } from '@/components/ui/button'
 import { DefinitionList, ErrorState, LoadingBlock, PageHeader, Panel, StatusBadge } from '@/components/common'
 import { Stagger } from '@/components/motion/Primitives'
 import { cn, formatBytes } from '@/lib/utils'
-import { enforcementSummary, fallbackSummary, selectionLabel } from '@/lib/mlDashboard'
+import { enforcementSummary, fallbackSummary } from '@/lib/mlDashboard'
 
 const POLL_INTERVAL_MS = 700
 const MAX_POLL_ATTEMPTS = 180
@@ -125,9 +125,14 @@ export default function Upload() {
     enabled: completedId !== null,
   })
   const decision = decisionDetail?.result
-  const decisionRoute = decision
-    ? (bootstrap?.capabilities.routes ?? []).find((route) =>
-        (route.display?.file_types ?? [route.file_type]).includes(decision.file_type))
+  const routes = bootstrap?.capabilities.routes ?? []
+  // Resolve by canonical route name: several routes can carry the same file
+  // type (pe vs win64), so the first file-type match is not the route used.
+  const formatRoute = decision
+    ? routes.find((route) => route.route === decision.file_type)
+    : undefined
+  const selectionRoute = decision?.ml_selection_route
+    ? routes.find((route) => route.route === decision.ml_selection_route)
     : undefined
   const fallbackText = decision ? fallbackSummary(decision) : null
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -545,18 +550,29 @@ export default function Upload() {
                     <DefinitionList
                       items={[
                         { label: 'Detected file type', value: <span className="mg-mono">{decision.file_type}</span> },
+                        ...(decision.file_type === 'pe'
+                          ? [{ label: 'Architecture', value: <span>{decision.pe_subtype_label ?? 'Not recorded'}</span> }]
+                          : []),
                         {
-                          label: 'Resolved route',
-                          value: decisionRoute
-                            ? <span>{decisionRoute.display?.name ?? decisionRoute.route}<span className="mg-mono ml-2 text-text-subtle">{decisionRoute.route}</span></span>
+                          label: 'Format route',
+                          value: formatRoute
+                            ? <span>{formatRoute.display?.name ?? formatRoute.route}<span className="mg-mono ml-2 text-text-subtle">{formatRoute.route}</span></span>
                             : <span className="mg-mono">{decision.file_type}</span>,
                         },
+                        ...(decision.ml_selection_route && decision.ml_selection_route !== decision.file_type
+                          ? [{
+                              label: 'Subtype route',
+                              value: selectionRoute
+                                ? <span>{selectionRoute.display?.name ?? selectionRoute.route}<span className="mg-mono ml-2 text-text-subtle">{selectionRoute.route}</span></span>
+                                : <span className="mg-mono">{decision.ml_selection_route}</span>,
+                            }]
+                          : []),
                         {
-                          label: 'Selected algorithm',
-                          value: <span className="mg-mono">{decision.model_name ?? '—'}{decision.model_version ? ` v${decision.model_version}` : ''}</span>,
+                          label: 'Selected model',
+                          value: <span className="mg-mono">{decision.ml_selected_model ?? 'Not recorded'}{decision.ml_selected_version ? ` v${decision.ml_selected_version}` : ''}</span>,
                         },
-                        ...(decisionRoute
-                          ? [{ label: 'Selection status', value: selectionLabel(decisionRoute) }]
+                        ...(decision.ml_selection_status
+                          ? [{ label: 'Selection status', value: decision.ml_selection_status }]
                           : []),
                         {
                           label: 'Execution status',

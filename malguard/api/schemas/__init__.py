@@ -234,6 +234,21 @@ class AnalysisResponse(BaseModel):
     #: deliberately the same value here, and the UI must read ``ml_error`` to tell
     #: them apart rather than inferring a subtype it was not given.
     pe_subtype: str | None = None
+    #: Human-readable architecture for :attr:`pe_subtype` (Win32, Win64, .NET or
+    #: "Not determined"). Derived from the detected subtype only, never from the
+    #: route name, file extension or the model that answered.
+    pe_subtype_label: str | None = None
+    #: Automatic model selection, recorded independently of execution. A run can
+    #: have selected a candidate and still withheld its score; the executed model
+    #: stays in :attr:`model_name`.
+    ml_selected_model: str | None = None
+    ml_selected_version: str | None = None
+    ml_selection_route: str | None = None
+    #: Plain-language selection state (Quality-approved, Provisional, Insufficient
+    #: evaluation evidence, ...). Selection evidence and scoring status are
+    #: separate dimensions and must not be collapsed.
+    ml_selection_status: str | None = None
+    ml_selection_reason: str | None = None
     #: Format-specific static details for formats that expose them. Currently
     #: unused by the supported formats; kept for API compatibility.
     format_details: dict[str, Any] | None = None

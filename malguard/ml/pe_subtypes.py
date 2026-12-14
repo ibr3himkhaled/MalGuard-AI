@@ -73,6 +73,8 @@ __all__ = [
     "kernel_mode_coverage_gap",
     "parse_supported_subtypes",
     "subtype_capability_provenance",
+    "subtype_label",
+    "PE_MAGIC_FEATURE",
 ]
 
 #: Subsystems that do not run in the Win32/Win64 user-mode population the PE
@@ -152,6 +154,11 @@ MACHINE_32BIT_CODES: Final[frozenset[float]] = frozenset(
 #: Feature holding the CLR Runtime Header size. See the module docstring for why
 #: this is directory 15 and not 14.
 CLR_HEADER_FEATURE: Final[str] = "dd_15_size"
+
+#: Feature holding the optional-header magic (0x10B = PE32, 0x20B = PE32+).
+PE_MAGIC_FEATURE: Final[str] = "pe_magic"
+PE32_MAGIC: Final[int] = 0x10B
+PE32_PLUS_MAGIC: Final[int] = 0x20B
 
 #: Smallest CLR header a real assembly has. The specification's header is 72
 #: bytes; anything above zero is treated as present because a handful of .NET
@@ -258,6 +265,39 @@ def detect_pe_subtype(features: Mapping[str, Any]) -> SubtypeDetection:
             ),
         )
 
+    # The optional-header magic and the COFF machine code describe the same
+    # architecture from two independent fields. When both are recorded and they
+    # contradict each other the file is malformed or unsupported: picking either
+    # side would route it to a model measured on a different population. Zero and
+    # absent both mean "not recorded", never PE32.
+    if PE_MAGIC_FEATURE in features:
+        raw_magic = features.get(PE_MAGIC_FEATURE)
+        try:
+            magic = int(float(raw_magic)) if raw_magic is not None else 0
+        except (TypeError, ValueError):
+            magic = -1
+        if magic not in (0, PE32_MAGIC, PE32_PLUS_MAGIC):
+            return SubtypeDetection(
+                PESubtype.UNKNOWN,
+                machine,
+                clr,
+                f"optional-header magic {magic} is not PE32 (0x10B) or PE32+ (0x20B)",
+            )
+        if magic == PE32_MAGIC and machine in MACHINE_64BIT_CODES:
+            return SubtypeDetection(
+                PESubtype.UNKNOWN,
+                machine,
+                clr,
+                f"machine code {machine:g} is 64-bit but the optional header is PE32",
+            )
+        if magic == PE32_PLUS_MAGIC and machine in MACHINE_32BIT_CODES:
+            return SubtypeDetection(
+                PESubtype.UNKNOWN,
+                machine,
+                clr,
+                f"machine code {machine:g} is 32-bit but the optional header is PE32+",
+            )
+
     if machine in MACHINE_64BIT_CODES:
         return SubtypeDetection(
             subtype=PESubtype.WIN64,
@@ -283,6 +323,22 @@ def detect_pe_subtype(features: Mapping[str, Any]) -> SubtypeDetection:
         f"machine code {machine:g} is neither a known 32- nor 64-bit PE type",
     )
 
+
+
+def subtype_label(subtype: "PESubtype | str | None") -> str:
+    """User-facing architecture name, derived only from a detected subtype.
+
+    The generic ``pe`` format is never labelled Win32: an unrecognised or absent
+    subtype is reported as undetermined. Kept here so the API, the dashboard and
+    the PDF presentation all read the same mapping.
+    """
+    value = subtype.value if isinstance(subtype, PESubtype) else str(subtype or "")
+    value = value.strip().lower()
+    if not value or value == "unknown":
+        return "Not determined"
+    return {"win32": "Win32", "win64": "Win64", "dotnet": ".NET"}.get(
+        value, value.replace("_", " ").capitalize()
+    )
 
 
 def detect_pe_subtype_from_path(file_path: str | Path) -> SubtypeDetection:
@@ -342,7 +398,11 @@ def detect_pe_subtype_from_path(file_path: str | Path) -> SubtypeDetection:
                 clr_size = struct.unpack_from("<I", optional, clr_size_offset)[0]
 
         return detect_pe_subtype(
-            {"machine": float(machine), CLR_HEADER_FEATURE: float(clr_size)}
+            {
+                "machine": float(machine),
+                CLR_HEADER_FEATURE: float(clr_size),
+                PE_MAGIC_FEATURE: float(magic),
+            }
         )
     except (OSError, ValueError, struct.error):
         return unknown("PE headers could not be read safely")

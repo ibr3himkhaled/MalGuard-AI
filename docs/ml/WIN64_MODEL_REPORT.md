@@ -5,6 +5,13 @@
 
 **Status: trained, evaluated, integrated, experimental, NOT production-active.**
 
+> **Serving note (2026-12):** the version registered under the `win64` route is
+> *selected* by the central manager scoped to the detected subtype, and *executed*
+> only if the subtype router also names it. The selected identity is persisted in
+> `ml_governance.selection` even when scoring is withheld; `model_name` records what
+> actually ran. A Win64 upload can never resolve the generic `pe` route's Win32
+> candidate. See `ML_CAPABILITY_AND_ROUTING.md` §11.
+
 The model is registered in `experiments/`, is `is_active: false`, and is not reachable from the
 production active-model resolution path. `models/` is byte-identical before and after this work.
 It serves Win64 PE uploads and refuses every other PE subtype with a stated reason.
