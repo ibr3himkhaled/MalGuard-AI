@@ -89,8 +89,44 @@ def test_path_traversal_name_is_recorded_but_never_extracted(tmp_path: Path) -> 
     assert {path.name for path in tmp_path.iterdir()} == before | {"traversal.apk"}
 
 
-def test_entry_budget_stops_inspection(tmp_path: Path, monkeypatch) -> None:
+def test_apk_entry_bound_is_larger_than_the_generic_archive_bound(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """An APK is not a generic archive: its own bound applies end to end."""
     monkeypatch.setattr(settings, "max_archive_entries", 3)
+    monkeypatch.setattr(settings, "max_apk_archive_entries", 10)
+    apk = _zip(
+        tmp_path / "many.apk",
+        [("AndroidManifest.xml", b"\x03\x00\x08\x00")]
+        + [(f"assets/{index}.bin", b"x") for index in range(9)],
+    )
+
+    result = inspect_apk_archive(apk)
+
+    assert result.readable is True
+    assert result.truncated is False
+    assert result.entry_count == 10
+
+
+def test_apk_detection_uses_the_apk_entry_bound(tmp_path: Path, monkeypatch) -> None:
+    from malguard.core.file_type_detector import FileTypeDetector
+
+    monkeypatch.setattr(settings, "max_archive_entries", 3)
+    monkeypatch.setattr(settings, "max_apk_archive_entries", 10)
+    apk = _zip(
+        tmp_path / "many.apk",
+        [("AndroidManifest.xml", b"\x03\x00\x08\x00")]
+        + [(f"assets/{index}.bin", b"x") for index in range(9)],
+    )
+
+    verdict = FileTypeDetector().detect(apk)
+
+    assert verdict.file_type == "apk"
+    assert verdict.valid is True
+
+
+def test_entry_budget_stops_inspection(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "max_apk_archive_entries", 3)
     apk = _zip(
         tmp_path / "many.apk",
         [(f"assets/{index}.bin", b"x") for index in range(10)],

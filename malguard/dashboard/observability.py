@@ -44,6 +44,7 @@ MAX_DIAGNOSTIC_NAMES = MAX_LISTED_NAMES
 EVIDENCE_SECTIONS = (
     "structural",
     "extraction",
+    "observations",
     "diagnostics",
     "inference",
     "risk",

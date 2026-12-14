@@ -459,6 +459,89 @@ def _identity_findings(
     return trace_state, envelope_state
 
 
+def _ml_record_findings(
+    result: Any, trace: Any, ml_result: Any, collector: _Collector
+) -> None:
+    """One prediction, one serving policy, one trace story.
+
+    The persisted governance block, the result's own ML fields and the
+    decision trace are three records of the same decision. Any disagreement
+    means one of them is stale or not from this run -- there is no field where
+    two of them may legitimately differ. A model can be advisory without being
+    ``report_only`` (experimental, effectively report-only), so the checks
+    compare the facts rather than inferring one from another.
+    """
+    if ml_result is None:
+        return
+
+    governance = getattr(result, "ml_governance", None)
+    if isinstance(governance, dict):
+        expected = {
+            "report_only": ml_result.report_only,
+            "enforcement_eligible": ml_result.enforcement_eligible,
+            "calibration_status": ml_result.calibration_status,
+            "shadow_prediction": ml_result.shadow_prediction,
+        }
+        disagreeing = [
+            key
+            for key, value in expected.items()
+            if key in governance and governance.get(key) != value
+        ]
+        if disagreeing:
+            collector.violation(
+                "ml_governance_divergence",
+                "the persisted ML serving policy disagrees with the result's "
+                f"own governance fields ({', '.join(sorted(disagreeing))}); "
+                "one of the two is stale or not from this analysis",
+            )
+
+    if trace is None:
+        return
+    from malguard.evidence.trace import EventKind, TraceStage
+
+    event = next(
+        (
+            event
+            for event in reversed(trace.events)
+            if event.stage is TraceStage.ML_PREDICTION
+            and event.kind is EventKind.COMPLETED
+        ),
+        None,
+    )
+    if event is None:
+        return
+    details = event.details
+    if (
+        "prediction" in details
+        and details.get("prediction") != ml_result.effective_prediction
+    ):
+        collector.violation(
+            "ml_prediction_divergence",
+            "the trace records a different model answer than the result "
+            "carries; at least one of them is not from this analysis",
+        )
+    status_facts = {
+        "prediction_status": (
+            "advisory" if ml_result.prediction_is_advisory else "enforced"
+        ),
+        "report_only": ml_result.report_only,
+        "enforcement_eligible": ml_result.enforcement_eligible,
+        "calibration_status": ml_result.calibration_status,
+    }
+    disagreeing = [
+        key
+        for key, value in status_facts.items()
+        if key in details and details.get(key) != value
+    ]
+    if disagreeing:
+        collector.violation(
+            "ml_prediction_status_mismatch",
+            "the trace's ML governance facts disagree with the result "
+            f"({', '.join(sorted(disagreeing))}); a prediction cannot be "
+            "advisory in one record and enforced in the other",
+        )
+
+
 def check_consistency(
     result: Any, analysis_id: str | None = None
 ) -> ConsistencyReport:
@@ -570,6 +653,9 @@ def check_consistency(
                 "was dropped explicitly",
             )
 
+    # -- ML records: result, policy and trace are one decision ---------------
+    _ml_record_findings(result, trace, ml_result, collector)
+
     # -- evidence envelope ----------------------------------------------------
     sections = _sections_of(result, collector)
     if sections and analysis_id is not None:
@@ -626,6 +712,31 @@ def check_consistency(
                 "recording missing contract keys or an extraction error",
             )
         _check_extraction_integrity(extraction, features, collector)
+
+    # -- model input contract ------------------------------------------------
+    if isinstance(extraction, dict) and ml_result is not None:
+        extraction_contract = extraction.get("contract_id")
+        model_contract = getattr(ml_result, "feature_schema_id", None)
+        feature_count = getattr(ml_result, "feature_count", None)
+        observed_count = extraction.get("observed_count")
+        if (
+            extraction_contract
+            and model_contract
+            and extraction_contract == model_contract
+            and isinstance(feature_count, int)
+            and isinstance(observed_count, int)
+            and feature_count != observed_count
+        ):
+            # Compared only when both records name the same contract. The APK
+            # model consumes a 4,556-feature LAMDA contract while the generic
+            # extraction envelope records a 231-feature one; those are two
+            # different representations, not a contradiction.
+            collector.violation(
+                "model_input_contract_divergence",
+                "the extraction envelope and the model claim the same feature "
+                f"contract but declare different feature counts "
+                f"({observed_count} observed, {feature_count} model inputs)",
+            )
 
     # -- structural status description ----------------------------------------
     if isinstance(structural, dict):

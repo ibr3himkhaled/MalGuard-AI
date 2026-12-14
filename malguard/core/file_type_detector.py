@@ -213,9 +213,12 @@ class FileTypeDetector:
         ``source`` is a path or a seekable byte stream. Only the ZIP central
         directory is read; nothing is extracted or executed.
         """
+        from config.settings import settings
         from malguard.security.limits import inspect_zip_metadata
 
-        if inspect_zip_metadata(source).truncated:
+        if inspect_zip_metadata(
+            source, max_entries=settings.max_apk_archive_entries
+        ).truncated:
             # The structure cannot be confirmed inside the metadata budget, so
             # it is not promoted to APK; it stays an archive.
             return FileType.ARCHIVE

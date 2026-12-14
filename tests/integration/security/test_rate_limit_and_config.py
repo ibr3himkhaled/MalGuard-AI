@@ -195,6 +195,9 @@ class TestRateLimiting:
         # hardened Settings defaults (SEC-008, SEC-009, M5, SEC-20).
         assert shipped.cookie_secure is True
         assert shipped.max_archive_entries <= 1_000
+        # The APK exception is bounded too; it is larger than the generic
+        # archive budget, not unbounded.
+        assert 1_000 < shipped.max_apk_archive_entries <= 10_000
         assert shipped.max_decompression_ratio <= 20
         assert shipped.quarantine_malicious is False
 

@@ -173,6 +173,7 @@ Enforced by the application, not by the kernel:
 | Upload size | 200 MB | `MALGUARD_MAX_UPLOAD_SIZE_MB` |
 | Archive nesting depth | 5 | `MALGUARD_MAX_ARCHIVE_DEPTH` |
 | Archive entry count | 1,000 | `MALGUARD_MAX_ARCHIVE_ENTRIES` |
+| APK entry count | 5,000 | `MALGUARD_MAX_APK_ARCHIVE_ENTRIES` |
 | Total extracted size | 512 MB | `MALGUARD_MAX_TOTAL_EXTRACTED_MB` |
 | Decompression ratio | 20× | `MALGUARD_MAX_DECOMPRESSION_RATIO` |
 | Archive time budget | 15 s | `MALGUARD_ARCHIVE_TIME_BUDGET_SECONDS` |

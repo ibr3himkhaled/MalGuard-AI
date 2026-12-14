@@ -100,6 +100,7 @@ Archives were the largest unbounded-work vector. `ArchiveBudget`
 | Budget | Setting | Default |
 | --- | --- | --- |
 | Entry count | `max_archive_entries` | 1 000 |
+| APK entry count | `max_apk_archive_entries` | 5 000 |
 | Total uncompressed bytes | `max_total_extracted_mb` | 512 MB |
 | Wall-clock | `archive_time_budget_seconds` | 15 s |
 | Inspection depth | `max_archive_depth` | 5 (explicitly checked) |

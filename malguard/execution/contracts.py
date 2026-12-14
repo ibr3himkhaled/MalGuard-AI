@@ -31,6 +31,7 @@ LIMIT_KEYS: tuple[str, ...] = (
     "max_archive_depth",
     "max_decompression_ratio",
     "max_archive_entries",
+    "max_apk_archive_entries",
     "max_total_extracted_mb",
     "max_zip_central_directory_bytes",
     "archive_time_budget_seconds",

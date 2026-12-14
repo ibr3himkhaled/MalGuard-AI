@@ -79,6 +79,15 @@ class ModelExplanation:
     report_only: bool = False
     #: ``advisory`` when the prediction was recorded without enforcement authority.
     prediction_status: str | None = None
+    #: The governance decision that explains :attr:`prediction_status`. A
+    #: prediction can be advisory with ``report_only = False`` (an experimental
+    #: model served in an effectively report-only mode), so these facts are
+    #: reported beside the serving flag instead of being inferred from it.
+    enforcement_eligible: bool | None = None
+    enforcement_reason: str | None = None
+    configured_enforcement_mode: str | None = None
+    effective_enforcement_mode: str | None = None
+    calibration_status: str | None = None
     #: Probability of the malicious (positive) class, in ``[0, 1]``.
     positive_class_score: float | None = None
     #: Legacy alias of :attr:`positive_class_score`.
@@ -109,6 +118,11 @@ class ModelExplanation:
             "shadow_prediction": self.shadow_prediction,
             "report_only": self.report_only,
             "prediction_status": self.prediction_status,
+            "enforcement_eligible": self.enforcement_eligible,
+            "enforcement_reason": self.enforcement_reason,
+            "configured_enforcement_mode": self.configured_enforcement_mode,
+            "effective_enforcement_mode": self.effective_enforcement_mode,
+            "calibration_status": self.calibration_status,
             "positive_class_score": self.positive_class_score,
             "raw_score": self.raw_score,
             "threshold": self.threshold,
@@ -223,6 +237,17 @@ class ModelExplainer:
             "report_only": report_only,
             "prediction_status": (
                 "advisory" if report_only or not eligible else "enforced"
+            ),
+            "enforcement_eligible": eligible,
+            "enforcement_reason": getattr(ml_result, "enforcement_reason", None) or None,
+            "configured_enforcement_mode": (
+                getattr(ml_result, "configured_enforcement_mode", None) or None
+            ),
+            "effective_enforcement_mode": (
+                getattr(ml_result, "effective_enforcement_mode", None) or None
+            ),
+            "calibration_status": (
+                getattr(ml_result, "calibration_status", None) or None
             ),
         }
 

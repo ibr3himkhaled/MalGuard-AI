@@ -154,10 +154,18 @@ def _bounded_crc_checks(
 
 
 def validate_zip_container(
-    path: Path, file_type: str = "zip"
+    path: Path, file_type: str = "zip", *, max_entries: int | None = None
 ) -> StructuralValidationResult:
-    """Zip-container-level checks (no Android semantics)."""
+    """Zip-container-level checks (no Android semantics).
+
+    ``max_entries`` defaults to the generic archive budget. The APK caller
+    passes its own ceiling: a real package carries thousands of resource
+    entries, and the generic budget would call a normal APK unreadable.
+    """
     validator_id = _validator_id("zip_container")
+    limit_entries = (
+        settings.max_archive_entries if max_entries is None else max_entries
+    )
     try:
         try:
             zf = zipfile.ZipFile(path)
@@ -206,13 +214,13 @@ def validate_zip_container(
             )
 
             # -- bounds, checked before any byte decompression ----------------
-            if len(names) > settings.max_archive_entries:
+            if len(names) > limit_entries:
                 checks.append(
                     CheckOutcome(
                         "entry_count_within_bounds",
                         False,
                         f"{len(names)} entries exceed the configured "
-                        f"{settings.max_archive_entries}-entry bound",
+                        f"{limit_entries}-entry bound",
                     )
                 )
             else:
@@ -221,7 +229,7 @@ def validate_zip_container(
                         "entry_count_within_bounds",
                         True,
                         f"{len(names)} entries within the "
-                        f"{settings.max_archive_entries}-entry bound",
+                        f"{limit_entries}-entry bound",
                     )
                 )
 
@@ -450,7 +458,12 @@ def validate_apk(path: Path) -> StructuralValidationResult:
             reason=f"file could not be opened: {type(exc).__name__}",
         )
 
-    container = validate_zip_container(path)
+    container = validate_zip_container(
+        path,
+        max_entries=getattr(
+            settings, "max_apk_archive_entries", settings.max_archive_entries
+        ),
+    )
     if container.status is not StructuralStatus.VALIDATED:
         # Container failure is package failure; carry the honest evidence.
         if container.status is StructuralStatus.INVALID:

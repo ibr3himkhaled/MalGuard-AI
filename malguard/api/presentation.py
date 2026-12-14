@@ -186,7 +186,7 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         ml_selected_model=(selection or {}).get("selected_model"),
         ml_selected_version=(selection or {}).get("selected_version"),
         ml_selection_route=(selection or {}).get("route") or None,
-        ml_selection_status=selection_status_label(selection) if is_pe else None,
+        ml_selection_status=selection_status_label(selection),
         ml_selection_reason=(selection or {}).get("reason") or None,
         # Kept for API compatibility; no supported format populates it.
         format_details=None,

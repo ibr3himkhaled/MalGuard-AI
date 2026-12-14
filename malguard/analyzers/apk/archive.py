@@ -156,7 +156,9 @@ def inspect_apk_archive(file_path: Path) -> ApkArchiveInspection:
     except OSError:
         return ApkArchiveInspection(reason="file could not be statted")
 
-    metadata = inspect_zip_metadata(file_path)
+    metadata = inspect_zip_metadata(
+        file_path, max_entries=settings.max_apk_archive_entries
+    )
     if metadata.error:
         return ApkArchiveInspection(
             readable=False, reason=f"central directory: {metadata.error}"
@@ -169,7 +171,9 @@ def inspect_apk_archive(file_path: Path) -> ApkArchiveInspection:
         )
 
     result = ApkArchiveInspection(readable=True)
-    budget = ArchiveBudget(raw_size)
+    budget = ArchiveBudget(
+        raw_size, max_entries=settings.max_apk_archive_entries
+    )
     entropies: list[float] = []
     sampled_total = 0
     manifest: bytes | None = None
