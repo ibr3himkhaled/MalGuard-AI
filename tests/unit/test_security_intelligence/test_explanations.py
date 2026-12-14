@@ -23,6 +23,9 @@ class _MLResult:
     confidence: float = 0.87
     threshold: float = 0.5
     local_explanation: LocalExplanation | None = None
+    shadow_prediction: int | None = None
+    report_only: bool = False
+    enforcement_eligible: bool = True
 
 
 def test_verified_local_explanation_is_adapted_without_invention() -> None:
@@ -38,10 +41,54 @@ def test_verified_local_explanation_is_adapted_without_invention() -> None:
 
     assert result.available is True
     assert result.method == "shap"
+    assert result.prediction == 1
+    assert result.stored_prediction == 1
+    assert result.prediction_status == "enforced"
+    # Probability and SHAP base value are different scales; never interchanged.
+    assert result.positive_class_score == 0.87
+    assert result.base_value == 0.12
+    assert result.reference_output == 0.42
+    assert result.unit == "log_odds"
     assert result.baseline_prediction == 0.12
     assert [a.feature_name for a in result.top_positive] == ["entropy"]
     assert [a.feature_name for a in result.top_negative] == ["num_sections"]
     assert result.top_positive[0].contribution == 0.5
+
+
+def test_report_only_explanation_reports_the_model_answer_not_the_placeholder() -> None:
+    explanation = LocalExplanation(
+        method="shap",
+        base_value=18.58,
+        contributions=(("entropy", 0.5),),
+        total_contribution=0.5,
+        reference_output=19.08,
+        verified=True,
+    )
+    result = ModelExplainer().explain_ml_result(
+        _MLResult(
+            prediction=0,
+            shadow_prediction=1,
+            report_only=True,
+            enforcement_eligible=False,
+            local_explanation=explanation,
+        )
+    )
+
+    assert result.prediction == 1  # the model's answer
+    assert result.stored_prediction == 0  # enforcement-safe persisted value
+    assert result.shadow_prediction == 1
+    assert result.report_only is True
+    assert result.prediction_status == "advisory"
+
+
+def test_report_only_without_a_shadow_prediction_stays_unrecorded() -> None:
+    result = ModelExplainer().explain_ml_result(
+        _MLResult(prediction=0, shadow_prediction=None, report_only=True)
+    )
+
+    assert result.prediction is None  # never guessed from the score
+    assert result.stored_prediction == 0
+    assert result.prediction_status == "advisory"
 
 
 def test_feature_values_reach_the_attribution() -> None:

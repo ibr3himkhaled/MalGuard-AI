@@ -111,7 +111,7 @@ class TestModelScoresLabelledRows:
             AnalysisExecutor()
             .inference_service.engine.registry.get_active_for_analyzer("pdf")
         )
-        threshold = AnalysisExecutor._legacy_threshold(
+        threshold, _source = AnalysisExecutor._legacy_threshold(
             Path(active.file_path).with_suffix(".json")
         )
         assert threshold is not None

@@ -85,6 +85,34 @@ versions disagree, the presentation says the schema and the model are out of
 agreement rather than rendering a feature-importance chart that was computed
 against a schema the active model never expected.
 
+### Report-only predictions
+
+Some dedicated document models are declared `report_only`. Their answer is
+recorded but cannot set the system verdict, so the detection row stores an
+enforcement-safe `0`. That stored value is not the model's answer, and it is
+never allowed to stand where a prediction belongs.
+
+- `ml_prediction` is the model's **actual** prediction and always agrees with
+  `ml_predicted_class`. It is `None` only when no prediction was recorded; it
+  is never inferred from `ml_confidence`.
+- `ml_stored_prediction` is the enforcement-safe value persisted in the
+  detection row. For report-only serving this is the `0` placeholder.
+- `ml_prediction_status` is `advisory` for report-only serving and `enforced`
+  when the prediction was allowed to become the system verdict.
+- The model explanation mirrors the split with `prediction`,
+  `stored_prediction`, `shadow_prediction`, `report_only` and
+  `prediction_status`. Its `positive_class_score` is the malicious-class
+  probability; `base_value` and `reference_output` are SHAP values on `unit`
+  (`log_odds` for tree and linear models), never probabilities.
+  `raw_score` and `baseline_prediction` survive only as legacy aliases of the
+  two accurately named fields.
+- The decision trace's `ml_prediction` event records the same split, so a
+  reloaded analysis can reconstruct the advisory answer without re-running
+  inference.
+
+No consumer may present the stored placeholder as the model's prediction, and
+no component may derive a class from the score alone.
+
 ## Persistence agreement: `model_signal` vs `model_output`
 
 M10 found a latent production bug rather than a cosmetic one.

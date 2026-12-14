@@ -165,6 +165,7 @@ class TestRoutingAndSafeRefusals:
         assert done["model_name"] == expected_name
         assert done["model_version"] == expected_version
         assert done["ml_prediction"] == 0
+        assert done["ml_stored_prediction"] == 0
 
 
 @requires_model_artifacts
@@ -201,7 +202,12 @@ class TestVbaPlusTwelveProportionality:
         assert "not a verdict of malicious behaviour" in finding["description"]
         # The dedicated DOCM candidate scored it in report-only mode: the score
         # is real, the enforcement is withheld, and the API says which model.
-        assert done["ml_prediction"] == 0
+        # ``ml_prediction`` is the model's actual (advisory) answer; the stored
+        # enforcement-safe placeholder stays visible as a separate field.
+        assert done["ml_prediction"] == 1
+        assert done["ml_predicted_class"] == "malicious"
+        assert done["ml_prediction_status"] == "advisory"
+        assert done["ml_stored_prediction"] == 0
         assert done["model_name"] == selected_model("docm_ooxml")[0]
         assert done["ml_error"] is None
     def test_vba_only_detail_page_states_evidence_and_report_only_model(

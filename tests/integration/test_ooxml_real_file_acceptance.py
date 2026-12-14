@@ -161,12 +161,16 @@ class TestMacroFixtureIsObservationOnly:
         assert breakdown[0]["severity"] == "medium"
         assert "not a verdict of malicious behaviour" in breakdown[0]["description"]
         # The dedicated DOCM candidate scored it. It is active in report-only
-        # mode, so the stored prediction stays 0 and the would-be verdict is
-        # carried in the shadow field that the API does not expose.
+        # mode: the API publishes the model's actual (advisory) answer while
+        # the enforcement-safe stored value stays visible and non-enforcing.
         expected_name, expected_version = selected_model("docm_ooxml")
         assert done["model_name"] == expected_name
         assert done["model_version"] == expected_version
-        assert done["ml_prediction"] == 0
+        assert done["ml_prediction"] == 1
+        assert done["ml_predicted_class"] == "malicious"
+        assert done["ml_prediction_status"] == "advisory"
+        assert done["ml_stored_prediction"] == 0
+        assert done["ml_enforcement_eligible"] is False
         assert done["ml_error"] is None
         assert "report-only" in done["risk_score_basis"]
 

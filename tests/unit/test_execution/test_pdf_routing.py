@@ -124,7 +124,7 @@ def test_thresholdless_pdf_model_is_withheld_fail_closed(
         except Exception:
             return real_threshold(sp)
         if str(meta.get("name") or "") == model_name:
-            return None
+            return None, ""
         return real_threshold(sp)
 
     monkeypatch.setattr(AnalysisExecutor, "_legacy_threshold", staticmethod(_no_threshold))

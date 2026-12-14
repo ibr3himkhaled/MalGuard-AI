@@ -178,3 +178,35 @@ def test_missing_active_model_raises_model_not_found() -> None:
     engine = MLEngine(registry=_FakeRegistry(None))
     with pytest.raises(ModelNotFound):
         engine.predict({"alpha": 1.0}, target_analyzer="universal")
+
+
+def test_confidence_follows_the_estimator_positive_class_column() -> None:
+    """``classes_`` decides which probability column is the malicious class."""
+
+    class _ReorderedModel(_FakeModel):
+        classes_ = np.array([1, 0])
+
+        def predict_proba(self, vector):
+            return np.array([[0.9, 0.1]])
+
+    model = _ReorderedModel(["alpha", "beta"])
+    engine = MLEngine(registry=_FakeRegistry(model))
+
+    result = engine.predict({"alpha": 1.0, "beta": 2.0}, target_analyzer="universal")
+
+    # Column 0 is class 1 here, so a naive column-1 read would publish 0.1.
+    assert result.confidence == pytest.approx(0.9)
+
+
+def test_non_binary_class_labels_are_refused_not_guessed() -> None:
+    class _MultiClassModel(_FakeModel):
+        classes_ = np.array([1, 2])
+
+    model = _MultiClassModel(["alpha", "beta"])
+    engine = MLEngine(registry=_FakeRegistry(model))
+
+    with pytest.raises(FeatureSchemaMismatch) as excinfo:
+        engine.predict({"alpha": 1.0, "beta": 2.0}, target_analyzer="universal")
+
+    assert "classes" in str(excinfo.value)
+    assert model.predict_calls == 0
