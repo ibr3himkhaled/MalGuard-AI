@@ -696,9 +696,9 @@ def check_consistency(
         # ``COMPLETE`` is defined by the extraction contract as "every contract
         # key is present, and no required key was default-filled". Optional
         # keys that are present but policy-filled are recorded separately and
-        # are allowed (the 68 ``bent_*`` PE-contract defaults are the shipped
-        # example). Only a missing key or an extraction error contradicts the
-        # claim and is an overstatement.
+        # are allowed (optional PE-contract defaults such as overlay_* on a
+        # file without an overlay are the shipped example). Only a missing key
+        # or an extraction error contradicts the claim and is an overstatement.
         missing_or_error = bool(
             extraction.get("defaulted_names")
             or extraction.get("unavailable_names")

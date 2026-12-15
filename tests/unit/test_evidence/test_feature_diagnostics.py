@@ -162,9 +162,9 @@ class TestCoverage:
         assert restored.policy_filled_detail == report.policy_filled_detail
 
     def test_out_of_contract_policy_fill_is_not_a_model_input_fill(self) -> None:
-        # The PE analyzer records 68 ``bent_*`` defaults for the 373-column
-        # Win32 contract while a Win64 model reads the 2,568 EMBER columns.
-        # Those fills are present values, but not fills of this model input.
+        # The PE analyzer records optional defaults for the 373-column Win32
+        # contract while a Win64 model reads the 2,568 EMBER columns. Those
+        # fills are present values, but not fills of this model input.
         contract = SimpleNamespace(
             required_keys=("alpha",),
             optional_keys=("beta",),

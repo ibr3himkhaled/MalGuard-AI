@@ -39,9 +39,8 @@ class ExtensionCapability:
     parser: str
     evidence_kinds: tuple[str, ...]
     evidence_note: str
-    #: Registered ``target_analyzer`` routes permitted to score this file
-    #: type. Verified against ``MODEL_COMPATIBILITY`` by tests; never a
-    #: hand-written availability claim.
+    #: Central routes permitted to score this file type. Verified against the
+    #: route tables by tests; never a hand-written availability claim.
     ml_routes: tuple[str, ...] = ()
     recognition: str = _RECOGNITION
     ml_selection: str = _SELECTION
@@ -190,13 +189,14 @@ _APK = ExtensionCapability(
 #: same route name the executor passes as ``target_analyzer`` and the contract
 #: registry keys on, so the matrix cannot claim a model that does not exist.
 ML_ROUTES_BY_EXTENSION: dict[str, tuple[str, ...]] = {
-    ".exe": ("win64",),
-    ".dll": ("win64",),
-    ".sys": ("win64",),
-    ".scr": ("win64",),
-    ".cpl": ("win64",),
-    ".ocx": ("win64",),
-    ".com": ("win64",),
+    # PE subtypes resolve through PE_SUBTYPE_ROUTES: win32/.NET -> pe, win64 -> win64.
+    ".exe": ("pe", "win64"),
+    ".dll": ("pe", "win64"),
+    ".sys": ("pe", "win64"),
+    ".scr": ("pe", "win64"),
+    ".cpl": ("pe", "win64"),
+    ".ocx": ("pe", "win64"),
+    ".com": ("pe", "win64"),
     ".ps1": ("script",),
     ".bat": ("script",),
     ".cmd": ("script",),

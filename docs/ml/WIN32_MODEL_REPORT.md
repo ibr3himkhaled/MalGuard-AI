@@ -316,10 +316,19 @@ rather than whatever pefile happens to emit.
 
 | Section | Contract features | Status | Effect |
 |---|---:|---|---|
-| `byteentropy` | 68 | **not reproducible** | 1.07% of verdicts moved; F1 0.97971 vs 0.97927 |
+| `byteentropy` | 68 | **reproducible — corrected by the Win32 PE feature coverage audit** | Previously emitted as empty and zero-filled; now reconstructed from bytes as thrember's 16×16 windowed histogram. Historical cost measurement: 1.07% of verdicts moved; F1 0.97971 vs 0.97927 |
 | `strings.string_counts` | 16 | partial | 7 of 76 dictionary name-patterns omitted; `unique_str_count` importance 0.000322, outside the top 50 |
 | `richheader` | 3 | partial | header dwords not byte-identical; 0.24% of verdicts moved |
 | `pefilewarnings` | 2 | **version dependent** | not independently measurable here |
+
+> **Correction (Win32 PE feature coverage audit).** The claims in this section that the
+> corpus stores only vectors and that `byteentropy` is not reproducible are wrong. The raw
+> EMBER2024 corpus records contain the 256-element `byteentropy` arrays, and those arrays
+> were verified against thrember's windowed algorithm; the raw-to-feature mapping is
+> reproducible and `malguard/analyzers/pe/raw_record.py` now emits it. The earlier omission
+> was a defect in MalGuard's extractor, not an inherent limitation. See
+> [`../reports/WIN32_PE_FEATURE_COVERAGE_INVESTIGATION.md`](../reports/WIN32_PE_FEATURE_COVERAGE_INVESTIGATION.md).
+> The rest of this section is retained as the pre-correction record.
 
 ### `byteentropy` — declared omission, not fabrication
 

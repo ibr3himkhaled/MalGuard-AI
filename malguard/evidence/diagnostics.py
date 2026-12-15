@@ -403,10 +403,10 @@ def diagnose_features(
         # features; intersect with the vector so a stale/corrupt record cannot
         # claim a fill for a value that is not present. A fill is also only a
         # *model-input* fill when the name belongs to the contract the routed
-        # model reads: the PE analyzer records 68 optional ``bent_*`` defaults
-        # for the 373-column Win32 contract, while a Win64 model reads the
-        # 2,568 EMBER columns. Subtracting those out-of-contract names used to
-        # report 2,500 measured inputs for a fully observed 2,568-column vector.
+        # model reads: the PE analyzer records optional defaults from the
+        # 373-column PE contract while a Win64 model reads the 2,568 EMBER
+        # columns. Subtracting those out-of-contract names used to report 2,500
+        # measured inputs for a fully observed 2,568-column vector.
         #
         # The two collectors are read in order so the reason travels with the
         # name: a contract optional-key fill is the routed model's own
