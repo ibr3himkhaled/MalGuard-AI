@@ -105,8 +105,16 @@ class ApkArchiveInspection:
             "truncated": self.truncated,
             "reason": self.reason,
             "entry_count": self.entry_count,
+            # Entries actually inspected (walked) for this report. Equal to
+            # ``entry_count`` unless a safety budget stopped the walk early.
+            "inspected_entry_count": len(self.entries),
             "reported_entry_count": min(len(self.entries), MAX_REPORTED_ENTRIES),
+            # ``entries_truncated`` is the historical name for "the detailed
+            # listing was cut by the reporting cap". ``truncated`` above means
+            # the archive itself could not be fully inspected. Keep both apart.
             "entries_truncated": len(self.entries) > MAX_REPORTED_ENTRIES,
+            "evidence_listing_limit": MAX_REPORTED_ENTRIES,
+            "evidence_listing_truncated": len(self.entries) > MAX_REPORTED_ENTRIES,
             "total_uncompressed": self.total_uncompressed,
             "entries": [
                 entry.to_dict()

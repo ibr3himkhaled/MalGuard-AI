@@ -3097,6 +3097,16 @@ class AnalysisExecutor:
                     "calibration_status": ml_result.calibration_status,
                     "enforcement_eligible": ml_result.enforcement_eligible,
                     "enforcement_reason": ml_result.enforcement_reason,
+                    # The configured mode is what the artifact asked for; the
+                    # effective mode is what governance actually allowed. Both
+                    # are recorded so a bare ``report_only`` (the shadow-serving
+                    # flag) is never read as the governance decision.
+                    "configured_enforcement_mode": (
+                        ml_result.configured_enforcement_mode or None
+                    ),
+                    "effective_enforcement_mode": (
+                        ml_result.effective_enforcement_mode or None
+                    ),
                 }
             )
         if ml_result is not None and getattr(ml_result, "fallback", None):
