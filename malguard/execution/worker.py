@@ -354,6 +354,19 @@ def _apk_result(
             "selected APK artifact hash mismatch: expected "
             f"{expected[:16]}..., got {handle.artifact_sha256[:16]}..."
         )
+    selected_name = str(inference.get("model_name") or "")
+    selected_version = str(inference.get("model_version") or "")
+    if not selected_name or not selected_version:
+        raise ApkModelLoadError(
+            "selected candidate identity is missing from the central selection; "
+            "refusing to score with an unnamed model"
+        )
+    if handle.model_name != selected_name or handle.version != selected_version:
+        raise ApkModelLoadError(
+            "selected candidate mismatch: the selection named "
+            f"{selected_name} v{selected_version}, "
+            f"but the loaded candidate is {handle.model_label}"
+        )
     return ApkInferenceService(model_handle=handle).analyze(path).as_dict()
 
 

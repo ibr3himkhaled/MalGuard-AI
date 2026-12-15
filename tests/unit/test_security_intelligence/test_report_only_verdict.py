@@ -61,7 +61,7 @@ class ReportOnlyVerdictTests(unittest.TestCase):
                 for factor in assessment.baseline_breakdown
             )
         )
-        self.assertTrue(assessment.report_only)
+        self.assertTrue(assessment.model_advisory)
         self.assertEqual(assessment.model_confidence, 0.9)
         self.assertEqual(assessment.model_name, "candidate_model")
         self.assertTrue(any("report-only" in lim for lim in assessment.limitations))
@@ -75,7 +75,7 @@ class ReportOnlyVerdictTests(unittest.TestCase):
         self.assertEqual(assessment.enforcement_state, "advisory")
         self.assertEqual(assessment.baseline_score, STATIC_ONLY_SCORE)
         self.assertEqual(assessment.combined_score, STATIC_ONLY_COMBINED)
-        self.assertTrue(assessment.report_only)
+        self.assertTrue(assessment.model_advisory)
         self.assertTrue(any("report-only" in lim for lim in assessment.limitations))
 
     def test_enforcing_positive_prediction_is_reported_as_enforced(self) -> None:
@@ -88,7 +88,7 @@ class ReportOnlyVerdictTests(unittest.TestCase):
         self.assertEqual(assessment.baseline_score, 29.5)
         self.assertEqual(assessment.combined_score, 17.7)
         self.assertEqual(assessment.enforcement_state, "enforced")
-        self.assertFalse(assessment.report_only)
+        self.assertFalse(assessment.model_advisory)
         self.assertFalse(any("report-only" in lim for lim in assessment.limitations))
         model_factors = [
             factor
@@ -122,7 +122,7 @@ class ReportOnlyVerdictTests(unittest.TestCase):
 
         self.assertEqual(assessment.baseline_score, 30.0)
         self.assertEqual(assessment.enforcement_state, "advisory")
-        self.assertTrue(assessment.report_only)
+        self.assertTrue(assessment.model_advisory)
         self.assertTrue(any("advisory" in lim for lim in assessment.limitations))
         self.assertIn("/40", assessment.score_basis)
 
@@ -133,7 +133,7 @@ class ReportOnlyVerdictTests(unittest.TestCase):
         self.assertEqual(assessment.baseline_score, STATIC_ONLY_SCORE)
         self.assertEqual(assessment.combined_score, STATIC_ONLY_COMBINED)
         self.assertIsNone(assessment.model_confidence)
-        self.assertFalse(assessment.report_only)
+        self.assertFalse(assessment.model_advisory)
         self.assertFalse(
             any(
                 factor.get("evidence") == "model_signal"
@@ -173,13 +173,13 @@ class ReportOnlyVerdictTests(unittest.TestCase):
         assessment = self.engine.assess(FEATURES, None, model_state="withheld")
 
         self.assertEqual(assessment.enforcement_state, "withheld")
-        self.assertFalse(assessment.report_only)
+        self.assertFalse(assessment.model_advisory)
 
     def test_unavailable_model_is_not_reported_as_enforcement(self) -> None:
         assessment = self.engine.assess(FEATURES, None, model_state="unavailable")
 
         self.assertEqual(assessment.enforcement_state, "unavailable")
-        self.assertFalse(assessment.report_only)
+        self.assertFalse(assessment.model_advisory)
 
 
 if __name__ == "__main__":

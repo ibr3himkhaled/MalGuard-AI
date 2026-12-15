@@ -242,6 +242,8 @@ def test_analyzer_exposes_structured_permissions_and_declares_extensions(tmp_pat
     assert features["target_sdk"] == 33
     assert features["permission_count"] == 2
     assert features["dangerous_permissions"] == 1
+    assert features["declared_dangerous_count"] == 1
+    assert features["risk_eligible_dangerous_count"] == 1
     names = [record["name"] for record in features["permission_details"]]
     assert names == ["android.permission.CAMERA", "com.vendor.permission.SPECIAL"]
     assert features["permission_details"][1]["custom"] is True
@@ -535,3 +537,7 @@ def test_extraction_does_not_count_a_deprecated_request_as_effective(
     )
     assert features["dangerous_permissions"] == 1
     assert features["dangerous_permission_unbounded"] == 1
+    # Two platform-dangerous declarations, one of which is ineffective for
+    # this SDK range and therefore not a risk-scoring input.
+    assert features["declared_dangerous_count"] == 2
+    assert features["risk_eligible_dangerous_count"] == 1

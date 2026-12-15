@@ -430,7 +430,7 @@ def test_no_model_result_never_claims_enforcement() -> None:
     assessment = ExtendedRiskEngine().assess({}, None, baseline_risk_result=_baseline())
 
     assert assessment.enforcement_state == "not_invoked"
-    assert assessment.report_only is False
+    assert assessment.model_advisory is False
 
 
 def test_analysis_complete_requires_structural_validation_not_just_engines() -> None:

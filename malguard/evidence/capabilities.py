@@ -49,7 +49,7 @@ class ExtensionCapability:
 
     @property
     def ml_availability(self) -> str:
-        return f"dedicated route(s): {', '.join(self.ml_routes)}"
+        return f"central model route(s): {', '.join(self.ml_routes)}"
 
     def as_dict(self) -> dict[str, object]:
         return {

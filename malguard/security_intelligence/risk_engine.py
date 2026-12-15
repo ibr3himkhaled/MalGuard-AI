@@ -106,7 +106,9 @@ class ExtendedRiskAssessment:
     model_confidence: float | None = None
     model_name: str | None = None
     model_version: str | None = None
-    report_only: bool = False
+    #: True when the model result was advisory (not enforced). Distinct from
+    #: ``MLResult.report_only``, which is the narrow shadow-serving flag.
+    model_advisory: bool = False
     #: ``enforced`` / ``advisory`` / ``not_invoked`` / ``unavailable`` /
     #: ``withheld``. A missing model result is never reported as enforcement.
     enforcement_state: str = "not_invoked"
@@ -301,7 +303,7 @@ class ExtendedRiskEngine:
                 "configured engines completed"
             )
 
-        report_only = bool(
+        model_advisory = bool(
             ml_result is not None
             and (
                 ml_result.report_only
@@ -316,7 +318,7 @@ class ExtendedRiskEngine:
             if ml_result is None:
                 model_state = "not_invoked"
             else:
-                model_state = "advisory" if report_only else "enforced"
+                model_state = "advisory" if model_advisory else "enforced"
         enforcement_state = model_state
 
         return ExtendedRiskAssessment(
@@ -343,7 +345,7 @@ class ExtendedRiskEngine:
             model_confidence=ml_result.confidence if ml_result else None,
             model_name=ml_result.model_name if ml_result else None,
             model_version=ml_result.model_version if ml_result else None,
-            report_only=report_only,
+            model_advisory=model_advisory,
             enforcement_state=enforcement_state,
             analysis_complete=bool(coverage_states.get("analysis_complete")),
             scoring_evidence_ids=scoring_ids,
@@ -527,7 +529,7 @@ class ExtendedRiskEngine:
             "model_confidence": assessment.model_confidence,
             "model_name": assessment.model_name,
             "model_version": assessment.model_version,
-            "report_only": assessment.report_only,
+            "model_advisory": assessment.model_advisory,
             "enforcement_state": assessment.enforcement_state,
             "analysis_complete": assessment.analysis_complete,
             "scoring_evidence_ids": assessment.scoring_evidence_ids,
