@@ -22,11 +22,9 @@ from typing import Any
 
 import numpy as np
 
-from malguard.ml.document_malware_schema import FEATURE_NAMES as _DOC_SCHEMA_NAMES
-
-# The CIC matrix has the 88-column canonical document vector; the live schema
-# adds ``document_type_code``, which the analyzer supplies at inference time.
-DOC_FEATURE_NAMES = tuple(_DOC_SCHEMA_NAMES[:88])
+from malguard.ml.document_malware_schema import (
+    MEASURED_FEATURE_NAMES as DOC_FEATURE_NAMES,
+)
 from malguard.ml.ember_elf_features import (
     EMBER_ELF_FEATURE_NAMES,
     detect_elf,
@@ -103,11 +101,33 @@ def _write(route: str, rows: list[tuple[str, int, list[float]]], names: tuple[st
     print(f"[{route}] {target.name}: {X.shape} split={[len(p) for p in parts.values()]} labels={dist}")
 
 
+def _load_cic_matrix(feat: Path) -> tuple[list[str], np.ndarray]:
+    """Load the CIC feature matrix, refusing one that does not name its columns.
+
+    A model consumes this matrix positionally, so a permuted column is a silent
+    feature-semantics corruption. The matrix must therefore carry the contract
+    order it was built with; an unnamed or differently ordered matrix is an
+    error, not something to relabel.
+    """
+    with np.load(feat / "document_malware_features.npz", allow_pickle=False) as z:
+        if "feature_names" not in z:
+            raise ValueError(
+                "document_malware_features.npz carries no feature_names; "
+                "column order cannot be verified against the contract"
+            )
+        names = tuple(str(n) for n in z["feature_names"])
+        if names != tuple(DOC_FEATURE_NAMES):
+            raise ValueError(
+                "document_malware_features.npz columns are not the 88-feature "
+                f"contract order (first mismatch: "
+                f"{next((a for a, b in zip(names, DOC_FEATURE_NAMES) if a != b), 'length')})"
+            )
+        return [str(v) for v in z["sha256"]], np.asarray(z["X"])
+
+
 def _cic(route: str, fmt: str) -> None:
     feat = ROOT / "experiments/cic_trap4phish_2025/features"
-    with np.load(feat / "document_malware_features.npz", allow_pickle=False) as z:
-        hashes = [str(v) for v in z["sha256"]]
-        matrix = np.asarray(z["X"])
+    hashes, matrix = _load_cic_matrix(feat)
     rows_by_hash: dict[str, int] = {h: i for i, h in enumerate(hashes)}
     labels: dict[str, int] = {}
     with (feat / "feature_rows.csv").open(encoding="utf-8", errors="replace") as handle:
