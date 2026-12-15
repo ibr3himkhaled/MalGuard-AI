@@ -183,6 +183,42 @@ def test_present_project_without_a_parser_is_present_but_incomplete(
     assert extraction.incomplete_reason
 
 
+def test_engine_records_a_missing_parser_as_parser_unavailable(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(vba, "_load_parser", _parser_unavailable)
+    monkeypatch.setattr(vba, "_ooxml_vba_project_present", lambda _path: True)
+
+    result = DeobfuscationEngine().deobfuscate_file(
+        _office_file(tmp_path), file_type="ooxml"
+    )
+
+    assert result is not None
+    assert result.status is DeobfuscationStatus.FAILED
+    assert result.vba_inspection == "parser_unavailable"
+
+
+def test_engine_keeps_incomplete_when_the_parser_ran_without_source(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        vba,
+        "extract_ooxml_vba",
+        lambda _path: vba.VbaExtraction(
+            macros_present=True,
+            incomplete_reason="VBA project detected but no macro source was extracted",
+            inspected=True,
+        ),
+    )
+
+    result = DeobfuscationEngine().deobfuscate_file(
+        _office_file(tmp_path), file_type="ooxml"
+    )
+
+    assert result is not None
+    assert result.vba_inspection == "incomplete"
+
+
 def test_uninspectable_package_still_reports_incomplete(
     tmp_path: Path, monkeypatch
 ) -> None:

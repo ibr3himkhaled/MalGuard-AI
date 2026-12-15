@@ -352,6 +352,7 @@ export function MacroEvidencePanel({ result }: { result: AnalysisResult }) {
   if (!deob) return <NotRecorded integration="Macro evidence" />
   const language = typeof deob.detected_language === 'string' ? deob.detected_language : null
   const status = String(deob.status ?? '')
+  const inspection = typeof deob.vba_inspection === 'string' ? deob.vba_inspection : null
   const errors = stringList(deob.errors)
   const confirmed = language === 'vba'
   const incomplete = !confirmed && status === 'failed'
@@ -363,7 +364,18 @@ export function MacroEvidencePanel({ result }: { result: AnalysisResult }) {
         items={[
           { label: 'Macro evidence', value: <StatusBadge tone={tone}>{text}</StatusBadge> },
           ...(status
-            ? [{ label: 'Inspection status', value: <span className="mg-mono">{capitalize(status)}</span> }]
+            ? [
+                {
+                  label: 'Inspection status',
+                  value: (
+                    <span className="mg-mono">
+                      {inspection === 'parser_unavailable'
+                        ? 'Unavailable'
+                        : capitalize(inspection ?? status)}
+                    </span>
+                  ),
+                },
+              ]
             : []),
         ]}
       />

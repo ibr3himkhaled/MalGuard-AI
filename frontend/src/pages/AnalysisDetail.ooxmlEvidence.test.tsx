@@ -99,6 +99,28 @@ describe('MacroEvidencePanel', () => {
     expect(screen.getByText(/VBA parser library is unavailable/)).toBeInTheDocument()
   })
 
+  it('reports an unavailable parser instead of a failed inspection', () => {
+    render(
+      <MacroEvidencePanel
+        result={officeResult({
+          deobfuscation: {
+            status: 'failed',
+            vba_inspection: 'parser_unavailable',
+            detected_language: 'vba',
+            errors: [
+              'VBA project is present in the package but its source could not be inspected: VBA parser library is unavailable',
+            ],
+          },
+        })}
+      />,
+    )
+
+    expect(screen.getByText('VBA project confirmed')).toBeInTheDocument()
+    expect(screen.getByText('Unavailable')).toBeInTheDocument()
+    expect(screen.queryByText('Failed')).not.toBeInTheDocument()
+    expect(screen.getByText(/VBA parser library is unavailable/)).toBeInTheDocument()
+  })
+
   it('reports a package with no VBA project without claiming a language', () => {
     render(
       <MacroEvidencePanel

@@ -195,7 +195,11 @@ class DeobfuscationEngine:
         result.vba_inspection = "inspected"
         if extraction.incomplete_reason:
             result.status = DeobfuscationStatus.FAILED
-            result.vba_inspection = "incomplete"
+            # A parser that never ran is a missing dependency, not a partial
+            # reading of the project: the record must say which one happened.
+            result.vba_inspection = (
+                "incomplete" if extraction.inspected else "parser_unavailable"
+            )
             result.errors.append(extraction.incomplete_reason)
             result.processing_ms = (time.monotonic() - start) * 1000
             return result
