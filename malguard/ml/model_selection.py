@@ -1024,11 +1024,18 @@ class ModelSelectionManager:
             if winner.eligible
             else "Tier 2 provisional (quality gate not passed)"
         )
-        basis = (
-            f"automatic {tier_text} winner among {len(ranked)} executable "
-            f"same-route candidates ({metric_text}); ranked by tier, comparable "
-            "evidence, evidence strength, MCC then recall/FPR/precision/AUC"
-        )
+        if len(ranked) == 1:
+            basis = (
+                f"automatic {tier_text} selection of the only executable "
+                f"same-route candidate ({metric_text}); ranked by tier, comparable "
+                "evidence, evidence strength, MCC then recall/FPR/precision/AUC"
+            )
+        else:
+            basis = (
+                f"automatic {tier_text} winner among {len(ranked)} executable "
+                f"same-route candidates ({metric_text}); ranked by tier, comparable "
+                "evidence, evidence strength, MCC then recall/FPR/precision/AUC"
+            )
         if comparison_status != "comparable":
             basis += (
                 "; insufficient evidence to establish a genuine performance "

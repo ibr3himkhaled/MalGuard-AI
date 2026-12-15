@@ -48,6 +48,9 @@ CANDIDATE_DISPLAY_NAMES: dict[str, str] = {
     "elf_random_forest_unified_candidate": "linux_candidate_v1.0.0",
     "msi_candidate": "windows installer_candidate_v2.0.0",
     "gzip_random_forest_unified_candidate": "archives_candidate_v3.0.0",
+    # Canonical APK candidate id (sidecar name); the versioned artifact label
+    # is kept for records written before the identity was unified.
+    "apk_candidate": "android_candidate_v3.0.0",
     "apk_candidate_v0.3.0": "android_candidate_v3.0.0",
 }
 

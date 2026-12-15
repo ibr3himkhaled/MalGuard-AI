@@ -30,6 +30,8 @@ APK_STATIC_FEATURE_NAMES: frozenset[str] = frozenset(
         "apk_entropy_basis",
         "dangerous_permission_unbounded",
         "dangerous_permissions",
+        "declared_dangerous_count",
+        "risk_eligible_dangerous_count",
         "has_dex",
         "has_native_code",
         "min_sdk",
@@ -96,6 +98,10 @@ def extract_apk_features(
         "target_sdk": 0,
         "apk_container_entropy": 0.0,
         "apk_archive": None,
+        # Appended after the existing entries so the file's mypy ratchet
+        # entries (which are keyed by dict entry index) do not shift.
+        "declared_dangerous_count": 0,
+        "risk_eligible_dangerous_count": 0,
     }
 
     archive = inspect_apk_archive(file_path)
@@ -169,6 +175,8 @@ def extract_apk_features(
 _PERMISSION_DEFAULT_NAMES = (
     "num_permissions",
     "dangerous_permissions",
+    "declared_dangerous_count",
+    "risk_eligible_dangerous_count",
     "permission_count",
     "permission_details",
     "dangerous_permission_unbounded",
@@ -256,11 +264,17 @@ def _set_permission_features(
     ]
     features["permission_count"] = len(records)
     features["num_permissions"] = len(records)
-    # Count by platform level, not by registry membership: a normal permission
-    # is never a dangerous one.
-    features["dangerous_permissions"] = sum(
+    # Two separate facts: the platform's raw dangerous classification (which
+    # includes permissions that grant nothing for this SDK range) and the
+    # subset that is a risk-scoring input. ``dangerous_permissions`` keeps its
+    # historical meaning -- the risk-eligible count -- for the model contract.
+    features["declared_dangerous_count"] = sum(
+        1 for record in records if record.dangerous
+    )
+    features["risk_eligible_dangerous_count"] = sum(
         1 for record in records if record.risk_category == "dangerous_runtime"
     )
+    features["dangerous_permissions"] = features["risk_eligible_dangerous_count"]
     # A dangerous runtime permission with no maxSdkVersion is declared for the
     # whole supported SDK range. Inverting the set is the exact statement, not
     # a guess about what the app does with it.

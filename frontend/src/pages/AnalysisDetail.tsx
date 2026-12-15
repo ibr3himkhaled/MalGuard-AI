@@ -611,6 +611,8 @@ const APK_OBSERVATION_KEYS = [
   'num_permissions',
   'permission_count',
   'dangerous_permissions',
+  'declared_dangerous_count',
+  'risk_eligible_dangerous_count',
   'dangerous_permission_unbounded',
   'num_activities',
   'num_services',
@@ -652,6 +654,8 @@ export function ApkEvidencePanel({
   const counts = [
     'num_permissions',
     'dangerous_permissions',
+    'declared_dangerous_count',
+    'risk_eligible_dangerous_count',
     'num_activities',
     'num_services',
     'num_receivers',

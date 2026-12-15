@@ -108,13 +108,18 @@ class ApkModelHandle:
 
     @property
     def model_name(self) -> str:
-        # Derived from the reviewed sidecar so a new pinned release does not
-        # need an execution-path edit.
-        return f"{self.sidecar.get('name') or 'apk_candidate'}_v{self.version}"
+        # The candidate is named by its reviewed sidecar; the version is a
+        # separate field. The artifact filename is provenance, not identity.
+        return str(self.sidecar.get("name") or "apk_candidate")
 
     @property
     def model_label(self) -> str:
         return f"{self.model_name} v{self.version}"
+
+    @property
+    def artifact_label(self) -> str:
+        """The artifact filename stem, kept separate from the candidate id."""
+        return self.artifact_path.stem
 
     @property
     def artifact_profile(self) -> str | None:
@@ -166,6 +171,7 @@ class ApkModelHandle:
             "model_name": self.model_name,
             "model_version": self.version,
             "model_label": self.model_label,
+            "artifact_label": self.artifact_label,
             "artifact_sha256": self.artifact_sha256,
             "sidecar_sha256": self.sidecar_sha256,
             "threshold": self.threshold,

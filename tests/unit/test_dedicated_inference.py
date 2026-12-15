@@ -56,7 +56,7 @@ def test_apk_capability_is_dedicated_with_verified_artifact():
     assert cap.state == "dedicated"
     assert cap.configured is True
     assert cap.artifact_verified is True
-    assert cap.model_name == "apk_candidate_v0.3.0"
+    assert cap.model_name == "apk_candidate"
     assert cap.model_version == "0.3.0"
     assert cap.algorithm == "XGBoost"
     assert cap.experimental is True
@@ -70,7 +70,7 @@ def test_apk_capability_reports_model_and_version():
     cap = apk_capability()
     assert cap is not None
     assert cap.ml_candidate if hasattr(cap, "ml_candidate") else True
-    assert cap.model_name == "apk_candidate_v0.3.0"
+    assert cap.model_name == "apk_candidate"
     assert cap.model_version == "0.3.0"
 
 

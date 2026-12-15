@@ -335,6 +335,7 @@ def _ml_governance(
             "policy_version": selection.get("policy_version")
             or selection.get("selection_policy_version"),
             "reason": selection.get("reason") or selection.get("selection_reason"),
+            "artifact_sha256": selection.get("artifact_sha256"),
         }
     if ml_result is not None:
         governance.update({
@@ -759,6 +760,7 @@ class AnalysisExecutor:
                 ml_result, ml_error, ml_outcome = self._predict(
                     features, job.file_type, job.file_name, job.storage_path,
                     worker_enrichment=worker_enrichment,
+                    apk_selection=apk_selection,
                 )
             inference_duration = time.monotonic() - inference_start
             self._record_ml_outcome(trace, ml_outcome, ml_result, ml_error)
@@ -1260,6 +1262,7 @@ class AnalysisExecutor:
         storage_path: str | None = None,
         *,
         worker_enrichment: dict[str, Any] | None = None,
+        apk_selection: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score the upload, then attach the effective enforcement decision.
 
@@ -1274,6 +1277,7 @@ class AnalysisExecutor:
             file_name,
             storage_path,
             worker_enrichment=worker_enrichment,
+            apk_selection=apk_selection,
         )
         result = self._govern_ml_result(result)
         # Mandatory fail-safe: an identity that is still ambiguous after
@@ -1400,6 +1404,7 @@ class AnalysisExecutor:
         storage_path: str | None = None,
         *,
         worker_enrichment: dict[str, Any] | None = None,
+        apk_selection: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score the upload, or record why ML declined to.
 
@@ -1437,6 +1442,7 @@ class AnalysisExecutor:
             return self._predict_apk(
                 storage_path, file_name,
                 apk_payload=apk_payload if isinstance(apk_payload, dict) else None,
+                apk_selection=apk_selection,
             )
         if file_type == "script":
             return self._predict_script(storage_path, file_name)
@@ -1605,6 +1611,7 @@ class AnalysisExecutor:
         file_name: str,
         *,
         apk_payload: dict[str, Any] | None = None,
+        apk_selection: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score an APK upload from the worker-supervised inference result.
 
@@ -1629,13 +1636,42 @@ class AnalysisExecutor:
         status = str(apk_payload.get("status") or "failed")
         prediction = apk_payload.get("prediction")
         if status == "completed" and prediction != "Inconclusive":
+            # A prediction is only an execution of the selected candidate when
+            # both name the same identity. The artifact label belongs to the
+            # selection's provenance, not to the model that answered.
+            selected_name = str((apk_selection or {}).get("model_name") or "")
+            selected_version = str((apk_selection or {}).get("model_version") or "")
+            if not selected_name or not selected_version:
+                logger.info(
+                    "APK analysis has no central selection; withholding ML: %s",
+                    file_name,
+                )
+                return (
+                    None,
+                    "APK analysis has no central selection record for the "
+                    "executed candidate",
+                    "withheld",
+                )
+            executed_name = str(apk_payload.get("model") or "")
+            executed_version = str(apk_payload.get("model_version") or "")
+            if executed_name != selected_name or executed_version != selected_version:
+                reason = (
+                    f"executed APK candidate {executed_name or 'unknown'} "
+                    f"v{executed_version or 'unknown'} does not match the "
+                    f"selected candidate {selected_name} v{selected_version}"
+                )
+                logger.info(
+                    "APK candidate identity mismatch for %s: %s", file_name, reason
+                )
+                return None, reason, "withheld"
+
             from malguard.common.types import MLResult
 
             ml_result = MLResult(
                 prediction=1 if prediction == "Suspicious" else 0,
                 confidence=apk_payload.get("probability"),
-                model_name=apk_payload.get("model"),
-                model_version=apk_payload.get("model_version"),
+                model_name=selected_name,
+                model_version=selected_version,
                 feature_importance={},
                 feature_importance_kind="unknown",
                 feature_importance_scope="global",

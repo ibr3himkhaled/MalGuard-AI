@@ -98,6 +98,10 @@ def test_selection_is_provisional_and_resolves_the_discovered_artifact(
     assert any(
         "recall" in failure for failure in result.selection.quality_gate_failures
     )
+    # One candidate is a selection, not a contest: say so instead of calling
+    # a single executable candidate a "winner among 1".
+    assert "only executable same-route candidate" in result.selection.selection_reason
+    assert "winner among 1" not in result.selection.selection_reason
 
     resolved = manager.resolve_for_inference("apk")
     assert resolved is not None

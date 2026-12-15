@@ -321,7 +321,7 @@ class TestRealFileRegression:
         assert submitted["file_type"] == "apk"
         assert done["status"] == "completed"
         assert done["ml_prediction"] is not None
-        assert done["model_name"] == "apk_candidate_v0.3.0"
+        assert done["model_name"] == "apk_candidate"
 
     def test_real_pe_scores_with_the_active_subtype_candidate(
         self, client
