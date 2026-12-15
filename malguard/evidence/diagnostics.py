@@ -115,6 +115,8 @@ class FeatureDiagnosticsReport:
     #: unexpected contract violation. They are never part of the model input.
     extended_count: int = 0
     extended_names: tuple[str, ...] = ()
+    #: True when ``extended_names`` is a sample of ``extended_count`` names.
+    extended_names_truncated: bool = False
     #: Present names whose numeric value came from a policy default rather than
     #: a measurement (extraction provenance ``default_value_names`` and
     #: ``contract_default_value_names``). They look like observations in the
@@ -162,6 +164,7 @@ class FeatureDiagnosticsReport:
             "unexpected_names": list(self.unexpected_names),
             "extended_count": self.extended_count,
             "extended_names": list(self.extended_names),
+            "extended_names_truncated": self.extended_names_truncated,
             "policy_filled_count": self.policy_filled_count,
             "policy_filled_names": list(self.policy_filled),
             "policy_filled_detail": {
@@ -215,6 +218,9 @@ class FeatureDiagnosticsReport:
                 unexpected_names=tuple(data.get("unexpected_names", ())),
                 extended_count=int(data.get("extended_count", 0)),
                 extended_names=tuple(data.get("extended_names", ())),
+                extended_names_truncated=bool(
+                    data.get("extended_names_truncated", False)
+                ),
                 policy_filled_count=int(data.get("policy_filled_count", 0)),
                 policy_filled=tuple(data.get("policy_filled_names", ())),
                 policy_filled_detail={
@@ -451,6 +457,10 @@ def diagnose_features(
         unexpected_names=tuple(_bounded(unexpected)),
         extended_count=len(extended),
         extended_names=tuple(_bounded(extended)),
+        # ``extended_names`` is a bounded sample; the count is exact. Without
+        # this flag a reader sees "24 extended" beside 20 names and cannot tell
+        # whether four are missing or the count is wrong.
+        extended_names_truncated=len(extended) > MAX_LISTED_NAMES,
         policy_filled_count=len(policy_filled),
         policy_filled=tuple(_bounded(policy_filled)),
         policy_filled_detail=policy_filled_detail,
