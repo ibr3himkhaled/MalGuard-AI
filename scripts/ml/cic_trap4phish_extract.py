@@ -46,7 +46,7 @@ from malguard.ml.document_malware_features import (  # noqa: E402
     extract_document_malware_features,
 )
 from malguard.ml.document_malware_schema import (  # noqa: E402
-    REQUIRED_KEYS,
+    MEASURED_FEATURE_NAMES,
 )
 from repro.html_static_features import (  # noqa: E402
     FEATURE_NAMES as HTML_FEATURE_NAMES,
@@ -64,11 +64,23 @@ REPORT_JSON = OUT_DIR / "feature_extraction_report.json"
 #: Extraction schema id this run pins (from the schema module itself).
 MAX_READ_BYTES = 64 * 1024 * 1024  # refuse to buffer pathological samples
 
+#: Column order of the written matrix. It must be the contract's order, never a
+#: set order: a model consumes the matrix positionally, so ``list(REQUIRED_KEYS)``
+#: (a frozenset) silently permuted every column and trained
+#: ``legacy_office_lightgbm_unified_candidate v1.0.0`` on the wrong feature at
+#: every index. The order is persisted in the npz so consumers can verify it.
+FEATURE_ORDER: tuple[str, ...] = tuple(MEASURED_FEATURE_NAMES)
+
 SUBTYPE_BY_EXT = {
     ".doc": "doc", ".docx": "docx", ".docm": "docx",
     ".xls": "xls", ".xlsx": "xlsx", ".xlsm": "xlsx",
     ".pdf": "pdf", ".html": "html", ".htm": "html",
 }
+
+
+def feature_vector(feats: dict[str, float]) -> np.ndarray:
+    """One extractor output as a row in ``FEATURE_ORDER`` (the contract order)."""
+    return np.array([feats[k] for k in FEATURE_ORDER], dtype=np.float64)
 
 
 def main() -> int:
@@ -86,7 +98,8 @@ def main() -> int:
     zero_vector_samples: list[str] = []
     t_extract = 0.0
 
-    feature_names = list(REQUIRED_KEYS)  # 88 measured keys; document_type_code is trainer-encoded
+    # Contract order; document_type_code is trainer-encoded.
+    feature_names = list(FEATURE_ORDER)
     for i, row in enumerate(rows):
         sha = row["sha256"]
         status = row["validation_status"]
@@ -112,7 +125,7 @@ def main() -> int:
             raw = path.read_bytes()
             feats = extract_document_malware_features(raw)
             t_extract += time.perf_counter() - t0
-            vec = np.array([feats[k] for k in feature_names], dtype=np.float64)
+            vec = feature_vector(feats)
             if not np.isfinite(vec).all():
                 raise ValueError("non-finite feature value")
             vectors[sha] = vec
@@ -145,7 +158,12 @@ def main() -> int:
 
     keys = list(vectors.keys())
     matrix = np.stack([vectors[k] for k in keys]) if keys else np.zeros((0, len(feature_names)))
-    np.savez_compressed(VECTORS_NPZ, sha256=np.array(keys), X=matrix)
+    np.savez_compressed(
+        VECTORS_NPZ,
+        sha256=np.array(keys),
+        X=matrix,
+        feature_names=np.asarray(feature_names),
+    )
     html_keys = list(html_vectors.keys())
     html_matrix = np.stack([html_vectors[k] for k in html_keys]) if html_keys else np.zeros((0, len(HTML_FEATURE_NAMES)))
     np.savez_compressed(HTML_VECTORS_NPZ, sha256=np.array(html_keys), X=html_matrix)
