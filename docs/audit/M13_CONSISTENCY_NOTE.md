@@ -82,7 +82,9 @@ Severity semantics:
   (e.g. `maliciousness_without_model`, `failed_with_features`,
   `stale_trace`, `stale_evidence`, `evidence_section_divergence`,
   `extraction_overstated`, `verdict_event_mismatch`,
-  `ml_completed_without_result`).
+  `ml_completed_without_result`, `ml_governance_divergence`,
+  `ml_prediction_divergence`, `ml_prediction_status_mismatch`,
+  `model_input_contract_divergence`).
 * `warning` — a documented degradation or missing record
   (`ml_withheld_static_only`, `structural_not_validated`,
   `trace_absent_for_completed`, `evidence_absent_for_completed`,

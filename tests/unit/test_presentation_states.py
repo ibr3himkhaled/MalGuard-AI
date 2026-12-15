@@ -169,6 +169,38 @@ def test_tiny_nonzero_scores_are_not_flattened_to_zero() -> None:
     assert format_score_percent(None) == "—"
 
 
+def test_evidence_shaping_keeps_extraction_observations() -> None:
+    from malguard.dashboard.observability import render_safe_evidence
+
+    shaped = render_safe_evidence(
+        {
+            "evidence_version": "1",
+            "analysis_id": "apk-observations",
+            "sections": {
+                "observations": {
+                    "recorded": True,
+                    "content": {
+                        "observations_version": "1",
+                        "source": "extraction_observations",
+                        "values": {
+                            "permission_manifest_parsed": True,
+                            "declared_permissions": ["android.permission.CAMERA"],
+                        },
+                    },
+                }
+            },
+        }
+    )
+
+    assert shaped is not None
+    section = shaped["sections"]["observations"]
+    assert section["recorded"] is True
+    assert section["content"]["values"]["permission_manifest_parsed"] is True
+    assert section["content"]["values"]["declared_permissions"] == [
+        "android.permission.CAMERA"
+    ]
+
+
 def test_diagnostics_shaping_keeps_counts_and_affected_names() -> None:
     from malguard.dashboard.observability import render_safe_diagnostics
 

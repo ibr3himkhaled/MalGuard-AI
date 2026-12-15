@@ -72,8 +72,19 @@ class _BoundedSettings:
     """Test stand-in: same policy constants, patchable (the real settings
     carries a computed property for the byte ceiling)."""
 
-    def __init__(self, entries: int = 10_000, ratio: int = 100, total: int = 512 * 1024 * 1024):
+    def __init__(
+        self,
+        entries: int = 10_000,
+        ratio: int = 100,
+        total: int = 512 * 1024 * 1024,
+        apk_entries: int | None = None,
+    ):
         self.max_archive_entries = entries
+        # Defaults to the generic bound so tests that do not care about the
+        # APK exception see the old behaviour.
+        self.max_apk_archive_entries = (
+            entries if apk_entries is None else apk_entries
+        )
         self.max_decompression_ratio = ratio
         self.max_total_extracted_bytes = total
 
@@ -152,6 +163,26 @@ class TestZipContainerLevel:
         assert result.status is StructuralStatus.INVALID
         bound = next(c for c in result.checks if c.name == "entry_count_within_bounds")
         assert not bound.passed
+
+    def test_apk_package_validation_uses_the_apk_entry_bound(
+        self, apk_file, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The generic ZIP bound stays 1,000; a real APK has its own budget."""
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("AndroidManifest.xml", _axml())
+            for index in range(9):
+                zf.writestr(f"assets/{index}.bin", b"x")
+        target = apk_file(buf.getvalue())
+        monkeypatch.setattr(
+            apk_module, "settings", _BoundedSettings(entries=3, apk_entries=10)
+        )
+
+        container = validate_zip_container(target)
+        assert container.status is StructuralStatus.INVALID
+
+        result = validate_apk(target)
+        assert result.status is StructuralStatus.VALIDATED
 
     def test_decompression_ratio_bound_reuses_existing_policy(
         self, apk_file, monkeypatch: pytest.MonkeyPatch

@@ -111,7 +111,7 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
             label: 'Executed candidate identity',
             value: <span className="mg-mono">{candidate}</span>,
           },
-          ...(result.file_type === 'pe'
+          ...(result.file_type === 'pe' || result.file_type === 'apk'
             ? [
                 {
                   label: 'Selected candidate',

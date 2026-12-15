@@ -315,18 +315,26 @@ def _ml_governance(
     selection layer named is a separate fact from what executed.
     """
     governance: dict[str, Any] = {}
-    if selection and selection.get("selected_model"):
+    # The APK route hands over the raw ``resolve_for_inference`` shape
+    # (``model_name``/``model_version``), while the PE path hands over the
+    # already-normalized selection record. Both name the same facts.
+    selected_model = (selection or {}).get("selected_model") or (
+        selection or {}
+    ).get("model_name")
+    if selection and selected_model:
         governance["selection"] = {
-            "route": selection.get("route") or "",
-            "selected_model": selection.get("selected_model"),
-            "selected_version": selection.get("selected_version"),
+            "route": selection.get("route") or selection.get("target_analyzer") or "",
+            "selected_model": selected_model,
+            "selected_version": selection.get("selected_version")
+            or selection.get("model_version"),
             "algorithm": selection.get("algorithm"),
             "selection_tier": selection.get("selection_tier"),
             "selection_status": selection.get("selection_status"),
             "comparison_status": selection.get("comparison_status"),
             "quality_gate_failures": selection.get("quality_gate_failures") or [],
-            "policy_version": selection.get("selection_policy_version"),
-            "reason": selection.get("selection_reason"),
+            "policy_version": selection.get("policy_version")
+            or selection.get("selection_policy_version"),
+            "reason": selection.get("reason") or selection.get("selection_reason"),
         }
     if ml_result is not None:
         governance.update({
@@ -690,6 +698,7 @@ class AnalysisExecutor:
         pe_subtype: str | None = None
         deobfuscation_result: dict[str, Any] | None = None
         worker_enrichment: dict[str, Any] | None = None
+        apk_selection: dict[str, Any] | None = None
         result_fingerprints = None
         try:
             trace.record(
@@ -705,11 +714,15 @@ class AnalysisExecutor:
             if isinstance(self._pool, WorkerPool):
                 # Only the real pool understands the enrichment extension;
                 # injected doubles keep the original two-argument contract.
+                # The resolved selection is retained: the worker loads exactly
+                # this artifact, and the selection is a separate persisted fact
+                # from the executed identity.
+                apk_selection = self._apk_inference_for(job)
                 outcome = self._pool.run_job(
                     job,
                     self._stage_collector(stages),
                     enrich=True,
-                    inference=self._apk_inference_for(job),
+                    inference=apk_selection,
                 )
             else:
                 outcome = self._pool.run_job(job, self._stage_collector(stages))
@@ -1054,9 +1067,11 @@ class AnalysisExecutor:
             deobfuscation=deobfuscation_result,
             ml_governance=_ml_governance(
                 ml_result,
-                self.inference_service.selection_for(pe_subtype)
-                if job.file_type == "pe"
-                else None,
+                (
+                    self.inference_service.selection_for(pe_subtype)
+                    if job.file_type == "pe"
+                    else apk_selection
+                ),
             ),
             system_outcome=system.outcome,
             outcome_reason=system.reason,

@@ -177,6 +177,11 @@ class Settings(BaseSettings):
 
     # --- M4: archive inspection budgets (truncating, never unbounded) ---
     max_archive_entries: int = 1_000
+    #: An APK is a ZIP container but not a generic archive: a real package
+    #: carries thousands of resource entries. The generic 1,000-entry budget
+    #: would misclassify a normal APK as an unreadable archive, so the APK
+    #: path gets its own budget instead of weakening the archive bound.
+    max_apk_archive_entries: int = 5_000
     max_total_extracted_mb: int = 512
     archive_time_budget_seconds: float = 15.0
 

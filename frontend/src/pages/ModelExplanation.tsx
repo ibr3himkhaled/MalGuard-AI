@@ -123,8 +123,14 @@ function PredictionPanel({ workspace }: { workspace: AnalysisWorkspace }) {
           ['Predicted class', result.ml_predicted_class ?? 'not available'],
           [
             'Stored prediction',
-            result.ml_prediction_status === 'advisory'
-              ? `${result.ml_stored_prediction ?? 'not recorded'} (report-only placeholder)`
+            // Report-only serving stores 0 while the model's answer is
+            // malicious. An advisory APK candidate is not report-only: its
+            // stored value is the model's own answer and must not be labelled
+            // a placeholder.
+            result.ml_prediction_status === 'advisory' &&
+            result.ml_predicted_class === 'malicious' &&
+            result.ml_stored_prediction === 0
+              ? `${result.ml_stored_prediction} (report-only placeholder)`
               : (result.ml_stored_prediction ?? 'not recorded'),
           ],
           ['Malicious-class score', formatPercent(result.ml_confidence)],

@@ -381,8 +381,14 @@ class ArchiveBudget:
     produce a complete-looking number.
     """
 
-    def __init__(self, raw_size: int) -> None:
+    def __init__(self, raw_size: int, *, max_entries: int | None = None) -> None:
         self.raw_size = raw_size
+        # Resolved at construction from the live settings so a test or an
+        # operator tuning the bound is honoured; the generic archive budget is
+        # the default and an APK caller passes its own ceiling.
+        self.max_entries = (
+            settings.max_archive_entries if max_entries is None else max_entries
+        )
         self.started = time.monotonic()
         self.entries = 0
         self.total_uncompressed = 0
@@ -399,7 +405,7 @@ class ArchiveBudget:
         """Account for one member. Returns False when inspection must stop."""
         if self.truncated:
             return False
-        if self.entries >= settings.max_archive_entries:
+        if self.entries >= self.max_entries:
             return self._spend("max_archive_entries")
         self.entries += 1
         if not is_safe_archive_member_name(name):

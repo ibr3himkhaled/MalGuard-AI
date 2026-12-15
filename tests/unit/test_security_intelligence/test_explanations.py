@@ -26,6 +26,41 @@ class _MLResult:
     shadow_prediction: int | None = None
     report_only: bool = False
     enforcement_eligible: bool = True
+    enforcement_reason: str = ""
+    configured_enforcement_mode: str = "full_enforcement"
+    effective_enforcement_mode: str = "full_enforcement"
+    calibration_status: str = "not_recorded"
+
+
+def test_advisory_explanation_carries_the_governance_facts_that_explain_it() -> None:
+    """An APK candidate is advisory although its serving flag is not report_only.
+
+    The explanation must say why the prediction has no enforcement authority;
+    a bare ``report_only: false`` beside ``prediction_status: advisory`` reads
+    as a contradiction.
+    """
+    result = ModelExplainer().explain_ml_result(
+        _MLResult(
+            prediction=0,
+            shadow_prediction=None,
+            report_only=False,
+            enforcement_eligible=False,
+            enforcement_reason="model is experimental and carries no explicit enforcement approval",
+            configured_enforcement_mode="full_enforcement",
+            effective_enforcement_mode="report_only",
+        )
+    )
+
+    assert result.prediction_status == "advisory"
+    assert result.report_only is False
+    assert result.enforcement_eligible is False
+    assert result.effective_enforcement_mode == "report_only"
+    assert result.configured_enforcement_mode == "full_enforcement"
+    assert result.calibration_status == "not_recorded"
+    payload = result.to_dict()
+    assert payload["enforcement_eligible"] is False
+    assert payload["effective_enforcement_mode"] == "report_only"
+    assert payload["calibration_status"] == "not_recorded"
 
 
 def test_verified_local_explanation_is_adapted_without_invention() -> None:

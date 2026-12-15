@@ -150,6 +150,25 @@ describe('MlStatusPanel advisory predictions', () => {
     expect(rowText('Model input')).not.toContain('unknown of 0')
   })
 
+  it('shows the selected APK candidate even though APK is not PE', () => {
+    render(
+      <MlStatusPanel
+        workspace={workspaceFor({
+          file_type: 'apk',
+          model_name: 'apk_candidate',
+          model_version: '0.3.0',
+          ml_selected_model: 'apk_candidate',
+          ml_selected_version: '0.3.0',
+          ml_selection_status: 'Degraded (provisional)',
+          ml_selection_reason: 'only active candidate on the route',
+        })}
+      />,
+    )
+
+    expect(rowText('Selected candidate')).toContain('apk_candidate v0.3.0')
+    expect(rowText('Selection status')).toContain('Degraded (provisional)')
+  })
+
   it('does not guess a class when the advisory prediction was not recorded', () => {
     render(
       <MlStatusPanel

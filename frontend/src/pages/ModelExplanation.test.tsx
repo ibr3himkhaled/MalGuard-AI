@@ -128,6 +128,24 @@ describe('ModelExplanation', () => {
     expect(screen.getByText('-1.4237')).toBeInTheDocument()
   })
 
+  it('does not call an advisory APK answer a report-only placeholder', async () => {
+    analysis.mockResolvedValue({
+      ...WORKSPACE,
+      result: {
+        ...WORKSPACE.result,
+        file_type: 'apk',
+        ml_predicted_class: 'benign',
+        ml_stored_prediction: 0,
+        ml_prediction_status: 'advisory',
+        ml_enforcement_eligible: false,
+      },
+    })
+    renderPage()
+
+    await screen.findByText('benign')
+    expect(screen.queryByText(/report-only placeholder/)).not.toBeInTheDocument()
+  })
+
   it('marks a contribution whose input value was never stored as unavailable', async () => {
     analysis.mockResolvedValue(WORKSPACE)
     renderPage()

@@ -267,6 +267,158 @@ def test_verdict_event_disagreement_is_a_violation() -> None:
     assert "verdict_event_mismatch" in _codes(report)
 
 
+def test_trace_advisory_status_disagreeing_with_the_result_is_a_violation() -> None:
+    """A trace that says enforced while the result is advisory contradicts it."""
+    trace = DecisionTrace("m13-advisory")
+    trace.record(
+        TraceStage.ML_PREDICTION,
+        EventKind.COMPLETED,
+        "predicted",
+        prediction=0,
+        stored_prediction=0,
+        report_only=False,
+        prediction_status="enforced",
+        enforcement_eligible=True,
+    )
+    ml = MLResult(
+        prediction=0,
+        confidence=0.02,
+        model_name="apk_candidate",
+        model_version="0.3.0",
+        feature_importance={},
+        feature_importance_kind="none",
+        feature_importance_scope="global",
+        feature_schema_id="apk_lamda_v030",
+        schema_id="apk_lamda_v030",
+        enforcement_eligible=False,
+        effective_enforcement_mode="report_only",
+    )
+    result = _result(
+        analysis_trace=trace.as_dict(),
+        ml_result=ml,
+        is_malicious=False,
+        ml_error=None,
+    )
+
+    report = check_consistency(result)
+    assert "ml_prediction_status_mismatch" in _codes(report)
+
+
+def test_trace_advisory_status_agreeing_with_the_result_is_not_a_violation() -> None:
+    trace = DecisionTrace("m13-advisory-ok")
+    trace.record(
+        TraceStage.ML_PREDICTION,
+        EventKind.COMPLETED,
+        "predicted",
+        prediction=0,
+        stored_prediction=0,
+        report_only=False,
+        prediction_status="advisory",
+        enforcement_eligible=False,
+    )
+    ml = MLResult(
+        prediction=0,
+        confidence=0.02,
+        model_name="apk_candidate",
+        model_version="0.3.0",
+        feature_importance={},
+        feature_importance_kind="none",
+        feature_importance_scope="global",
+        feature_schema_id="apk_lamda_v030",
+        schema_id="apk_lamda_v030",
+        enforcement_eligible=False,
+        effective_enforcement_mode="report_only",
+    )
+    result = _result(
+        analysis_trace=trace.as_dict(),
+        ml_result=ml,
+        is_malicious=False,
+        ml_error=None,
+    )
+
+    assert "ml_prediction_status_mismatch" not in _codes(check_consistency(result))
+
+
+def test_governance_block_disagreeing_with_the_result_is_a_violation() -> None:
+    result = _result(
+        ml_result=_benign_ml_result(),
+        is_malicious=False,
+        ml_error=None,
+        ml_governance={
+            "report_only": False,
+            "enforcement_eligible": False,
+            "calibration_status": "not_recorded",
+        },
+    )
+
+    report = check_consistency(result)
+    assert "ml_governance_divergence" in _codes(report)
+
+
+def test_model_input_contract_count_mismatch_is_a_violation() -> None:
+    ml = MLResult(
+        prediction=0,
+        confidence=0.5,
+        model_name="contract_model",
+        model_version="1",
+        feature_importance={},
+        feature_importance_kind="none",
+        feature_importance_scope="global",
+        feature_schema_id="contract-1",
+        schema_id="contract-1",
+        feature_count=4,
+    )
+    result = _result(
+        ml_result=ml,
+        is_malicious=False,
+        ml_error=None,
+        features={"a": 1.0},
+        extraction_provenance={
+            "envelope_version": "1",
+            "status": "complete",
+            "contract_id": "contract-1",
+            "contract_version": "1.0.0",
+            "observed_names": ["a"],
+            "observed_count": 3,
+        },
+    )
+
+    report = check_consistency(result)
+    assert "model_input_contract_divergence" in _codes(report)
+
+
+def test_a_different_model_contract_is_not_compared_with_the_extraction() -> None:
+    """The 231-feature general contract is not the 4,556-feature APK contract."""
+    ml = MLResult(
+        prediction=0,
+        confidence=0.02,
+        model_name="apk_candidate",
+        model_version="0.3.0",
+        feature_importance={},
+        feature_importance_kind="none",
+        feature_importance_scope="global",
+        feature_schema_id="apk_lamda_v030",
+        schema_id="apk_lamda_v030",
+        feature_count=4556,
+    )
+    result = _result(
+        ml_result=ml,
+        is_malicious=False,
+        ml_error=None,
+        features={"a": 1.0},
+        extraction_provenance={
+            "envelope_version": "1",
+            "status": "partial",
+            "contract_id": "9e8169dd826762ec",
+            "contract_version": "1.0.0",
+            "observed_names": ["a"],
+            "observed_count": 1,
+        },
+    )
+
+    assert "model_input_contract_divergence" not in _codes(check_consistency(result))
+
+
 def test_extraction_complete_claim_with_missing_key_is_a_violation() -> None:
     result = _result(
         features={"entropy": 0.0},
