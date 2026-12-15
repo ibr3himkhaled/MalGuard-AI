@@ -23,6 +23,12 @@ from malguard.evidence.capabilities import (
 )
 from malguard.evidence.findings import build_finding_evidence, finding_id_for
 from malguard.ml.compatibility import MODEL_COMPATIBILITY, permitted_formats
+from malguard.ml.model_selection import (
+    PE_SUBTYPE_ROUTES,
+    PRODUCTION_ROUTES,
+    ROUTE_FILE_TYPES,
+    pe_route_for_subtype,
+)
 from malguard.risk.engine import RiskEngine
 
 
@@ -51,16 +57,40 @@ def test_every_capability_names_a_real_analyzer_module() -> None:
 
 
 def test_every_capability_names_real_model_routes() -> None:
+    pe_routes = set(PE_SUBTYPE_ROUTES.values())
     for row in capability_matrix():
         routes = row["ml_routes"]
         assert isinstance(routes, list) and routes, row["extension"]
         for route in routes:
-            assert route in MODEL_COMPATIBILITY, (row["extension"], route)
-            assert row["file_type"] in permitted_formats(route), (
-                row["extension"],
-                route,
-            )
+            if route in pe_routes:
+                # PE contracts name their own format and are subtype-gated;
+                # they deliberately have no MODEL_COMPATIBILITY row.
+                assert row["file_type"] == "pe", (row["extension"], route)
+                assert route in PRODUCTION_ROUTES, (row["extension"], route)
+            else:
+                assert route in MODEL_COMPATIBILITY, (row["extension"], route)
+                assert row["file_type"] in permitted_formats(route), (
+                    row["extension"],
+                    route,
+                )
         assert all(route in str(row["ml_availability"]) for route in routes)
+
+
+def test_pe_capabilities_name_both_pe_routes() -> None:
+    assert set(PE_SUBTYPE_ROUTES) == {"win32", "win64", "dotnet"}
+    assert pe_route_for_subtype("win32") == "pe"
+    assert pe_route_for_subtype("win64") == "win64"
+    assert pe_route_for_subtype("dotnet") == "pe"
+    assert pe_route_for_subtype("unknown") is None
+    assert ROUTE_FILE_TYPES["pe"] == "pe"
+    assert ROUTE_FILE_TYPES["win64"] == "pe"
+    assert set(PE_SUBTYPE_ROUTES.values()) <= set(PRODUCTION_ROUTES)
+    for extension in (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com"):
+        row = capability_for(f"sample{extension}")
+        assert row is not None
+        assert row["ml_routes"] == ["pe", "win64"], extension
+        assert row["ml_availability"] == "central model route(s): pe, win64"
+    assert capability_for("sample.ps1")["ml_routes"] == ["script"]
 
 
 def test_capability_for_resolves_only_the_extension() -> None:

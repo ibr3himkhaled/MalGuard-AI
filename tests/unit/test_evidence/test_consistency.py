@@ -437,8 +437,8 @@ def test_extraction_complete_claim_with_missing_key_is_a_violation() -> None:
 def test_extraction_complete_with_optional_policy_fills_is_not_overstated() -> None:
     # COMPLETE means every contract key is present. An optional key whose
     # value is a documented policy fill is named in provenance but does not
-    # contradict the status; the 68 PE-contract ``bent_*`` defaults are the
-    # shipped example and they are not Win64 model inputs.
+    # contradict the status; optional PE-contract defaults are the shipped
+    # example and out-of-contract PE names are not Win64 model inputs.
     result = _result(
         features={"entropy": 0.0},
         ml_error=None,

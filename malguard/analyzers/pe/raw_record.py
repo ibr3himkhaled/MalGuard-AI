@@ -19,7 +19,7 @@ Every convention here was measured from the corpus, not assumed:
 
 ============================  ============================================
 ``histogram``                 256 raw byte counts; sums to ``general.size``
-``byteentropy``               *not reproducible* -- see :data:`PARITY_NOTES`
+``byteentropy``               thrember's 16x16 windowed byte/entropy histogram
 ``strings.printabledist``     96-bin histogram of printable bytes 0x20-0x7F
 ``strings.entropy``           Shannon entropy of ``printabledist`` (exact)
 ``strings.avlength``          ``printables / numstrings`` (exact)
@@ -267,25 +267,6 @@ SECTION_PROPERTY_BITS: dict[str, int] = {
 #: names the affected contract features and what was measured about them.
 PARITY_NOTES: tuple[dict[str, Any], ...] = (
     {
-        "section": "byteentropy",
-        "contract_features": 68,
-        "example_features": ("bent_0", "bent_63", "bent_mean", "bent_std"),
-        "status": "not_reproducible",
-        "note": (
-            "thrember's per-byte entropy array is a count-valued vector whose "
-            "definition could not be recovered from the corpus and cannot be "
-            "computed from file bytes. It is emitted as an empty section, so "
-            "the 68 bent_* columns are zero-filled. They are optional keys in "
-            "schema 1.2.0, not required ones."
-        ),
-        "measured_effect": (
-            "On 20,000 frozen Win32 test rows, dropping the section moved "
-            "1.07% of verdicts and left F1 at 0.97971 vs 0.97927 baseline. "
-            "Substituting a plausible-looking wrong value (the byte histogram) "
-            "was worse: F1 0.96962, FNR 0.04260. Omission beats fabrication."
-        ),
-    },
-    {
         "section": "strings.string_counts",
         "contract_features": 16,
         "example_features": ("unique_str_count", "str_file", "str_process"),
@@ -385,6 +366,41 @@ def _histogram(data: bytes, *, counts: np.ndarray | None = None) -> list[int]:
     if counts is None:
         counts = np.bincount(np.frombuffer(data, dtype=np.uint8), minlength=256)
     return [int(v) for v in counts]
+
+
+#: Window and stride of thrember's ``ByteEntropyHistogram``.
+_BYTEENTROPY_WINDOW = 2048
+_BYTEENTROPY_STEP = 1024
+
+
+def _byteentropy(data: bytes) -> list[int]:
+    """The 256-count byte/entropy histogram flattened as thrember emits it.
+
+    Mirrors ``thrember.features.ByteEntropyHistogram.raw_features``: 2048-byte
+    windows at a 1024-byte step (one whole-buffer window below 2048 bytes),
+    each accumulating its 16-bin high-nibble counts into the row selected by
+    the window's entropy bin. Counts are int32; the result is a plain list.
+    """
+    output = np.zeros((16, 16), dtype=np.int32)
+    a = np.frombuffer(data, dtype=np.uint8)
+    if a.shape[0] < _BYTEENTROPY_WINDOW:
+        blocks: Any = (a,)
+    else:
+        shape = a.shape[:-1] + (a.shape[-1] - _BYTEENTROPY_WINDOW + 1, _BYTEENTROPY_WINDOW)
+        strides = a.strides + (a.strides[-1],)
+        blocks = np.lib.stride_tricks.as_strided(
+            a, shape=shape, strides=strides
+        )[::_BYTEENTROPY_STEP, :]
+    for block in blocks:
+        counts = np.bincount(block >> 4, minlength=16)
+        probabilities = counts.astype(np.float32) / _BYTEENTROPY_WINDOW
+        present = np.where(counts)[0]
+        entropy = np.sum(-probabilities[present] * np.log2(probabilities[present])) * 2
+        entropy_bin = int(entropy * 2)
+        if entropy_bin == 16:
+            entropy_bin = 15
+        output[entropy_bin, :] += counts
+    return output.flatten().tolist()
 
 
 def _keyword_counts(joined: bytes) -> dict[str, int]:
@@ -1048,10 +1064,7 @@ def build_pe_raw_record(
         return {
             "general": _general(data, counts=counts),
             "histogram": _histogram(data, counts=counts),
-            # Declared not-reproducible in PARITY_NOTES. Emitted empty so the
-            # 68 bent_* columns are zero-filled as *optional* keys and the
-            # caller can see them in `vectorize_pe_record`'s zero-filled list.
-            "byteentropy": [],
+            "byteentropy": _byteentropy(data),
             "strings": _strings(data, runs=runs),
             "header": _header(pe),
             "section": _section_block(pe, data, context=context),
