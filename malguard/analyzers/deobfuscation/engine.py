@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import re
 import time
 from pathlib import Path
 from typing import Any
@@ -79,6 +78,8 @@ _SCRIPT_LANG_BY_EXT = {
     ".ps1": "powershell",
     ".psm1": "powershell",
     ".psd1": "powershell",
+    ".bat": "batch",
+    ".cmd": "batch",
     ".js": "javascript",
     ".jse": "javascript",
     ".vbs": "vbscript",
@@ -126,24 +127,34 @@ class DeobfuscationEngine:
             if "vbscript" in lower or "wscript" in lower and "createobject" in lower:
                 lang = "vbscript"
         if lang is None:
+            # Content-first classifier, the same one the script analyzer and ML
+            # routing use. A substring such as ``powershell`` inside a Batch
+            # wrapper must not decide the file language.
             lang = self._detect_script_language(text or "")
+        primary = lang or "unknown"
+        from malguard.analyzers.script.features import detect_embedded_interpreters
+
+        embedded = detect_embedded_interpreters(text or "", primary)
         return self.deobfuscate_content(
             data,
             file_type=file_type,
-            detected_language=lang,
+            detected_language=primary,
+            primary_language=primary,
+            embedded_interpreters=embedded,
             analysis_id=analysis_id,
             source_location=file_path.name,
         )
 
     def _detect_script_language(self, text: str) -> str | None:
-        lower = text.lower()
-        if "powershell" in lower or "-encodedcommand" in lower or "invoke-expression" in lower:
-            return "powershell"
-        if "wscript." in lower or "vbscript" in lower or re.search(r"\bsub\b|\bend sub\b", lower):
-            return "vbscript"
-        if "function" in lower or "var " in lower or "=>" in lower:
-            return "javascript"
-        return None
+        try:
+            from malguard.ml.script_features import detect_script_type
+
+            detected, _score, _evidence = detect_script_type(
+                text.encode("utf-8", errors="replace"), "script"
+            )
+        except Exception:  # noqa: BLE001 - detection failure is not a guess
+            return None
+        return None if detected in {"", "unknown"} else detected
 
     def _deobfuscate_office_file(self, file_path: Path, *, file_type: str, analysis_id: str | None) -> DeobfuscationResult:
         original_hash = _sha256_of_file(file_path, self.limits.max_input_bytes)
@@ -192,6 +203,8 @@ class DeobfuscationEngine:
             result.processing_ms = (time.monotonic() - start) * 1000
             return result
         result.detected_language = "vba"
+        result.primary_language = "vba"
+        result.embedded_interpreters = []
         result.vba_inspection = "inspected"
         if extraction.incomplete_reason:
             result.status = DeobfuscationStatus.FAILED
@@ -269,14 +282,34 @@ class DeobfuscationEngine:
         detected_language: str | None,
         analysis_id: str | None = None,
         source_location: str | None = None,
+        primary_language: str | None = None,
+        embedded_interpreters: list[str] | None = None,
     ) -> DeobfuscationResult:
         guard = LimitGuard(self.limits)
         text, truncated = _safe_text(content, self.limits.max_input_bytes)
         original_hash = _sha256_text(text or "")
+        primary = primary_language or detected_language
+        # The decoder language is a separate fact from the content language: a
+        # Batch wrapper whose body verifiably calls PowerShell is decoded with
+        # the PowerShell table without becoming a PowerShell file.
+        decoder: str | None
+        if (primary or "").lower() in _LANG_MODULES:
+            decoder = (primary or "").lower()
+        elif embedded_interpreters:
+            decoder = str(embedded_interpreters[0]).lower()
+        else:
+            decoder = None
         result = DeobfuscationResult(
             analysis_id=analysis_id,
             file_type=file_type,
-            detected_language=detected_language,
+            detected_language=primary,
+            primary_language=primary,
+            embedded_interpreters=(
+                list(embedded_interpreters)
+                if embedded_interpreters is not None
+                else None
+            ),
+            decoder_language=decoder,
             original_hash=original_hash,
             source_location=source_location,
         )
@@ -293,7 +326,7 @@ class DeobfuscationEngine:
             result.obfuscation_detected = True
             result.partially_decoded = True
 
-        lang = (detected_language or "").lower()
+        lang = decoder or ""
         mod = _LANG_MODULES.get(lang)
         if mod is None:
             result.processing_ms = (time.monotonic() - start) * 1000
@@ -438,10 +471,22 @@ class DeobfuscationEngine:
             result.decoded_size = len(current.encode("utf-8", errors="replace"))
             result.decoded_usable_text = _is_usable_script_text(current)
             if not result.decoded_usable_text:
+                result.decoded_content_language_reason = "decoded_bytes_not_usable_text"
                 result.warnings.append(
                     "decoded bytes are not usable script text; byte-level "
                     "decoding only (hash and size preserved)"
                 )
+            else:
+                result.decoded_content_language_reason = "usable_decoded_text"
+                decoded_language = self._detect_script_language(current)
+                if decoded_language is not None:
+                    result.decoded_content_language = decoded_language
+                else:
+                    # Usable text whose language the classifier cannot name is
+                    # not given a guessed identity.
+                    result.decoded_content_language_reason = (
+                        "usable_decoded_text_language_unknown"
+                    )
         if guard.state.limit_reached:
             result.limit_reached = guard.state.limit_reached
             if result.decoded:
@@ -490,6 +535,8 @@ def deobfuscate_content(
     detected_language: str | None,
     analysis_id: str | None = None,
     source_location: str | None = None,
+    primary_language: str | None = None,
+    embedded_interpreters: list[str] | None = None,
     limits: DeobfuscationLimits | None = None,
 ) -> DeobfuscationResult:
     return DeobfuscationEngine(limits).deobfuscate_content(
@@ -498,4 +545,6 @@ def deobfuscate_content(
         detected_language=detected_language,
         analysis_id=analysis_id,
         source_location=source_location,
+        primary_language=primary_language,
+        embedded_interpreters=embedded_interpreters,
     )

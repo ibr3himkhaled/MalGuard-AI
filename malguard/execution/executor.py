@@ -709,6 +709,7 @@ class AnalysisExecutor:
         diagnostics = None
         pe_subtype: str | None = None
         deobfuscation_result: dict[str, Any] | None = None
+        language_metadata: dict[str, Any] | None = None
         worker_enrichment: dict[str, Any] | None = None
         apk_selection: dict[str, Any] | None = None
         result_fingerprints = None
@@ -756,6 +757,50 @@ class AnalysisExecutor:
                 deobfuscation_result = self._run_deobfuscation(job, context, features)
             if deobfuscation_result is not None:
                 stages.put({"event": "stage", "stage": "deobfuscation"})
+            if job.file_type == "script":
+                deob = (
+                    deobfuscation_result
+                    if isinstance(deobfuscation_result, dict)
+                    else {}
+                )
+                primary = deob.get("primary_language") or features.get(
+                    "script_language"
+                )
+                embedded = deob.get("embedded_interpreters")
+                language_metadata = {
+                    "primary_language": primary,
+                    "primary_language_source": (
+                        "script_content_classifier"
+                        if primary
+                        else "not_recorded"
+                    ),
+                    "primary_language_confidence": features.get(
+                        "script_language_confidence"
+                    ),
+                    "primary_language_evidence": features.get(
+                        "script_language_evidence"
+                    ),
+                    "embedded_interpreters": embedded,
+                    "embedded_interpreters_source": (
+                        "verified_invocation_scan"
+                        if embedded is not None
+                        else "not_recorded"
+                    ),
+                    "decoded_content_language": deob.get(
+                        "decoded_content_language"
+                    ),
+                    "decoded_content_language_reason": deob.get(
+                        "decoded_content_language_reason", "not_recorded"
+                    ),
+                    "deobfuscation_detected_language": deob.get(
+                        "detected_language"
+                    ),
+                    "deobfuscation_detected_language_meaning": (
+                        "deobfuscation engine language selection (a "
+                        "decoder-table heuristic); it does not identify the "
+                        "primary file language"
+                    ),
+                }
 
             inference_start = time.monotonic()
 
@@ -843,6 +888,7 @@ class AnalysisExecutor:
                     extraction=outcome.extraction,
                     structural=outcome.structural,
                     model_state=model_state,
+                    ml_inference=ml_inference or None,
                 )
             except Exception:  # noqa: BLE001 - never fail analysis on SI
                 logger.exception(
@@ -1085,6 +1131,7 @@ class AnalysisExecutor:
             ),
             similarity_fingerprints=result_fingerprints,
             deobfuscation=deobfuscation_result,
+            language_metadata=language_metadata,
             ml_governance=_ml_governance(
                 ml_result,
                 (

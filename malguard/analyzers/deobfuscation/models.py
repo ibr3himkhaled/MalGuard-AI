@@ -95,8 +95,24 @@ class DeobfuscationFinding:
 class DeobfuscationResult:
     analysis_id: str | None
     file_type: str
+    #: Content language of the submitted script (``batch`` for a Batch wrapper
+    #: that invokes PowerShell). The decoder-selection language used to be
+    #: stored here; it is now :attr:`decoder_language`, so a wrapper's embedded
+    #: interpreter can no longer masquerade as the file language.
     detected_language: str | None
     original_hash: str
+    #: Alias of :attr:`detected_language` named for the semantic it carries.
+    primary_language: str | None = None
+    #: Interpreter executables the submitted script verifiably invokes. Empty
+    #: means the scan ran and found none; ``None`` means it was not recorded.
+    embedded_interpreters: list[str] | None = None
+    #: Language whose decoder table was applied (``powershell`` for a Batch
+    #: wrapper with a verified PowerShell invocation), or ``None``.
+    decoder_language: str | None = None
+    #: Language of successfully decoded *usable* text only. Unusable decoded
+    #: bytes are a byte-level observation and are never given a language.
+    decoded_content_language: str | None = None
+    decoded_content_language_reason: str = "no_decode"
     status: DeobfuscationStatus = DeobfuscationStatus.NOT_DETECTED
     #: Explicit account of the VBA inspection, separate from ``status``:
     #: ``absent`` (membership says there is no project), ``inspected`` (the
@@ -136,6 +152,15 @@ class DeobfuscationResult:
             "analysis_id": self.analysis_id,
             "file_type": self.file_type,
             "detected_language": self.detected_language,
+            "primary_language": self.primary_language,
+            "embedded_interpreters": (
+                None
+                if self.embedded_interpreters is None
+                else list(self.embedded_interpreters)
+            ),
+            "decoder_language": self.decoder_language,
+            "decoded_content_language": self.decoded_content_language,
+            "decoded_content_language_reason": self.decoded_content_language_reason,
             "original_hash": self.original_hash,
             "status": self.status.value,
             "vba_inspection": self.vba_inspection,

@@ -170,6 +170,7 @@ class SecurityIntelligenceService:
         extraction: dict[str, Any] | None = None,
         structural: dict[str, Any] | None = None,
         model_state: str | None = None,
+        ml_inference: dict[str, Any] | None = None,
     ) -> SecurityIntelligenceResult:
         """Run all applicable engines and produce a complete intelligence result.
 
@@ -300,6 +301,9 @@ class SecurityIntelligenceService:
             file_type=file_type,
             structural=structural,
             model_state=model_state,
+            ml_inference_status=(
+                str((ml_inference or {}).get("inference_status") or "") or None
+            ),
         )
 
         # ---- Model explanation (Layer A) ---------------------------------

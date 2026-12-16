@@ -427,6 +427,43 @@ def _classify_token_match(line: str, offset: int) -> str:
     return "invocation"
 
 
+#: Interpreter executables a Batch wrapper may invoke. Only the container
+#: language is classified as the primary language; a verified invocation is
+#: reported separately by :func:`detect_embedded_interpreters`.
+_BATCH_EMBEDDED_INTERPRETERS = (
+    ("powershell", re.compile(r"(?i)\b(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\b")),
+)
+
+
+def detect_embedded_interpreters(text: str, primary_language: str | None) -> list[str]:
+    """Verified interpreter invocations inside a container script.
+
+    A Batch wrapper that calls PowerShell is still a Batch script. This returns
+    the invoked interpreters so the caller can record them separately instead
+    of relabelling the whole file. A token in a comment, an ``echo`` print, an
+    assigned string or a command that merely names the interpreter does not
+    count; only command-position tokens on code lines do.
+    """
+    if (primary_language or "").lower() != "batch":
+        return []
+    found: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        lowered = line.lower()
+        if lowered.startswith(("::", "rem ", "rem\t", "echo", "@echo", "set ")):
+            continue
+        for language, pattern in _BATCH_EMBEDDED_INTERPRETERS:
+            if language in found:
+                continue
+            for match in pattern.finditer(line):
+                if _classify_token_match(line, match.start()) == "invocation":
+                    found.append(language)
+                    break
+    return found
+
+
 def _analyze_powershell(text: str) -> dict:
     result = {
         "dangerous_count": 0,

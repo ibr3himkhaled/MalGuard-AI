@@ -260,6 +260,12 @@ class AnalysisResult:
     #: Bounded, static-only deobfuscation observations. Decoded content is inert
     #: text; this field never causes execution and never changes verdict/risk/ML.
     deobfuscation: dict[str, Any] | None = None
+    #: Three separated language facts for a script: primary content language,
+    #: verified embedded interpreter invocations, and the language of decoded
+    #: *usable* text. Absent on records produced before this field existed; the
+    #: presentation layer derives a primary language from ML routing metadata
+    #: and marks it as derived rather than inventing the others.
+    language_metadata: dict[str, Any] | None = None
     #: PE-only Authenticode evidence: signature presence, digest integrity,
     #: verification reason, signer name and certificate metadata. Evidence for
     #: a human reader; never a model, risk or verdict input. ``None`` for

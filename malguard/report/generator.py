@@ -11,6 +11,11 @@ from reportlab.lib.units import inch
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from config.settings import settings
+from malguard.common.analysis_state import (
+    build_completion,
+    build_language_metadata,
+    ml_inference_status,
+)
 from malguard.common.constants import EVIDENCE_MODEL_SIGNAL
 from malguard.common.display import (
     format_score_percent,
@@ -670,6 +675,64 @@ class ReportGenerator:
         story.append(Spacer(1, 0.15 * inch))
         return story
 
+    def _completion_section(self, result: AnalysisResult) -> list:
+        """Named completion dimensions, with the denominator each one uses.
+
+        A finished workflow is not a complete inspection. This section repeats
+        the same vocabulary as the API and the dashboard so a reader cannot
+        mistake 3-of-3 applicable engines for total analysis coverage.
+        """
+        completion = build_completion(result, ml_inference_status(result))
+        if not completion.get("workflow_status"):
+            return []
+        completed = completion.get("engines_completed")
+        configured = completion.get("engines_configured_total")
+        excluded = completion.get("engines_excluded") or {}
+        lines = [
+            f"Workflow: {_text(completion['workflow_status'])}",
+            (
+                "Structural validation: "
+                f"{_text(completion['structural_validation'])}; "
+                f"static extraction: {_text(completion['static_extraction'])}"
+                + (
+                    f" ({_text(completion['static_extraction_reason'])})"
+                    if completion.get("static_extraction_reason")
+                    else ""
+                )
+            ),
+            (
+                "ML coverage: "
+                f"{_text(completion['ml_coverage'])}"
+                + (f" ({_text(completion['ml_status'])})" if completion.get("ml_status") else "")
+            ),
+            (
+                "Engine execution: "
+                f"{_text(completion['engine_execution'])} "
+                f"({completed if completed is not None else 'unknown'} of "
+                f"{configured if configured is not None else 'unknown'} applicable "
+                "and configured engines completed)"
+            ),
+        ]
+        if excluded:
+            lines.append(
+                "Engines excluded (not successes, not failures): "
+                + ", ".join(f"{_text(state)}: {count}" for state, count in excluded.items())
+            )
+        lines.append(
+            "Overall evidence completeness: "
+            f"{_text(completion['overall_evidence_completeness'])} — "
+            f"{_text(completion['overall_evidence_completeness_basis'])}"
+        )
+        lines.append(
+            "Analysis complete: "
+            f"{'yes' if completion['analysis_complete'] else 'no'} — "
+            f"{_text(completion['analysis_complete_meaning'])}"
+        )
+        story: list = [Paragraph("Analysis Completion", self.styles["Heading2"])]
+        story.extend(Paragraph(line, self.styles["Normal"]) for line in lines)
+        story.append(Spacer(1, 0.15 * inch))
+        return story
+
     def _deobfuscation_section(self, result: AnalysisResult) -> list:
         """Concise, inert deobfuscation summary. Never renders executable content."""
         deob = getattr(result, "deobfuscation", None)
@@ -691,13 +754,51 @@ class ReportGenerator:
             else:
                 language_line = "Macro evidence: no VBA project found"
         else:
+            metadata = build_language_metadata(result)
             language_line = (
-                "Detected language: "
-                f"{_text(deob.get('detected_language') or 'unknown')}"
+                "Primary language: "
+                f"{_text(metadata.get('primary_language') or 'not recorded')}"
+                + (
+                    " (derived from stored routing metadata)"
+                    if metadata.get("primary_language_source") == "legacy_ml_routing_metadata"
+                    else ""
+                )
             )
         for line in [
             f"Status: {_text(status)}",
             language_line,
+        ]:
+            story.append(Paragraph(line, self.styles["Normal"]))
+        if file_type not in {"ooxml", "legacy_office"}:
+            embedded = (build_language_metadata(result) or {}).get(
+                "embedded_interpreters"
+            )
+            if embedded:
+                story.append(
+                    Paragraph(
+                        "Embedded interpreter: " + _text(", ".join(str(i) for i in embedded)),
+                        self.styles["Normal"],
+                    )
+                )
+            story.append(
+                Paragraph(
+                    "Deobfuscation language: "
+                    f"{_text(deob.get('detected_language') or 'unknown')} "
+                    "(decoder-table selection, not the file language)",
+                    self.styles["Normal"],
+                )
+            )
+            decoded_language = (build_language_metadata(result) or {}).get(
+                "decoded_content_language"
+            )
+            if decoded_language:
+                story.append(
+                    Paragraph(
+                        f"Decoded content language: {_text(decoded_language)}",
+                        self.styles["Normal"],
+                    )
+                )
+        for line in [
             f"Obfuscation detected: {'yes' if deob.get('obfuscation_detected') else 'no'}",
             f"Decoded: {'yes' if deob.get('decoded') else ('partial' if deob.get('partially_decoded') else 'no')}",
             f"Depth reached: {deob.get('depth_reached', 0)}",
@@ -981,6 +1082,7 @@ class ReportGenerator:
                 self.styles["Normal"],
             )
         )
+        story.extend(self._completion_section(result))
         story.extend(self._deobfuscation_section(result))
 
         doc.mg_report_id = report_id

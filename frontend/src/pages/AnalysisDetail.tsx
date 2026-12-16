@@ -2,11 +2,12 @@
 
 import { Link, useParams } from 'react-router-dom'
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'motion/react'
 import { Download, Network, ShieldQuestion } from 'lucide-react'
 import { api } from '@/lib/api'
-import type { AnalysisResult, AnalysisWorkspace, AttributionRecord, IndicatorType, RiskFinding } from '@/lib/types'
+import type { AnalysisResult, AnalysisWorkspace, AttributionRecord, CompletionSummary, IndicatorType, RiskFinding } from '@/lib/types'
 import {
   Table,
   TableBody,
@@ -728,6 +729,94 @@ export function ApkEvidencePanel({
   )
 }
 
+/** Completion dimensions that the server names, with their denominators. */
+function completionItems(
+  completion: CompletionSummary | null | undefined,
+): Array<{ label: string; value: ReactNode; mono?: boolean }> {
+  if (!completion) return []
+  const states = completion.engine_states
+  const excluded = Object.entries(completion.engines_excluded ?? {})
+  return [
+    {
+      label: 'Workflow',
+      value: (
+        <span className="mg-mono" title={completion.workflow_status_meaning}>
+          {completion.workflow_status}
+        </span>
+      ),
+    },
+    {
+      label: 'Extraction (named)',
+      value: (
+        <span className="mg-mono" title={completion.static_extraction_meaning}>
+          {completion.static_extraction}
+          {completion.static_extraction_reason ? ` (${completion.static_extraction_reason})` : ''}
+        </span>
+      ),
+    },
+    {
+      label: 'ML coverage',
+      value: (
+        <span className="mg-mono" title={completion.ml_status_meaning}>
+          {completion.ml_coverage}
+          {completion.ml_status ? ` · ${completion.ml_status}` : ''}
+        </span>
+      ),
+    },
+    {
+      label: 'Engine execution',
+      value: (
+        <span className="mg-mono" title={completion.engine_execution_meaning}>
+          {completion.engine_execution} · {completion.engines_completed ?? 'unknown'} of{' '}
+          {completion.engines_configured_total ?? 'unknown'} applicable and configured
+        </span>
+      ),
+    },
+    ...(states
+      ? [
+          {
+            label: 'Engine states',
+            value: (
+              <span className="text-[11px] text-text-subtle">
+                {Object.entries(states)
+                  .map(([engine, state]) => `${engine}: ${state}`)
+                  .join(' · ')}
+              </span>
+            ),
+          },
+        ]
+      : []),
+    ...(excluded.length > 0
+      ? [
+          {
+            label: 'Engines excluded',
+            value: (
+              <span className="mg-mono">
+                {excluded.map(([state, count]) => `${state}: ${count}`).join(' · ')}
+              </span>
+            ),
+          },
+        ]
+      : []),
+    {
+      label: 'Overall evidence',
+      value: (
+        <span className="mg-mono" title={completion.overall_evidence_completeness_basis}>
+          {completion.overall_evidence_completeness}
+        </span>
+      ),
+    },
+    {
+      label: 'Analysis complete',
+      value: (
+        <span className="mg-mono" title={completion.analysis_complete_meaning}>
+          {completion.analysis_complete ? 'yes' : 'no'}
+        </span>
+      ),
+    },
+  ]
+}
+
 /**
  * Coverage is a separate fact from the risk score. A zero score over an
  * incomplete inspection is not a clean result, and the UI says which parts
@@ -804,11 +893,14 @@ export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorksp
             label: 'Security engines',
             value: <span className="text-[11px] text-text-subtle">{engineStates ?? 'not recorded'}</span>,
           },
+          ...completionItems(result.completion),
         ]}
       />
       <p className="mt-2 text-[11px] leading-relaxed text-text-subtle">
         Coverage describes what was observed, not how dangerous the file is, and not how sure
         the verdict is. A zero risk score over a partial inspection is not a clean result.
+        Engine execution counts only applicable and configured engines; unsupported,
+        not-applicable and unconfigured engines are listed separately, never as failures.
       </p>
     </Panel>
   )

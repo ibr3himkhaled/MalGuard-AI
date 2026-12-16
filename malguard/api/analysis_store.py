@@ -100,6 +100,9 @@ OBSERVABILITY_FIELDS = (
     "analysis_evidence",
     "consistency_report",
     "deobfuscation",
+    # Primary/embedded/decoded language facts, kept beside (not inside) the
+    # deobfuscation result so the legacy decoder-language value stays immutable.
+    "language_metadata",
     "authenticode",
     "ml_governance",
     # The outcome reason and the findings behind it are evidence about the

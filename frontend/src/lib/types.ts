@@ -331,6 +331,45 @@ export interface AuthenticodeEvidence {
   program_name?: string | null
 }
 
+export interface LanguageMetadata {
+  primary_language: string | null
+  primary_language_source: string
+  primary_language_confidence: number | null
+  primary_language_evidence: string | null
+  embedded_interpreters: string[] | null
+  embedded_interpreters_source: string
+  decoded_content_language: string | null
+  decoded_content_language_reason: string
+  deobfuscation_detected_language: string | null
+  deobfuscation_detected_language_meaning: string | null
+}
+
+export interface CompletionSummary {
+  workflow_status: string
+  workflow_status_meaning: string
+  structural_validation: string
+  structural_validation_meaning: string
+  static_extraction: string
+  static_extraction_meaning: string
+  static_extraction_reason: string | null
+  ml_status: string | null
+  ml_status_meaning: string
+  ml_coverage: string
+  engine_execution: string
+  engine_execution_ratio: number | null
+  engines_completed: number | null
+  engines_configured_total: number | null
+  engines_total: number | null
+  engines_excluded: Record<string, number>
+  engine_states: Record<string, string> | null
+  engine_execution_meaning: string
+  overall_evidence_completeness: string
+  overall_evidence_completeness_basis: string
+  overall_evidence_completeness_meaning?: string
+  analysis_complete: boolean
+  analysis_complete_meaning: string
+}
+
 export interface AnalysisResult {
   analysis_id: string
   status: string
@@ -383,6 +422,10 @@ export interface AnalysisResult {
   feature_diagnostics: Record<string, unknown> | null
   consistency_report: Record<string, unknown> | null
   deobfuscation?: Record<string, unknown> | null
+  /** Primary/embedded/decoded language as three separate facts. */
+  language_metadata?: LanguageMetadata | null
+  /** Named completion dimensions; never inferred from `status` alone. */
+  completion?: CompletionSummary | null
   pe_subtype: string | null
   pe_subtype_label?: string | null
   ml_selected_model?: string | null

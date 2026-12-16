@@ -22,6 +22,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from malguard.common.analysis_state import (
+    ANALYSIS_COMPLETE_MEANING,
+    ml_coverage_state,
+)
 from malguard.common.types import MLResult, RiskResult
 from malguard.risk.engine import RiskEngine as BaseRiskEngine
 from malguard.security_intelligence.confidence import ConfidenceAssessor
@@ -142,6 +146,7 @@ class ExtendedRiskEngine:
         file_type: str | None = None,
         structural: dict | None = None,
         model_state: str | None = None,
+        ml_inference_status: str | None = None,
     ) -> ExtendedRiskAssessment:
         """Produce a full extended risk assessment.
 
@@ -264,6 +269,8 @@ class ExtendedRiskEngine:
             evidence_score=evidence_score,
             file_type=file_type,
             structural=structural,
+            model_state=model_state,
+            ml_inference_status=ml_inference_status,
         )
         coverage = coverage_states["engine_execution"]
 
@@ -397,6 +404,8 @@ class ExtendedRiskEngine:
         evidence_score: float,
         file_type: str | None = None,
         structural: dict | None = None,
+        model_state: str | None = None,
+        ml_inference_status: str | None = None,
     ) -> dict:
         """Report each coverage dimension separately and honestly.
 
@@ -408,6 +417,10 @@ class ExtendedRiskEngine:
         When ``file_type`` is supplied, the denominator is that format's
         inventory; an applicable engine that did not run appears as
         ``not_run`` rather than disappearing.
+
+        ``full`` means exactly *all* applicable and configured engines
+        completed. A 4-of-5 run is ``partial``; the former 80% threshold hid
+        the missing fifth behind a label that read like total coverage.
         """
         completed_statuses = {
             EngineStatus.COMPLETED_WITH_FINDINGS.value,
@@ -442,6 +455,9 @@ class ExtendedRiskEngine:
             for name, status in engine_states.items()
             if status in excluded_statuses
         }
+        excluded_counts: dict[str, int] = {}
+        for status in excluded_states.values():
+            excluded_counts[status] = excluded_counts.get(status, 0) + 1
         total = len(engine_states)
         configured_total = len(applicable_configured)
         completed = sum(
@@ -451,9 +467,10 @@ class ExtendedRiskEngine:
         )
         if configured_total == 0:
             engine_state = "none"
+            ratio = 0.0
         else:
             ratio = completed / configured_total
-            if ratio >= 0.8:
+            if ratio == 1.0:
                 engine_state = "full"
             elif ratio >= 0.5:
                 engine_state = "partial"
@@ -486,6 +503,32 @@ class ExtendedRiskEngine:
         structural_status = "not_checked"
         if isinstance(structural, dict):
             structural_status = str(structural.get("status") or "not_checked")
+
+        # ML eligibility/compatibility is its own dimension. When the caller
+        # could not name the structured status, the enforcement state is the
+        # only recorded fact and is mapped to the same vocabulary.
+        ml_coverage = ml_coverage_state(ml_inference_status)
+        if ml_coverage == "unknown" and model_state in {"advisory", "enforced"}:
+            ml_coverage = "executed"
+        elif ml_coverage == "unknown" and model_state == "withheld":
+            ml_coverage = "withheld"
+
+        if (
+            engine_state == "full"
+            and extraction_status == "complete"
+            and structural_status == "validated"
+            and ml_coverage == "executed"
+        ):
+            overall = "complete"
+        elif (
+            configured_total == 0
+            and extraction_status == "unknown"
+            and structural_status == "not_checked"
+        ):
+            overall = "unknown"
+        else:
+            overall = "partial"
+
         analysis_complete = bool(
             engine_state == "full"
             and extraction_status == "complete"
@@ -494,17 +537,33 @@ class ExtendedRiskEngine:
 
         return {
             "engine_execution": engine_state,
+            "engine_execution_ratio": ratio,
             "engines_completed": completed,
             "engines_total": total,
             "engines_configured_total": configured_total,
             "engines_excluded": excluded_states,
+            "engines_excluded_counts": excluded_counts,
             "engine_states": engine_states,
+            "engine_execution_meaning": (
+                f"{completed} of {configured_total} applicable and configured "
+                "security engines completed; unsupported, not-applicable, "
+                "not-configured and disabled engines are excluded from the "
+                "denominator and reported separately"
+            ),
             "evidence_collection": evidence_state,
             "static_extraction": extraction_status,
             "structural_validation": structural_status,
             "model_input": model_input_state,
             "risk_scoring": scoring_state,
+            "ml_coverage": ml_coverage,
+            "overall_evidence_completeness": overall,
+            "overall_evidence_completeness_basis": (
+                f"engine execution {engine_state} ({completed}/{configured_total} "
+                f"applicable and configured); static extraction {extraction_status}; "
+                f"structural validation {structural_status}; ML {ml_coverage}"
+            ),
             "analysis_complete": analysis_complete,
+            "analysis_complete_meaning": ANALYSIS_COMPLETE_MEANING,
         }
 
     def to_dict(self, assessment: ExtendedRiskAssessment) -> dict:

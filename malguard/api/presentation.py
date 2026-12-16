@@ -13,12 +13,16 @@ structural impossibility rather than a review item.
 
 from __future__ import annotations
 
-import re
-
 from malguard.api.schemas import (
     AnalysisResponse,
     LocalExplanationSchema,
     RiskFindingSchema,
+)
+from malguard.common.analysis_state import (
+    SCRIPT_LANGUAGE_REFUSAL_STATUSES,
+    build_completion,
+    build_language_metadata,
+    ml_inference_status,
 )
 from malguard.common.display import (
     selection_status_label,
@@ -70,77 +74,21 @@ def _prediction_status(ml) -> str | None:
     return "advisory" if ml.prediction_is_advisory else "enforced"
 
 
-#: The script service's own language-abstention statuses. A language refusal is
-#: a compatibility decision, not an execution failure.
-SCRIPT_LANGUAGE_REFUSAL_STATUSES = frozenset(
-    {
-        "unsupported_language",
-        "unknown_language",
-        "ambiguous_language",
-    }
-)
-
+#: Historical name kept for importers; the classifier lives in
+#: ``malguard.common.analysis_state`` so every renderer shares it.
 _SCRIPT_REFUSAL_STATUSES = SCRIPT_LANGUAGE_REFUSAL_STATUSES | {"model_inactive"}
-
-#: The service's fixed prefix for a deliberate script abstention. Used only for
-#: records written before the structured status was persisted.
-_SCRIPT_SKIP_PATTERN = re.compile(r"PowerShell AI inference skipped:\s*([a-z_]+)")
 
 
 def _script_refusal_status(text: str | None) -> str | None:
-    if not isinstance(text, str):
-        return None
-    match = _SCRIPT_SKIP_PATTERN.search(text)
-    if match is None:
-        return None
-    status = match.group(1)
-    return status if status in _SCRIPT_REFUSAL_STATUSES else None
+    from malguard.common.analysis_state import _script_refusal_status as classify
+
+    return classify(text)
+
 
 
 def _ml_inference_status(result: AnalysisResult) -> str | None:
-    """One structured ML state for the API and every renderer.
-
-    The executor persists the service's own status alongside the prediction
-    (``ml_governance.inference``) and in the ML trace event. Records written
-    before that existed are classified from the service's fixed-prefix
-    abstention message, never from arbitrary error prose. A withheld run is not
-    an inference failure; keeping that distinction in one field is the point.
-    """
-    if result.ml_result is not None:
-        return "predicted"
-
-    governance = result.ml_governance
-    if isinstance(governance, dict):
-        inference = governance.get("inference")
-        if isinstance(inference, dict):
-            status = inference.get("inference_status")
-            if isinstance(status, str) and status:
-                return status
-
-    trace = result.analysis_trace
-    if isinstance(trace, dict):
-        for event in trace.get("events") or []:
-            if not isinstance(event, dict) or event.get("stage") != "ml_prediction":
-                continue
-            details = event.get("details")
-            if isinstance(details, dict):
-                status = details.get("inference_status")
-                if isinstance(status, str) and status:
-                    return status
-            kind = str(event.get("kind") or "")
-            if kind == "unavailable":
-                return "inference_error"
-            if kind == "not_run":
-                return "not_run"
-            if kind == "withheld":
-                message = (
-                    details.get("ml_error") if isinstance(details, dict) else None
-                )
-                return _script_refusal_status(
-                    message if isinstance(message, str) else result.ml_error
-                ) or "withheld"
-
-    return _script_refusal_status(result.ml_error)
+    """Kept as the module-local alias of the shared classifier."""
+    return ml_inference_status(result)
 
 
 def _confidence_semantics(ml) -> str | None:
@@ -183,6 +131,7 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
     risk = result.risk_result
     static_status, static_reason = static_analysis(result)
     selection = _recorded_selection(result)
+    ml_status = _ml_inference_status(result)
     is_pe = result.file_type == "pe"
 
     response = AnalysisResponse(
@@ -214,7 +163,7 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         ml_confidence=ml.confidence if ml else None,
         ml_predicted_class=_predicted_class(ml),
         ml_prediction_status=_prediction_status(ml),
-        ml_inference_status=_ml_inference_status(result),
+        ml_inference_status=ml_status,
         ml_confidence_semantics=_confidence_semantics(ml),
         ml_threshold=ml.threshold if ml else None,
         ml_threshold_source=ml.threshold_source if ml else None,
@@ -289,6 +238,11 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
                 else None
             )
         ),
+        # Derived here from recorded facts only; never written back and never a
+        # scoring input. Legacy records get explicit "derived"/"not recorded"
+        # sources instead of invented measurements.
+        language_metadata=build_language_metadata(result),
+        completion=build_completion(result, ml_status),
     )
     # Redact host paths in every public string field (file name, explanation,
     # error text, breakdown evidence), not only the observability payloads.

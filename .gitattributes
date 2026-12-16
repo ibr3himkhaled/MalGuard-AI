@@ -1,0 +1,2 @@
+# Control fixtures are hashed byte-for-byte; never normalize their line endings.
+tests/fixtures/scripts/* -text

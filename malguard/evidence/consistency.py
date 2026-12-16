@@ -791,6 +791,57 @@ def check_consistency(
             "the extraction envelope names them and its contract identity says "
             "whether they are model inputs",
         )
+
+    # -- language identity ----------------------------------------------------
+    # The primary content language and the ML routing language must be the same
+    # fact. The deobfuscation decoder language is deliberately not compared:
+    # it answers a different question (which decoder table ran).
+    language = getattr(result, "language_metadata", None)
+    if isinstance(language, dict):
+        primary = language.get("primary_language")
+        governance = getattr(result, "ml_governance", None)
+        routed = None
+        if isinstance(governance, dict) and isinstance(
+            governance.get("inference"), dict
+        ):
+            routed = governance["inference"].get("detected_language")
+        if primary and routed and primary != routed:
+            collector.violation(
+                "language_primary_mismatch",
+                f"primary language '{primary}' disagrees with the ML routing "
+                f"language '{routed}'; one of the two records is wrong",
+            )
+        decoded = language.get("decoded_content_language")
+        deob = getattr(result, "deobfuscation", None)
+        if (
+            decoded
+            and isinstance(deob, dict)
+            and deob.get("decoded_usable_text") is False
+        ):
+            collector.violation(
+                "decoded_language_without_usable_text",
+                "a decoded-content language was assigned although the decoded "
+                "bytes are not usable text",
+            )
+
+    # -- coverage/completion contradictions -----------------------------------
+    from malguard.common.analysis_state import coverage_from_result
+
+    coverage = coverage_from_result(result)
+    if isinstance(coverage, dict):
+        completed = coverage.get("engines_completed")
+        configured = coverage.get("engines_configured_total")
+        if (
+            coverage.get("engine_execution") == "full"
+            and isinstance(completed, int)
+            and isinstance(configured, int)
+            and completed != configured
+        ):
+            collector.violation(
+                "coverage_completion_contradiction",
+                f"engine execution is 'full' but {completed} of {configured} "
+                "applicable configured engines completed",
+            )
     return ConsistencyReport(
         findings=tuple(collector.findings),
         findings_truncated=collector.truncated,

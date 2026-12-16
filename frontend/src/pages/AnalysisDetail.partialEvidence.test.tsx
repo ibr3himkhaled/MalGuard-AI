@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { AnalysisResult, AnalysisWorkspace } from '@/lib/types'
+import { IdentityPanel } from '@/components/analysis/IdentityPanel'
 import {
   AnalysisCoveragePanel,
   AnalysisLimitationsPanel,
@@ -151,6 +152,86 @@ describe('AnalysisCoveragePanel', () => {
     expect(screen.getByText('161 of 231 measured')).toBeTruthy()
     expect(screen.getByText(/not a clean result/i)).toBeTruthy()
     expect(screen.getByText(/yara: completed_no_findings/)).toBeTruthy()
+  })
+})
+
+describe('AnalysisCoveragePanel completion dimensions', () => {
+  it('names engine execution denominator and excluded engines separately', () => {
+    const withCompletion = workspace()
+    withCompletion.result.completion = {
+      workflow_status: 'completed',
+      workflow_status_meaning: 'workspace meaning',
+      structural_validation: 'validated',
+      structural_validation_meaning: 'structure meaning',
+      static_extraction: 'partial',
+      static_extraction_meaning: 'extraction meaning',
+      static_extraction_reason: 'feature groups not measured: has_download',
+      ml_status: 'unsupported_language',
+      ml_status_meaning: 'ml meaning',
+      ml_coverage: 'withheld_unsupported_language',
+      engine_execution: 'full',
+      engine_execution_ratio: 1,
+      engines_completed: 3,
+      engines_configured_total: 3,
+      engines_total: 6,
+      engines_excluded: { unsupported_input: 1, not_applicable: 1, not_configured: 1 },
+      engine_states: { yara: 'completed_no_findings', capa: 'unsupported_input' },
+      engine_execution_meaning: 'engine meaning',
+      overall_evidence_completeness: 'partial',
+      overall_evidence_completeness_basis: 'coverage basis',
+      analysis_complete: false,
+      analysis_complete_meaning: 'complete meaning',
+    }
+
+    render(<AnalysisCoveragePanel workspace={withCompletion} />)
+
+    expect(
+      screen.getByText('full · 3 of 3 applicable and configured'),
+    ).toBeTruthy()
+    expect(
+      screen.getByText('unsupported_input: 1 · not_applicable: 1 · not_configured: 1'),
+    ).toBeTruthy()
+    expect(screen.getByText('withheld_unsupported_language · unsupported_language')).toBeTruthy()
+    expect(screen.getAllByText(/yara: completed_no_findings/).length).toBeGreaterThan(0)
+    expect(screen.getByText('no')).toBeTruthy()
+    expect(screen.getByText(/never as failures/i)).toBeTruthy()
+  })
+})
+
+describe('IdentityPanel language facts', () => {
+  it('separates the file language from the deobfuscation decoder selection', () => {
+    render(
+      <IdentityPanel
+        peSubtypeLabel={null}
+        result={
+          {
+            file_name: 'system-optimization.bat',
+            file_type: 'script',
+            file_size: 10786,
+            sha256: 'a'.repeat(64),
+            status: 'completed',
+            created_at: '2026-12-16T00:00:00Z',
+            language_metadata: {
+              primary_language: 'batch',
+              primary_language_source: 'legacy_ml_routing_metadata',
+              primary_language_confidence: null,
+              primary_language_evidence: null,
+              embedded_interpreters: null,
+              embedded_interpreters_source: 'not_recorded',
+              decoded_content_language: null,
+              decoded_content_language_reason: 'decoded_bytes_not_usable_text',
+              deobfuscation_detected_language: 'powershell',
+              deobfuscation_detected_language_meaning: 'decoder-table heuristic',
+            },
+          } as unknown as AnalysisResult
+        }
+      />,
+    )
+
+    expect(screen.getByText('batch (derived from stored routing metadata)')).toBeTruthy()
+    expect(
+      screen.getByText('powershell (decoder selection, not the file language)'),
+    ).toBeTruthy()
   })
 })
 

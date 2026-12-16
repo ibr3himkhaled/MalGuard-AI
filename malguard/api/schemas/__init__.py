@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 #: Hard cap on rule source size (bytes) to prevent unbounded storage.
 MAX_RULE_SOURCE_BYTES = 64 * 1024
@@ -118,6 +118,109 @@ class UploadResponse(BaseModel):
     sha256: str
     created_at: str
     message: str
+
+
+class LanguageMetadata(BaseModel):
+    """Primary, embedded and decoded-content language, kept as three facts.
+
+    ``deobfuscation_detected_language`` preserves the legacy storage value and
+    names what it actually means. It is never the primary language by
+    implication: for a Batch wrapper the deobfuscation engine may select its
+    PowerShell decoder without the file being a PowerShell script.
+    """
+
+    primary_language: str | None = None
+    primary_language_source: str = "not_recorded"
+    primary_language_confidence: float | None = None
+    primary_language_evidence: str | None = None
+    embedded_interpreters: list[str] | None = None
+    embedded_interpreters_source: str = "not_recorded"
+    decoded_content_language: str | None = None
+    decoded_content_language_reason: str = "not_recorded"
+    deobfuscation_detected_language: str | None = None
+    deobfuscation_detected_language_meaning: str | None = None
+
+    @model_validator(mode="after")
+    def _language_facts_are_not_contradictory(self) -> "LanguageMetadata":
+        if (
+            self.primary_language
+            and self.embedded_interpreters
+            and self.primary_language in self.embedded_interpreters
+        ):
+            raise ValueError(
+                "the primary language cannot also be an embedded interpreter"
+            )
+        if self.decoded_content_language and (
+            self.decoded_content_language_reason != "usable_decoded_text"
+        ):
+            raise ValueError(
+                "a decoded-content language requires decoded text that is usable"
+            )
+        return self
+
+
+class CompletionSummary(BaseModel):
+    """Explicit completion dimensions, each with its own meaning.
+
+    Workflow completion is not evidence completeness. A run can finish, pass
+    structural validation and still have partial extraction, an excluded
+    engine and withheld ML; every such state is named rather than collapsed.
+    """
+
+    workflow_status: str
+    workflow_status_meaning: str
+    structural_validation: str
+    structural_validation_meaning: str
+    static_extraction: str
+    static_extraction_meaning: str
+    static_extraction_reason: str | None = None
+    ml_status: str | None = None
+    ml_status_meaning: str
+    ml_coverage: str
+    engine_execution: str
+    engine_execution_ratio: float | None = None
+    engines_completed: int | None = None
+    engines_configured_total: int | None = None
+    engines_total: int | None = None
+    engines_excluded: dict[str, int] = Field(default_factory=dict)
+    engine_states: dict[str, str] | None = None
+    engine_execution_meaning: str
+    overall_evidence_completeness: str
+    overall_evidence_completeness_basis: str
+    overall_evidence_completeness_meaning: str = ""
+    analysis_complete: bool
+    analysis_complete_meaning: str
+
+    @model_validator(mode="after")
+    def _completion_dimensions_agree(self) -> "CompletionSummary":
+        if (
+            self.engine_execution == "full"
+            and self.engines_configured_total is not None
+            and self.engines_completed != self.engines_configured_total
+        ):
+            raise ValueError(
+                "engine execution 'full' requires every applicable configured "
+                "engine to have completed"
+            )
+        if self.overall_evidence_completeness == "complete" and (
+            self.static_extraction != "complete"
+            or self.structural_validation != "validated"
+            or self.engine_execution != "full"
+            or self.ml_coverage != "executed"
+        ):
+            raise ValueError(
+                "overall evidence completeness 'complete' requires complete "
+                "extraction, validated structure, full engine execution and an "
+                "executed model"
+            )
+        if (
+            self.workflow_status in {"failed", "queued", "processing"}
+            and self.overall_evidence_completeness == "complete"
+        ):
+            raise ValueError(
+                "a workflow that did not complete cannot have complete evidence"
+            )
+        return self
 
 
 class AnalysisResponse(BaseModel):
@@ -247,6 +350,14 @@ class AnalysisResponse(BaseModel):
     evidence_correlation: dict[str, Any] | None = None
     #: Bounded, static-only deobfuscation findings. Decoded content is inert.
     deobfuscation: dict[str, Any] | None = None
+    #: Primary language, verified embedded interpreters and decoded-content
+    #: language, as three separate facts. ``None`` only when the builder did not
+    #: run; a legacy record yields derived values with an explicit source.
+    language_metadata: LanguageMetadata | None = None
+    #: Workflow, structural, extraction, ML, engine-execution and overall
+    #: evidence completeness as named dimensions. Never derive completion from
+    #: the workflow status alone.
+    completion: CompletionSummary | None = None
     #: The PE subtype this upload was detected as. ``None`` for a non-PE, and
     #: also for a PE whose subtype could not be determined -- those two cases are
     #: deliberately the same value here, and the UI must read ``ml_error`` to tell

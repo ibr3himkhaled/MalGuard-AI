@@ -1,0 +1,95 @@
+{
+  "fixture": "system-optimization.bat",
+  "sha256": "6e6c27fb068b41e3250b0c14b7d6dd46ea3faba486591717b84bcd14f445fd44",
+  "executed": false,
+  "language": {
+    "primary_language": "batch",
+    "primary_language_source": "script_content_classifier",
+    "embedded_interpreters": [
+      "powershell"
+    ],
+    "deobfuscation_detected_language": "batch",
+    "deobfuscation_detected_language_meaning": "deobfuscation engine language selection (a decoder-table heuristic); it does not identify the primary file language",
+    "deobfuscation_status": "detected",
+    "decoded": true,
+    "decoded_usable_text": false,
+    "decoded_size": 24,
+    "decoded_content_language": null,
+    "decoded_content_language_reason": "decoded_bytes_not_usable_text"
+  },
+  "completion": {
+    "workflow_status": "completed",
+    "workflow_status_meaning": "the applicable processing pipeline terminated and its final state was persisted",
+    "structural_validation": "validated",
+    "structural_validation_meaning": "the submitted input passed (or failed) its format's structural checks; independent of how many features were extracted",
+    "static_extraction": "partial",
+    "static_extraction_meaning": "how completely the applicable static feature groups were measured; a completed workflow can legitimately have partial extraction",
+    "static_extraction_reason": "feature groups not measured: dangerous_function_count, has_download, has_exec, has_iex",
+    "ml_status": "unsupported_language",
+    "ml_status_meaning": "whether a compatible model executed; unsupported language, an inactive model and an intentional withholding are compatibility states, not inference failures",
+    "ml_coverage": "withheld_unsupported_language",
+    "engine_execution": "minimal",
+    "engine_execution_ratio": 0.4,
+    "engines_completed": 2,
+    "engines_configured_total": 5,
+    "engines_total": 6,
+    "engines_excluded": {
+      "not_configured": 1
+    },
+    "engine_states": {
+      "yara": "completed_no_findings",
+      "ioc": "error",
+      "deobfuscator": "completed_with_findings",
+      "capa": "error",
+      "attck": "skipped_dependency_failed",
+      "misp": "not_configured"
+    },
+    "engine_execution_meaning": "2 of 5 applicable and configured security engines completed; unsupported, not-applicable, not-configured and disabled engines are excluded from the denominator and reported separately",
+    "overall_evidence_completeness": "partial",
+    "overall_evidence_completeness_basis": "engine execution minimal (2/5 applicable and configured); static extraction partial; structural validation validated; ML withheld_unsupported_language",
+    "overall_evidence_completeness_meaning": "whether engine execution, static extraction, structural validation and ML together represent the intended inspection scope",
+    "analysis_complete": false,
+    "analysis_complete_meaning": "engine execution full, static extraction complete and structural validation passed; ML compatibility is deliberately not part of this flag"
+  },
+  "ml": {
+    "status": "unsupported_language",
+    "error": "PowerShell AI inference skipped: unsupported_language (detected language: batch)",
+    "coverage": "withheld_unsupported_language"
+  },
+  "risk": {
+    "score": 35.3,
+    "level": "medium",
+    "verdict": "inconclusive",
+    "basis": "static analysis indicators only; no model prediction was available",
+    "factors": {
+      "Encoded Payload": 15.0,
+      "Obfuscation Indicators": 2.3,
+      "Dangerous Cmdlets": 18.0
+    }
+  },
+  "decision_trace_ml": [
+    {
+      "detected_language": "batch",
+      "inference_status": "unsupported_language",
+      "language_eligible": false,
+      "ml_error": "PowerShell AI inference skipped: unsupported_language (detected language: batch)"
+    }
+  ],
+  "stored": {
+    "deobfuscation_detected_language": "batch",
+    "language_metadata": {
+      "primary_language": "batch",
+      "primary_language_source": "script_content_classifier",
+      "primary_language_confidence": 0.307692,
+      "primary_language_evidence": "batch wrapper constructs present; embedded PowerShell markers 7/20",
+      "embedded_interpreters": [
+        "powershell"
+      ],
+      "embedded_interpreters_source": "verified_invocation_scan",
+      "decoded_content_language": null,
+      "decoded_content_language_reason": "decoded_bytes_not_usable_text",
+      "deobfuscation_detected_language": "batch",
+      "deobfuscation_detected_language_meaning": "deobfuscation engine language selection (a decoder-table heuristic); it does not identify the primary file language"
+    }
+  }
+}
