@@ -416,6 +416,7 @@ class ScriptInferenceService:
                 file_name=file_name,
                 sha256="",
                 status=STATUS_INFERENCE_ERROR,
+                inference_status=STATUS_INFERENCE_ERROR,
                 prediction=RESULT_INCONCLUSIVE,
                 error=f"cannot read file: {exc}",
             )
@@ -430,6 +431,7 @@ class ScriptInferenceService:
                 file_name=file_name,
                 sha256=sha256,
                 status=STATUS_INFERENCE_ERROR,
+                inference_status=STATUS_INFERENCE_ERROR,
                 prediction=RESULT_INCONCLUSIVE,
                 error=f"feature extraction failed: {exc}",
                 ml_error=str(exc),
@@ -442,6 +444,7 @@ class ScriptInferenceService:
                 file_name=file_name,
                 sha256=sha256,
                 status=STATUS_INFERENCE_ERROR,
+                inference_status=STATUS_INFERENCE_ERROR,
                 prediction=RESULT_INCONCLUSIVE,
                 error=f"feature schema missing keys: {missing}",
             )
@@ -578,6 +581,7 @@ class ScriptInferenceService:
                 detection_score=detection_score,
                 detection_evidence=detection_evidence,
                 status=STATUS_INFERENCE_ERROR,
+                inference_status=STATUS_INFERENCE_ERROR,
                 prediction=RESULT_INCONCLUSIVE,
                 error=f"inference failed: {exc}",
                 ml_error=str(exc),

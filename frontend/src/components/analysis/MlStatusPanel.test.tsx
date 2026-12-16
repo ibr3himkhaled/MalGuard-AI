@@ -68,6 +68,7 @@ describe('MlStatusPanel advisory predictions', () => {
     render(
       <MlStatusPanel
         workspace={workspaceFor({
+          ml_inference_status: 'withheld',
           ml_error:
             "PE input is outside the Win32 model's validated domain: " +
             '78 non-zero model features and 1024 bytes; the score is withheld.',
@@ -109,21 +110,24 @@ describe('MlStatusPanel advisory predictions', () => {
         workspace={workspaceFor({
           feature_diagnostics: {
             model_input_status: 'partial',
+            contract_id: 'powershell_contract',
             measured_count: 289,
             expected_count: 373,
             policy_filled_count: 84,
             unexpected_count: 23,
             missing_required_count: 0,
+            type_mismatch_count: 3,
             policy_filled_names: ['bent_0'],
             unexpected_names: ['has_debug'],
             missing_required_names: [],
+            type_mismatch_names: ['script_language'],
           },
         })}
       />,
     )
 
-    expect(rowText('Model input')).toContain(
-      'partial: 289 of 373 measured, 84 policy-filled, 23 unexpected, 0 missing',
+    expect(rowText('Feature diagnostics')).toContain(
+      'partial: 289 of 373 measured, 84 policy-filled, 23 unexpected, 0 missing, 3 type mismatches',
     )
   })
 
@@ -139,15 +143,98 @@ describe('MlStatusPanel advisory predictions', () => {
             policy_filled_count: 0,
             unexpected_count: 0,
             missing_required_count: 0,
+            type_mismatch_count: 0,
           },
         })}
       />,
     )
 
-    expect(rowText('Model input')).toContain(
-      'complete: 21 observed names, 0 policy-filled, 0 unexpected, 0 missing',
+    expect(rowText('Feature diagnostics')).toContain(
+      'complete: 21 observed names, 0 policy-filled, 0 unexpected, ' +
+        'missing check not applicable (contract not recorded), 0 type mismatches',
     )
-    expect(rowText('Model input')).not.toContain('unknown of 0')
+    expect(rowText('Feature diagnostics')).not.toContain('unknown of 0')
+  })
+
+  it('labels a Batch refusal as unsupported language, not an inference error', () => {
+    render(
+      <MlStatusPanel
+        workspace={{
+          ...workspaceFor({
+            file_type: 'script',
+            model_name: null,
+            ml_inference_status: 'unsupported_language',
+            ml_error:
+              'PowerShell AI inference skipped: unsupported_language ' +
+              '(detected language: batch)',
+          }),
+          ml_declined: true,
+          not_validated_message:
+            'ML classification is not currently validated for this format/subtype.',
+        }}
+      />,
+    )
+
+    expect(screen.getByText('Unsupported language')).toBeInTheDocument()
+    expect(screen.queryByText('Inference error')).not.toBeInTheDocument()
+    expect(screen.getByText(/validated for PowerShell only/)).toBeInTheDocument()
+    expect(screen.queryByText(/not validated for/)).not.toBeInTheDocument()
+  })
+
+  it('keeps a real execution failure labelled as an inference error', () => {
+    render(
+      <MlStatusPanel
+        workspace={workspaceFor({
+          file_type: 'script',
+          model_name: null,
+          ml_inference_status: 'inference_error',
+          ml_error: 'RuntimeError: worker unavailable',
+        })}
+      />,
+    )
+
+    expect(screen.getByText('Inference error')).toBeInTheDocument()
+    expect(screen.queryByText('Unsupported language')).not.toBeInTheDocument()
+  })
+
+  it('labels a withheld run as withheld, not an inference error', () => {
+    render(
+      <MlStatusPanel
+        workspace={workspaceFor({
+          file_type: 'script',
+          model_name: null,
+          ml_inference_status: 'withheld',
+          ml_error: 'the selected PowerShell candidate is not active; ML withheld',
+        })}
+      />,
+    )
+
+    expect(screen.getByText('Withheld')).toBeInTheDocument()
+    expect(screen.queryByText('Inference error')).not.toBeInTheDocument()
+  })
+
+  it('does not present extraction diagnostics as model input when no model ran', () => {
+    render(
+      <MlStatusPanel
+        workspace={workspaceFor({
+          file_type: 'script',
+          model_name: null,
+          ml_inference_status: 'unsupported_language',
+          feature_diagnostics: {
+            model_input_status: 'partial',
+            observed_count: 23,
+            policy_filled_count: 4,
+            unexpected_count: 0,
+            missing_required_count: 0,
+            type_mismatch_count: 3,
+          },
+        })}
+      />,
+    )
+
+    expect(rowText('Feature diagnostics')).toContain(
+      'not consumed by a model; extraction partial',
+    )
   })
 
   it('shows the selected APK candidate even though APK is not PE', () => {

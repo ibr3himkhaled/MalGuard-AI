@@ -3,8 +3,7 @@ import { Link } from 'react-router-dom'
 import { DefinitionList, Panel, StatusBadge } from '@/components/common'
 import { formatPercent, isCalibratedStatus } from '@/lib/utils'
 import { enforcementSummary, fallbackSummary } from '@/lib/mlDashboard'
-
-type Tone = 'neutral' | 'success' | 'warning' | 'high' | 'critical' | 'info'
+import { isLanguageRefusal, mlStatusView } from '@/lib/mlStatus'
 
 function capitalise(value: string | null): string {
   if (!value) return 'Not available'
@@ -43,6 +42,8 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
   const { result, ml_declined, not_validated_message, capability_label } = workspace
   const hasModel = Boolean(result.model_name)
   const diagnostics = result.feature_diagnostics
+  const hasContract =
+    typeof diagnostics?.contract_id === 'string' && diagnostics.contract_id.length > 0
   const inputStatus =
     typeof diagnostics?.model_input_status === 'string' ? diagnostics.model_input_status : null
   const inputDetail = diagnostics
@@ -52,39 +53,29 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
           : `${inputCount(diagnostics, 'observed_count')} observed names`,
         `${inputCount(diagnostics, 'policy_filled_count')} policy-filled`,
         `${inputCount(diagnostics, 'unexpected_count')} unexpected`,
-        `${inputCount(diagnostics, 'missing_required_count')} missing`,
+        hasContract
+          ? `${inputCount(diagnostics, 'missing_required_count')} missing`
+          : 'missing check not applicable (contract not recorded)',
+        `${inputCount(diagnostics, 'type_mismatch_count')} type mismatches`,
       ].join(', ')
     : null
   const inputNamesTitle = [
     inputNames(diagnostics, 'policy_filled_names'),
     inputNames(diagnostics, 'unexpected_names'),
     inputNames(diagnostics, 'missing_required_names'),
+    inputNames(diagnostics, 'type_mismatch_names'),
   ]
     .filter(Boolean)
     .join(' | ')
   const candidate = hasModel ? `${result.model_name} v${result.model_version}` : '—'
   const fallback = fallbackSummary(result)
-
-  let statusText: string
-  let statusTone: Tone = 'neutral'
-  let detail: string | null = null
-
-  if (result.ml_error) {
-    // An abstention because the input is outside the model's validated domain
-    // is not an inference failure; label it as the deliberate abstention it is.
-    const outOfDomain = /validated domain/i.test(result.ml_error)
-    statusText = outOfDomain ? 'Out of validated domain' : 'Inference error'
-    statusTone = outOfDomain ? 'warning' : 'critical'
-    detail = result.ml_error
-  } else if (ml_declined) {
-    statusText = 'Declined'
-    statusTone = 'warning'
-  } else if (hasModel) {
-    statusText = 'Scored'
-    statusTone = 'info'
-  } else {
-    statusText = 'Not available'
-  }
+  const mlStatus = mlStatusView({
+    status: result.ml_inference_status,
+    error: result.ml_error,
+    hasModel,
+    declined: ml_declined,
+  })
+  const { label: statusText, tone: statusTone, detail } = mlStatus
 
   const detected =
     result.file_type === 'pe' && (result.pe_subtype_label ?? workspace.pe_subtype_label)
@@ -196,13 +187,17 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
           ...(inputStatus
             ? [
                 {
-                  label: 'Model input',
+                  label: 'Feature diagnostics',
                   value: (
                     <span
                       className="text-[11px] text-text-subtle"
                       title={inputNamesTitle || undefined}
                     >
-                      {inputStatus}: {inputDetail}
+                      {`${
+                        hasModel
+                          ? inputStatus
+                          : `not consumed by a model; extraction ${inputStatus}`
+                      }: ${inputDetail ?? ''}`}
                     </span>
                   ),
                 },
@@ -227,7 +222,15 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
       {fallback && (
         <p className="mg-error mt-3" role="note">{fallback}</p>
       )}
-      {ml_declined && (
+      {ml_declined && isLanguageRefusal(result.ml_inference_status) && (
+        <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-[11px] text-warning">
+          The selected model is validated for PowerShell only; no model was run for this
+          script language. Static analysis and risk scoring are unaffected.
+        </p>
+      )}
+      {ml_declined &&
+        (result.ml_inference_status == null ||
+          result.ml_inference_status === 'withheld') && (
         <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-[11px] text-warning">
           {not_validated_message} Detected: {result.file_type.toUpperCase()}{detected}.
         </p>

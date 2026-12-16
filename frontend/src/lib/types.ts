@@ -351,6 +351,8 @@ export interface AnalysisResult {
   ml_confidence: number | null
   ml_predicted_class: string | null
   ml_prediction_status: string | null
+  /** Structured ML state; a language refusal is not an inference failure. */
+  ml_inference_status?: string | null
   ml_confidence_semantics: string | null
   ml_threshold: number | null
   ml_threshold_source: string | null

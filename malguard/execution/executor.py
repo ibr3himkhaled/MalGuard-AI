@@ -304,7 +304,9 @@ class _WorkerRejection(RuntimeError):
 
 
 def _ml_governance(
-    ml_result, selection: dict[str, Any] | None = None
+    ml_result,
+    selection: dict[str, Any] | None = None,
+    inference: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """The ML serving policy that has no detection column.
 
@@ -312,7 +314,9 @@ def _ml_governance(
     threshold, its provenance and the enforcement decision alongside the
     prediction instead of reconstructing them from defaults. The selection
     block is recorded even when no prediction followed: which candidate the
-    selection layer named is a separate fact from what executed.
+    selection layer named is a separate fact from what executed. The
+    ``inference`` block keeps the structured refusal/execution state so a
+    reload does not have to classify the free-text ``ml_error``.
     """
     governance: dict[str, Any] = {}
     # The APK route hands over the raw ``resolve_for_inference`` shape
@@ -336,6 +340,10 @@ def _ml_governance(
             or selection.get("selection_policy_version"),
             "reason": selection.get("reason") or selection.get("selection_reason"),
             "artifact_sha256": selection.get("artifact_sha256"),
+        }
+    if inference:
+        governance["inference"] = {
+            key: value for key, value in inference.items() if value is not None
         }
     if ml_result is not None:
         governance.update({
@@ -692,6 +700,9 @@ class AnalysisExecutor:
         ml_result = None
         ml_error: str | None = None
         ml_outcome = "unavailable"
+        # Structured refusal/execution detail. Free-text ``ml_error`` is kept
+        # for compatibility, but presentation must not have to parse it.
+        ml_inference: dict[str, Any] = {}
         features: dict[str, Any] = {}
         risk_result = risk_engine.compute({}, None)
         explanation = ""
@@ -756,14 +767,21 @@ class AnalysisExecutor:
             withheld_reason = self._structural_withhold_reason(job.file_type, outcome)
             if withheld_reason is not None:
                 ml_result, ml_error, ml_outcome = None, withheld_reason, "withheld"
+                ml_inference = {
+                    "inference_status": "withheld",
+                    "gate": "structural_validation",
+                }
             else:
                 ml_result, ml_error, ml_outcome = self._predict(
                     features, job.file_type, job.file_name, job.storage_path,
                     worker_enrichment=worker_enrichment,
                     apk_selection=apk_selection,
+                    detail_out=ml_inference,
                 )
             inference_duration = time.monotonic() - inference_start
-            self._record_ml_outcome(trace, ml_outcome, ml_result, ml_error)
+            self._record_ml_outcome(
+                trace, ml_outcome, ml_result, ml_error, ml_inference
+            )
             # Why no prediction exists is a separate fact from whether one was
             # enforced. The SI assessment reports it instead of inferring
             # "enforced" from a missing result.
@@ -1074,6 +1092,7 @@ class AnalysisExecutor:
                     if job.file_type == "pe"
                     else apk_selection
                 ),
+                inference=ml_inference or None,
             ),
             system_outcome=system.outcome,
             outcome_reason=system.reason,
@@ -1263,6 +1282,7 @@ class AnalysisExecutor:
         *,
         worker_enrichment: dict[str, Any] | None = None,
         apk_selection: dict[str, Any] | None = None,
+        detail_out: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score the upload, then attach the effective enforcement decision.
 
@@ -1278,6 +1298,7 @@ class AnalysisExecutor:
             storage_path,
             worker_enrichment=worker_enrichment,
             apk_selection=apk_selection,
+            detail_out=detail_out,
         )
         result = self._govern_ml_result(result)
         # Mandatory fail-safe: an identity that is still ambiguous after
@@ -1405,6 +1426,7 @@ class AnalysisExecutor:
         *,
         worker_enrichment: dict[str, Any] | None = None,
         apk_selection: dict[str, Any] | None = None,
+        detail_out: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score the upload, or record why ML declined to.
 
@@ -1445,7 +1467,9 @@ class AnalysisExecutor:
                 apk_selection=apk_selection,
             )
         if file_type == "script":
-            return self._predict_script(storage_path, file_name)
+            return self._predict_script(
+                storage_path, file_name, detail_out=detail_out
+            )
         if file_type == "legacy_office":
             return self._predict_legacy_office(storage_path, file_name, secondary)
         if file_type == "ooxml":
@@ -1714,7 +1738,11 @@ class AnalysisExecutor:
         return None, str(ml_error), outcome
 
     def _predict_script(
-        self, storage_path: str | None, file_name: str
+        self,
+        storage_path: str | None,
+        file_name: str,
+        *,
+        detail_out: dict[str, Any] | None = None,
     ) -> tuple[Any, str | None, str]:
         """Score a script upload with the centrally selected PowerShell candidate.
 
@@ -1724,9 +1752,26 @@ class AnalysisExecutor:
         manager; the executor never names an artifact itself. ``None`` from the
         resolver means ML is withheld -- static analysis continues and no
         different format's model is substituted.
+
+        ``detail_out`` receives the service's structured inference state, so a
+        compatibility refusal (for example ``unsupported_language``) survives
+        as a fact instead of only as prose in ``ml_error``.
         """
+
+        def _record_detail(status: str, **extra: Any) -> None:
+            if detail_out is not None:
+                detail_out["inference_status"] = status
+                detail_out.update(
+                    {
+                        key: value
+                        for key, value in extra.items()
+                        if value is not None
+                    }
+                )
+
         if not storage_path:
             logger.warning("Script analysis has no storage path: %s", file_name)
+            _record_detail("inference_error", reason="missing_storage_path")
             return None, "no storage path for script analysis", "unavailable"
         resolved = self.selection_manager.resolve_for_inference("powershell")
         if resolved is None:
@@ -1735,6 +1780,7 @@ class AnalysisExecutor:
                 "centrally selected for the powershell route",
                 file_name,
             )
+            _record_detail("withheld", reason="no_selected_candidate")
             return (
                 None,
                 "no eligible PowerShell candidate is centrally selected; "
@@ -1748,6 +1794,7 @@ class AnalysisExecutor:
                 resolved.get("model_name"),
                 resolved.get("model_version"),
             )
+            _record_detail("withheld", reason="candidate_inactive")
             return (
                 None,
                 "the selected PowerShell candidate is not active; ML withheld",
@@ -1760,6 +1807,7 @@ class AnalysisExecutor:
                 file_name,
                 artifact_path or "no path",
             )
+            _record_detail("withheld", reason="artifact_unavailable")
             return (
                 None,
                 "the selected PowerShell candidate artifact is unavailable; "
@@ -1773,6 +1821,7 @@ class AnalysisExecutor:
             logger.warning(
                 "Script inference service unavailable for %s: %s", file_name, exc
             )
+            _record_detail("inference_error", reason="service_error")
             return None, f"{type(exc).__name__}: {exc}", "unavailable"
 
         if result.status == "completed" and result.prediction != "Inconclusive":
@@ -1789,6 +1838,7 @@ class AnalysisExecutor:
                     result.model,
                     result.model_version,
                 )
+                _record_detail("unavailable", reason="identity_mismatch")
                 return (
                     None,
                     "the loaded PowerShell model identity does not match the "
@@ -1839,9 +1889,28 @@ class AnalysisExecutor:
                 result.prediction,
                 result.detected_language,
             )
+            _record_detail(
+                "predicted",
+                detected_language=result.detected_language,
+                language_eligible=result.language_eligible,
+            )
             return ml_result, None, "predicted"
 
-        # Inconclusive or failed.
+        # Inconclusive or failed. Preserve the service's structured status: a
+        # completed run with an abstention is a compatibility refusal, while a
+        # non-completed run is an inference error.
+        detail_status = (
+            result.inference_status
+            if result.status == "completed"
+            else "inference_error"
+        )
+        if detail_status == "completed":
+            detail_status = "withheld"
+        _record_detail(
+            detail_status,
+            detected_language=result.detected_language,
+            language_eligible=result.language_eligible,
+        )
         ml_error = result.error or result.ml_error or "Script analysis produced no verdict"
         outcome = "withheld" if result.status == "completed" else "unavailable"
         logger.info("PowerShell withheld for %s: %s", file_name, ml_error)
@@ -3066,15 +3135,29 @@ class AnalysisExecutor:
 
     @staticmethod
     def _record_ml_outcome(
-        trace: DecisionTrace, outcome: str, ml_result, ml_error: str | None
+        trace: DecisionTrace,
+        outcome: str,
+        ml_result,
+        ml_error: str | None,
+        inference: dict[str, Any] | None = None,
     ) -> None:
         """Record the single inference decision and its outcome.
 
         ``withheld`` (the model's population/compatibility gate declined) is
         deliberately distinct from ``unavailable`` (an unexpected failure) and
-        from ``not_run`` (the analysis never reached inference).
+        from ``not_run`` (the analysis never reached inference). The structured
+        ``inference`` block keeps the service's own status, so a reader never
+        has to classify an abstention from the prose in ``ml_error``.
         """
         detail: dict[str, Any] = {}
+        if inference:
+            detail.update(
+                {
+                    key: value
+                    for key, value in inference.items()
+                    if value is not None
+                }
+            )
         if ml_result is not None:
             detail.update(
                 {

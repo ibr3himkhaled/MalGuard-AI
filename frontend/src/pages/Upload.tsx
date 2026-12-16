@@ -23,6 +23,7 @@ import { DefinitionList, ErrorState, LoadingBlock, PageHeader, Panel, StatusBadg
 import { Stagger } from '@/components/motion/Primitives'
 import { cn, formatBytes } from '@/lib/utils'
 import { enforcementSummary, fallbackSummary } from '@/lib/mlDashboard'
+import { mlStatusView } from '@/lib/mlStatus'
 
 const POLL_INTERVAL_MS = 700
 const MAX_POLL_ATTEMPTS = 180
@@ -135,6 +136,14 @@ export default function Upload() {
     ? routes.find((route) => route.route === decision.ml_selection_route)
     : undefined
   const fallbackText = decision ? fallbackSummary(decision) : null
+  const executionStatus = decision
+    ? mlStatusView({
+        status: decision.ml_inference_status,
+        error: decision.ml_error,
+        hasModel: Boolean(decision.model_name),
+        declined: !decision.model_name,
+      })
+    : null
   const fileInputRef = useRef<HTMLInputElement>(null)
   const activeIdRef = useRef<string | null>(null)
   const fileMetaRef = useRef<{ name: string; type: string; size: number } | null>(null)
@@ -576,11 +585,11 @@ export default function Upload() {
                           : []),
                         {
                           label: 'Execution status',
-                          value: decision.ml_error
-                            ? <StatusBadge tone="critical">Inference error</StatusBadge>
-                            : decision.model_name
-                              ? <StatusBadge tone="info">Scored</StatusBadge>
-                              : <StatusBadge tone="neutral">Not available</StatusBadge>,
+                          value: (
+                            <StatusBadge tone={executionStatus?.tone ?? 'neutral'}>
+                              {executionStatus?.label ?? 'Not available'}
+                            </StatusBadge>
+                          ),
                         },
                         {
                           label: 'Executed model',

@@ -11,7 +11,10 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 
 from malguard.api.analysis_store import analysis_store
-from malguard.api.presentation import build_analysis_response
+from malguard.api.presentation import (
+    SCRIPT_LANGUAGE_REFUSAL_STATUSES,
+    build_analysis_response,
+)
 from malguard.api.routes.health import SERVICE_VERSION
 from malguard.common.constants import ALL_EXTENSIONS, FileType
 from malguard.common.display import format_score_percent, outcome_label
@@ -728,12 +731,15 @@ async def analysis_detail(request: Request, analysis_id: str):
     # the detected format/subtype that caused it.
     ml_declined = not result.ml_result
     declined_message = (
-        unsupported_ml_message(
+        # A language refusal is about the model's coverage, not about an
+        # unvalidated file format; saying "format" here contradicts the trace.
+        "The selected model is validated for PowerShell only. No model was "
+        "run for this script language."
+        if response.ml_inference_status in SCRIPT_LANGUAGE_REFUSAL_STATUSES
+        else unsupported_ml_message(
             file_type=result.file_type, subtype=result.pe_subtype
         )
-        if ml_declined
-        else ""
-    )
+    ) if ml_declined else ""
 
     return templates.TemplateResponse(
         request,

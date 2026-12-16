@@ -177,6 +177,14 @@ class AnalysisResponse(BaseModel):
     #: that distinction visible beside the class instead of leaving the reader to
     #: infer it from the enforcement fields.
     ml_prediction_status: str | None = None
+    #: The structured ML execution state, independent of enforcement. One of
+    #: ``predicted``, ``unsupported_language``, ``unknown_language``,
+    #: ``ambiguous_language``, ``model_inactive``, ``withheld``,
+    #: ``inference_error``, ``unavailable`` or ``not_run``. A compatibility
+    #: refusal (for example a Batch script refused by the PowerShell-only
+    #: model) is not an inference failure; ``ml_error`` remains the detailed
+    #: message. ``None`` means no state was recorded (legacy record).
+    ml_inference_status: str | None = None
     ml_confidence_semantics: str | None = None
     #: The decision threshold actually applied to ``ml_confidence``. ``None``
     #: means the estimator's own rule decided; the source field says which.

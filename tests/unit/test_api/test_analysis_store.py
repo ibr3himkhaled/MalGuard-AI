@@ -218,6 +218,29 @@ class TestDurability:
         store.save("id-1", record)
         assert store.get("id-1").ml_error == "ModelNotFound: active_universal"
 
+    def test_ml_inference_state_round_trips(self, store: AnalysisStore) -> None:
+        """A refused script keeps its structured reason across a reload."""
+        inference = {
+            "inference_status": "unsupported_language",
+            "detected_language": "batch",
+            "language_eligible": False,
+        }
+        record = make_completed(name="system-optimization.bat")
+        record.file_type = "script"
+        record.ml_governance = {"inference": dict(inference)}
+        store.create(
+            "id-1",
+            file_name=record.file_name,
+            file_type="script",
+            sha256=record.sha256,
+            file_size=record.file_size,
+        )
+        store.save("id-1", record)
+
+        reloaded = store.get("id-1")
+        assert reloaded is not None
+        assert reloaded.ml_governance == {"inference": inference}
+
     def test_a_refused_inference_keeps_the_static_risk_evidence(
         self, store: AnalysisStore
     ) -> None:

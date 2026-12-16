@@ -91,6 +91,7 @@ def test_ts_types_cover_critical_api_fields() -> None:
     for field in [
         "analysis_id", "status", "verdict", "file_type", "sha256",
         "risk_score", "is_scored", "risk_level", "ml_error",
+        "ml_inference_status",
     ]:
         assert field in analysis
 
@@ -212,7 +213,7 @@ def test_analysis_response_schema_allows_optional_fields() -> None:
     payload = response.model_dump(mode="json")
     for key in [
         "decision_trace", "evidence", "feature_diagnostics",
-        "consistency_report", "ml_error", "completed_at",
+        "consistency_report", "ml_error", "ml_inference_status", "completed_at",
     ]:
         assert key in payload
 
