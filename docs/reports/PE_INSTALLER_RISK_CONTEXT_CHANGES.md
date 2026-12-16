@@ -3,7 +3,7 @@
 Date: 2026-12-16
 Branch: `fix/script-ml-refusal-state`
 Base commit: `2b445ae02bdf338a288a46483234500fa6a4e8d9`
-Implementation commit: `PENDING_HASH`
+Implementation commit: `43072dd`
 
 ## 1. What changed
 

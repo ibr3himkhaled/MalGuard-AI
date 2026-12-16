@@ -50,8 +50,8 @@ Phase 6 (in_progress)
 ### Phase 7: Required reports, change summary and commit
 - [x] Write the five required audit/report documents
 - [x] Record changed files, schema/migration status, tests, quality gates, commit hash, unresolved issues
-- [ ] Commit only task files and report evidence accurately
-- **Status:** in_progress
+- [x] Commit only task files and report evidence accurately
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

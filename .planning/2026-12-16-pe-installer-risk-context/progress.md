@@ -34,4 +34,5 @@
   PE_MODEL_ENFORCEMENT_CONSISTENCY, PE_RISK_POLICY_REVIEW,
   CAPA_FAILURE_ANALYSIS, IOC_NORMALIZATION_REVIEW,
   PE_INSTALLER_RISK_CONTEXT_CHANGES.
-- Phase 7 in progress: staging only task files for commit.
+- Phase 7 complete: implementation committed as `43072dd`; this follow-up
+  records the hash in the change summary and closes the plan.
