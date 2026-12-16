@@ -373,11 +373,15 @@ Tests and fixtures:
 * `tests/fixtures/scripts/batch_powershell_text_only.bat`
 * `tests/fixtures/scripts/unknown_language.txt`
 
-Reports:
+Reports and fixture attributes:
 
 * `docs/reports/ANALYSIS_METADATA_AND_COVERAGE_AUDIT.md` (new)
 * `docs/reports/ANALYSIS_STATE_CONSISTENCY_FIX.md` (this file)
 * `docs/reports/ANALYSIS_STATE_FIX_FIXTURE.json` (new)
+* `.gitattributes` — marks `tests/fixtures/scripts/*` as `-text` so the
+  byte-exact Batch fixture keeps SHA-256
+  `6e6c27fb068b41e3250b0c14b7d6dd46ea3faba486591717b84bcd14f445fd44` across
+  checkouts and platforms
 
 Not committed (pre-existing untracked, left untouched): `.planning/`,
 `docs/reports/ROUTE_ALGORITHM_VERIFICATION_MANIFEST.json`,
@@ -387,9 +391,9 @@ Not committed (pre-existing untracked, left untouched): `.planning/`,
 
 ## 9. Commit reference
 
-Implementation commit: **see `git log --oneline -2`**, labelled
-`fix(analysis): separate language, completion and coverage semantics`. The
-report is updated with its hash in the immediate follow-up docs commit.
+Implementation commit: `febe3f7` —
+`fix(analysis): separate language, completion and coverage semantics`.
+A docs-only follow-up records this hash in the report itself.
 
 Branch: `fix/script-ml-refusal-state` (working tree
 `C:\Users\Ibrahim\MalGuard-apk-route`, based on `d859d55`).
