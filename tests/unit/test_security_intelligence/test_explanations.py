@@ -33,11 +33,11 @@ class _MLResult:
 
 
 def test_advisory_explanation_carries_the_governance_facts_that_explain_it() -> None:
-    """An APK candidate is advisory although its serving flag is not report_only.
+    """An experimental model is report-only in effect.
 
     The explanation must say why the prediction has no enforcement authority;
     a bare ``report_only: false`` beside ``prediction_status: advisory`` reads
-    as a contradiction.
+    as a contradiction, so the flag is derived from the effective mode.
     """
     result = ModelExplainer().explain_ml_result(
         _MLResult(
@@ -52,7 +52,7 @@ def test_advisory_explanation_carries_the_governance_facts_that_explain_it() -> 
     )
 
     assert result.prediction_status == "advisory"
-    assert result.report_only is False
+    assert result.report_only is True
     assert result.enforcement_eligible is False
     assert result.effective_enforcement_mode == "report_only"
     assert result.configured_enforcement_mode == "full_enforcement"

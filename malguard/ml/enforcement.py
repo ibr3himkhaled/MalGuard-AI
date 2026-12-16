@@ -125,6 +125,17 @@ def apply_decision(result: MLResult, decision: EnforcementDecision) -> MLResult:
     result.enforcement_reason = decision.reason
     result.experimental = decision.experimental
     result.governance_applied = True
+    # Report-only serving must not leave ``report_only`` false beside an
+    # advisory status. The model's answer is preserved as the shadow class so
+    # the stored prediction can stay a non-enforcing placeholder.
+    if (
+        not decision.enforceable
+        or decision.effective_mode == REPORT_ONLY
+        or decision.effective_mode in _REPORT_ONLY_MODES
+    ):
+        result.report_only = True
+        if result.shadow_prediction is None:
+            result.shadow_prediction = result.prediction
     return result
 
 

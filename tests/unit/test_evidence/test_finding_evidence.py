@@ -105,7 +105,7 @@ def test_capability_for_resolves_only_the_extension() -> None:
 def test_finding_id_is_stable_and_not_an_index() -> None:
     first = finding_id_for("High Entropy")
     assert first == finding_id_for("High Entropy")
-    assert first != finding_id_for("Suspicious API Calls")
+    assert first != finding_id_for("Suspicious API Imports")
     assert first.startswith("f_")
     assert first not in {"0", "1", "2"}
 

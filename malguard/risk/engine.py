@@ -21,6 +21,74 @@ from malguard.evidence.findings import build_finding_evidence
 _MAX_RENDERED_PERMISSIONS = 12
 _MAX_RENDERED_PERMISSION_CHARS = 120
 
+#: Overlay container formats that are ordinary compressed/installer packaging.
+#: Recognising one is context for interpreting entropy; it is not a trust
+#: signal and never subtracts points.
+_INSTALLER_CONTAINERS = frozenset({"7z", "cab", "msi", "nsis", "inno", "installshield"})
+
+
+def _entropy_context(pe_evidence: dict) -> list[str]:
+    """Measured facts that explain high entropy, without changing its score.
+
+    Only values the extractor actually recorded are rendered. A signature is
+    provenance context, never a benign verdict; an unrecognised overlay stays
+    unexplained rather than being called packing or an installer.
+    """
+    parts: list[str] = []
+    authenticode = pe_evidence.get("authenticode")
+    if isinstance(authenticode, dict):
+        integrity = str(authenticode.get("signature_integrity") or "")
+        signer = authenticode.get("verified_publisher") or authenticode.get("signer_name")
+        reason = str(authenticode.get("signature_reason") or "verification failed")
+        if integrity == "valid":
+            text = "Authenticode signature verifies for this file digest"
+            if signer:
+                text += f" (signer: {signer})"
+            text += "; signature is provenance context, not proof of benign behaviour"
+            parts.append(text)
+        elif integrity == "invalid":
+            parts.append(
+                f"Authenticode signature does NOT verify ({reason}); it cannot "
+                "explain the entropy"
+            )
+        elif integrity == "unverifiable":
+            parts.append(
+                f"Authenticode signature could not be verified ({reason}); no "
+                "trust claim is made"
+            )
+        elif integrity == "not_applicable":
+            parts.append("No Authenticode signature is present")
+
+    layout = pe_evidence.get("pe_layout")
+    overlay = layout.get("overlay") if isinstance(layout, dict) else None
+    if isinstance(overlay, dict):
+        size = overlay.get("size")
+        ratio = overlay.get("size_ratio")
+        text = "overlay"
+        if isinstance(size, int):
+            text += f" is {size} byte(s)"
+        if isinstance(ratio, (int, float)):
+            text += f" ({ratio:.1%} of the file)"
+        offset = overlay.get("offset")
+        if isinstance(offset, int):
+            text += f" at offset {offset}"
+        entropy = overlay.get("entropy")
+        if isinstance(entropy, (int, float)):
+            text += f" with entropy {entropy:.2f}"
+        container = overlay.get("container")
+        if isinstance(container, str) and container:
+            text += f" and begins with a recognizable {container} container"
+            if container in _INSTALLER_CONTAINERS:
+                text += (
+                    " (consistent with a compressed installer payload; context "
+                    "only, no points are subtracted)"
+                )
+        elif isinstance(ratio, (int, float)) and ratio >= 0.25:
+            text += " and no installer/archive container was recognized"
+        parts.append(text)
+    return parts
+
+
 
 def _permission_bucket(record: dict) -> str:
     """Return the scoring bucket for one permission record.
@@ -315,6 +383,9 @@ class RiskEngine:
                 "; near-maximum entropy is also expected for compressed or "
                 "encrypted installer payloads and is not proof of maliciousness"
             )
+            context = _entropy_context(pe)
+            if context:
+                detail += "; " + "; ".join(context)
             factors.append(
                 RiskFinding(
                     factor_name="High Entropy",
@@ -359,7 +430,8 @@ class RiskEngine:
             # number in the sentence is reproducible from the evidence.
             detail = (
                 f"Import table matched {int(suspicious_apis)} suspicious "
-                "indicator(s) from the fixed API/DLL keyword list "
+                "indicator(s) from the fixed API/DLL keyword list; this is "
+                "import presence, not observed calls or execution "
                 "(indicator, not proof of malicious behavior)"
             )
             records = pe.get("suspicious_api_matches")
@@ -403,11 +475,11 @@ class RiskEngine:
                         detail += f" (+{len(apis) - 8} more)"
             factors.append(
                 RiskFinding(
-                    factor_name="Suspicious API Calls",
+                    factor_name="Suspicious API Imports",
                     contribution=round(contrib, 1),
                     description=detail,
                     severity=Severity.HIGH if suspicious_apis > 5 else Severity.MEDIUM,
-                    category="behavioral",
+                    category="static_indicator",
                 )
             )
 

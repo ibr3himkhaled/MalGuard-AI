@@ -62,8 +62,30 @@ export function AuthenticodePanel({ record }: { record: AuthenticodeEvidence | n
           <StatusBadge tone={integrityTone(integrity)}>{integrityLabel}</StatusBadge>
         </Row>
         <Row label="Signer">{record.signer_name || 'Not available'}</Row>
+        {record.verified_publisher !== undefined ? (
+          <Row label="Verified publisher">
+            {record.verified_publisher || 'Not verified'}
+          </Row>
+        ) : null}
         <Row label="Program name">{record.program_name || 'Not available'}</Row>
         <Row label="Verification">{reasonLabel(record.signature_reason)}</Row>
+        {record.chain_validation ? (
+          <Row label="Chain">{record.chain_validation.replace(/_/g, ' ')}</Row>
+        ) : null}
+        {record.timestamp_present !== undefined ? (
+          <Row label="Timestamp">
+            {record.timestamp_present === null
+              ? 'Not available'
+              : record.timestamp_present
+                ? 'Present (not validated)'
+                : 'Absent'}
+          </Row>
+        ) : null}
+        {record.certificate_validity ? (
+          <Row label="Cert validity">
+            {record.certificate_validity.replace(/_/g, ' ')}
+          </Row>
+        ) : null}
         {present ? (
           <Row label="Certificates">
             {certs} certificate{certs === 1 ? '' : 's'}

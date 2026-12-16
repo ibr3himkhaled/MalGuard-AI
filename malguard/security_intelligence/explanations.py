@@ -79,10 +79,9 @@ class ModelExplanation:
     report_only: bool = False
     #: ``advisory`` when the prediction was recorded without enforcement authority.
     prediction_status: str | None = None
-    #: The governance decision that explains :attr:`prediction_status`. A
-    #: prediction can be advisory with ``report_only = False`` (an experimental
-    #: model served in an effectively report-only mode), so these facts are
-    #: reported beside the serving flag instead of being inferred from it.
+    #: The governance decision that explains :attr:`prediction_status`. The
+    #: serving flag is derived from the effective mode and eligibility, so an
+    #: advisory prediction cannot sit beside ``report_only = False``.
     enforcement_eligible: bool | None = None
     enforcement_reason: str | None = None
     configured_enforcement_mode: str | None = None
@@ -222,14 +221,24 @@ class ModelExplainer:
 
         Uses the same rule as :attr:`MLResult.effective_prediction` but tolerates
         duck-typed results (the adapter is tested with a minimal stand-in): a
-        report-only result's answer is its recorded shadow class, and a missing
-        shadow class stays ``None`` instead of being guessed from the score.
+        report-only (or ineligible) result's answer is its recorded shadow class,
+        and a missing shadow class stays ``None`` instead of being guessed from
+        the score. The serving flag is derived from the effective governance
+        facts so it cannot contradict ``prediction_status``.
         """
         stored = getattr(ml_result, "prediction", None)
-        report_only = bool(getattr(ml_result, "report_only", False))
+        eligible = bool(getattr(ml_result, "enforcement_eligible", True))
+        effective = str(
+            getattr(ml_result, "effective_enforcement_mode", "") or ""
+        )
+        report_only = bool(getattr(ml_result, "report_only", False)) or (
+            effective in {"report_only", "shadow", "disabled", "inactive"}
+        )
+        # An ineligible prediction is advisory in effect even when a stale
+        # record left the serving flag false; the two facts must not contradict.
+        report_only = report_only or not eligible
         shadow = getattr(ml_result, "shadow_prediction", None)
         canonical = shadow if report_only else stored
-        eligible = bool(getattr(ml_result, "enforcement_eligible", True))
         return {
             "prediction": canonical,
             "stored_prediction": stored,

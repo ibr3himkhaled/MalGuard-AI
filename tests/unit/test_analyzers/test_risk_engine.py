@@ -62,7 +62,7 @@ class TestRiskEngine:
             None,
         )
         assert result.score > 0
-        assert any(f.factor_name == "Suspicious API Calls" for f in result.breakdown)
+        assert any(f.factor_name == "Suspicious API Imports" for f in result.breakdown)
 
     def test_ml_malware_increases_risk(self) -> None:
         ml = MLResult(

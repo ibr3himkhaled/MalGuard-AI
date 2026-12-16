@@ -119,7 +119,7 @@ def test_historical_row_reports_not_recorded_not_empty_evidence(client) -> None:
 
 def test_finding_from_another_analysis_is_not_found(client) -> None:
     first_id, first_finding = _store_result(factor_name="High Entropy")
-    second_id, _ = _store_result(factor_name="Suspicious API Calls")
+    second_id, _ = _store_result(factor_name="Suspicious API Imports")
 
     response = client.get(
         f"/api/v1/analyze/{second_id}/findings/{first_finding}/evidence"

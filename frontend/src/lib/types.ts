@@ -329,6 +329,14 @@ export interface AuthenticodeEvidence {
   signature_reason?: string | null
   signer_name?: string | null
   program_name?: string | null
+  /** Only set when the file digest verified; provenance context, not a verdict. */
+  signature_verified?: boolean | null
+  verified_publisher?: string | null
+  /** indicate chain trust was NOT evaluated, never a pass. */
+  chain_validation?: string | null
+  timestamp_present?: boolean | null
+  timestamp_verification?: string | null
+  certificate_validity?: string | null
 }
 
 export interface LanguageMetadata {

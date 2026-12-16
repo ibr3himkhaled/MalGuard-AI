@@ -112,17 +112,38 @@ def _is_schema_identifier_url(value: str) -> bool:
     # extractable; only the identifier-structured paths are excluded. The
     # domain boundary is explicit: ``evil-microsoft.com`` must not match.
     on_microsoft = host == "microsoft.com" or host.endswith(".microsoft.com")
+    if on_microsoft and re.match(r"^/smi/\d{4}/windows?settings$", path):
+        # Windows settings schema identifier (e.g. /SMI/2016/WindowsSettings):
+        # a namespace, not a network endpoint.
+        return True
     return on_microsoft and (
         "/xaml" in path or "/winfx/" in path or "xmlns" in path
     )
 
 
+_CERTIFICATE_PATH_SUFFIXES = (".crl", ".p7c", ".p7b", ".cer", ".crt", ".der")
+_CERTIFICATE_HOST_PREFIXES = ("crl.", "crt.", "ocsp.")
+
+
 def _url_tags(value: str) -> list[str]:
-    """``reference`` for documentation/legal paths, else ``network``."""
+    """Structural tags: reference, certificate infrastructure, or network.
+
+    Certificate-distribution/CRL endpoints observed in a signed PE's embedded
+    certificate are infrastructure, not confirmed threat intel. Tagging them
+    informational keeps them visible without turning them into network IOCs.
+    """
     try:
-        path = (urlparse(value).path or "").lower()
+        parsed = urlparse(value)
     except ValueError:
         return ["network"]
+    host = (parsed.hostname or "").lower()
+    path = (parsed.path or "").lower()
+    if (
+        host.startswith(_CERTIFICATE_HOST_PREFIXES)
+        or path.endswith(_CERTIFICATE_PATH_SUFFIXES)
+        or path.startswith("/cps")
+    ):
+        return ["certificate_infrastructure", "informational"]
     if any(marker in path for marker in _REFERENCE_PATH_MARKERS):
         return ["reference"]
     return ["network"]

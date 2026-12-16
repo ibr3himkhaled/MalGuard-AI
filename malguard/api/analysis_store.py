@@ -1509,18 +1509,34 @@ def _restore_ml_governance(result: AnalysisResult) -> None:
         governance.get("effective_enforcement_mode") or ""
     )
     ml.experimental = bool(governance.get("experimental", False))
-    # Older records predate these keys. When the report-only flag is absent,
-    # an effective report-only mode means ``prediction`` may be the same
-    # non-enforcing placeholder; keep it unknown rather than presenting it as
-    # the model's answer. A missing shadow class is reported as unavailable.
+    # The serving flag is derived from the effective mode and eligibility, so a
+    # legacy record that stored ``report_only=false`` beside a report-only mode
+    # cannot stay self-contradictory. The model's class is preserved as the
+    # shadow answer below when the record omitted it.
     report_only = governance.get("report_only")
+    effective_mode = str(governance.get("effective_enforcement_mode") or "")
+    eligible = governance.get("enforcement_eligible")
+    derived_report_only = (
+        effective_mode in {"report_only", "shadow", "disabled", "inactive"}
+        or eligible is False
+    )
     if report_only is None:
-        report_only = (
-            str(governance.get("effective_enforcement_mode") or "") == "report_only"
-        )
+        report_only = derived_report_only
+    else:
+        # A stale ``False`` beside an effectively report-only mode is the
+        # contradiction this restore exists to remove.
+        report_only = bool(report_only) or derived_report_only
     ml.report_only = bool(report_only)
     shadow = governance.get("shadow_prediction")
-    ml.shadow_prediction = int(shadow) if shadow is not None else None
+    if shadow is not None:
+        ml.shadow_prediction = int(shadow)
+    elif ml.report_only:
+        # Legacy report-only records stored the model answer in ``prediction``
+        # without a shadow copy. Preserve it rather than reporting the answer
+        # as unavailable when it is the only recorded value.
+        ml.shadow_prediction = ml.prediction
+    else:
+        ml.shadow_prediction = None
 
 
 def _ml_from_row(row: DetectionResult | None) -> MLResult | None:
