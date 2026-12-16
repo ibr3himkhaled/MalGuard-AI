@@ -28,6 +28,7 @@ thread boundary, and nothing here is called from the event loop directly.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any, cast
@@ -1527,16 +1528,76 @@ def _restore_ml_governance(result: AnalysisResult) -> None:
         # contradiction this restore exists to remove.
         report_only = bool(report_only) or derived_report_only
     ml.report_only = bool(report_only)
-    shadow = governance.get("shadow_prediction")
-    if shadow is not None:
-        ml.shadow_prediction = int(shadow)
-    elif ml.report_only:
-        # Legacy report-only records stored the model answer in ``prediction``
-        # without a shadow copy. Preserve it rather than reporting the answer
-        # as unavailable when it is the only recorded value.
-        ml.shadow_prediction = ml.prediction
+    if ml.report_only:
+        shadow, source, reason = _legacy_shadow_class(governance, ml)
+        ml.shadow_prediction = shadow
+        ml.shadow_prediction_source = source
+        ml.shadow_prediction_unavailable_reason = reason
+        # Keep the reloaded payload self-consistent: the consistency checks
+        # compare the governance block with the result's own ML fields.
+        governance["shadow_prediction"] = shadow
+        governance["shadow_prediction_source"] = source
+        governance["shadow_prediction_unavailable_reason"] = reason
     else:
         ml.shadow_prediction = None
+        ml.shadow_prediction_source = None
+        ml.shadow_prediction_unavailable_reason = None
+
+
+#: Threshold sources whose decision rule is the project's own post-hoc
+#: ``int(confidence >= threshold)``. A native estimator rule is excluded: its
+#: class boundary lives inside the artifact and is not recoverable here.
+_LEGACY_POST_HOC_THRESHOLD_SOURCES = frozenset(
+    {"sidecar.threshold", "provenance.threshold"}
+)
+_UNRECOVERABLE_CLASS = (
+    "historical model class is unavailable: the legacy report-only row stored "
+    "no shadow prediction and no verified score-and-threshold rule"
+)
+
+
+def _legacy_shadow_class(
+    governance: dict[str, Any], ml
+) -> tuple[int | None, str | None, str | None]:
+    """Recover a legacy report-only class without trusting the placeholder.
+
+    Precedence: an explicitly stored binary shadow class, then a class
+    reconstructed from a positive-class score and a verified post-hoc
+    threshold. The enforcement-safe ``prediction`` placeholder is never used as
+    evidence of the model's answer.
+    """
+    stored = governance.get("shadow_prediction")
+    if stored is not None:
+        if isinstance(stored, bool):
+            return None, None, "stored shadow_prediction is not a binary class"
+        try:
+            value = int(stored)
+        except (TypeError, ValueError):
+            return None, None, "stored shadow_prediction is not a binary class"
+        if value in (0, 1):
+            return value, "recorded", None
+        return None, None, "stored shadow_prediction is not a binary class"
+
+    source = str(getattr(ml, "threshold_source", "") or "")
+    confidence = getattr(ml, "confidence", None)
+    threshold = getattr(ml, "threshold", None)
+    if source not in _LEGACY_POST_HOC_THRESHOLD_SOURCES:
+        return None, None, _UNRECOVERABLE_CLASS
+    if (
+        isinstance(confidence, bool)
+        or not isinstance(confidence, (int, float))
+        or not math.isfinite(float(confidence))
+        or not 0.0 <= float(confidence) <= 1.0
+        or isinstance(threshold, bool)
+        or not isinstance(threshold, (int, float))
+        or not math.isfinite(float(threshold))
+        or not 0.0 < float(threshold) < 1.0
+    ):
+        return None, None, _UNRECOVERABLE_CLASS
+    # Verified project rule for both accepted sources: positive (malicious)
+    # class when the positive-class score meets or exceeds the frozen threshold.
+    value = int(float(confidence) >= float(threshold))
+    return value, "reconstructed_from_positive_class_score", None
 
 
 def _ml_from_row(row: DetectionResult | None) -> MLResult | None:

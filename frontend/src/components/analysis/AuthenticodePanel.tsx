@@ -63,7 +63,7 @@ export function AuthenticodePanel({ record }: { record: AuthenticodeEvidence | n
         </Row>
         <Row label="Signer">{record.signer_name || 'Not available'}</Row>
         {record.verified_publisher !== undefined ? (
-          <Row label="Verified publisher">
+          <Row label="Digest-verified signer">
             {record.verified_publisher || 'Not verified'}
           </Row>
         ) : null}
@@ -98,7 +98,9 @@ export function AuthenticodePanel({ record }: { record: AuthenticodeEvidence | n
       </div>
       <p className="mt-2 text-[11px] text-ink-3">
         {present
-          ? 'A valid signature means the signature matches the file. It is not a malware verdict, and an invalid signature is evidence rather than proof of malware.'
+          ? record.signature_verified
+            ? 'The Authenticode signature matches this file\'s digest. Certificate-chain trust and current certificate validity have not been evaluated. A signature is not a malware verdict, and an invalid signature is evidence rather than proof of malware.'
+            : 'A valid signature means the signature matches the file. Certificate-chain trust and current certificate validity have not been evaluated. It is not a malware verdict, and an invalid signature is evidence rather than proof of malware.'
           : 'This file carries no embedded Authenticode signature.'}
       </p>
     </Panel>

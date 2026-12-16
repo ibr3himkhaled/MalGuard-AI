@@ -36,3 +36,20 @@
   PE_INSTALLER_RISK_CONTEXT_CHANGES.
 - Phase 7 complete: implementation committed as `43072dd`; this follow-up
   records the hash in the change summary and closes the plan.
+- Corrective pass: `_restore_ml_governance` no longer copies the placeholder;
+  explicit shadow → verified score/threshold reconstruction → unavailable with
+  reason. IOC certificate tags now require PE certificate-table provenance;
+  unproven certificate-shaped URLs stay visible as potential/network. Signer
+  label is now `Digest-verified signer` (digest only, not chain trust).
+- Corrective tests: report-only scenarios A–G plus API/explanation/trace
+  agreement; 13 IOC provenance cases; Authenticode report/panel wording.
+- CI on `d91bde0`: both workflows success; core shards 0–3 = 1469/1353/1618/1318
+  passed, 109/144/127/83 skipped, 0 failed.
+- Baseline reconciliation: branch `test_ml` 2044 passed/52 failed/432 skipped
+  vs PR base `2b445ae` 2101 passed/11 failed/402 skipped. 9 shared baseline
+  failures, 43 worktree-only missing-artifact failures, 2 base failures fixed on
+  branch. Ninth failure identified as base failure
+  (`test_capability_routing` "evidence C"). `test_api` bootstrap baseline fails
+  on both trees (18 vs 19 of 20 routes). Reports: LEGACY_SHADOW_PREDICTION_REVIEW,
+  IOC_CERTIFICATE_CONTEXT_HARDENING, AUTHENTICODE_SIGNER_LABEL_REVIEW,
+  PR114_FINAL_TEST_RECONCILIATION, PR114_FINAL_CORRECTIVE_CHANGELOG.

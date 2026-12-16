@@ -44,14 +44,17 @@ Authenticode evidence.
 | `signer_name` | signer certificate CN, raw metadata; never implies verification |
 | `program_name` | SpcSpOpusInfo program description when present |
 | `signature_verified` | `true` only for `valid`, `false` for `invalid`, `null` otherwise |
-| `verified_publisher` | signer CN **only** when the digest verified; `null` otherwise |
+| `verified_publisher` | signer CN **only** when the digest verified; `null` otherwise. Presented as **Digest-verified signer**, never as a trusted publisher |
 | `chain_validation` | `not_evaluated` (chain trust is not computed here) |
 | `timestamp_present` | countersignature present (measured), `null` if never parsed |
 | `timestamp_verification` | `not_evaluated` (presence is not validation) |
 | `certificate_validity` | `not_evaluated` (current validity window is not evaluated) |
 
 `signature_verified`/`verified_publisher` are display/context fields only; they
-are not model features and do not enter any score.
+are not model features and do not enter any score. Digest verification is not
+certificate-chain trust: the UI and PDF label the value **Digest-verified
+signer** and state that chain trust and current certificate validity were not
+evaluated.
 
 ## 3. Thirteen required scenarios
 

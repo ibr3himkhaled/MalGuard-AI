@@ -26,6 +26,32 @@ describe('AuthenticodePanel', () => {
     expect(programRow).toHaveTextContent('TreeSize Free')
   })
 
+  it('describes a digest-verified signer without claiming chain trust', () => {
+    render(
+      <AuthenticodePanel
+        record={{
+          num_certs: 4,
+          signature_integrity: 'valid',
+          signature_reason: 'successful',
+          signature_verified: true,
+          verified_publisher: 'JAM Software GmbH',
+          signer_name: 'JAM Software GmbH',
+          chain_validation: 'not_evaluated',
+          timestamp_present: true,
+          timestamp_verification: 'not_evaluated',
+          certificate_validity: 'not_evaluated',
+        }}
+      />,
+    )
+    expect(screen.getByText('Digest-verified signer')).toBeInTheDocument()
+    expect(screen.queryByText('Verified publisher')).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/Certificate-chain trust and current certificate validity have not been evaluated/),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText('not evaluated').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('Present (not validated)')).toBeInTheDocument()
+  })
+
   it('does not borrow a missing program name from the signer', () => {
     render(
       <AuthenticodePanel

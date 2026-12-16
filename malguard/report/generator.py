@@ -465,8 +465,17 @@ class ReportGenerator:
             publisher = record.get("verified_publisher")
             story.append(
                 Paragraph(
-                    "Verified publisher: "
+                    "Digest-verified signer: "
                     + (_text(publisher) if publisher else "Not verified"),
+                    self.styles["Normal"],
+                )
+            )
+        if record.get("signature_verified") is True:
+            story.append(
+                Paragraph(
+                    "The Authenticode signature matches this file's digest. "
+                    "Certificate-chain trust and current certificate validity "
+                    "have not been evaluated.",
                     self.styles["Normal"],
                 )
             )

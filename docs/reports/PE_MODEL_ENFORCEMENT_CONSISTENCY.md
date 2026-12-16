@@ -36,11 +36,15 @@ serving flag; the model answer is preserved separately.**
   is invented: the placeholder class is the recorded model class.
 - `malguard/ml/inference.py` — both sidecar-threshold and registry-missing
   report-only paths set `report_only` and preserve the class as the shadow answer.
-- `malguard/api/analysis_store.py` — `_restore_ml_governance` now derives
+- `malguard/api/analysis_store.py` — `_restore_ml_governance` derives
   report-only state from the effective mode and from `enforcement_eligible is
-  false`, even when a legacy record stored `report_only=false`. It only backfills
-  `shadow_prediction` from `prediction` when the record is report-only and no
-  shadow class was stored; otherwise the value stays untouched.
+  false`, even when a legacy record stored `report_only=false`. It preserves an
+  explicitly stored binary `shadow_prediction`; otherwise it reconstructs a
+  class only from a validated positive-class score plus a verified post-hoc
+  threshold (`sidecar.threshold` / `provenance.threshold`). A missing or
+  malformed score, threshold or rule leaves the historical class unavailable
+  with a recorded reason. The enforcement-safe `prediction` placeholder is never
+  copied into `shadow_prediction`.
 - `malguard/security_intelligence/explanations.py` — `_prediction_facts` derives
   `report_only` from the serving flag, the effective mode, and eligibility before
   choosing the canonical prediction. `prediction_status` is `advisory` exactly
@@ -54,9 +58,12 @@ serving flag; the model answer is preserved separately.**
 With the reference record restored under the current code: `report_only=true`,
 `shadow_prediction=0`, `effective_prediction=0`, `prediction_status=advisory`,
 `effective_enforcement_mode=report_only`, `enforcement_eligible=false`. The
-stored `prediction` stays `0` as the non-enforcing placeholder. Static risk is
-untouched: advisory predictions never cancel static findings and never force
-`Benign`.
+class is reconstructed from the recorded positive-class score `0.0275` and the
+verified `sidecar.threshold` `0.4174` (score below threshold), and the source is
+recorded as `reconstructed_from_positive_class_score`. The stored `prediction`
+stays `0` as the non-enforcing placeholder and is not treated as evidence.
+Static risk is untouched: advisory predictions never cancel static findings and
+never force `Benign`.
 
 ## 3. Static/ML separation
 
@@ -88,8 +95,10 @@ untouched: advisory predictions never cancel static findings and never force
 
 - `tests/unit/test_ml/test_report_only_consistency.py` — report-only decision
   marks the result and preserves the answer; an enforceable decision does not;
-  legacy restore (stored `report_only=false`, effective `report_only`, null
-  shadow) backfills the shadow class.
+  legacy restore never copies the placeholder, reconstructs only from a
+  verified score and post-hoc threshold, preserves explicit shadow classes, and
+  reports an unavailable class with a reason across the API, model explanation
+  and decision trace.
 - `tests/unit/test_security_intelligence/test_explanations.py` — an advisory
   explanation is now required to report `report_only=true`, matching its
   `prediction_status`.

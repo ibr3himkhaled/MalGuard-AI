@@ -72,8 +72,9 @@ the `advapi32.dll` module match was the *only* evidence for that module.
   benign behaviour"; `invalid` → "does NOT verify … cannot explain the entropy";
   `unverifiable` → no trust claim; `not_applicable` → "No Authenticode signature
   is present".
-- `verified_publisher` is preferred for the signer label; `signer_name` remains
-  raw certificate metadata. Neither adds or subtracts points.
+- `verified_publisher` is displayed as **Digest-verified signer** (digest proof
+  only, not chain trust); `signer_name` remains raw certificate metadata.
+  Neither adds or subtracts points.
 
 ## 4. Score invariance
 

@@ -52,10 +52,20 @@ distribution infrastructure, not command-and-control.
 - `_is_schema_identifier_url` now treats
   `/smi/<year>/windows?settings` on `microsoft.com` (and subdomains) as a schema
   identifier, like the existing XAML/winfx/xmlns paths.
-- `_url_tags` classifies certificate infrastructure: `.crl`, `.p7c`, `.p7b`,
-  `.cer`, `.crt`, `.der` paths, `crl.`/`crt.`/`ocsp.` hosts, and `/cps` paths
-  are tagged `["certificate_infrastructure", "informational"]`. Reference and
-  documentation paths keep `reference`; everything else stays `network`.
+- `_url_tags` now requires provenance for a confirmed certificate-infrastructure
+  tag. A URL whose own bytes lie inside the PE SECURITY (certificate) directory
+  and that has a certificate-shaped host/path is tagged
+  `["certificate_infrastructure", "informational"]`. Without provenance, a
+  certificate host prefix plus a certificate path hint is only
+  `["network", "potential_certificate_infrastructure", "informational"]`
+  (explicitly unverified). A suffix or host prefix alone stays `network`, so an
+  arbitrary `.crl`/`.cer`/`.der` URL and an attacker-controlled `crl.`/`ocsp.`
+  host are not silently trusted. Reference and documentation paths keep
+  `reference`; everything else stays `network`.
+- `_pe_certificate_range` reads the data-directory SECURITY entry from a bounded
+  PE32/PE32+ header; `extract_from_bytes` uses it to mark URL matches inside the
+  certificate table. No provenance is invented for other analyzers or decoded
+  text.
 
 `malguard/security_intelligence/pipeline.py` — `_add_ioc_evidence`
 
@@ -87,7 +97,10 @@ distribution infrastructure, not command-and-control.
 `tests/unit/test_security_intelligence/test_ioc_provenance.py`
 
 - Microsoft `SMI/2016/WindowsSettings` is not extracted as a URL indicator.
-- A Sectigo CRL URL is tagged `certificate_infrastructure` and `informational`.
+- A Sectigo CRL URL is tagged `certificate_infrastructure` and `informational`
+  only with certificate-table provenance; in ordinary strings it is a visible
+  `potential_certificate_infrastructure` network indicator, and an arbitrary
+  `.crl` URL on an unrelated host is only `network`.
 - Evidence keeps the original `…p7c0#` value and reference, plus `informational`
   and `ioc` tags.
 - Equivalent indicators deduplicate to one row; a distinct URL is preserved.

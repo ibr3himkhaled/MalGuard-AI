@@ -79,6 +79,12 @@ class ModelExplanation:
     report_only: bool = False
     #: ``advisory`` when the prediction was recorded without enforcement authority.
     prediction_status: str | None = None
+    #: ``recorded`` or ``reconstructed_from_positive_class_score`` for a reloaded
+    #: legacy report-only row. ``None`` when not applicable.
+    prediction_source: str | None = None
+    #: Why a legacy report-only class is unavailable. Never a benign/malicious
+    #: substitute; ``None`` when the class is present or the row is current.
+    prediction_unavailable_reason: str | None = None
     #: The governance decision that explains :attr:`prediction_status`. The
     #: serving flag is derived from the effective mode and eligibility, so an
     #: advisory prediction cannot sit beside ``report_only = False``.
@@ -117,6 +123,8 @@ class ModelExplanation:
             "shadow_prediction": self.shadow_prediction,
             "report_only": self.report_only,
             "prediction_status": self.prediction_status,
+            "prediction_source": self.prediction_source,
+            "prediction_unavailable_reason": self.prediction_unavailable_reason,
             "enforcement_eligible": self.enforcement_eligible,
             "enforcement_reason": self.enforcement_reason,
             "configured_enforcement_mode": self.configured_enforcement_mode,
@@ -246,6 +254,12 @@ class ModelExplainer:
             "report_only": report_only,
             "prediction_status": (
                 "advisory" if report_only or not eligible else "enforced"
+            ),
+            "prediction_source": getattr(
+                ml_result, "shadow_prediction_source", None
+            ),
+            "prediction_unavailable_reason": getattr(
+                ml_result, "shadow_prediction_unavailable_reason", None
             ),
             "enforcement_eligible": eligible,
             "enforcement_reason": getattr(ml_result, "enforcement_reason", None) or None,

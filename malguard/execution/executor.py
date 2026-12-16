@@ -3214,11 +3214,19 @@ class AnalysisExecutor:
                     "prediction": ml_result.effective_prediction,
                     "stored_prediction": ml_result.prediction,
                     "shadow_prediction": ml_result.shadow_prediction,
+                    "shadow_prediction_source": ml_result.shadow_prediction_source,
+                    "prediction_unavailable_reason": (
+                        ml_result.shadow_prediction_unavailable_reason
+                    ),
                     "report_only": ml_result.report_only,
                     "prediction_status": (
                         "advisory" if ml_result.prediction_is_advisory else "enforced"
                     ),
-                    "confidence": round(ml_result.confidence, 6),
+                    "confidence": (
+                        round(ml_result.confidence, 6)
+                        if ml_result.confidence is not None
+                        else None
+                    ),
                     "model_name": ml_result.model_name,
                     "model_version": ml_result.model_version,
                     "schema_id": ml_result.schema_id,

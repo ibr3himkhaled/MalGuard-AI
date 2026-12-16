@@ -6,11 +6,11 @@ Investigate the Intel DSA installer reference analysis (`e3728b89-f042-4364-aae7
 
 ## Next Step
 
-Phase 6: run the remaining quality gates, then Phase 7 reports and commit.
+Corrective pass: commit and push, then re-inspect PR #114 CI.
 
 ## Current Phase
 
-Phase 6 (in_progress)
+Corrective pass (in_progress)
 
 ## Phases
 
@@ -52,6 +52,15 @@ Phase 6 (in_progress)
 - [x] Record changed files, schema/migration status, tests, quality gates, commit hash, unresolved issues
 - [x] Commit only task files and report evidence accurately
 - **Status:** complete
+
+### Phase 8: Final corrective pass on PR #114
+- [x] Replace unsafe legacy shadow backfill with explicit/verified/unavailable precedence
+- [x] Gate certificate-infrastructure IOC tags on proven provenance
+- [x] Rename the signer label to `Digest-verified signer`
+- [x] Write the five corrective reports
+- [x] Re-run focused/broad/frontend/quality gates and reconcile CI
+- [ ] Commit, push, update PR #114 without merging
+- **Status:** in_progress
 
 ## Decisions Made
 | Decision | Rationale |
