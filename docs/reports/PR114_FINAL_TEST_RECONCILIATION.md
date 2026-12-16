@@ -52,6 +52,27 @@ profile. This change did not skip, mark or modify any test to obtain this result
 After the corrective commit is pushed, the new head must be re-inspected; this
 section records `d91bde0` only.
 
+### Corrective head `4155e95`
+
+The corrective commit was pushed and both workflows ran fresh:
+
+- CI run `49931139627` — **success**
+- CodeQL run `49931139690` — **success**
+
+Every job succeeded (Quality gate, Combined coverage gate, all four core shards,
+Frontend React, Mypy ratchet, Ruff ratchet, Alembic, Container build, dependency
+audit, Frontend and security, Windows GUI launcher build). Shard counts:
+
+| Shard | Passed | Skipped | Deselected | Failed |
+|-------|--------|---------|------------|--------|
+| 0 | 1448 | 79 | 95 | 0 |
+| 1 | 1397 | 139 | 169 | 0 |
+| 2 | 1609 | 140 | 150 | 0 |
+| 3 | 1323 | 105 | 275 | 0 |
+| **Total** | **5777** | **463** | **689** | **0** |
+
+This run includes the new report-only, IOC-provenance and signer-label tests.
+
 ## 3. Local corrective suites (worktree)
 
 | Suite | Result |

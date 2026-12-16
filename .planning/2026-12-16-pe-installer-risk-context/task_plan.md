@@ -6,11 +6,11 @@ Investigate the Intel DSA installer reference analysis (`e3728b89-f042-4364-aae7
 
 ## Next Step
 
-Corrective pass: commit and push, then re-inspect PR #114 CI.
+Corrective pass complete and pushed; PR #114 left open for review.
 
 ## Current Phase
 
-Corrective pass (in_progress)
+Complete (corrective pass pushed; PR #114 open)
 
 ## Phases
 
@@ -59,8 +59,8 @@ Corrective pass (in_progress)
 - [x] Rename the signer label to `Digest-verified signer`
 - [x] Write the five corrective reports
 - [x] Re-run focused/broad/frontend/quality gates and reconcile CI
-- [ ] Commit, push, update PR #114 without merging
-- **Status:** in_progress
+- [x] Commit, push, update PR #114 without merging
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

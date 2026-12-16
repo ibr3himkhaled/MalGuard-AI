@@ -45,6 +45,9 @@
   agreement; 13 IOC provenance cases; Authenticode report/panel wording.
 - CI on `d91bde0`: both workflows success; core shards 0–3 = 1469/1353/1618/1318
   passed, 109/144/127/83 skipped, 0 failed.
+- Corrective head `4155e95`: CI `49931139627` and CodeQL `49931139690` success;
+  all jobs green; core shards 1448/1397/1609/1323 passed, 0 failed, 463 skipped,
+  689 deselected. PR #114 remains open and unmerged.
 - Baseline reconciliation: branch `test_ml` 2044 passed/52 failed/432 skipped
   vs PR base `2b445ae` 2101 passed/11 failed/402 skipped. 9 shared baseline
   failures, 43 worktree-only missing-artifact failures, 2 base failures fixed on
