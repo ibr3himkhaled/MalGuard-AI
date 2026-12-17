@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 
 from malguard.execution.landlock import (
+    _IOCTL_DEV,
+    _rights_for_abi,
     install_landlock,
     landlock_abi_version,
     validate_worker_state_paths,
@@ -143,3 +145,11 @@ def test_worker_landlock_preflight_rejects_live_env_file(
     )
     with pytest.raises(RuntimeError, match="live credentials outside"):
         validate_worker_state_paths(source, settings)
+
+
+
+def test_landlock_ioctl_device_right_is_handled_but_never_granted() -> None:
+    handled, readable, writable = _rights_for_abi(5)
+    assert handled & _IOCTL_DEV
+    assert not (readable & _IOCTL_DEV)
+    assert not (writable & _IOCTL_DEV)

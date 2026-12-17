@@ -39,6 +39,7 @@ _MAKE_BLOCK = 1 << 11
 _MAKE_SYM = 1 << 12
 _REFER = 1 << 13
 _TRUNCATE = 1 << 14
+_IOCTL_DEV = 1 << 15
 
 
 class _RulesetAttr(ctypes.Structure):
@@ -104,6 +105,8 @@ def _rights_for_abi(abi: int) -> tuple[int, int, int]:
         handled |= _REFER
     if abi >= 3:
         handled |= _TRUNCATE
+    if abi >= 5:
+        handled |= _IOCTL_DEV
     readable = _EXECUTE | _READ_FILE | _READ_DIR
     writable = readable | _WRITE_FILE | _REMOVE_DIR | _REMOVE_FILE | _MAKE_DIR | _MAKE_REG
     if abi >= 2:
