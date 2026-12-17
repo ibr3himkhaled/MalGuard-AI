@@ -9,7 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from malguard.execution.landlock import landlock_abi_version
+from malguard.execution.landlock import (
+    install_landlock,
+    landlock_abi_version,
+    validate_worker_state_paths,
+)
 
 
 @pytest.mark.skipif(
@@ -25,8 +29,6 @@ def test_landlock_allows_private_tmp_and_null_sink_but_denies_unlisted_paths(
     for directory in (readable, private_tmp, denied):
         directory.mkdir()
     (readable / "evidence.txt").write_text("static evidence", encoding="utf-8")
-    secret = readable / ".env"
-    secret.write_text("secret", encoding="utf-8")
     (denied / "secret.txt").write_text("must remain inaccessible", encoding="utf-8")
 
     script = textwrap.dedent(
@@ -39,7 +41,6 @@ def test_landlock_allows_private_tmp_and_null_sink_but_denies_unlisted_paths(
         install_landlock(
             [readable, Path('/dev/urandom'), Path('/dev/random')],
             [private_tmp, Path('/dev/null')],
-            denied_paths=[readable / '.env'],
             list_only_paths=[Path('/dev')],
         )
         assert (readable / "evidence.txt").read_text(encoding="utf-8") == "static evidence"
@@ -51,7 +52,7 @@ def test_landlock_allows_private_tmp_and_null_sink_but_denies_unlisted_paths(
             pass
         else:
             raise AssertionError("Landlock allowed reading an unlisted device")
-        for path in (denied / "secret.txt", readable / ".env"):
+        for path in (denied / "secret.txt",):
             try:
                 path.read_text(encoding="utf-8")
             except PermissionError:
@@ -80,3 +81,65 @@ def test_landlock_allows_private_tmp_and_null_sink_but_denies_unlisted_paths(
     assert completed.returncode == 0, (
         f"Landlock subprocess failed: {completed.stdout}\n{completed.stderr}"
     )
+
+
+def test_worker_landlock_preflight_rejects_state_inside_source_root(
+    tmp_path: Path,
+) -> None:
+    from types import SimpleNamespace
+
+    source = tmp_path / "source"
+    state = source / "data"
+    source.mkdir()
+    settings = SimpleNamespace(
+        data_path=state,
+        upload_path=state / "uploads",
+        quarantine_path=state / "quarantine",
+        report_path=state / "reports",
+        retention_path=state / "retention",
+        log_file=state / "logs" / "malguard.log",
+    )
+    with pytest.raises(RuntimeError, match="outside the readable source tree"):
+        validate_worker_state_paths(source, settings)
+
+
+def test_worker_landlock_preflight_accepts_external_state_paths(
+    tmp_path: Path,
+) -> None:
+    from types import SimpleNamespace
+
+    source = tmp_path / "source"
+    state = tmp_path / "state"
+    source.mkdir()
+    state.mkdir()
+    settings = SimpleNamespace(
+        data_path=state,
+        upload_path=state / "uploads",
+        quarantine_path=state / "quarantine",
+        report_path=state / "reports",
+        retention_path=state / "retention",
+        log_file=state / "logs" / "malguard.log",
+    )
+    validate_worker_state_paths(source, settings)
+
+
+def test_worker_landlock_preflight_rejects_live_env_file(
+    tmp_path: Path,
+) -> None:
+    from types import SimpleNamespace
+
+    source = tmp_path / "source"
+    state = tmp_path / "state"
+    source.mkdir()
+    state.mkdir()
+    (source / ".env.production").write_text("secret", encoding="utf-8")
+    settings = SimpleNamespace(
+        data_path=state,
+        upload_path=state / "uploads",
+        quarantine_path=state / "quarantine",
+        report_path=state / "reports",
+        retention_path=state / "retention",
+        log_file=state / "logs" / "malguard.log",
+    )
+    with pytest.raises(RuntimeError, match="live credentials outside"):
+        validate_worker_state_paths(source, settings)
