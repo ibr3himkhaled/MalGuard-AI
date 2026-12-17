@@ -115,12 +115,13 @@ is expected: they are different identifiers.
 
 ### Legacy ownerless records
 
-Records created before ownership was introduced can have `owner_id = NULL`.
-For backward compatibility, `authorize_analysis` treats an ownerless record as
-shared history for authenticated readers. This is a legacy-data exception, not
-the policy for new analyses. New records created through authenticated upload
-flows must remain owner-scoped; tests cover both owner access and cross-user
-denial.
+Records created before ownership was introduced can have owner_id = NULL.
+A missing owner is not evidence that the record is safe to share. Ownerless
+legacy records are restricted to administrators; ordinary analysts receive
+the same not-found response used for another user's record. Administrators
+retain access for controlled recovery and audit. New records created through
+authenticated upload flows remain owner-scoped; tests cover the owner,
+other-analyst, administrator override, and ownerless legacy cases.
 
 Anonymous access is refused before any lookup, so an unauthenticated caller
 cannot distinguish "no such analysis" from "not yours" — there is no

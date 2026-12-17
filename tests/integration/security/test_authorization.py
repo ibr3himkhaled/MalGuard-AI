@@ -356,13 +356,15 @@ class TestOwnershipPolicyUnit:
         with pytest.raises(AuthorizationError):
             authorize_analysis(None, "abc")
 
-    def test_authorize_analysis_allows_shared_records(self) -> None:
+    def test_ownerless_legacy_analysis_is_admin_only(self) -> None:
         from malguard.security.access_control import Principal
-        from malguard.security.authorization import authorize_analysis
+        from malguard.security.authorization import AuthorizationError, authorize_analysis
 
         analyst = Principal(user_id="u1", username="a", role="analyst")
-        # owner_id=None means "written before ownership existed" -> shared.
-        authorize_analysis(analyst, "abc", owner_id=None)
+        admin = Principal(user_id="u9", username="root", role="admin")
+        with pytest.raises(AuthorizationError, match="no verified owner"):
+            authorize_analysis(analyst, "abc", owner_id=None)
+        authorize_analysis(admin, "abc", owner_id=None)
 
     def test_authorize_analysis_enforces_ownership_when_present(self) -> None:
         from malguard.security.access_control import Principal

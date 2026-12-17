@@ -11,9 +11,8 @@ documented override.
 
 Records created before ownership was introduced (and records submitted without
 an authenticated owner through explicitly supported internal paths) may still
-have no owner. Those legacy ownerless records follow the compatibility policy
-below and are treated as shared history; this does not make newly created
-authenticated analyses shared.
+have no owner. Ownerless legacy records are administrator-only; an ordinary
+analyst must never receive a record merely because ownership metadata is absent.
 """
 
 from __future__ import annotations
@@ -65,9 +64,14 @@ def authorize_analysis(
     if not can_read(principal):
         raise AuthorizationError("authentication required")
     assert principal is not None  # narrowed by can_read
-    if owner_id is None:
+    # Administrators retain the documented support/audit override. A missing
+    # owner is not proof that a record is public or shared: it is legacy data
+    # whose ownership cannot be established, so deny it to ordinary analysts.
+    if is_admin(principal):
         return
-    if owner_id == principal.user_id or is_admin(principal):
+    if owner_id is None:
+        raise AuthorizationError("legacy analysis has no verified owner")
+    if owner_id == principal.user_id:
         return
     raise AuthorizationError("not the owner of this analysis")
 

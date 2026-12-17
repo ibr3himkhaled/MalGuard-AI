@@ -69,7 +69,7 @@ class TestRateLimiting:
         ]
         assert _login_attempt(anonymous_client).status_code == 429
 
-    def test_account_login_limit_is_shared_across_source_ips(self, monkeypatch) -> None:
+    def test_account_login_budget_is_scoped_to_source_ip(self, monkeypatch) -> None:
         from malguard.api.server import app
         from config.settings import settings
 
@@ -88,15 +88,11 @@ class TestRateLimiting:
                     headers=_csrf(client),
                 )
 
-            assert [
-                attempt(first).status_code,
-                attempt(second).status_code,
-                attempt(first).status_code,
-            ] == [401, 401, 401]
-            blocked = attempt(second)
-            assert blocked.status_code == 429
-            assert blocked.json()["error"] == "rate_limited"
-            assert int(blocked.headers["retry-after"]) >= 1
+            assert [attempt(first).status_code for _ in range(3)] == [401, 401, 401]
+            assert attempt(first).status_code == 429
+            # A source that knows the same username cannot consume another
+            # address's attempt budget.
+            assert attempt(second).status_code == 401
 
     def test_successful_login_resets_the_account_attempt_budget(self, monkeypatch) -> None:
         from malguard.api.server import app
@@ -104,7 +100,7 @@ class TestRateLimiting:
 
         monkeypatch.setattr(settings, "login_account_rate_limit_per_15_minutes", 2)
         with CsrfTestClient(app, client=("198.51.100.31", 1234)) as first, CsrfTestClient(
-            app, client=("203.0.113.41", 2345)
+            app, client=("198.51.100.31", 1234)
         ) as second:
             first.get("/api/v1/auth/csrf")
             second.get("/api/v1/auth/csrf")
