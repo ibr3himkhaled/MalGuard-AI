@@ -264,6 +264,135 @@ describe('AnalysisCoveragePanel completion dimensions', () => {
   })
 })
 
+describe('AnalysisCoveragePanel engine state source priority', () => {
+  function withEngineSources(
+    completionStates: Record<string, string> | null,
+    security: Record<string, unknown>,
+  ): AnalysisWorkspace {
+    const withSources = workspace()
+    withSources.security_intelligence = {
+      extended_risk: { limitations: [] },
+      security_explanation: { limitations: [] },
+      limitations: [],
+      ...security,
+    }
+    withSources.result.completion = {
+      workflow_status: 'completed',
+      workflow_status_meaning: 'workspace meaning',
+      structural_validation: 'validated',
+      structural_validation_meaning: 'structure meaning',
+      static_extraction: 'complete',
+      static_extraction_meaning: 'extraction meaning',
+      static_extraction_reason: null,
+      ml_status: null,
+      ml_status_meaning: 'ml meaning',
+      ml_coverage: 'not_applicable',
+      engine_execution: 'full',
+      engine_execution_ratio: 1,
+      engines_completed: 2,
+      engines_configured_total: 2,
+      engines_total: 4,
+      engines_excluded: {},
+      engine_states: completionStates,
+      engine_execution_meaning: 'engine meaning',
+      overall_evidence_completeness: 'complete',
+      overall_evidence_completeness_basis: 'coverage basis',
+      analysis_complete: true,
+      analysis_complete_meaning: 'complete meaning',
+    }
+    return withSources
+  }
+
+  it('falls back to verdict states when completion engine_states is null', () => {
+    const ws = withEngineSources(null, {
+      engine_verdicts: { yara: { status: 'completed_no_findings' } },
+    })
+
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('yara: completed, no findings')).toBeTruthy()
+  })
+
+  it('falls back to verdict states when completion engine_states is an empty object', () => {
+    const ws = withEngineSources(
+      {},
+      {
+        engine_verdicts: { yara: { status: 'completed_no_findings' } },
+      },
+    )
+
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('yara: completed, no findings')).toBeTruthy()
+  })
+
+  it('falls back to security engine_states when completion and verdict states are empty', () => {
+    const ws = withEngineSources(
+      {},
+      {
+        engine_verdicts: {},
+        engine_states: { yara: { status: 'completed_with_findings' } },
+      },
+    )
+
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('yara: completed, findings recorded')).toBeTruthy()
+  })
+
+  it('renders not recorded when every engine state source is empty', () => {
+    const ws = withEngineSources(
+      {},
+      {
+        engine_verdicts: {},
+        engine_states: {},
+      },
+    )
+
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('not recorded')).toBeTruthy()
+  })
+
+  it('prefers non-empty completion states over verdict and security states', () => {
+    const ws = withEngineSources(
+      { yara: 'completed_with_findings' },
+      {
+        engine_verdicts: {
+          yara: { status: 'error', error: 'must not surface' },
+          ioc: { status: 'completed_no_findings' },
+        },
+        engine_states: { ioc: 'not_configured' },
+      },
+    )
+
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('yara: completed, findings recorded')).toBeTruthy()
+    expect(screen.queryByText(/ioc:/)).toBeNull()
+    expect(screen.queryByText(/must not surface/)).toBeNull()
+  })
+
+  it('keeps a partially populated completion state map authoritative', () => {
+    const ws = withEngineSources(
+      { yara: 'completed_no_findings' },
+      {
+        engine_verdicts: {
+          yara: { status: 'completed_no_findings' },
+          capa: { status: 'completed_with_findings' },
+        },
+        engine_states: { ioc: 'completed_with_findings' },
+      },
+    )
+
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('yara: completed, no findings')).toBeTruthy()
+    expect(screen.queryByText(/capa:/)).toBeNull()
+    expect(screen.queryByText(/ioc:/)).toBeNull()
+  })
+})
+
 describe('IdentityPanel language facts', () => {
   it('separates the file language from the deobfuscation decoder selection', () => {
     render(

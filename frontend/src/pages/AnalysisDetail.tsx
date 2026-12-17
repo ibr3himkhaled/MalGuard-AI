@@ -879,11 +879,13 @@ export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorksp
   const verdicts = asRecord(security?.engine_verdicts) ?? {}
   const completion = result.completion
   const verdictStates = readEngineStates(verdicts)
+  const completionStates = completion?.engine_states ?? {}
   const engineStates =
-    completion?.engine_states ??
-    (Object.keys(verdictStates).length > 0
-      ? verdictStates
-      : readEngineStates(security?.engine_states))
+    Object.keys(completionStates).length > 0
+      ? completionStates
+      : Object.keys(verdictStates).length > 0
+        ? verdictStates
+        : readEngineStates(security?.engine_states)
   const engineStateText = engineStatesText(engineStates, verdicts)
   const excludedText = excludedEnginesText(engineStates, completion?.engines_excluded)
   const diagnostics = result.feature_diagnostics
