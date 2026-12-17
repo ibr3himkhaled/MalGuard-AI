@@ -118,6 +118,7 @@ def _normalise_rules(
     writable_paths: Iterable[Path],
     readable_rights: int,
     writable_rights: int,
+    denied_paths: Iterable[Path] = (),
 ) -> dict[Path, int]:
     rules: dict[Path, int] = {}
 
@@ -130,7 +131,8 @@ def _normalise_rules(
         elif resolved.is_file():
             for parent in reversed(resolved.parents):
                 rules[parent] = rules.get(parent, 0) | _EXECUTE
-            rules[resolved] = rules.get(resolved, 0) | _READ_FILE
+            file_rights = rights & (_READ_FILE | _WRITE_FILE)
+            rules[resolved] = rules.get(resolved, 0) | file_rights
         else:
             raise RuntimeError(f"Landlock rule path is not a file or directory: {resolved}")
 
@@ -138,12 +140,18 @@ def _normalise_rules(
         add(Path(path), readable_rights)
     for path in writable_paths:
         add(Path(path), writable_rights)
+    # Zero-rights descendant rules narrow broad read roots (such as source tree).
+    for path in denied_paths:
+        candidate = Path(path).expanduser()
+        if candidate.exists():
+            add(candidate, 0)
     return rules
 
 
 def install_landlock(
     read_only_paths: Iterable[Path],
     writable_paths: Iterable[Path],
+    denied_paths: Iterable[Path] = (),
 ) -> int:
     """Confine this process and descendants; return the Landlock ABI used."""
     if not sys.platform.startswith("linux"):
@@ -153,7 +161,9 @@ def install_landlock(
     if abi < 1:
         raise RuntimeError("the running Linux kernel does not support Landlock")
     handled, readable, writable = _rights_for_abi(abi)
-    rules = _normalise_rules(read_only_paths, writable_paths, readable, writable)
+    rules = _normalise_rules(
+        read_only_paths, writable_paths, readable, writable, denied_paths
+    )
 
     libc = ctypes.CDLL(None, use_errno=True)
     libc.syscall.restype = ctypes.c_long
@@ -211,15 +221,15 @@ def install_landlock(
 
 def install_worker_landlock(settings) -> int:
     """Install the production worker allow-list using effective settings."""
-    from malguard.execution.pool import REPO_ROOT
-
+    # Derive the source root without importing the pool during worker bootstrap.
+    repo_root = Path(__file__).resolve().parents[2]
     required = [
         Path(sys.prefix),
         Path("/usr"),
         Path("/etc"),
-        Path("/proc"),
+        Path("/proc/self"),
         Path("/dev"),
-        REPO_ROOT,
+        repo_root,
         Path(settings.upload_path),
     ]
     optional_values = (
@@ -243,4 +253,49 @@ def install_worker_landlock(settings) -> int:
     tmp_dir = Path(tmp_value).resolve(strict=True)
     if not tmp_dir.is_dir():
         raise RuntimeError("worker private temporary path is not a directory")
-    return install_landlock([*required, *optional], [tmp_dir])
+    # Preserve a conventional null output sink. Other device nodes remain
+    # read-only; this does not grant access to persistent application files.
+    writable_paths = [tmp_dir, Path("/dev/null")]
+    denied = [
+        repo_root / ".env",
+        repo_root / ".env.local",
+        repo_root / ".env.production",
+        repo_root / "users.json",
+        repo_root / ".git",
+        repo_root / "tests",
+    ]
+    # Deny configured state roots when they live below the broad source root.
+    # If such a state root contains an explicitly allowed parser asset/upload,
+    # fail closed rather than widening the worker's view of that state tree.
+    allowed = [*required, *optional, *writable_paths]
+    for candidate in (
+        settings.data_path,
+        settings.report_path,
+        settings.quarantine_path,
+        settings.retention_path,
+    ):
+        resolved = Path(candidate).expanduser().resolve()
+        try:
+            resolved.relative_to(repo_root)
+        except ValueError:
+            continue
+        if any(
+            (path := Path(value).expanduser().resolve(strict=False)) == resolved
+            or resolved in path.parents
+            for value in allowed
+        ):
+            raise RuntimeError(
+                f"Landlock cannot safely separate application state root {resolved} "
+                "from an allowed worker asset path"
+            )
+        denied.append(resolved)
+    denied.extend(repo_root.glob(".env.*"))
+    read_only_devices = [
+        path for path in (Path("/dev/urandom"), Path("/dev/random"))
+        if path.exists()
+    ]
+    return install_landlock(
+        [*required, *optional, *read_only_devices],
+        writable_paths,
+        denied_paths=denied,
+    )

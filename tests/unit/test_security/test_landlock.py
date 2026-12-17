@@ -16,7 +16,7 @@ from malguard.execution.landlock import landlock_abi_version
     not sys.platform.startswith("linux") or landlock_abi_version() < 1,
     reason="Landlock requires a supporting Linux kernel",
 )
-def test_landlock_allows_only_explicit_read_roots_and_private_writable_root(
+def test_landlock_allows_private_tmp_and_null_sink_but_denies_unlisted_paths(
     tmp_path: Path,
 ) -> None:
     readable = tmp_path / "readable"
@@ -25,6 +25,8 @@ def test_landlock_allows_only_explicit_read_roots_and_private_writable_root(
     for directory in (readable, private_tmp, denied):
         directory.mkdir()
     (readable / "evidence.txt").write_text("static evidence", encoding="utf-8")
+    secret = readable / ".env"
+    secret.write_text("secret", encoding="utf-8")
     (denied / "secret.txt").write_text("must remain inaccessible", encoding="utf-8")
 
     script = textwrap.dedent(
@@ -34,16 +36,17 @@ def test_landlock_allows_only_explicit_read_roots_and_private_writable_root(
         from malguard.execution.landlock import install_landlock
 
         readable, private_tmp, denied = map(Path, sys.argv[1:])
-        install_landlock([readable], [private_tmp])
+        install_landlock([readable], [private_tmp, Path('/dev/null')], denied_paths=[readable / '.env'])
         assert (readable / "evidence.txt").read_text(encoding="utf-8") == "static evidence"
-
-        try:
-            (denied / "secret.txt").read_text(encoding="utf-8")
-        except PermissionError:
-            pass
-        else:
-            raise AssertionError("Landlock allowed reading an unlisted sibling directory")
-
+        with open('/dev/null', 'w', encoding='utf-8') as sink:
+            sink.write('discarded')
+        for path in (denied / "secret.txt", readable / ".env"):
+            try:
+                path.read_text(encoding="utf-8")
+            except PermissionError:
+                pass
+            else:
+                raise AssertionError(f"Landlock allowed an unlisted path: {path.name}")
         (private_tmp / "parser-output.bin").write_bytes(b"bounded temporary output")
         try:
             (readable / "must-not-write.txt").write_text("no", encoding="utf-8")

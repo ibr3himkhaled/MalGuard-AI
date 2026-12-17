@@ -112,6 +112,7 @@ _WORKER_SETTING_ENV = {
     "max_worker_memory_mb": "MALGUARD_MAX_WORKER_MEMORY_MB",
     "require_worker_seccomp": "MALGUARD_REQUIRE_WORKER_SECCOMP",
     "require_worker_landlock": "MALGUARD_REQUIRE_WORKER_LANDLOCK",
+    "model_manifest_sha256": "MALGUARD_MODEL_MANIFEST_SHA256",
     "max_archive_entries": "MALGUARD_MAX_ARCHIVE_ENTRIES",
     "max_apk_archive_entries": "MALGUARD_MAX_APK_ARCHIVE_ENTRIES",
     "max_total_extracted_mb": "MALGUARD_MAX_TOTAL_EXTRACTED_MB",

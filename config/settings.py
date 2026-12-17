@@ -118,6 +118,9 @@ class Settings(BaseSettings):
     scheduler_enabled: bool = False
     scheduler_poll_seconds: int = 60
     model_dir: str = "./models"
+    #: Optional external SHA-256 pin for model-manifest.json. Store this value
+    #: in deployment configuration outside the model directory.
+    model_manifest_sha256: str = ""
     #: Explicit root for experimental candidates. Empty means the historical
     #: ``<model_dir>/../experiments``. In a container this is mounted read-only;
     #: it is an operator setting, never a request parameter. See

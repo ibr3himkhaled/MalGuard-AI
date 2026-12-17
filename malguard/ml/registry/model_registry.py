@@ -821,7 +821,72 @@ class ModelRegistry:
                 )
             )
 
+        self._verify_external_manifest(model_path, actual_digest)
         return artifact_bytes, actual_digest
+
+    def _verify_external_manifest(self, model_path: Path, actual_digest: str) -> None:
+        """Verify model bytes against an optional externally pinned manifest."""
+        pinned = str(settings.model_manifest_sha256 or "").strip().lower()
+        if not pinned:
+            return
+        if len(pinned) != 64:
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason="MALGUARD_MODEL_MANIFEST_SHA256 must be a 64-character SHA-256 digest",
+            )
+        try:
+            int(pinned, 16)
+        except ValueError as exc:
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason="MALGUARD_MODEL_MANIFEST_SHA256 is not hexadecimal",
+            ) from exc
+
+        manifest_path = self.model_dir / "model-manifest.json"
+        try:
+            manifest_bytes = manifest_path.read_bytes()
+        except OSError as exc:
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason=f"trusted model manifest is unavailable: {exc}",
+            ) from exc
+        manifest_digest = hashlib.sha256(manifest_bytes).hexdigest()
+        if not hmac.compare_digest(pinned, manifest_digest):
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason="trusted model manifest digest does not match deployment pin",
+            )
+        try:
+            manifest = json.loads(manifest_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason="trusted model manifest is not valid UTF-8 JSON",
+            ) from exc
+        if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason="trusted model manifest has an unsupported schema",
+            )
+        artifacts = manifest.get("artifacts")
+        declared = artifacts.get(model_path.name) if isinstance(artifacts, dict) else None
+        if not isinstance(declared, str) or len(declared) != 64:
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason=f"trusted model manifest has no valid digest for {model_path.name}",
+            )
+        try:
+            int(declared, 16)
+        except ValueError as exc:
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason=f"trusted model manifest digest for {model_path.name} is malformed",
+            ) from exc
+        if not hmac.compare_digest(declared.lower(), actual_digest):
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason=f"model artifact {model_path.name} does not match the trusted model manifest",
+            )
 
     def load(self, name: str, version: str = "latest") -> ModelRecord | None:
         # Validate identities before using request-derived strings in globbing,
