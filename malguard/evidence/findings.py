@@ -61,10 +61,12 @@ FACTOR_FEATURES: dict[str, tuple[str, ...]] = {
         "entropy",
         "section_max_entropy",
         "section_entropy",
+        "pe_layout",
+        "authenticode",
         "pdf_standard_filter_count",
     ),
     "Compressed PDF Content": ("entropy", "pdf_standard_filter_count"),
-    "Suspicious API Calls": (
+    "Suspicious API Imports": (
         "suspicious_api_count",
         "suspicious_api_matches",
         "suspicious_dlls",
@@ -120,15 +122,24 @@ FACTOR_FEATURES: dict[str, tuple[str, ...]] = {
 FEATURE_LIMITATIONS: dict[str, str] = {
     "entropy": "whole-file Shannon entropy; compressed or encrypted content also raises it",
     "section_max_entropy": (
-        "highest section entropy; section byte offsets are not emitted by this extractor"
+        "highest section entropy; section byte offsets are recorded with the "
+        "PE layout, not in this scalar"
     ),
-    "section_entropy": "per-section entropy by section name; byte offsets are not emitted",
+    "section_entropy": "per-section entropy by section name; see pe_layout for offsets",
+    "pe_layout": (
+        "PE section offsets/sizes and overlay size/offset/entropy as parsed; an "
+        "overlay is never executed and a recognisable container is not a trust signal"
+    ),
+    "authenticode": (
+        "digest verification and certificate metadata; chain trust, timestamp "
+        "validation and current certificate validity are not evaluated"
+    ),
     "pdf_standard_filter_count": (
         "standard PDF content filters; compression is context, not proof of packing"
     ),
     "suspicious_api_count": "import-table keyword matches; a matched API may never be called",
     "suspicious_api_matches": (
-        "import-table matches with the matching rule; indicators, not observed behaviour"
+        "import-table matches with the matching rule; import presence, not observed calls"
     ),
     "suspicious_dlls": "DLL names matching the fixed keyword list; DLLs may never be loaded",
     "suspicious_apis": "imported API names matching the fixed keyword list; not observed calls",

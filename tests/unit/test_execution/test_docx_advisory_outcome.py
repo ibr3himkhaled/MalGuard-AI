@@ -183,9 +183,9 @@ def test_report_only_benign_cannot_override_independent_suspicious_evidence() ->
         level="medium",
         breakdown=[
             RiskFinding(
-                factor_name="Suspicious API Calls",
+                factor_name="Suspicious API Imports",
                 contribution=10.0,
-                description="Suspicious API calls found",
+                description="Suspicious API imports found",
                 severity=Severity.HIGH,
                 category="behavioral",
                 evidence=EVIDENCE_STATIC_INDICATOR,
@@ -200,7 +200,7 @@ def test_report_only_benign_cannot_override_independent_suspicious_evidence() ->
     )
 
     assert outcome.outcome == SUSPICIOUS
-    assert "Suspicious API Calls" in outcome.findings
+    assert "Suspicious API Imports" in outcome.findings
 
 
 def test_independent_actionable_findings_still_produce_suspicious() -> None:
@@ -209,7 +209,7 @@ def test_independent_actionable_findings_still_produce_suspicious() -> None:
         level="medium",
         breakdown=[
             RiskFinding(
-                factor_name="Suspicious API Calls",
+                factor_name="Suspicious API Imports",
                 contribution=12.5,
                 description="Five suspicious API calls",
                 severity=Severity.HIGH,
@@ -226,7 +226,7 @@ def test_independent_actionable_findings_still_produce_suspicious() -> None:
     )
 
     assert outcome.outcome == SUSPICIOUS
-    assert "Suspicious API Calls" in outcome.findings
+    assert "Suspicious API Imports" in outcome.findings
 
 
 def test_missing_risk_measurement_does_not_fabricate_low_risk() -> None:

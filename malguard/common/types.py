@@ -130,6 +130,15 @@ class MLResult:
     #: recall) without acting on a model whose validation is not yet complete.
     report_only: bool = False
     shadow_prediction: int | None = None
+    #: Where a reloaded shadow class came from: ``recorded`` when the historical
+    #: row stored it, ``reconstructed_from_positive_class_score`` when a verified
+    #: post-hoc threshold rule recovered it. ``None`` for a fresh inference or
+    #: when the historical class is unavailable.
+    shadow_prediction_source: str | None = None
+    #: Why a legacy report-only row's historical class cannot be recovered. Set
+    #: only when no explicit class was stored and no verified score+threshold
+    #: reconstruction is possible; never a stand-in for a benign prediction.
+    shadow_prediction_unavailable_reason: str | None = None
     #: Runtime fallback disclosure: the automatically selected artifact failed,
     #: so a different verified candidate on the SAME route produced this result.
     #: Never silently present a fallback prediction as the winner's prediction.

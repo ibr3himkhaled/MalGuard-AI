@@ -23,7 +23,7 @@ def _baseline() -> RiskResult:
         level="medium",
         breakdown=[
             RiskFinding(
-                factor_name="Suspicious API Calls",
+                factor_name="Suspicious API Imports",
                 contribution=30.0,
                 description="Import table matched suspicious indicators",
                 severity=Severity.MEDIUM,
@@ -337,16 +337,15 @@ def test_combination_reports_exact_matches_and_count() -> None:
     imports = {"advapi32.dll": ["GetProcAddress", "WriteFile"]}
     count, dlls, apis, records = _match_set(imports)
 
-    assert count == len(records) == 3
-    assert dlls == ["advapi32.dll"]
+    # The DLL record is redundant once the same module has API-level matches,
+    # so the module appears only through its API evidence.
+    assert count == len(records) == 2
+    assert dlls == []
     assert apis == ["advapi32.dll!GetProcAddress", "advapi32.dll!WriteFile"]
     kinds = {record["kind"] for record in records}
-    assert kinds == {"dll", "api"}
+    assert kinds == {"api"}
     # Every record names the fixed rule that matched, not just a name.
-    assert {record["rule"] for record in records} == {
-        "SUSPICIOUS_DLLS",
-        "SUSPICIOUS_APIS",
-    }
+    assert {record["rule"] for record in records} == {"SUSPICIOUS_APIS"}
 
     result = RiskEngine().compute(
         {"suspicious_api_count": count},
@@ -357,8 +356,8 @@ def test_combination_reports_exact_matches_and_count() -> None:
             "suspicious_api_matches": records,
         },
     )
-    finding = next(f for f in result.breakdown if f.factor_name == "Suspicious API Calls")
-    assert "3 suspicious indicator(s)" in finding.description
+    finding = next(f for f in result.breakdown if f.factor_name == "Suspicious API Imports")
+    assert "2 suspicious indicator(s)" in finding.description
     assert "advapi32.dll!GetProcAddress" in finding.description
     assert "advapi32.dll!WriteFile" in finding.description
     assert "not proof of malicious behavior" in finding.description
@@ -370,7 +369,7 @@ def test_duplicate_import_is_recorded_but_scored_once() -> None:
     }
     count, _, _, records = _match_set(imports)
 
-    assert count == len(records) == 3
+    assert count == len(records) == 2
     get_proc = next(r for r in records if r["name"] == "GetProcAddress")
     assert get_proc["occurrences"] == 2
 
@@ -379,7 +378,7 @@ def test_duplicate_import_is_recorded_but_scored_once() -> None:
         None,
         pe_evidence={"suspicious_api_matches": records},
     )
-    finding = next(f for f in result.breakdown if f.factor_name == "Suspicious API Calls")
+    finding = next(f for f in result.breakdown if f.factor_name == "Suspicious API Imports")
     assert "GetProcAddress [SUSPICIOUS_APIS] x2" in finding.description
     assert "1 duplicate import(s) counted once" in finding.description
 
@@ -396,7 +395,7 @@ def test_dll_only_match_counts_one() -> None:
         None,
         pe_evidence={"suspicious_api_matches": records},
     )
-    finding = next(f for f in result.breakdown if f.factor_name == "Suspicious API Calls")
+    finding = next(f for f in result.breakdown if f.factor_name == "Suspicious API Imports")
     # A module match must read as the module, not as a fabricated dll!dll import.
     assert "advapi32.dll [SUSPICIOUS_DLLS]" in finding.description
     assert "advapi32.dll!advapi32.dll" not in finding.description

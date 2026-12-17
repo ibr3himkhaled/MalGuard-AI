@@ -155,13 +155,13 @@ def test_medium_risk_with_high_severity_finding_is_suspicious() -> None:
     outcome = determine_system_outcome(
         status="completed",
         risk_result=_risk(
-            "medium", 30.9, [_finding("Suspicious API Calls", Severity.HIGH)]
+            "medium", 30.9, [_finding("Suspicious API Imports", Severity.HIGH)]
         ),
         ml_result=_ml(prediction=0, confidence=0.088, eligible=False),
     )
 
     assert outcome.outcome == SUSPICIOUS
-    assert "Suspicious API Calls" in outcome.findings
+    assert "Suspicious API Imports" in outcome.findings
     assert "medium" in outcome.reason.lower()
 
 
@@ -278,7 +278,7 @@ def test_advisory_benign_prediction_cannot_reduce_medium_risk() -> None:
     outcome = determine_system_outcome(
         status="completed",
         risk_result=_risk(
-            "medium", 30.9, [_finding("Suspicious API Calls", Severity.HIGH)]
+            "medium", 30.9, [_finding("Suspicious API Imports", Severity.HIGH)]
         ),
         ml_result=_ml(prediction=0, confidence=0.99, eligible=False),
     )
@@ -559,7 +559,7 @@ def test_dashboard_and_api_use_the_same_effective_outcome(client) -> None:
     outcome = determine_system_outcome(
         status="completed",
         risk_result=_risk(
-            "medium", 30.9, [_finding("Suspicious API Calls", Severity.HIGH)]
+            "medium", 30.9, [_finding("Suspicious API Imports", Severity.HIGH)]
         ),
         ml_result=_ml(prediction=0, confidence=0.088, eligible=False),
     )
@@ -571,7 +571,7 @@ def test_dashboard_and_api_use_the_same_effective_outcome(client) -> None:
             reason=outcome.reason,
             evidence=list(outcome.findings),
             risk=_risk(
-                "medium", 30.9, [_finding("Suspicious API Calls", Severity.HIGH)]
+                "medium", 30.9, [_finding("Suspicious API Imports", Severity.HIGH)]
             ),
             ml=_ml(prediction=0, confidence=0.088, eligible=False),
         ),

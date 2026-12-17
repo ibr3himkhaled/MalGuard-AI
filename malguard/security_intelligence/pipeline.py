@@ -67,6 +67,8 @@ class EngineVerdict:
     evidence_count: int
     error: str | None = None
     runtime_ms: float | None = None
+    #: Sanitized, bounded execution diagnostics (capa exit code/stderr, ...).
+    diagnostics: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -101,6 +103,7 @@ class SecurityIntelligenceResult:
                     "evidence_count": v.evidence_count,
                     "error": v.error,
                     "runtime_ms": v.runtime_ms,
+                    "diagnostics": v.diagnostics,
                 }
                 for name, v in self.engine_verdicts.items()
             },
@@ -627,11 +630,24 @@ class SecurityIntelligenceService:
     def _add_ioc_evidence(store, collector, analysis_id: str, file_sha256: str | None, iocs) -> None:
         from malguard.security_intelligence.models import EvidenceSource
 
+        seen: set[tuple[object, ...]] = set()
         for ioc in iocs:
             origin = getattr(ioc, "content_origin", "original")
+            key = (
+                ioc.indicator_type,
+                ioc.normalized_value,
+                origin,
+            )
+            if key in seen:
+                # Same indicator, same content origin: one evidence row. The
+                # first observation keeps its offset and original value.
+                continue
+            seen.add(key)
             tags = list(getattr(ioc, "tags", []) or [])
             if "ioc" not in tags:
                 tags.append("ioc")
+            if "informational" not in tags:
+                tags.append("informational")
             basis = "IOC extracted from file content"
             if origin == "decoded":
                 basis = "IOC extracted from statically decoded content; transformation provenance recorded"
@@ -654,7 +670,12 @@ class SecurityIntelligenceService:
                     file_offset=ioc.file_offset,
                     file_region=getattr(ioc, "file_region", None),
                     tags=tags,
-                    raw_evidence_reference=f"ioc:{origin}:{ioc.indicator_type}:{ioc.normalized_value}",
+                    # Keep the observed value in the reference: normalization can
+                    # drop a trailing delimiter (a URL fragment ``#``) and must
+                    # not rewrite the provenance.
+                    raw_evidence_reference=(
+                        f"ioc:{origin}:{ioc.indicator_type}:{ioc.original_value}"
+                    ),
                     limitations=(["decoded_content_only"] if origin == "decoded" else []),
                 )
             )
@@ -1052,6 +1073,7 @@ class SecurityIntelligenceService:
                 evidence_count=len(evidence),
                 error=result.error,
                 runtime_ms=result.runtime_ms,
+                diagnostics=dict(result.diagnostics),
             )
         except Exception as exc:  # noqa: BLE001
             return EngineVerdict(
@@ -1103,12 +1125,18 @@ class SecurityIntelligenceService:
                 if completed
                 else []
             )
+            worker_diagnostics = worker_capa.get("diagnostics")
             return EngineVerdict(
                 engine="capa",
                 status=status.value,
                 evidence_count=len(evidence),
                 error=str(worker_capa.get("error")) if worker_capa.get("error") else None,
                 runtime_ms=worker_capa.get("runtime_ms"),
+                diagnostics=(
+                    dict(worker_diagnostics)
+                    if isinstance(worker_diagnostics, dict)
+                    else {}
+                ),
             )
         except Exception as exc:  # noqa: BLE001
             return EngineVerdict(

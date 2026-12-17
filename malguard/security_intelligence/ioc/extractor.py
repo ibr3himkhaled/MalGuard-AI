@@ -112,17 +112,78 @@ def _is_schema_identifier_url(value: str) -> bool:
     # extractable; only the identifier-structured paths are excluded. The
     # domain boundary is explicit: ``evil-microsoft.com`` must not match.
     on_microsoft = host == "microsoft.com" or host.endswith(".microsoft.com")
+    if on_microsoft and re.match(r"^/smi/\d{4}/windows?settings$", path):
+        # Windows settings schema identifier (e.g. /SMI/2016/WindowsSettings):
+        # a namespace, not a network endpoint.
+        return True
     return on_microsoft and (
         "/xaml" in path or "/winfx/" in path or "xmlns" in path
     )
 
 
-def _url_tags(value: str) -> list[str]:
-    """``reference`` for documentation/legal paths, else ``network``."""
+_CERTIFICATE_PATH_MARKERS = (".crl", ".p7c", ".p7b", ".cer", ".crt", ".der", "/cps")
+_CERTIFICATE_HOST_PREFIXES = ("crl.", "crt.", "ocsp.")
+
+#: A URL is *confirmed* certificate infrastructure only when its own bytes lie
+#: inside the PE SECURITY directory (the embedded certificate table). A host
+#: prefix or a filename suffix is a weak hint, never proof: an arbitrary
+#: ``.crl`` path on an unrelated host, or an attacker host named ``crl.…``,
+#: stays an ordinary network indicator.
+_CERTIFICATE_TABLE_REGION = "certificate_table"
+
+
+def _pe_certificate_range(data: bytes) -> tuple[int, int] | None:
+    """Byte range of the PE certificate table, read from the file header.
+
+    This is real source provenance: a byte offset inside the returned range
+    came from the embedded PKCS#7 certificate data. The read is bounded and
+    returns ``None`` for anything that is not a well-formed PE32/PE32+ header
+    with a non-empty SECURITY directory inside the bytes supplied.
+    """
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        return None
+    pe_offset = int.from_bytes(data[0x3C:0x40], "little")
+    if pe_offset + 24 > len(data) or data[pe_offset:pe_offset + 4] != b"PE\x00\x00":
+        return None
+    optional = pe_offset + 24
+    magic = int.from_bytes(data[optional:optional + 2], "little")
+    if magic == 0x10B:  # PE32
+        directories = optional + 96
+    elif magic == 0x20B:  # PE32+
+        directories = optional + 112
+    else:
+        return None
+    entry = directories + 4 * 8  # SECURITY/CERTIFICATE is data-directory index 4
+    if entry + 8 > len(data):
+        return None
+    offset = int.from_bytes(data[entry:entry + 4], "little")
+    size = int.from_bytes(data[entry + 4:entry + 8], "little")
+    if offset == 0 or size == 0 or offset + size > len(data):
+        return None
+    return offset, offset + size
+
+
+def _url_tags(value: str, *, provenance: str | None = None) -> list[str]:
+    """Structural tags: reference, certificate infrastructure, or network.
+
+    Confirmed certificate infrastructure requires proven certificate-table
+    provenance *and* a certificate-shaped host/path. Without provenance the
+    strongest claim is ``potential_certificate_infrastructure`` (informational,
+    unverified), and only when both a certificate host prefix and a certificate
+    path hint agree. Everything else stays a network indicator.
+    """
     try:
-        path = (urlparse(value).path or "").lower()
+        parsed = urlparse(value)
     except ValueError:
         return ["network"]
+    host = (parsed.hostname or "").lower()
+    path = (parsed.path or "").lower()
+    host_hint = host.startswith(_CERTIFICATE_HOST_PREFIXES)
+    path_hint = any(marker in path for marker in _CERTIFICATE_PATH_MARKERS)
+    if provenance == _CERTIFICATE_TABLE_REGION and (host_hint or path_hint):
+        return ["certificate_infrastructure", "informational"]
+    if host_hint and path_hint:
+        return ["network", "potential_certificate_infrastructure", "informational"]
     if any(marker in path for marker in _REFERENCE_PATH_MARKERS):
         return ["reference"]
     return ["network"]
@@ -242,7 +303,12 @@ class IOCExtractor:
         # ASCII, which this decoding preserves; invalid UTF-8 no longer
         # collapses or shifts offsets.
         haystack = text.decode("latin-1")
-        iocs = self.extract_from_text(haystack, source, max_iocs=max_iocs)
+        iocs = self.extract_from_text(
+            haystack,
+            source,
+            max_iocs=max_iocs,
+            certificate_range=_pe_certificate_range(data),
+        )
         # A compound file's offsets are only meaningful if the stream they land
         # in is named. Mapping them here keeps every caller's provenance exact;
         # a mini-stream offset stays unmapped rather than being guessed.
@@ -271,8 +337,15 @@ class IOCExtractor:
         decoding_technique: str | None = None,
         transformation_sequence: list[str] | None = None,
         source_location: str | None = None,
+        source_region: str | None = None,
+        certificate_range: tuple[int, int] | None = None,
     ) -> list[IOC]:
-        """Extract IOCs from text with explicit provenance."""
+        """Extract IOCs from text with explicit provenance.
+
+        ``source_region`` names a known origin for the whole text.
+        ``certificate_range`` is the byte span of a PE certificate table; a URL
+        match inside it gets confirmed certificate-table provenance.
+        """
         iocs: list[IOC] = []
         haystack = haystack[: 4 * 1024 * 1024]
 
@@ -296,6 +369,10 @@ class IOCExtractor:
                 or _is_schema_identifier_url(url)
             ):
                 continue
+            in_certificate_table = (
+                certificate_range is not None
+                and certificate_range[0] <= match.start() < certificate_range[1]
+            )
             ioc = IOC(
                 indicator_type=IndicatorType.URL,
                 original_value=url,
@@ -305,7 +382,14 @@ class IOCExtractor:
                 file_offset=match.start(),
                 context=self._bounded_context(haystack, match.start()),
                 associated_file_hash=source.file_sha256,
-                tags=_url_tags(url),
+                tags=_url_tags(
+                    url,
+                    provenance=(
+                        _CERTIFICATE_TABLE_REGION
+                        if in_certificate_table
+                        else source_region
+                    ),
+                ),
             )
             self._apply_provenance(ioc, **provenance)
             iocs.append(ioc)

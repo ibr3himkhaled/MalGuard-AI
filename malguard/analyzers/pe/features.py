@@ -194,7 +194,17 @@ def _suspicious_api_matches(imports: dict[str, list[str]]) -> list[dict[str, obj
         for api in apis:
             if api in SUSPICIOUS_APIS:
                 add("api", dll_lower, api, "SUSPICIOUS_APIS", 1)
-    return [found[key] for key in sorted(found)]
+    # A DLL match is the module itself; when the same module also has an
+    # API-level match, the DLL record adds no new observation. Keep the more
+    # specific evidence so one module cannot contribute twice.
+    dlls_with_api = {
+        str(entry["dll"]) for entry in found.values() if entry["kind"] == "api"
+    }
+    return [
+        entry
+        for entry in (found[key] for key in sorted(found))
+        if not (entry["kind"] == "dll" and str(entry["dll"]) in dlls_with_api)
+    ]
 
 
 def _get_suspicious_api_count(imports: dict[str, list[str]]) -> int:

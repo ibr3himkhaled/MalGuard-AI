@@ -41,6 +41,18 @@ INVALID = {
     "program_name": "TreeSize Free",
 }
 
+VALID = dict(
+    INVALID,
+    signature_integrity="valid",
+    signature_reason="successful",
+    signature_verified=True,
+    verified_publisher="JAM Software GmbH",
+    chain_validation="not_evaluated",
+    timestamp_present=True,
+    timestamp_verification="not_evaluated",
+    certificate_validity="not_evaluated",
+)
+
 UNSIGNED = {
     "num_certs": 0,
     "self_signed": 0,
@@ -66,6 +78,26 @@ def test_invalid_digest_is_reported_with_reason_and_signer() -> None:
     assert "Invalid digest" in text
     assert "Signer: JAM Software GmbH" in text
     assert "Program name: TreeSize Free" in text
+
+
+def test_valid_digest_names_a_digest_verified_signer_not_a_trusted_publisher() -> None:
+    text = _section_text(_result(authenticode=VALID))
+    assert "Digest-verified signer: JAM Software GmbH" in text
+    assert "Verified publisher" not in text
+    assert (
+        "Certificate-chain trust and current certificate validity have not "
+        "been evaluated" in text
+    )
+    assert "Chain validation: not_evaluated" in text
+    assert "Timestamp: Present (not validated)" in text
+    assert "Certificate validity: not_evaluated" in text
+
+
+def test_invalid_digest_does_not_display_a_verified_signer() -> None:
+    record = dict(INVALID, signature_verified=False, verified_publisher=None)
+    text = _section_text(_result(authenticode=record))
+    assert "Digest-verified signer: Not verified" in text
+    assert "Digest-verified signer: JAM Software GmbH" not in text
 
 
 def test_missing_program_name_is_not_borrowed_from_the_signer() -> None:

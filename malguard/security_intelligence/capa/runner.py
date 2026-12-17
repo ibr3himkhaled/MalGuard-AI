@@ -29,6 +29,17 @@ from typing import Any, BinaryIO
 
 import psutil
 
+from malguard.common.redaction import redact_host_paths
+
+_MAX_DIAGNOSTIC_TEXT = 2000
+
+
+def _bounded_diagnostic(value: str | None) -> str:
+    """One sanitized, bounded diagnostic excerpt (never a full host path)."""
+    if not value:
+        return ""
+    return redact_host_paths(str(value))[:_MAX_DIAGNOSTIC_TEXT]
+
 
 class CapaStatus(str, Enum):
     """capa execution status."""
@@ -82,6 +93,9 @@ class CapaResult:
     error: str | None = None
     runtime_ms: float | None = None
     limitations: list[str] = field(default_factory=list)
+    #: Sanitized execution facts (exit code, bounded stderr/stdout excerpts,
+    #: invocation, installed version) kept beside the stable ``error`` string.
+    diagnostics: dict[str, Any] = field(default_factory=dict)
 
     @property
     def has_matches(self) -> bool:
@@ -104,6 +118,7 @@ class CapaResult:
             "runtime_ms": self.runtime_ms,
             "limitations": self.limitations,
             "has_matches": self.has_matches,
+            "diagnostics": self.diagnostics,
         }
 
     def to_evidence(self, collector, analysis_id: str, file_sha256: str):
@@ -500,6 +515,15 @@ class CapaRunner:
                 file_path=file_path,
                 error="capa binary not found at execution time",
                 limitations=["capa binary missing"],
+                diagnostics={
+                    "binary_available": False,
+                    "capa_binary": Path(str(self.capa_binary)).name,
+                    "invocation": [
+                        Path(str(self.capa_binary)).name,
+                        "--json",
+                        "--quiet",
+                    ],
+                },
             )
 
         stdout, stderr, output_exceeded, timed_out = self._capture_process_output(proc)
@@ -512,6 +536,11 @@ class CapaRunner:
                 error=f"capa timed out after {self.timeout_seconds}s",
                 runtime_ms=round(runtime_ms, 2),
                 limitations=["capa execution timed out"],
+                diagnostics={
+                    "exit_code": proc.returncode,
+                    "timed_out": True,
+                    "timeout_seconds": self.timeout_seconds,
+                },
             )
 
         if output_exceeded:
@@ -521,6 +550,10 @@ class CapaRunner:
                 error="capa output exceeded size limit",
                 runtime_ms=round(runtime_ms, 2),
                 limitations=["capa output truncated: too large"],
+                diagnostics={
+                    "exit_code": proc.returncode,
+                    "output_exceeded": True,
+                },
             )
 
         if proc.returncode != 0:
@@ -530,6 +563,11 @@ class CapaRunner:
                 error=f"capa exited with code {proc.returncode}",
                 runtime_ms=round(runtime_ms, 2),
                 limitations=["capa non-zero exit code"],
+                diagnostics={
+                    "exit_code": proc.returncode,
+                    "stderr_excerpt": _bounded_diagnostic(stderr),
+                    "stdout_excerpt": _bounded_diagnostic(stdout),
+                },
             )
 
         # Parse JSON output.
@@ -542,6 +580,11 @@ class CapaRunner:
                 error=f"capa output is not valid JSON: {exc}",
                 runtime_ms=round(runtime_ms, 2),
                 limitations=["capa output parse error"],
+                diagnostics={
+                    "exit_code": proc.returncode,
+                    "stdout_excerpt": _bounded_diagnostic(stdout),
+                    "stderr_excerpt": _bounded_diagnostic(stderr),
+                },
             )
 
         # Extract metadata.
@@ -601,6 +644,11 @@ class CapaRunner:
             ruleset_version=ruleset_version,
             matches=matches,
             runtime_ms=round(runtime_ms, 2),
+            diagnostics={
+                "exit_code": proc.returncode,
+                "capa_version": capa_version,
+                "stderr_excerpt": _bounded_diagnostic(stderr),
+            },
         )
 
 

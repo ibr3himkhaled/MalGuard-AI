@@ -143,7 +143,18 @@ class PEAnalyzer(BaseAnalyzer):
                 # Display-only signature evidence (M29), handed to the caller as a
                 # side channel: the model vector is unchanged.
                 if evidence_out is not None and isinstance(_raw, dict):
-                    evidence_out["authenticode"] = _raw.get("authenticode")
+                    authenticode = _raw.get("authenticode")
+                    evidence_out["authenticode"] = authenticode
+                    indicators = evidence_out.setdefault("pe_indicators", {})
+                    if isinstance(indicators, dict):
+                        # Entropy/API wording needs the measured context, so the
+                        # same records travel in the PE evidence sidecar. Both
+                        # copies are display/evidence only.
+                        if isinstance(authenticode, dict):
+                            indicators["authenticode"] = authenticode
+                        section = _raw.get("section")
+                        if isinstance(section, dict):
+                            indicators["pe_layout"] = section
             except PEFeatureExtractionError as exc:
                 logger.info(
                     "PE contract features unavailable for %s: %s", file_path.name, exc

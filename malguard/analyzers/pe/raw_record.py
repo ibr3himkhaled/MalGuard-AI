@@ -605,6 +605,32 @@ def _rich_header(pe: pefile.PE) -> list[int]:
 # --------------------------------------------------------------------------
 
 
+def _container_signature(tail: bytes) -> str | None:
+    """Recognizable archive/installer container at the start of an overlay.
+
+    Signature bytes only: this names a packaging format, never a vendor or a
+    trust decision. An overlay that matches nothing stays unexplained.
+    """
+    head = tail[:64]
+    if head.startswith(b"7z\xbc\xaf\x27\x1c"):
+        return "7z"
+    if head.startswith(b"Rar!\x1a\x07"):
+        return "rar"
+    if head.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")):
+        return "zip"
+    if head.startswith(b"MSCF"):
+        return "cab"
+    if head.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+        return "msi"
+    if b"NullsoftInst" in head:
+        return "nsis"
+    if head.startswith(b"Inno Setup"):
+        return "inno"
+    if b"InstallShield" in head:
+        return "installshield"
+    return None
+
+
 def _section_block(
     pe: pefile.PE,
     data: bytes,
@@ -633,6 +659,7 @@ def _section_block(
         entries.append(
             {
                 "name": sec.Name.rstrip(b"\x00").decode("latin-1"),
+                "offset": int(sec.PointerToRawData),
                 "size": raw_size,
                 "vsize": vsize,
                 "entropy": float(sec.get_entropy()),
@@ -669,9 +696,11 @@ def _section_block(
                     np.frombuffer(tail, dtype=np.uint8), minlength=256
                 )
             overlay = {
+                "offset": overlay_offset,
                 "size": len(tail),
                 "size_ratio": len(tail) / size if size else 0.0,
                 "entropy": _shannon(counts),
+                "container": _container_signature(tail),
             }
 
     return {"entry": entry_name, "sections": entries, "overlay": overlay}
@@ -819,6 +848,15 @@ def _authenticode(
         "signature_reason": "not_applicable",
         "signer_name": None,
         "program_name": None,
+        # Context fields are measurements, never trust shortcuts. Chain trust
+        # and certificate validity are NOT evaluated here, so they stay
+        # explicitly unevaluated rather than being guessed from the digest.
+        "signature_verified": None,
+        "verified_publisher": None,
+        "chain_validation": "not_applicable",
+        "timestamp_present": None,
+        "timestamp_verification": "not_applicable",
+        "certificate_validity": "not_applicable",
     }
 
     _ensure_signify_compatibility()
@@ -875,6 +913,7 @@ def _authenticode(
     self_signed = 0
     empty_program_name = 0
     no_countersigner = 0
+    any_countersigner = False
     max_depth = 0
     latest = 0.0
     program_names: list[str] = []
@@ -898,6 +937,8 @@ def _authenticode(
                 program_names.append(program_name)
             if not _attr(signer, "countersigner"):
                 no_countersigner = 1
+            else:
+                any_countersigner = True
 
             # The signer identity comes from the certificate named by the
             # SignerInfo, never from the program name or chain position.
@@ -926,6 +967,23 @@ def _authenticode(
         # ``program_name`` is SpcSpOpusInfo's program description.
         "signer_name": signer_names[0] if signer_names else None,
         "program_name": program_names[0] if program_names else None,
+        # Only a digest-verified signature may name a verified publisher. A
+        # parsed-but-invalid signer name stays in ``signer_name`` as metadata.
+        "signature_verified": {
+            "valid": True, "invalid": False
+        }.get(signature_integrity),
+        "verified_publisher": (
+            signer_names[0]
+            if signature_integrity == "valid" and signer_names
+            else None
+        ),
+        # signify verifies the file digest, not the certificate trust chain or
+        # the signer's current validity window; say so instead of implying a
+        # pass. Timestamp presence is measured from the countersignature.
+        "chain_validation": "not_evaluated",
+        "timestamp_present": any_countersigner,
+        "timestamp_verification": "not_evaluated",
+        "certificate_validity": "not_evaluated",
     }
 
 

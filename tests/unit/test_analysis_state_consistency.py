@@ -56,7 +56,7 @@ def _baseline() -> RiskResult:
         level="medium",
         breakdown=[
             RiskFinding(
-                factor_name="Suspicious API Calls",
+                factor_name="Suspicious API Imports",
                 contribution=30.0,
                 description="Import table matched suspicious indicators",
                 severity=Severity.MEDIUM,

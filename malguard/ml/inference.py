@@ -658,6 +658,9 @@ class InferenceService:
                 "prediction cannot be enforced"
             )
             result.effective_enforcement_mode = "report_only"
+            result.report_only = True
+            if result.shadow_prediction is None:
+                result.shadow_prediction = result.prediction
             return result
 
         result.calibration_status = record.calibration_status
@@ -792,6 +795,9 @@ class InferenceService:
                 "unavailable after scoring; prediction cannot be enforced"
             )
             result.effective_enforcement_mode = "report_only"
+            result.report_only = True
+            if result.shadow_prediction is None:
+                result.shadow_prediction = result.prediction
             return result
         result.experimental = record.experimental
         result.enforcement_eligible = record.enforcement.enforceable

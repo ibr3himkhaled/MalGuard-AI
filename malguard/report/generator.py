@@ -461,6 +461,52 @@ class ReportGenerator:
                 self.styles["Normal"],
             )
         )
+        if "verified_publisher" in record:
+            publisher = record.get("verified_publisher")
+            story.append(
+                Paragraph(
+                    "Digest-verified signer: "
+                    + (_text(publisher) if publisher else "Not verified"),
+                    self.styles["Normal"],
+                )
+            )
+        if record.get("signature_verified") is True:
+            story.append(
+                Paragraph(
+                    "The Authenticode signature matches this file's digest. "
+                    "Certificate-chain trust and current certificate validity "
+                    "have not been evaluated.",
+                    self.styles["Normal"],
+                )
+            )
+        if "chain_validation" in record:
+            story.append(
+                Paragraph(
+                    "Chain validation: "
+                    + _text(record.get("chain_validation") or "not_evaluated"),
+                    self.styles["Normal"],
+                )
+            )
+        if "timestamp_present" in record:
+            present_timestamp = record.get("timestamp_present")
+            timestamp_text = (
+                "Not available"
+                if present_timestamp is None
+                else ("Present (not validated)" if present_timestamp else "Absent")
+            )
+            story.append(
+                Paragraph(
+                    f"Timestamp: {timestamp_text}", self.styles["Normal"]
+                )
+            )
+        if "certificate_validity" in record:
+            story.append(
+                Paragraph(
+                    "Certificate validity: "
+                    + _text(record.get("certificate_validity") or "not_evaluated"),
+                    self.styles["Normal"],
+                )
+            )
         if present:
             story.append(
                 Paragraph(

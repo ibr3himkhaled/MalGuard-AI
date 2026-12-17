@@ -62,8 +62,30 @@ export function AuthenticodePanel({ record }: { record: AuthenticodeEvidence | n
           <StatusBadge tone={integrityTone(integrity)}>{integrityLabel}</StatusBadge>
         </Row>
         <Row label="Signer">{record.signer_name || 'Not available'}</Row>
+        {record.verified_publisher !== undefined ? (
+          <Row label="Digest-verified signer">
+            {record.verified_publisher || 'Not verified'}
+          </Row>
+        ) : null}
         <Row label="Program name">{record.program_name || 'Not available'}</Row>
         <Row label="Verification">{reasonLabel(record.signature_reason)}</Row>
+        {record.chain_validation ? (
+          <Row label="Chain">{record.chain_validation.replace(/_/g, ' ')}</Row>
+        ) : null}
+        {record.timestamp_present !== undefined ? (
+          <Row label="Timestamp">
+            {record.timestamp_present === null
+              ? 'Not available'
+              : record.timestamp_present
+                ? 'Present (not validated)'
+                : 'Absent'}
+          </Row>
+        ) : null}
+        {record.certificate_validity ? (
+          <Row label="Cert validity">
+            {record.certificate_validity.replace(/_/g, ' ')}
+          </Row>
+        ) : null}
         {present ? (
           <Row label="Certificates">
             {certs} certificate{certs === 1 ? '' : 's'}
@@ -76,7 +98,9 @@ export function AuthenticodePanel({ record }: { record: AuthenticodeEvidence | n
       </div>
       <p className="mt-2 text-[11px] text-ink-3">
         {present
-          ? 'A valid signature means the signature matches the file. It is not a malware verdict, and an invalid signature is evidence rather than proof of malware.'
+          ? record.signature_verified
+            ? 'The Authenticode signature matches this file\'s digest. Certificate-chain trust and current certificate validity have not been evaluated. A signature is not a malware verdict, and an invalid signature is evidence rather than proof of malware.'
+            : 'A valid signature means the signature matches the file. Certificate-chain trust and current certificate validity have not been evaluated. It is not a malware verdict, and an invalid signature is evidence rather than proof of malware.'
           : 'This file carries no embedded Authenticode signature.'}
       </p>
     </Panel>
