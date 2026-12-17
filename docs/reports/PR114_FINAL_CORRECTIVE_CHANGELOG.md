@@ -1,8 +1,13 @@
 # PR #114 final corrective changelog
 
 Branch: `fix/script-ml-refusal-state` (worktree `C:\Users\Ibrahim\MalGuard-apk-route`).
-PR #114 stays open and unmerged. Base: `main` at `2b445ae`. Prior PR head:
-`d91bde0` (implementation `43072dd`).
+Review-time status: PR #114 was open and unmerged against `main` at `2b445ae`.
+Prior PR head: `d91bde0` (implementation `43072dd`).
+
+Status update (verified from GitHub on 2026-12-17): PR #114 was merged into
+`main` on 2026-12-17T02:13:45Z at merge commit
+`65458ace2c81cfe07166449148e36a8134db16a1`. The findings and historical test
+counts below describe the review-time snapshot and are unchanged.
 
 This corrective pass addresses four review findings and re-checks CI. It adds no
 model training, no feature/schema/threshold/weight change, no Intel or filename

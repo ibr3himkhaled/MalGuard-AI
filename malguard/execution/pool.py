@@ -78,6 +78,7 @@ _WORKER_BASE_ENV_KEYS = frozenset(
         "SYSTEMROOT",
         "WINDIR",
         "USERPROFILE",
+        "USERNAME",
         "LOCALAPPDATA",
         "APPDATA",
         "PROGRAMDATA",

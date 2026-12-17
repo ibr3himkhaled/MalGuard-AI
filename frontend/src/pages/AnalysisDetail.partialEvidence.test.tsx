@@ -151,13 +151,29 @@ describe('AnalysisCoveragePanel', () => {
     expect(screen.getByText('0 (incomplete)')).toBeTruthy()
     expect(screen.getByText('161 of 231 measured')).toBeTruthy()
     expect(screen.getByText(/not a clean result/i)).toBeTruthy()
-    expect(screen.getByText(/yara: completed_no_findings/)).toBeTruthy()
+    expect(screen.getByText('yara: completed, no findings')).toBeTruthy()
+    expect(screen.getByText('capa: unsupported input')).toBeTruthy()
   })
 })
 
 describe('AnalysisCoveragePanel completion dimensions', () => {
-  it('names engine execution denominator and excluded engines separately', () => {
+  it('renders readable engine states, error context and excluded engines separately', () => {
     const withCompletion = workspace()
+    withCompletion.security_intelligence = {
+      engine_verdicts: {
+        yara: { status: 'completed_no_findings', error: null },
+        ioc: { status: 'completed_with_findings', error: null },
+        capa: { status: 'error', error: 'capa exited with code 1' },
+        attck: {
+          status: 'skipped_dependency_failed',
+          error: 'ATT&CK mapping has no capability input: capa error (capa exited with code 1)',
+        },
+        misp: { status: 'not_configured', error: 'MISP not configured' },
+      },
+      extended_risk: { limitations: ['Archive inspection is bounded.'] },
+      security_explanation: { limitations: ['No signature authority was available.'] },
+      limitations: ['Engine memory was not inspected.'],
+    }
     withCompletion.result.completion = {
       workflow_status: 'completed',
       workflow_status_meaning: 'workspace meaning',
@@ -169,13 +185,70 @@ describe('AnalysisCoveragePanel completion dimensions', () => {
       ml_status: 'unsupported_language',
       ml_status_meaning: 'ml meaning',
       ml_coverage: 'withheld_unsupported_language',
+      engine_execution: 'partial',
+      engine_execution_ratio: 0.5,
+      engines_completed: 2,
+      engines_configured_total: 4,
+      engines_total: 5,
+      engines_excluded: { not_configured: 1 },
+      engine_states: {
+        yara: 'completed_no_findings',
+        ioc: 'completed_with_findings',
+        capa: 'error',
+        attck: 'skipped_dependency_failed',
+        misp: 'not_configured',
+      },
+      engine_execution_meaning: 'engine meaning',
+      overall_evidence_completeness: 'partial',
+      overall_evidence_completeness_basis: 'coverage basis',
+      analysis_complete: false,
+      analysis_complete_meaning: 'complete meaning',
+    }
+
+    render(<AnalysisCoveragePanel workspace={withCompletion} />)
+
+    expect(screen.getByText('partial · 2 of 4 applicable and configured')).toBeTruthy()
+    expect(
+      screen.getByText(
+        'yara: completed, no findings · ioc: completed, findings recorded · capa: failed — capa exited with code 1 · attck: skipped (dependency failed)',
+      ),
+    ).toBeTruthy()
+    expect(screen.getByText('misp: not configured')).toBeTruthy()
+    expect(screen.getAllByText(/yara:/).length).toBe(1)
+    expect(screen.queryByText(/completed_no_findings/)).toBeNull()
+    expect(screen.queryByText(/skipped_dependency_failed/)).toBeNull()
+    expect(screen.queryByText(/not_configured/)).toBeNull()
+    expect(screen.getByText('withheld_unsupported_language · unsupported_language')).toBeTruthy()
+    expect(screen.getByText('no')).toBeTruthy()
+    expect(screen.getByText(/never as failures/i)).toBeTruthy()
+  })
+
+  it('falls back to excluded counts for records without named engine states', () => {
+    const withCompletion = workspace()
+    withCompletion.security_intelligence = {
+      engine_verdicts: {},
+      extended_risk: { limitations: [] },
+      security_explanation: { limitations: [] },
+      limitations: [],
+    }
+    withCompletion.result.completion = {
+      workflow_status: 'completed',
+      workflow_status_meaning: 'workspace meaning',
+      structural_validation: 'validated',
+      structural_validation_meaning: 'structure meaning',
+      static_extraction: 'complete',
+      static_extraction_meaning: 'extraction meaning',
+      static_extraction_reason: null,
+      ml_status: null,
+      ml_status_meaning: 'ml meaning',
+      ml_coverage: 'not_applicable',
       engine_execution: 'full',
       engine_execution_ratio: 1,
       engines_completed: 3,
       engines_configured_total: 3,
       engines_total: 6,
       engines_excluded: { unsupported_input: 1, not_applicable: 1, not_configured: 1 },
-      engine_states: { yara: 'completed_no_findings', capa: 'unsupported_input' },
+      engine_states: null,
       engine_execution_meaning: 'engine meaning',
       overall_evidence_completeness: 'partial',
       overall_evidence_completeness_basis: 'coverage basis',
@@ -186,15 +259,137 @@ describe('AnalysisCoveragePanel completion dimensions', () => {
     render(<AnalysisCoveragePanel workspace={withCompletion} />)
 
     expect(
-      screen.getByText('full · 3 of 3 applicable and configured'),
+      screen.getByText('unsupported input: 1 · not applicable: 1 · not configured: 1'),
     ).toBeTruthy()
-    expect(
-      screen.getByText('unsupported_input: 1 · not_applicable: 1 · not_configured: 1'),
-    ).toBeTruthy()
-    expect(screen.getByText('withheld_unsupported_language · unsupported_language')).toBeTruthy()
-    expect(screen.getAllByText(/yara: completed_no_findings/).length).toBeGreaterThan(0)
-    expect(screen.getByText('no')).toBeTruthy()
-    expect(screen.getByText(/never as failures/i)).toBeTruthy()
+  })
+})
+
+describe('AnalysisCoveragePanel engine state source priority', () => {
+  function withEngineSources(
+    completionStates: Record<string, string> | null,
+    security: Record<string, unknown>,
+  ): AnalysisWorkspace {
+    const withSources = workspace()
+    withSources.security_intelligence = {
+      extended_risk: { limitations: [] },
+      security_explanation: { limitations: [] },
+      limitations: [],
+      ...security,
+    }
+    withSources.result.completion = {
+      workflow_status: 'completed',
+      workflow_status_meaning: 'workspace meaning',
+      structural_validation: 'validated',
+      structural_validation_meaning: 'structure meaning',
+      static_extraction: 'complete',
+      static_extraction_meaning: 'extraction meaning',
+      static_extraction_reason: null,
+      ml_status: null,
+      ml_status_meaning: 'ml meaning',
+      ml_coverage: 'not_applicable',
+      engine_execution: 'full',
+      engine_execution_ratio: 1,
+      engines_completed: 2,
+      engines_configured_total: 2,
+      engines_total: 4,
+      engines_excluded: {},
+      engine_states: completionStates,
+      engine_execution_meaning: 'engine meaning',
+      overall_evidence_completeness: 'complete',
+      overall_evidence_completeness_basis: 'coverage basis',
+      analysis_complete: true,
+      analysis_complete_meaning: 'complete meaning',
+    }
+    return withSources
+  }
+
+  it('falls back to verdict states when completion engine_states is null', () => {
+    const ws = withEngineSources(null, {
+      engine_verdicts: { yara: { status: 'completed_no_findings' } },
+    })
+
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('yara: completed, no findings')).toBeTruthy()
+  })
+
+  it('falls back to verdict states when completion engine_states is an empty object', () => {
+    const ws = withEngineSources(
+      {},
+      {
+        engine_verdicts: { yara: { status: 'completed_no_findings' } },
+      },
+    )
+
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('yara: completed, no findings')).toBeTruthy()
+  })
+
+  it('falls back to security engine_states when completion and verdict states are empty', () => {
+    const ws = withEngineSources(
+      {},
+      {
+        engine_verdicts: {},
+        engine_states: { yara: { status: 'completed_with_findings' } },
+      },
+    )
+
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('yara: completed, findings recorded')).toBeTruthy()
+  })
+
+  it('renders not recorded when every engine state source is empty', () => {
+    const ws = withEngineSources(
+      {},
+      {
+        engine_verdicts: {},
+        engine_states: {},
+      },
+    )
+
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('not recorded')).toBeTruthy()
+  })
+
+  it('prefers non-empty completion states over verdict and security states', () => {
+    const ws = withEngineSources(
+      { yara: 'completed_with_findings' },
+      {
+        engine_verdicts: {
+          yara: { status: 'error', error: 'must not surface' },
+          ioc: { status: 'completed_no_findings' },
+        },
+        engine_states: { ioc: 'not_configured' },
+      },
+    )
+
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('yara: completed, findings recorded')).toBeTruthy()
+    expect(screen.queryByText(/ioc:/)).toBeNull()
+    expect(screen.queryByText(/must not surface/)).toBeNull()
+  })
+
+  it('keeps a partially populated completion state map authoritative', () => {
+    const ws = withEngineSources(
+      { yara: 'completed_no_findings' },
+      {
+        engine_verdicts: {
+          yara: { status: 'completed_no_findings' },
+          capa: { status: 'completed_with_findings' },
+        },
+        engine_states: { ioc: 'completed_with_findings' },
+      },
+    )
+
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('yara: completed, no findings')).toBeTruthy()
+    expect(screen.queryByText(/capa:/)).toBeNull()
+    expect(screen.queryByText(/ioc:/)).toBeNull()
   })
 })
 

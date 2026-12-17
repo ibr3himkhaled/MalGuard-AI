@@ -729,13 +729,83 @@ export function ApkEvidencePanel({
   )
 }
 
+const EXCLUDED_ENGINE_STATES = new Set([
+  'unsupported_input',
+  'not_applicable',
+  'not_configured',
+  'disabled',
+])
+
+const FAILED_ENGINE_STATES = new Set([
+  'error',
+  'timeout',
+  'external_service_unavailable',
+  'partial_analysis',
+])
+
+const ENGINE_STATE_LABELS: Record<string, string> = {
+  completed_with_findings: 'completed, findings recorded',
+  completed_no_findings: 'completed, no findings',
+  unsupported_input: 'unsupported input',
+  disabled: 'disabled',
+  not_configured: 'not configured',
+  timeout: 'timed out',
+  error: 'failed',
+  skipped_dependency_failed: 'skipped (dependency failed)',
+  external_service_unavailable: 'external service unavailable',
+  partial_analysis: 'partial analysis',
+  not_run: 'not run',
+  not_applicable: 'not applicable',
+}
+
+function engineStateLabel(state: string): string {
+  return ENGINE_STATE_LABELS[state] ?? state.replace(/_/g, ' ')
+}
+
+function readEngineStates(value: unknown): Record<string, string> {
+  const record = asRecord(value)
+  if (!record) return {}
+  const states: Record<string, string> = {}
+  for (const [engine, entry] of Object.entries(record)) {
+    const verdict = asRecord(entry)
+    if (typeof verdict?.status === 'string') states[engine] = verdict.status
+    else if (typeof entry === 'string') states[engine] = entry
+  }
+  return states
+}
+
+function engineStatesText(
+  states: Record<string, string>,
+  verdicts: Record<string, unknown>,
+): string {
+  const parts = Object.entries(states)
+    .filter(([, state]) => !EXCLUDED_ENGINE_STATES.has(state))
+    .map(([engine, state]) => {
+      const error = FAILED_ENGINE_STATES.has(state) ? asRecord(verdicts[engine])?.error : null
+      const detail = typeof error === 'string' && error.trim() ? ` — ${error.trim()}` : ''
+      return `${engine}: ${engineStateLabel(state)}${detail}`
+    })
+  return parts.length > 0 ? parts.join(' · ') : 'none applicable and configured'
+}
+
+function excludedEnginesText(
+  states: Record<string, string>,
+  counts: Record<string, number> | undefined,
+): string {
+  const named = Object.entries(states)
+    .filter(([, state]) => EXCLUDED_ENGINE_STATES.has(state))
+    .map(([engine, state]) => `${engine}: ${engineStateLabel(state)}`)
+  if (named.length > 0) return named.join(' · ')
+  return Object.entries(counts ?? {})
+    .map(([state, count]) => `${engineStateLabel(state)}: ${count}`)
+    .join(' · ')
+}
+
 /** Completion dimensions that the server names, with their denominators. */
 function completionItems(
   completion: CompletionSummary | null | undefined,
 ): Array<{ label: string; value: ReactNode; mono?: boolean }> {
   if (!completion) return []
-  const states = completion.engine_states
-  const excluded = Object.entries(completion.engines_excluded ?? {})
   return [
     {
       label: 'Workflow',
@@ -772,32 +842,6 @@ function completionItems(
         </span>
       ),
     },
-    ...(states
-      ? [
-          {
-            label: 'Engine states',
-            value: (
-              <span className="text-[11px] text-text-subtle">
-                {Object.entries(states)
-                  .map(([engine, state]) => `${engine}: ${state}`)
-                  .join(' · ')}
-              </span>
-            ),
-          },
-        ]
-      : []),
-    ...(excluded.length > 0
-      ? [
-          {
-            label: 'Engines excluded',
-            value: (
-              <span className="mg-mono">
-                {excluded.map(([state, count]) => `${state}: ${count}`).join(' · ')}
-              </span>
-            ),
-          },
-        ]
-      : []),
     {
       label: 'Overall evidence',
       value: (
@@ -831,18 +875,19 @@ export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorksp
   }
   const structural = asRecord(asRecord(sections.structural)?.content)
   const extraction = asRecord(asRecord(sections.extraction)?.content)
-  const engines = asRecord(
-    asRecord(asRecord(workspace.security_intelligence)?.engine_verdicts) ??
-      asRecord(workspace.security_intelligence)?.engine_states,
-  )
-  const engineStates = engines
-    ? Object.entries(engines)
-        .map(([engine, value]) => {
-          const state = asRecord(value)
-          return `${engine}: ${String(state?.status ?? value ?? 'unknown')}`
-        })
-        .join(' · ')
-    : null
+  const security = asRecord(workspace.security_intelligence)
+  const verdicts = asRecord(security?.engine_verdicts) ?? {}
+  const completion = result.completion
+  const verdictStates = readEngineStates(verdicts)
+  const completionStates = completion?.engine_states ?? {}
+  const engineStates =
+    Object.keys(completionStates).length > 0
+      ? completionStates
+      : Object.keys(verdictStates).length > 0
+        ? verdictStates
+        : readEngineStates(security?.engine_states)
+  const engineStateText = engineStatesText(engineStates, verdicts)
+  const excludedText = excludedEnginesText(engineStates, completion?.engines_excluded)
   const diagnostics = result.feature_diagnostics
   const measured = numeric(diagnostics?.measured_count)
   const expected = numeric(diagnostics?.expected_count)
@@ -890,10 +935,22 @@ export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorksp
             value: <span className="mg-mono">{workspace.explanation_state.state}</span>,
           },
           {
-            label: 'Security engines',
-            value: <span className="text-[11px] text-text-subtle">{engineStates ?? 'not recorded'}</span>,
+            label: 'Engine states',
+            value: (
+              <span className="text-[11px] text-text-subtle">
+                {Object.keys(engineStates).length > 0 ? engineStateText : 'not recorded'}
+              </span>
+            ),
           },
-          ...completionItems(result.completion),
+          ...(excludedText
+            ? [
+                {
+                  label: 'Engines excluded',
+                  value: <span className="mg-mono">{excludedText}</span>,
+                },
+              ]
+            : []),
+          ...completionItems(completion),
         ]}
       />
       <p className="mt-2 text-[11px] leading-relaxed text-text-subtle">

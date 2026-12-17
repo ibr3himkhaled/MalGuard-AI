@@ -52,6 +52,14 @@ def test_worker_environment_does_not_inherit_api_credentials(monkeypatch) -> Non
     )
 
 
+def test_worker_environment_preserves_username_for_child_tools() -> None:
+    # vivisect (inside capa) calls getpass.getuser() on Windows; without
+    # USERNAME it falls back to the POSIX-only pwd module and capa crashes.
+    child = build_worker_environment({"PATH": "/safe/bin", "USERNAME": "analyst"})
+
+    assert child["USERNAME"] == "analyst"
+
+
 def test_worker_mode_disables_automatic_dotenv_loading() -> None:
     env = os.environ.copy()
     env["MALGUARD_WORKER_PROCESS"] = "1"

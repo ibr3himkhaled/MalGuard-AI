@@ -1,7 +1,12 @@
 # PR #114 final test reconciliation
 
-Branch: `fix/script-ml-refusal-state`. PR base: `main` at `2b445ae`. PR #114 is
-open and unmerged.
+Branch: `fix/script-ml-refusal-state`. Review-time PR base: `main` at `2b445ae`.
+Review-time status: PR #114 was open and unmerged.
+
+Status update (verified from GitHub on 2026-12-17): PR #114 was merged into
+`main` on 2026-12-17T02:13:45Z at merge commit
+`65458ace2c81cfe07166449148e36a8134db16a1`. The test results below are the
+review-time snapshot and are not presented as current CI results.
 
 The numbers below separate three different things that were previously mixed:
 the branch's own suites, the PR base's baseline behaviour, and local
