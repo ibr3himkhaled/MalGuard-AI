@@ -32,6 +32,8 @@ users.json
 sessions.json
 api_tokens.json
 uploads/
+quarantine/
+retention/
 reports/
 logs/
 *.log

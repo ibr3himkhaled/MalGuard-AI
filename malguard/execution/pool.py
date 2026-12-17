@@ -101,7 +101,12 @@ _WORKER_SETTING_ENV = {
     "env": "MALGUARD_ENV",
     "debug": "MALGUARD_DEBUG",
     "log_level": "MALGUARD_LOG_LEVEL",
+    "log_file": "MALGUARD_LOG_FILE",
+    "data_dir": "MALGUARD_DATA_DIR",
     "upload_dir": "MALGUARD_UPLOAD_DIR",
+    "quarantine_dir": "MALGUARD_QUARANTINE_DIR",
+    "report_dir": "MALGUARD_REPORT_DIR",
+    "retention_dir": "MALGUARD_RETENTION_DIR",
     "model_dir": "MALGUARD_MODEL_DIR",
     "experimental_model_dir": "MALGUARD_EXPERIMENTAL_MODEL_DIR",
     "dataset_dir": "MALGUARD_DATASET_DIR",
@@ -142,6 +147,10 @@ def build_worker_environment(
 
     for setting_name, env_name in _WORKER_SETTING_ENV.items():
         value = getattr(settings, setting_name)
+        # The worker file logger must never write into the API's persistent
+        # log volume. Worker stdout/stderr are drained by the supervisor.
+        if setting_name == "log_file":
+            value = os.devnull
         result[env_name] = str(value).lower() if isinstance(value, bool) else str(value)
 
     result["MALGUARD_SECRET_KEY"] = secrets.token_urlsafe(48)

@@ -138,6 +138,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MALGUARD_UPLOAD_DIR=/srv/data/uploads \
     MALGUARD_QUARANTINE_DIR=/srv/data/quarantine \
     MALGUARD_REPORT_DIR=/srv/data/reports \
+    MALGUARD_RETENTION_DIR=/srv/data/retention \
     MALGUARD_MODEL_DIR=/srv/models \
     MALGUARD_DATASET_DIR=/srv/datasets \
     MALGUARD_LOG_FILE=/srv/data/logs/malguard.log \

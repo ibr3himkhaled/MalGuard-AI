@@ -33,10 +33,12 @@ remain active.
 
 Landlock grants read-only access to the application source, runtime, staged
 upload root and configured analysis assets; each worker receives a private
-writable temporary directory and /dev/null as a discard sink. Known database,
-credential, log, report, quarantine and retention locations are excluded.
-Unsupported Landlock or seccomp support causes worker startup to fail closed
-when the production requirement is enabled.
+writable temporary directory and /dev/null as a discard sink. Before applying
+the policy, worker startup fails closed if any configured data/upload/report/
+quarantine/retention/log path or live credential file (.env variants,
+user/session/token stores, or a secrets directory) is found beneath the readable
+source tree. Container build rules exclude local secrets and state. Unsupported
+Landlock or seccomp support also causes worker startup to fail closed.
 
 Residual limits remain important: the worker still runs as the application UID
 (10001), can read other staged uploads in the shared upload root, and can read

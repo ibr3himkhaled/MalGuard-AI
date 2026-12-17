@@ -154,8 +154,11 @@ there are no fabricated percentages anywhere in the pipeline.
    the repository .env file. Linux production applies Landlock: source/runtime,
    staged uploads and configured analysis assets are read-only, while each
    worker has one private writable temp directory and /dev/null as a discard
-   sink. Known database, log, report, quarantine, retention and credential
-   locations are excluded from the allow-list.
+   sink. Before confinement is applied, startup fails closed if configured
+   data/upload/report/quarantine/retention/log paths or live credential files
+   (.env variants, user/session/token stores, or a secrets directory) are found
+   beneath the readable source tree. Production container builds exclude local
+   credentials and state.
 2. Landlock is a filesystem boundary, not a separate UID or VM. The worker
    still runs under the API's UID and can read other staged uploads in the shared
    upload root plus configured models/datasets. Same-UID kernel and process

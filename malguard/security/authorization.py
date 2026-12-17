@@ -55,11 +55,9 @@ def authorize_analysis(
 ) -> None:
     """Authorise access to one analysis, or raise :class:`AuthorizationError`.
 
-    ``owner_id`` is the analysis's owner when the record carries one. It is
-    ``None`` for every record written before ownership existed (and for all
-    records today), which is treated as shared history: readable by any
-    principal with read access. When M7 persists an owner, pass it here and
-    the same call site enforces per-user isolation.
+    ``owner_id`` is the analysis's verified owner. Legacy records with no
+    owner (``owner_id is None``) are restricted to administrators because
+    missing ownership metadata is not evidence that a record is shared.
     """
     if not can_read(principal):
         raise AuthorizationError("authentication required")
