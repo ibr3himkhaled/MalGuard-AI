@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import queue as stdlib_queue
+from pathlib import Path
 
 import pytest
 
@@ -74,9 +75,10 @@ def _job() -> AnalysisJob:
     )
 
 
-def _worker(frames: list[dict]) -> _Worker:
+def _worker(frames: list[dict], temp_dir: Path) -> _Worker:
     worker = _Worker.__new__(_Worker)
     worker.proc = _FakeProc()
+    worker.temp_dir = temp_dir
     worker.stdin = _FakeStdin()
     worker.pid = 12345
     worker.spawned_at = worker.last_used = 0.0
@@ -90,9 +92,13 @@ def _worker(frames: list[dict]) -> _Worker:
     return worker
 
 
-def _run(monkeypatch: pytest.MonkeyPatch, frames: list[dict]):
+def _run(
+    monkeypatch: pytest.MonkeyPatch, frames: list[dict], temp_dir: Path
+):
     pool = WorkerPool()
-    worker = _worker(frames)
+    worker_temp_dir = temp_dir / "worker-scratch"
+    worker_temp_dir.mkdir()
+    worker = _worker(frames, worker_temp_dir)
     monkeypatch.setattr(pool, "_acquire", lambda timeout: worker)
     return pool, pool.run_job(_job())
 
@@ -140,7 +146,7 @@ def test_state_contradicting_ok_is_a_protocol_violation() -> None:
 
 
 def test_contradictory_result_frame_is_terminal_and_drops_features(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     pool, outcome = _run(
         monkeypatch,
@@ -152,6 +158,7 @@ def test_contradictory_result_frame_is_terminal_and_drops_features(
                 "features": {"should": "not survive"},
             }
         ],
+        tmp_path,
     )
 
     assert outcome.ok is False
@@ -162,7 +169,7 @@ def test_contradictory_result_frame_is_terminal_and_drops_features(
 
 
 def test_explicit_timeout_state_is_terminal_even_with_features(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _pool, outcome = _run(
         monkeypatch,
@@ -175,6 +182,7 @@ def test_explicit_timeout_state_is_terminal_even_with_features(
                 "features": {"should": "not survive"},
             }
         ],
+        tmp_path,
     )
 
     assert outcome.ok is False
@@ -183,11 +191,12 @@ def test_explicit_timeout_state_is_terminal_even_with_features(
 
 
 def test_unreadable_result_stream_is_a_protocol_error(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _pool, outcome = _run(
         monkeypatch,
         [{ "type": _PROTOCOL_VIOLATION_FRAME, "error": "ValueError: bad json" }],
+        tmp_path,
     )
 
     assert outcome.ok is False
@@ -196,9 +205,9 @@ def test_unreadable_result_stream_is_a_protocol_error(
 
 
 def test_unknown_frame_type_is_a_protocol_error(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _pool, outcome = _run(monkeypatch, [{"type": "not-a-frame"}])
+    _pool, outcome = _run(monkeypatch, [{"type": "not-a-frame"}], tmp_path)
 
     assert outcome.ok is False
     assert outcome.state == WORKER_STATE_PROTOCOL_ERROR

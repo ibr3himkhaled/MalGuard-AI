@@ -27,6 +27,7 @@ import json
 import queue as queue_module
 import threading
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -609,7 +610,7 @@ def test_concurrent_one_failing_one_succeeding_isolated(
 
 
 def test_worker_identity_binding_is_per_job_not_per_process(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A pooled worker object completes one job and is reused: after a clean
     release its identity slot is cleared, so no later execution can inherit
@@ -643,6 +644,8 @@ def test_worker_identity_binding_is_per_job_not_per_process(
 
     worker = _Worker.__new__(_Worker)
     worker.proc = _HeapProc()
+    worker.temp_dir = tmp_path / "worker-scratch"
+    worker.temp_dir.mkdir()
     worker.stdin = _RecordingStdin()
     worker.pid = _HeapProc.pid
     worker.spawned_at = worker.last_used = 0.0

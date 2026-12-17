@@ -352,9 +352,11 @@ class _RecordingStdin:
         pass
 
 
-def _worker_with_result(frame: dict) -> _Worker:
+def _worker_with_result(frame: dict, temp_dir: Path) -> _Worker:
     worker = _Worker.__new__(_Worker)
     worker.proc = _FakeProc()
+    worker.temp_dir = temp_dir / "worker-scratch"
+    worker.temp_dir.mkdir()
     worker.stdin = _RecordingStdin()
     worker.pid = _FakeProc.pid
     worker.spawned_at = worker.last_used = 0.0
@@ -384,10 +386,11 @@ def _job_for(analysis_id: str) -> AnalysisJob:
     )
 
 
-def test_matrix_05_foreign_echo_is_identity_mismatch_without_value_echo() -> None:
+def test_matrix_05_foreign_echo_is_identity_mismatch_without_value_echo(tmp_path: Path) -> None:
     foreign = "m15-matrix-foreign"
     worker = _worker_with_result(
-        {"type": "result", "ok": True, "analysis_id": foreign, "features": {"f": 1.0}}
+        {"type": "result", "ok": True, "analysis_id": foreign, "features": {"f": 1.0}},
+        tmp_path,
     )
     pool = _pool_holding(worker)
     outcome = pool.run_job(_job_for("m15-matrix-job"))
@@ -398,9 +401,9 @@ def test_matrix_05_foreign_echo_is_identity_mismatch_without_value_echo() -> Non
     assert worker.proc.terminated is True
 
 
-def test_matrix_06_legacy_worker_without_echo_is_accepted() -> None:
+def test_matrix_06_legacy_worker_without_echo_is_accepted(tmp_path: Path) -> None:
     pool = _pool_holding(
-        _worker_with_result({"type": "result", "ok": True, "features": {"f": 1.0}})
+        _worker_with_result({"type": "result", "ok": True, "features": {"f": 1.0}}, tmp_path)
     )
     outcome = pool.run_job(_job_for("m15-matrix-legacy-worker"))
     assert outcome.ok is True, outcome.error
