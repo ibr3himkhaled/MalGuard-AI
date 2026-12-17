@@ -26,8 +26,10 @@ from __future__ import annotations
 import os
 import queue as stdlib_queue
 import secrets
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -109,6 +111,7 @@ _WORKER_SETTING_ENV = {
     "max_zip_central_directory_bytes": "MALGUARD_MAX_ZIP_CENTRAL_DIRECTORY_BYTES",
     "max_worker_memory_mb": "MALGUARD_MAX_WORKER_MEMORY_MB",
     "require_worker_seccomp": "MALGUARD_REQUIRE_WORKER_SECCOMP",
+    "require_worker_landlock": "MALGUARD_REQUIRE_WORKER_LANDLOCK",
     "max_archive_entries": "MALGUARD_MAX_ARCHIVE_ENTRIES",
     "max_apk_archive_entries": "MALGUARD_MAX_APK_ARCHIVE_ENTRIES",
     "max_total_extracted_mb": "MALGUARD_MAX_TOTAL_EXTRACTED_MB",
@@ -253,8 +256,9 @@ def _drain_stderr(proc: subprocess.Popen[bytes], pid: int) -> None:
 
 
 class _Worker:
-    def __init__(self, proc: subprocess.Popen[bytes]) -> None:
+    def __init__(self, proc: subprocess.Popen[bytes], temp_dir: Path) -> None:
         self.proc = proc
+        self.temp_dir = temp_dir
         #: The framed-write channel, resolved once here. ``Popen.stdin`` is
         #: Optional on the class even when PIPE was requested, so every call
         #: site that reached through ``worker.proc.stdin`` had to narrow it
@@ -371,6 +375,8 @@ class WorkerPool:
             try:
                 worker.proc.wait(timeout=remaining)
             except subprocess.TimeoutExpired:
+                pass
+            finally:
                 self._force_stop(worker)
 
         logger.info("analysis worker pool stopped (%d worker(s) reclaimed)", len(workers))
@@ -398,6 +404,13 @@ class WorkerPool:
 
     def _spawn(self) -> _Worker:
         env = build_worker_environment()
+        # A unique, mode-0700 temp root prevents cross-worker parser-output
+        # access and becomes the only writable subtree granted by Landlock.
+        worker_temp_dir = Path(tempfile.mkdtemp(prefix="malguard-worker-"))
+        os.chmod(worker_temp_dir, 0o700)
+        for key in ("TMPDIR", "TEMP", "TMP"):
+            env[key] = str(worker_temp_dir)
+
         if getattr(sys, "frozen", False):
             # Frozen: the executable's directory is the bundle root; there is
             # no source tree to prepend to PYTHONPATH.
@@ -416,16 +429,20 @@ class WorkerPool:
         # passed. The assertion documents the second point -- if this ever fires,
         # the stream plumbing changed and the framed writes below are no longer
         # guaranteed to have a destination.
-        proc: subprocess.Popen[bytes] = subprocess.Popen(
-            self.command or self.worker_command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            cwd=str(cwd),
-            env=env,
-        )
+        try:
+            proc: subprocess.Popen[bytes] = subprocess.Popen(
+                self.command or self.worker_command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=str(cwd),
+                env=env,
+            )
+        except BaseException:
+            shutil.rmtree(worker_temp_dir, ignore_errors=True)
+            raise
         assert proc.stdin is not None  # noqa: S101 - PIPE was requested above
-        worker = _Worker(proc)
+        worker = _Worker(proc, worker_temp_dir)
         threading.Thread(
             target=_pump, args=(proc.stdout, worker.inbox), daemon=True,
             name=f"malguard-worker-read-{proc.pid}",
@@ -492,6 +509,9 @@ class WorkerPool:
                 self._cond.wait(timeout=min(remaining, POLL_INTERVAL))
 
     def _release(self, worker: _Worker) -> None:
+        # This worker remains marked busy until scratch cleanup finishes, so a
+        # second analysis cannot race the removal of the previous job's files.
+        self._clear_worker_temp(worker.temp_dir)
         with self._cond:
             if worker.proc.poll() is None:
                 worker.busy = False
@@ -532,6 +552,23 @@ class WorkerPool:
                         handle.close()
                     except Exception:  # pragma: no cover
                         pass
+            # Remove the per-worker scratch space only after the process exits.
+            shutil.rmtree(worker.temp_dir, ignore_errors=True)
+
+    @staticmethod
+    def _clear_worker_temp(path: Path) -> None:
+        """Clear per-job scratch files while preserving the Landlock directory inode."""
+        try:
+            for child in path.iterdir():
+                try:
+                    if child.is_dir() and not child.is_symlink():
+                        shutil.rmtree(child)
+                    else:
+                        child.unlink(missing_ok=True)
+                except OSError as exc:
+                    logger.warning("could not clear worker temp entry %s: %s", child.name, exc)
+        except OSError:
+            pass
 
     def _kill(self, worker: _Worker, reason: str) -> None:
         logger.warning(

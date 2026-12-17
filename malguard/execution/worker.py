@@ -682,10 +682,13 @@ def _install_worker_os_limits() -> None:
     from config.settings import settings
 
     if sys.platform != "linux":
-        if settings.require_worker_seccomp:
-            raise RuntimeError("MALGUARD_REQUIRE_WORKER_SECCOMP requires Linux")
+        if settings.require_worker_seccomp or settings.require_worker_landlock:
+            raise RuntimeError(
+                "MALGUARD_REQUIRE_WORKER_SECCOMP and "
+                "MALGUARD_REQUIRE_WORKER_LANDLOCK require Linux"
+            )
         return
-    if not settings.require_worker_seccomp:
+    if not settings.require_worker_seccomp and not settings.require_worker_landlock:
         return
 
     import resource
@@ -704,6 +707,15 @@ def _install_worker_os_limits() -> None:
     resource.setrlimit(
         resource.RLIMIT_NOFILE, (nofile_soft_limit, nofile_limit)
     )
+
+    if settings.require_worker_landlock:
+        # Apply filesystem restrictions before importing any parser or engine.
+        from malguard.execution.landlock import install_worker_landlock
+
+        install_worker_landlock(settings)
+
+    if not settings.require_worker_seccomp:
+        return
 
     import ctypes
     import ctypes.util

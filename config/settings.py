@@ -170,6 +170,9 @@ class Settings(BaseSettings):
     max_queued_analyses: int = 8
     # Soft per-worker RSS ceiling polled by the supervisor (psutil).
     max_worker_memory_mb: int = 2048
+    #: Require Linux Landlock filesystem confinement for analysis workers.
+    #: Production Compose enables this and fails closed if the kernel lacks it.
+    require_worker_landlock: bool = False
     #: Require the Linux worker seccomp network-deny filter. Enabled by production Compose.
     require_worker_seccomp: bool = False
     # How long a worker may stay idle before the supervisor reclaims it.

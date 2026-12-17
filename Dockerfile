@@ -143,7 +143,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MALGUARD_LOG_FILE=/srv/data/logs/malguard.log \
     MALGUARD_HOST=0.0.0.0 \
     MALGUARD_PORT=8000 \
-    MALGUARD_MIGRATE_ON_STARTUP=false
+    MALGUARD_MIGRATE_ON_STARTUP=false \
+    MALGUARD_REQUIRE_WORKER_LANDLOCK=true
 
 # libmagic1 at runtime because malguard validates uploads by content sniffing.
 # python-magic dlopens libmagic; it is not optional at runtime just because the
