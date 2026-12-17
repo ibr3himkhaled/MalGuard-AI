@@ -234,9 +234,10 @@ model sidecar. Missing, malformed or mismatched digests fail closed.
 
 The registry now supports an external SHA-256 trust anchor for
 `model-manifest.json` through `MALGUARD_MODEL_MANIFEST_SHA256`. When configured,
-the registry verifies the manifest digest and the selected model artifact entry
-before deserialization. Replacing a model and its sidecar together is therefore
-insufficient unless the externally held digest is also changed.
+the registry verifies the manifest digest plus the selected artifact and
+sidecar digests before deserialization. Replacing the model and its sidecar
+together is therefore insufficient unless the externally held digest is also
+changed.
 
 Generate a manifest after reviewing the actual deployment model directory:
 
@@ -245,9 +246,9 @@ Generate a manifest after reviewing the actual deployment model directory:
 Store the printed digest in deployment configuration outside the model
 directory, then mount the model directory read-only as the Compose deployment
 already does. This check is optional for compatibility: when the pin is empty,
-only the existing sidecar digest check runs. The manifest currently pins
-artifact bytes, not all mutable sidecar metadata, activation policy or
-evaluation provenance; a signed metadata policy remains future work.
+only the existing sidecar digest check runs. The manifest pins both model artifact bytes and the corresponding sidecar
+bytes. Activation policy stored outside those files and external evaluation
+provenance still require their own trusted controls.
 
 ## 10. Scope of the isolation flags
 

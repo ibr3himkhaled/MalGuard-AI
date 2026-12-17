@@ -888,6 +888,31 @@ class ModelRegistry:
                 reason=f"model artifact {model_path.name} does not match the trusted model manifest",
             )
 
+        sidecar_path = model_path.with_suffix(".json")
+        sidecars = manifest.get("sidecars")
+        declared_sidecar = (
+            sidecars.get(sidecar_path.name) if isinstance(sidecars, dict) else None
+        )
+        if not isinstance(declared_sidecar, str) or len(declared_sidecar) != 64:
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason=f"trusted model manifest has no valid sidecar digest for {sidecar_path.name}",
+            )
+        try:
+            int(declared_sidecar, 16)
+            sidecar_bytes = sidecar_path.read_bytes()
+        except (ValueError, OSError) as exc:
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason=f"trusted model sidecar is unavailable or malformed: {sidecar_path.name}",
+            ) from exc
+        actual_sidecar = hashlib.sha256(sidecar_bytes).hexdigest()
+        if not hmac.compare_digest(declared_sidecar.lower(), actual_sidecar):
+            raise ModelIntegrityError(
+                model_name="unknown", version="unknown",
+                reason=f"model sidecar {sidecar_path.name} does not match the trusted model manifest",
+            )
+
     def load(self, name: str, version: str = "latest") -> ModelRecord | None:
         # Validate identities before using request-derived strings in globbing,
         # cache keys or filesystem paths. Exact loads also reject symlinks that

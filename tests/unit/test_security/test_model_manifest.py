@@ -37,8 +37,13 @@ def test_external_manifest_rejects_model_and_sidecar_replacement(
     artifact = model_dir / "manifest-test_v1.0.joblib"
     sidecar = model_dir / "manifest-test_v1.0.json"
     digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    sidecar_digest = hashlib.sha256(sidecar.read_bytes()).hexdigest()
     manifest = (json.dumps(
-        {"schema_version": 1, "artifacts": {artifact.name: digest}},
+        {
+            "schema_version": 1,
+            "artifacts": {artifact.name: digest},
+            "sidecars": {sidecar.name: sidecar_digest},
+        },
         indent=2, sort_keys=True,
     ) + "\n").encode("utf-8")
     (model_dir / "model-manifest.json").write_bytes(manifest)
@@ -47,9 +52,12 @@ def test_external_manifest_rejects_model_and_sidecar_replacement(
     metadata = json.loads(sidecar.read_text(encoding="utf-8"))
     registry._verify_artifact_integrity(artifact, metadata)
 
+    # Replacing both the artifact and its adjacent sidecar still fails: the
+    # independently pinned manifest binds both file digests.
     replacement = b"attacker-controlled model bytes"
     artifact.write_bytes(replacement)
     metadata["provenance"]["artifact_sha256"] = hashlib.sha256(replacement).hexdigest()
+    metadata["feature_names"] = ["attacker-controlled"]
     sidecar.write_text(json.dumps(metadata), encoding="utf-8")
     with pytest.raises(ModelIntegrityError, match="trusted model manifest"):
         registry._verify_artifact_integrity(artifact, metadata)
@@ -64,7 +72,7 @@ def test_external_manifest_missing_entry_is_fail_closed(
     payload = b"unchanged model bytes"
     artifact = model_dir / "x_v1.joblib"
     artifact.write_bytes(payload)
-    manifest = b'{"schema_version":1,"artifacts":{}}'
+    manifest = b'{"schema_version":1,"artifacts":{},"sidecars":{}}'
     (model_dir / "model-manifest.json").write_bytes(manifest)
     monkeypatch.setattr(settings, "model_manifest_sha256", hashlib.sha256(manifest).hexdigest())
     with pytest.raises(ModelIntegrityError, match="no valid digest"):

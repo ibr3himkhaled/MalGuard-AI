@@ -21,11 +21,13 @@ def build_manifest(model_dir: Path, output: Path | None = None) -> tuple[Path, s
     if not root.is_dir():
         raise NotADirectoryError(root)
     artifacts: dict[str, str] = {}
+    sidecars: dict[str, str] = {}
     for sidecar in sorted(root.glob("*_v*.json")):
         if sidecar.name == "model-manifest.json":
             continue
         try:
-            metadata = json.loads(sidecar.read_text(encoding="utf-8-sig"))
+            sidecar_bytes = sidecar.read_bytes()
+            metadata = json.loads(sidecar_bytes.decode("utf-8-sig"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValueError(f"cannot parse {sidecar.name}: {exc}") from exc
         if not isinstance(metadata, dict):
@@ -53,10 +55,15 @@ def build_manifest(model_dir: Path, output: Path | None = None) -> tuple[Path, s
         if actual != expected.lower():
             raise ValueError(f"{artifact.name} does not match its sidecar digest")
         artifacts[artifact.name] = actual
+        sidecars[sidecar.name] = hashlib.sha256(sidecar_bytes).hexdigest()
     if not artifacts:
         raise ValueError(f"no verified model artifacts found in {root}")
     raw = (json.dumps(
-        {"schema_version": 1, "artifacts": dict(sorted(artifacts.items()))},
+        {
+            "schema_version": 1,
+            "artifacts": dict(sorted(artifacts.items())),
+            "sidecars": dict(sorted(sidecars.items())),
+        },
         indent=2, sort_keys=True,
     ) + "\n").encode("utf-8")
     target = output.expanduser().resolve() if output else root / "model-manifest.json"
