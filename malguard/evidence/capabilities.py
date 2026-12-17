@@ -171,6 +171,14 @@ _ARCHIVE = ExtensionCapability(
     ),
 )
 
+#: One wording used by the capability matrix, security limitations and report
+#: text so archive inspection depth cannot drift between surfaces.
+ARCHIVE_MEMBER_CONTENT_LIMITATION = (
+    "Archive member contents were not recursively unpacked or scanned as "
+    "members; archive evidence covers member names, paths, nesting, and "
+    "compression-budget observations only."
+)
+
 _APK = ExtensionCapability(
     extension="",
     family="apk",

@@ -89,6 +89,10 @@ class EngineStatus(str, Enum):
     NOT_RUN = "not_run"
     #: The engine is not part of this file type's inventory at all.
     NOT_APPLICABLE = "not_applicable"
+    #: The engine was applicable and configured, but inspection was skipped
+    #: because the input exceeded a documented resource/size limit. Distinct
+    #: from a generic ``error`` and never counted as a successful scan.
+    SKIPPED_SIZE_LIMIT = "skipped_size_limit"
 
 
 #: The one engine inventory used by coverage, the API, the trace and the UI.

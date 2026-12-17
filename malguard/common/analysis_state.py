@@ -338,6 +338,11 @@ def build_completion(result: Any, ml_status: str | None) -> dict[str, Any]:
     analysis_complete = bool(
         engine_execution == "full" and extraction == "complete" and structural == "validated"
     )
+    if str(getattr(result, "file_type", "") or "").strip().lower() == "archive":
+        basis += "; archive member contents not inspected (metadata-only walk)"
+        if overall == "complete":
+            overall = "partial"
+        analysis_complete = False
     return {
         "workflow_status": status,
         "workflow_status_meaning": _WORKFLOW_MEANINGS.get(status, "unrecognised workflow state"),

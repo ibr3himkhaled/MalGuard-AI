@@ -711,6 +711,7 @@ class AnalysisExecutor:
         deobfuscation_result: dict[str, Any] | None = None
         language_metadata: dict[str, Any] | None = None
         worker_enrichment: dict[str, Any] | None = None
+        model_input_extraction: dict[str, Any] | None = None
         apk_selection: dict[str, Any] | None = None
         result_fingerprints = None
         try:
@@ -747,6 +748,15 @@ class AnalysisExecutor:
 
             # Record feature extraction duration
             record_feature_extraction_duration(time.monotonic() - start_time)
+
+            if job.file_type == "archive":
+                scored_archive, archive_label = self._scored_archive_features(
+                    worker_enrichment
+                )
+                if scored_archive is not None:
+                    model_input_extraction = self._archive_model_input_extraction(
+                        worker_enrichment, archive_label, scored_archive
+                    )
 
             if worker_enrichment is not None and "deobfuscation" in worker_enrichment:
                 # The worker already read and decoded the upload under pool
@@ -886,6 +896,7 @@ class AnalysisExecutor:
                     deobfuscation_result=deobfuscation_result,
                     worker_enrichment=worker_enrichment,
                     extraction=outcome.extraction,
+                    model_input_extraction=model_input_extraction,
                     structural=outcome.structural,
                     model_state=model_state,
                     ml_inference=ml_inference or None,
@@ -3339,6 +3350,12 @@ class AnalysisExecutor:
             contract = None
             extended_names: tuple[str, ...] | frozenset[str] | None = None
             diagnosed = features
+            # The envelope the diagnosed vector's completeness is derived
+            # from. For formats whose routed model scores a second vector
+            # (archive, OOXML, legacy PowerPoint), this is that vector's own
+            # envelope, never the primary analyzer's envelope for a different
+            # dict.
+            diagnostic_extraction = extraction
             if file_type == "ooxml":
                 from malguard.analyzers.ooxml.features import OOXML_METADATA_KEYS
 
@@ -3377,6 +3394,13 @@ class AnalysisExecutor:
                     if scored is not None:
                         diagnosed = scored
                         contract = AnalysisExecutor._archive_contract(label)
+                        model_envelope = (
+                            AnalysisExecutor._archive_model_input_extraction(
+                                worker_enrichment, label, scored
+                            )
+                        )
+                        if model_envelope is not None:
+                            diagnostic_extraction = model_envelope
             elif file_type == "legacy_office":
                 from malguard.analyzers.legacy_office.features import (
                     LEGACY_OFFICE_METADATA_KEYS,
@@ -3442,7 +3466,7 @@ class AnalysisExecutor:
             return diagnose_features(
                 diagnosed,
                 contract=contract,
-                extraction=extraction,
+                extraction=diagnostic_extraction,
                 extended_names=extended_names,
             )
         except Exception as exc:  # noqa: BLE001 - diagnostics, not enforcement
@@ -3475,12 +3499,50 @@ class AnalysisExecutor:
         """The dedicated archive schema for one structural format label."""
         if not label:
             return None
-        from malguard.ml.archive_schemas import ARCHIVE_SCHEMAS
+        from malguard.ml.archive_schemas import archive_schema_for
 
-        for schema in ARCHIVE_SCHEMAS:
-            if schema.label == label:
-                return schema
-        return None
+        return archive_schema_for(label)
+
+    @staticmethod
+    def _archive_model_input_extraction(
+        worker_enrichment: dict[str, Any] | None,
+        label: str | None,
+        features: dict[str, Any] | None,
+    ) -> dict[str, Any] | None:
+        """Extraction envelope for the dedicated archive model vector.
+
+        New workers provide ``extraction_provenance`` built by the same
+        :class:`ExtractionRecord` contract used elsewhere. Older/injected
+        worker bundles that only carry the readable/truncated status are
+        normalized through the same builder so diagnostics still derive their
+        counts from an envelope for this vector rather than guessing.
+        """
+        if not isinstance(worker_enrichment, dict):
+            return None
+        secondary = worker_enrichment.get("secondary")
+        if not isinstance(secondary, dict):
+            return None
+        section = secondary.get("archive")
+        if not isinstance(section, dict):
+            return None
+        record = section.get("extraction_provenance")
+        if isinstance(record, dict):
+            return record
+        raw = section.get("extraction")
+        if not isinstance(raw, dict) or not isinstance(features, dict):
+            return None
+        fmt = str(label or section.get("format") or "")
+        if not fmt:
+            return None
+        from malguard.ml.archive_schemas import build_archive_extraction_record
+
+        return build_archive_extraction_record(
+            fmt,
+            features,
+            readable=bool(raw.get("readable")),
+            truncated=bool(raw.get("truncated")),
+            reason=str(raw.get("reason")) if raw.get("reason") else None,
+        )
 
     @staticmethod
     def _scored_legacy_document_features(

@@ -181,6 +181,16 @@ Enforced by the application, not by the kernel:
 | Total extracted size | 512 MB | `MALGUARD_MAX_TOTAL_EXTRACTED_MB` |
 | Decompression ratio | 20× | `MALGUARD_MAX_DECOMPRESSION_RATIO` |
 | Archive time budget | 15 s | `MALGUARD_ARCHIVE_TIME_BUDGET_SECONDS` |
+| YARA outer-file scan limit | 50 MiB (52,428,800 bytes) | `YaraScanConfig.max_file_size_bytes` |
+
+Archive analysis is a bounded metadata walk (member names, paths, nesting and
+declared sizes/budgets). Member payloads are not recursively unpacked or
+scanned as members, and structural validation does not imply content
+inspection. A YARA scan skipped because the outer file exceeds the 50 MiB limit
+is reported as `skipped_size_limit`; it stays in the applicable/configured
+denominator as incomplete coverage and is never reported as a successful
+no-findings scan. See
+`docs/ml/ARCHIVE_ANALYSIS_COVERAGE_AND_PROVENANCE.md`.
 
 These are the values in the current `config/settings.py` defaults. Deployments
 may override them through environment variables; review the effective runtime

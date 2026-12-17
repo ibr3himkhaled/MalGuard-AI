@@ -138,11 +138,30 @@ def _archive(path: Path) -> dict[str, Any]:
         "gzip": extract_gzip_features_with_status,
     }
     if fmt not in extractors:
-        return {"format": fmt, "features": None, "extraction": None}
+        return {
+            "format": fmt,
+            "features": None,
+            "extraction": None,
+            "extraction_provenance": None,
+        }
     features, status = extractors[fmt](path)
+    from malguard.ml.archive_schemas import build_archive_extraction_record
+
     # The status travels beside the vector: a partial walk must never look
     # like a complete one to the model gate.
-    return {"format": fmt, "features": features, "extraction": status.to_dict()}
+    provenance = build_archive_extraction_record(
+        fmt,
+        features,
+        readable=bool(status.readable),
+        truncated=bool(status.truncated),
+        reason=status.reason,
+    )
+    return {
+        "format": fmt,
+        "features": features,
+        "extraction": status.to_dict(),
+        "extraction_provenance": provenance,
+    }
 
 
 def _fingerprints(

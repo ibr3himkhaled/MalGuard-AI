@@ -500,6 +500,9 @@
                         <strong class="text-surface-900">
                             {% if result.evidence.sections.extraction.recorded %}
                                 {{ result.evidence.sections.extraction.content.status }}
+                                {% if result.evidence.sections.extraction.content.default_value_names %}
+                                    (policy-filled: {{ result.evidence.sections.extraction.content.default_value_names | join(', ') }})
+                                {% endif %}
                             {% else %}
                                 not recorded
                             {% endif %}
@@ -649,6 +652,7 @@
                     'disabled': 'Disabled',
                     'external_service_unavailable': 'External service unavailable',
                     'skipped_dependency_failed': 'Skipped (dependency failed)',
+                    'skipped_size_limit': 'Skipped (size/resource limit)',
                     'partial_analysis': 'Partial analysis',
                 } %}
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">

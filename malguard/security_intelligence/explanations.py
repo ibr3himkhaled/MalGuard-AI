@@ -63,9 +63,10 @@ class ModelExplanation:
 
     :attr:`positive_class_score` is the probability of the malicious class.
     :attr:`base_value` and :attr:`reference_output` are SHAP values on
-    :attr:`unit` (log-odds for tree and linear models), never probabilities.
-    ``raw_score`` and ``baseline_prediction`` are legacy aliases of the two
-    accurately named fields.
+    :attr:`unit` (log-odds for margin-space tree/linear models, probability
+    for probability-space scikit-learn tree classifiers), never silently
+    relabelled. ``raw_score`` and ``baseline_prediction`` are legacy aliases
+    of the two accurately named fields.
     """
 
     model_name: str
@@ -395,6 +396,7 @@ class SecurityExplainer:
         file_sha256: str | None,
         evidence_list,
         engine_statuses: dict[str, str] | None = None,
+        file_type: str | None = None,
     ) -> SecurityExplanation:
         """Build analyst-friendly explanations for each evidence item."""
 
@@ -462,11 +464,16 @@ class SecurityExplainer:
             engine for engine, status in statuses.items()
             if status == "disabled"
         )
+        size_limited = sorted(
+            engine for engine, status in statuses.items()
+            if status == "skipped_size_limit"
+        )
         incomplete = {
             engine: status
             for engine, status in statuses.items()
             if status not in completed_statuses
             and status not in excluded_statuses
+            and status != "skipped_size_limit"
         }
         if statuses:
             technical_summary = (
@@ -495,6 +502,10 @@ class SecurityExplainer:
             )
         if disabled:
             technical_summary += f"; disabled: {_engine_labels(disabled)}"
+        if size_limited:
+            technical_summary += (
+                f"; skipped by size/resource limit: {_engine_labels(size_limited)}"
+            )
         if incomplete:
             rendered = ", ".join(
                 f"{_engine_label(engine)}={status}"
@@ -504,8 +515,25 @@ class SecurityExplainer:
 
         missing = [
             f"{_engine_label(eng)}: {status}"
-            for eng, status in sorted(incomplete.items())
+            for eng, status in sorted(
+                {
+                    **incomplete,
+                    **{engine: "skipped_size_limit" for engine in size_limited},
+                }.items()
+            )
         ]
+
+        limitations = [
+            "an attribution is not proof of causation",
+            "absence of an engine finding does not prove safety",
+            "static analysis cannot observe runtime behavior",
+        ]
+        if str(file_type or "").strip().lower() == "archive":
+            from malguard.evidence.capabilities import (
+                ARCHIVE_MEMBER_CONTENT_LIMITATION,
+            )
+
+            limitations.append(ARCHIVE_MEMBER_CONTENT_LIMITATION)
 
         return SecurityExplanation(
             analysis_id=analysis_id,
@@ -514,11 +542,7 @@ class SecurityExplainer:
             summary=summary,
             technical_summary=technical_summary,
             engine_statuses=engine_statuses or {},
-            limitations=[
-                "an attribution is not proof of causation",
-                "absence of an engine finding does not prove safety",
-                "static analysis cannot observe runtime behavior",
-            ],
+            limitations=limitations,
             missing_evidence=missing,
         )
 

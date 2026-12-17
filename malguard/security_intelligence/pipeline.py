@@ -22,6 +22,7 @@ from typing import Any
 
 from config.settings import settings
 from malguard.common.types import MLResult, RiskResult
+from malguard.evidence.capabilities import ARCHIVE_MEMBER_CONTENT_LIMITATION
 from malguard.forensics.yara_rules import yara_rule_store
 from malguard.security_intelligence.attack import (
     ATTACKDataset,
@@ -171,6 +172,7 @@ class SecurityIntelligenceService:
         deobfuscation_result: dict[str, Any] | None = None,
         worker_enrichment: dict[str, Any] | None = None,
         extraction: dict[str, Any] | None = None,
+        model_input_extraction: dict[str, Any] | None = None,
         structural: dict[str, Any] | None = None,
         model_state: str | None = None,
         ml_inference: dict[str, Any] | None = None,
@@ -205,6 +207,11 @@ class SecurityIntelligenceService:
         engine_verdicts["yara"] = yara_result
         if yara_result.status == EngineStatus.ERROR.value:
             limitations.append(f"yara: {yara_result.error}")
+        elif yara_result.status == EngineStatus.SKIPPED_SIZE_LIMIT.value:
+            limitations.append(
+                "yara: skipped by size/resource limit"
+                + (f" ({yara_result.error})" if yara_result.error else "")
+            )
         elif yara_result.status in (
             EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
             EngineStatus.DISABLED.value,
@@ -277,6 +284,9 @@ class SecurityIntelligenceService:
         correlator.correlate_by_indicator(store)
         correlator.correlate_by_rule(store)
 
+        if file_type == "archive":
+            limitations.append(ARCHIVE_MEMBER_CONTENT_LIMITATION)
+
         # ---- Confidence assessment ---------------------------------------
         assessor = ConfidenceAssessor()
         for ev in store.all():
@@ -301,6 +311,7 @@ class SecurityIntelligenceService:
             baseline_risk_result=baseline_risk_result,
             engine_statuses=effective_statuses,
             extraction=extraction,
+            model_input_extraction=model_input_extraction,
             file_type=file_type,
             structural=structural,
             model_state=model_state,
@@ -318,6 +329,7 @@ class SecurityIntelligenceService:
             file_sha256=file_sha256,
             evidence_list=store.all(),
             engine_statuses=effective_statuses,
+            file_type=file_type,
         )
 
         runtime_ms = (time.time() - start) * 1000

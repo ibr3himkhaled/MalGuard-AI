@@ -15,6 +15,8 @@ emits a measured zero for an absent structure; it never emits a missing key.
 
 from __future__ import annotations
 
+from typing import Any
+
 from malguard.ml.schema import FeatureSchema
 
 SCHEMA_VERSION = "1.0.0"
@@ -237,3 +239,45 @@ TARGET_BY_FORMAT: dict[str, str] = {
 FORMAT_BY_TARGET: dict[str, str] = {
     target: fmt for fmt, target in TARGET_BY_FORMAT.items()
 }
+
+
+def archive_schema_for(label: str | None) -> FeatureSchema | None:
+    """The dedicated archive contract for one structural format label."""
+    if not label:
+        return None
+    key = str(label)
+    return next((schema for schema in ARCHIVE_SCHEMAS if schema.label == key), None)
+
+
+def build_archive_extraction_record(
+    fmt: str,
+    features: dict[str, Any] | None,
+    *,
+    readable: bool,
+    truncated: bool,
+    reason: str | None = None,
+) -> dict[str, Any] | None:
+    """Serialized extraction envelope for one dedicated archive model vector.
+
+    Uses the repository's existing :class:`ExtractionRecord` contract so the
+    archive model input has an explicit envelope whose status and observed
+    names diagnostics, coverage and the API can derive from -- rather than
+    borrowing the generic archive analyzer's envelope for a different vector.
+    """
+    schema = archive_schema_for(fmt)
+    if schema is None or not isinstance(features, dict):
+        return None
+    from malguard.validation.extraction import build_extraction_record
+
+    error = None
+    if not readable or truncated:
+        detail = reason or (
+            "archive_structure_unreadable" if not readable else "archive_extraction_truncated"
+        )
+        error = f"{fmt} archive extraction incomplete: {detail}"
+    return build_extraction_record(
+        fmt,
+        features,
+        contract=schema,
+        error=error,
+    ).as_dict()
