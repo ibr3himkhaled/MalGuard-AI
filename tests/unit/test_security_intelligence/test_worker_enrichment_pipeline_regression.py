@@ -105,6 +105,34 @@ class WorkerEnrichmentPipelineTests(unittest.TestCase):
         self.assertEqual(self.store.count(), 1)
         self.assertEqual(self.store.all()[0].matched_rule, "Detect Something")
 
+    def test_capa_timeout_payload_stays_timeout_with_diagnostics(self) -> None:
+        verdict = self.service._run_capa(
+            self.store,
+            self.collector,
+            None,
+            "pe",
+            "a" * 64,
+            self.analysis_id,
+            worker_capa={
+                "status": "timeout",
+                "matches": [],
+                "error": "capa timed out after 60.0s",
+                "runtime_ms": 60012.73,
+                "diagnostics": {
+                    "exit_code": 15,
+                    "timed_out": True,
+                    "timeout_seconds": 60.0,
+                    "stderr_excerpt": "This sample appears to be an installer.",
+                },
+            },
+        )
+        self.assertEqual(verdict.status, "timeout")
+        self.assertEqual(verdict.error, "capa timed out after 60.0s")
+        self.assertEqual(verdict.runtime_ms, 60012.73)
+        self.assertTrue(verdict.diagnostics["timed_out"])
+        self.assertIn("installer", verdict.diagnostics["stderr_excerpt"])
+        self.assertEqual(self.store.count(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -80,3 +80,55 @@ def test_successful_run_records_the_exit_code_and_version(monkeypatch) -> None:
     assert result.status is CapaStatus.COMPLETED_NO_FINDINGS
     assert result.diagnostics["exit_code"] == 0
     assert result.diagnostics["capa_version"] == "10.0.0"
+
+
+def test_timeout_keeps_diagnostics_sanitized_and_bounded(monkeypatch) -> None:
+    import io
+
+    import psutil
+
+    class TimeoutProc:
+        pid = 4242
+        returncode = 15
+
+        def __init__(self) -> None:
+            self.stdout = io.BytesIO(b"")
+            self.stderr = io.BytesIO(
+                b"installer warning at C:\\Users\\Ibrahim\\secret\\setup.exe "
+                + b"x" * 5000
+            )
+            self.calls = 0
+            self.killed = False
+
+        def wait(self, timeout=None):
+            self.calls += 1
+            if self.calls == 1:
+                raise runner_module.subprocess.TimeoutExpired("capa", timeout)
+            return 15
+
+        def kill(self):
+            self.killed = True
+
+    proc = TimeoutProc()
+    monkeypatch.setattr(runner_module.subprocess, "Popen", lambda *a, **k: proc)
+
+    def missing_process(pid):
+        raise psutil.NoSuchProcess(pid)
+
+    monkeypatch.setattr(runner_module.psutil, "Process", missing_process)
+
+    result = CapaRunner(
+        capa_binary=__file__, rules_dir=None, timeout_seconds=10.0
+    )._execute_capa("C:/samples/installer.exe")
+
+    assert result.status is CapaStatus.TIMEOUT
+    assert result.status is not CapaStatus.COMPLETED_NO_FINDINGS
+    assert result.error == "capa timed out after 10.0s"
+    diagnostics = result.diagnostics
+    assert diagnostics["timed_out"] is True
+    assert diagnostics["timeout_seconds"] == 10.0
+    assert diagnostics["exit_code"] == 15
+    assert "installer warning" in diagnostics["stderr_excerpt"]
+    assert "C:\\Users\\Ibrahim" not in diagnostics["stderr_excerpt"]
+    assert len(diagnostics["stderr_excerpt"]) <= 2000
+    assert proc.killed is True

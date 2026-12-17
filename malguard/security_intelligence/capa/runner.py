@@ -540,6 +540,8 @@ class CapaRunner:
                     "exit_code": proc.returncode,
                     "timed_out": True,
                     "timeout_seconds": self.timeout_seconds,
+                    "stdout_excerpt": _bounded_diagnostic(stdout),
+                    "stderr_excerpt": _bounded_diagnostic(stderr),
                 },
             )
 

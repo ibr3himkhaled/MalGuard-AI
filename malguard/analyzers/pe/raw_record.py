@@ -44,6 +44,8 @@ from __future__ import annotations
 
 import io
 import re
+import struct
+import zlib
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -605,11 +607,25 @@ def _rich_header(pe: pefile.PE) -> list[int]:
 # --------------------------------------------------------------------------
 
 
+#: Inno Setup SetupLdr offset table (resource ID 11111, RT_RCDATA). The
+#: structural chain is verified by CRC and cross-references to the embedded
+#: SetupID and compressed setup.e32 block, never by a vendor string alone.
+_INNO_OFFSET_TABLE_MAGIC = b"rDlPtS\xcd\xe6\xd7{\x0b*"
+_INNO_OFFSET_TABLE_RESOURCE_TYPE = 10  # RT_RCDATA
+_INNO_OFFSET_TABLE_RESOURCE_ID = 11111
+_INNO_ZLIB_ID = b"zlb\x1a"
+_INNO_SETUP_ID_PREFIX = b"Inno Setup Setup Data ("
+_INNO_SETUP_ID_SIZE = 64
+
+
 def _container_signature(tail: bytes) -> str | None:
     """Recognizable archive/installer container at the start of an overlay.
 
     Signature bytes only: this names a packaging format, never a vendor or a
-    trust decision. An overlay that matches nothing stays unexplained.
+    trust decision. An overlay that matches nothing stays unexplained. Inno
+    Setup is deliberately not matched here: its modern overlay starts with
+    ``zlb\\x1a`` compressed-chunk data, so it is identified by the structural
+    parser below instead of a loose ``Inno Setup`` string.
     """
     head = tail[:64]
     if head.startswith(b"7z\xbc\xaf\x27\x1c"):
@@ -624,11 +640,323 @@ def _container_signature(tail: bytes) -> str | None:
         return "msi"
     if b"NullsoftInst" in head:
         return "nsis"
-    if head.startswith(b"Inno Setup"):
-        return "inno"
     if b"InstallShield" in head:
         return "installshield"
     return None
+
+
+def _inno_table_from_resources(
+    pe: pefile.PE, data: bytes
+) -> tuple[bytes, int] | None:
+    """Read the validated-shape RCDATA 11111 resource without recursive walks."""
+    try:
+        type_entries = pe.DIRECTORY_ENTRY_RESOURCE.entries
+    except (AttributeError, pefile.PEFormatError):
+        return None
+    for type_entry in type_entries:
+        if getattr(type_entry, "id", None) != _INNO_OFFSET_TABLE_RESOURCE_TYPE:
+            continue
+        try:
+            name_entries = type_entry.directory.entries
+        except (AttributeError, pefile.PEFormatError):
+            continue
+        for name_entry in name_entries:
+            if getattr(name_entry, "id", None) != _INNO_OFFSET_TABLE_RESOURCE_ID:
+                continue
+            try:
+                lang_entries = name_entry.directory.entries
+            except (AttributeError, pefile.PEFormatError):
+                continue
+            for lang_entry in lang_entries:
+                data_entry = getattr(lang_entry, "data", None)
+                if data_entry is None:
+                    continue
+                try:
+                    rva = int(data_entry.struct.OffsetToData)
+                    declared_size = int(data_entry.struct.Size)
+                    offset = int(pe.get_offset_from_rva(rva))
+                except (AttributeError, TypeError, ValueError, pefile.PEFormatError):
+                    continue
+                if not (44 <= declared_size <= 64):
+                    continue
+                if offset < 0 or offset + declared_size > len(data):
+                    continue
+                blob = data[offset : offset + declared_size]
+                if blob.startswith(_INNO_OFFSET_TABLE_MAGIC):
+                    return blob, offset
+    return None
+
+
+def _scan_inno_offset_table(
+    data: bytes, overlay_offset: int
+) -> tuple[bytes, int] | None:
+    """Bounded fallback search inside the PE image before the overlay."""
+    limit = overlay_offset if 0 < overlay_offset <= len(data) else len(data)
+    start = 0
+    while True:
+        position = data.find(_INNO_OFFSET_TABLE_MAGIC, start, limit)
+        if position < 0:
+            return None
+        if position + 16 <= limit:
+            version = int.from_bytes(data[position + 12 : position + 16], "little")
+            needed = 64 if version == 2 else 44 if version == 1 else 0
+            if needed and position + needed <= len(data):
+                return data[position : position + needed], position
+        start = position + 1
+
+
+def _parse_inno_offset_table(blob: bytes) -> dict[str, Any] | None:
+    if len(blob) < 16 or not blob.startswith(_INNO_OFFSET_TABLE_MAGIC):
+        return None
+    version = int.from_bytes(blob[12:16], "little")
+    if version == 1:
+        if len(blob) < 44:
+            return None
+        (
+            _magic,
+            version,
+            total_size,
+            offset_exe,
+            uncompressed_exe_size,
+            crc_exe,
+            offset0,
+            offset1,
+            table_crc,
+        ) = struct.unpack_from("<12sIIIIIIII", blob)
+        crc_offset = 40
+    elif version == 2:
+        if len(blob) < 64:
+            return None
+        (
+            _magic,
+            version,
+            total_size,
+            offset_exe,
+            uncompressed_exe_size,
+            crc_exe,
+            offset0,
+            offset1,
+            _padding,
+            table_crc,
+        ) = struct.unpack_from("<12sIqqIIqqII", blob)
+        crc_offset = 60
+    else:
+        return None
+    crc_valid = (
+        zlib.crc32(blob[:crc_offset]) & 0xFFFFFFFF
+    ) == (table_crc & 0xFFFFFFFF)
+    return {
+        "version": int(version),
+        "total_size": int(total_size),
+        "offset_exe": int(offset_exe),
+        "uncompressed_exe_size": int(uncompressed_exe_size),
+        "crc_exe": int(crc_exe) & 0xFFFFFFFF,
+        "offset0": int(offset0),
+        "offset1": int(offset1),
+        "table_crc_valid": crc_valid,
+    }
+
+
+def _inno_setup_data_version(data: bytes, offset: int) -> str | None:
+    if offset <= 0 or offset + _INNO_SETUP_ID_SIZE > len(data):
+        return None
+    raw = data[offset : offset + _INNO_SETUP_ID_SIZE]
+    if not raw.startswith(_INNO_SETUP_ID_PREFIX):
+        return None
+    end = raw.find(b"\x00")
+    if end < 0 or any(raw[end:]):
+        return None
+    try:
+        text = raw[:end].decode("ascii")
+    except UnicodeDecodeError:
+        return None
+    match = re.fullmatch(
+        r"Inno Setup Setup Data \(([0-9][0-9A-Za-z._-]{0,31})\)(?: \(u\))?",
+        text,
+    )
+    return match.group(1) if match else None
+
+
+def _inno_compressed_exe_header(data: bytes, offset: int) -> dict[str, Any] | None:
+    if offset <= 0:
+        return None
+    header_crc = struct.unpack_from("<I", data, offset)[0] if offset + 4 <= len(data) else None
+    if header_crc is None:
+        return None
+    # Inno Setup 6.7 widened StoredSize from LongWord to Int64. Both layouts
+    # carry an HdrCRC over the stored-size/compressed-flag header.
+    for header_format, header_size in (("<qB", 13), ("<IB", 9)):
+        if offset + header_size > len(data):
+            continue
+        header = data[offset + 4 : offset + header_size]
+        if (zlib.crc32(header) & 0xFFFFFFFF) != header_crc:
+            continue
+        stored_size, compressed = struct.unpack(header_format, header)
+        if stored_size <= 0 or compressed not in (0, 1):
+            continue
+        if offset + header_size + stored_size > len(data):
+            continue
+        return {
+            "stored_size": int(stored_size),
+            "compressed": bool(compressed),
+            "header_layout": "int64" if header_size == 13 else "uint32",
+        }
+    return None
+
+
+def _inno_setup_overlay(
+    pe: pefile.PE,
+    data: bytes,
+    overlay_offset: int,
+    tail: bytes,
+) -> dict[str, Any] | None:
+    overlay_zlib = tail.startswith(_INNO_ZLIB_ID)
+    overlay_setup_version = _inno_setup_data_version(tail, 0)
+    table_match: tuple[bytes, int] | None
+    try:
+        table_match = _inno_table_from_resources(pe, data)
+    except Exception:  # noqa: BLE001 - malformed resource trees must stay unrecognized
+        table_match = None
+    if table_match is None and overlay_zlib:
+        table_match = _scan_inno_offset_table(data, overlay_offset)
+    if table_match is None:
+        if overlay_setup_version is None:
+            return None
+        return {
+            "container": "inno",
+            "container_confidence": "probable",
+            "container_evidence": {
+                "method": "inno_setup_data_marker",
+                "table_version": None,
+                "table_offset": None,
+                "table_crc_valid": False,
+                "bounds_valid": False,
+                "setup_data_offset": overlay_offset,
+                "setup_data_version": overlay_setup_version,
+                "setup_data_id_valid": True,
+                "compressed_exe_offset": None,
+                "compressed_exe_header_valid": False,
+                "overlay_offset_matches": False,
+                "overlay_starts_with_zlib_id": overlay_zlib,
+                "reasons": ["loader_offset_table_missing"],
+            },
+        }
+
+    table_blob, table_offset = table_match
+    parsed = _parse_inno_offset_table(table_blob)
+    if parsed is None:
+        if not overlay_zlib:
+            return None
+        raw_version = int.from_bytes(table_blob[12:16], "little") if len(table_blob) >= 16 else None
+        return {
+            "container": "inno",
+            "container_confidence": "probable",
+            "container_evidence": {
+                "method": "inno_setup_loader_offset_table",
+                "table_version": raw_version,
+                "table_offset": table_offset,
+                "table_crc_valid": False,
+                "bounds_valid": False,
+                "setup_data_offset": None,
+                "setup_data_version": None,
+                "setup_data_id_valid": False,
+                "compressed_exe_offset": None,
+                "compressed_exe_header_valid": False,
+                "overlay_offset_matches": False,
+                "overlay_starts_with_zlib_id": True,
+                "reasons": ["table_metadata_unparseable"],
+            },
+        }
+
+    size = len(data)
+    offset_exe = parsed["offset_exe"]
+    offset0 = parsed["offset0"]
+    offset1 = parsed["offset1"]
+    bounds_valid = bool(
+        0 < parsed["total_size"] <= size
+        and 0 < offset_exe < size
+        and 0 < offset0 < size
+        and 0 <= offset1 <= size
+    )
+    setup_version = (
+        _inno_setup_data_version(data, offset0) if bounds_valid else None
+    )
+    exe_header = (
+        _inno_compressed_exe_header(data, offset_exe) if bounds_valid else None
+    )
+    matches_offset1 = bool(offset1 > 0 and offset1 == overlay_offset)
+    matches_offset0 = bool(offset0 == overlay_offset)
+    overlay_offset_matches = matches_offset1 or matches_offset0
+    confirmed = bool(
+        parsed["table_crc_valid"]
+        and bounds_valid
+        and setup_version is not None
+        and exe_header is not None
+        and (
+            (matches_offset1 and overlay_zlib)
+            or (matches_offset0 and overlay_setup_version is not None)
+        )
+    )
+    reasons: list[str] = []
+    if not parsed["table_crc_valid"]:
+        reasons.append("table_crc_invalid")
+    if not bounds_valid:
+        reasons.append("offsets_out_of_bounds")
+    if setup_version is None:
+        reasons.append("setup_data_id_missing")
+    if exe_header is None:
+        reasons.append("compressed_exe_header_invalid")
+    if not overlay_offset_matches:
+        reasons.append("overlay_offset_mismatch")
+    if matches_offset1 and not overlay_zlib:
+        reasons.append("overlay_chunk_id_missing")
+    if confirmed:
+        reasons = []
+    if not confirmed:
+        probable = bool(
+            parsed["table_crc_valid"]
+            or overlay_zlib
+            or setup_version is not None
+            or overlay_setup_version is not None
+        )
+        if not probable:
+            return None
+    return {
+        "container": "inno",
+        "container_confidence": "confirmed" if confirmed else "probable",
+        "container_evidence": {
+            "method": "inno_setup_loader_offset_table",
+            "table_version": parsed["version"],
+            "table_offset": table_offset,
+            "table_crc_valid": parsed["table_crc_valid"],
+            "bounds_valid": bounds_valid,
+            "setup_data_offset": offset0 if 0 <= offset0 <= size else None,
+            "setup_data_version": setup_version,
+            "setup_data_id_valid": setup_version is not None,
+            "compressed_exe_offset": (
+                offset_exe if 0 <= offset_exe <= size else None
+            ),
+            "compressed_exe_header_valid": exe_header is not None,
+            "overlay_offset_matches": overlay_offset_matches,
+            "overlay_starts_with_zlib_id": overlay_zlib,
+            "reasons": reasons,
+        },
+    }
+
+
+def _identify_overlay_container(
+    pe: pefile.PE,
+    data: bytes,
+    overlay_offset: int,
+    tail: bytes,
+) -> dict[str, Any]:
+    signature = _container_signature(tail)
+    if signature is not None:
+        return {"container": signature}
+    inno = _inno_setup_overlay(pe, data, overlay_offset, tail)
+    if inno is not None:
+        return inno
+    return {"container": None}
 
 
 def _section_block(
@@ -700,7 +1028,7 @@ def _section_block(
                 "size": len(tail),
                 "size_ratio": len(tail) / size if size else 0.0,
                 "entropy": _shannon(counts),
-                "container": _container_signature(tail),
+                **_identify_overlay_container(pe, data, overlay_offset, tail),
             }
 
     return {"entry": entry_name, "sections": entries, "overlay": overlay}
