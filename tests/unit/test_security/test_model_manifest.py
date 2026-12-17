@@ -98,7 +98,7 @@ def test_external_manifest_rejects_sidecar_only_replacement(
             "trained_at": "2026-12-17T00:00:00Z",
             "random_seed": 7,
             "feature_schema_sha256": hashlib.sha256(
-                "feature_a\\nfeature_b".encode("utf-8")
+                "feature_a\nfeature_b".encode("utf-8")
             ).hexdigest(),
         },
     )
@@ -116,7 +116,7 @@ def test_external_manifest_rejects_sidecar_only_replacement(
             indent=2,
             sort_keys=True,
         )
-        + "\\n"
+        + "\n"
     ).encode("utf-8")
     (model_dir / "model-manifest.json").write_bytes(manifest)
     monkeypatch.setattr(
