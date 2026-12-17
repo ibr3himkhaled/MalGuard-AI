@@ -77,12 +77,41 @@ def _entropy_context(pe_evidence: dict) -> list[str]:
             text += f" with entropy {entropy:.2f}"
         container = overlay.get("container")
         if isinstance(container, str) and container:
-            text += f" and begins with a recognizable {container} container"
-            if container in _INSTALLER_CONTAINERS:
-                text += (
-                    " (consistent with a compressed installer payload; context "
-                    "only, no points are subtracted)"
+            confidence = overlay.get("container_confidence")
+            evidence = overlay.get("container_evidence")
+            if container == "inno" and confidence == "confirmed":
+                text += " and begins with a structurally verified inno container"
+                version = (
+                    evidence.get("setup_data_version")
+                    if isinstance(evidence, dict)
+                    else None
                 )
+                if isinstance(version, str) and version:
+                    text += (
+                        f" (Inno Setup {version}; loader offset table CRC and "
+                        "overlay chunk marker verified)"
+                    )
+                else:
+                    text += (
+                        " (loader offset table CRC and overlay chunk marker "
+                        "verified)"
+                    )
+                text += (
+                    "; consistent with a compressed installer payload; context "
+                    "only, no points are subtracted"
+                )
+            elif container == "inno" and confidence == "probable":
+                text += (
+                    " and contains probable inno installer structure (partial "
+                    "structural evidence; context only, no points are subtracted)"
+                )
+            else:
+                text += f" and begins with a recognizable {container} container"
+                if container in _INSTALLER_CONTAINERS:
+                    text += (
+                        " (consistent with a compressed installer payload; context "
+                        "only, no points are subtracted)"
+                    )
         elif isinstance(ratio, (int, float)) and ratio >= 0.25:
             text += " and no installer/archive container was recognized"
         parts.append(text)

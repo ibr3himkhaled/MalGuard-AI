@@ -252,3 +252,68 @@ def test_capa_nonzero_exit_does_not_return_child_stderr(monkeypatch):
 
     assert result.error == "capa exited with code 2"
     assert "/srv/private" not in result.error
+
+
+def test_missing_capa_binary_is_external_service_unavailable(tmp_path):
+    sample = tmp_path / "sample.exe"
+    sample.write_bytes(b"MZ")
+
+    runner = CapaRunner(
+        capa_binary=str(tmp_path / "missing-capa.exe"),
+        rules_dir=None,
+    )
+    result = runner.run(str(sample), "pe")
+
+    assert result.status is CapaStatus.EXTERNAL_SERVICE_UNAVAILABLE
+    assert result.error == "capa binary not found"
+    assert result.matches == []
+
+
+def test_malformed_json_is_error_with_diagnostics(monkeypatch):
+    class FakeProc:
+        pid = 4242
+        returncode = 0
+        stdout = None
+
+        def communicate(self, timeout=None):
+            return "not-json {", ""
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", lambda *a, **k: FakeProc())
+
+    result = CapaRunner(capa_binary=__file__, rules_dir=None)._execute_capa(
+        "C:/samples/sample.exe"
+    )
+
+    assert result.status is CapaStatus.ERROR
+    assert "not valid JSON" in (result.error or "")
+    assert result.diagnostics["exit_code"] == 0
+    assert "not-json" in result.diagnostics["stdout_excerpt"]
+
+
+def test_large_installer_file_is_passed_whole_without_timeout_increase(
+    tmp_path, monkeypatch
+):
+    sample = tmp_path / "large-installer.exe"
+    sample.write_bytes(b"MZ" + b"\x00" * (2 * 1024 * 1024))
+    captured: dict[str, object] = {}
+
+    class FakeProc:
+        pid = 4242
+        returncode = 0
+        stdout = None
+
+        def communicate(self, timeout=None):
+            return '{"meta": {"version": "10.0.0"}, "rules": {}}', ""
+
+    def fake_popen(cmd, **kwargs):
+        captured["cmd"] = cmd
+        return FakeProc()
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(CapaRunner, "is_available", lambda self: True)
+    runner = CapaRunner(capa_binary=__file__, rules_dir=None)
+    result = runner.run(str(sample), "pe")
+
+    assert result.status is CapaStatus.COMPLETED_NO_FINDINGS
+    assert captured["cmd"][-1] == str(sample.resolve())
+    assert runner.timeout_seconds == 60.0
