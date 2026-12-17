@@ -128,7 +128,7 @@ def _normalise_rules(
             for parent in reversed(resolved.parents):
                 rules[parent] = rules.get(parent, 0) | _EXECUTE
             rules[resolved] = rules.get(resolved, 0) | rights
-        elif resolved.is_file():
+        elif resolved.is_file() or resolved.is_char_device():
             for parent in reversed(resolved.parents):
                 rules[parent] = rules.get(parent, 0) | _EXECUTE
             file_rights = rights & (_READ_FILE | _WRITE_FILE)

@@ -676,8 +676,8 @@ def _install_worker_os_limits() -> None:
     """Apply kernel-enforced limits before importing untrusted-input parsers.
 
     Linux production workers receive address-space, file-size, descriptor and
-    core-dump limits. They also require libseccomp and block network socket
-    syscalls. Windows retains the supervised process-tree limits.
+    core-dump limits, a Landlock filesystem allow-list and a libseccomp network
+    deny policy. Windows retains supervised process-tree limits.
     """
     from config.settings import settings
 

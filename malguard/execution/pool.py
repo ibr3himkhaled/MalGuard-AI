@@ -407,10 +407,18 @@ class WorkerPool:
         env = build_worker_environment()
         # A unique, mode-0700 temp root prevents cross-worker parser-output
         # access and becomes the only writable subtree granted by Landlock.
-        worker_temp_dir = Path(tempfile.mkdtemp(prefix="malguard-worker-"))
+        temp_parent = "/tmp" if sys.platform == "linux" else None
+        worker_temp_dir = Path(
+            tempfile.mkdtemp(prefix="malguard-worker-", dir=temp_parent)
+        )
         os.chmod(worker_temp_dir, 0o700)
         for key in ("TMPDIR", "TEMP", "TMP"):
             env[key] = str(worker_temp_dir)
+        if sys.platform == "linux":
+            env["HOME"] = str(worker_temp_dir)
+            cache_dir = worker_temp_dir / ".cache"
+            cache_dir.mkdir(mode=0o700)
+            env["XDG_CACHE_HOME"] = str(cache_dir)
 
         if getattr(sys, "frozen", False):
             # Frozen: the executable's directory is the bundle root; there is
@@ -553,8 +561,16 @@ class WorkerPool:
                         handle.close()
                     except Exception:  # pragma: no cover
                         pass
-            # Remove the per-worker scratch space only after the process exits.
-            shutil.rmtree(worker.temp_dir, ignore_errors=True)
+            # Retain scratch files if termination could not be confirmed:
+            # deleting beneath a still-running parser would race its I/O.
+            if proc.poll() is None:
+                logger.error(
+                    "worker pid=%s is still alive; retaining private temp directory %s",
+                    worker.pid,
+                    worker.temp_dir,
+                )
+            else:
+                shutil.rmtree(worker.temp_dir, ignore_errors=True)
 
     @staticmethod
     def _clear_worker_temp(path: Path) -> None:
@@ -568,6 +584,12 @@ class WorkerPool:
                         child.unlink(missing_ok=True)
                 except OSError as exc:
                     logger.warning("could not clear worker temp entry %s: %s", child.name, exc)
+        except OSError:
+            pass
+        # Landlock grants write access to the root directory inode. Re-create
+        # its cache child after each job so persistent workers remain usable.
+        try:
+            (path / ".cache").mkdir(mode=0o700, exist_ok=True)
         except OSError:
             pass
 
