@@ -18,7 +18,7 @@ complement to, not a replacement for, the M4 bounded admission control
 | `MALGUARD_RATE_LIMIT_WINDOW_SECONDS` | 60 | window length |
 | `MALGUARD_RATE_LIMIT_PER_MINUTE` | 600 | authenticated reads, `default` bucket |
 | `MALGUARD_LOGIN_RATE_LIMIT_PER_MINUTE` | 5 | `POST /api/v1/auth/login`, `.../setup`, per source address |
-| `MALGUARD_LOGIN_ACCOUNT_RATE_LIMIT_PER_15_MINUTES` | 20 | Login attempts per normalized username over 15 minutes, independent of source IP |
+| `MALGUARD_LOGIN_ACCOUNT_RATE_LIMIT_PER_15_MINUTES` | 20 | Login attempts per normalized username and source IP over 15 minutes |
 | `MALGUARD_UPLOAD_RATE_LIMIT_PER_MINUTE` | 10 | upload and analyze |
 | `MALGUARD_ANALYSIS_RATE_LIMIT_PER_MINUTE` | 10 | analysis submissions |
 | `MALGUARD_REPORT_RATE_LIMIT_PER_MINUTE` | 30 | report generation/download |
@@ -30,23 +30,25 @@ is never limited, so throttling can never make a health check fail.
 
 A non-positive limit disables throttling for that bucket.
 
-A login request must pass both its source-address limit and the account
-limit. The account key is a SHA-256 digest of the trimmed, case-folded username;
-the raw username is not used as a limiter key. A successful login clears that
-account's window. Both buckets are in-memory and process-local, so multiple API
-processes do not share one account budget; use one API process or add a shared
-limiter backend before horizontal scaling.
+A login request must pass both its source-address limit and the
+username/source-address limit. The second key is a SHA-256 digest of the
+trimmed, case-folded username concatenated with the direct client address; raw
+usernames are not stored in limiter keys. A successful login clears only that
+same username/source-address window. This avoids letting an attacker who knows
+a username exhaust the same account budget for unrelated addresses. Both
+buckets remain in-memory and process-local, so multiple API processes or
+replicas do not share one budget; configure a shared limiter backend before
+multi-process or multi-replica exposure.
 
-### Account-budget trade-off: temporary login denial
+### Account-budget trade-off: per-address throttling
 
-The account bucket is checked **before** password verification. This protects the
-password verifier from distributed guessing, but it creates a deliberate
-availability trade-off: an attacker who knows a username can spend that
-account's shared attempt budget and temporarily rate-limit the legitimate
-owner. With the default, the budget is 20 attempts in a 15-minute sliding
-window; it is not a permanent account lock, and old attempts expire as the
-window moves. A successful login clears the account bucket only after the
-request is admitted through the limiter.
+The username/source-address bucket is checked **before** password verification.
+It adds resistance to repeated guesses from one address without allowing one
+remote source to consume the same username's budget for every other address.
+An attacker can still spend their own address's budget; the separate source-IP
+bucket and an upstream edge limiter remain useful. The default budget is 20
+attempts in a 15-minute sliding window. The limiter is process-local; a shared
+backend is required for multiple API processes or replicas.
 
 This is a brute-force mitigation, not a complete account-takeover or
 account-availability solution. Keep the source-address limit and edge

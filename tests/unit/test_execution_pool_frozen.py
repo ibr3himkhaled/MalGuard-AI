@@ -39,8 +39,9 @@ def test_frozen_spawn_uses_data_cwd(monkeypatch, tmp_path):
         captured.update(kwargs)
         return FakeProc()
 
-    def fake_worker_init(self, proc):
+    def fake_worker_init(self, proc, temp_dir):
         self.proc = proc
+        self.temp_dir = temp_dir
         self.stdin = None
         self.pid = proc.pid
         self.inbox = queue.Queue()

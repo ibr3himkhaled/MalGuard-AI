@@ -15,39 +15,43 @@ mitigation in the code today.
 
 ## 1. Analysis workers are separate processes, not a complete sandbox
 
-Status: partially contained on Linux production; filesystem isolation remains
-unresolved.
+Status: Landlock filesystem confinement is required by the production Compose
+configuration; this is not a complete OS sandbox.
 
 MalGuard parses untrusted PE, APK, PDF, archive and script files with
 third-party parsers. The worker pool runs parsing in separate OS processes,
 so a parser crash or timeout can be contained to a worker instead of
 immediately terminating the API.
 
-Linux production workers apply kernel limits before importing parser modules:
-RLIMIT_AS is set from MALGUARD_MAX_WORKER_MEMORY_MB, RLIMIT_FSIZE is capped
-at 512 MiB, core dumps are disabled, and the open-file limit is capped at 256.
-The production Compose profile requires libseccomp and installs a
-no_new_privs seccomp filter that denies socket creation and network socket
-operations. The container drops all Linux capabilities, uses
-no-new-privileges, has a read-only root filesystem, a bounded /tmp tmpfs and
-a PID limit. Per-worker RSS and wall-clock supervision also remain active.
+Linux production workers apply RLIMIT_AS, RLIMIT_FSIZE, RLIMIT_CORE and
+RLIMIT_NOFILE before parser imports. The production Compose profile also
+requires a Landlock filesystem allow-list and a libseccomp filter that denies
+socket creation and network socket operations. The container drops Linux
+capabilities, uses no-new-privileges, has a read-only root filesystem, a
+bounded /tmp tmpfs and a PID limit. Per-worker RSS and wall-clock supervision
+remain active.
 
-What remains unresolved: the worker still runs as the application UID (10001)
-and shares the application's writable data, reports, dataset and upload
-volumes. There is no per-worker UID, mount namespace, chroot, Landlock policy
-or separate worker container. A parser exploit could access files available
-to that UID and modify writable shared volumes. Seccomp blocks network sockets
-but does not create filesystem isolation.
+Landlock grants read-only access to the application source, runtime, staged
+upload root and configured analysis assets; each worker receives a private
+writable temporary directory and /dev/null as a discard sink. Before applying
+the policy, worker startup fails closed if any configured data/upload/report/
+quarantine/retention/log path or live credential file (.env variants,
+user/session/token stores, or a secrets directory) is found beneath the readable
+source tree. Container build rules exclude local secrets and state. Unsupported
+Landlock or seccomp support also causes worker startup to fail closed.
 
-Windows development runs do not receive Linux resource limits or seccomp;
-they retain process-tree RSS and wall-clock supervision. Do not treat either
-configuration as equivalent to a VM, micro-VM, gVisor or a dedicated
-malware-analysis sandbox. Internet-facing deployments should use a separate
-worker host or stronger isolation boundary until per-worker filesystem
-confinement is implemented.
+Residual limits remain important: the worker still runs as the application UID
+(10001), can read other staged uploads in the shared upload root, and can read
+the configured model/dataset assets. Landlock is not UID separation, a mount
+namespace, a VM or protection against same-UID kernel/process attacks.
 
-
----
+Windows development runs do not receive Linux Landlock, RLIMIT or seccomp;
+they retain process-tree RSS and wall-clock supervision. The separate Windows
+Job Object helper now fails closed when its job limits cannot be set or its
+suspended process cannot be assigned, but it is not the active analysis-pool
+boundary. Neither configuration is equivalent to a VM, micro-VM, gVisor or a
+dedicated malware-analysis sandbox. Internet-facing deployments should use a
+separate worker host or stronger isolation boundary.
 
 ## 2. Quarantine is opt-in and copy-only (SEC-20)
 
@@ -225,18 +229,26 @@ reader and a keyboard would be unfounded.
 ## 9. Model artifact digests are checked against co-located sidecars
 
 Before deserialization, `ModelRegistry.load()` reads the exact model bytes and
-verifies their SHA-256 digest against `provenance.artifact_sha256` in the model
-sidecar. Missing, malformed or mismatched digests fail closed; an artifact changed
-without a matching sidecar update is not passed to `joblib.load()`.
+verifies their SHA-256 digest against `provenance.artifact_sha256` in the
+model sidecar. Missing, malformed or mismatched digests fail closed.
 
-The sidecar is stored beside the model, however, and is not independently signed
-or anchored to a separate trusted manifest. An attacker who can replace both the
-artifact and its sidecar can write a matching digest and substitute a model. The
-Compose file mounts the model directory read-only to the container, which stops
-the service from rewriting its scoring artifacts, but does not prevent a host-side
-replacement before startup. An independently signed or image-pinned model
-manifest remains an outstanding supply-chain control.
----
+The registry now supports an external SHA-256 trust anchor for
+`model-manifest.json` through `MALGUARD_MODEL_MANIFEST_SHA256`. When configured,
+the registry verifies the manifest digest plus the selected artifact and
+sidecar digests before deserialization. Replacing the model and its sidecar
+together is therefore insufficient unless the externally held digest is also
+changed.
+
+Generate a manifest after reviewing the actual deployment model directory:
+
+`python scripts/security/build_model_manifest.py /path/to/models`
+
+Store the printed digest in deployment configuration outside the model
+directory, then mount the model directory read-only as the Compose deployment
+already does. This check is optional for compatibility: when the pin is empty,
+only the existing sidecar digest check runs. The manifest pins both model artifact bytes and the corresponding sidecar
+bytes. Activation policy stored outside those files and external evaluation
+provenance still require their own trusted controls.
 
 ## 10. Scope of the isolation flags
 

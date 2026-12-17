@@ -118,6 +118,9 @@ class Settings(BaseSettings):
     scheduler_enabled: bool = False
     scheduler_poll_seconds: int = 60
     model_dir: str = "./models"
+    #: Optional external SHA-256 pin for model-manifest.json. Store this value
+    #: in deployment configuration outside the model directory.
+    model_manifest_sha256: str = ""
     #: Explicit root for experimental candidates. Empty means the historical
     #: ``<model_dir>/../experiments``. In a container this is mounted read-only;
     #: it is an operator setting, never a request parameter. See
@@ -170,6 +173,9 @@ class Settings(BaseSettings):
     max_queued_analyses: int = 8
     # Soft per-worker RSS ceiling polled by the supervisor (psutil).
     max_worker_memory_mb: int = 2048
+    #: Require Linux Landlock filesystem confinement for analysis workers.
+    #: Production Compose enables this and fails closed if the kernel lacks it.
+    require_worker_landlock: bool = False
     #: Require the Linux worker seccomp network-deny filter. Enabled by production Compose.
     require_worker_seccomp: bool = False
     # How long a worker may stay idle before the supervisor reclaims it.

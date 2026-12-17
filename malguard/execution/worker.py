@@ -12,14 +12,13 @@ The central :class:`malguard.ml.inference.InferenceService` stays in the API
 process; the experimental APK candidate is an exception handled by the
 ``apk_infer`` op so its external decoder is supervised by the same pool.
 
-Linux production workers apply kernel resource limits before parser imports
-and install a required seccomp filter that denies network socket operations.
-The production container also drops capabilities, uses a read-only root
+Linux production workers apply kernel resource limits, a Landlock
+filesystem allow-list and a required seccomp filter before parser imports. The
+production container also drops capabilities, uses a read-only root
 filesystem, bounds temporary storage and limits PIDs. Windows development keeps
-the process-tree RSS/time supervisor without Linux seccomp or RLIMIT controls.
-This is still not a complete OS sandbox: workers share the application UID and
-writable data volumes, so a parser exploit can access files available to that
-identity.
+the process-tree RSS/time supervisor without Linux Landlock, seccomp or RLIMIT
+controls. This is still not a complete OS sandbox: workers share the application
+UID and can read the staged-upload root plus configured analysis assets.
 """
 
 from __future__ import annotations
@@ -676,16 +675,19 @@ def _install_worker_os_limits() -> None:
     """Apply kernel-enforced limits before importing untrusted-input parsers.
 
     Linux production workers receive address-space, file-size, descriptor and
-    core-dump limits. They also require libseccomp and block network socket
-    syscalls. Windows retains the supervised process-tree limits.
+    core-dump limits, a Landlock filesystem allow-list and a libseccomp network
+    deny policy. Windows retains supervised process-tree limits.
     """
     from config.settings import settings
 
     if sys.platform != "linux":
-        if settings.require_worker_seccomp:
-            raise RuntimeError("MALGUARD_REQUIRE_WORKER_SECCOMP requires Linux")
+        if settings.require_worker_seccomp or settings.require_worker_landlock:
+            raise RuntimeError(
+                "MALGUARD_REQUIRE_WORKER_SECCOMP and "
+                "MALGUARD_REQUIRE_WORKER_LANDLOCK require Linux"
+            )
         return
-    if not settings.require_worker_seccomp:
+    if not settings.require_worker_seccomp and not settings.require_worker_landlock:
         return
 
     import resource
@@ -704,6 +706,15 @@ def _install_worker_os_limits() -> None:
     resource.setrlimit(
         resource.RLIMIT_NOFILE, (nofile_soft_limit, nofile_limit)
     )
+
+    if settings.require_worker_landlock:
+        # Apply filesystem restrictions before importing any parser or engine.
+        from malguard.execution.landlock import install_worker_landlock
+
+        install_worker_landlock(settings)
+
+    if not settings.require_worker_seccomp:
+        return
 
     import ctypes
     import ctypes.util

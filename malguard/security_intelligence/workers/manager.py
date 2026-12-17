@@ -453,6 +453,8 @@ with open(output_path, "w") as f:
         ]
         kernel32.CreateProcessW.restype = ctypes.c_int
         kernel32.ResumeThread.argtypes = [ctypes.c_void_p]
+        kernel32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        kernel32.TerminateProcess.restype = ctypes.c_int
         kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
         kernel32.WaitForSingleObject.restype = ctypes.c_uint
         kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
@@ -497,12 +499,22 @@ with open(output_path, "w") as f:
                     ctypes.sizeof(limits),
                 )
             )
-            limitations: list[str] = []
             if not limits_set:
-                limitations.append("Job Object limits could not be applied")
-            limitations.append(
+                return WorkerResult(
+                    job_id=job_id,
+                    status=WorkerStatus.ERROR,
+                    error=(
+                        "Windows Job Object resource limits could not be applied; "
+                        "worker was not started"
+                    ),
+                    error_kind="isolation_error",
+                    runtime_ms=(time.time() - start) * 1000,
+                    isolation_level=self._isolation_level,
+                    limitations=["Job Object limits could not be applied"],
+                )
+            limitations: list[str] = [
                 "process-level resource limits only; network and filesystem are not isolated"
-            )
+            ]
 
             startup_info = _STARTUPINFOW()
             startup_info.cb = ctypes.sizeof(startup_info)
@@ -542,8 +554,40 @@ with open(output_path, "w") as f:
 
             try:
                 if not kernel32.AssignProcessToJobObject(h_job, process_info.hProcess):
-                    limitations.append("worker could not be assigned to the Job Object")
-                kernel32.ResumeThread(process_info.hThread)
+                    # The child is still suspended. Terminate it directly and
+                    # never resume execution outside the configured Job Object.
+                    kernel32.TerminateProcess(process_info.hProcess, 1)
+                    kernel32.WaitForSingleObject(process_info.hProcess, 5000)
+                    return WorkerResult(
+                        job_id=job_id,
+                        status=WorkerStatus.ERROR,
+                        error=(
+                            "worker could not be assigned to the Windows Job Object; "
+                            "suspended process was terminated"
+                        ),
+                        error_kind="isolation_error",
+                        runtime_ms=(time.time() - start) * 1000,
+                        isolation_level=self._isolation_level,
+                        limitations=limitations + [
+                            "Job Object assignment failed; worker was not resumed"
+                        ],
+                    )
+
+                resume_result = kernel32.ResumeThread(process_info.hThread)
+                if resume_result == 0xFFFFFFFF:
+                    kernel32.TerminateJobObject(h_job, 1)
+                    kernel32.WaitForSingleObject(process_info.hProcess, 5000)
+                    return WorkerResult(
+                        job_id=job_id,
+                        status=WorkerStatus.ERROR,
+                        error="worker thread could not be resumed after Job Object assignment",
+                        error_kind="isolation_error",
+                        runtime_ms=(time.time() - start) * 1000,
+                        isolation_level=self._isolation_level,
+                        limitations=limitations + [
+                            "ResumeThread failed; Job Object was terminated"
+                        ],
+                    )
 
                 wait_result = kernel32.WaitForSingleObject(
                     process_info.hProcess,

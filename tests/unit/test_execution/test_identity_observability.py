@@ -23,6 +23,7 @@ import json
 import queue as queue_module
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -208,7 +209,7 @@ def test_checker_handles_a_record_flood_without_unbounded_work() -> None:
 
 
 def test_identity_mismatch_is_logged_once_with_both_ids(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The pool warns (operator-facing, naming both executions) exactly once
     per dispatch; the WorkerOutcome error text stays foreign-id-free."""
@@ -242,6 +243,8 @@ def test_identity_mismatch_is_logged_once_with_both_ids(
 
     worker = _Worker.__new__(_Worker)
     worker.proc = _FakeProc()
+    worker.temp_dir = tmp_path / "worker-scratch"
+    worker.temp_dir.mkdir()
     worker.stdin = _Stdin()
     worker.pid = _FakeProc.pid
     worker.spawned_at = worker.last_used = 0.0
@@ -346,7 +349,7 @@ def test_diagnostics_crash_logs_failure_of_diagnostics_not_of_the_analysis(
     ), "a diagnostics failure is not an analysis failure"
 
 
-def test_no_full_envelope_or_vector_in_identity_logs() -> None:
+def test_no_full_envelope_or_vector_in_identity_logs(tmp_path: Path) -> None:
     """The mismatch warning carries the two ids and a bounded reason: never
     a features dict, never an evidence envelope."""
     from contextlib import ExitStack
@@ -381,6 +384,8 @@ def test_no_full_envelope_or_vector_in_identity_logs() -> None:
 
     worker = _Worker.__new__(_Worker)
     worker.proc = _FakeProc()
+    worker.temp_dir = tmp_path / "worker-scratch"
+    worker.temp_dir.mkdir()
     worker.stdin = _Stdin()
     worker.pid = _FakeProc.pid
     worker.spawned_at = worker.last_used = 0.0

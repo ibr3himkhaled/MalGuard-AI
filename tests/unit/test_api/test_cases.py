@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from malguard.api.analysis_store import analysis_store
 from malguard.common.constants import AnalysisStatus
 from malguard.common.types import AnalysisResult, RiskResult
+from tests.conftest import ANALYST_USERNAME
 
 
 def _sha() -> str:
@@ -36,7 +37,9 @@ def _completed(sha: str) -> AnalysisResult:
     )
 
 
-def _make_analysis(client, analysis_id: str | None = None) -> str:
+def _make_analysis(
+    client, analysis_id: str | None = None, *, owner_username: str | None = None
+) -> str:
     analysis_id = analysis_id or f"an-{uuid.uuid4().hex}"
     sha = _sha()
     analysis_store.create(
@@ -45,6 +48,7 @@ def _make_analysis(client, analysis_id: str | None = None) -> str:
         file_type="pe",
         sha256=sha,
         file_size=128,
+        owner_username=owner_username,
     )
     result = _completed(sha)
     analysis_store.save(analysis_id, result)
@@ -106,7 +110,7 @@ def test_api_case_invalid_status(client) -> None:
 
 
 def test_api_link_unlink_analysis(client, analyst_client) -> None:
-    analysis_id = _make_analysis(client)
+    analysis_id = _make_analysis(client, owner_username=ANALYST_USERNAME)
     # Create a case as analyst (owner).
     r = analyst_client.post("/api/v1/cases", json={"title": "Analyst case"})
     assert r.status_code == 201

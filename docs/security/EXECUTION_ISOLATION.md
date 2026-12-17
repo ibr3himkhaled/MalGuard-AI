@@ -19,7 +19,7 @@ Read section **7** before drawing any security conclusion: what M4 provides is
 | API process ↔ parsing process | Separate OS process (`subprocess.Popen`), no shared memory, no shared threads, no shared Python state |
 | Analysis A ↔ analysis B | Separate processes; only one job per worker at a time |
 | Event loop ↔ CPU work | `ThreadPoolExecutor` relay; the loop only awaits futures |
-| Worker ↔ host FS | Runs as the same OS user (see §7); receives a minimal environment without API credentials; reads the persisted upload and configured analysis assets |
+| Worker ↔ filesystem | Linux production Landlock allow-list: read-only source/runtime/upload/model/dataset roots; one private per-worker temp directory and /dev/null are writable |
 | Worker ↔ network | Linux production seccomp filter denies socket creation/use; Windows and non-production retain process supervision only |
 
 Killing a worker can only ever affect that worker. Verified by
@@ -149,31 +149,41 @@ there are no fabricated percentages anywhere in the pipeline.
 
 ## 7. What this is NOT — read this before trusting it
 
-1. This is not a complete malware sandbox. The worker now receives a minimal
-   environment, a worker-only signing key and no automatically loaded repository
-   .env file. It still runs as the same user as the API and shares writable
-   application data volumes. A parser exploit can access files available to that
-   UID and modify those writable volumes.
-2. Linux production workers apply RLIMIT_AS, RLIMIT_FSIZE, RLIMIT_CORE and
-   RLIMIT_NOFILE limits before parser imports. Production also requires a
-   libseccomp filter that blocks worker network socket operations.
-3. The production container drops capabilities, sets no-new-privileges,
+1. This is not a complete malware sandbox. The worker receives a minimal
+   environment and a worker-only signing key; the worker bootstrap does not load
+   the repository .env file. Linux production applies Landlock: source/runtime,
+   staged uploads and configured analysis assets are read-only, while each
+   worker has one private writable temp directory and /dev/null as a discard
+   sink. Before confinement is applied, startup fails closed if configured
+   data/upload/report/quarantine/retention/log paths or live credential files
+   (.env variants, user/session/token stores, or a secrets directory) are found
+   beneath the readable source tree. Production container builds exclude local
+   credentials and state.
+2. Landlock is a filesystem boundary, not a separate UID or VM. The worker
+   still runs under the API's UID and can read other staged uploads in the shared
+   upload root plus configured models/datasets. Same-UID kernel and process
+   attack surfaces are not removed.
+3. Linux production applies RLIMIT_AS, RLIMIT_FSIZE, RLIMIT_CORE and RLIMIT_NOFILE
+   before parser imports, and requires a libseccomp filter that blocks worker
+   network socket operations. If Landlock or seccomp is unavailable, worker
+   startup fails closed under the production configuration.
+4. The production container drops capabilities, sets no-new-privileges,
    makes its root filesystem read-only, bounds its temporary filesystem and
-   applies a PID limit. The data, report, dataset and upload volumes remain
-   writable to the application UID.
-4. Windows development does not receive Linux resource limits or seccomp.
-   Its memory limit remains supervisor-observed, not kernel-enforced.
-5. No per-worker UID, mount namespace, chroot, Landlock policy or isolated
-   worker container exists yet. The controls above do not replace a VM,
-   micro-VM, gVisor or a dedicated analysis sandbox.
-6. Never treat a public, unrestricted malware-upload endpoint as safe. Use
-   authentication and isolate the service from production credentials and
-   data until a stronger per-worker filesystem boundary exists.
+   applies a PID limit. Persistent data/report volumes remain writable to the
+   API; Landlock denies worker access outside its explicit allow-list.
+5. Windows development does not receive Linux Landlock, RLIMIT or seccomp
+   controls. It relies on process-tree RSS and wall-clock supervision. The
+   separate Windows Job Object helper now fails closed if its Job Object
+   limits cannot be applied or the suspended process cannot be assigned, but
+   that helper is not the active analysis-pool isolation boundary.
+6. These controls do not replace a VM, micro-VM, gVisor or a dedicated analysis
+   sandbox. Never expose unrestricted malware uploads to the internet.
 
-Bottom line: the worker is process-separated and materially constrained on
-Linux production, including network denial, but it is not safe to run arbitrary
-hostile parsers with access to valuable shared data. For an internet-facing
-deployment, use a separate worker host or a stronger sandbox boundary.
+Bottom line: Linux production now combines process supervision, resource caps,
+filesystem confinement and network denial, but the worker still shares the API
+UID and can read the staged upload root and configured analysis assets. This
+is not a complete malware sandbox. For internet-facing use, prefer a separate
+worker host or VM-class boundary.
 
 ## 8. Residual issues
 

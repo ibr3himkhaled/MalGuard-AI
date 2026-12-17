@@ -159,12 +159,15 @@ async def login(payload: LoginRequest, request: Request) -> Response:
     planted in the victim's browser beforehand is discarded rather than
     upgraded (session fixation).
     """
-    # The edge limiter is per source IP. This additional bucket is keyed by
-    # a one-way username digest, so rotating source IPs cannot bypass the
-    # attempt budget for one account. Successful authentication clears it.
-    account_key = "login-account:" + hashlib.sha256(
-        payload.username.strip().casefold().encode("utf-8")
-    ).hexdigest()
+    # The middleware already applies a per-source-address login limit. This
+    # second bucket adds a normalized-username budget per source address.
+    # A username-only bucket would let anyone who knows a victim's username
+    # exhaust that victim's shared budget and deny legitimate sign-in.
+    source_ip = request.client.host if request.client else "unknown"
+    account_identity = (
+        payload.username.strip().casefold() + "\0" + source_ip
+    ).encode("utf-8")
+    account_key = "login-account-ip:" + hashlib.sha256(account_identity).hexdigest()
     account_limit = int(settings.login_account_rate_limit_per_15_minutes)
     account_budget = rate_limiter.check(account_key, account_limit, 900)
     if not account_budget.allowed:
@@ -191,6 +194,7 @@ async def login(payload: LoginRequest, request: Request) -> Response:
             content={"detail": _GENERIC_LOGIN_FAILURE, "error": "invalid_credentials"},
         )
 
+    # Only reset the username/source-IP bucket that just authenticated.
     rate_limiter.reset(account_key)
     _audit("auth.login", username=str(user.get("username", "")))
     sid, csrf = await asyncio.to_thread(

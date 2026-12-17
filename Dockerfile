@@ -138,12 +138,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MALGUARD_UPLOAD_DIR=/srv/data/uploads \
     MALGUARD_QUARANTINE_DIR=/srv/data/quarantine \
     MALGUARD_REPORT_DIR=/srv/data/reports \
+    MALGUARD_RETENTION_DIR=/srv/data/retention \
     MALGUARD_MODEL_DIR=/srv/models \
     MALGUARD_DATASET_DIR=/srv/datasets \
     MALGUARD_LOG_FILE=/srv/data/logs/malguard.log \
     MALGUARD_HOST=0.0.0.0 \
     MALGUARD_PORT=8000 \
-    MALGUARD_MIGRATE_ON_STARTUP=false
+    MALGUARD_MIGRATE_ON_STARTUP=false \
+    MALGUARD_REQUIRE_WORKER_LANDLOCK=true
 
 # libmagic1 at runtime because malguard validates uploads by content sniffing.
 # python-magic dlopens libmagic; it is not optional at runtime just because the
