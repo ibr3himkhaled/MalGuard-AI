@@ -12,14 +12,13 @@ The central :class:`malguard.ml.inference.InferenceService` stays in the API
 process; the experimental APK candidate is an exception handled by the
 ``apk_infer`` op so its external decoder is supervised by the same pool.
 
-Linux production workers apply kernel resource limits before parser imports
-and install a required seccomp filter that denies network socket operations.
-The production container also drops capabilities, uses a read-only root
+Linux production workers apply kernel resource limits, a Landlock
+filesystem allow-list and a required seccomp filter before parser imports. The
+production container also drops capabilities, uses a read-only root
 filesystem, bounds temporary storage and limits PIDs. Windows development keeps
-the process-tree RSS/time supervisor without Linux seccomp or RLIMIT controls.
-This is still not a complete OS sandbox: workers share the application UID and
-writable data volumes, so a parser exploit can access files available to that
-identity.
+the process-tree RSS/time supervisor without Linux Landlock, seccomp or RLIMIT
+controls. This is still not a complete OS sandbox: workers share the application
+UID and can read the staged-upload root plus configured analysis assets.
 """
 
 from __future__ import annotations
