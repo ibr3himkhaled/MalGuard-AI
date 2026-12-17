@@ -885,7 +885,10 @@ class ModelRegistry:
         if not hmac.compare_digest(declared.lower(), actual_digest):
             raise ModelIntegrityError(
                 model_name="unknown", version="unknown",
-                reason=f"model artifact {model_path.name} does not match the trusted model manifest",
+                reason=(
+                    f"model artifact {model_path.name} does not match "
+                    "the trusted model manifest"
+                ),
             )
 
         sidecar_path = model_path.with_suffix(".json")
@@ -896,7 +899,10 @@ class ModelRegistry:
         if not isinstance(declared_sidecar, str) or len(declared_sidecar) != 64:
             raise ModelIntegrityError(
                 model_name="unknown", version="unknown",
-                reason=f"trusted model manifest has no valid sidecar digest for {sidecar_path.name}",
+                reason=(
+                    "trusted model manifest has no valid sidecar digest for "
+                    f"{sidecar_path.name}"
+                ),
             )
         try:
             int(declared_sidecar, 16)
@@ -910,7 +916,10 @@ class ModelRegistry:
         if not hmac.compare_digest(declared_sidecar.lower(), actual_sidecar):
             raise ModelIntegrityError(
                 model_name="unknown", version="unknown",
-                reason=f"model sidecar {sidecar_path.name} does not match the trusted model manifest",
+                reason=(
+                    f"model sidecar {sidecar_path.name} does not match "
+                    "the trusted model manifest"
+                ),
             )
 
     def load(self, name: str, version: str = "latest") -> ModelRecord | None:

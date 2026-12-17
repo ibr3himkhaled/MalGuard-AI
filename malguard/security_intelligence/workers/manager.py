@@ -503,7 +503,10 @@ with open(output_path, "w") as f:
                 return WorkerResult(
                     job_id=job_id,
                     status=WorkerStatus.ERROR,
-                    error="Windows Job Object resource limits could not be applied; worker was not started",
+                    error=(
+                        "Windows Job Object resource limits could not be applied; "
+                        "worker was not started"
+                    ),
                     error_kind="isolation_error",
                     runtime_ms=(time.time() - start) * 1000,
                     isolation_level=self._isolation_level,
@@ -558,7 +561,10 @@ with open(output_path, "w") as f:
                     return WorkerResult(
                         job_id=job_id,
                         status=WorkerStatus.ERROR,
-                        error="worker could not be assigned to the Windows Job Object; suspended process was terminated",
+                        error=(
+                            "worker could not be assigned to the Windows Job Object; "
+                            "suspended process was terminated"
+                        ),
                         error_kind="isolation_error",
                         runtime_ms=(time.time() - start) * 1000,
                         isolation_level=self._isolation_level,

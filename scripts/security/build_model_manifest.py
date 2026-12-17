@@ -35,7 +35,12 @@ def build_manifest(model_dir: Path, output: Path | None = None) -> tuple[Path, s
         name, version = metadata.get("name"), metadata.get("version")
         if not isinstance(name, str) or not isinstance(version, str):
             raise ValueError(f"{sidecar.name} has no valid model identity")
-        if not _SAFE.fullmatch(name) or not _SAFE.fullmatch(version) or ".." in name or ".." in version:
+        if (
+            not _SAFE.fullmatch(name)
+            or not _SAFE.fullmatch(version)
+            or ".." in name
+            or ".." in version
+        ):
             raise ValueError(f"{sidecar.name} contains an unsafe model identity")
         stem = f"{name}_v{version}"
         if sidecar.stem != stem:
