@@ -118,7 +118,6 @@ def _normalise_rules(
     writable_paths: Iterable[Path],
     readable_rights: int,
     writable_rights: int,
-    denied_paths: Iterable[Path] = (),
     list_only_paths: Iterable[Path] = (),
 ) -> dict[Path, int]:
     rules: dict[Path, int] = {}
@@ -145,18 +144,12 @@ def _normalise_rules(
     # broad access to device nodes.
     for path in list_only_paths:
         add(Path(path), _EXECUTE | _READ_DIR)
-    # Zero-rights descendant rules narrow broad read roots (such as source tree).
-    for path in denied_paths:
-        candidate = Path(path).expanduser()
-        if candidate.exists():
-            add(candidate, 0)
     return rules
 
 
 def install_landlock(
     read_only_paths: Iterable[Path],
     writable_paths: Iterable[Path],
-    denied_paths: Iterable[Path] = (),
     list_only_paths: Iterable[Path] = (),
 ) -> int:
     """Confine this process and descendants; return the Landlock ABI used."""
@@ -168,8 +161,8 @@ def install_landlock(
         raise RuntimeError("the running Linux kernel does not support Landlock")
     handled, readable, writable = _rights_for_abi(abi)
     rules = _normalise_rules(
-        read_only_paths, writable_paths, readable, writable, denied_paths,
-        list_only_paths,
+        read_only_paths, writable_paths, readable, writable,
+        list_only_paths=list_only_paths,
     )
 
     libc = ctypes.CDLL(None, use_errno=True)
@@ -226,10 +219,57 @@ def install_landlock(
     return abi
 
 
+def validate_worker_state_paths(repo_root: Path, settings) -> None:
+    """Reject writable state and live credentials beneath the worker's read root.
+
+    Landlock is an allow-list, not a deny-list. Since the application source
+    tree must be readable by the worker, sensitive state must be stored outside
+    that tree before the broader source root can be granted read access.
+    """
+    root = repo_root.expanduser().resolve(strict=True)
+    state_paths = {
+        "data": settings.data_path,
+        "uploads": settings.upload_path,
+        "quarantine": settings.quarantine_path,
+        "reports": settings.report_path,
+        "retention": settings.retention_path,
+        "log file": settings.log_file,
+    }
+    inside: list[str] = []
+    for label, value in state_paths.items():
+        candidate = Path(value).expanduser().resolve(strict=False)
+        try:
+            candidate.relative_to(root)
+        except ValueError:
+            continue
+        inside.append(f"{label}={candidate}")
+
+    sensitive: list[str] = []
+    for name in (
+        ".env", "users.json", "sessions.json", "api_tokens.json",
+        ".git", "secrets",
+    ):
+        candidate = root / name
+        if candidate.exists():
+            sensitive.append(str(candidate))
+    for candidate in root.glob(".env.*"):
+        if candidate.name != ".env.example":
+            sensitive.append(str(candidate))
+
+    if inside or sensitive:
+        details = "; ".join([*inside, *sensitive])
+        raise RuntimeError(
+            "Linux worker Landlock requires application state and live "
+            "credentials outside the readable source tree. Move these paths "
+            f"outside {root} or remove local secret files: {details}"
+        )
+
+
 def install_worker_landlock(settings) -> int:
     """Install the production worker allow-list using effective settings."""
     # Derive the source root without importing the pool during worker bootstrap.
     repo_root = Path(__file__).resolve().parents[2]
+    validate_worker_state_paths(repo_root, settings)
     required = [
         Path(sys.prefix),
         Path("/usr"),
@@ -262,40 +302,6 @@ def install_worker_landlock(settings) -> int:
     # Preserve a conventional null output sink. Other device nodes remain
     # read-only; this does not grant access to persistent application files.
     writable_paths = [tmp_dir, Path("/dev/null")]
-    denied = [
-        repo_root / ".env",
-        repo_root / ".env.local",
-        repo_root / ".env.production",
-        repo_root / "users.json",
-        repo_root / ".git",
-        repo_root / "tests",
-    ]
-    # Deny configured state roots when they live below the broad source root.
-    # If such a state root contains an explicitly allowed parser asset/upload,
-    # fail closed rather than widening the worker's view of that state tree.
-    allowed = [*required, *optional, *writable_paths]
-    for candidate in (
-        settings.data_path,
-        settings.report_path,
-        settings.quarantine_path,
-        settings.retention_path,
-    ):
-        resolved = Path(candidate).expanduser().resolve()
-        try:
-            resolved.relative_to(repo_root)
-        except ValueError:
-            continue
-        if any(
-            (path := Path(value).expanduser().resolve(strict=False)) == resolved
-            or resolved in path.parents
-            for value in allowed
-        ):
-            raise RuntimeError(
-                f"Landlock cannot safely separate application state root {resolved} "
-                "from an allowed worker asset path"
-            )
-        denied.append(resolved)
-    denied.extend(repo_root.glob(".env.*"))
     read_only_devices = [
         path for path in (Path("/dev/urandom"), Path("/dev/random"))
         if path.exists()
@@ -303,6 +309,5 @@ def install_worker_landlock(settings) -> int:
     return install_landlock(
         [*required, *optional, *read_only_devices],
         writable_paths,
-        denied_paths=denied,
         list_only_paths=[Path("/dev")],
     )
