@@ -64,9 +64,9 @@ Additional structural false-positive controls:
 
 Known baseline caveat: on this checkout
 `tests/integration/test_m4_isolation.py::TestSafetySafeguardsSurviveIsolation::test_script_scored_across_the_process_boundary`
-fails identically on unmodified `main` (`suspicious` versus expected
-`malicious` when `ml_prediction == 1`). It is not caused by these changes and
-is reported rather than hidden.
+fails identically on unmodified `main` at `ce7fd32` (`suspicious` versus
+expected `malicious` when `ml_prediction == 1`). It is not caused by these
+changes and is reported rather than hidden.
 
 ## 4. Real-sample static recognition checks (manual, no execution)
 
