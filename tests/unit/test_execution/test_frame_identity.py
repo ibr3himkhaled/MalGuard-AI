@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import queue as stdlib_queue
+from pathlib import Path
 
 import pytest
 
@@ -69,13 +70,14 @@ class _FakeProc:
 
 
 def _synthetic_worker(
-    dispatch_job: AnalysisJob, frames: list[dict]
+    dispatch_job: AnalysisJob, frames: list[dict], temp_dir: Path
 ) -> _Worker:
     """A pool ``_Worker`` whose stdin ledger is real and whose inbox is
     pre-loaded with ``frames`` -- exercising :meth:`WorkerPool.run_job`'s
     actual frame loop, supervision logic untouched."""
     worker = _Worker.__new__(_Worker)
     worker.proc = _FakeProc()
+    worker.temp_dir = temp_dir
     worker.stdin = _FakeStdin()
     worker.pid = 12345
     worker.spawned_at = worker.last_used = 0.0
@@ -105,13 +107,18 @@ def _job(analysis_id: str) -> AnalysisJob:
 
 
 def _started(
-    monkeypatch: pytest.MonkeyPatch, job: AnalysisJob, frames: list[dict]
+    monkeypatch: pytest.MonkeyPatch,
+    job: AnalysisJob,
+    frames: list[dict],
+    temp_dir: Path,
 ) -> tuple[WorkerPool, _Worker]:
     """A pool whose _acquire hands back the synthetic worker, so run_job runs
     its real loop without spawning a process. The worker is returned too, so
     tests can inspect the pool's own written dispatch frame."""
     pool = WorkerPool()
-    worker = _synthetic_worker(job, frames)
+    worker_temp_dir = temp_dir / "worker-scratch"
+    worker_temp_dir.mkdir()
+    worker = _synthetic_worker(job, frames, worker_temp_dir)
     monkeypatch.setattr(pool, "_acquire", lambda timeout: worker)
     return pool, worker
 
@@ -245,16 +252,16 @@ def _ok_frame(analysis_id: str | None, features: dict | None = None) -> dict:
 
 
 def test_result_frame_with_matching_echo_is_attributed(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    pool, _worker = _started(monkeypatch, _job(_A), [_ok_frame(_A)])
+    pool, _worker = _started(monkeypatch, _job(_A), [_ok_frame(_A)], tmp_path)
     outcome = pool.run_job(_job(_A))
     assert outcome.ok is True
     assert outcome.features == {"alpha": 1.0}
 
 
 def test_result_frame_bound_to_another_execution_is_rejected(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A frame bound to a different execution is a violation of the
     execution-scoped handoff: the outcome fails with its own error kind and
@@ -263,6 +270,7 @@ def test_result_frame_bound_to_another_execution_is_rejected(
         monkeypatch,
         _job(_A),
         [_ok_frame(_B, features={"stolen": 1.0})],
+        tmp_path,
     )
     outcome = pool.run_job(_job(_A))
     assert outcome.ok is False
@@ -273,12 +281,12 @@ def test_result_frame_bound_to_another_execution_is_rejected(
 
 
 def test_stage_frame_bound_to_another_execution_is_rejected(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Stage frames are job-bound too: a mismatching stage frame terminates
     the worker before a result frame can later be attributed to this job."""
     stage_frame = {"type": "stage", "stage": "feature_extraction", "analysis_id": _B}
-    pool, _worker = _started(monkeypatch, _job(_A), [stage_frame])
+    pool, _worker = _started(monkeypatch, _job(_A), [stage_frame], tmp_path)
     observed: list[str] = []
 
     def on_stage(stage: str) -> None:
@@ -291,24 +299,24 @@ def test_stage_frame_bound_to_another_execution_is_rejected(
 
 
 def test_legacy_result_frame_without_echo_is_accepted(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A pre-M15 frame shape (no echo) is a legacy record, not a verdict
     about tampering: accepted as before, attributed by the dispatch."""
-    pool, _worker = _started(monkeypatch, _job(_A), [_ok_frame(None)])
+    pool, _worker = _started(monkeypatch, _job(_A), [_ok_frame(None)], tmp_path)
     outcome = pool.run_job(_job(_A))
     assert outcome.ok is True
     assert outcome.features == {"alpha": 1.0}
 
 
 def test_mismatched_echo_then_valid_frame_never_recovers_midstream(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A stream that carried one foreign frame cannot be trusted for later
     frames, even ones that echo the right id: the worker is terminated and
     the run fails instead of cherry-picking frames."""
     frames = [_ok_frame(_B), _ok_frame(_A, features={"late": 2.0})]
-    pool, _worker = _started(monkeypatch, _job(_A), frames)
+    pool, _worker = _started(monkeypatch, _job(_A), frames, tmp_path)
     outcome = pool.run_job(_job(_A))
     assert outcome.ok is False
     assert outcome.error_kind == "identity_mismatch"
@@ -316,11 +324,11 @@ def test_mismatched_echo_then_valid_frame_never_recovers_midstream(
 
 
 def test_dispatch_frame_written_to_the_worker_carries_the_job_identity(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The parent's own dispatch frame carries the executed job's identity:
     the echo contract has a trusted source to echo back."""
-    pool, worker = _started(monkeypatch, _job(_A), [_ok_frame(_A)])
+    pool, worker = _started(monkeypatch, _job(_A), [_ok_frame(_A)], tmp_path)
     pool.run_job(_job(_A))
     dispatches = [
         frame for frame in worker.stdin.frames if frame.get("op") == "run"
@@ -330,10 +338,10 @@ def test_dispatch_frame_written_to_the_worker_carries_the_job_identity(
 
 
 def test_pool_records_the_failure_in_its_stats(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     pool, _worker = _started(
-        monkeypatch, _job(_A), [_ok_frame(_B, features={"s": 1.0})]
+        monkeypatch, _job(_A), [_ok_frame(_B, features={"s": 1.0})], tmp_path
     )
     outcome = pool.run_job(_job(_A))
     assert outcome.error_kind == "identity_mismatch"
