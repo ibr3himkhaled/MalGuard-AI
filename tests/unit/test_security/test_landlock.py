@@ -36,10 +36,21 @@ def test_landlock_allows_private_tmp_and_null_sink_but_denies_unlisted_paths(
         from malguard.execution.landlock import install_landlock
 
         readable, private_tmp, denied = map(Path, sys.argv[1:])
-        install_landlock([readable], [private_tmp, Path('/dev/null')], denied_paths=[readable / '.env'])
+        install_landlock(
+            [readable, Path('/dev/urandom'), Path('/dev/random')],
+            [private_tmp, Path('/dev/null')],
+            denied_paths=[readable / '.env'],
+            list_only_paths=[Path('/dev')],
+        )
         assert (readable / "evidence.txt").read_text(encoding="utf-8") == "static evidence"
         with open('/dev/null', 'w', encoding='utf-8') as sink:
             sink.write('discarded')
+        try:
+            open('/dev/zero', 'rb').close()
+        except PermissionError:
+            pass
+        else:
+            raise AssertionError("Landlock allowed reading an unlisted device")
         for path in (denied / "secret.txt", readable / ".env"):
             try:
                 path.read_text(encoding="utf-8")

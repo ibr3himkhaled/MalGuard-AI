@@ -119,6 +119,7 @@ def _normalise_rules(
     readable_rights: int,
     writable_rights: int,
     denied_paths: Iterable[Path] = (),
+    list_only_paths: Iterable[Path] = (),
 ) -> dict[Path, int]:
     rules: dict[Path, int] = {}
 
@@ -140,6 +141,10 @@ def _normalise_rules(
         add(Path(path), readable_rights)
     for path in writable_paths:
         add(Path(path), writable_rights)
+    # Directory listing without file reads is useful for /dev while avoiding
+    # broad access to device nodes.
+    for path in list_only_paths:
+        add(Path(path), _EXECUTE | _READ_DIR)
     # Zero-rights descendant rules narrow broad read roots (such as source tree).
     for path in denied_paths:
         candidate = Path(path).expanduser()
@@ -152,6 +157,7 @@ def install_landlock(
     read_only_paths: Iterable[Path],
     writable_paths: Iterable[Path],
     denied_paths: Iterable[Path] = (),
+    list_only_paths: Iterable[Path] = (),
 ) -> int:
     """Confine this process and descendants; return the Landlock ABI used."""
     if not sys.platform.startswith("linux"):
@@ -162,7 +168,8 @@ def install_landlock(
         raise RuntimeError("the running Linux kernel does not support Landlock")
     handled, readable, writable = _rights_for_abi(abi)
     rules = _normalise_rules(
-        read_only_paths, writable_paths, readable, writable, denied_paths
+        read_only_paths, writable_paths, readable, writable, denied_paths,
+        list_only_paths,
     )
 
     libc = ctypes.CDLL(None, use_errno=True)
@@ -228,7 +235,6 @@ def install_worker_landlock(settings) -> int:
         Path("/usr"),
         Path("/etc"),
         Path("/proc/self"),
-        Path("/dev"),
         repo_root,
         Path(settings.upload_path),
     ]
@@ -298,4 +304,5 @@ def install_worker_landlock(settings) -> int:
         [*required, *optional, *read_only_devices],
         writable_paths,
         denied_paths=denied,
+        list_only_paths=[Path("/dev")],
     )
