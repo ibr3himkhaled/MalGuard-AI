@@ -53,9 +53,8 @@ class TestEndToEndWorkflow:
         assert submitted["file_type"] == "msi"
         assert done["file_type"] == "msi"
         assert done["status"] == "completed"
-        # msi_candidate v0.2.0 is active in report-only mode: it scores the file
-        # but the verdict is not enforced. The model returns prediction=0 (benign)
-        # with report_only=True and shadow_prediction carrying the would-be verdict.
+        # The effective prediction exposes the report-only shadow result, so
+        # either class is valid. The stored/enforced prediction remains benign.
         assert done["ml_enforcement_eligible"] is False
         assert done["verdict"] == "inconclusive"
         assert done["verdict_reason"]
@@ -68,7 +67,8 @@ class TestEndToEndWorkflow:
         )
         assert done["model_name"] == "msi_candidate"
         assert done["model_version"] == "0.2.0"
-        assert done["ml_prediction"] == 0
+        assert done["ml_prediction"] in (0, 1)
+        assert done["ml_stored_prediction"] == 0
 
     def test_the_router_resolves_the_msi_analyzer(self) -> None:
         """Selection is proven against the real router; the child-process
@@ -93,10 +93,12 @@ class TestEndToEndWorkflow:
         assert submitted["file_type"] == "msi"
         assert done["file_type"] == "msi"
         # Structural identification routes MSI content to msi_candidate even
-        # when the extension says .doc. The model is report-only so prediction=0.
+        # when the extension says .doc. The prediction remains advisory only.
         assert done["verdict"] == "inconclusive"
         assert done["model_name"] == "msi_candidate"
-        assert done["ml_prediction"] == 0
+        assert done["ml_prediction"] in (0, 1)
+        assert done["ml_stored_prediction"] == 0
+        assert done["ml_enforcement_eligible"] is False
 
     def test_detail_page_states_shows_model_verdict(self, client) -> None:
         """With msi_candidate active in report-only mode, the detail page
@@ -425,15 +427,17 @@ class TestRichDatabaseBoundaries:
         submitted_json = submitted.json()
         done = wait_for_analysis(client, submitted_json["analysis_id"])
         assert done["status"] == "completed"
-        # msi_candidate v0.2.0 is active in report-only mode: scores the file
-        # but the verdict is not enforced. prediction=0 (benign).
+        # The effective prediction is the report-only shadow result; the
+        # stored/enforced prediction remains benign.
         assert done["verdict"] == "inconclusive"
         assert done["risk_score"] == 0.0
         assert done["risk_level"] == "low"
         assert done["is_scored"] is True
         assert done["breakdown"] == []
         assert done["model_name"] == "msi_candidate"
-        assert done["ml_prediction"] == 0
+        assert done["ml_prediction"] in (0, 1)
+        assert done["ml_stored_prediction"] == 0
+        assert done["ml_enforcement_eligible"] is False
 
         response = client.get(f"/api/v1/analyze/{submitted_json['analysis_id']}")
         assert response.status_code == 200
