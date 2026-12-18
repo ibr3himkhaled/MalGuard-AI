@@ -198,7 +198,7 @@ def test_canonical_misp_environment_and_settings_take_precedence_over_legacy(
         settings_module,
         "settings",
         SimpleNamespace(
-            model_fields_set=set(),
+            model_fields_set={"misp_timeout"},
             misp_enabled=False,
             misp_url="",
             misp_api_key="",
