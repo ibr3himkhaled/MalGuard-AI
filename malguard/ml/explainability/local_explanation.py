@@ -21,10 +21,14 @@ contribution for an absolute property of the file.
 
 Scale
 -----
-For the supported tree and linear families SHAP is additive in *raw margin*
-(log-odds) space, not probability space. ``unit`` records that, and
-verification compares against the model's raw margin. Sign is meaningful:
-positive pushes toward the malicious class, negative away from it.
+For XGBoost/LightGBM tree families and linear models, SHAP is additive in
+*raw margin* (log-odds) space, not probability space. Scikit-learn tree and
+forest classifiers expose probability-space TreeExplainer values, so their
+contributions and verification use that model's own ``predict_proba`` output
+and ``unit`` records ``probability``. ``unit`` always names the scale used for
+the additivity check, and verification compares against the model's output in
+that same scale. Sign is meaningful: positive pushes toward the malicious
+class, negative pushes away from it.
 
 Refusal
 -------
@@ -222,7 +226,9 @@ def _raw_margin(model: Any, X: NDArray[np.float64]) -> float:
 
     Tree ensembles fitted for classification expose a log-odds margin, and
     that is the scale ``feature_perturbation='tree_path_dependent'`` SHAP is
-    additive on.
+    additive on. XGBoost and LightGBM classifiers expose that margin directly;
+    scikit-learn forest classifiers do not (their TreeExplainer values are in
+    probability space, handled separately by :func:`_probability_output`).
     """
     name = type(model).__name__
     if name.startswith("XGB"):
@@ -233,9 +239,43 @@ def _raw_margin(model: Any, X: NDArray[np.float64]) -> float:
         out = np.asarray(model.decision_function(X))
         return float(out.ravel()[-1]) if out.ndim > 1 else float(out.reshape(-1)[-1])
     # Last resort: recover the log-odds implied by the probability.
-    proba = float(np.asarray(model.predict_proba(X)).ravel()[-1])
+    positive = _positive_class_index(model)
+    proba = _probability_output(model, X, positive)
     proba = min(max(proba, 1e-12), 1 - 1e-12)
     return float(np.log(proba / (1 - proba)))
+
+
+def _probability_output(
+    model: Any, X: NDArray[np.float64], positive: int
+) -> float:
+    """Probability of the positive class as ``predict_proba`` reports it."""
+    proba = np.asarray(model.predict_proba(X), dtype=np.float64)
+    if proba.ndim > 1:
+        if proba.shape[1] <= positive:
+            raise ValueError(
+                f"predict_proba returned {proba.shape[1]} classes for positive index {positive}"
+            )
+        return float(proba[0, positive])
+    return float(proba.reshape(-1)[0])
+
+
+def _tree_shap_probability_space(model: Any, kind: str) -> bool:
+    """Whether this explainer's tree SHAP values decompose ``predict_proba``.
+
+    SHAP's TreeExplainer returns raw-margin contributions for XGBoost,
+    LightGBM and CatBoost classifiers, but probability-space contributions
+    for scikit-learn tree/forest classifiers. Comparing the latter against the
+    log-odds margin manufactures a large additivity error and wrongly refuses
+    a valid explanation. The model family is the authority on the output
+    space; the additivity check stays exact for whichever space it names.
+    """
+    if kind != "tree_path_dependent":
+        return False
+    name = type(model).__name__
+    if name.startswith(("XGB", "LGBM", "Booster", "CatBoost")):
+        return False
+    module = type(model).__module__ or ""
+    return module.startswith("sklearn.") and hasattr(model, "predict_proba")
 
 
 class LocalExplainer:
@@ -285,7 +325,11 @@ class LocalExplainer:
                 f"no exact explainer for {type(model).__name__}: {exc}"
             )
 
-        unit = UNIT_PROBABILITY if kind == "interventional" else UNIT_LOG_ODDS
+        probability_space = kind == "interventional" or _tree_shap_probability_space(
+            model, kind
+        )
+        unit = UNIT_PROBABILITY if probability_space else UNIT_LOG_ODDS
+        positive = _positive_class_index(model)
 
         try:
             raw_values = explainer.shap_values(X)
@@ -294,7 +338,7 @@ class LocalExplainer:
             return LocalExplanation.unavailable(f"SHAP attribution failed: {exc}")
 
         try:
-            values = _select_positive(raw_values, _positive_class_index(model))
+            values = _select_positive(raw_values, positive)
         except Exception as exc:  # noqa: BLE001
             return LocalExplanation.unavailable(f"unrecognised SHAP output shape: {exc}")
 
@@ -308,7 +352,7 @@ class LocalExplainer:
                 "SHAP produced non-finite contributions; explanation refused"
             )
 
-        base = _select_base_value(explainer, _positive_class_index(model))
+        base = _select_base_value(explainer, positive)
         if base is None:
             return LocalExplanation.unavailable(
                 "SHAP explainer did not report a base value; explanation refused"
@@ -316,7 +360,7 @@ class LocalExplainer:
 
         try:
             reference = (
-                float(np.asarray(model.predict_proba(X)).ravel()[-1])
+                _probability_output(model, X, positive)
                 if unit == UNIT_PROBABILITY
                 else _raw_margin(model, X)
             )

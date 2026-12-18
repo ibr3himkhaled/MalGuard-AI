@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from malguard.security_intelligence.evidence import EvidenceCollector
+from malguard.security_intelligence.models import EngineStatus
 from malguard.security_intelligence.yara.engine import (
     YaraEngineType,
     YaraScanResult,
@@ -234,12 +235,18 @@ class YaraScanner:
                     "engine_type": self.engine.engine_type
                     if hasattr(self.engine, "engine_type")
                     else "unknown",
-                    "status": "error",
+                    # A documented resource limit is a policy skip, not an
+                    # engine failure or a clean scan.
+                    "status": EngineStatus.SKIPPED_SIZE_LIMIT.value,
                     "error": (
-                    f"file size {file_size} exceeds limit "
-                    f"{self.config.max_file_size_bytes}"
-                ),
+                        f"file size {file_size} exceeds limit "
+                        f"{self.config.max_file_size_bytes}"
+                    ),
                     "limitations": ["scan refused: file too large"],
+                    "file_size": file_size,
+                    "file_sha256": file_sha256,
+                    "matches": [],
+                    "errors": [],
                 },
                 "evidence": [],
             }

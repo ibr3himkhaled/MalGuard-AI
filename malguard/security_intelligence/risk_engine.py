@@ -143,6 +143,7 @@ class ExtendedRiskEngine:
         baseline_risk_result: RiskResult | None = None,
         engine_statuses: dict[str, str] | None = None,
         extraction: dict | None = None,
+        model_input_extraction: dict | None = None,
         file_type: str | None = None,
         structural: dict | None = None,
         model_state: str | None = None,
@@ -264,6 +265,7 @@ class ExtendedRiskEngine:
         coverage_states = self._determine_coverage(
             statuses,
             extraction=extraction,
+            model_input_extraction=model_input_extraction,
             has_evidence=bool(all_evidence),
             has_baseline_factors=bool(baseline_risk_result.breakdown),
             evidence_score=evidence_score,
@@ -297,6 +299,21 @@ class ExtendedRiskEngine:
                 limitations.append(
                     f"{engine_name}: skipped because a dependency did not complete"
                 )
+            elif er.status == EngineStatus.SKIPPED_SIZE_LIMIT:
+                limitations.append(
+                    f"{engine_name}: skipped by size/resource limit"
+                    + (f": {er.error}" if er.error else "")
+                )
+        # ``assess`` is also called directly with only status maps (tests,
+        # diagnostics). A size-limit skip must still be named even when no
+        # EngineResult object was supplied for it.
+        covered_engines = {canonical_engine_name(name) for name in engine_results}
+        for engine_name, status in statuses.items():
+            if (
+                status == EngineStatus.SKIPPED_SIZE_LIMIT.value
+                and engine_name not in covered_engines
+            ):
+                limitations.append(f"{engine_name}: skipped by size/resource limit")
         if ml_result and (ml_result.report_only or not ml_result.enforcement_eligible):
             limitations.append(
                 "ML model is advisory (report-only): its prediction was recorded "
@@ -399,6 +416,7 @@ class ExtendedRiskEngine:
         engine_statuses: dict[str, str],
         *,
         extraction: dict | None,
+        model_input_extraction: dict | None = None,
         has_evidence: bool,
         has_baseline_factors: bool,
         evidence_score: float,
@@ -487,9 +505,21 @@ class ExtendedRiskEngine:
         extraction_status = "unknown"
         if isinstance(extraction, dict):
             extraction_status = str(extraction.get("status") or "unknown")
+        # The vector a routed model actually scored can be a second,
+        # format-specific extraction (archive format candidates). Its
+        # completeness is reported separately from the generic analyzer's
+        # static extraction rather than copied from the wrong envelope.
+        model_input_source = (
+            model_input_extraction
+            if isinstance(model_input_extraction, dict)
+            else extraction
+        )
+        model_input_status = "unknown"
+        if isinstance(model_input_source, dict):
+            model_input_status = str(model_input_source.get("status") or "unknown")
         model_input_state = (
-            extraction_status
-            if extraction_status in {"complete", "partial", "failed"}
+            model_input_status
+            if model_input_status in {"complete", "partial", "failed"}
             else "unknown"
         )
 
@@ -534,6 +564,19 @@ class ExtendedRiskEngine:
             and extraction_status == "complete"
             and structural_status == "validated"
         )
+        basis = (
+            f"engine execution {engine_state} ({completed}/{configured_total} "
+            f"applicable and configured); static extraction {extraction_status}; "
+            f"structural validation {structural_status}; ML {ml_coverage}"
+        )
+        if str(file_type or "").strip().lower() == "archive":
+            # Archive inspection is a bounded metadata walk; member payloads
+            # are not recursively unpacked or scanned as members. That scope
+            # cannot be promoted to complete inspection coverage.
+            basis += "; archive member contents not inspected (metadata-only walk)"
+            if overall == "complete":
+                overall = "partial"
+            analysis_complete = False
 
         return {
             "engine_execution": engine_state,
@@ -548,7 +591,8 @@ class ExtendedRiskEngine:
                 f"{completed} of {configured_total} applicable and configured "
                 "security engines completed; unsupported, not-applicable, "
                 "not-configured and disabled engines are excluded from the "
-                "denominator and reported separately"
+                "denominator and reported separately; size/resource-limit "
+                "skips remain in the denominator and are not counted as completed"
             ),
             "evidence_collection": evidence_state,
             "static_extraction": extraction_status,
@@ -557,11 +601,7 @@ class ExtendedRiskEngine:
             "risk_scoring": scoring_state,
             "ml_coverage": ml_coverage,
             "overall_evidence_completeness": overall,
-            "overall_evidence_completeness_basis": (
-                f"engine execution {engine_state} ({completed}/{configured_total} "
-                f"applicable and configured); static extraction {extraction_status}; "
-                f"structural validation {structural_status}; ML {ml_coverage}"
-            ),
+            "overall_evidence_completeness_basis": basis,
             "analysis_complete": analysis_complete,
             "analysis_complete_meaning": ANALYSIS_COMPLETE_MEANING,
         }

@@ -764,6 +764,71 @@ class ReportGenerator:
                 "Engines excluded (not successes, not failures): "
                 + ", ".join(f"{_text(state)}: {count}" for state, count in excluded.items())
             )
+        diagnostics = getattr(result, "feature_diagnostics", None)
+        if isinstance(diagnostics, dict) and not diagnostics.get("diagnostics_failed"):
+            measured = diagnostics.get("measured_count")
+            expected = diagnostics.get("expected_count")
+            if measured is not None and expected is not None:
+                inputs = f"{measured} of {expected} measured"
+            else:
+                inputs = f"{diagnostics.get('observed_count', 0)} observed names"
+            warnings = diagnostics.get("warnings") or []
+            lines.append(
+                "Model input diagnostics: "
+                f"{inputs}, {diagnostics.get('policy_filled_count', 0)} policy-filled, "
+                f"{diagnostics.get('missing_required_count', 0)} missing, "
+                f"{diagnostics.get('unexpected_count', 0)} unexpected, "
+                f"{diagnostics.get('type_mismatch_count', 0)} type mismatched; "
+                f"model input {_text(diagnostics.get('model_input_status', 'unknown'))}"
+                + (
+                    f"; warnings: {', '.join(_text(w) for w in list(warnings)[:5])}"
+                    if warnings
+                    else ""
+                )
+                + "."
+            )
+        extraction_record = getattr(result, "extraction_provenance", None)
+        if isinstance(extraction_record, dict):
+            fills = [
+                *(extraction_record.get("default_value_names") or []),
+                *(extraction_record.get("contract_default_value_names") or []),
+            ]
+            if fills:
+                lines.append(
+                    "Extraction policy-filled features (not measurements): "
+                    + ", ".join(_text(name) for name in dict.fromkeys(fills))
+                    + "."
+                )
+        security = (
+            result.analysis_evidence.get("security_intelligence")
+            if isinstance(result.analysis_evidence, dict)
+            else None
+        )
+        if isinstance(security, dict):
+            verdicts = security.get("engine_verdicts")
+            if isinstance(verdicts, dict) and verdicts:
+                engine_parts = []
+                for name, verdict in verdicts.items():
+                    if not isinstance(verdict, dict):
+                        continue
+                    detail = _text(verdict.get("status", "unknown"))
+                    error = verdict.get("error")
+                    if isinstance(error, str) and error:
+                        detail += f" ({_text(error)})"
+                    engine_parts.append(f"{_text(name)}={detail}")
+                if engine_parts:
+                    lines.append("Engine states: " + "; ".join(engine_parts) + ".")
+            security_limits = security.get("limitations")
+            if isinstance(security_limits, list):
+                rendered_limits = [
+                    _text(item)
+                    for item in security_limits
+                    if isinstance(item, str) and item.strip()
+                ]
+                if rendered_limits:
+                    lines.append(
+                        "Inspection limitations: " + " ".join(rendered_limits)
+                    )
         lines.append(
             "Overall evidence completeness: "
             f"{_text(completion['overall_evidence_completeness'])} — "

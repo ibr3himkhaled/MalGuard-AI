@@ -9,6 +9,7 @@ from malguard.security.limits import (
     ArchiveBudget,
     inspect_7z_metadata,
     inspect_zip_metadata,
+    is_safe_archive_member_name,
     is_within_archive_depth,
 )
 
@@ -216,6 +217,9 @@ def extract_archive_features(
             _analyze_tar(file_path, scan, budget)
     except Exception as e:
         logger.warning(f"Archive analysis error for {file_path}: {e}")
+        if not budget.truncated:
+            budget.truncated = True
+            budget.reason = f"{ext.lstrip('.')}_read_error"
 
     scan.finish()
     features["num_files"] = scan.file_count
@@ -298,6 +302,9 @@ def _analyze_rar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
         logger.warning("rarfile not installed; skipping RAR analysis")
     except Exception as e:
         logger.warning(f"RAR analysis error: {e}")
+        if not budget.truncated:
+            budget.truncated = True
+            budget.reason = "rar_read_error"
 
 
 def _analyze_7z(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
@@ -334,6 +341,9 @@ def _analyze_7z(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
         logger.warning("py7zr not installed; skipping 7z analysis")
     except Exception as e:
         logger.warning(f"7z analysis error: {e}")
+        if not budget.truncated:
+            budget.truncated = True
+            budget.reason = "7z_read_error"
 
 
 def _analyze_tar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
@@ -351,8 +361,19 @@ def _analyze_tar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
                 # with, so every one is charged to the same budget.
                 if not scan.account(member.name, member.size, budget):
                     break
+                # Link targets are never followed, but a target that escapes
+                # the archive root is still an unsafe member path.
+                if (
+                    (member.issym() or member.islnk())
+                    and member.linkname
+                    and not is_safe_archive_member_name(member.linkname)
+                ):
+                    budget.unsafe_paths += 1
     except Exception as e:
         logger.warning(f"TAR analysis error: {e}")
+        if not budget.truncated:
+            budget.truncated = True
+            budget.reason = "tar_read_error"
 
 
 def _is_suspicious_filename(stem: str) -> bool:

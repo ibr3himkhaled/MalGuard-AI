@@ -111,6 +111,26 @@ def extract_tar_features_with_status(
                 stem = Path(name).stem
                 ext = Path(name).suffix.lower()
 
+                # Path indicators apply to every enumerated member, including
+                # directories and links, not only regular files.
+                if name.startswith("/") or (len(name) > 1 and name[1] == ":"):
+                    absolute_path_count += 1
+                if ".." in Path(name).parts:
+                    path_traversal_count += 1
+                if name in seen_names:
+                    duplicate_name_count += 1
+                seen_names.add(name)
+                link_target = (
+                    member.linkname if (member.issym() or member.islnk()) else ""
+                )
+                if link_target:
+                    if link_target.startswith("/") or (
+                        len(link_target) > 1 and link_target[1] == ":"
+                    ):
+                        absolute_path_count += 1
+                    if ".." in Path(link_target).parts:
+                        path_traversal_count += 1
+
                 if member.isdir():
                     directory_count += 1
                     continue
@@ -140,15 +160,7 @@ def extract_tar_features_with_status(
                 if dec_size > max_declared:
                     max_declared = dec_size
                 total_declared += dec_size
-
-                if name.startswith("/") or (len(name) > 1 and name[1] == ":"):
-                    absolute_path_count += 1
-                if ".." in Path(name).parts:
-                    path_traversal_count += 1
                 suspicious_score += _suspicious_score(stem)
-                if name in seen_names:
-                    duplicate_name_count += 1
-                seen_names.add(name)
 
                 if ext in EXECUTABLE_EXTS:
                     executable_count += 1

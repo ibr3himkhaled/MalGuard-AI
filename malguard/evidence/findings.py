@@ -328,6 +328,10 @@ def _finding_evidence(
 ) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
     limitations: list[str] = list(GENERAL_LIMITATIONS)
+    if str(file_type or "").strip().lower() == "archive":
+        from malguard.evidence.capabilities import ARCHIVE_MEMBER_CONTENT_LIMITATION
+
+        limitations.append(ARCHIVE_MEMBER_CONTENT_LIMITATION)
 
     if finding.factor_name == "Model prediction (malicious)":
         if ml_result is not None:
@@ -401,10 +405,15 @@ def build_finding_evidence(
             running,
         )
         findings[record["finding_id"]] = record
+    top_limitations = list(GENERAL_LIMITATIONS)
+    if str(file_type or "").strip().lower() == "archive":
+        from malguard.evidence.capabilities import ARCHIVE_MEMBER_CONTENT_LIMITATION
+
+        top_limitations.append(ARCHIVE_MEMBER_CONTENT_LIMITATION)
     return {
         "evidence_version": FINDING_EVIDENCE_VERSION,
         "file_type": file_type or "unknown",
         "score_basis": score_basis,
-        "limitations": list(GENERAL_LIMITATIONS),
+        "limitations": top_limitations,
         "findings": findings,
     }

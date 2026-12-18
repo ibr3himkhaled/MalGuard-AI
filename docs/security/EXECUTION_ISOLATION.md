@@ -114,12 +114,24 @@ Additional hardening:
 
 * `is_safe_archive_member_name()` rejects `../`, `..\`, absolute paths and
   drive-letter paths. Unsafe members are counted (`unsafe_path_count`) but
-  contribute **no** size and are never trusted.
+  contribute **no** size and are never trusted. Escaping TAR symlink/hardlink
+  targets are also counted as unsafe paths and make the container invalid;
+  no link is ever followed.
 * Nested archives are counted (`nested_archive_depth`) and **never expanded**
   by the deep scan — depth 1 only.
 * Tar archives are read as a stream; entries are not materialised to disk.
+* Archive inspection is a **bounded metadata walk**, not content inspection:
+  member payloads are not recursively unpacked or scanned as members, and
+  structural `validated` says nothing about payload contents or safety.
+* Truncated or malformed archive streams record a `*_read_error` truncation
+  reason and are never reported as structurally validated. YARA scans only the
+  uploaded outer file; an upload over the 50 MiB YARA limit is reported as
+  `skipped_size_limit` (incomplete coverage), never as `completed_no_findings`
+  and never as a generic execution failure.
 
-Covered by 19 tests in `tests/unit/test_analyzers/test_archive_limits.py`.
+Covered by the archive budget, analyzer, validator and TAR-integrity tests in
+`tests/unit/test_analyzers/` and `tests/unit/test_validation/`; see
+[`docs/ml/ARCHIVE_ANALYSIS_COVERAGE_AND_PROVENANCE.md`](../ml/ARCHIVE_ANALYSIS_COVERAGE_AND_PROVENANCE.md).
 
 ### 5.1 ZIP and 7z metadata preflight
 

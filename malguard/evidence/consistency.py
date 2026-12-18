@@ -775,6 +775,69 @@ def check_consistency(
             "feature diagnostics generation failed on this run; the analysis "
             "outcome is unaffected by construction",
         )
+    if (
+        isinstance(diagnostics, dict)
+        and not diagnostics.get("diagnostics_failed")
+        and isinstance(extraction, dict)
+    ):
+        diag_contract = diagnostics.get("contract_id")
+        extraction_contract = extraction.get("contract_id")
+        # Only compare when both records claim the same contract: formats that
+        # score a second, format-specific vector (archives, OOXML, legacy
+        # PowerPoint) have diagnostics about that vector and an extraction
+        # envelope about the primary analyzer's vector; different contracts
+        # are expected, not contradictions.
+        if diag_contract and extraction_contract and str(diag_contract) == str(extraction_contract):
+            diag_status = diagnostics.get("model_input_status")
+            extraction_status = extraction.get("status")
+            if (
+                isinstance(diag_status, str)
+                and diag_status not in {"", "unknown"}
+                and isinstance(extraction_status, str)
+                and extraction_status
+                and diag_status != extraction_status
+            ):
+                collector.violation(
+                    "diagnostics_status_mismatch",
+                    "feature diagnostics and the extraction envelope claim the "
+                    f"same contract but disagree on model-input status "
+                    f"({diag_status!r} vs {extraction_status!r})",
+                )
+            diag_observed = diagnostics.get("observed_count")
+            extraction_observed = extraction.get("observed_count")
+            if (
+                isinstance(diag_observed, int)
+                and not isinstance(diag_observed, bool)
+                and isinstance(extraction_observed, int)
+                and not isinstance(extraction_observed, bool)
+                and diag_observed != extraction_observed
+            ):
+                collector.violation(
+                    "diagnostics_observed_count_mismatch",
+                    "feature diagnostics and the extraction envelope claim the "
+                    f"same contract but disagree on observed feature count "
+                    f"({diag_observed} vs {extraction_observed})",
+                )
+        policy_count = diagnostics.get("policy_filled_count")
+        measured_count = diagnostics.get("measured_count")
+        observed_count = diagnostics.get("observed_count")
+        if (
+            isinstance(policy_count, int)
+            and not isinstance(policy_count, bool)
+            and isinstance(measured_count, int)
+            and not isinstance(measured_count, bool)
+            and isinstance(observed_count, int)
+            and not isinstance(observed_count, bool)
+            and (
+                min(policy_count, measured_count) < 0
+                or measured_count + policy_count > observed_count
+            )
+        ):
+            collector.violation(
+                "diagnostics_count_contradiction",
+                "feature diagnostics counts cannot be reconciled with the "
+                "observed feature count",
+            )
     if is_completed and ml_result is None and ml_error is not None:
         collector.warning(
             "ml_withheld_static_only",

@@ -443,6 +443,12 @@ export function FeatureDiagnosticsPanel({
         {numeric(diagnostics.missing_required_count) ?? 0} missing; model input{' '}
         {modelInput ?? 'not recorded'}, {warnings.length} warning(s)
       </p>
+      {contract && (
+        <p className="mt-1 text-[11px] text-text-subtle">
+          These counts describe the model-input vector for contract {contract}. Static extraction
+          provenance is reported separately under Evidence coverage.
+        </p>
+      )}
       {warnings.length > 0 && (
         <ul className="mt-2 space-y-1 text-[11px] text-warning">
           {warnings.map((warning) => (
@@ -743,6 +749,9 @@ const FAILED_ENGINE_STATES = new Set([
   'partial_analysis',
 ])
 
+/** Policy-limit skips are neither successes nor execution failures. */
+const LIMITED_ENGINE_STATES = new Set(['skipped_size_limit'])
+
 const ENGINE_STATE_LABELS: Record<string, string> = {
   completed_with_findings: 'completed, findings recorded',
   completed_no_findings: 'completed, no findings',
@@ -752,6 +761,7 @@ const ENGINE_STATE_LABELS: Record<string, string> = {
   timeout: 'timed out',
   error: 'failed',
   skipped_dependency_failed: 'skipped (dependency failed)',
+  skipped_size_limit: 'skipped (size/resource limit)',
   external_service_unavailable: 'external service unavailable',
   partial_analysis: 'partial analysis',
   not_run: 'not run',
@@ -781,7 +791,10 @@ function engineStatesText(
   const parts = Object.entries(states)
     .filter(([, state]) => !EXCLUDED_ENGINE_STATES.has(state))
     .map(([engine, state]) => {
-      const error = FAILED_ENGINE_STATES.has(state) ? asRecord(verdicts[engine])?.error : null
+      const error =
+        FAILED_ENGINE_STATES.has(state) || LIMITED_ENGINE_STATES.has(state)
+          ? asRecord(verdicts[engine])?.error
+          : null
       const detail = typeof error === 'string' && error.trim() ? ` — ${error.trim()}` : ''
       return `${engine}: ${engineStateLabel(state)}${detail}`
     })
@@ -869,10 +882,6 @@ function completionItems(
 export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorkspace }) {
   const { result } = workspace
   const sections = asRecord(asRecord(result.evidence)?.sections) ?? {}
-  const sectionState = (name: string) => {
-    const section = asRecord(sections[name])
-    return section?.recorded === true ? 'recorded' : 'not recorded'
-  }
   const structural = asRecord(asRecord(sections.structural)?.content)
   const extraction = asRecord(asRecord(sections.extraction)?.content)
   const security = asRecord(workspace.security_intelligence)
@@ -891,6 +900,16 @@ export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorksp
   const diagnostics = result.feature_diagnostics
   const measured = numeric(diagnostics?.measured_count)
   const expected = numeric(diagnostics?.expected_count)
+  const modelInputStatus =
+    typeof diagnostics?.model_input_status === 'string' && diagnostics.model_input_status
+      ? diagnostics.model_input_status
+      : null
+  const extractionFills = [
+    ...new Set([
+      ...stringList(extraction?.default_value_names),
+      ...stringList(extraction?.contract_default_value_names),
+    ]),
+  ]
   return (
     <Panel title="Evidence coverage" eyebrow="What was inspected">
       <DefinitionList
@@ -918,7 +937,10 @@ export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorksp
             label: 'Extraction',
             value: (
               <span className="mg-mono">
-                {String(extraction?.status ?? 'not recorded')} · {sectionState('observations')} observations
+                {String(extraction?.status ?? 'not recorded')}
+                {extractionFills.length > 0
+                  ? ` · policy-filled: ${extractionFills.join(', ')}`
+                  : ''}
               </span>
             ),
           },
@@ -926,10 +948,28 @@ export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorksp
             label: 'Model input',
             value: (
               <span className="mg-mono">
-                {measured !== null && expected !== null ? `${measured} of ${expected} measured` : 'not recorded'}
+                {measured !== null && expected !== null
+                  ? `${measured} of ${expected} measured${
+                      modelInputStatus ? ` (${modelInputStatus})` : ''
+                    }`
+                  : modelInputStatus
+                    ? `not recorded (${modelInputStatus})`
+                    : 'not recorded'}
               </span>
             ),
           },
+          ...(result.file_type === 'archive'
+            ? [
+                {
+                  label: 'Member contents',
+                  value: (
+                    <span className="mg-mono">
+                      not inspected (metadata-only walk; no recursive unpacking)
+                    </span>
+                  ),
+                },
+              ]
+            : []),
           {
             label: 'ML explanation',
             value: <span className="mg-mono">{workspace.explanation_state.state}</span>,
@@ -957,7 +997,10 @@ export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorksp
         Coverage describes what was observed, not how dangerous the file is, and not how sure
         the verdict is. A zero risk score over a partial inspection is not a clean result.
         Engine execution counts only applicable and configured engines; unsupported,
-        not-applicable and unconfigured engines are listed separately, never as failures.
+        not-applicable and unconfigured engines are listed separately, never as failures, while
+        size/resource-limit skips remain incomplete rather than successful. Feature diagnostics
+        describe the vector the routed model scored; static extraction provenance may name
+        policy-filled values outside that vector.
       </p>
     </Panel>
   )

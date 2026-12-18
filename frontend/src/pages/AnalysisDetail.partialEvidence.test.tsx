@@ -464,3 +464,111 @@ describe('FeatureDiagnosticsPanel', () => {
     expect(screen.getByText(/do not change this verdict/i)).toBeTruthy()
   })
 })
+
+describe('Archive provenance and coverage rendering', () => {
+  const ARCHIVE_LIMITATION =
+    'Archive member contents were not recursively unpacked or scanned as members; archive evidence covers member names, paths, nesting, and compression-budget observations only.'
+
+  function archiveWorkspace(): AnalysisWorkspace {
+    const ws = workspace()
+    ws.result = {
+      ...ws.result,
+      file_type: 'archive',
+      evidence: {
+        evidence_version: '1',
+        analysis_id: 'a1',
+        sections: {
+          structural: {
+            recorded: true,
+            content: { status: 'validated', complete: true, checks: [] },
+          },
+          extraction: {
+            recorded: true,
+            content: {
+              status: 'partial',
+              default_value_names: ['max_nested_depth'],
+              contract_default_value_names: [],
+              extra_names: [],
+            },
+          },
+          observations: { recorded: false },
+        },
+      },
+      feature_diagnostics: {
+        expected_count: 19,
+        measured_count: 19,
+        observed_count: 19,
+        policy_filled_count: 0,
+        policy_filled_names: [],
+        missing_required_count: 0,
+        unexpected_count: 0,
+        type_mismatch_count: 0,
+        model_input_status: 'complete',
+        contract_id: '1b36ce9b9cd7cf43',
+        contract_version: '1.0.0',
+        warnings: [],
+      },
+    } as unknown as AnalysisResult
+    ws.security_intelligence = {
+      engine_verdicts: {
+        yara: {
+          status: 'skipped_size_limit',
+          error: 'file size 67871232 exceeds limit 52428800',
+        },
+        ioc: { status: 'completed_no_findings' },
+        capa: { status: 'unsupported_input' },
+        attck: { status: 'not_applicable' },
+        misp: { status: 'not_configured' },
+      },
+      extended_risk: {
+        limitations: [
+          'yara: skipped by size/resource limit: file size 67871232 exceeds limit 52428800',
+        ],
+      },
+      security_explanation: { limitations: [ARCHIVE_LIMITATION] },
+      limitations: [ARCHIVE_LIMITATION],
+    }
+    return ws
+  }
+
+  it('separates model input completeness from static extraction policy fills', () => {
+    const ws = archiveWorkspace()
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('partial · policy-filled: max_nested_depth')).toBeTruthy()
+    expect(screen.getByText('19 of 19 measured (complete)')).toBeTruthy()
+    expect(
+      screen.getByText('not inspected (metadata-only walk; no recursive unpacking)'),
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        'yara: skipped (size/resource limit) — file size 67871232 exceeds limit 52428800 · ioc: completed, no findings',
+      ),
+    ).toBeTruthy()
+    expect(
+      screen.getByText('capa: unsupported input · attck: not applicable · misp: not configured'),
+    ).toBeTruthy()
+    expect(screen.queryByText(/completed_no_findings/)).toBeNull()
+  })
+
+  it('renders model input diagnostics with complete counts and no false warning', () => {
+    const ws = archiveWorkspace()
+    render(<FeatureDiagnosticsPanel diagnostics={ws.result.feature_diagnostics} />)
+
+    expect(
+      screen.getByText(
+        /19 of 19 measured, 0 policy-filled, 0 unexpected, 0 missing; model input complete, 0 warning\(s\)/,
+      ),
+    ).toBeTruthy()
+    expect(screen.getByText(/These counts describe the model-input vector/)).toBeTruthy()
+  })
+
+  it('surfaces archive member-content and YARA limit limitations', () => {
+    render(<AnalysisLimitationsPanel workspace={archiveWorkspace()} />)
+
+    expect(screen.getByText(ARCHIVE_LIMITATION)).toBeTruthy()
+    expect(
+      screen.getByText(/yara: skipped by size\/resource limit: file size 67871232 exceeds limit 52428800/),
+    ).toBeTruthy()
+  })
+})
