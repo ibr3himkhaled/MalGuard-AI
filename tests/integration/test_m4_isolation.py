@@ -17,6 +17,7 @@ import os
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -142,27 +143,40 @@ class TestEventLoopResponsiveness:
         # render, and counting that one-off compile as event-loop blocking is a
         # false positive (C6 is about per-request work on the loop).
         probes = (
-            ("health", lambda: client.get("/api/v1/health")),
             ("analysis_detail", lambda: client.get(f"/api/v1/analyze/{ids[0]}")),
             ("model_inventory", lambda: client.get("/api/v1/models/")),
             ("dashboard_history", lambda: client.get("/dashboard/history")),
         )
         for _name, probe in probes:
             assert probe().status_code in (200, 503)
+        assert client.get("/api/v1/health").status_code in (200, 503)
 
-        samples: list[tuple[str, float]] = []
-        for _ in range(5):
-            for name, probe in probes:
+        # The endpoint under test may perform legitimate I/O of its own. What
+        # must remain responsive is an unrelated lightweight request while
+        # that work is in flight; measuring the slow endpoint's own duration
+        # would confuse query/render cost with event-loop blocking.
+        for name, probe in probes:
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                request_started = threading.Event()
+
+                def run_probe():
+                    request_started.set()
+                    return probe()
+
+                future = executor.submit(run_probe)
+                assert request_started.wait(timeout=2.0)
+                time.sleep(0.02)
                 started = time.perf_counter()
-                response = probe()
-                samples.append((name, time.perf_counter() - started))
-                assert response.status_code in (200, 503)
+                health = client.get("/api/v1/health")
+                health_latency = time.perf_counter() - started
+                response = future.result(timeout=10.0)
 
-        worst_probe, worst = max(samples, key=lambda sample: sample[1])
-        assert worst < RESPONSIVENESS_BUDGET_SECONDS, (
-            f"{worst_probe} latency reached {worst * 1000:.1f} ms while analysis "
-            "workers were busy; the event loop is blocking again (C6)"
-        )
+            assert response.status_code in (200, 503), name
+            assert health.status_code in (200, 503)
+            assert health_latency < RESPONSIVENESS_BUDGET_SECONDS, (
+                f"/api/v1/health was blocked for {health_latency * 1000:.1f} ms "
+                f"while {name} was running; the event loop is blocking again (C6)"
+            )
 
 
 class TestBoundedConcurrency:
