@@ -1,0 +1,199 @@
+{
+  "name": "zip_random_forest_unified_candidate",
+  "version": "1.0.0",
+  "model_type": "random_forest",
+  "target_analyzer": "zip",
+  "feature_names": [
+    "zip_archive_readable",
+    "zip_entry_count",
+    "zip_directory_count",
+    "zip_file_count",
+    "zip_encrypted_entry_count",
+    "zip_executable_entry_count",
+    "zip_script_entry_count",
+    "zip_nested_archive_count",
+    "zip_max_compressed_size",
+    "zip_max_declared_size",
+    "zip_total_declared_size_log1p",
+    "zip_total_compressed_size_log1p",
+    "zip_compression_ratio",
+    "zip_zip64_used",
+    "zip_data_descriptor_count",
+    "zip_duplicate_filename_count",
+    "zip_absolute_path_count",
+    "zip_path_traversal_count",
+    "zip_suspicious_filename_score",
+    "zip_has_executable",
+    "zip_has_script",
+    "zip_limits_truncated",
+    "zip_file_size_log1p"
+  ],
+  "n_features": 23,
+  "is_active": true,
+  "experimental": true,
+  "report_only": true,
+  "status": "active_report_only",
+  "threshold": 0.5,
+  "schema_id": "a0377fa3dc29734f",
+  "feature_schema_id": "a0377fa3dc29734f",
+  "metrics": {
+    "validation": {
+      "accuracy": 1.0,
+      "balanced_accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "macro_f1": 1.0,
+      "mcc": 1.0,
+      "confusion_matrix": [
+        [
+          25,
+          0
+        ],
+        [
+          0,
+          20
+        ]
+      ],
+      "samples": 45,
+      "class_distribution": {
+        "0": 25,
+        "1": 20
+      },
+      "roc_auc": 1.0,
+      "pr_auc": 1.0000000000000002,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.0
+    },
+    "test": {
+      "accuracy": 0.9076923076923077,
+      "balanced_accuracy": 0.9302325581395349,
+      "precision": 1.0,
+      "recall": 0.8604651162790697,
+      "f1": 0.925,
+      "macro_f1": 0.9025000000000001,
+      "mcc": 0.8222406790102695,
+      "confusion_matrix": [
+        [
+          22,
+          0
+        ],
+        [
+          6,
+          37
+        ]
+      ],
+      "samples": 65,
+      "class_distribution": {
+        "0": 22,
+        "1": 43
+      },
+      "roc_auc": 1.0,
+      "pr_auc": 1.0000000000000002,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.13953488372093023
+    }
+  },
+  "validation_metrics": {
+    "accuracy": 1.0,
+    "balanced_accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "macro_f1": 1.0,
+    "mcc": 1.0,
+    "confusion_matrix": [
+      [
+        25,
+        0
+      ],
+      [
+        0,
+        20
+      ]
+    ],
+    "samples": 45,
+    "class_distribution": {
+      "0": 25,
+      "1": 20
+    },
+    "roc_auc": 1.0,
+    "pr_auc": 1.0000000000000002,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.0
+  },
+  "test_metrics": {
+    "accuracy": 0.9076923076923077,
+    "balanced_accuracy": 0.9302325581395349,
+    "precision": 1.0,
+    "recall": 0.8604651162790697,
+    "f1": 0.925,
+    "macro_f1": 0.9025000000000001,
+    "mcc": 0.8222406790102695,
+    "confusion_matrix": [
+      [
+        22,
+        0
+      ],
+      [
+        6,
+        37
+      ]
+    ],
+    "samples": 65,
+    "class_distribution": {
+      "0": 22,
+      "1": 43
+    },
+    "roc_auc": 1.0,
+    "pr_auc": 1.0000000000000002,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.13953488372093023
+  },
+  "activation_policy": {
+    "mode": "report_only",
+    "report_only": true
+  },
+  "provenance": {
+    "artifact_sha256": "f76357ad39712e92655d6f3c00aaa35e6558d066b22e1ee32accef35e0887674",
+    "schema_id": "a0377fa3dc29734f",
+    "n_features": 23,
+    "feature_schema_sha256": "a0377fa3dc29734fc0cf47b9810a17a556d2a96cb1631eace5d093ee1ae4b94c",
+    "dataset_identity": "21433d1518c3e02ea7e72b113fb2705efcf0491381e48d01ed4a041e9d9034d3",
+    "split_fingerprint": "0c4568bbaad0fd25de73e0c78e063bb66cce5ddeedc0ecd837888ea2e45928db",
+    "worst_evidence_class": "C",
+    "metrics": {
+      "validation_accuracy": {
+        "value": 1.0,
+        "evidence_class": "C",
+        "scope": "held-out validation split of the route dataset",
+        "note": "computed by this training run; not independently reproduced"
+      },
+      "test_accuracy": {
+        "value": 0.9076923076923077,
+        "evidence_class": "C",
+        "scope": "held-out test split of the route dataset",
+        "note": "computed by this training run; not independently reproduced"
+      }
+    },
+    "training_config": {
+      "algorithm": "Random Forest",
+      "seed": 20261121,
+      "training_duration_seconds": 0.201,
+      "latency": {
+        "p50_ms": 24.154400001862086,
+        "p95_ms": 26.259000005666167,
+        "batch_throughput_per_s": 40.97137559541607
+      },
+      "train_samples": 147,
+      "validation_samples": 45,
+      "test_samples": 65,
+      "selection_policy_version": "2.0.0"
+    },
+    "security": {
+      "malware_executed": false,
+      "dataset_read_only": true,
+      "external_calls": false
+    }
+  }
+}

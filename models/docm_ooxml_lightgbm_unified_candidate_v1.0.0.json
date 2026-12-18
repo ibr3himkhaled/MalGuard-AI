@@ -1,0 +1,219 @@
+{
+  "name": "docm_ooxml_lightgbm_unified_candidate",
+  "version": "1.0.0",
+  "model_type": "lightgbm",
+  "target_analyzer": "docm_ooxml",
+  "feature_names": [
+    "docm_package_readable",
+    "docm_content_types_present",
+    "docm_content_types_readable",
+    "docm_root_part_present",
+    "docm_entry_count_log1p",
+    "docm_file_count_log1p",
+    "docm_directory_count",
+    "docm_total_uncompressed_log1p",
+    "docm_raw_size_log1p",
+    "docm_uncompressed_to_raw_log1p_ratio",
+    "docm_max_member_compression_ratio",
+    "docm_xml_part_count_log1p",
+    "docm_relationships_parsed",
+    "docm_relationship_count_log1p",
+    "docm_external_relationship_count_log1p",
+    "docm_embedded_object_count",
+    "docm_active_x_count",
+    "docm_executable_member_count",
+    "docm_encrypted_member_count",
+    "docm_unreadable_member_count",
+    "docm_unsafe_path_count",
+    "docm_xml_parse_warning_count",
+    "docm_limits_truncated",
+    "docm_theme_part_count",
+    "docm_media_part_count_log1p",
+    "docm_comments_part_count",
+    "docm_custom_xml_part_count",
+    "docm_core_props_present",
+    "docm_app_props_present",
+    "docm_macro_enabled_content_type",
+    "docm_has_vba_project",
+    "docm_macro_part_count",
+    "docm_vba_project_part_count",
+    "docm_vba_data_part_count",
+    "docm_word_part_count_log1p",
+    "docm_word_document_xml_present",
+    "docm_word_styles_present",
+    "docm_word_settings_present",
+    "docm_word_font_table_present",
+    "docm_word_numbering_present",
+    "docm_word_footnotes_present",
+    "docm_word_endnotes_present",
+    "docm_header_footer_part_count"
+  ],
+  "n_features": 43,
+  "is_active": true,
+  "experimental": true,
+  "report_only": true,
+  "status": "active_report_only",
+  "schema_id": "9363aa3f5aa24790",
+  "feature_schema_id": "9363aa3f5aa24790",
+  "metrics": {
+    "validation": {
+      "accuracy": 0.9795918367346939,
+      "balanced_accuracy": 0.5,
+      "precision": 0.9795918367346939,
+      "recall": 1.0,
+      "f1": 0.9896907216494846,
+      "macro_f1": 0.4948453608247423,
+      "mcc": 0.0,
+      "confusion_matrix": [
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          48
+        ]
+      ],
+      "samples": 49,
+      "class_distribution": {
+        "0": 1,
+        "1": 48
+      },
+      "roc_auc": 0.9583333333333334,
+      "pr_auc": 0.9991408021541951,
+      "false_positive_rate": 1.0,
+      "false_negative_rate": 0.0
+    },
+    "test": {
+      "accuracy": 0.98,
+      "balanced_accuracy": 0.5,
+      "precision": 0.98,
+      "recall": 1.0,
+      "f1": 0.98989898989899,
+      "macro_f1": 0.494949494949495,
+      "mcc": 0.0,
+      "confusion_matrix": [
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          49
+        ]
+      ],
+      "samples": 50,
+      "class_distribution": {
+        "0": 1,
+        "1": 49
+      },
+      "roc_auc": 1.0,
+      "pr_auc": 1.0,
+      "false_positive_rate": 1.0,
+      "false_negative_rate": 0.0
+    }
+  },
+  "validation_metrics": {
+    "accuracy": 0.9795918367346939,
+    "balanced_accuracy": 0.5,
+    "precision": 0.9795918367346939,
+    "recall": 1.0,
+    "f1": 0.9896907216494846,
+    "macro_f1": 0.4948453608247423,
+    "mcc": 0.0,
+    "confusion_matrix": [
+      [
+        0,
+        1
+      ],
+      [
+        0,
+        48
+      ]
+    ],
+    "samples": 49,
+    "class_distribution": {
+      "0": 1,
+      "1": 48
+    },
+    "roc_auc": 0.9583333333333334,
+    "pr_auc": 0.9991408021541951,
+    "false_positive_rate": 1.0,
+    "false_negative_rate": 0.0
+  },
+  "test_metrics": {
+    "accuracy": 0.98,
+    "balanced_accuracy": 0.5,
+    "precision": 0.98,
+    "recall": 1.0,
+    "f1": 0.98989898989899,
+    "macro_f1": 0.494949494949495,
+    "mcc": 0.0,
+    "confusion_matrix": [
+      [
+        0,
+        1
+      ],
+      [
+        0,
+        49
+      ]
+    ],
+    "samples": 50,
+    "class_distribution": {
+      "0": 1,
+      "1": 49
+    },
+    "roc_auc": 1.0,
+    "pr_auc": 1.0,
+    "false_positive_rate": 1.0,
+    "false_negative_rate": 0.0
+  },
+  "activation_policy": {
+    "mode": "report_only",
+    "report_only": true
+  },
+  "provenance": {
+    "artifact_sha256": "efa2c81665d0bc5fc1e38349f1062cfb9b46cf3d30fbe2d17bd20bfd4467a5b3",
+    "feature_schema_sha256": "9363aa3f5aa2479099316fd23df957d431c7d0ac990a46aa447c00c94ee55877",
+    "dataset_identity": "8d22bcd8782b0f4871dbbe3e1c7a77fe592e32451465fdec1b094ce4bc9d0980",
+    "split_fingerprint": "e04c098d0f6c5c4a2921e36a695557cab5d45f4c0533086b2bd8fb21383f2417",
+    "worst_evidence_class": "C",
+    "training_config": {
+      "algorithm": "LightGBM",
+      "seed": 20261121,
+      "training_duration_seconds": 0.05,
+      "latency": {
+        "p50_ms": 0.7138000073609874,
+        "p95_ms": 0.7402999908663332,
+        "batch_throughput_per_s": 1398.9300969550789
+      },
+      "train_samples": 230,
+      "validation_samples": 49,
+      "test_samples": 50,
+      "selection_policy_version": "2.0.0"
+    },
+    "security": {
+      "malware_executed": false,
+      "dataset_read_only": true,
+      "external_calls": false
+    },
+    "schema_id": "9363aa3f5aa24790",
+    "n_features": 43,
+    "metrics": {
+      "validation_accuracy": {
+        "value": 0.9795918367346939,
+        "evidence_class": "C",
+        "scope": "held-out validation split of the route dataset",
+        "note": "computed by the recorded training run; not independently reproduced"
+      },
+      "test_accuracy": {
+        "value": 0.98,
+        "evidence_class": "C",
+        "scope": "held-out test split of the route dataset",
+        "note": "computed by the recorded training run; not independently reproduced"
+      }
+    }
+  },
+  "threshold": 0.5
+}

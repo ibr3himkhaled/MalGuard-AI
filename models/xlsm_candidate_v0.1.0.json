@@ -1,0 +1,397 @@
+{
+  "name": "xlsm_candidate",
+  "version": "0.1.0",
+  "model_type": "xgboost",
+  "target_analyzer": "xlsm_ooxml",
+  "feature_names": [
+    "xlsm_package_readable",
+    "xlsm_content_types_present",
+    "xlsm_content_types_readable",
+    "xlsm_root_part_present",
+    "xlsm_entry_count_log1p",
+    "xlsm_file_count_log1p",
+    "xlsm_directory_count",
+    "xlsm_total_uncompressed_log1p",
+    "xlsm_raw_size_log1p",
+    "xlsm_uncompressed_to_raw_log1p_ratio",
+    "xlsm_max_member_compression_ratio",
+    "xlsm_xml_part_count_log1p",
+    "xlsm_relationships_parsed",
+    "xlsm_relationship_count_log1p",
+    "xlsm_external_relationship_count_log1p",
+    "xlsm_embedded_object_count",
+    "xlsm_active_x_count",
+    "xlsm_executable_member_count",
+    "xlsm_encrypted_member_count",
+    "xlsm_unreadable_member_count",
+    "xlsm_unsafe_path_count",
+    "xlsm_xml_parse_warning_count",
+    "xlsm_limits_truncated",
+    "xlsm_theme_part_count",
+    "xlsm_media_part_count_log1p",
+    "xlsm_comments_part_count",
+    "xlsm_custom_xml_part_count",
+    "xlsm_core_props_present",
+    "xlsm_app_props_present",
+    "xlsm_macro_enabled_content_type",
+    "xlsm_has_vba_project",
+    "xlsm_macro_part_count",
+    "xlsm_vba_project_part_count",
+    "xlsm_vba_data_part_count",
+    "xlsm_xl_part_count_log1p",
+    "xlsm_workbook_xml_present",
+    "xlsm_worksheet_part_count_log1p",
+    "xlsm_chartsheet_part_count",
+    "xlsm_macrosheet_part_count",
+    "xlsm_xlm_macro_present",
+    "xlsm_external_link_part_count",
+    "xlsm_pivot_part_count",
+    "xlsm_shared_strings_present",
+    "xlsm_calc_chain_present"
+  ],
+  "metrics": {
+    "test_mcc": 0.763288081691424,
+    "test_fpr": 0.0,
+    "test_recall": 0.9710144927536232,
+    "test_f1": 0.9852941176470589,
+    "test_roc_auc": 0.9879227053140097
+  },
+  "is_active": true,
+  "provenance": {
+    "artifact_sha256": "b5bee5459a489c534ce9d66357b121dcefa37370ea7575aafc2c3d699be46429",
+    "n_features": 44,
+    "schema_id": "310d71f47ca97ef3",
+    "split_description": "family-aware, class-stratified 70/15/15; groups never cross splits",
+    "worst_evidence_class": "C",
+    "defects": [
+      "metrics are training-time measurements on the recorded split; not independently reproduced",
+      "source labels are corpus/directory derived, not per-sample AV ground truth",
+      "only 20 benign XLSM files exist locally; benign false-positive rate has a wide confidence interval",
+      "XLM-only macro sheets are routed here by structural macro evidence, not by extension"
+    ],
+    "to_reach_a": [
+      "reproduce the recorded split manifest in a clean environment",
+      "obtain independent, AV-confirmed benign and malicious samples outside the source corpora"
+    ],
+    "metrics": {
+      "mcc": {
+        "value": 0.763288081691424,
+        "evidence_class": "C",
+        "scope": "held-out test split recorded in split_manifests",
+        "evidence": "experiments/office_dedicated_candidates/reports/xlsm_training_report.json",
+        "note": "training-time evaluation; not independently reproduced"
+      },
+      "false_positive_rate": {
+        "value": 0.0,
+        "evidence_class": "C",
+        "scope": "held-out test split recorded in split_manifests",
+        "evidence": "experiments/office_dedicated_candidates/reports/xlsm_training_report.json",
+        "note": "training-time evaluation; not independently reproduced"
+      },
+      "recall": {
+        "value": 0.9710144927536232,
+        "evidence_class": "C",
+        "scope": "held-out test split recorded in split_manifests",
+        "evidence": "experiments/office_dedicated_candidates/reports/xlsm_training_report.json",
+        "note": "training-time evaluation; not independently reproduced"
+      },
+      "f1": {
+        "value": 0.9852941176470589,
+        "evidence_class": "C",
+        "scope": "held-out test split recorded in split_manifests",
+        "evidence": "experiments/office_dedicated_candidates/reports/xlsm_training_report.json",
+        "note": "training-time evaluation; not independently reproduced"
+      },
+      "roc_auc": {
+        "value": 0.9879227053140097,
+        "evidence_class": "C",
+        "scope": "held-out test split recorded in split_manifests",
+        "evidence": "experiments/office_dedicated_candidates/reports/xlsm_training_report.json",
+        "note": "training-time evaluation; not independently reproduced"
+      },
+      "ooxml_test_mcc": {
+        "value": 0.763288081691424,
+        "evidence_class": "C",
+        "scope": "held-out xlsm structural-subtype test split",
+        "evidence": "experiments/office_dedicated_candidates/reports/xlsm_training_report.json",
+        "note": "training-time evaluation; not independently reproduced"
+      },
+      "ooxml_test_false_positive_rate": {
+        "value": 0.0,
+        "evidence_class": "C",
+        "scope": "held-out xlsm structural-subtype test split",
+        "evidence": "experiments/office_dedicated_candidates/reports/xlsm_training_report.json",
+        "note": "training-time evaluation; not independently reproduced"
+      },
+      "ooxml_test_recall": {
+        "value": 0.9710144927536232,
+        "evidence_class": "C",
+        "scope": "held-out xlsm structural-subtype test split",
+        "evidence": "experiments/office_dedicated_candidates/reports/xlsm_training_report.json",
+        "note": "training-time evaluation; not independently reproduced"
+      },
+      "ooxml_test_f1": {
+        "value": 0.9852941176470589,
+        "evidence_class": "C",
+        "scope": "held-out xlsm structural-subtype test split",
+        "evidence": "experiments/office_dedicated_candidates/reports/xlsm_training_report.json",
+        "note": "training-time evaluation; not independently reproduced"
+      },
+      "ooxml_test_roc_auc": {
+        "value": 0.9879227053140097,
+        "evidence_class": "C",
+        "scope": "held-out xlsm structural-subtype test split",
+        "evidence": "experiments/office_dedicated_candidates/reports/xlsm_training_report.json",
+        "note": "training-time evaluation; not independently reproduced"
+      }
+    },
+    "dataset_manifest_digest": "5a9985810fff201009f97a2976676e5789e57dac15712489bae197c39b0b16f7",
+    "dataset_identity": "Dedicated XLSM OOXML corpus from local project datasets (CIC-Trap4Phish 2025, MalwareBazaar OOXML, Govdocs1/Follow-up, NapierOne, DikeDataset); SHA-256 deduplicated, family-aware split, trainable benign=20 malicious=489; manifest digest 5a9985810fff201009f97a2976676e5789e57dac15712489bae197c39b0b16f7",
+    "training_config": {
+      "model_type": "xgboost",
+      "selected_candidate": "xgboost_binary",
+      "params": {
+        "n_estimators": 400,
+        "max_depth": 4,
+        "learning_rate": 0.06,
+        "min_child_weight": 2,
+        "subsample": 0.9,
+        "colsample_bytree": 0.85,
+        "reg_lambda": 1.0,
+        "tree_method": "hist",
+        "eval_metric": "logloss",
+        "early_stopping_rounds": 50,
+        "random_state": 20261118,
+        "n_jobs": 4,
+        "scale_pos_weight": 1.0
+      },
+      "seed": 20261118,
+      "split": "family-aware, class-stratified 70/15/15",
+      "threshold": 0.9445262551307678,
+      "threshold_policy": "validation_mcc",
+      "early_stopping_rounds": 50,
+      "selected_rounds": 154
+    },
+    "trained_at": "2026-11-18T11:10:10.023613+00:00",
+    "random_seed": 20261118,
+    "feature_schema_sha256": "310d71f47ca97ef385125425794797af5b04032a074b4c9502ee5e2b991e4561",
+    "contract_schema_id": "50d5fa709f5fd40a",
+    "feature_extractor": "malguard.ml.ooxml_document_features.extract_xlsm_features",
+    "label_sources": {
+      "benign": 20,
+      "high_malicious": 489,
+      "auxiliary_by_class": {
+        "medium_malicious": 12
+      }
+    },
+    "security": "static-only bounded OPC inspection; no member executed",
+    "test_row_count": 72,
+    "evaluation_report": {
+      "dataset_identity": "Dedicated XLSM OOXML corpus from local project datasets (CIC-Trap4Phish 2025, MalwareBazaar OOXML, Govdocs1/Follow-up, NapierOne, DikeDataset); SHA-256 deduplicated, family-aware split, trainable benign=20 malicious=489; manifest digest 5a9985810fff201009f97a2976676e5789e57dac15712489bae197c39b0b16f7",
+      "test_metrics": {
+        "threshold": 0.9445262551307678,
+        "tp": 67,
+        "fp": 0,
+        "tn": 3,
+        "fn": 2,
+        "accuracy": 0.9722222222222222,
+        "precision": 1.0,
+        "recall": 0.9710144927536232,
+        "f1": 0.9852941176470589,
+        "roc_auc": 0.9879227053140097,
+        "average_precision": 0.9993961352657005,
+        "brier_score": 0.01720532402396202,
+        "mcc": 0.763288081691424,
+        "false_positive_rate": 0.0,
+        "false_negative_rate": 0.028985507246376812,
+        "specificity": 1.0,
+        "balanced_accuracy": 0.9855072463768115,
+        "negative_predictive_value": 0.6,
+        "confusion_matrix": {
+          "tp": 67,
+          "fp": 0,
+          "tn": 3,
+          "fn": 2
+        },
+        "sample_count": 72,
+        "malicious_count": 69,
+        "benign_count": 3
+      },
+      "validation_metrics": {
+        "threshold": 0.9445262551307678,
+        "tp": 103,
+        "fp": 0,
+        "tn": 3,
+        "fn": 0,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "roc_auc": 1.0,
+        "average_precision": 1.0,
+        "brier_score": 0.005282496567815542,
+        "mcc": 1.0,
+        "false_positive_rate": 0.0,
+        "false_negative_rate": 0.0,
+        "specificity": 1.0,
+        "balanced_accuracy": 1.0,
+        "negative_predictive_value": 1.0,
+        "confusion_matrix": {
+          "tp": 103,
+          "fp": 0,
+          "tn": 3,
+          "fn": 0
+        },
+        "sample_count": 106,
+        "malicious_count": 103,
+        "benign_count": 3
+      },
+      "auxiliary_metrics": {
+        "medium_malicious": {
+          "n": 12,
+          "flagged_at_threshold": 6,
+          "flag_rate": 0.5,
+          "mean_score": 0.9254212379455566,
+          "max_score": 0.9987562894821167
+        }
+      },
+      "held_out_test_read_count": 1,
+      "test_used_for_selection": false,
+      "split_manifest": "experiments/office_dedicated_candidates/split_manifests/xlsm_split.json"
+    }
+  },
+  "capability": "xlsm_ooxml_malware_detection",
+  "feature_schema": "xlsm_ooxml",
+  "feature_schema_id": "50d5fa709f5fd40a",
+  "contract_schema_id": "50d5fa709f5fd40a",
+  "n_features": 44,
+  "threshold": 0.9445262551307678,
+  "threshold_objective": "validation_mcc",
+  "threshold_selection": {
+    "objective": "validation_mcc",
+    "val_mcc": 1.0,
+    "val_fpr_at_choice": 0.0,
+    "candidate_thresholds": 8
+  },
+  "calibration": {
+    "method": "none",
+    "probabilities": "raw XGBoost margin transformed by the logistic link",
+    "note": "no post-hoc calibrator is fitted; the validation split is used to select a decision threshold, so fitting a calibrator on the same split would leak selection into the score. Probabilities are decision scores, not calibrated risk estimates."
+  },
+  "validation_metrics": {
+    "threshold": 0.9445262551307678,
+    "tp": 103,
+    "fp": 0,
+    "tn": 3,
+    "fn": 0,
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "roc_auc": 1.0,
+    "average_precision": 1.0,
+    "brier_score": 0.005282496567815542,
+    "mcc": 1.0,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.0,
+    "specificity": 1.0,
+    "balanced_accuracy": 1.0,
+    "negative_predictive_value": 1.0,
+    "confusion_matrix": {
+      "tp": 103,
+      "fp": 0,
+      "tn": 3,
+      "fn": 0
+    },
+    "sample_count": 106,
+    "malicious_count": 103,
+    "benign_count": 3
+  },
+  "test_metrics": {
+    "threshold": 0.9445262551307678,
+    "tp": 67,
+    "fp": 0,
+    "tn": 3,
+    "fn": 2,
+    "accuracy": 0.9722222222222222,
+    "precision": 1.0,
+    "recall": 0.9710144927536232,
+    "f1": 0.9852941176470589,
+    "roc_auc": 0.9879227053140097,
+    "average_precision": 0.9993961352657005,
+    "brier_score": 0.01720532402396202,
+    "mcc": 0.763288081691424,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.028985507246376812,
+    "specificity": 1.0,
+    "balanced_accuracy": 0.9855072463768115,
+    "negative_predictive_value": 0.6,
+    "confusion_matrix": {
+      "tp": 67,
+      "fp": 0,
+      "tn": 3,
+      "fn": 2
+    },
+    "sample_count": 72,
+    "malicious_count": 69,
+    "benign_count": 3
+  },
+  "auxiliary_metrics": {
+    "medium_malicious": {
+      "n": 12,
+      "flagged_at_threshold": 6,
+      "flag_rate": 0.5,
+      "mean_score": 0.9254212379455566,
+      "max_score": 0.9987562894821167
+    }
+  },
+  "class_names": [
+    "benign",
+    "malicious"
+  ],
+  "label_mapping": {
+    "benign": 0,
+    "malicious": 1
+  },
+  "experimental": true,
+  "status": "active_report_only",
+  "report_only": true,
+  "activation_policy": {
+    "report_only": true,
+    "mode": "report_only",
+    "criteria": {
+      "min_benign": 100,
+      "min_malicious": 20,
+      "min_mcc": 0.5,
+      "max_fpr": 0.05,
+      "min_recall": 0.7
+    },
+    "observed": {
+      "benign": 3,
+      "malicious": 69,
+      "mcc": 0.763288081691424,
+      "fpr": 0.0,
+      "recall": 0.9710144927536232
+    },
+    "reasons": [
+      "held-out benign support is 3, below the 100-row enforcement floor"
+    ]
+  },
+  "supported_extensions": [
+    ".xlsm"
+  ],
+  "routing_contract": {
+    "file_type": "ooxml",
+    "structural_subtype": "xlsm",
+    "target_analyzer": "xlsm_ooxml",
+    "exclusive": true
+  },
+  "note": "Dedicated XLSM OOXML candidate. Scores only packages whose structure resolves to the xlsm subtype; extension alone does not select this model. Report-only: evidence floors not met, so the score is recorded without enforcement.",
+  "activation": {
+    "activated_at": "2026-11-18T11:10:10.090401+00:00",
+    "mode": "report_only",
+    "artifact_sha256": "b5bee5459a489c534ce9d66357b121dcefa37370ea7575aafc2c3d699be46429",
+    "previous_mode": null,
+    "reason": "weak-support activation policy: candidate is active and scored on real uploads, but enforcement is withheld until evidence floors are met"
+  }
+}

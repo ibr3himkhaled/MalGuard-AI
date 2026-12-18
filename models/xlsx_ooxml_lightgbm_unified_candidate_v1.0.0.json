@@ -1,0 +1,220 @@
+{
+  "name": "xlsx_ooxml_lightgbm_unified_candidate",
+  "version": "1.0.0",
+  "model_type": "lightgbm",
+  "target_analyzer": "xlsx_ooxml",
+  "feature_names": [
+    "xlsx_package_readable",
+    "xlsx_content_types_present",
+    "xlsx_content_types_readable",
+    "xlsx_root_part_present",
+    "xlsx_entry_count_log1p",
+    "xlsx_file_count_log1p",
+    "xlsx_directory_count",
+    "xlsx_total_uncompressed_log1p",
+    "xlsx_raw_size_log1p",
+    "xlsx_uncompressed_to_raw_log1p_ratio",
+    "xlsx_max_member_compression_ratio",
+    "xlsx_xml_part_count_log1p",
+    "xlsx_relationships_parsed",
+    "xlsx_relationship_count_log1p",
+    "xlsx_external_relationship_count_log1p",
+    "xlsx_embedded_object_count",
+    "xlsx_active_x_count",
+    "xlsx_executable_member_count",
+    "xlsx_encrypted_member_count",
+    "xlsx_unreadable_member_count",
+    "xlsx_unsafe_path_count",
+    "xlsx_xml_parse_warning_count",
+    "xlsx_limits_truncated",
+    "xlsx_theme_part_count",
+    "xlsx_media_part_count_log1p",
+    "xlsx_comments_part_count",
+    "xlsx_custom_xml_part_count",
+    "xlsx_core_props_present",
+    "xlsx_app_props_present",
+    "xlsx_macro_enabled_content_type",
+    "xlsx_has_vba_project",
+    "xlsx_macro_part_count",
+    "xlsx_vba_project_part_count",
+    "xlsx_vba_data_part_count",
+    "xlsx_xl_part_count_log1p",
+    "xlsx_workbook_xml_present",
+    "xlsx_worksheet_part_count_log1p",
+    "xlsx_chartsheet_part_count",
+    "xlsx_macrosheet_part_count",
+    "xlsx_xlm_macro_present",
+    "xlsx_external_link_part_count",
+    "xlsx_pivot_part_count",
+    "xlsx_shared_strings_present",
+    "xlsx_calc_chain_present"
+  ],
+  "n_features": 44,
+  "is_active": true,
+  "experimental": true,
+  "report_only": true,
+  "status": "active_report_only",
+  "schema_id": "aaa02834d5186a5d",
+  "feature_schema_id": "aaa02834d5186a5d",
+  "metrics": {
+    "validation": {
+      "accuracy": 0.993689041881813,
+      "balanced_accuracy": 0.8625,
+      "precision": 1.0,
+      "recall": 0.725,
+      "f1": 0.8405797101449275,
+      "macro_f1": 0.9186802560089578,
+      "mcc": 0.8487326676817609,
+      "confusion_matrix": [
+        [
+          1703,
+          0
+        ],
+        [
+          11,
+          29
+        ]
+      ],
+      "samples": 1743,
+      "class_distribution": {
+        "0": 1703,
+        "1": 40
+      },
+      "roc_auc": 0.971873165002936,
+      "pr_auc": 0.8278531067568631,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.275
+    },
+    "test": {
+      "accuracy": 0.9913892078071183,
+      "balanced_accuracy": 0.8491186839012925,
+      "precision": 0.9032258064516129,
+      "recall": 0.7,
+      "f1": 0.7887323943661971,
+      "macro_f1": 0.8921687169604205,
+      "mcc": 0.7910555998446993,
+      "confusion_matrix": [
+        [
+          1699,
+          3
+        ],
+        [
+          12,
+          28
+        ]
+      ],
+      "samples": 1742,
+      "class_distribution": {
+        "0": 1702,
+        "1": 40
+      },
+      "roc_auc": 0.9886016451233842,
+      "pr_auc": 0.8470885580028568,
+      "false_positive_rate": 0.0017626321974148062,
+      "false_negative_rate": 0.3
+    }
+  },
+  "validation_metrics": {
+    "accuracy": 0.993689041881813,
+    "balanced_accuracy": 0.8625,
+    "precision": 1.0,
+    "recall": 0.725,
+    "f1": 0.8405797101449275,
+    "macro_f1": 0.9186802560089578,
+    "mcc": 0.8487326676817609,
+    "confusion_matrix": [
+      [
+        1703,
+        0
+      ],
+      [
+        11,
+        29
+      ]
+    ],
+    "samples": 1743,
+    "class_distribution": {
+      "0": 1703,
+      "1": 40
+    },
+    "roc_auc": 0.971873165002936,
+    "pr_auc": 0.8278531067568631,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.275
+  },
+  "test_metrics": {
+    "accuracy": 0.9913892078071183,
+    "balanced_accuracy": 0.8491186839012925,
+    "precision": 0.9032258064516129,
+    "recall": 0.7,
+    "f1": 0.7887323943661971,
+    "macro_f1": 0.8921687169604205,
+    "mcc": 0.7910555998446993,
+    "confusion_matrix": [
+      [
+        1699,
+        3
+      ],
+      [
+        12,
+        28
+      ]
+    ],
+    "samples": 1742,
+    "class_distribution": {
+      "0": 1702,
+      "1": 40
+    },
+    "roc_auc": 0.9886016451233842,
+    "pr_auc": 0.8470885580028568,
+    "false_positive_rate": 0.0017626321974148062,
+    "false_negative_rate": 0.3
+  },
+  "activation_policy": {
+    "mode": "report_only",
+    "report_only": true
+  },
+  "provenance": {
+    "artifact_sha256": "5838bb072cc5d387e4cca03d9dbf2758ff9489c2273874e63607356a4094dd1a",
+    "feature_schema_sha256": "aaa02834d5186a5d679bc472ef3ad0833d231dc7e883683cf26fe899501d3bb8",
+    "dataset_identity": "97edde71d880b1c96795747e9f6bdf1aa62844813d845ad77ccd1ad587cd049e",
+    "split_fingerprint": "14ff0fd04f1ad578e27770630fc20e0066ab3ee289db94130d75b6d606079c5b",
+    "worst_evidence_class": "C",
+    "training_config": {
+      "algorithm": "LightGBM",
+      "seed": 20261121,
+      "training_duration_seconds": 0.066,
+      "latency": {
+        "p50_ms": 0.7260999991558492,
+        "p95_ms": 0.7958000060170889,
+        "batch_throughput_per_s": 1364.4091150842357
+      },
+      "train_samples": 8130,
+      "validation_samples": 1743,
+      "test_samples": 1742,
+      "selection_policy_version": "2.0.0"
+    },
+    "security": {
+      "malware_executed": false,
+      "dataset_read_only": true,
+      "external_calls": false
+    },
+    "schema_id": "aaa02834d5186a5d",
+    "n_features": 44,
+    "metrics": {
+      "validation_accuracy": {
+        "value": 0.993689041881813,
+        "evidence_class": "C",
+        "scope": "held-out validation split of the route dataset",
+        "note": "computed by the recorded training run; not independently reproduced"
+      },
+      "test_accuracy": {
+        "value": 0.9913892078071183,
+        "evidence_class": "C",
+        "scope": "held-out test split of the route dataset",
+        "note": "computed by the recorded training run; not independently reproduced"
+      }
+    }
+  },
+  "threshold": 0.5
+}
