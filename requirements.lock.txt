@@ -218,7 +218,7 @@ python-magic==0.4.27
 python-multipart==0.0.32
 python-slugify==8.0.4
 PyYAML==6.0.3
-pyzmq==27.1.0
+pyzmq==27.3.0
 rarfile==4.5
 redis==8.0.1
 referencing==0.37.0
