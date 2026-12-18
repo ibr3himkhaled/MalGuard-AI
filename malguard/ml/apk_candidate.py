@@ -36,7 +36,7 @@ def candidate_directories(model_dir: Path | str | None = None) -> tuple[Path, ..
     """Return the production model directory when it exists."""
     from config.settings import settings
 
-    base = Path(model_dir or settings.model_path)
+    base = Path(model_dir or settings.model_path).resolve()
     return (base,) if base.is_dir() else ()
 
 

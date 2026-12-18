@@ -149,7 +149,7 @@ def _apk_artifact_paths() -> tuple[Path | None, Path | None]:
     root = _repo_root()
     candidates: list[Path] = []
     try:
-        candidates.append(Path(settings.model_path))
+        candidates.append(Path(settings.model_path).resolve())
     except Exception:  # pragma: no cover - settings always exposes model_path
         pass
     candidates.append(root / "models")
