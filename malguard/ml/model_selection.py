@@ -789,7 +789,8 @@ class ModelSelectionManager:
         routes (``universal``, ``archive``, ``script``) are excluded. ``apk``
         and ``powershell`` are first-class routes discovered by
         :mod:`malguard.ml.apk_candidate` and
-        :mod:`malguard.ml.powershell_candidate`.
+        :mod:`malguard.ml.powershell_candidate`, both resolved from
+        ``models/``.
         """
         excluded = {"universal", "archive", "script"}
         discovered: set[str] = set(PRODUCTION_ROUTES)
@@ -811,8 +812,7 @@ class ModelSelectionManager:
         Read directly from the model directory (never unpickling artifacts),
         filtered to well-shaped sidecars with matching target_analyzer.
         ``apk`` and ``powershell`` delegate to their reviewed discovery
-        adapters because their artifact/sidecar pairs may live in
-        ``experiments/``.
+        adapters, which read their dedicated pairs from ``models/``.
         """
         if route == "apk":
             from malguard.ml.apk_candidate import discover_apk_candidates

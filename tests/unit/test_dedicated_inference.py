@@ -24,13 +24,11 @@ from malguard.ml.model_selection import PRODUCTION_ROUTES
 
 REPO_ROOT = _repo_root()
 
-APK_ARTIFACT = REPO_ROOT / "experiments" / "apk_candidate_v0.3.0.joblib"
-APK_SIDECAR = REPO_ROOT / "experiments" / "apk_candidate_v0.3.0.json"
-SCRIPT_ARTIFACT = (
-    REPO_ROOT / "experiments" / "exp-009-script-model" / "powershell_candidate_v0.1.0.joblib"
-)
+APK_ARTIFACT = REPO_ROOT / "models" / "apk_candidate_v0.3.0.joblib"
+APK_SIDECAR = REPO_ROOT / "models" / "apk_candidate_v0.3.0.json"
+SCRIPT_ARTIFACT = REPO_ROOT / "models" / "powershell_candidate_v0.1.0.joblib"
 SCRIPT_SIDECAR = (
-    REPO_ROOT / "experiments" / "exp-009-script-model" / "powershell_candidate_v0.1.0.sidecar.json"
+    REPO_ROOT / "models" / "powershell_candidate_v0.1.0.sidecar.json"
 )
 
 
@@ -40,7 +38,7 @@ def _artifacts_present() -> bool:
 
 needs_artifacts = pytest.mark.skipif(
     not _artifacts_present(),
-    reason="dedicated inference artifacts not present under experiments/",
+    reason="dedicated inference artifacts not present under models/",
 )
 
 
@@ -184,7 +182,7 @@ def test_build_capabilities_includes_dedicated_formats():
     # APK is a central route now, so its central selection wins over the
     # dedicated capability overlay; the script format still overlays.
     assert android["ml_state"] == "selected"
-    assert android["ml_candidate"] == "apk_candidate"
+    assert android["ml_candidate"] == "android_candidate_v3.0.0"
     assert android["ml_algorithm"] == "XGBoost"
     assert android["ml_version"] == "0.3.0"
     assert android["static_analysis"] is True
@@ -232,7 +230,10 @@ def test_build_capabilities_preserves_central_routes():
 # Unavailable when artifact missing / unverified
 # ---------------------------------------------------------------------------
 
-def test_apk_capability_unavailable_when_artifact_missing(tmp_path: Path):
+def test_apk_capability_unavailable_when_artifact_missing(tmp_path: Path, monkeypatch):
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "model_dir", str(tmp_path / "missing-models"))
     with patch("malguard.ml.dedicated_inference._repo_root", return_value=tmp_path):
         cap = apk_capability()
         assert cap is not None

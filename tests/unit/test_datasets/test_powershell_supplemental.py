@@ -210,8 +210,8 @@ def test_report_and_json_agree(record: dict) -> None:
 
 
 def test_existing_candidate_unchanged() -> None:
-    if not (ROOT / "experiments" / "exp-009-script-model" / "powershell_candidate_v0.1.0.sidecar.json").is_file():
-        pytest.skip("experiment artifacts not present in clean checkout")
+    if not (ROOT / "models" / "powershell_candidate_v0.1.0.sidecar.json").is_file():
+        pytest.skip("model artifacts not present in clean checkout")
     prov = json.loads(
         (ROOT / "experiments" / "exp-009-script-model" / "provenance.json").read_text(
             encoding="utf-8"
@@ -223,7 +223,7 @@ def test_existing_candidate_unchanged() -> None:
 
     sidecar = json.loads(
         (
-            ROOT / "experiments" / "exp-009-script-model" / "powershell_candidate_v0.1.0.sidecar.json"
+            ROOT / "models" / "powershell_candidate_v0.1.0.sidecar.json"
         ).read_text(encoding="utf-8")
     )
     assert sidecar["version"] == "0.1.0"

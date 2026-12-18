@@ -87,6 +87,11 @@ SIDECAR_KEYS = frozenset(
 #: A leading digit is legal: the 7Z candidate is named ``7z_candidate``.
 _SIDECAR_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_]*_v[0-9][0-9A-Za-z.]*$")
 
+#: Dedicated candidates (APK, PowerShell) live in ``models/`` too, but their
+#: sidecars are validated by their dedicated adapters and are not generic
+#: registry models: they carry no ``provenance.artifact_sha256`` binding.
+_DEDICATED_SIDECAR_NAME = re.compile(r"^(?:apk_candidate|powershell_candidate)_v[0-9]")
+
 #: Rejection reasons, as stable strings. Callers and tests match on these, so they
 #: are part of this module's contract rather than free-form prose.
 NOT_SIDECAR_NAME = "not-a-sidecar-name"
@@ -165,9 +170,14 @@ def is_sidecar_name(path: Path) -> bool:
 
     Checked before the file is opened. This is the rule that makes
     ``experiments/metrics.json`` cheap to ignore rather than expensive to
-    misclassify.
+    misclassify. Dedicated APK/PowerShell sidecars are discovered by their
+    dedicated adapters, not the generic registry.
     """
-    return path.suffix == ".json" and bool(_SIDECAR_NAME.match(path.stem))
+    return (
+        path.suffix == ".json"
+        and not _DEDICATED_SIDECAR_NAME.match(path.name)
+        and bool(_SIDECAR_NAME.match(path.stem))
+    )
 
 
 def read_sidecar(path: Path) -> Mapping[str, Any] | None:

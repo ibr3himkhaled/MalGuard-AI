@@ -1,0 +1,198 @@
+{
+  "name": "rar_lightgbm_unified_candidate",
+  "version": "1.0.0",
+  "model_type": "lightgbm",
+  "target_analyzer": "rar",
+  "feature_names": [
+    "rar_archive_readable",
+    "rar_version_rar5",
+    "rar_entry_count",
+    "rar_directory_count",
+    "rar_file_count",
+    "rar_encrypted_entry_count",
+    "rar_solid_archive",
+    "rar_header_encrypted",
+    "rar_max_compressed_size",
+    "rar_max_declared_size",
+    "rar_total_declared_size_log1p",
+    "rar_total_compressed_size_log1p",
+    "rar_compression_ratio",
+    "rar_recovery_record_present",
+    "rar_duplicate_filename_count",
+    "rar_absolute_path_count",
+    "rar_path_traversal_count",
+    "rar_suspicious_filename_score",
+    "rar_has_executable",
+    "rar_has_script",
+    "rar_limits_truncated",
+    "rar_file_size_log1p"
+  ],
+  "n_features": 22,
+  "is_active": true,
+  "experimental": true,
+  "report_only": true,
+  "status": "active_report_only",
+  "threshold": 0.5,
+  "schema_id": "15fbcb70292d92f2",
+  "feature_schema_id": "15fbcb70292d92f2",
+  "metrics": {
+    "validation": {
+      "accuracy": 0.9830508474576272,
+      "balanced_accuracy": 0.9807692307692308,
+      "precision": 1.0,
+      "recall": 0.9615384615384616,
+      "f1": 0.9803921568627451,
+      "macro_f1": 0.9827333918642083,
+      "mcc": 0.9660527514333968,
+      "confusion_matrix": [
+        [
+          33,
+          0
+        ],
+        [
+          1,
+          25
+        ]
+      ],
+      "samples": 59,
+      "class_distribution": {
+        "0": 33,
+        "1": 26
+      },
+      "roc_auc": 1.0,
+      "pr_auc": 0.9999999999999998,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.038461538461538464
+    },
+    "test": {
+      "accuracy": 0.9924242424242424,
+      "balanced_accuracy": 0.9952380952380953,
+      "precision": 1.0,
+      "recall": 0.9904761904761905,
+      "f1": 0.9952153110047847,
+      "macro_f1": 0.9885167464114832,
+      "mcc": 0.9772932215135468,
+      "confusion_matrix": [
+        [
+          27,
+          0
+        ],
+        [
+          1,
+          104
+        ]
+      ],
+      "samples": 132,
+      "class_distribution": {
+        "0": 27,
+        "1": 105
+      },
+      "roc_auc": 1.0,
+      "pr_auc": 1.0,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.009523809523809525
+    }
+  },
+  "validation_metrics": {
+    "accuracy": 0.9830508474576272,
+    "balanced_accuracy": 0.9807692307692308,
+    "precision": 1.0,
+    "recall": 0.9615384615384616,
+    "f1": 0.9803921568627451,
+    "macro_f1": 0.9827333918642083,
+    "mcc": 0.9660527514333968,
+    "confusion_matrix": [
+      [
+        33,
+        0
+      ],
+      [
+        1,
+        25
+      ]
+    ],
+    "samples": 59,
+    "class_distribution": {
+      "0": 33,
+      "1": 26
+    },
+    "roc_auc": 1.0,
+    "pr_auc": 0.9999999999999998,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.038461538461538464
+  },
+  "test_metrics": {
+    "accuracy": 0.9924242424242424,
+    "balanced_accuracy": 0.9952380952380953,
+    "precision": 1.0,
+    "recall": 0.9904761904761905,
+    "f1": 0.9952153110047847,
+    "macro_f1": 0.9885167464114832,
+    "mcc": 0.9772932215135468,
+    "confusion_matrix": [
+      [
+        27,
+        0
+      ],
+      [
+        1,
+        104
+      ]
+    ],
+    "samples": 132,
+    "class_distribution": {
+      "0": 27,
+      "1": 105
+    },
+    "roc_auc": 1.0,
+    "pr_auc": 1.0,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.009523809523809525
+  },
+  "activation_policy": {
+    "mode": "report_only",
+    "report_only": true
+  },
+  "provenance": {
+    "artifact_sha256": "2c1b5aeb391f222b0693689b7ad917a986804a62d5dc3c5e198f936216edabaa",
+    "schema_id": "15fbcb70292d92f2",
+    "n_features": 22,
+    "feature_schema_sha256": "15fbcb70292d92f284155224d542f8d8e4e0a74f3bb917bfaf19c2fba5fe804a",
+    "dataset_identity": "7fd9bb8991f77036c65685896f0e6a206631ad3171a2f47d2c72322b284205cb",
+    "split_fingerprint": "896be5c93093db522441f93876570b07d6bdd8ac07e6144906acad221ab89904",
+    "worst_evidence_class": "C",
+    "metrics": {
+      "validation_accuracy": {
+        "value": 0.9830508474576272,
+        "evidence_class": "C",
+        "scope": "held-out validation split of the route dataset",
+        "note": "computed by this training run; not independently reproduced"
+      },
+      "test_accuracy": {
+        "value": 0.9924242424242424,
+        "evidence_class": "C",
+        "scope": "held-out test split of the route dataset",
+        "note": "computed by this training run; not independently reproduced"
+      }
+    },
+    "training_config": {
+      "algorithm": "LightGBM",
+      "seed": 20261121,
+      "training_duration_seconds": 0.019,
+      "latency": {
+        "p50_ms": 0.7077000045683235,
+        "p95_ms": 0.7304999890038744,
+        "batch_throughput_per_s": 1415.5523935296467
+      },
+      "train_samples": 158,
+      "validation_samples": 59,
+      "test_samples": 132,
+      "selection_policy_version": "2.0.0"
+    },
+    "security": {
+      "malware_executed": false,
+      "dataset_read_only": true,
+      "external_calls": false
+    }
+  }
+}

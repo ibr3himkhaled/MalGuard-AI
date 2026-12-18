@@ -1,0 +1,640 @@
+{
+  "activation": {
+    "activated_at": "2026-11-19T12:50:47Z",
+    "artifact_sha256": "6294a7b2b6016b9802ebaa726c88d67b12593af75d2792a7c3e1b49c0eeaf6bb",
+    "mode": "report_only",
+    "previous_mode": "report_only",
+    "reason": "Report-only activation after grouped real-world training; enforcement remains disabled regardless of measured metrics"
+  },
+  "activation_policy": {
+    "criteria": {
+      "max_test_fpr": 0.35,
+      "min_benign_primary": 50,
+      "min_groups_per_class": 20,
+      "min_malicious_primary": 100,
+      "min_test_recall": 0.6,
+      "require_no_group_overlap": true,
+      "require_no_sha256_overlap": true
+    },
+    "mode": "report_only",
+    "observed": {
+      "accuracy": 0.7142857142857143,
+      "average_precision": 0.8604788486367434,
+      "benign_count": 9,
+      "brier_score": 0.16256549954414368,
+      "confusion_matrix": [
+        [
+          8,
+          1
+        ],
+        [
+          7,
+          12
+        ]
+      ],
+      "f1": 0.75,
+      "false_negative": 7,
+      "false_negative_rate": 0.3684210526315789,
+      "false_positive": 1,
+      "false_positive_rate": 0.1111111111111111,
+      "malicious_count": 19,
+      "mcc": 0.4873877907780315,
+      "precision": 0.9230769230769231,
+      "recall": 0.631578947368421,
+      "roc_auc": 0.7690058479532164,
+      "sample_count": 28,
+      "threshold": 0.752955973148346,
+      "true_negative": 8,
+      "true_positive": 12
+    },
+    "reasons": [
+      "Report-only activation: no enforcement is enabled regardless of metrics",
+      "Primary corpus is limited to the <=50 MiB production serving envelope"
+    ],
+    "report_only": true
+  },
+  "capability": "msi_malware_detection",
+  "class_names": [
+    "benign",
+    "malicious"
+  ],
+  "contract_schema_id": "dd4ecd27286f45a3",
+  "experimental": true,
+  "feature_names": [
+    "msi_package_readable",
+    "msi_structurally_confirmed",
+    "msi_summary_information_stream_present",
+    "msi_system_stream_count",
+    "msi_stream_count",
+    "msi_storage_count",
+    "msi_duplicate_stream_names",
+    "msi_mangled_string_pool_present",
+    "msi_mangled_table_streams_present",
+    "msi_table_contents_decoded",
+    "msi_window_truncated",
+    "msi_has_property_table",
+    "msi_has_file_table",
+    "msi_has_component_table",
+    "msi_has_directory_table",
+    "msi_has_media_table",
+    "msi_has_binary_table",
+    "msi_has_customaction_table",
+    "msi_has_installexecutesequence_table",
+    "msi_has_installuisequence_table",
+    "msi_has_upgrade_table",
+    "msi_has_condition_table",
+    "msi_has_registry_table",
+    "msi_has_environment_table",
+    "msi_has_icon_table",
+    "msi_has_shortcut_table",
+    "msi_has_progid_table",
+    "msi_has_extension_table",
+    "msi_has_verb_table",
+    "msi_has_msifilehash_table",
+    "msi_has_class_table",
+    "msi_has_mime_table",
+    "msi_has_typelib_table",
+    "msi_has_appid_table",
+    "msi_has_selfreg_table",
+    "msi_has_removefile_table",
+    "msi_has_removefolder_table",
+    "msi_has_inifile_table",
+    "msi_has_removeinifile_table",
+    "msi_has_createfolder_table",
+    "msi_has_featurecomponents_table",
+    "msi_package_properties_attempted",
+    "msi_package_properties_decoded",
+    "msi_package_properties_count",
+    "msi_file_table_attempted",
+    "msi_file_table_decoded",
+    "msi_file_rows_read",
+    "msi_file_rows_decoded",
+    "msi_file_rows_invalid",
+    "msi_file_entries_truncated",
+    "msi_file_extension_count",
+    "msi_file_declared_size_total_log1p",
+    "msi_component_status_decoded",
+    "msi_component_rows_read",
+    "msi_component_references_resolved",
+    "msi_component_references_missing",
+    "msi_media_table_attempted",
+    "msi_media_table_decoded",
+    "msi_media_entries",
+    "msi_embedded_cabinet_declared_count",
+    "msi_custom_action_attempted",
+    "msi_custom_action_decoded",
+    "msi_custom_action_rows",
+    "msi_custom_action_embedded_binary_count",
+    "msi_custom_action_script_count",
+    "msi_custom_action_deferred_count",
+    "msi_custom_action_immediate_count",
+    "msi_install_execute_sequence_present",
+    "msi_install_ui_sequence_present",
+    "msi_registry_rows",
+    "msi_service_install_rows",
+    "msi_service_control_rows",
+    "msi_shortcut_rows",
+    "msi_shortcut_file_table_refs",
+    "msi_feature_rows",
+    "msi_directory_rows",
+    "msi_directory_cycle_count",
+    "msi_upgrade_rows",
+    "msi_launch_condition_rows",
+    "msi_environment_rows",
+    "msi_progid_rows",
+    "msi_extension_rows",
+    "msi_verb_rows",
+    "msi_msifilehash_rows",
+    "msi_class_rows",
+    "msi_mime_rows",
+    "msi_typelib_rows",
+    "msi_appid_rows",
+    "msi_selfreg_rows",
+    "msi_removefile_rows",
+    "msi_removefolder_table_rows",
+    "msi_inifile_rows",
+    "msi_removeinifile_rows",
+    "msi_createfolder_rows",
+    "msi_feature_components_rows",
+    "msi_icon_rows",
+    "msi_consistency_findings"
+  ],
+  "feature_schema": "msi",
+  "feature_schema_id": "dd4ecd27286f45a3",
+  "is_active": true,
+  "label_mapping": {
+    "benign": 0,
+    "malicious": 1
+  },
+  "metrics": {
+    "average_precision": 0.8604788486367434,
+    "false_positive_rate": 0.1111111111111111,
+    "mcc": 0.4873877907780315,
+    "recall": 0.631578947368421,
+    "roc_auc": 0.7690058479532164
+  },
+  "model_type": "xgboost",
+  "n_features": 97,
+  "name": "msi_candidate",
+  "note": "Dedicated MSI candidate trained on verified real-world MSI packages. Scores only packages whose structure resolves to a genuine MSI database; extension alone does not select this model. Active report-only: score and shadow verdict recorded, enforcement withheld.",
+  "provenance": {
+    "artifact_sha256": "6294a7b2b6016b9802ebaa726c88d67b12593af75d2792a7c3e1b49c0eeaf6bb",
+    "contract_schema_id": "dd4ecd27286f45a3",
+    "dataset_identity": "187 verified real-world MSI packages inside the production <=50 MiB envelope (60 benign WinGet / 127 malicious), SHA-256 deduplicated, publisher/family grouped; 79 larger verified samples excluded from fitting and primary metrics",
+    "dataset_manifest_digest": "736a9f31c14f292eecec74f0d04ace41570019818a52c3ba52702376d29272f1",
+    "dataset_scope": {
+      "out_of_envelope_gt_50_mib": 42,
+      "primary_training_and_evaluation": 187,
+      "unrepresentable_streaming_only": 37,
+      "verified_total": 266
+    },
+    "defects": [
+      "metrics are training-time measurements on one small recorded split; not independently reproduced",
+      "benign source (WinGet) and malicious source (MalwareBazaar/external) are perfectly correlated with the label",
+      "only 60 primary benign samples are inside the production <=50 MiB serving envelope",
+      "97-feature contract is low-cardinality: 124 distinct vectors for 187 binaries",
+      "two cross-label feature-vector collisions make some test errors irreducible",
+      "no probability calibration; validation support is 28 samples",
+      "large (>50 MiB) verified samples are outside the production upload cap and were not used for fitting or primary metrics"
+    ],
+    "evaluation_report": {
+      "baselines_on_test": {
+        "logistic_regression_C1_threshold_0_5": {
+          "accuracy": 0.75,
+          "average_precision": 0.8699321571145009,
+          "benign_count": 9,
+          "brier_score": 0.24034128387022327,
+          "confusion_matrix": [
+            [
+              8,
+              1
+            ],
+            [
+              6,
+              13
+            ]
+          ],
+          "f1": 0.7878787878787878,
+          "false_negative": 6,
+          "false_negative_rate": 0.3157894736842105,
+          "false_positive": 1,
+          "false_positive_rate": 0.1111111111111111,
+          "malicious_count": 19,
+          "mcc": 0.5353033790313108,
+          "precision": 0.9285714285714286,
+          "recall": 0.6842105263157895,
+          "roc_auc": 0.7660818713450293,
+          "sample_count": 28,
+          "threshold": 0.5,
+          "true_negative": 8,
+          "true_positive": 13
+        },
+        "majority_all_malicious": {
+          "accuracy": 0.6785714285714286,
+          "confusion_matrix": [
+            [
+              0,
+              9
+            ],
+            [
+              0,
+              19
+            ]
+          ],
+          "f1": 0.8085106382978723,
+          "false_negative_rate": 0.0,
+          "false_positive_rate": 1.0,
+          "mcc": 0.0,
+          "precision": 0.6785714285714286,
+          "recall": 1.0
+        }
+      },
+      "dataset_identity": "187 verified real-world MSI packages inside the production <=50 MiB envelope (60 benign WinGet / 127 malicious), SHA-256 deduplicated, publisher/family grouped; 79 larger verified samples excluded from fitting and primary metrics",
+      "limitations": [
+        "metrics are training-time measurements on one small recorded split; not independently reproduced",
+        "benign source (WinGet) and malicious source (MalwareBazaar/external) are perfectly correlated with the label",
+        "only 60 primary benign samples are inside the production <=50 MiB serving envelope",
+        "97-feature contract is low-cardinality: 124 distinct vectors for 187 binaries",
+        "two cross-label feature-vector collisions make some test errors irreducible",
+        "no probability calibration; validation support is 28 samples",
+        "large (>50 MiB) verified samples are outside the production upload cap and were not used for fitting or primary metrics"
+      ],
+      "scope": "Primary corpus restricted to the <=50 MiB production serving envelope; 79 larger verified samples excluded from fitting and primary metrics (42 truncated/out-of-envelope, 37 unrepresentable).",
+      "split": {
+        "test": {
+          "benign": 9,
+          "benign_group_membership": {
+            "package:Browserpass.BrowserpassNative": 1,
+            "package:GetQuantumDrive.QuantumDrive": 1,
+            "publisher:amebis, d. o. o., kamnik": 4,
+            "publisher:jan joris de dobbeleer": 3
+          },
+          "benign_groups": 4,
+          "bytes": 107662848,
+          "confidence": {
+            "high": 26,
+            "medium": 2
+          },
+          "malicious": 19,
+          "malicious_families": 8,
+          "malicious_family_membership": {
+            "DCRat": 1,
+            "EternidadeStealer": 1,
+            "Loda": 4,
+            "MetaStealer": 3,
+            "Nitol": 1,
+            "Redline": 1,
+            "RemcosRAT": 6,
+            "TrickBot": 2
+          },
+          "total": 28
+        },
+        "train": {
+          "benign": 42,
+          "benign_group_membership": {
+            "package:63BeetleSmurf.PinnyNotes": 1,
+            "package:ANTOrg-Inc.ASCIIEngine": 1,
+            "package:CHMS.Behindyou": 1,
+            "package:CoreFTP.CoreFTP": 2,
+            "package:Eliot.UEExplorer": 1,
+            "package:FleetingClarityStudios.RipShout": 4,
+            "package:Giorgiotani.Peazip": 3,
+            "package:ahadulla.yoz": 1,
+            "package:alsofelix.crabdrop": 1,
+            "package:cuzic.awase": 1,
+            "package:gopass.gopass": 2,
+            "package:herm1t.ReKey": 1,
+            "package:herm1t.TaskbarHider": 1,
+            "package:kimhwan.ScreenRecorder": 1,
+            "publisher:adam gell": 10,
+            "publisher:box, inc.": 1,
+            "publisher:connectwise, llc": 1,
+            "publisher:cool-products": 1,
+            "publisher:famatech corp.": 1,
+            "publisher:microsoft corporation": 3,
+            "publisher:open source developer, dominik reichl": 4
+          },
+          "benign_groups": 21,
+          "bytes": 866159976,
+          "confidence": {
+            "high": 109,
+            "medium": 22
+          },
+          "malicious": 89,
+          "malicious_families": 25,
+          "malicious_family_membership": {
+            "AgentTesla": 2,
+            "Amadey": 5,
+            "Arechclient2": 8,
+            "AsyncRAT": 2,
+            "CobaltStrike": 4,
+            "DarkGate": 3,
+            "FunStealer": 1,
+            "Gh0stRAT": 3,
+            "Gozi": 2,
+            "HijackLoader": 3,
+            "IcedID": 4,
+            "Latrodectus": 4,
+            "Matanbuchus": 8,
+            "PavinLoader": 11,
+            "Pikabot": 4,
+            "RevStealer": 2,
+            "STRRAT": 4,
+            "SalatStealer": 3,
+            "SilverFox": 4,
+            "SnakeKeylogger": 1,
+            "SnappyClient": 5,
+            "Vidar": 2,
+            "WARDENStealer": 1,
+            "XWorm": 2,
+            "ZigClipper": 1
+          },
+          "total": 131
+        },
+        "validation": {
+          "benign": 9,
+          "benign_group_membership": {
+            "package:Cimbali.pympress": 4,
+            "publisher:andekan inc.": 4,
+            "publisher:idrive, inc.": 1
+          },
+          "benign_groups": 3,
+          "bytes": 310804992,
+          "confidence": {
+            "high": 24,
+            "medium": 4
+          },
+          "malicious": 19,
+          "malicious_families": 6,
+          "malicious_family_membership": {
+            "BitRAT": 1,
+            "BumbleBee": 4,
+            "RaccoonStealer": 1,
+            "Stealc": 4,
+            "ValleyRAT": 5,
+            "njrat": 4
+          },
+          "total": 28
+        }
+      },
+      "test": {
+        "accuracy": 0.7142857142857143,
+        "average_precision": 0.8604788486367434,
+        "benign_count": 9,
+        "brier_score": 0.16256549954414368,
+        "confusion_matrix": [
+          [
+            8,
+            1
+          ],
+          [
+            7,
+            12
+          ]
+        ],
+        "f1": 0.75,
+        "false_negative": 7,
+        "false_negative_rate": 0.3684210526315789,
+        "false_positive": 1,
+        "false_positive_rate": 0.1111111111111111,
+        "malicious_count": 19,
+        "mcc": 0.4873877907780315,
+        "precision": 0.9230769230769231,
+        "recall": 0.631578947368421,
+        "roc_auc": 0.7690058479532164,
+        "sample_count": 28,
+        "threshold": 0.752955973148346,
+        "true_negative": 8,
+        "true_positive": 12
+      },
+      "test_confidence_intervals": {
+        "false_positive_rate_wilson_95": [
+          0.019890887638544907,
+          0.434999705576656
+        ],
+        "recall_wilson_95": [
+          0.41039533164803066,
+          0.8085048725486492
+        ],
+        "stratified_bootstrap_95": {
+          "average_precision": [
+            0.7291511052801688,
+            0.9830827067669172
+          ],
+          "false_positive_rate": [
+            0.0,
+            0.3333333333333333
+          ],
+          "mcc": [
+            0.19379591094941798,
+            0.7392960871352163
+          ],
+          "recall": [
+            0.42105263157894735,
+            0.8421052631578947
+          ],
+          "roc_auc": [
+            0.564327485380117,
+            0.9532163742690056
+          ]
+        }
+      },
+      "threshold_selection": {
+        "fpr_cap": 0.1111111111111111,
+        "fpr_cap_met": true,
+        "method": "validation MCC maximisation subject to FPR <= 1/9; if the cap is unreachable, unconstrained validation MCC maximisation",
+        "selected": {
+          "accuracy": 0.8571428571428571,
+          "average_precision": 0.929047619047619,
+          "benign_count": 9,
+          "brier_score": 0.1992352306842804,
+          "confusion_matrix": [
+            [
+              9,
+              0
+            ],
+            [
+              4,
+              15
+            ]
+          ],
+          "f1": 0.8823529411764706,
+          "false_negative": 4,
+          "false_negative_rate": 0.21052631578947367,
+          "false_positive": 0,
+          "false_positive_rate": 0.0,
+          "malicious_count": 19,
+          "mcc": 0.7392960871352163,
+          "precision": 1.0,
+          "recall": 0.7894736842105263,
+          "roc_auc": 0.7894736842105263,
+          "sample_count": 28,
+          "threshold": 0.752955973148346,
+          "true_negative": 9,
+          "true_positive": 15
+        }
+      },
+      "validation": {
+        "accuracy": 0.8571428571428571,
+        "average_precision": 0.929047619047619,
+        "benign_count": 9,
+        "brier_score": 0.1992352306842804,
+        "confusion_matrix": [
+          [
+            9,
+            0
+          ],
+          [
+            4,
+            15
+          ]
+        ],
+        "f1": 0.8823529411764706,
+        "false_negative": 4,
+        "false_negative_rate": 0.21052631578947367,
+        "false_positive": 0,
+        "false_positive_rate": 0.0,
+        "malicious_count": 19,
+        "mcc": 0.7392960871352163,
+        "precision": 1.0,
+        "recall": 0.7894736842105263,
+        "roc_auc": 0.7894736842105263,
+        "sample_count": 28,
+        "threshold": 0.752955973148346,
+        "true_negative": 9,
+        "true_positive": 15
+      },
+      "vector_overlap_sensitivity": {
+        "note": "Two of 28 test samples have a 97-feature vector identical to a training sample.  The novel-subset metrics are the honest generalisation check for unseen structural profiles; they are a subset, not a replacement for the full test result.",
+        "novel_subset_metrics": {
+          "accuracy": 0.6923076923076923,
+          "average_precision": 0.8337618264088853,
+          "benign_count": 9,
+          "brier_score": 0.173772394657135,
+          "confusion_matrix": [
+            [
+              8,
+              1
+            ],
+            [
+              7,
+              10
+            ]
+          ],
+          "f1": 0.7142857142857143,
+          "false_negative": 7,
+          "false_negative_rate": 0.4117647058823529,
+          "false_positive": 1,
+          "false_positive_rate": 0.1111111111111111,
+          "malicious_count": 17,
+          "mcc": 0.45944673816336123,
+          "precision": 0.9090909090909091,
+          "recall": 0.5882352941176471,
+          "roc_auc": 0.7483660130718955,
+          "sample_count": 26,
+          "threshold": 0.752955973148346,
+          "true_negative": 8,
+          "true_positive": 10
+        },
+        "test_samples_vector_novel": 26,
+        "test_samples_with_vector_seen_in_train": 2
+      }
+    },
+    "feature_extractor": "malguard.ml.msi_document_features.extract_msi_ml_features",
+    "feature_schema_sha256": "fa59ae8f5bc4a500d63013dcacb8a60adc35587dd603e37b2988d9bac4078258",
+    "label_sources": {
+      "benign": 60,
+      "malicious": 127,
+      "primary_total": 187
+    },
+    "metrics": {
+      "average_precision": {
+        "evidence": "experiments/msi_candidate/v0.2.0/training/metrics.json",
+        "evidence_class": "C",
+        "scope": "held-out test split (28 samples)",
+        "value": 0.8604788486367434
+      },
+      "false_positive_rate": {
+        "evidence": "experiments/msi_candidate/v0.2.0/training/metrics.json",
+        "evidence_class": "C",
+        "scope": "held-out test split (9 benign samples)",
+        "value": 0.1111111111111111
+      },
+      "mcc": {
+        "evidence": "experiments/msi_candidate/v0.2.0/training/metrics.json",
+        "evidence_class": "C",
+        "note": "training-time evaluation; not independently reproduced",
+        "scope": "held-out test split (28 samples)",
+        "value": 0.4873877907780315
+      },
+      "recall": {
+        "evidence": "experiments/msi_candidate/v0.2.0/training/metrics.json",
+        "evidence_class": "C",
+        "scope": "held-out test split (19 malicious samples)",
+        "value": 0.631578947368421
+      },
+      "roc_auc": {
+        "evidence": "experiments/msi_candidate/v0.2.0/training/metrics.json",
+        "evidence_class": "C",
+        "scope": "held-out test split (28 samples)",
+        "value": 0.7690058479532164
+      }
+    },
+    "n_features": 97,
+    "random_seed": 20261119,
+    "schema_id": "fa59ae8f5bc4a500",
+    "security": "static-only bounded MSI inspection; no member executed",
+    "split_description": "deterministic group-aware 70/15/15; benign groups are publisher entities with package fallback, malicious groups are families; no group or SHA-256 crosses a partition",
+    "test_row_count": 28,
+    "to_reach_a": [
+      "obtain benign MSIs from independent non-WinGet sources",
+      "obtain malicious MSIs from independent non-MalwareBazaar sources",
+      "independently reproduce the recorded split and evaluation in a clean environment",
+      "expand the benign in-envelope corpus beyond 60 samples"
+    ],
+    "trained_at": "2026-11-19T12:35:51Z",
+    "training_config": {
+      "cv_folds": 5,
+      "model_type": "xgboost",
+      "params": {
+        "colsample_bytree": 0.7,
+        "eval_metric": "logloss",
+        "gamma": 1.0,
+        "learning_rate": 0.04,
+        "max_depth": 4,
+        "min_child_weight": 8,
+        "n_estimators": 300,
+        "n_jobs": 4,
+        "objective": "binary:logistic",
+        "random_state": 20261119,
+        "reg_alpha": 1.0,
+        "reg_lambda": 10.0,
+        "scale_pos_weight": 1.0,
+        "subsample": 0.8,
+        "tree_method": "hist"
+      },
+      "seed": 20261119,
+      "selected_candidate": "xgb_regularized",
+      "selected_rounds": 116,
+      "split": "deterministic group-aware 70/15/15; benign publisher groups, malicious family groups",
+      "threshold": 0.752955973148346,
+      "threshold_policy": "validation_mcc_with_fpr_cap"
+    },
+    "worst_evidence_class": "C"
+  },
+  "report_only": true,
+  "routing_contract": {
+    "exclusive": true,
+    "file_type": "msi",
+    "structural_subtype": null,
+    "target_analyzer": "msi"
+  },
+  "status": "active_report_only",
+  "supported_extensions": [
+    ".msi"
+  ],
+  "target_analyzer": "msi",
+  "threshold": 0.752955973148346,
+  "threshold_objective": "validation_mcc_with_fpr_cap",
+  "version": "0.2.0"
+}

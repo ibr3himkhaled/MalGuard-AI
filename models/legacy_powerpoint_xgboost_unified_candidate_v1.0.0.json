@@ -1,0 +1,221 @@
+{
+  "name": "legacy_powerpoint_xgboost_unified_candidate",
+  "version": "1.0.0",
+  "model_type": "xgboost",
+  "target_analyzer": "legacy_powerpoint",
+  "feature_names": [
+    "ppt_cfb_valid",
+    "ppt_stream_count",
+    "ppt_storage_count",
+    "ppt_file_size_log1p",
+    "ppt_has_powerpoint_document_stream",
+    "ppt_has_current_user_stream",
+    "ppt_pictures_stream_count",
+    "ppt_font_stream_count",
+    "ppt_table_stream_count",
+    "ppt_persist_directory_present",
+    "ppt_vba_storage_count",
+    "ppt_vba_stream_markers",
+    "ppt_macros_storage_present",
+    "ppt_project_stream_markers",
+    "ppt_object_storage_count",
+    "ppt_ole_stream_count",
+    "ppt_package_stream_markers",
+    "ppt_embedding_storage_count",
+    "ppt_link_marker_count",
+    "ppt_summary_info_stream_count",
+    "ppt_compobj_present",
+    "ppt_preview_marker_count",
+    "ppt_entropy_mean",
+    "ppt_entropy_max",
+    "ppt_high_entropy_block_ratio",
+    "ppt_printable_ratio",
+    "ppt_mz_marker_count",
+    "ppt_pe_string_markers",
+    "ppt_url_marker_count",
+    "ppt_url_suspicious_count",
+    "ppt_powershell_marker_count",
+    "ppt_cmd_marker_count",
+    "ppt_vbscript_marker_count",
+    "ppt_base64_blob_count",
+    "ppt_ip_literal_count",
+    "ppt_long_numeric_count",
+    "ppt_shell_object_markers",
+    "ppt_registry_markers",
+    "ppt_download_markers",
+    "ppt_xor_hexblob_ratio",
+    "ppt_record_walk_count",
+    "ppt_record_len_anomaly_count",
+    "ppt_record_suspicious_type_count",
+    "ppt_stream_window_entropy",
+    "ppt_dde_marker_count"
+  ],
+  "n_features": 45,
+  "is_active": true,
+  "experimental": true,
+  "report_only": true,
+  "status": "active_report_only",
+  "threshold": 0.5,
+  "schema_id": "b91c916d84c7ea15",
+  "feature_schema_id": "b91c916d84c7ea15",
+  "metrics": {
+    "validation": {
+      "accuracy": 0.9238095238095239,
+      "balanced_accuracy": 0.923494983277592,
+      "precision": 0.9883720930232558,
+      "recall": 0.9239130434782609,
+      "f1": 0.9550561797752809,
+      "macro_f1": 0.8525280898876404,
+      "mcc": 0.7246325351288044,
+      "confusion_matrix": [
+        [
+          12,
+          1
+        ],
+        [
+          7,
+          85
+        ]
+      ],
+      "samples": 105,
+      "class_distribution": {
+        "0": 13,
+        "1": 92
+      },
+      "roc_auc": 0.9728260869565217,
+      "pr_auc": 0.9937866531850353,
+      "false_positive_rate": 0.07692307692307693,
+      "false_negative_rate": 0.07608695652173914
+    },
+    "test": {
+      "accuracy": 0.9528301886792453,
+      "balanced_accuracy": 0.9494949494949495,
+      "precision": 0.9882352941176471,
+      "recall": 0.9545454545454546,
+      "f1": 0.9710982658959537,
+      "macro_f1": 0.9214465688454128,
+      "mcc": 0.8468632569670888,
+      "confusion_matrix": [
+        [
+          17,
+          1
+        ],
+        [
+          4,
+          84
+        ]
+      ],
+      "samples": 106,
+      "class_distribution": {
+        "0": 18,
+        "1": 88
+      },
+      "roc_auc": 0.9829545454545454,
+      "pr_auc": 0.9945436124431517,
+      "false_positive_rate": 0.05555555555555555,
+      "false_negative_rate": 0.045454545454545456
+    }
+  },
+  "validation_metrics": {
+    "accuracy": 0.9238095238095239,
+    "balanced_accuracy": 0.923494983277592,
+    "precision": 0.9883720930232558,
+    "recall": 0.9239130434782609,
+    "f1": 0.9550561797752809,
+    "macro_f1": 0.8525280898876404,
+    "mcc": 0.7246325351288044,
+    "confusion_matrix": [
+      [
+        12,
+        1
+      ],
+      [
+        7,
+        85
+      ]
+    ],
+    "samples": 105,
+    "class_distribution": {
+      "0": 13,
+      "1": 92
+    },
+    "roc_auc": 0.9728260869565217,
+    "pr_auc": 0.9937866531850353,
+    "false_positive_rate": 0.07692307692307693,
+    "false_negative_rate": 0.07608695652173914
+  },
+  "test_metrics": {
+    "accuracy": 0.9528301886792453,
+    "balanced_accuracy": 0.9494949494949495,
+    "precision": 0.9882352941176471,
+    "recall": 0.9545454545454546,
+    "f1": 0.9710982658959537,
+    "macro_f1": 0.9214465688454128,
+    "mcc": 0.8468632569670888,
+    "confusion_matrix": [
+      [
+        17,
+        1
+      ],
+      [
+        4,
+        84
+      ]
+    ],
+    "samples": 106,
+    "class_distribution": {
+      "0": 18,
+      "1": 88
+    },
+    "roc_auc": 0.9829545454545454,
+    "pr_auc": 0.9945436124431517,
+    "false_positive_rate": 0.05555555555555555,
+    "false_negative_rate": 0.045454545454545456
+  },
+  "activation_policy": {
+    "mode": "report_only",
+    "report_only": true
+  },
+  "provenance": {
+    "artifact_sha256": "f3a26297fc74a8c6027efb5f4a1af61dfeed1434a91a208a4074d9f912db035c",
+    "feature_schema_sha256": "b91c916d84c7ea1568cc006d4c796aa07fc05560707331c3f2b1008559bb0a6e",
+    "dataset_identity": "08b97a9db2abeaaf0e070dc886cdc724ceec6bc8ce0cdb8d2562c5462c72e625",
+    "split_fingerprint": "be271d2ff19f571b42acc6c69070768e3a37b197bce292cda938dcb9b396c05a",
+    "worst_evidence_class": "C",
+    "training_config": {
+      "algorithm": "XGBoost",
+      "seed": 20261121,
+      "training_duration_seconds": 0.037,
+      "latency": {
+        "p50_ms": 0.22400000307243317,
+        "p95_ms": 0.31040000612847507,
+        "batch_throughput_per_s": 4222.081477073275
+      },
+      "train_samples": 489,
+      "validation_samples": 105,
+      "test_samples": 106,
+      "selection_policy_version": "2.0.0"
+    },
+    "security": {
+      "malware_executed": false,
+      "dataset_read_only": true,
+      "external_calls": false
+    },
+    "schema_id": "b91c916d84c7ea15",
+    "n_features": 45,
+    "metrics": {
+      "validation_accuracy": {
+        "value": 0.9238095238095239,
+        "evidence_class": "C",
+        "scope": "held-out validation split of the route dataset",
+        "note": "computed by the recorded training run; not independently reproduced"
+      },
+      "test_accuracy": {
+        "value": 0.9528301886792453,
+        "evidence_class": "C",
+        "scope": "held-out test split of the route dataset",
+        "note": "computed by the recorded training run; not independently reproduced"
+      }
+    }
+  }
+}

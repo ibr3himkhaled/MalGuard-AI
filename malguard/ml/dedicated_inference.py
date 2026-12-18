@@ -143,21 +143,27 @@ def _enforcement_mode(sidecar: dict[str, Any]) -> str:
 
 
 def _apk_artifact_paths() -> tuple[Path | None, Path | None]:
-    """Locate the APK artifact and sidecar, or ``(None, None)``."""
+    """Locate the APK artifact and sidecar in the model directory."""
+    from config.settings import settings
+
     root = _repo_root()
-    candidates = [
-        # The shipped artifacts live directly under ``experiments/``; the
-        # versioned subdirectories are kept for older layouts.
-        root / "experiments",
-        root / "experiments" / "apk_candidate" / "v030",
-    ]
-    # Deduplicate while preserving order.
+    candidates: list[Path] = []
+    try:
+        candidates.append(Path(settings.model_path).resolve())
+    except Exception:  # pragma: no cover - settings always exposes model_path
+        pass
+    candidates.append(root / "models")
+
     seen: set[Path] = set()
     unique: list[Path] = []
-    for c in candidates:
-        if c not in seen:
-            seen.add(c)
-            unique.append(c)
+    for candidate in candidates:
+        try:
+            key = candidate.resolve()
+        except OSError:
+            key = candidate
+        if key not in seen:
+            seen.add(key)
+            unique.append(candidate)
 
     for candidate in unique:
         art = candidate / _APK_ARTIFACT_NAME

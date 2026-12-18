@@ -2,10 +2,9 @@
 
 The fixtures are synthetic ZIP packages built in memory and written to
 ``tmp_path``; no real document is used and nothing in a fixture is ever
-"opened" by Office code. Every test drives the real seams: the signature-first
-detector decides the family, the analyzer measures the package structure, the
-risk engine scores the honest factors, and the ML machinery is asserted to
-refuse rather than guess.
+"opened" by Office code. The analyzer remains static and the application may
+route confirmed subtypes to separate report-only ML candidates; neither path
+turns a model prediction into an enforced verdict.
 """
 
 from __future__ import annotations
@@ -303,15 +302,20 @@ class TestFrontOfHouse:
         # static-analysis capability, so the planned group is gone entirely.
         assert "Planned (not analysable yet)" not in dict(UPLOAD_TYPE_GROUPS)
 
-    def test_ui_states_static_available_and_ml_unavailable(self, client) -> None:
+    def test_ui_states_static_analysis_and_lists_subtype_specific_ml_routes(
+        self, client
+    ) -> None:
         html = client.get("/dashboard/upload").text
         assert "Office documents (static analysis)" in html
         assert "static package analysis" in html or "analysed statically" in html
-        # A format whose route exists but has no trustworthy candidate states
-        # the same fact with the longer wording; both are truthful.
-        assert (
-            "ML classification is unavailable" in html
-            or "no ML candidate has trustworthy evaluation evidence" in html
-        )
         for ext in OOXML_EXTENSIONS:
             assert ext in html
+        for route in (
+            "docx_ooxml",
+            "docm_ooxml",
+            "xlsx_ooxml",
+            "xlsm_ooxml",
+            "powerpoint_ooxml",
+        ):
+            assert f'data-ml-route="{route}"' in html
+        assert "report-only" in html

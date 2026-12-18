@@ -284,8 +284,8 @@ class TestAIRouting:
     """
 
     @requires_model_artifacts(
-        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.joblib",
-        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.sidecar.json",
+        "models/powershell_candidate_v0.1.0.joblib",
+        "models/powershell_candidate_v0.1.0.sidecar.json",
     )
     def test_powershell_eligible(self):
         svc = ScriptInferenceService()
@@ -398,8 +398,8 @@ class TestModelNotCalled:
             assert result.ai_scored is False
 
     @requires_model_artifacts(
-        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.joblib",
-        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.sidecar.json",
+        "models/powershell_candidate_v0.1.0.joblib",
+        "models/powershell_candidate_v0.1.0.sidecar.json",
     )
     def test_model_is_called_for_powershell(self):
         """The PowerShell AI model is ACTIVE, so eligible PowerShell content

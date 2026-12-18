@@ -1,0 +1,264 @@
+{
+  "name": "legacy_word_lightgbm_unified_candidate",
+  "version": "1.0.0",
+  "model_type": "lightgbm",
+  "target_analyzer": "legacy_word",
+  "feature_names": [
+    "size_bytes_log1p",
+    "entropy_full",
+    "entropy_head_4096",
+    "null_byte_ratio",
+    "printable_ratio",
+    "high_byte_ratio",
+    "alpha_ratio",
+    "digit_ratio",
+    "whitespace_ratio",
+    "mean_byte",
+    "has_zip_magic",
+    "has_ole_magic",
+    "has_pdf_magic",
+    "has_rtf_magic",
+    "zip_entries_count_log1p",
+    "zip_file_entries_count_log1p",
+    "zip_compressed_bytes_log1p",
+    "zip_uncompressed_bytes_log1p",
+    "zip_mean_compression_ratio",
+    "zip_content_types_present",
+    "zip_rels_present",
+    "zip_xml_entry_count_log1p",
+    "zip_media_entry_count_log1p",
+    "zip_embedded_object_count_log1p",
+    "zip_vba_project_present",
+    "ole_worddocument_marker",
+    "ole_workbook_marker",
+    "ole_powerpoint_marker",
+    "ole_vba_marker",
+    "pdf_object_count_log1p",
+    "pdf_stream_count_log1p",
+    "pdf_javascript_marker",
+    "pdf_embedded_file_marker",
+    "pdf_openaction_marker",
+    "pdf_encrypt_marker",
+    "macro_vba_present_anywhere",
+    "ole_encrypted_package_marker",
+    "xml_declaration_present",
+    "url_http_token_count_log1p",
+    "url_hxxp_token_count_log1p",
+    "ipv4_literal_token_count_log1p",
+    "powershell_token_count_log1p",
+    "shell_binary_token_count_log1p",
+    "activex_scripting_token_count_log1p",
+    "javascript_scheme_token_count_log1p",
+    "windows_path_token_count_log1p",
+    "hex_escape_token_count_log1p",
+    "base64_long_token_count_log1p",
+    "high_entropy_block_ratio",
+    "long_numeric_token_count_log1p",
+    "embedded_mz_magic_count_log1p",
+    "embedded_ole_magic_count_log1p",
+    "embedded_zip_magic_count_log1p",
+    "embedded_elf_magic_count_log1p",
+    "vba_keyword_token_count_log1p",
+    "ole_stream_dir_count_log1p",
+    "ole_storage_dir_count_log1p",
+    "ole_macro_stream_count_log1p",
+    "ole_mbd_stream_count_log1p",
+    "ole_object_pool_stream_present",
+    "ole_embedding_storage_count_log1p",
+    "ole_current_user_stream_present",
+    "ooxml_embedding_entry_count_log1p",
+    "ooxml_activex_entry_count_log1p",
+    "ooxml_vba_project_entry_count_log1p",
+    "ooxml_macro_bin_entry_count_log1p",
+    "ooxml_ole_object_entry_count_log1p",
+    "ooxml_rels_entry_count_log1p",
+    "ooxml_custom_xml_entry_count_log1p",
+    "ooxml_webextension_entry_count_log1p",
+    "ooxml_external_relation_token_count_log1p",
+    "pdf_javascript_token_count_log1p",
+    "pdf_openaction_token_count_log1p",
+    "pdf_aa_token_count_log1p",
+    "pdf_launch_token_count_log1p",
+    "pdf_uri_token_count_log1p",
+    "pdf_embedded_file_token_count_log1p",
+    "pdf_acroform_token_count_log1p",
+    "pdf_xfa_token_count_log1p",
+    "pdf_richmedia_token_count_log1p",
+    "pdf_objstm_token_count_log1p",
+    "pdf_xref_stream_token_count_log1p",
+    "rtf_object_token_count_log1p",
+    "rtf_objdata_token_count_log1p",
+    "rtf_hex_escape_token_count_log1p",
+    "rtf_field_hyperlink_token_count_log1p",
+    "xml_external_entity_token_count_log1p",
+    "dde_auto_token_count_log1p"
+  ],
+  "n_features": 88,
+  "is_active": true,
+  "experimental": true,
+  "report_only": true,
+  "status": "active_report_only",
+  "threshold": 0.5,
+  "schema_id": "ef9232afac8ba899",
+  "feature_schema_id": "ef9232afac8ba899",
+  "metrics": {
+    "validation": {
+      "accuracy": 1.0,
+      "balanced_accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "macro_f1": 1.0,
+      "mcc": 1.0,
+      "confusion_matrix": [
+        [
+          224,
+          0
+        ],
+        [
+          0,
+          226
+        ]
+      ],
+      "samples": 450,
+      "class_distribution": {
+        "0": 224,
+        "1": 226
+      },
+      "roc_auc": 1.0,
+      "pr_auc": 1.0,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.0
+    },
+    "test": {
+      "accuracy": 0.9955555555555555,
+      "balanced_accuracy": 0.9957805907172996,
+      "precision": 1.0,
+      "recall": 0.9915611814345991,
+      "f1": 0.9957627118644068,
+      "macro_f1": 0.9955449073340725,
+      "mcc": 0.9911293338868654,
+      "confusion_matrix": [
+        [
+          213,
+          0
+        ],
+        [
+          2,
+          235
+        ]
+      ],
+      "samples": 450,
+      "class_distribution": {
+        "0": 213,
+        "1": 237
+      },
+      "roc_auc": 0.9999009528337395,
+      "pr_auc": 0.9999121648959657,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.008438818565400843
+    }
+  },
+  "validation_metrics": {
+    "accuracy": 1.0,
+    "balanced_accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "macro_f1": 1.0,
+    "mcc": 1.0,
+    "confusion_matrix": [
+      [
+        224,
+        0
+      ],
+      [
+        0,
+        226
+      ]
+    ],
+    "samples": 450,
+    "class_distribution": {
+      "0": 224,
+      "1": 226
+    },
+    "roc_auc": 1.0,
+    "pr_auc": 1.0,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.0
+  },
+  "test_metrics": {
+    "accuracy": 0.9955555555555555,
+    "balanced_accuracy": 0.9957805907172996,
+    "precision": 1.0,
+    "recall": 0.9915611814345991,
+    "f1": 0.9957627118644068,
+    "macro_f1": 0.9955449073340725,
+    "mcc": 0.9911293338868654,
+    "confusion_matrix": [
+      [
+        213,
+        0
+      ],
+      [
+        2,
+        235
+      ]
+    ],
+    "samples": 450,
+    "class_distribution": {
+      "0": 213,
+      "1": 237
+    },
+    "roc_auc": 0.9999009528337395,
+    "pr_auc": 0.9999121648959657,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.008438818565400843
+  },
+  "activation_policy": {
+    "mode": "report_only",
+    "report_only": true
+  },
+  "provenance": {
+    "artifact_sha256": "5e8c9c1fab022168721aaf2903fd078f69b53c24a0867838524370e89fbadc29",
+    "feature_schema_sha256": "ef9232afac8ba89938e7110accb52dbf7de6933f53e9ec9018ac18579c88cebf",
+    "dataset_identity": "aeabeaf703ea94c5b8bf9f2019e5de45cd589c1b2f5596ef7e5deacd859b3639",
+    "split_fingerprint": "f246a5a26828114788a956fc69fb7e45a7af5e15043dc30f75c9199294a5f445",
+    "worst_evidence_class": "C",
+    "training_config": {
+      "algorithm": "LightGBM",
+      "seed": 20261121,
+      "training_duration_seconds": 0.057,
+      "latency": {
+        "p50_ms": 0.7219999970402569,
+        "p95_ms": 0.778300003730692,
+        "batch_throughput_per_s": 1373.7584657985324
+      },
+      "train_samples": 2100,
+      "validation_samples": 450,
+      "test_samples": 450,
+      "selection_policy_version": "2.0.0"
+    },
+    "security": {
+      "malware_executed": false,
+      "dataset_read_only": true,
+      "external_calls": false
+    },
+    "schema_id": "ef9232afac8ba899",
+    "n_features": 88,
+    "metrics": {
+      "validation_accuracy": {
+        "value": 1.0,
+        "evidence_class": "C",
+        "scope": "held-out validation split of the route dataset",
+        "note": "computed by the recorded training run; not independently reproduced"
+      },
+      "test_accuracy": {
+        "value": 0.9955555555555555,
+        "evidence_class": "C",
+        "scope": "held-out test split of the route dataset",
+        "note": "computed by the recorded training run; not independently reproduced"
+      }
+    }
+  }
+}

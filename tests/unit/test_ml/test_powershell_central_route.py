@@ -31,21 +31,9 @@ from malguard.ml.verification import load_manifest
 from tests.conftest import requires_model_artifacts
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-_EXPERIMENT_DIR = REPO_ROOT / "experiments" / "exp-009-script-model"
-#: The reviewed release is normally staged as the versioned name; a clean
-#: checkout carries the byte-identical tracked experiment artifact instead.
-ARTIFACT = next(
-    (
-        path
-        for path in (
-            _EXPERIMENT_DIR / "powershell_candidate_v0.1.0.joblib",
-            _EXPERIMENT_DIR / "exp-009-script-model.joblib",
-        )
-        if path.is_file()
-    ),
-    _EXPERIMENT_DIR / "powershell_candidate_v0.1.0.joblib",
-)
-SIDECAR = _EXPERIMENT_DIR / "powershell_candidate_v0.1.0.sidecar.json"
+_MODEL_DIR = REPO_ROOT / "models"
+ARTIFACT = _MODEL_DIR / "powershell_candidate_v0.1.0.joblib"
+SIDECAR = _MODEL_DIR / "powershell_candidate_v0.1.0.sidecar.json"
 
 needs_candidate = pytest.mark.skipif(
     not (ARTIFACT.is_file() and SIDECAR.is_file()),
@@ -104,9 +92,9 @@ def test_reviewed_candidate_is_discovered_with_its_contract() -> None:
 def test_discovery_accepts_the_tracked_identical_experiment_artifact(
     tmp_path: Path,
 ) -> None:
-    """A clean checkout carries the same bytes under the experiment's name."""
+    """A legacy isolated layout with the experiment filename is still accepted."""
     shutil.copy2(
-        REPO_ROOT / "experiments" / "exp-009-script-model" / "exp-009-script-model.joblib",
+        REPO_ROOT / "models" / "powershell_candidate_v0.1.0.joblib",
         tmp_path / "exp-009-script-model.joblib",
     )
     shutil.copy2(SIDECAR, tmp_path / SIDECAR.name)

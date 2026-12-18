@@ -49,8 +49,8 @@ if getattr(sys, "frozen", False):
 else:
     _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 
-#: Default location of the experimental script candidate artifacts.
-DEFAULT_ARTIFACT_DIR = _PACKAGE_ROOT / "experiments" / "exp-009-script-model"
+#: Default location of the active script candidate artifacts in models/.
+DEFAULT_ARTIFACT_DIR = _PACKAGE_ROOT / "models"
 
 #: Artifact filename beside the sidecar.
 ARTIFACT_NAME = "powershell_candidate_v0.1.0.joblib"
@@ -187,8 +187,8 @@ def _load_script_model(
     """Load a PowerShell candidate model, sidecar and threshold.
 
     ``artifact_path``/``sidecar_path`` let the caller serve the exact candidate
-    the central selection resolved; the defaults keep the historical
-    ``experiments/exp-009-script-model`` location for direct callers.
+    the central selection resolved; the defaults keep the
+    ``models/`` location for direct callers.
 
     Returns ``(model, sidecar, threshold)``. The model is the XGBClassifier
     stored under the ``estimator`` key of the joblib payload. Raises
@@ -303,7 +303,7 @@ class ScriptInferenceService:
     threshold: float = field(default=0.5, init=False)
     _loaded: bool = field(default=False, init=False)
     #: Exact candidate resolved by central selection. ``None`` keeps the
-    #: historical experiments/ location for direct callers.
+    #: default models/ location for direct callers.
     artifact_path: Path | None = None
     sidecar_path: Path | None = None
     expected_sha256: str | None = None

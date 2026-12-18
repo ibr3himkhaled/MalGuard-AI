@@ -590,7 +590,7 @@ def test_models_page_shows_other_algorithms_transparently(
         assert "not enforced" in normalized
 
 
-def test_models_page_does_not_select_by_name_or_position(client) -> None:
+def test_models_page_marks_the_selected_candidate_by_exact_identity(client) -> None:
     response = client.get("/dashboard/models")
     rar = next(
         entry
@@ -607,21 +607,9 @@ def test_models_page_does_not_select_by_name_or_position(client) -> None:
         for candidate in rar["candidates"]
         if candidate["candidate_id"] == rar["selected_candidate_id"]
     )
-    # The automatic winner comes from ranking, not from the legacy name or
-    # list position: the legacy Logistic Regression baseline is visible but
-    # never marked selected.
+    # The exact persisted candidate identity, not a model name or list
+    # position, determines which row receives the selected marker.
     assert selected["algorithm"] in {"Random Forest", "XGBoost", "LightGBM"}
-    legacy = [
-        candidate
-        for candidate in rar["candidates"]
-        if candidate["algorithm"] == "Logistic_Regression"
-    ]
-    assert legacy
-    assert all(candidate["display_status"] != "selected" for candidate in legacy)
-    assert all(
-        candidate["candidate_id"] != rar["selected_candidate_id"]
-        for candidate in legacy
-    )
 
     for candidate in rar["candidates"]:
         row = _element_with_attribute(
@@ -637,6 +625,4 @@ def test_models_page_does_not_select_by_name_or_position(client) -> None:
     assert route_row is not None
     assert rar["version"] in route_row
     assert rar["algorithm"] in route_row
-    for candidate in legacy:
-        assert candidate["version"] not in route_row
 

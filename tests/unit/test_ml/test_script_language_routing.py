@@ -130,8 +130,8 @@ class TestLanguageEligibility:
     """The PowerShell model must only score PowerShell content."""
 
     @requires_model_artifacts(
-        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.joblib",
-        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.sidecar.json",
+        "models/powershell_candidate_v0.1.0.joblib",
+        "models/powershell_candidate_v0.1.0.sidecar.json",
     )
     def test_valid_powershell_is_eligible(self):
         """Confirmed PowerShell content is eligible for AI inference."""
@@ -149,8 +149,8 @@ class TestLanguageEligibility:
             path.unlink()
 
     @requires_model_artifacts(
-        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.joblib",
-        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.sidecar.json",
+        "models/powershell_candidate_v0.1.0.joblib",
+        "models/powershell_candidate_v0.1.0.sidecar.json",
     )
     def test_simple_powershell_is_eligible(self):
         """Simple PowerShell with few cmdlets is still eligible."""
@@ -165,8 +165,8 @@ class TestLanguageEligibility:
             path.unlink()
 
     @requires_model_artifacts(
-        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.joblib",
-        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.sidecar.json",
+        "models/powershell_candidate_v0.1.0.joblib",
+        "models/powershell_candidate_v0.1.0.sidecar.json",
     )
     def test_powershell_pipeline_is_eligible(self):
         """PowerShell with pipelines is eligible."""
@@ -392,8 +392,8 @@ class TestModelPredictionNotCalled:
             path.unlink()
 
     @requires_model_artifacts(
-        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.joblib",
-        "experiments/exp-009-script-model/powershell_candidate_v0.1.0.sidecar.json",
+        "models/powershell_candidate_v0.1.0.joblib",
+        "models/powershell_candidate_v0.1.0.sidecar.json",
     )
     def test_model_is_called_for_powershell(self):
         """PowerShell content does reach the model."""

@@ -1,8 +1,7 @@
 """Central discovery of the dedicated PowerShell candidate.
 
-The reviewed ``powershell_candidate v0.1.0`` pair is staged in
-``experiments/exp-009-script-model`` (or in the configured experimental root of
-a deployment).  The artifact is an XGBoost classifier over the dedicated
+The reviewed ``powershell_candidate v0.1.0`` pair lives in the production model
+directory (``models/``). The artifact is an XGBoost classifier over the dedicated
 55-feature script contract, so it is presented to
 :class:`~malguard.ml.model_selection.ModelSelectionManager` as the first-class
 ``powershell`` route rather than the legacy ``script`` analyzer family name.
@@ -51,33 +50,11 @@ def _sha256_file(path: Path) -> str | None:
 
 
 def candidate_directories(model_dir: Path | str | None = None) -> tuple[Path, ...]:
-    """Where a PowerShell candidate sidecar/artifact may live, most-specific first."""
+    """Return the production model directory when it exists."""
     from config.settings import settings
 
-    base = Path(model_dir or settings.model_path)
-    directories: list[Path] = [base]
-    try:
-        from malguard.ml.registry.model_registry import resolve_experimental_root
-
-        experimental = resolve_experimental_root(base)
-    except (OSError, ValueError):
-        experimental = None
-    if experimental is not None:
-        directories.extend([experimental, experimental / "exp-009-script-model"])
-    # Only the deployment's own directories may fall back to the repository
-    # checkout layout; an explicit temporary directory must not discover the
-    # real reviewed pair.
-    root = Path(__file__).resolve().parents[2]
-    try:
-        is_deployment_dir = base.resolve() in {
-            Path(settings.model_path).resolve(),
-            (root / "models").resolve(),
-        }
-    except OSError:
-        is_deployment_dir = False
-    if is_deployment_dir:
-        directories.append(root / "experiments" / "exp-009-script-model")
-    return tuple(dict.fromkeys(path for path in directories if path.is_dir()))
+    base = Path(model_dir or settings.model_path).resolve()
+    return (base,) if base.is_dir() else ()
 
 
 def _read_sidecar(path: Path) -> dict[str, Any] | None:
@@ -191,10 +168,9 @@ def discover_powershell_candidates(
             key = (name, version)
             if key in seen:
                 continue
-            # The reviewed release is staged as `<name>_v<version>.joblib`. A
-            # clean checkout also carries the byte-identical experiment artifact
-            # under the experiment directory's own name; accept it only because
-            # the pinned digest below proves it is the same model.
+            # The reviewed release is stored as `<name>_v<version>.joblib`.
+            # Keep accepting the historical experiment filename only for legacy
+            # isolated layouts; the reviewed digest below still pins the model.
             artifact_path = next(
                 (
                     candidate

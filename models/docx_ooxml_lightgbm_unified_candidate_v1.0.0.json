@@ -1,0 +1,219 @@
+{
+  "name": "docx_ooxml_lightgbm_unified_candidate",
+  "version": "1.0.0",
+  "model_type": "lightgbm",
+  "target_analyzer": "docx_ooxml",
+  "feature_names": [
+    "docx_package_readable",
+    "docx_content_types_present",
+    "docx_content_types_readable",
+    "docx_root_part_present",
+    "docx_entry_count_log1p",
+    "docx_file_count_log1p",
+    "docx_directory_count",
+    "docx_total_uncompressed_log1p",
+    "docx_raw_size_log1p",
+    "docx_uncompressed_to_raw_log1p_ratio",
+    "docx_max_member_compression_ratio",
+    "docx_xml_part_count_log1p",
+    "docx_relationships_parsed",
+    "docx_relationship_count_log1p",
+    "docx_external_relationship_count_log1p",
+    "docx_embedded_object_count",
+    "docx_active_x_count",
+    "docx_executable_member_count",
+    "docx_encrypted_member_count",
+    "docx_unreadable_member_count",
+    "docx_unsafe_path_count",
+    "docx_xml_parse_warning_count",
+    "docx_limits_truncated",
+    "docx_theme_part_count",
+    "docx_media_part_count_log1p",
+    "docx_comments_part_count",
+    "docx_custom_xml_part_count",
+    "docx_core_props_present",
+    "docx_app_props_present",
+    "docx_macro_enabled_content_type",
+    "docx_has_vba_project",
+    "docx_macro_part_count",
+    "docx_vba_project_part_count",
+    "docx_vba_data_part_count",
+    "docx_word_part_count_log1p",
+    "docx_word_document_xml_present",
+    "docx_word_styles_present",
+    "docx_word_settings_present",
+    "docx_word_font_table_present",
+    "docx_word_numbering_present",
+    "docx_word_footnotes_present",
+    "docx_word_endnotes_present",
+    "docx_header_footer_part_count"
+  ],
+  "n_features": 43,
+  "is_active": true,
+  "experimental": true,
+  "report_only": true,
+  "status": "active_report_only",
+  "schema_id": "6ac3925d812abf04",
+  "feature_schema_id": "6ac3925d812abf04",
+  "metrics": {
+    "validation": {
+      "accuracy": 0.9959893048128342,
+      "balanced_accuracy": 0.7493279569892473,
+      "precision": 0.6666666666666666,
+      "recall": 0.5,
+      "f1": 0.5714285714285714,
+      "macro_f1": 0.7847068982058908,
+      "mcc": 0.5754116807913182,
+      "confusion_matrix": [
+        [
+          743,
+          1
+        ],
+        [
+          2,
+          2
+        ]
+      ],
+      "samples": 748,
+      "class_distribution": {
+        "0": 744,
+        "1": 4
+      },
+      "roc_auc": 0.9679099462365591,
+      "pr_auc": 0.5351214574898786,
+      "false_positive_rate": 0.0013440860215053765,
+      "false_negative_rate": 0.5
+    },
+    "test": {
+      "accuracy": 0.9919786096256684,
+      "balanced_accuracy": 0.7473118279569892,
+      "precision": 0.3333333333333333,
+      "recall": 0.5,
+      "f1": 0.4,
+      "macro_f1": 0.6979811574697175,
+      "mcc": 0.4044024413501244,
+      "confusion_matrix": [
+        [
+          740,
+          4
+        ],
+        [
+          2,
+          2
+        ]
+      ],
+      "samples": 748,
+      "class_distribution": {
+        "0": 744,
+        "1": 4
+      },
+      "roc_auc": 0.9368279569892474,
+      "pr_auc": 0.5990975935828877,
+      "false_positive_rate": 0.005376344086021506,
+      "false_negative_rate": 0.5
+    }
+  },
+  "validation_metrics": {
+    "accuracy": 0.9959893048128342,
+    "balanced_accuracy": 0.7493279569892473,
+    "precision": 0.6666666666666666,
+    "recall": 0.5,
+    "f1": 0.5714285714285714,
+    "macro_f1": 0.7847068982058908,
+    "mcc": 0.5754116807913182,
+    "confusion_matrix": [
+      [
+        743,
+        1
+      ],
+      [
+        2,
+        2
+      ]
+    ],
+    "samples": 748,
+    "class_distribution": {
+      "0": 744,
+      "1": 4
+    },
+    "roc_auc": 0.9679099462365591,
+    "pr_auc": 0.5351214574898786,
+    "false_positive_rate": 0.0013440860215053765,
+    "false_negative_rate": 0.5
+  },
+  "test_metrics": {
+    "accuracy": 0.9919786096256684,
+    "balanced_accuracy": 0.7473118279569892,
+    "precision": 0.3333333333333333,
+    "recall": 0.5,
+    "f1": 0.4,
+    "macro_f1": 0.6979811574697175,
+    "mcc": 0.4044024413501244,
+    "confusion_matrix": [
+      [
+        740,
+        4
+      ],
+      [
+        2,
+        2
+      ]
+    ],
+    "samples": 748,
+    "class_distribution": {
+      "0": 744,
+      "1": 4
+    },
+    "roc_auc": 0.9368279569892474,
+    "pr_auc": 0.5990975935828877,
+    "false_positive_rate": 0.005376344086021506,
+    "false_negative_rate": 0.5
+  },
+  "activation_policy": {
+    "mode": "report_only",
+    "report_only": true
+  },
+  "provenance": {
+    "artifact_sha256": "a315835292c5682263e49b2c2f06f8d4cdecaa89b2d7cef56d8d831585562175",
+    "feature_schema_sha256": "6ac3925d812abf04c9d1428b0fd12097275561078510b17f771f34199d47705d",
+    "dataset_identity": "41413ef6f131b7eb7675336dc9e787a9b4b01dd33efc2a034f530c3177281467",
+    "split_fingerprint": "4c35bced2206ff806b0c16df29bbdebef4d7a3d8573b9ed942cd60c7faa72221",
+    "worst_evidence_class": "C",
+    "training_config": {
+      "algorithm": "LightGBM",
+      "seed": 20261121,
+      "training_duration_seconds": 0.067,
+      "latency": {
+        "p50_ms": 0.7290999928954989,
+        "p95_ms": 0.7603999983984977,
+        "batch_throughput_per_s": 1365.45241706955
+      },
+      "train_samples": 9836,
+      "validation_samples": 748,
+      "test_samples": 748,
+      "selection_policy_version": "2.0.0"
+    },
+    "security": {
+      "malware_executed": false,
+      "dataset_read_only": true,
+      "external_calls": false
+    },
+    "schema_id": "6ac3925d812abf04",
+    "n_features": 43,
+    "metrics": {
+      "validation_accuracy": {
+        "value": 0.9959893048128342,
+        "evidence_class": "C",
+        "scope": "held-out validation split of the route dataset",
+        "note": "computed by the recorded training run; not independently reproduced"
+      },
+      "test_accuracy": {
+        "value": 0.9919786096256684,
+        "evidence_class": "C",
+        "scope": "held-out test split of the route dataset",
+        "note": "computed by the recorded training run; not independently reproduced"
+      }
+    }
+  },
+  "threshold": 0.5
+}

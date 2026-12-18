@@ -206,3 +206,59 @@ blob-report/
 /experiments/cic_trap4phish_2025/model/**/*.joblib
 /experiments/cic_trap4phish_2025/training/*.csv
 /experiments/cic_trap4phish_2025/evaluation/*.csv
+
+# Published active production ML artifacts.
+#
+# models/ stays ignored by default (it holds local candidates and the 1.44 GB
+# inactive random_forest_v1.0.joblib). Only the artifacts the runtime actually
+# loads for the recorded active route selections are tracked, by exact name.
+!/models/
+/models/*
+!/models/route_selections.json
+!/models/apk_candidate_v0.3.0.json
+!/models/apk_candidate_v0.3.0.joblib
+!/models/powershell_candidate_v0.1.0.joblib
+!/models/powershell_candidate_v0.1.0.sidecar.json
+!/models/docm_ooxml_lightgbm_unified_candidate_v1.0.0.json
+!/models/docm_ooxml_lightgbm_unified_candidate_v1.0.0.joblib
+!/models/docx_ooxml_lightgbm_unified_candidate_v1.0.0.json
+!/models/docx_ooxml_lightgbm_unified_candidate_v1.0.0.joblib
+!/models/dotnet_candidate_v0.1.0.json
+!/models/dotnet_candidate_v0.1.0.joblib
+!/models/elf_candidate_v0.2.0.json
+!/models/elf_candidate_v0.2.0.joblib
+!/models/elf_random_forest_unified_candidate_v1.0.0.json
+!/models/elf_random_forest_unified_candidate_v1.0.0.joblib
+!/models/gzip_random_forest_unified_candidate_v1.0.0.json
+!/models/gzip_random_forest_unified_candidate_v1.0.0.joblib
+!/models/legacy_office_lightgbm_unified_candidate_v1.0.0.json
+!/models/legacy_office_lightgbm_unified_candidate_v1.0.0.joblib
+!/models/legacy_powerpoint_xgboost_unified_candidate_v1.0.0.json
+!/models/legacy_powerpoint_xgboost_unified_candidate_v1.0.0.joblib
+!/models/legacy_word_lightgbm_unified_candidate_v1.0.0.json
+!/models/legacy_word_lightgbm_unified_candidate_v1.0.0.joblib
+!/models/msi_candidate_v0.2.0.json
+!/models/msi_candidate_v0.2.0.joblib
+!/models/pdf_xgboost_unified_candidate_v1.0.0.json
+!/models/pdf_xgboost_unified_candidate_v1.0.0.joblib
+!/models/pptx_candidate_v0.6.0.json
+!/models/pptx_candidate_v0.6.0.joblib
+!/models/rar_lightgbm_unified_candidate_v1.0.0.json
+!/models/rar_lightgbm_unified_candidate_v1.0.0.joblib
+!/models/sevenzip_lightgbm_unified_candidate_v1.0.0.json
+!/models/sevenzip_lightgbm_unified_candidate_v1.0.0.joblib
+!/models/tar_random_forest_unified_candidate_v1.0.0.json
+!/models/tar_random_forest_unified_candidate_v1.0.0.joblib
+!/models/win32_candidate_v0.3.0.json
+!/models/win32_candidate_v0.3.0.joblib
+!/models/win64_candidate_v0.3.0.json
+!/models/win64_candidate_v0.3.0.joblib
+!/models/xlsm_candidate_v0.1.0.json
+!/models/xlsm_candidate_v0.1.0.joblib
+!/models/xlsx_ooxml_lightgbm_unified_candidate_v1.0.0.json
+!/models/xlsx_ooxml_lightgbm_unified_candidate_v1.0.0.joblib
+!/models/zip_random_forest_unified_candidate_v1.0.0.json
+!/models/zip_random_forest_unified_candidate_v1.0.0.joblib
+
+# Active APK and PowerShell dedicated candidates live in models/ alongside the
+# registry models; their files are covered by the exact exceptions above.
