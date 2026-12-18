@@ -207,6 +207,10 @@ class SecurityIntelligenceService:
         engine_verdicts["yara"] = yara_result
         if yara_result.status == EngineStatus.ERROR.value:
             limitations.append(f"yara: {yara_result.error}")
+        elif yara_result.status == EngineStatus.TIMEOUT.value:
+            limitations.append(
+                f"yara: {yara_result.error or 'scan timed out'}"
+            )
         elif yara_result.status == EngineStatus.SKIPPED_SIZE_LIMIT.value:
             limitations.append(
                 "yara: skipped by size/resource limit"
@@ -253,8 +257,13 @@ class SecurityIntelligenceService:
             EngineStatus.UNSUPPORTED_INPUT.value,
             EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
             EngineStatus.DISABLED.value,
+            EngineStatus.NOT_CONFIGURED.value,
         ):
             limitations.append(f"capa: {capa_result.status}")
+        elif capa_result.status == EngineStatus.TIMEOUT.value:
+            limitations.append(
+                f"capa: {capa_result.error or 'analysis timed out'}"
+            )
         elif capa_result.status == EngineStatus.ERROR.value:
             limitations.append(f"capa: {capa_result.error}")
 
@@ -275,6 +284,16 @@ class SecurityIntelligenceService:
         engine_verdicts["misp"] = misp_verdict
         if misp_verdict.status == EngineStatus.ERROR.value:
             limitations.append(f"misp: {misp_verdict.error}")
+        elif misp_verdict.status in (
+            EngineStatus.DISABLED.value,
+            EngineStatus.NOT_CONFIGURED.value,
+            EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
+            EngineStatus.PARTIAL_ANALYSIS.value,
+            EngineStatus.TIMEOUT.value,
+        ):
+            limitations.append(
+                f"misp: {misp_verdict.error or misp_verdict.status}"
+            )
 
         # ---- Correlate evidence (group related observations) -------------
         # Correlation links related observations for the confidence assessor
@@ -455,6 +474,16 @@ class SecurityIntelligenceService:
         file_sha256: str | None,
         analysis_id: str,
     ) -> EngineVerdict:
+        is_enabled = getattr(self.yara_scanner, "is_enabled", None)
+        if (callable(is_enabled) and not is_enabled()) or not getattr(
+            settings, "yara_enabled", True
+        ):
+            return EngineVerdict(
+                engine="yara",
+                status=EngineStatus.DISABLED.value,
+                evidence_count=0,
+                error="YARA integration is disabled",
+            )
         if not self.yara_scanner.is_available():
             return EngineVerdict(
                 engine="yara",
@@ -749,12 +778,16 @@ class SecurityIntelligenceService:
             EngineStatus.COMPLETED_WITH_FINDINGS.value,
             EngineStatus.COMPLETED_NO_FINDINGS.value,
         ):
-            # An engine that does not accept this input has nothing for
-            # ATT&CK to map. That is "not applicable", not a dependency
-            # failure and not a clean mapping run.
+            # An engine that does not accept this input or is disabled is not
+            # a dependency failure: ATT&CK simply has no capability input.
             status = (
                 EngineStatus.NOT_APPLICABLE.value
-                if capa_verdict.status == EngineStatus.UNSUPPORTED_INPUT.value
+                if capa_verdict.status in {
+                    EngineStatus.UNSUPPORTED_INPUT.value,
+                    EngineStatus.DISABLED.value,
+                    EngineStatus.NOT_CONFIGURED.value,
+                    EngineStatus.NOT_APPLICABLE.value,
+                }
                 else EngineStatus.SKIPPED_DEPENDENCY_FAILED.value
             )
             return (
@@ -938,12 +971,46 @@ class SecurityIntelligenceService:
         """
         from malguard.security_intelligence.threat_intelligence.misp import MISPStatus
 
-        if not self.misp_service.is_available():
+        config = getattr(self.misp_service, "config", None)
+        state_fn = getattr(self.misp_service, "configuration_status", None)
+        if callable(state_fn):
+            state = state_fn()
+        elif config is not None:
+            if not getattr(config, "enabled", False):
+                state = MISPStatus.DISABLED
+            elif hasattr(config, "has_credentials") and not config.has_credentials():
+                state = MISPStatus.NOT_CONFIGURED
+            else:
+                state = MISPStatus.ENABLED
+        else:
+            state = (
+                MISPStatus.ENABLED
+                if self.misp_service.is_available()
+                else MISPStatus.NOT_CONFIGURED
+            )
+
+        if state is MISPStatus.DISABLED:
+            has_credentials = getattr(config, "has_credentials", None)
+            credentials_present = bool(has_credentials()) if callable(has_credentials) else False
+            return EngineVerdict(
+                engine="misp",
+                status=EngineStatus.DISABLED.value,
+                evidence_count=0,
+                error=(
+                    "MISP integration is disabled"
+                    if credentials_present
+                    else "MISP integration is disabled (not configured)"
+                ),
+            )
+        if state is MISPStatus.NOT_CONFIGURED:
             return EngineVerdict(
                 engine="misp",
                 status=EngineStatus.NOT_CONFIGURED.value,
                 evidence_count=0,
-                error="MISP not configured (MISP_ENABLED/MISP_URL/MISP_API_KEY)",
+                error=(
+                    "MISP not configured "
+                    "(MALGUARD_MISP_URL/MALGUARD_MISP_API_KEY)"
+                ),
             )
 
         indicators: list[tuple[str, str]] = []
@@ -973,9 +1040,17 @@ class SecurityIntelligenceService:
 
         added = 0
         errors = 0
+        circuit_open = 0
         for value, indicator_type in unique:
-            result = self.misp_service.lookup_indicator(value, indicator_type)
-            if result.status == MISPStatus.ERROR:
+            try:
+                result = self.misp_service.lookup_indicator(value, indicator_type)
+            except Exception:  # noqa: BLE001 - optional external lookup never fails analysis
+                errors += 1
+                continue
+            if result.status is MISPStatus.CIRCUIT_OPEN:
+                circuit_open += 1
+                continue
+            if result.status is not MISPStatus.ENABLED:
                 errors += 1
                 continue
             for match in result.matches:
@@ -1015,12 +1090,17 @@ class SecurityIntelligenceService:
                 )
                 added += 1
 
-        if errors and added == 0 and errors == len(unique):
+        lookups = len(unique)
+        failures = errors + circuit_open
+        if circuit_open and errors == 0 and added == 0 and circuit_open == lookups:
+            status = EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE
+            error = f"MISP circuit breaker open for all {circuit_open} lookups"
+        elif failures and added == 0 and failures == lookups:
             status = EngineStatus.ERROR
-            error = f"all {errors} MISP lookups failed"
-        elif errors:
+            error = f"all {failures} MISP lookups failed"
+        elif failures:
             status = EngineStatus.PARTIAL_ANALYSIS
-            error = f"{errors} of {len(unique)} MISP lookups failed"
+            error = f"{failures} of {lookups} MISP lookups failed"
         elif added:
             status = EngineStatus.COMPLETED_WITH_FINDINGS
             error = None
@@ -1058,6 +1138,15 @@ class SecurityIntelligenceService:
                 status=EngineStatus.UNSUPPORTED_INPUT.value,
                 evidence_count=0,
                 error=f"capa does not support {file_type}",
+            )
+        if not getattr(settings, "capa_enabled", True) or not getattr(
+            self.capa_runner, "enabled", True
+        ):
+            return EngineVerdict(
+                engine="capa",
+                status=EngineStatus.DISABLED.value,
+                evidence_count=0,
+                error="CAPA integration is disabled",
             )
         if not self.capa_runner.is_available():
             return EngineVerdict(

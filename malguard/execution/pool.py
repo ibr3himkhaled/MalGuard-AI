@@ -122,6 +122,10 @@ _WORKER_SETTING_ENV = {
     "max_apk_archive_entries": "MALGUARD_MAX_APK_ARCHIVE_ENTRIES",
     "max_total_extracted_mb": "MALGUARD_MAX_TOTAL_EXTRACTED_MB",
     "archive_time_budget_seconds": "MALGUARD_ARCHIVE_TIME_BUDGET_SECONDS",
+    "capa_enabled": "MALGUARD_CAPA_ENABLED",
+    "capa_path": "MALGUARD_CAPA_PATH",
+    "capa_rules_dir": "MALGUARD_CAPA_RULES_DIR",
+    "capa_timeout_seconds": "MALGUARD_CAPA_TIMEOUT_SECONDS",
 }
 
 

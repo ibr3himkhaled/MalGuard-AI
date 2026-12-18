@@ -203,7 +203,7 @@ def test_apk_inventory_keeps_unsupported_and_not_applicable_states(tmp_path):
     assert verdicts["yara"] == "completed_no_findings"
     assert verdicts["capa"] == "unsupported_input"
     assert verdicts["attck"] == "not_applicable"
-    assert verdicts["misp"] == "not_configured"
+    assert verdicts["misp"] == "disabled"
 
     states = result.extended_risk.coverage["engine_states"]
     assert set(states) == {"yara", "ioc", "capa", "attck", "misp"}
@@ -213,7 +213,7 @@ def test_apk_inventory_keeps_unsupported_and_not_applicable_states(tmp_path):
     assert serialized["engine_results"]["yara"]["status"] == "completed_no_findings"
     assert serialized["engine_results"]["capa"]["status"] == "unsupported_input"
     assert serialized["engine_results"]["attck"]["status"] == "not_applicable"
-    assert serialized["engine_results"]["misp"]["status"] == "not_configured"
+    assert serialized["engine_results"]["misp"]["status"] == "disabled"
 
 
 def test_pipeline_reports_each_engine_status_honestly(tmp_path):
@@ -239,7 +239,7 @@ def test_pipeline_reports_each_engine_status_honestly(tmp_path):
     assert verdicts["yara"] == "completed_with_findings"
     assert verdicts["ioc"] == "completed_with_findings"
     assert verdicts["capa"] in {"unsupported_input", "external_service_unavailable", "not_configured"}
-    assert verdicts["misp"] == "not_configured"
+    assert verdicts["misp"] == "disabled"
     # ATT&CK maps capa's explicit references. When capa does not accept this
     # input the mapping is not applicable; otherwise it is an explicit
     # dependency skip. Neither claims it ran and found nothing.
@@ -260,6 +260,6 @@ def test_pipeline_reports_each_engine_status_honestly(tmp_path):
     assert "ioc" in result.extended_risk.engine_results
     assert "ioc_extractor" not in result.extended_risk.engine_results
     serialized = result.to_dict()
-    assert serialized["engine_verdicts"]["misp"]["status"] == "not_configured"
+    assert serialized["engine_verdicts"]["misp"]["status"] == "disabled"
     assert serialized["evidence"]["evidence_count"] == result.evidence_store.count()
     assert any("capa:" in lim for lim in result.limitations)

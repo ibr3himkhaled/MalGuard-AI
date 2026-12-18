@@ -3,13 +3,14 @@
 MISP integration is optional, read-only by default, and offline-first.
 MalGuard remains fully operational without a live MISP instance.
 
-Configuration via environment variables:
+Configuration via the canonical ``MALGUARD_`` Settings surface
+(environment or repository ``.env``):
 
-* MISP_URL — MISP instance URL
-* MISP_API_KEY — API key (never logged or printed)
-* MISP_VERIFY_TLS — TLS certificate verification (default: true)
-* MISP_TIMEOUT — request timeout in seconds (default: 10)
-* MISP_ENABLED — set to "true" to enable MISP lookups (default: "false")
+* ``MALGUARD_MISP_ENABLED`` — set to "true" to enable MISP lookups (default: "false")
+* ``MALGUARD_MISP_URL`` — MISP instance URL
+* ``MALGUARD_MISP_API_KEY`` — API key (never logged or printed)
+* ``MALGUARD_MISP_VERIFY_TLS`` — TLS certificate verification (default: true)
+* ``MALGUARD_MISP_TIMEOUT`` — request timeout in seconds (default: 10)
 
 Allowed (read-only) operations:
 
@@ -31,10 +32,13 @@ Not allowed by default:
 from __future__ import annotations
 
 import os
+import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
+
+from malguard.common.redaction import redact_host_paths
 
 
 class MISPStatus(str, Enum):
@@ -42,9 +46,34 @@ class MISPStatus(str, Enum):
 
     ENABLED = "enabled"
     DISABLED = "disabled"
+    NOT_CONFIGURED = "not_configured"
     UNAVAILABLE = "unavailable"
     ERROR = "error"
     CIRCUIT_OPEN = "circuit_open"
+
+
+def _parse_bool(value: object, default: bool) -> bool:
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower() if value is not None else ""
+    if text in {"1", "true", "yes", "on"}:
+        return True
+    if text in {"0", "false", "no", "off"}:
+        return False
+    return default
+
+
+def _parse_timeout(value: object, default: int = 10) -> int:
+    try:
+        if isinstance(value, bool):
+            return default
+        if isinstance(value, (int, float)):
+            parsed = int(value)
+        else:
+            parsed = int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+    return parsed if parsed > 0 else default
 
 
 @dataclass
@@ -52,29 +81,69 @@ class MISPConfig:
     """MISP connection configuration."""
 
     url: str | None = None
-    api_key: str | None = None
+    api_key: str | None = field(default=None, repr=False)
     verify_tls: bool = True
     timeout: int = 10
     enabled: bool = False
 
     @classmethod
     def from_env(cls) -> "MISPConfig":
-        """Build configuration from environment variables."""
-        url = os.environ.get("MISP_URL")
-        api_key = os.environ.get("MISP_API_KEY")
-        verify_tls = os.environ.get("MISP_VERIFY_TLS", "true").lower() == "true"
-        timeout = int(os.environ.get("MISP_TIMEOUT", "10"))
-        enabled = os.environ.get("MISP_ENABLED", "false").lower() == "true"
+        """Build configuration from the canonical MALGUARD_ settings/env.
+
+        Reads the process environment first (honouring values set after
+        import, e.g. tests), then falls back to the loaded Settings singleton
+        (which includes the repository ``.env``). Malformed optional values
+        fall back to safe defaults instead of crashing startup.
+        """
+        settings_obj: Any = None
+        try:
+            from config.settings import settings as _configured_settings
+
+            settings_obj = _configured_settings
+        except Exception:  # pragma: no cover - defensive import boundary
+            settings_obj = None
+
+        def value(env_name: str, attr: str, default: object) -> object:
+            if env_name in os.environ:
+                return os.environ[env_name]
+            if settings_obj is not None:
+                return getattr(settings_obj, attr, default)
+            return default
+
+        url = value("MALGUARD_MISP_URL", "misp_url", "")
+        api_key = value("MALGUARD_MISP_API_KEY", "misp_api_key", "")
+        verify_tls = _parse_bool(
+            value("MALGUARD_MISP_VERIFY_TLS", "misp_verify_tls", True),
+            True,
+        )
+        timeout = _parse_timeout(
+            value("MALGUARD_MISP_TIMEOUT", "misp_timeout", 10),
+            10,
+        )
+        enabled = _parse_bool(
+            value("MALGUARD_MISP_ENABLED", "misp_enabled", False),
+            False,
+        )
         return cls(
-            url=url,
-            api_key=api_key,
+            url=str(url).strip() or None if url is not None else None,
+            api_key=str(api_key).strip() or None if api_key is not None else None,
             verify_tls=verify_tls,
             timeout=timeout,
             enabled=enabled,
         )
 
+    def has_credentials(self) -> bool:
+        return bool(self.url and self.api_key)
+
     def is_configured(self) -> bool:
-        return bool(self.url and self.api_key and self.enabled)
+        return self.has_credentials() and self.enabled
+
+    def configuration_status(self) -> MISPStatus:
+        if not self.enabled:
+            return MISPStatus.DISABLED
+        if not self.has_credentials():
+            return MISPStatus.NOT_CONFIGURED
+        return MISPStatus.ENABLED
 
 
 @dataclass
@@ -212,7 +281,18 @@ class MISPClient:
         self.config = config
         self._circuit = CircuitBreaker()
         self._pymisp = None
-        self._init_pymisp()
+        self._init_attempted = False
+        self._init_error: str | None = None
+        # PyMISP probes the server in its constructor. Initialization is lazy
+        # so constructing the optional service never blocks or fails startup.
+
+    def _sanitize_error(self, exc: BaseException) -> str:
+        raw = f"{type(exc).__name__}: {exc}"
+        if self.config.api_key:
+            raw = raw.replace(str(self.config.api_key), "[REDACTED]")
+        if self.config.url:
+            raw = re.sub(r"(https?://)[^/@\s]+@", r"\1[REDACTED]@", raw)
+        return redact_host_paths(raw)[:2000]
 
     def _init_pymisp(self) -> None:
         if not self.config.is_configured():
@@ -229,6 +309,19 @@ class MISPClient:
             )
         except ImportError:
             self._pymisp = None
+        except Exception as exc:  # noqa: BLE001 - optional server must not crash
+            self._pymisp = None
+            self._init_error = self._sanitize_error(exc)
+
+    def _ensure_pymisp(self) -> None:
+        if self._init_attempted:
+            return
+        self._init_attempted = True
+        try:
+            self._init_pymisp()
+        except Exception as exc:  # noqa: BLE001 - fall back to HTTP
+            self._pymisp = None
+            self._init_error = self._sanitize_error(exc)
 
     def is_available(self) -> bool:
         return self.config.is_configured() and self._circuit.allow()
@@ -245,8 +338,18 @@ class MISPClient:
         )
 
         if not self.config.is_configured():
-            result.status = MISPStatus.DISABLED
-            result.error = "MISP not configured"
+            result.status = self.config.configuration_status()
+            if result.status is MISPStatus.DISABLED:
+                result.error = (
+                    "MISP integration is disabled"
+                    if self.config.has_credentials()
+                    else "MISP integration is disabled (not configured)"
+                )
+            elif result.status is MISPStatus.NOT_CONFIGURED:
+                result.error = (
+                    "MISP not configured "
+                    "(MALGUARD_MISP_URL/MALGUARD_MISP_API_KEY)"
+                )
             return result
 
         if self._circuit.is_open():
@@ -254,6 +357,7 @@ class MISPClient:
             result.error = "circuit breaker open"
             return result
 
+        self._ensure_pymisp()
         try:
             if self._pymisp is not None:
                 response = self._pymisp.search(
@@ -271,7 +375,7 @@ class MISPClient:
             self._circuit.record_success()
         except Exception as exc:  # noqa: BLE001
             result.status = MISPStatus.ERROR
-            result.error = f"{type(exc).__name__}: {exc}"
+            result.error = self._sanitize_error(exc)
             self._circuit.record_failure()
 
         return result
@@ -423,8 +527,31 @@ class MISPService:
         self._cache: dict[str, tuple[MISPResult, float]] = {}
         self._cache_ttl_seconds: float = 300.0  # 5 minutes
 
+    def configuration_status(self) -> MISPStatus:
+        return self.config.configuration_status()
+
     def is_available(self) -> bool:
         return self.client is not None and self.client.is_available()
+
+    def _unavailable_result(self, value: str, indicator_type: str) -> MISPResult:
+        status = self.config.configuration_status()
+        if status is MISPStatus.DISABLED:
+            error = (
+                "MISP integration is disabled"
+                if self.config.has_credentials()
+                else "MISP integration is disabled (not configured)"
+            )
+        elif status is MISPStatus.NOT_CONFIGURED:
+            error = "MISP not configured (MALGUARD_MISP_URL/MALGUARD_MISP_API_KEY)"
+        else:
+            status = MISPStatus.UNAVAILABLE
+            error = "MISP client unavailable"
+        return MISPResult(
+            status=status,
+            indicator=value,
+            indicator_type=indicator_type,
+            error=error,
+        )
 
     def lookup_indicator(
         self,
@@ -436,8 +563,16 @@ class MISPService:
 
         Cache-first: returns cached result if within TTL. Otherwise queries
         MISP. If MISP is unavailable and no cache entry exists, returns a
-        disabled result — never treats unavailability as a clean result.
+        disabled/not-configured/unavailable result - never a clean one.
+        Errors are not cached so a transient outage does not poison later
+        lookups, and cache hits return a copy so callers cannot mutate stored
+        state.
         """
+        if not self.config.enabled:
+            return self._unavailable_result(value, indicator_type)
+        if not self.config.has_credentials():
+            return self._unavailable_result(value, indicator_type)
+
         cache_key = f"{indicator_type}:{value}"
 
         # Check cache first.
@@ -445,18 +580,15 @@ class MISPService:
             result, cached_at = self._cache[cache_key]
             age = time.time() - cached_at
             if age < self._cache_ttl_seconds:
-                result.cache_hit = True
-                result.cache_age_seconds = round(age, 1)
-                return result
+                return replace(
+                    result,
+                    cache_hit=True,
+                    cache_age_seconds=round(age, 1),
+                )
 
         # Query MISP.
         if self.client is None:
-            return MISPResult(
-                status=MISPStatus.DISABLED,
-                indicator=value,
-                indicator_type=indicator_type,
-                error="MISP not configured",
-            )
+            return self._unavailable_result(value, indicator_type)
 
         result = self.client.search_attribute(value, attribute_type=indicator_type)
 
@@ -466,43 +598,28 @@ class MISPService:
             if wl:
                 result.warning_list_matches = wl
 
-        # Cache the result.
-        if use_cache:
-            self._cache[cache_key] = (result, time.time())
+        # Cache only successful lookups, including clean no-match responses.
+        if use_cache and result.status is MISPStatus.ENABLED:
+            self._cache[cache_key] = (replace(result), time.time())
 
         return result
 
     def lookup_hash(self, hash_value: str, hash_type: str = "sha256") -> MISPResult:
         """Look up a file hash in MISP."""
         if self.client is None:
-            return MISPResult(
-                status=MISPStatus.DISABLED,
-                indicator=hash_value,
-                indicator_type=hash_type,
-                error="MISP not configured",
-            )
+            return self._unavailable_result(hash_value, hash_type)
         return self.client.search_hash(hash_value, hash_type)
 
     def lookup_ip(self, ip_value: str) -> MISPResult:
         """Look up an IP address in MISP."""
         if self.client is None:
-            return MISPResult(
-                status=MISPStatus.DISABLED,
-                indicator=ip_value,
-                indicator_type="ip",
-                error="MISP not configured",
-            )
+            return self._unavailable_result(ip_value, "ip")
         return self.client.search_ip(ip_value)
 
     def lookup_domain(self, domain_value: str) -> MISPResult:
         """Look up a domain in MISP."""
         if self.client is None:
-            return MISPResult(
-                status=MISPStatus.DISABLED,
-                indicator=domain_value,
-                indicator_type="domain",
-                error="MISP not configured",
-            )
+            return self._unavailable_result(domain_value, "domain")
         return self.client.search_domain(domain_value)
 
     def clear_cache(self) -> None:

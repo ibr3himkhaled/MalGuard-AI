@@ -223,6 +223,33 @@ describe('AnalysisCoveragePanel completion dimensions', () => {
     expect(screen.getByText(/never as failures/i)).toBeTruthy()
   })
 
+  it('lists disabled and unconfigured optional engines separately from failures', () => {
+    const ws = workspace()
+    ws.security_intelligence = {
+      engine_verdicts: {
+        yara: { status: 'disabled', error: 'YARA integration is disabled' },
+        ioc: { status: 'completed_no_findings' },
+        capa: { status: 'disabled', error: 'CAPA integration is disabled' },
+        attck: { status: 'not_applicable' },
+        misp: { status: 'not_configured', error: 'MISP not configured' },
+      },
+      extended_risk: { limitations: [] },
+      security_explanation: { limitations: [] },
+      limitations: [],
+    }
+
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('ioc: completed, no findings')).toBeTruthy()
+    expect(
+      screen.getByText(
+        'yara: disabled · capa: disabled · attck: not applicable · misp: not configured',
+      ),
+    ).toBeTruthy()
+    expect(screen.queryByText(/yara: completed/)).toBeNull()
+    expect(screen.queryByText(/CAPA integration is disabled/)).toBeNull()
+  })
+
   it('falls back to excluded counts for records without named engine states', () => {
     const withCompletion = workspace()
     withCompletion.security_intelligence = {

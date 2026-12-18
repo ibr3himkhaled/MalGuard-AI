@@ -160,6 +160,8 @@ class CapaRunner:
     #: Discovered capa binary and rules directory (set at import time).
     CAPA_BINARY: str | None = None
     CAPA_RULES_DIR: str | None = None
+    #: Process-level cache keyed by (root, file metadata signature).
+    _RULESET_FINGERPRINT_CACHE: dict[object, str] = {}
 
     @classmethod
     def _discover_capa(cls) -> tuple[str | None, str | None]:
@@ -210,20 +212,71 @@ class CapaRunner:
                 return c, None
         return None, None
 
+    @staticmethod
+    def _configured_setting(name: str, default):
+        env_names = {
+            "capa_enabled": "MALGUARD_CAPA_ENABLED",
+            "capa_path": "MALGUARD_CAPA_PATH",
+            "capa_rules_dir": "MALGUARD_CAPA_RULES_DIR",
+            "capa_timeout_seconds": "MALGUARD_CAPA_TIMEOUT_SECONDS",
+        }
+        env_name = env_names.get(name)
+        if env_name and env_name in os.environ:
+            raw = os.environ.get(env_name, "")
+            if name == "capa_enabled":
+                text = raw.strip().lower()
+                if text in {"1", "true", "yes", "on"}:
+                    return True
+                if text in {"0", "false", "no", "off"}:
+                    return False
+                return default
+            if name == "capa_timeout_seconds":
+                try:
+                    parsed = float(raw)
+                except (TypeError, ValueError):
+                    return default
+                return parsed if parsed > 0 else default
+            return raw.strip()
+        try:
+            from config.settings import settings
+
+            return getattr(settings, name, default)
+        except Exception:  # pragma: no cover - optional settings boundary
+            return default
+
     def __init__(
         self,
         capa_binary: str | None = None,
         rules_dir: str | None = None,
-        timeout_seconds: float = 60.0,
+        timeout_seconds: float | None = None,
         max_output_bytes: int = 10 * 1024 * 1024,
         work_dir: str | None = None,
+        enabled: bool | None = None,
     ) -> None:
         detected_binary, detected_rules = self._discover_capa()
-        self.capa_binary = capa_binary or detected_binary
-        self.rules_dir = rules_dir or detected_rules
+        configured_binary = str(
+            self._configured_setting("capa_path", "") or ""
+        ).strip()
+        configured_rules = str(
+            self._configured_setting("capa_rules_dir", "") or ""
+        ).strip()
+        self.capa_binary = capa_binary or configured_binary or detected_binary
+        self.rules_dir = rules_dir or configured_rules or detected_rules
+        if timeout_seconds is None:
+            try:
+                timeout_seconds = float(
+                    self._configured_setting("capa_timeout_seconds", 60.0)
+                )
+            except (TypeError, ValueError):
+                timeout_seconds = 60.0
+            if timeout_seconds <= 0:
+                timeout_seconds = 60.0
         self.timeout_seconds = timeout_seconds
         self.max_output_bytes = max_output_bytes
         self.work_dir = work_dir or tempfile.gettempdir()
+        if enabled is None:
+            enabled = bool(self._configured_setting("capa_enabled", True))
+        self.enabled = bool(enabled)
 
     def is_available(self) -> bool:
         return self.capa_binary is not None and os.path.isfile(self.capa_binary)
@@ -236,28 +289,38 @@ class CapaRunner:
         """Stable SHA-256 over the rule files actually loaded by capa.
 
         capa's JSON does not report a ruleset version, so the fingerprint is
-        computed from the rule tree itself and cached for the process.
+        computed from the rule tree itself. The cache is per directory and
+        invalidated by file metadata changes, never shared across distinct
+        rule trees.
         """
         if not self.rules_dir or not os.path.isdir(self.rules_dir):
             return None
-        cached = getattr(type(self), "_RULESET_FINGERPRINT", None)
+        root = Path(self.rules_dir).resolve()
+        paths = sorted(p for p in root.rglob("*.yml") if p.is_file())
+        cache_key = (
+            str(root),
+            tuple(
+                (
+                    str(path.relative_to(root)),
+                    path.stat().st_mtime_ns,
+                    path.stat().st_size,
+                )
+                for path in paths
+            ),
+        )
+        cached = type(self)._RULESET_FINGERPRINT_CACHE.get(cache_key)
         if cached:
             return cached
         import hashlib
-        from pathlib import Path
 
         digest = hashlib.sha256()
-        root = Path(self.rules_dir)
-        paths = sorted(
-            p for p in root.rglob("*.yml") if p.is_file()
-        )
         for path in paths:
             digest.update(str(path.relative_to(root)).replace("\\", "/").encode())
             digest.update(b"\0")
             digest.update(path.read_bytes())
             digest.update(b"\0")
         value = f"sha256:{digest.hexdigest()}"
-        type(self)._RULESET_FINGERPRINT = value
+        type(self)._RULESET_FINGERPRINT_CACHE[cache_key] = value
         return value
 
     def run(
@@ -278,12 +341,19 @@ class CapaRunner:
             file_sha256=file_sha256,
         )
 
-        # Format check.
+        # Format check first: input compatibility is independent of whether the
+        # optional integration is enabled or installed.
         if not self.is_format_supported(file_format):
             result.status = CapaStatus.UNSUPPORTED_INPUT
             result.limitations.append(
                 f"capa does not support {file_format} format; only PE and ELF are supported"
             )
+            return result
+
+        if not self.enabled:
+            result.status = CapaStatus.DISABLED
+            result.error = "CAPA integration is disabled"
+            result.limitations.append("capa disabled; capability analysis skipped")
             return result
 
         # Binary availability.
@@ -588,10 +658,36 @@ class CapaRunner:
                     "stderr_excerpt": _bounded_diagnostic(stderr),
                 },
             )
+        if not isinstance(data, dict):
+            return CapaResult(
+                status=CapaStatus.ERROR,
+                file_path=file_path,
+                error="capa output is not valid JSON: expected a JSON object",
+                runtime_ms=round(runtime_ms, 2),
+                limitations=["capa output parse error"],
+                diagnostics={
+                    "exit_code": proc.returncode,
+                    "stdout_excerpt": _bounded_diagnostic(stdout),
+                    "stderr_excerpt": _bounded_diagnostic(stderr),
+                },
+            )
 
         # Extract metadata.
         meta = data.get("meta", {})
         rules = data.get("rules", {})
+        if not isinstance(meta, dict) or not isinstance(rules, dict):
+            return CapaResult(
+                status=CapaStatus.ERROR,
+                file_path=file_path,
+                error="capa output is not valid JSON: unexpected meta/rules shape",
+                runtime_ms=round(runtime_ms, 2),
+                limitations=["capa output parse error"],
+                diagnostics={
+                    "exit_code": proc.returncode,
+                    "stdout_excerpt": _bounded_diagnostic(stdout),
+                    "stderr_excerpt": _bounded_diagnostic(stderr),
+                },
+            )
 
         capa_version = meta.get("version", "unknown")
         ruleset_version = self._ruleset_fingerprint()

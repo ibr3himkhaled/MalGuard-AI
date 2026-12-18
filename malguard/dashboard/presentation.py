@@ -592,7 +592,7 @@ def _build_capabilities_uncached() -> dict[str, Any]:
 
     try:
         misp = MISPConfig.from_env()
-        misp_configured = bool(misp.is_configured())
+        misp_configured = bool(misp.has_credentials())
         misp_enabled = bool(misp.enabled)
     except Exception:
         misp_configured = False

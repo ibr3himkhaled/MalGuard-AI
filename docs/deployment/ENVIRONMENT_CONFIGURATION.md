@@ -88,6 +88,39 @@ See `DATABASE_OPERATIONS.md` §2.
 
 ---
 
+## Optional threat engines
+
+YARA, CAPA and MISP are optional evidence sources. Core analysis (file
+identification, static analyzers, feature extraction, structural validation,
+ML routing, authoritative risk scoring, persistence, API, frontend and reports)
+works when they are disabled or unavailable. Disabled, unconfigured,
+unsupported and not-applicable engines are excluded from the configured-engine
+denominator and are never reported as successful scans.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `MALGUARD_YARA_ENABLED` | `true` | Set `false` to skip signature scanning without affecting core analysis. The 50 MiB scan limit is a fixed policy control. |
+| `MALGUARD_YARA_TIMEOUT_SECONDS` | `30` | Per-file YARA scan timeout; timeouts are reported as `timeout`, never as clean scans. |
+| `MALGUARD_YARA_TRUSTED_RULES_PATH` | *(empty)* | Optional server-controlled YARA trust registry. |
+| `MALGUARD_YARA_FIXTURE_DIR` | *(empty)* | Optional inert fixture root for the YARA rule-test endpoint. |
+| `MALGUARD_CAPA_ENABLED` | `true` | Set `false` to disable CAPA. CAPA only applies to PE/ELF and is bounded by timeout/output limits. |
+| `MALGUARD_CAPA_PATH` | *(empty)* | Explicit `capa` executable. Empty uses bundled/PATH discovery; missing binary reports `external_service_unavailable` on supported inputs. |
+| `MALGUARD_CAPA_RULES_DIR` | *(empty)* | Optional explicit CAPA rules directory passed as `-r`. |
+| `MALGUARD_CAPA_TIMEOUT_SECONDS` | `60` | CAPA execution timeout; on expiry the process tree is killed and status is `timeout`. |
+| `MALGUARD_MISP_ENABLED` | `false` | MISP lookups stay off unless explicitly set to `true` **and** URL/API key are set. |
+| `MALGUARD_MISP_URL` | *(empty)* | Read-only MISP instance URL. |
+| `MALGUARD_MISP_API_KEY` | *(empty)* | MISP API key; never logged or returned in errors. |
+| `MALGUARD_MISP_VERIFY_TLS` | `true` | Verify MISP TLS certificates. |
+| `MALGUARD_MISP_TIMEOUT` | `10` | Per-query timeout in seconds. Malformed values fall back to the default instead of blocking startup. |
+
+Malformed optional-engine numeric/boolean values fall back to the safe
+defaults above. YARA and MISP Python packages are available through the
+optional extra: `pip install -e ".[threat-engines]"` (the pinned
+`requirements.lock.txt` and desktop build already include them). CAPA is an
+external executable, not a Python dependency.
+
+---
+
 ## Worker pool
 
 | Variable | Default |
@@ -169,6 +202,9 @@ These look like they should work and are silently ignored:
 - `MALGUARD_ADMIN_EMAIL` — **does not exist.**
 - `MALGUARD_DATASETS_DIR` — wrong name; the field is `dataset_dir` →
   `MALGUARD_DATASET_DIR`.
+- `MISP_ENABLED`, `MISP_URL`, `MISP_API_KEY`, `MISP_VERIFY_TLS`,
+  `MISP_TIMEOUT` — **do not exist as a second configuration surface.** Use the
+  `MALGUARD_MISP_*` names above; unprefixed variables are ignored.
 
 ---
 
