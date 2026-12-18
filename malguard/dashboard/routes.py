@@ -590,7 +590,8 @@ def _history_context(
 @router.get("/dashboard/reports", response_class=HTMLResponse)
 async def reports_page(request: Request):
     analyses, page, query = await run_in_threadpool(_history_context, request)
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "reports.html",
         {
@@ -605,7 +606,8 @@ async def reports_page(request: Request):
 @router.get("/dashboard/history", response_class=HTMLResponse)
 async def history_page(request: Request):
     analyses, page, query = await run_in_threadpool(_history_context, request)
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "reports.html",
         {
