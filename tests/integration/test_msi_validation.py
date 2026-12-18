@@ -154,16 +154,21 @@ class TestSafeHandling:
     def test_msi_candidate_is_selected_for_msi(self, client) -> None:
         """msi_candidate v0.2.0 is active and serves MSI files in report-only mode."""
         _submitted, done = _analyze(client, "installer.msi", HARMLESS_MSI)
-        # The advisory prediction may be either class. In report-only mode the
-        # effective prediction is visible, while the stored/enforced prediction
-        # remains benign and the analysis verdict stays inconclusive.
+        # The synthetic benign MSI is a model false positive in shadow mode.
+        # It remains advisory: static evidence controls the low-risk outcome.
         assert done["status"] == "completed"
         if done.get("model_name") == "msi_candidate":
             assert done["model_version"] == "0.2.0"
             assert done["ml_prediction"] in (0, 1)
             assert done["ml_stored_prediction"] == 0
             assert done["ml_enforcement_eligible"] is False
-            assert done["verdict"] == "inconclusive"
+            assert done["verdict"] == "low_risk"
+            assert done["risk_score"] == 0.0
+            assert done["risk_level"] == "low"
+            assert done["risk_score_basis"] == (
+                "static analysis indicators only; the model score is report-only "
+                "and was not enforced"
+            )
         else:
             assert done.get("model_name") != "msi_candidate"
 
