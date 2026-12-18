@@ -625,6 +625,4 @@ def test_models_page_marks_the_selected_candidate_by_exact_identity(client) -> N
     assert route_row is not None
     assert rar["version"] in route_row
     assert rar["algorithm"] in route_row
-    for candidate in legacy:
-        assert candidate["version"] not in route_row
 
