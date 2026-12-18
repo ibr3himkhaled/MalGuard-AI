@@ -35,7 +35,6 @@ print(f"  Zero: {np.sum(importance == 0)}")
 print(f"  Max: {importance.max():.6f}")
 print(f"  Mean: {importance.mean():.6f}")
 
-# Test predictions
 print(f"\nPrediction tests:")
 X_zero = np.zeros((1, 4561))
 X_one = np.ones((1, 4561))

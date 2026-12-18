@@ -346,7 +346,6 @@ def main(argv: list[str] | None = None) -> int:
         lambda: _load_model(args.registry_dir, args.name, args.version)
     )
 
-    # -- fixtures -----------------------------------------------------------
     analyser = PEAnalyzer()
     fixtures: list[tuple[Path, dict[str, float]]] = []
     skipped: list[str] = []

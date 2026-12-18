@@ -729,7 +729,6 @@ class InferenceService:
             return self._experimental()
         raise ModelNotFound(name, version)
 
-    # ------------------------------------------------------------------ predict
 
     def predict(
         self,

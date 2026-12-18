@@ -92,7 +92,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {key}: {value}")
         print()
 
-    # JSON export
     if args.json:
         report_path = Path(args.json)
         report_path.write_text(

@@ -168,7 +168,6 @@ class AnalysisStore:
     readers, because the database does that.
     """
 
-    # ------------------------------------------------------------- creation
 
     def create(
         self,
@@ -218,7 +217,6 @@ class AnalysisStore:
                 raise ValueError(f"analysis id already recorded: {analysis_id}") from exc
             return self._to_result(db, self._load_fresh(db, row))
 
-    # -------------------------------------------------------------- mutation
 
     def set_status(
         self,
@@ -439,7 +437,6 @@ class AnalysisStore:
             )
         return closed
 
-    # ----------------------------------------------------------------- reads
 
     def get(self, analysis_id: str) -> AnalysisResult | None:
         with session_scope() as db:
@@ -918,7 +915,6 @@ class AnalysisStore:
             )
             return found is not None
 
-    # -------------------------------------------------------------- helpers
 
     @staticmethod
     def _row_or_none(db: Session, analysis_id: str) -> Analysis | None:

@@ -126,7 +126,6 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return OK
 
 
-# ----------------------------------------------------------------------- import
 
 
 def _cmd_import(args: argparse.Namespace) -> int:
@@ -200,7 +199,6 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return DISAGREEMENT
 
 
-# ------------------------------------------------------------------------- list
 
 
 def _count(value: int | None) -> str:
@@ -243,7 +241,6 @@ def _cmd_list(args: argparse.Namespace) -> int:
     return OK
 
 
-# --------------------------------------------------------------------- rollback
 
 
 def _cmd_rollback(args: argparse.Namespace) -> int:
@@ -309,7 +306,6 @@ def _confirm_and_rollback(args: argparse.Namespace, path: Path, digest: str) -> 
     return OK
 
 
-# -------------------------------------------------------------------------- main
 
 
 def build_parser() -> argparse.ArgumentParser:

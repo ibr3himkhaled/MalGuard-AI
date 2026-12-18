@@ -32,7 +32,6 @@ for ym in sorted(ym_unique):
     ben = np.sum((year_months == ym) & (y == 0))
     print(f'  {ym}: total={count}, malicious={mal}, benign={ben}')
 
-# Check splits
 print('\nSplit distribution:')
 split_unique = np.unique(splits)
 for s in sorted(split_unique):

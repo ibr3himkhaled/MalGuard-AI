@@ -57,7 +57,6 @@ COVERAGE_AUDIT = (
 )
 
 
-# --------------------------------------------------------------------- fixtures
 def _zip(parts: list[tuple[str, bytes]]) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:

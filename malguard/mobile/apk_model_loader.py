@@ -244,7 +244,6 @@ def load_v030_model(
         if field not in sidecar:
             raise ApkModelLoadError(f"v0.3.0 sidecar missing required field: {field}")
 
-    # Load the artifact.
     try:
         model = joblib.load(str(artifact_path))
     except Exception as exc:  # noqa: BLE001 - any load failure is a load error

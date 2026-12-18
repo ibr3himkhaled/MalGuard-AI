@@ -548,9 +548,6 @@ def route_match(rec: dict) -> tuple[bool, dict]:
     return all(checks.values()), checks
 
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="P5 safe end-to-end demonstration")

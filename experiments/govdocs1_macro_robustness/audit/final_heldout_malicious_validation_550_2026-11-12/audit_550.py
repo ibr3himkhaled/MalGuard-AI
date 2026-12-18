@@ -116,7 +116,6 @@ for i in det_idx:
         det_ok = False
 log(f"determinism (repeated extraction, 20 samples): {'PASS' if det_ok else 'FAIL'}")
 
-# manifest CSV
 with (AUD / "malicious_test_550_manifest.csv").open("w", newline="", encoding="utf-8") as fh:
     w = csv.writer(fh)
     w.writerow(["sha256", "cic_filename", "extension", "detected_file_type", "source_corpus",

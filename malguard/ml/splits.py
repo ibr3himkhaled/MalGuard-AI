@@ -109,7 +109,6 @@ def stratified_split_indices(
     return result
 
 
-# ---------------------------------------------------------------- audit
 
 @dataclass
 class SplitAudit:

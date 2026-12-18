@@ -325,7 +325,6 @@ class WorkerPool:
         self._spawning = False
         self._reaper: threading.Thread | None = None
 
-    # ------------------------------------------------------------------ config
 
     @property
     def max_workers(self) -> int:
@@ -351,7 +350,6 @@ class WorkerPool:
             return [sys.executable, "--malguard-worker"]
         return [sys.executable, "-u", "-m", "malguard.execution.worker"]
 
-    # ------------------------------------------------------------- lifecycle
 
     def start(self) -> None:
         with self._cond:
@@ -414,7 +412,6 @@ class WorkerPool:
                 logger.debug("reaping idle worker pid=%s", worker.pid)
                 self._force_stop(worker)
 
-    # --------------------------------------------------------------- spawning
 
     def _spawn(self) -> _Worker:
         env = build_worker_environment()
@@ -547,7 +544,6 @@ class WorkerPool:
                 self._jobs_completed += 1
             self._cond.notify_all()
 
-    # ----------------------------------------------------------- supervision
 
     def _force_stop(self, worker: _Worker) -> None:
         proc = worker.proc
@@ -700,7 +696,6 @@ class WorkerPool:
             worker.dead_since = None
         return None
 
-    # --------------------------------------------------------------- jobs
 
     def _frame_identity_failure(
         self,
@@ -956,7 +951,6 @@ class WorkerPool:
                 stages,
             )
 
-    # ------------------------------------------------------------------ stats
 
     def stats(self) -> dict[str, Any]:
         with self._cond:

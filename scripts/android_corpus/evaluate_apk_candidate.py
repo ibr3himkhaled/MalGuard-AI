@@ -374,7 +374,6 @@ def main() -> None:
         vocabulary_path=_EXP / "sources" / "vocabulary_selected.txt",
     )
 
-    # Load manifest
     samples = load_manifest(args.manifest)
     print(f"\nLoaded {len(samples)} samples from manifest")
 
@@ -454,7 +453,6 @@ def main() -> None:
     }
     per_sample_path.write_text(json.dumps(per_sample_data, indent=2), encoding="utf-8")
 
-    # Compute metrics
     metrics = compute_metrics(records)
     metrics_path = RESULTS_DIR / f"evaluation_metrics_{tag}.json"
     metrics_report = {
@@ -470,7 +468,6 @@ def main() -> None:
     }
     metrics_path.write_text(json.dumps(metrics_report, indent=2), encoding="utf-8")
 
-    # Print summary
     print("\n=== EVALUATION SUMMARY ===")
     print(f"Total samples: {len(records)}")
     completed = [r for r in records if r.status == "completed"]

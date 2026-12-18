@@ -65,7 +65,6 @@ safe_print(f"\nTotal manifests scanned: {total_manifests}")
 safe_print(f"Total packages with installers: {total_packages}")
 safe_print(f"MSI installers found: {len(msi_installers)}")
 
-# Write results
 output = Path("D:/MalGuard/experiments/msi_candidate/real_world_dataset/winget_msi_manifests.json")
 output.parent.mkdir(parents=True, exist_ok=True)
 with open(output, 'w', encoding='utf-8') as f:

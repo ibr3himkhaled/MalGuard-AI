@@ -102,7 +102,6 @@ HISTORY_ROWS_JS = (
 GENERIC_PREFIXES = ("mg-legacy.doc", "mg-legacy.xls", "mg-legacy.ppt")
 
 
-# --------------------------------------------------------------------- samples
 
 
 def _prepare_samples(sample_dir: Path) -> dict[str, dict[str, Any]]:
@@ -230,7 +229,6 @@ def _structural_precheck(samples: dict[str, dict[str, Any]]) -> dict[str, Any]:
     return results
 
 
-# ------------------------------------------------------------------------ run
 
 
 async def _visit_history(page, base: str, shots_dir: Path, markers) -> dict[str, Any]:

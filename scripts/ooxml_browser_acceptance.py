@@ -97,7 +97,6 @@ SAMPLE_TEXT = (
 )
 
 
-# --------------------------------------------------------------------- samples
 
 
 def _generate_docx(path: Path) -> None:
@@ -242,7 +241,6 @@ def _structural_precheck(samples: dict[str, dict[str, Any]]) -> dict[str, Any]:
     return results
 
 
-# ------------------------------------------------------------------------ run
 
 
 async def _visit_history(page, base: str, shots_dir: Path, markers) -> dict[str, Any]:

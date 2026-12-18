@@ -150,9 +150,6 @@ find_and_replace(nb["cells"], "lgb.LGBMClassifier", [
     "print(f'LightGBM trained in {time.time()-t0:.0f}s')",
 ])
 
-# ============================================================
-# Save
-# ============================================================
 with open("D:/MalGuard/train_models.ipynb", "w", encoding="utf-8") as f:
     json.dump(nb, f, indent=1)
 

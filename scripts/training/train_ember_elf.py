@@ -273,7 +273,6 @@ def main():
     artifact_sha256 = hashlib.sha256(artifact_bytes).hexdigest()
     print(f"Artifact SHA256: {artifact_sha256}")
     
-    # Create sidecar
     sidecar = {
         "name": model_name,
         "version": version,

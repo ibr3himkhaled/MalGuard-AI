@@ -42,7 +42,6 @@ async def _thread(func, *args, **kwargs):
     return await asyncio.to_thread(func, *args, **kwargs)
 
 
-# ---------------------------------------------------------------- pivot
 
 @router.get("/pivot", response_model=PivotResponse)
 async def pivot(
@@ -85,7 +84,6 @@ async def pivot(
     )
 
 
-# ---------------------------------------------------------------- graph
 
 @router.get("/graph", response_model=GraphResponse)
 async def graph(

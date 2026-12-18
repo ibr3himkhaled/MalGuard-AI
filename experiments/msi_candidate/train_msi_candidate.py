@@ -380,7 +380,6 @@ def save_artifact_and_sidecar(model, results: dict[str, Any], malicious: list[di
     joblib.dump(payload, str(artifact_path))
     artifact_sha = _sha256_file(artifact_path)
 
-    # Sidecar
     sidecar = {
         "name": "msi_candidate",
         "version": VERSION,
@@ -703,7 +702,6 @@ def main() -> None:
     if not results:
         return
 
-    # Save artifact and sidecar
     artifact_path, artifact_sha = save_artifact_and_sidecar(results["model"], results, malicious, benign)
 
     # Register and activate

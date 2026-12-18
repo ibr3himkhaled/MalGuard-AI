@@ -241,7 +241,6 @@ async def case_evidence(case_id: str, request: Request):
     )
 
 
-# ---------------------------------------------------------------- notes
 
 @router.post("/{case_id}/notes", response_model=NoteResponse, status_code=201)
 async def add_note(case_id: str, request: Request, payload: NoteCreateRequest):
@@ -259,7 +258,6 @@ async def add_note(case_id: str, request: Request, payload: NoteCreateRequest):
     )
 
 
-# ---------------------------------------------------------------- timeline
 
 @router.get("/{case_id}/timeline", response_model=TimelineResponse)
 async def case_timeline(case_id: str, request: Request):
@@ -282,7 +280,6 @@ async def case_timeline(case_id: str, request: Request):
     )
 
 
-# ---------------------------------------------------------------- export
 
 @router.post("/{case_id}/export", response_model=ExportResponse)
 async def export_case(case_id: str, request: Request):

@@ -67,7 +67,6 @@ def main() -> int:
         else:
             print(f"  {src['name']}: already on disk")
 
-    # ---- Summary ----
     print("\n=== Updated benign sample counts ===")
     for fmt in ["zip", "rar", "7z", "tar", "gzip"]:
         benign_dir = ROOT / fmt / "benign"

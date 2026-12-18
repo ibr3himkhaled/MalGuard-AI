@@ -32,7 +32,6 @@ def main():
 
     threshold = 0.46  # Rebaseline threshold
 
-    # Find test files
     test_files = sorted(glob.glob('datasets/ember2024/pe_win32_test/raw/*_Win32_test.jsonl'))
     print(f"Found {len(test_files)} test files")
 
@@ -83,7 +82,6 @@ def main():
     print(f"Total samples: {len(all_labels)}")
     print(f"Labels: malicious={sum(all_labels)}, benign={len(all_labels)-sum(all_labels)}")
 
-    # Compute metrics
     labels = np.array(all_labels)
     probas = np.array(all_probas)
     predictions = (probas >= 0.46).astype(int)

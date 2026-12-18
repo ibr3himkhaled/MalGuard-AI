@@ -88,7 +88,6 @@ def _test_response(result):
     )
 
 
-# ---------------------------------------------------------------- rules
 
 @router.get("/rules", response_model=list[YaraRuleSchema])
 async def list_rules(
@@ -340,7 +339,6 @@ def _validate_rule_source(
         )
 
 
-# ------------------------------------------------------------- versions
 
 @router.get("/rules/{rule_id}/versions", response_model=list[YaraRuleVersionSchema])
 async def list_rule_versions(
@@ -396,7 +394,6 @@ async def get_rule_version(
     )
 
 
-# ------------------------------------------------------------- testing
 
 @router.post("/rules/{rule_id}/test", response_model=YaraRuleTestResponse)
 async def test_rule(
@@ -437,7 +434,6 @@ async def get_test(
     return _test_response(test)
 
 
-# ------------------------------------------------------------- ruleset
 
 @router.get("/ruleset", response_model=YaraRuleSetSchema)
 async def get_ruleset(

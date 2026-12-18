@@ -59,7 +59,6 @@ verify_chain = ledger.verify_chain()
 print(f"Chain of custody valid: {verify_chain['valid']}")
 print(f"Chain events: {len(ledger.events)}")
 
-# Test timeline
 tl = InvestigationTimeline(case_id=case.case_id)
 tl.add_event(event_type="acquisition", description="File received", actor="system", reference_id="analysis_123")
 tl.add_event(event_type="yara_match", description="YARA rule matched", actor="yara_engine", reference_id="ev_001")

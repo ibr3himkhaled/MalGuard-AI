@@ -749,7 +749,6 @@ class CapaRunner:
                 },
             )
 
-        # Parse JSON output.
         try:
             data = json.loads(stdout)
         except json.JSONDecodeError as exc:

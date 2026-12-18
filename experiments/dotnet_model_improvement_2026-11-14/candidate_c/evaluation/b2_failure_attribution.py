@@ -56,7 +56,6 @@ def main() -> None:
                      "file": Path(f["saved_v2"]).name})
     print("holdout vectors:", Xh.shape)
 
-    # B2 scores
     rec = json.load(open(CB / "candidate_b2" / "candidate_b2_record.json", encoding="utf-8"))
     model = joblib.load(rec["artifact"])
     Xp = np.load(CC / "evaluation" / "_holdout_pe_features.npy") if False else None

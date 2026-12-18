@@ -234,7 +234,6 @@
         try {
             window.sessionStorage.removeItem(PENDING_KEY);
         } catch (err) {
-            /* nothing to do */
         }
     }
 

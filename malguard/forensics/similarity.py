@@ -248,7 +248,6 @@ class SimilarityStore:
     def __init__(self) -> None:
         self.fingerprinter = SimilarityFingerprinter()
 
-    # ------------------------------------------------------------------ indexing
 
     def index_fingerprints(
         self,

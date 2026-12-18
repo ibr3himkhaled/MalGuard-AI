@@ -22,13 +22,11 @@ REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-# --- Configuration ---
 WINGET_API_BASE = "https://api.github.com/repos/microsoft/winget-pkgs/contents"
 REQUEST_TIMEOUT = 60
 RATE_LIMIT_DELAY = 1.0
 MAX_BENIGN_SAMPLES = 500
 
-# --- Paths ---
 BENIGN_DIR = REPO / "experiments" / "msi_candidate" / "datasets" / "benign"
 MANIFESTS_DIR = REPO / "experiments" / "msi_candidate" / "manifests"
 
@@ -231,7 +229,6 @@ def discover_and_download_benign_msi(limit: int = MAX_BENIGN_SAMPLES) -> list[di
                             })
                         time.sleep(RATE_LIMIT_DELAY)
 
-    # Write manifest
     with open(manifest_path, "w", encoding="utf-8") as f:
         for entry in downloaded:
             f.write(json.dumps(entry) + "\n")

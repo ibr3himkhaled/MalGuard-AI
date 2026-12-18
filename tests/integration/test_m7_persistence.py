@@ -55,7 +55,6 @@ from malguard.db.models.legacy_import import LegacyImport
 from malguard.db.models.risk_assessment import RiskAssessment
 from malguard.db.session import dispose_database, get_engine, session_scope, use_database
 
-# --------------------------------------------------------------------------- data
 
 
 def _record(
@@ -222,7 +221,6 @@ class TestValidation:
         )
 
 
-# ------------------------------------------------------------------- the import
 
 
 class TestImport:
@@ -330,7 +328,6 @@ class TestImport:
         assert len(import_history_list()) == 2, "a second distinct source is its own run"
 
 
-# -------------------------------------------------------------------- rollback
 
 
 class TestRollback:

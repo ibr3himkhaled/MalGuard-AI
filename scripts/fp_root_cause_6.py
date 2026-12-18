@@ -7,7 +7,6 @@ m2 = joblib.load("experiments/apk_candidate/apk_candidate_v0.2.0.joblib")
 booster2 = m2.get_booster()
 dump = booster2.get_dump(dump_format='json')
 
-# Vocabulary
 vocab = []
 with open("experiments/apk_lamda_parity/sources/vocabulary_selected.txt") as f:
     vocab = [line.strip() for line in f]
@@ -91,7 +90,6 @@ import xgboost as xgb
 from scipy.sparse import csr_matrix
 import numpy as np
 
-# Create test data
 X_test = csr_matrix((3, 4561), dtype=np.float32)
 # Sample 0: all zeros (sparse - no entries)
 # Sample 1: f3102 = 1

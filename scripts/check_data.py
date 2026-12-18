@@ -1,7 +1,6 @@
 import numpy as np
 import json
 
-# Load data
 data = np.load('E:/Malguard_External/android/lamda_baseline/processed/lamda_baseline.npz', allow_pickle=True)
 print('Data keys:', list(data.keys()))
 for k, v in data.items():

@@ -62,7 +62,6 @@ UNIVERSAL_MODEL = "universal_test_model"
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 
 
-# --------------------------------------------------------------------- fixtures
 
 
 @pytest.fixture

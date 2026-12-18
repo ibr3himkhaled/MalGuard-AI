@@ -99,7 +99,6 @@ class IOCObservationStore:
     principal only observes IOCs from analyses they may access.
     """
 
-    # ------------------------------------------------------------- indexing
 
     def index_analysis(
         self,
@@ -194,7 +193,6 @@ class IOCObservationStore:
             db.flush()
             return len(observations)
 
-    # ------------------------------------------------------------- retrieval
 
     def _analysis_ownership_scope(
         self,
@@ -315,7 +313,6 @@ class IOCObservationStore:
             else None,
         }
 
-    # ------------------------------------------------------------- graph
 
     def graph(
         self,

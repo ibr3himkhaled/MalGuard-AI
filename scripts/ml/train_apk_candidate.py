@@ -228,7 +228,6 @@ def _version_of(module_name: str) -> str | None:
     return str(getattr(module, "__version__", "unknown"))
 
 
-# --------------------------------------------------------------------- helpers
 
 
 def reconcile_rows(audit: PreparationAudit) -> dict[str, Any]:
@@ -708,7 +707,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     import joblib
 
-    # ---------------------------------------------------------------- output
     output_dir = resolve_output_dir(
         production_dir=PRODUCTION_MODEL_DIR,
         run_name=args.run_name,
@@ -865,7 +863,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     y_train = y_all[bundle.train]
     y_val = y_all[bundle.validation]
 
-    # ------------------------------------------------------------ candidates
     candidates, grid_names = resolve_grid(args.grid)
     fitted: dict[str, Any] = {}
     rows: list[dict[str, Any]] = []
@@ -1149,7 +1146,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     assert_test_untouched(bundle.ledger, allow=1)
 
-    # --------------------------------------------------------------- artifact
     feature_importance = _feature_importance(model, names)
     provenance = {
         "experiment_id": args.experiment_id,
@@ -1267,7 +1263,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             + json.dumps(round_trip, default=str)
         )
 
-    # ------------------------------------------------------------------ writes
     sidecar = build_sidecar(payload, args.candidate_version)
     (output_dir / "apk_candidate.sidecar.json").write_text(
         json.dumps(sidecar, indent=2, default=str), encoding="utf-8"
@@ -1467,7 +1462,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         json.dumps(record, indent=2, default=str), encoding="utf-8"
     )
 
-    # ------------------------------------------------------------------ report
     log("")
     log(f"artifact          : {artifact_path}")
     log(f"artifact sha256   : {artifact_sha256}")

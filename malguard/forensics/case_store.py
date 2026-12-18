@@ -91,7 +91,6 @@ class CaseStore:
     they are an administrator).
     """
 
-    # ------------------------------------------------------------- creation
 
     def create_case(
         self,
@@ -128,7 +127,6 @@ class CaseStore:
             db.flush()
             return self._row_to_case(db, row)
 
-    # ------------------------------------------------------------- retrieval
 
     def get_case(self, case_id: str, owner: Principal | None = None) -> Case | None:
         """Return one case by id, or ``None`` when it does not exist.
@@ -165,7 +163,6 @@ class CaseStore:
             rows = db.execute(stmt).scalars().unique().all()
             return [self._row_to_case(db, row) for row in rows]
 
-    # ------------------------------------------------------------- mutation
 
     def update_case(
         self,
@@ -310,7 +307,6 @@ class CaseStore:
             db.flush()
             return deleted > 0
 
-    # ---------------------------------------------------------------- notes
 
     def add_note(
         self,
@@ -344,7 +340,6 @@ class CaseStore:
             db.flush()
             return note
 
-    # ---------------------------------------------------------------- events
 
     def record_event(
         self,
@@ -380,7 +375,6 @@ class CaseStore:
             db.flush()
             return True
 
-    # ---------------------------------------------------------------- timeline
 
     def timeline(self, case_id: str, owner: Principal | None = None) -> list[dict]:
         """Return the chronological timeline for a case as dicts.
@@ -432,7 +426,6 @@ class CaseStore:
             timeline_events.sort(key=lambda e: e["timestamp"])
             return timeline_events
 
-    # ---------------------------------------------------------------- helpers
 
     @staticmethod
     def _cases_visible(

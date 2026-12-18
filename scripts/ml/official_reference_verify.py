@@ -22,9 +22,6 @@ from typing import Any
 
 import numpy as np
 
-# ---------------------------------------------------------------------------
-# Paths
-# ---------------------------------------------------------------------------
 APK_DIR = Path("E:/MalGuard_External/android/lamda_parity/reference_apks")
 OFFICIAL_REPO = Path("D:/MalGuard/experiments/apk_lamda_parity/reference_lamda")
 OFFICIAL_EXTRACTOR = OFFICIAL_REPO / "code" / "dataset_preparation" / "drebin-feature-extractor" / "extractor.py"
@@ -42,9 +39,6 @@ sys.path.insert(0, str(Path("D:/MalGuard").resolve()))
 sys.path.insert(0, str(Path("D:/MalGuard/experiments/apk_lamda_parity").resolve()))
 from extractors.apktool_lamda_extractor import ApktoolLamdaExtractor  # noqa: E402
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 
 def sha256_file(p: Path) -> str:
@@ -199,7 +193,6 @@ def run_reference_extraction(apk_path: Path, work_dir: Path) -> dict[str, Any]:
         # Load PScout mapping from the reference repo's copy
         sf.PMap = official_extractor.PScoutMapping(pscout_path=str(PSCOUT_JSON))
 
-        # Parse manifest
         sf.parse_manifest(str(manifest))
 
         # Walk smali directories
@@ -282,9 +275,6 @@ def run_candidate_extraction(adapter: ApktoolLamdaExtractor, apk_path: Path) -> 
     }
 
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
 
 
 def main() -> None:
@@ -354,7 +344,6 @@ def main() -> None:
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
 
-    # Summary
     print("\n" + "=" * 70)
     print("OFFICIAL LAMDA vs MALGUARD APKTOOL BACKEND - DIFFERENTIAL RESULTS")
     print("=" * 70)
@@ -398,7 +387,6 @@ def main() -> None:
         print(f"  Reference-only categories: {dict(sorted(all_ref_only.items()))}")
         print(f"  Candidate-only categories: {dict(sorted(all_cand_only.items()))}")
 
-    # Write results
     results_path = RESULTS_DIR / "official_reference_differential.json"
     results_path.write_text(json.dumps(results, indent=2))
     print(f"\nResults written to {results_path}")

@@ -136,7 +136,6 @@ class ScriptEngineEvaluator:
         """Build canonical ledger from raw evaluation data."""
         import pickle
 
-        # Load exp-011 data
         exp11_rows = []
         with open(exp11_csv, encoding='utf-8') as f:
             reader = csv.DictReader(f)
@@ -626,14 +625,11 @@ def main():
         # Load existing canonical ledger
         evaluator.load_canonical_ledger(args.ledger)
 
-    # Calculate metrics
     results = evaluator.calculate_metrics()
 
-    # Export all reports
     output_dir = 'experiments/exp-012-script-validation/evaluation_v023'
     evaluator.export_reports(output_dir, results)
 
-    # Print summary
     print("\n" + "="*60)
     print("EVALUATION SUMMARY")
     print("="*60)

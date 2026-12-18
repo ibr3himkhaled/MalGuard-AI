@@ -509,7 +509,6 @@ class AnalysisExecutor:
             logger.exception("APK selection resolution failed for %s", job.analysis_id)
             return None
 
-    # ------------------------------------------------------------- capacity
 
     @property
     def capacity(self) -> int:
@@ -554,7 +553,6 @@ class AnalysisExecutor:
             await asyncio.sleep(0.05)
         return True
 
-    # -------------------------------------------------------------- dispatch
 
     def launch(self, job: AnalysisJob, context: JobContext) -> asyncio.Task:
         """Schedule ``job``. ``reserve()`` must already have been called."""
@@ -612,7 +610,6 @@ class AnalysisExecutor:
             except Exception:  # pragma: no cover - bus is in-process only
                 logger.debug("stage event dropped for %s", topic)
 
-    # ------------------------------------------------------------- pipeline
 
     def _execute(
         self,
@@ -1299,7 +1296,6 @@ class AnalysisExecutor:
                 analysis_id,
             )
 
-    # -------------------------------------------------------------- internals
 
     @staticmethod
     def _stage_collector(stages: queue.SimpleQueue[dict[str, Any]]):
@@ -3736,7 +3732,6 @@ class AnalysisExecutor:
             verdict=verdict,
         )
 
-    # ------------------------------------------------------------------ stats
 
     def stats(self) -> dict[str, Any]:
         return {

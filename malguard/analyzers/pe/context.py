@@ -415,7 +415,6 @@ class PEExtractionContext:
                 raise self._parse_error  # type: ignore[attr-defined]
             return self._binary  # type: ignore[attr-defined]
 
-    # ------------------------------------------------------------------ M21
 
     def _stats_once(self, key: str, compute) -> object:
         """Compute-and-cache one byte-statistic at most once per context.

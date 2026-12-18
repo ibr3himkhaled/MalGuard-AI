@@ -86,7 +86,6 @@ def main() -> int:
     except Exception as e:
         print(f"GitHub code search failed: {e}")
 
-    # ---- Summary ----
     print("\n=== Benign sample counts ===")
     for fmt in ["zip", "rar", "7z", "tar", "gzip"]:
         benign_dir = ROOT / fmt / "benign"

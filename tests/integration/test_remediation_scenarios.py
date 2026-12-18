@@ -100,7 +100,6 @@ def _zip64_declaration(*, entries: int) -> bytes:
     return bytes(record) + locator + bytes(eocd)
 
 
-# 1 -------------------------------------------------------------------------
 def test_scenario_1_declared_body_over_global_limit_is_refused_before_parsing(
     client: TestClient, monkeypatch
 ) -> None:
@@ -119,7 +118,6 @@ def test_scenario_1_declared_body_over_global_limit_is_refused_before_parsing(
     assert _upload_snapshot() == before
 
 
-# 2 -------------------------------------------------------------------------
 def test_scenario_2_excess_concurrent_uploads_are_refused_before_parsing(
     client: TestClient, monkeypatch
 ) -> None:
@@ -135,7 +133,6 @@ def test_scenario_2_excess_concurrent_uploads_are_refused_before_parsing(
     assert upload_admission.in_flight == 0
 
 
-# 3 -------------------------------------------------------------------------
 def test_scenario_3_per_format_ceiling_rejects_before_enqueue(
     client: TestClient, monkeypatch
 ) -> None:
@@ -154,7 +151,6 @@ def test_scenario_3_per_format_ceiling_rejects_before_enqueue(
     assert _upload_snapshot() == before, "rejected upload left a staged file"
 
 
-# 4 -------------------------------------------------------------------------
 def test_scenario_4_benign_zip_completes_end_to_end(client: TestClient) -> None:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -172,7 +168,6 @@ def test_scenario_4_benign_zip_completes_end_to_end(client: TestClient) -> None:
     assert result["completed_at"]
 
 
-# 5 -------------------------------------------------------------------------
 def test_scenario_5_padded_tar_members_are_charged_and_reported(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -193,7 +188,6 @@ def test_scenario_5_padded_tar_members_are_charged_and_reported(
     assert features["num_files"] < 5
 
 
-# 6 -------------------------------------------------------------------------
 def test_scenario_6_zip64_metadata_bomb_is_refused_without_materialisation(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -213,7 +207,6 @@ def test_scenario_6_zip64_metadata_bomb_is_refused_without_materialisation(
     assert features["num_files"] == 0
 
 
-# 7 -------------------------------------------------------------------------
 def test_scenario_7_timeout_is_terminal_and_never_yields_features(
     tmp_path: Path,
 ) -> None:
@@ -241,7 +234,6 @@ def test_scenario_7_timeout_is_terminal_and_never_yields_features(
     assert excinfo.value.worker_error_kind == WORKER_STATE_TIMEOUT
 
 
-# 8 -------------------------------------------------------------------------
 def test_scenario_8_crash_is_terminal_and_never_yields_features(
     tmp_path: Path,
 ) -> None:
@@ -268,7 +260,6 @@ def test_scenario_8_crash_is_terminal_and_never_yields_features(
         AnalysisExecutor._require_features(outcome, job)
 
 
-# 9 -------------------------------------------------------------------------
 def test_scenario_9_truncated_ooxml_withholds_both_word_and_powerpoint_ml(
     monkeypatch,
 ) -> None:
@@ -316,7 +307,6 @@ def test_scenario_9_truncated_ooxml_withholds_both_word_and_powerpoint_ml(
     assert "truncated" in slides_error
 
 
-# 10 ------------------------------------------------------------------------
 def _yara_evidence(digest: str | None) -> Evidence:
     return Evidence(
         evidence_id="ev-yara",

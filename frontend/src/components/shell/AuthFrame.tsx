@@ -20,7 +20,6 @@ export function AuthFrame({
 }) {
   return (
     <div className="grid min-h-screen grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,520px)]">
-      {/* Brand plate */}
       <motion.aside
         className="relative hidden overflow-hidden border-r border-line bg-bg-deep p-12 lg:flex lg:flex-col"
         initial={{ opacity: 0 }}
@@ -80,7 +79,6 @@ export function AuthFrame({
         </div>
       </motion.aside>
 
-      {/* Form column */}
       <main className="mg-auth-bg lg:border-l-0">
         <motion.div
           className="w-full max-w-[420px]"

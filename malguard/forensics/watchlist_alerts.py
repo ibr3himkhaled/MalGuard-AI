@@ -93,7 +93,6 @@ def _entry_scope(db: Session, owner: Principal | None):
 class WatchlistStore:
     """CRUD and query operations for watchlist entries."""
 
-    # ------------------------------------------------------------- creation
 
     def create_entry(
         self,
@@ -138,7 +137,6 @@ class WatchlistStore:
             db.flush()
             return row
 
-    # ------------------------------------------------------------- retrieval
 
     def get_entry(
         self, entry_id: str | UUID, owner: Principal | None = None
@@ -197,7 +195,6 @@ class WatchlistStore:
             rows = db.execute(stmt).scalars().unique().all()
             return list(rows)
 
-    # ------------------------------------------------------------- mutation
 
     def update_entry(
         self,

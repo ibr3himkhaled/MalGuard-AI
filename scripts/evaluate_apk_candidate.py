@@ -75,7 +75,6 @@ for i, apk_path in enumerate(apks):
         })
     print()
 
-# Summary
 print('=' * 70)
 print('EXTERNAL VALIDATION RESULTS')
 print('=' * 70)

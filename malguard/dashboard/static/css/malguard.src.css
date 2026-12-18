@@ -29,7 +29,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ------------------------------------------------------------------ fonts */
 /* Inter, self-hosted. Inter v20 is a *variable* font with a `wght` axis of
    100..900, so these two subset files cover every weight the old Google Fonts
    request asked for (400;500;600;700;800) and any weight added later -- 2 files
@@ -57,13 +56,11 @@
     U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
-/* ------------------------------------------------------------------- base */
 body {
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   background: #f8fafc;
 }
 
-/* -------------------------------------------------------------- components */
 .nav-link {
   display: inline-flex;
   align-items: center;
@@ -156,7 +153,6 @@ body {
   100% { transform: translateX(350%); }
 }
 
-/* ------------------------------------------------------------------ layout */
 /* Replacements for the static inline style="" attributes that used to force
    'unsafe-inline' into style-src. The three *dynamic* style="" attributes that
    remain (analysis_detail.html risk-bar and feature-importance widths) cannot

@@ -302,7 +302,6 @@ class ApkInferenceService:
                 disclaimer=EXPERIMENTAL_DISCLAIMER,
             )
 
-        # Run inference.
         try:
             probability, raw_pred = self._score(csr_matrix_input)
         except Exception as exc:  # noqa: BLE001 - inference failure is a hard error

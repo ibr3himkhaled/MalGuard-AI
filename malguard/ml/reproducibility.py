@@ -189,7 +189,6 @@ class TrainingConfig:
     fully_reproducible: bool = False
     notes: tuple[str, ...] = ()
 
-    # ------------------------------------------------------------------
     def _digest_payload(self) -> dict[str, Any]:
         """The self-assessment fields are excluded on purpose.
 
@@ -220,7 +219,6 @@ class TrainingConfig:
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), indent=2, sort_keys=True)
 
-    # ------------------------------------------------------------------
     def gaps(self) -> list[str]:
         """What is missing, phrased as a checklist item rather than a verdict."""
         out: list[str] = []

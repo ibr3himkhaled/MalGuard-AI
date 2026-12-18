@@ -16,7 +16,6 @@ m2 = joblib.load("experiments/apk_candidate/apk_candidate_v0.2.0.joblib")
 m1 = joblib.load("experiments/apk_candidate/apk_candidate_v0.1.0.joblib")
 thr2 = 0.22638675570487996
 
-# Vocabulary
 vocab = []
 with open("experiments/apk_lamda_parity/sources/vocabulary_selected.txt") as f:
     vocab = [line.strip() for line in f]

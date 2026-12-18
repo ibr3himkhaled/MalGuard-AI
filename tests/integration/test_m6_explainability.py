@@ -50,9 +50,6 @@ from tests.conftest import requires_models  # noqa: E402
 #: checkout and every CI runner -- and asserts normally where they exist.
 pytestmark = requires_models
 
-# --------------------------------------------------------------------------
-# helpers
-# --------------------------------------------------------------------------
 
 
 def _now() -> datetime:

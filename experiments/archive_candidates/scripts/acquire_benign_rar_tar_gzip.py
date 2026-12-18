@@ -87,7 +87,6 @@ def main() -> int:
     print("RAR is proprietary; few open-source projects distribute .rar files.")
     print("Will need to find alternative benign RAR source or report RAR as static-only.")
 
-    # ---- Summary ----
     print("\n=== Benign sample counts ===")
     for fmt in ["zip", "rar", "7z", "tar", "gzip"]:
         benign_dir = ROOT / fmt / "benign"

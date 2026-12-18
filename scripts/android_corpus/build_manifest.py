@@ -175,14 +175,12 @@ def main() -> None:
             )
             records.append(record)
 
-    # Write CSV
     with open(manifest_csv, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
         writer.writeheader()
         for r in records:
             writer.writerow(asdict(r))
 
-    # Write JSON
     manifest_json = MANIFESTS_DIR / "apk_validation_manifest.json"
     json_data = {
         "generated_utc": datetime.now(timezone.utc).isoformat(),

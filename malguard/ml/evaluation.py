@@ -129,7 +129,6 @@ class EvalReport:
         return json.dumps(self.to_dict(), indent=2, sort_keys=True, default=str)
 
 
-# ------------------------------------------------------------------ metrics
 
 def compute_metrics(
     y_true: Sequence[int],
@@ -244,7 +243,6 @@ def compute_metrics(
     return m, cm, undefined
 
 
-# ------------------------------------------------------------------ compare
 
 def compare_to_recorded(
     report: EvalReport,

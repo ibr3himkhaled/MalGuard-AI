@@ -15,7 +15,6 @@ document.querySelectorAll('form[data-confirm-message]').forEach((form) => {
 {% block nav_cases %}active{% endblock %}
 {% block content %}
 <div class="space-y-6">
-    <!-- Case header -->
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-200 pb-6">
         <div>
             <h1 class="text-2xl font-bold text-surface-900">{{ case.title }}</h1>
@@ -32,7 +31,6 @@ document.querySelectorAll('form[data-confirm-message]').forEach((form) => {
         </div>
     </div>
 
-    <!-- Case meta -->
     <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div class="bg-surface-50 rounded-lg p-4">
             <p class="text-xs text-surface-500 uppercase">Status</p>
@@ -59,7 +57,6 @@ document.querySelectorAll('form[data-confirm-message]').forEach((form) => {
     </div>
     {% endif %}
 
-    <!-- Linked analyses -->
     <div class="space-y-3">
         <h2 class="text-lg font-semibold text-surface-900">Linked Analyses ({{ case.linked_analyses|length }})</h2>
         {% if case.linked_analyses %}
@@ -82,7 +79,6 @@ document.querySelectorAll('form[data-confirm-message]').forEach((form) => {
         {% endif %}
     </div>
 
-    <!-- Security evidence -->
     <div class="space-y-3">
         <h2 class="text-lg font-semibold text-surface-900">Security Evidence</h2>
         {% set total_evidence = analyses_evidence | sum(attribute='length', start=0) %}
@@ -121,7 +117,6 @@ document.querySelectorAll('form[data-confirm-message]').forEach((form) => {
         {% endif %}
     </div>
 
-    <!-- Notes -->
     <div class="space-y-3">
         <h2 class="text-lg font-semibold text-surface-900">Investigation Notes</h2>
         {% if case.analyst_notes %}
@@ -143,7 +138,6 @@ document.querySelectorAll('form[data-confirm-message]').forEach((form) => {
         </form>
     </div>
 
-    <!-- Timeline -->
     <div class="space-y-3">
         <h2 class="text-lg font-semibold text-surface-900">Timeline</h2>
         {% if timeline %}

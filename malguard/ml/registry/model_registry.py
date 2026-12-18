@@ -1335,7 +1335,6 @@ class ModelRegistry:
             )
         return persisted
 
-    # ------------------------------------------------------------- lifecycle
 
     def inspect_exact(self, identity: ModelIdentity) -> dict[str, Any]:
         """Read-only inspection of one exact candidate. Never writes."""

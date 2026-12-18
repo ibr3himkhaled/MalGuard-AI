@@ -123,7 +123,6 @@ class ImportReport:
         )
 
 
-# ------------------------------------------------------------------ utilities
 
 
 def file_sha256(path: Path) -> str:
@@ -226,7 +225,6 @@ def _parse_time(value: Any) -> datetime:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
-# -------------------------------------------------------------------- import
 
 
 def import_legacy_history(
@@ -516,7 +514,6 @@ def _verdict_for(status: str, is_malicious: bool | None, has_ml: bool) -> str:
     return "inconclusive"
 
 
-# ------------------------------------------------------------------ rollback
 
 
 def rollback_import(source_path: Path, source_sha256: str | None = None) -> ImportReport:
@@ -564,7 +561,6 @@ def rollback_import(source_path: Path, source_sha256: str | None = None) -> Impo
     )
 
 
-# --------------------------------------------------------------------- audit
 
 
 def import_history_list() -> list[dict[str, Any]]:

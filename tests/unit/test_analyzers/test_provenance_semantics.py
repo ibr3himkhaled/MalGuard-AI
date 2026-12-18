@@ -30,9 +30,6 @@ from malguard.analyzers.archive.features import extract_archive_features
 from malguard.analyzers.script.features import extract_script_features
 from malguard.validation.extraction import build_extraction_record
 
-# ---------------------------------------------------------------------------
-# helpers
-# ---------------------------------------------------------------------------
 
 
 def _one_collector(features: dict, defaults: set[str], run, *args, **kwargs):

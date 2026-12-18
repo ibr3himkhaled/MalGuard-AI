@@ -157,7 +157,6 @@ def main() -> None:
 
         results.append(comparison)
 
-    # Summary
     print("\n" + "=" * 70)
     print("DIFFERENTIAL VERIFICATION SUMMARY (Apktool vs Androguard)")
     print("=" * 70)
@@ -194,7 +193,6 @@ def main() -> None:
         print(f"Average apktool total: {avg_decode + avg_extract:.2f}s")
         print(f"Average androguard total: {avg_ag:.2f}s")
 
-    # Write results
     results_path = RESULTS_DIR / "apktool_differential_results.json"
     results_path.write_text(json.dumps(results, indent=2))
     print(f"\nResults written to {results_path}")

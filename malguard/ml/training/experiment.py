@@ -732,7 +732,6 @@ def run_experiment(
 
     assert_test_untouched(bundle.ledger, allow=2)
 
-    # ---- artifacts ---------------------------------------------------------
     artifact_path = output_dir / artifact_name
     artifact_sha256: str | None = None
     artifact_model_sha256: str | None = None

@@ -92,12 +92,10 @@ def run_provenance_diagnostic(model_dir: Path | None = None) -> ProvenanceDiagno
     artifact_path = model_dir / "xgboost_v1.0.joblib"
     sidecar_path = model_dir / "xgboost_v1.0.json"
 
-    # Artifact
     artifact_exists = artifact_path.exists()
     artifact_size = artifact_path.stat().st_size if artifact_exists else 0
     artifact_sha256 = _sha256_file(artifact_path) if artifact_exists else ""
 
-    # Sidecar
     sidecar_exists = sidecar_path.exists()
     sidecar_sha256 = _sha256_file(sidecar_path) if sidecar_exists else ""
     sidecar_parsed = False
@@ -217,7 +215,6 @@ def run_provenance_diagnostic(model_dir: Path | None = None) -> ProvenanceDiagno
     else:
         schema_compatibility = "incompatible (sidecar schema_id does not match current contract)"
 
-    # Notes
     notes = []
     if not artifact_exists:
         notes.append("Model artifact missing from production directory")

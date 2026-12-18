@@ -66,7 +66,6 @@ from scripts.ml.scan_ember_source import (
     split_from_name,
 )
 
-# --------------------------------------------------------------------------- fixtures
 
 
 def _hex(seed: int, nbytes: int = 32) -> str:

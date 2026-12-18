@@ -171,7 +171,6 @@ class DecisionTrace:
         self.truncated = False
         self._events: list[TraceEvent] = []
 
-    # ------------------------------------------------------------- recording
 
     def record(
         self,
@@ -258,7 +257,6 @@ class DecisionTrace:
             at=at,
         )
 
-    # ------------------------------------------------------------- shorthand
 
     def stage_not_run(
         self,
@@ -280,7 +278,6 @@ class DecisionTrace:
             reason=reason,
         )
 
-    # ------------------------------------------------------------- accessors
 
     @property
     def events(self) -> tuple[TraceEvent, ...]:

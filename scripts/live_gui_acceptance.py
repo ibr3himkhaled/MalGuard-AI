@@ -179,7 +179,6 @@ class Page:
             raise CdpError(f"{method}: {message['error']}")
         return message.get("result", {})
 
-    # ---------------------------------------------------------------- page API
 
     async def goto(self, url: str, timeout: float = 30.0) -> None:
         self.http.clear()
@@ -501,7 +500,6 @@ def _prepare_instance(port: int, data_dir: Path) -> tuple[subprocess.Popen, str,
     return server, base, {"fixture_admin_user": ADMIN_USER, "health": health}
 
 
-# ------------------------------------------------------------------ page helpers
 
 _UPLOAD_RENDER_JS = """(() => ({
     url: location.pathname,
@@ -602,7 +600,6 @@ def _sensitive_markers(base_dir: Path) -> tuple[str, ...]:
     return tuple(marker for marker in markers if marker)
 
 
-# ---------------------------------------------------------------------- the run
 
 
 async def _login(page: Page, base: str, fixture: dict[str, Any]) -> dict[str, Any]:

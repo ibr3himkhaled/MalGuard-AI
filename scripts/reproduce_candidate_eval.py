@@ -16,7 +16,6 @@ with open('experiments/apk_candidate/apk_candidate_v0.1.0.joblib', 'rb') as f:
 print(f"Model type: {type(model)}")
 print(f"Model n_features_in_: {model.n_features_in_ if hasattr(model, 'n_features_in_') else 'N/A'}")
 
-# Load data
 data = np.load("E:/Malguard_External/android/lamda_baseline/processed/lamda_baseline.npz", allow_pickle=True)
 X = csr_matrix((data['data'], data['indices'], data['indptr']), shape=data['shape'])
 meta = np.load("E:/Malguard_External/android/lamda_baseline/processed/lamda_baseline_meta.npz", allow_pickle=True)
@@ -41,7 +40,6 @@ y_test = y[test_mask]
 print(f"\nTest set size: {X_test.shape[0]}")
 print(f"Test malware: {np.sum(y_test == 1)}, benign: {np.sum(y_test == 0)}")
 
-# Predict
 y_prob = model.predict_proba(X_test)[:, 1]
 y_pred = (y_prob >= 0.21490493416786194).astype(int)
 
