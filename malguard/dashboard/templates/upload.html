@@ -70,8 +70,8 @@
                             {% endif %}
                         </td>
                         <td class="text-xs text-surface-500">
-                            {% if format.static_analysis and format.ml_state != "selected" %}
-                            <span class="block font-medium text-surface-700">Static analysis available, ML scoring unavailable for this format.</span>
+                            {% if format.static_analysis and format.ml_state == "unavailable" %}
+                            <span class="block font-medium text-surface-700">Static analysis available; no selected ML route for this format family.</span>
                             {% endif %}
                             {{ format.note }}
                         </td>
