@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from 'react'
-import { AlertTriangle, Check, Copy, RefreshCw, ScanSearch } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { AlertTriangle, Check, Copy, RefreshCw, ScanSearch, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Button } from '@/components/ui/button'
 import { disclosureVariants, riseItem } from '@/animations/variants'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
 
 export function PageHeader({ eyebrow, title, lede, actions, index }: {
   eyebrow: string
@@ -15,7 +15,7 @@ export function PageHeader({ eyebrow, title, lede, actions, index }: {
   return (
     <motion.div className="mg-page-head" variants={riseItem}>
       <div className="min-w-0">
-        <div className="mg-page-index">{index ? `${index} / ${eyebrow}` : eyebrow}</div>
+        <div className="mg-page-index">{index && !/^[0-9]+$/.test(index) ? `${index} ${eyebrow}` : eyebrow}</div>
         <h1 className="mg-page-title">{title}</h1>
         {lede && <p className="mg-page-lede">{lede}</p>}
       </div>
@@ -57,7 +57,7 @@ export function Panel({
     <motion.section className={cn('mg-panel', className)} variants={riseItem}>
       <div className="mg-panel-head">
         <div className={cn('min-w-0', collapsible && 'flex-1')}>
-          {eyebrow && <div className="mg-panel-tag mb-1.5">{eyebrow}</div>}
+          {eyebrow && <div className="mg-panel-tag mb-2">{eyebrow}</div>}
           <h2 className="mg-panel-title">
             {collapsible ? (
               <button
@@ -122,14 +122,19 @@ const toneVar: Record<Tone, string> = {
   info: 'var(--accent)',
 }
 
+/**
+ * Verdict owns hue and nothing else does. Amber is suspicious only; an
+ * inconclusive analysis is not a warning, it is an absence of evidence, so it
+ * takes the neutral slate.
+ */
 export function verdictTone(value: string | null | undefined): Tone {
   switch ((value ?? '').toLowerCase()) {
     case 'malicious': return 'critical'
     case 'suspicious': return 'warning'
-    case 'low_risk': return 'neutral'
     case 'benign': return 'success'
-    case 'inconclusive': return 'warning'
     case 'failed': return 'high'
+    case 'inconclusive':
+    case 'low_risk':
     default: return 'neutral'
   }
 }
@@ -140,6 +145,21 @@ export function verdictLabel(value: string | null | undefined): string {
     case 'low_risk': return 'Low Risk'
     case 'suspicious': return 'Suspicious'
     default: return (value ?? '').replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
+  }
+}
+
+/**
+ * Risk is magnitude, not a verdict: one ramp, five steps, shown as a bar and a
+ * number. It never borrows red, so red in this product means malicious only.
+ */
+export function riskStep(value: string | null | undefined): 1 | 2 | 3 | 4 | 5 {
+  switch ((value ?? '').toLowerCase()) {
+    case 'critical': return 5
+    case 'high': return 4
+    case 'medium': return 3
+    case 'low': return 2
+    case 'minimal': return 1
+    default: return 3
   }
 }
 
@@ -160,6 +180,40 @@ export function toneColor(tone: Tone): string { return toneVar[tone] }
 
 export function StatusBadge({ children, tone = 'neutral' }: { children: ReactNode; tone?: Tone }) {
   return <span className={cn('mg-badge', toneClasses[tone])}>{children}</span>
+}
+
+/** Risk badge: the ramp, with the word still there for anyone who cannot see it. */
+export function RiskBadge({ level, score }: { level: string | null | undefined; score?: number | null }) {
+  const step = riskStep(level)
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span className="mg-badge mg-badge-risk" style={{ ['--risk-tone' as string]: `var(--risk-${step})` }}>
+        {verdictLabel(level ?? 'unknown')}
+      </span>
+      {score != null && <span className="mg-num text-[14px] text-ink-2">{score.toFixed(1)}</span>}
+    </span>
+  )
+}
+
+/** Risk as magnitude: a bar and a number, no hue. */
+export function RiskMeter({ level, score }: { level: string | null | undefined; score?: number | null }) {
+  const step = riskStep(level)
+  return (
+    <span className="mg-risk">
+      <span className="mg-risk-track" aria-hidden="true">
+        {[1, 2, 3, 4, 5].map((tick) => (
+          <span
+            key={tick}
+            className="mg-risk-tick"
+            data-on={tick <= step ? 'true' : undefined}
+            style={{ ['--risk-tone' as string]: `var(--risk-${step})` }}
+          />
+        ))}
+      </span>
+      <span className="mg-num text-[14px] text-ink">{score != null ? score.toFixed(1) : '—'}</span>
+      <span className="text-[12px] text-ink-3">{verdictLabel(level ?? 'unknown')}</span>
+    </span>
+  )
 }
 
 export function CopyButton({ value, label = 'Copy value' }: { value: string; label?: string }) {
@@ -189,8 +243,8 @@ export function EmptyState({ title, body, action }: { title: string; body: strin
   return (
     <div className="mg-empty">
       <div className="mg-empty-mark"><ScanSearch className="size-4" aria-hidden="true" /></div>
-      <h3 className="text-[13px] font-semibold text-ink">{title}</h3>
-      <p className="max-w-md text-[11.5px] leading-relaxed text-ink-2">{body}</p>
+      <h3 className="text-[16px] font-semibold text-ink">{title}</h3>
+      <p className="max-w-md text-[14px] leading-relaxed text-ink-2">{body}</p>
       {action && <div className="mt-2">{action}</div>}
     </div>
   )
@@ -199,7 +253,7 @@ export function EmptyState({ title, body, action }: { title: string; body: strin
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="mg-error" role="alert">
-      <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+      <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1">{message}</span>
       {onRetry && (
         <Button variant="outline" size="sm" onClick={onRetry}>
@@ -214,7 +268,7 @@ export function LoadingBlock({ rows = 4, label = 'Loading data' }: { rows?: numb
   return (
     <div aria-busy="true" aria-label={label} className="space-y-2 py-2">
       {Array.from({ length: rows }, (_, index) => (
-        <div key={index} className="mg-skeleton h-9 w-full" style={{ opacity: 1 - index * 0.12 }} />
+        <div key={index} className="mg-skeleton h-10 w-full" style={{ opacity: 1 - index * 0.12 }} />
       ))}
     </div>
   )
@@ -222,7 +276,7 @@ export function LoadingBlock({ rows = 4, label = 'Loading data' }: { rows?: numb
 
 export function DefinitionList({ items }: { items: Array<{ label: string; value: ReactNode; mono?: boolean }> }) {
   return (
-    <dl className="mg-def grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-[118px_minmax(0,1fr)]">
+    <dl className="mg-def">
       {items.map((item) => (
         <div key={item.label} className="min-w-0 contents">
           <dt>{item.label}</dt>
@@ -230,5 +284,146 @@ export function DefinitionList({ items }: { items: Array<{ label: string; value:
         </div>
       ))}
     </dl>
+  )
+}
+
+/** The signature element: outcome, score and basis in one band. */
+export function VerdictBand({
+  verdict,
+  label,
+  score,
+  scoreLabel,
+  basis,
+  tone,
+  children,
+}: {
+  verdict: string
+  label?: string
+  score?: string | null
+  scoreLabel?: string
+  basis?: string | null
+  tone: Tone
+  children?: ReactNode
+}) {
+  return (
+    <section
+      className="mg-verdict"
+      style={{ ['--verdict-tone' as string]: toneVar[tone] }}
+      aria-label={`Verdict: ${verdict}`}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-6">
+        <div className="min-w-0">
+          {label && <div className="mg-eyebrow mb-2">{label}</div>}
+          <div className="mg-verdict-word">{verdict}</div>
+          {basis && <p className="mt-3 max-w-[52ch] text-[14px] leading-relaxed text-ink-2">{basis}</p>}
+        </div>
+        {score && (
+          <div className="shrink-0 text-right">
+            {scoreLabel && <div className="mg-eyebrow mb-1">{scoreLabel}</div>}
+            <div className="mg-num text-[32px] font-semibold leading-none text-ink">{score}</div>
+          </div>
+        )}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+/** The one dense strip: everything you check before you trust the verdict. */
+export function MetaRail({ items }: { items: Array<{ label: string; value: ReactNode; mono?: boolean }> }) {
+  return (
+    <dl className="mg-metarail">
+      {items.map((item) => (
+        <div key={item.label}>
+          <dt>{item.label}</dt>
+          <dd className={cn(item.mono && 'mg-mono')}>{item.value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+export type TabItem = { id: string; label: string; count?: string | number; state?: string; content: ReactNode }
+
+/**
+ * Tabs where every label reports what it holds, so a collapsed tab still tells
+ * you something. Every panel stays mounted; print CSS forces them all open.
+ */
+export function TabWorkspace({ tabs, initial, label = 'Analysis sections' }: { tabs: TabItem[]; initial?: string; label?: string }) {
+  const [active, setActive] = useState(initial ?? tabs[0]?.id)
+  useEffect(() => {
+    if (!tabs.some((tab) => tab.id === active)) setActive(tabs[0]?.id)
+  }, [tabs, active])
+  return (
+    <div>
+      <div className="mg-tabbar" role="tablist" aria-label={label}>
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            id={`tab-${tab.id}`}
+            aria-selected={active === tab.id}
+            aria-controls={`panel-${tab.id}`}
+            data-active={active === tab.id}
+            className="mg-tab"
+            onClick={() => setActive(tab.id)}
+          >
+            {tab.label}
+            {tab.count !== undefined && tab.count !== '' && <span className="mg-tab-count">{tab.count}</span>}
+            {tab.state && <span className="text-[12px] text-ink-3">{tab.state}</span>}
+          </button>
+        ))}
+      </div>
+      {tabs.map((tab) => (
+        <div
+          key={tab.id}
+          role="tabpanel"
+          id={`panel-${tab.id}`}
+          aria-labelledby={`tab-${tab.id}`}
+          className="mg-tabpanel pt-6"
+          hidden={active !== tab.id}
+        >
+          {tab.content}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Evidence drawer: one record, opened from wherever it is cited. */
+export function Drawer({ open, title, eyebrow, onClose, children }: {
+  open: boolean
+  title: string
+  eyebrow?: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+
+  if (!open) return null
+  return (
+    <>
+      <button type="button" className="mg-scrim mg-no-print" aria-label="Close evidence" onClick={onClose} />
+      <aside className="mg-drawer mg-no-print" aria-label={title} role="dialog" aria-modal="true">
+        <div className="mg-drawer-head">
+          <div className="min-w-0">
+            {eyebrow && <div className="mg-eyebrow mb-1">{eyebrow}</div>}
+            <h2 className="text-[16px] font-semibold text-ink">{title}</h2>
+          </div>
+          <button type="button" className="mg-btn mg-btn-ghost mg-btn-icon" onClick={onClose} aria-label="Close evidence">
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+        <div className="mg-drawer-body">{children}</div>
+      </aside>
+    </>
   )
 }

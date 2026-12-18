@@ -42,7 +42,7 @@ describe('TrendChart', () => {
   it('keeps the chart and puts the daily numbers behind a disclosure', () => {
     render(<TrendChart trend={trend} reducedMotion />)
 
-    expect(screen.getByRole('img', { name: /Ten-day analyses and malware trend/ })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /Analyses and malware per day over 2 days/ })).toBeInTheDocument()
     const toggle = screen.getByRole('button', { name: /Daily counts/ })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByText('2026-12-16')).not.toBeInTheDocument()
@@ -50,6 +50,14 @@ describe('TrendChart', () => {
     fireEvent.click(toggle)
     expect(screen.getByText('2026-12-16')).toBeInTheDocument()
     expect(screen.getByText('2026-12-17')).toBeInTheDocument()
+  })
+
+  it('labels the window from the data it was given', () => {
+    render(<TrendChart trend={trend} reducedMotion />)
+
+    // The old label said "10-day" no matter what the API returned.
+    expect(screen.getByText('2-day analysis trend')).toBeInTheDocument()
+    expect(screen.queryByText(/10-day/)).not.toBeInTheDocument()
   })
 
   it('still states the period totals without opening the table', () => {

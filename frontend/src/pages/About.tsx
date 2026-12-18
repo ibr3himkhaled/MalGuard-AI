@@ -41,12 +41,12 @@ function metricDisplay(metric: DisplayMetric): React.ReactNode {
   return (
     <>
       <span className="text-lg font-bold text-foreground font-mono">{value}</span>
-      <div className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+      <div className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">
         <strong>Evidence:</strong> {metric.evidence_class}{' · '}
         <strong>Scope:</strong> {metric.scope}
       </div>
       {metric.note && (
-        <div className="mt-0.5 text-[11px] text-text-subtle">
+        <div className="mt-0.5 text-[12px] text-text-subtle">
           <strong>Note:</strong> {metric.note}
         </div>
       )}
@@ -58,7 +58,7 @@ function metricMissing(metric: DisplayMetric): React.ReactNode {
   return (
     <>
       <span className="text-lg font-bold text-foreground font-mono">—</span>
-      <div className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+      <div className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">
         <strong>Evidence:</strong> {metric.evidence_class}{' · '}
         <strong>Scope:</strong> {metric.scope}{' · '}
         <strong>Note:</strong> not recorded
@@ -142,7 +142,7 @@ export default function About() {
       </Panel>
 
       <section aria-labelledby="algorithm-families-heading">
-        <h2 id="algorithm-families-heading" className="mg-section-title text-[15px]">01 / Algorithm families</h2>
+        <h2 id="algorithm-families-heading" className="mg-section-title text-[14px]">Algorithm families</h2>
         <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
           These are the three advertised primary model families. The counts describe route
           coverage and candidate availability; they are not aggregate performance figures.
@@ -159,19 +159,19 @@ export default function About() {
               >
                 <div className="grid grid-cols-2 gap-3">
                   <div className="mg-stat">
-                    <span className="mg-num text-[20px] font-semibold leading-none text-ink">{stats.selected}</span>
+                    <span className="mg-num text-[22px] font-semibold leading-none text-ink">{stats.selected}</span>
                     <span className="mg-eyebrow mt-1">Selected routes</span>
                   </div>
                   <div className="mg-stat">
-                    <span className="mg-num text-[20px] font-semibold leading-none text-ink">{stats.compatible}</span>
+                    <span className="mg-num text-[22px] font-semibold leading-none text-ink">{stats.compatible}</span>
                     <span className="mg-eyebrow mt-1">Technically available</span>
                   </div>
                   <div className="mg-stat">
-                    <span className="mg-num text-[20px] font-semibold leading-none text-ink">{stats.validated}</span>
+                    <span className="mg-num text-[22px] font-semibold leading-none text-ink">{stats.validated}</span>
                     <span className="mg-eyebrow mt-1">Validated routes</span>
                   </div>
                   <div className="mg-stat">
-                    <span className="mg-num text-[20px] font-semibold leading-none text-ink">{stats.candidate_count}</span>
+                    <span className="mg-num text-[22px] font-semibold leading-none text-ink">{stats.candidate_count}</span>
                     <span className="mg-eyebrow mt-1">Candidate records</span>
                   </div>
                 </div>
@@ -182,7 +182,7 @@ export default function About() {
       </section>
 
       <section aria-labelledby="route-architecture-heading">
-        <h2 id="route-architecture-heading" className="mg-section-title text-[15px]">02 / Route architecture</h2>
+        <h2 id="route-architecture-heading" className="mg-section-title text-[14px]">Route architecture</h2>
         <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
           Every production route records its own selected candidate and enforcement mode.
           Validation metrics belong to the selected candidate and are never derived where
@@ -210,16 +210,16 @@ export default function About() {
                     <TableHead scope="row" className="font-medium text-foreground min-w-0">
                       {entry.route}
                     </TableHead>
-                    <TableCell className="font-mono text-[11px]">{entry.file_type}</TableCell>
+                    <TableCell className="font-mono text-[12px]">{entry.file_type}</TableCell>
                     <TableCell className="mg-mono min-w-0">
                       {entry.selected_candidate ?? '—'}
                       {entry.version && (
-                        <div className="mt-0.5 text-[10px] font-normal text-text-subtle">
+                        <div className="mt-0.5 text-[12px] font-normal text-text-subtle">
                           v{entry.version}
                         </div>
                       )}
                     </TableCell>
-                    <TableCell className="font-mono text-[11px]">{entry.algorithm ?? '—'}</TableCell>
+                    <TableCell className="font-mono text-[12px]">{entry.algorithm ?? '—'}</TableCell>
                     <TableCell className="min-w-0">
                       {formatBadge(entry.enforcement_mode)}
                     </TableCell>
@@ -235,7 +235,7 @@ export default function About() {
       </section>
 
       <section aria-labelledby="format-capabilities-heading">
-        <h2 id="format-capabilities-heading" className="mg-section-title text-[15px]">03 / Format capabilities</h2>
+        <h2 id="format-capabilities-heading" className="mg-section-title text-[14px]">Format capabilities</h2>
         <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
           Static analysis and machine-learning state are independent capabilities. A model is
           listed as in use only when that format's route has selected it.
@@ -269,7 +269,7 @@ export default function About() {
                         {format.extensions.map((extension) => (
                           <span
                             key={extension}
-                            className="inline-flex items-center gap-0.5 rounded-md border border-border bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-text-subtle"
+                            className="inline-flex items-center gap-0.5 rounded-md border border-border bg-surface-2 px-2 py-0.5 text-[12px] font-medium text-text-subtle"
                           >
                             {extension}
                           </span>
@@ -291,7 +291,7 @@ export default function About() {
                     </TableCell>
                     <TableCell className="mg-mono min-w-0">
                       {format.ml_state === 'selected' || format.ml_state === 'dedicated' ? (
-                        <div className="text-[10px] font-normal text-text-subtle">
+                        <div className="text-[12px] font-normal text-text-subtle">
                           {format.ml_algorithm ?? '—'} · v{formatVersion(format.ml_version)}
                         </div>
                       ) : (
@@ -319,7 +319,7 @@ export default function About() {
       </section>
 
       <section aria-labelledby="performance-evidence-heading">
-        <h2 id="performance-evidence-heading" className="mg-section-title text-[15px]">04 / Performance evidence</h2>
+        <h2 id="performance-evidence-heading" className="mg-section-title text-[14px]">Performance evidence</h2>
         <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
           A metric is shown only when it has been independently reproduced for the stated
           scope. Pooled or otherwise unverified figures are withheld. A null value renders as
@@ -336,7 +336,7 @@ export default function About() {
       </section>
 
       <section aria-labelledby="security-intelligence-heading">
-        <h2 id="security-intelligence-heading" className="mg-section-title text-[15px]">05 / Security intelligence</h2>
+        <h2 id="security-intelligence-heading" className="mg-section-title text-[14px]">Security intelligence</h2>
         <div className="mt-4 space-y-3 text-[12px]">
           <div className="flex items-start gap-3">
             <span className="shrink-0 text-text-subtle">MISP configured</span>
@@ -350,7 +350,7 @@ export default function About() {
               {security_intelligence.misp_enabled ? 'Yes' : 'No'}
             </span>
           </div>
-          <p className="text-[11px] text-text-subtle">
+          <p className="text-[12px] text-text-subtle">
             Threat-intelligence reachability is reported from the running process; no live
             queries are performed from this page.
           </p>

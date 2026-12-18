@@ -1,26 +1,86 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { AttributionList } from '@/lib/types'
-import { ErrorState, LoadingBlock, PageHeader, Panel } from '@/components/common'
+import { Check } from 'lucide-react'
+import { EmptyState, ErrorState, LoadingBlock, PageHeader, Panel } from '@/components/common'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 
-function List({ title, data, isPending, error, refetch }: { title: string; data?: AttributionList; isPending: boolean; error: unknown; refetch: () => void }) {
-  if (isPending) return <LoadingBlock rows={3} label={`Loading ${title.toLowerCase()}`} />
-  if (error) return <ErrorState message={`Failed to load ${title.toLowerCase()}`} onRetry={refetch} />
+type Item = AttributionList['items'][number]
+
+function Verified({ item }: { item: Item }) {
+  if (item.verified) {
+    return (
+      <span className="mg-state mg-state-solid">
+        <Check size={12} strokeWidth={2.5} aria-hidden="true" />
+        Verified
+      </span>
+    )
+  }
+  return <span className="mg-state mg-state-open">{item.status || 'Candidate'}</span>
+}
+
+function Records({
+  title,
+  note,
+  nameLabel,
+  data,
+  isPending,
+  error,
+  refetch,
+}: {
+  title: string
+  note: string
+  nameLabel: string
+  data?: AttributionList
+  isPending: boolean
+  error: unknown
+  refetch: () => void
+}) {
   const items = data?.items ?? []
   return (
-    <Panel eyebrow="Attribution" title={title}>
-      {items.length === 0 ? <div className="text-sm text-ink-3">No records yet. Attribution records appear only from evidence-backed or analyst-reviewed data.</div> : (
-        <div className="space-y-2">
-          {items.map((item) => (
-            <div key={item.id} className="border border-line p-3 text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[11px] text-ink-2">{item.name || 'Unknown'}</span>
-                <span className="text-[11px] text-ink-3">{item.verified ? 'verified' : (item.status || 'candidate')}</span>
-                <span className="text-[11px] text-ink-3">attributions: {item.attribution_count ?? 0}</span>
-              </div>
-              <div className="text-[11px] text-ink-3">source: {item.source || 'system'}</div>
-            </div>
-          ))}
+    <Panel eyebrow="Attribution" title={title} note={note}>
+      {isPending ? (
+        <LoadingBlock rows={4} label={`Loading ${title.toLowerCase()}`} />
+      ) : error ? (
+        <ErrorState message={`Failed to load ${title.toLowerCase()}`} onRetry={refetch} />
+      ) : items.length === 0 ? (
+        <EmptyState
+          title="No records"
+          body="Nothing here yet. Records appear only from evidence-backed or analyst-reviewed data; candidates are never shown as confirmed."
+        />
+      ) : (
+        <div className="mg-table-wrap">
+          <Table className="mg-table">
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">{nameLabel}</TableHead>
+                <TableHead scope="col">Status</TableHead>
+                <TableHead scope="col" className="text-right">Analyses</TableHead>
+                <TableHead scope="col" className="text-right">Source</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((item) => (
+                <TableRow key={item.id}>
+                  <TableHead scope="row" className="font-medium text-ink">
+                    {item.name || 'Unnamed record'}
+                  </TableHead>
+                  <TableCell><Verified item={item} /></TableCell>
+                  <TableCell className="mg-mono text-right">{item.attribution_count ?? 0}</TableCell>
+                  <TableCell className="text-right text-[12px] text-ink-3">
+                    {item.source || 'system'}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </div>
       )}
     </Panel>
@@ -31,12 +91,30 @@ export default function AttributionExplorer() {
   const families = useQuery({ queryKey: ['attribution-families'], queryFn: () => api.attribution.families({ limit: 50, offset: 0 }) })
   const campaigns = useQuery({ queryKey: ['attribution-campaigns'], queryFn: () => api.attribution.campaigns({ limit: 50, offset: 0 }) })
   return (
-    <div className="space-y-4">
-      <PageHeader index="09" eyebrow="Attribution" title="Families & Campaigns" lede="Evidence-backed family and campaign records. Candidate records are never shown as confirmed." />
-      <div className="grid gap-4 xl:grid-cols-2">
-        <List title="Malware families" data={families.data} isPending={families.isPending} error={families.error} refetch={() => void families.refetch()} />
-        <List title="Campaigns" data={campaigns.data} isPending={campaigns.isPending} error={campaigns.error} refetch={() => void campaigns.refetch()} />
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Attribution"
+        title="Families & campaigns"
+        lede="Evidence-backed family and campaign records. A candidate is labelled as a candidate; only analyst-reviewed records are marked verified."
+      />
+      <Records
+        title="Malware families"
+        note="Grouping of samples that share code, tooling or infrastructure, with the evidence that supports it."
+        nameLabel="Family"
+        data={families.data}
+        isPending={families.isPending}
+        error={families.error}
+        refetch={() => void families.refetch()}
+      />
+      <Records
+        title="Campaigns"
+        note="Clusters of activity attributed to one operator or operation across files and time."
+        nameLabel="Campaign"
+        data={campaigns.data}
+        isPending={campaigns.isPending}
+        error={campaigns.error}
+        refetch={() => void campaigns.refetch()}
+      />
     </div>
   )
 }

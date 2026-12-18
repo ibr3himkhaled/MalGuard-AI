@@ -58,7 +58,7 @@ export function Disclosure({
       >
         <span className="flex min-w-0 flex-wrap items-baseline gap-2">
           <span className="text-[12px] font-semibold text-ink">{title}</span>
-          {meta && <span className="font-mono text-[10px] text-ink-3">{meta}</span>}
+          {meta && <span className="font-mono text-[12px] text-ink-3">{meta}</span>}
         </span>
         <motion.span
           aria-hidden="true"

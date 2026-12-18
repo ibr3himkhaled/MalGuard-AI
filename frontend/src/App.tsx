@@ -11,8 +11,7 @@ const Models = lazy(() => import('@/pages/Models'))
 const AnalysisDetail = lazy(() => import('@/pages/AnalysisDetail'))
 const ModelExplanationPage = lazy(() => import('@/pages/ModelExplanation'))
 const FindingEvidencePage = lazy(() => import('@/pages/FindingEvidence'))
-const Reports = lazy(() => import('@/pages/Reports'))
-const History = lazy(() => import('@/pages/History'))
+const Analyses = lazy(() => import('@/pages/Analyses'))
 const About = lazy(() => import('@/pages/About'))
 const ThreatIntel = lazy(() => import('@/pages/ThreatIntel'))
 const AttackCoverage = lazy(() => import('@/pages/AttackCoverage'))
@@ -23,9 +22,9 @@ const Signup = lazy(() => import('@/pages/Signup'))
 function RouteFallback() {
   return (
     <div aria-busy="true" className="space-y-3 py-6">
-      <div className="h-7 w-56 animate-pulse rounded bg-surface-2" />
-      <div className="h-24 animate-pulse rounded-md border border-border bg-card" />
-      <div className="h-48 animate-pulse rounded-md border border-border bg-card" />
+      <div className="h-8 w-64 animate-pulse rounded bg-surface-2" />
+      <div className="h-28 animate-pulse rounded border border-line bg-surface" />
+      <div className="h-52 animate-pulse rounded border border-line bg-surface" />
     </div>
   )
 }
@@ -46,8 +45,8 @@ function NotFound() {
     <div className="grid min-h-screen place-items-center px-4">
       <div className="text-center">
         <div className="mg-eyebrow mb-2">404</div>
-        <h1 className="text-xl font-semibold">Page not found</h1>
-        <p className="mt-2 text-[13px] text-muted-foreground">This route is not part of the console.</p>
+        <h1 className="text-[32px] font-semibold">Page not found</h1>
+        <p className="mt-2 text-[14px] text-ink-2">This route is not part of the console.</p>
         <Link to="/dashboard" className={cn(buttonVariants(), 'mt-4')}>
           Return to overview
         </Link>
@@ -65,9 +64,11 @@ export function App() {
         <Route path="/signup" element={<Signup />} />
         <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
         <Route path="/dashboard/upload" element={<RequireAuth><Upload /></RequireAuth>} />
+        <Route path="/dashboard/analyses" element={<RequireAuth><Analyses /></RequireAuth>} />
+        {/* One analysis list. The old History and Reports entries both land here. */}
+        <Route path="/dashboard/history" element={<Navigate to="/dashboard/analyses" replace />} />
+        <Route path="/dashboard/reports" element={<Navigate to="/dashboard/analyses" replace />} />
         <Route path="/dashboard/models" element={<RequireAuth><Models /></RequireAuth>} />
-        <Route path="/dashboard/reports" element={<RequireAuth><Reports /></RequireAuth>} />
-        <Route path="/dashboard/history" element={<RequireAuth><History /></RequireAuth>} />
         <Route path="/dashboard/about" element={<RequireAuth><About /></RequireAuth>} />
         <Route path="/dashboard/threat-intel" element={<RequireAuth><ThreatIntel /></RequireAuth>} />
         <Route path="/dashboard/attack-coverage" element={<RequireAuth><AttackCoverage /></RequireAuth>} />

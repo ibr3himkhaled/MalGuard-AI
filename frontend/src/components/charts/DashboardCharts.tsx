@@ -1,8 +1,7 @@
 import { useMemo } from 'react'
-import { Panel, StatusBadge, toneForRisk } from '@/components/common'
+import { Panel, RiskBadge } from '@/components/common'
 import { Disclosure } from '@/components/motion/Primitives'
 import { EChart } from './EChart'
-import { capitalize } from '@/lib/utils'
 import type { DashboardSummary } from '@/lib/types'
 
 const cssVar = (name: string, fallback: string): string => {
@@ -12,29 +11,26 @@ const cssVar = (name: string, fallback: string): string => {
 }
 
 const tokens = () => ({
-  foreground: cssVar('--color-foreground', '#E8EEF5'),
-  muted: cssVar('--color-muted-foreground', '#A3B1C2'),
-  subtle: cssVar('--color-text-subtle', '#8A99AD'),
-  border: cssVar('--color-border', '#29384D'),
-  card: cssVar('--color-card', '#101A2B'),
-  accent: cssVar('--color-primary', '#38B6C8'),
-  critical: cssVar('--color-critical', '#F87171'),
-  high: cssVar('--color-high', '#F97316'),
-  warning: cssVar('--color-warning', '#F59E0B'),
-  success: cssVar('--color-success', '#22C55E'),
+  foreground: cssVar('--text', '#edf1f7'),
+  muted: cssVar('--text-2', '#aab4c2'),
+  subtle: cssVar('--text-3', '#8b95a4'),
+  border: cssVar('--line', '#232830'),
+  card: cssVar('--surface', '#101318'),
+  accent: cssVar('--accent', '#5fd4e8'),
+  critical: cssVar('--critical', '#ff6b6b'),
 })
 
 type AxisTooltipParams = Array<{ name?: unknown; seriesName?: unknown; value?: unknown }>
 
-const severityOrder: string[] = ['critical', 'high', 'medium', 'low']
+const severityOrder: string[] = ['critical', 'high', 'medium', 'low', 'minimal']
 
 function trendOption(trend: NonNullable<DashboardSummary['trend']>, reducedMotion: boolean) {
   const { labels, total, malware } = trend
-  const { foreground, muted, subtle, border, card, accent } = tokens()
+  const { foreground, muted, subtle, border, card, critical } = tokens()
   return {
     animation: !reducedMotion,
     backgroundColor: 'transparent',
-    grid: { left: 36, right: 16, top: 16, bottom: 36, containLabel: true },
+    grid: { left: 8, right: 8, top: 20, bottom: 28, containLabel: true },
     tooltip: {
       trigger: 'axis',
       renderMode: 'richText',
@@ -44,8 +40,8 @@ function trendOption(trend: NonNullable<DashboardSummary['trend']>, reducedMotio
       backgroundColor: card,
       textStyle: { color: foreground, fontSize: 12 },
       rich: {
-        date: { color: subtle, fontSize: 11, padding: [0, 0, 2, 0] },
-        lbl: { color: muted, fontSize: 11 },
+        date: { color: subtle, fontSize: 12, padding: [0, 0, 2, 0] },
+        lbl: { color: muted, fontSize: 12 },
         val: { color: foreground, fontSize: 12, fontWeight: 'bold' },
       },
       formatter: (params: AxisTooltipParams): string => {
@@ -62,13 +58,13 @@ function trendOption(trend: NonNullable<DashboardSummary['trend']>, reducedMotio
       data: labels,
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: subtle, fontSize: 11 },
+      axisLabel: { color: subtle, fontSize: 12, hideOverlap: true },
     },
     yAxis: {
       type: 'value',
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: subtle, fontSize: 11 },
+      axisLabel: { color: subtle, fontSize: 12 },
       splitLine: { lineStyle: { color: border, width: 1 } },
     },
     series: [
@@ -76,18 +72,18 @@ function trendOption(trend: NonNullable<DashboardSummary['trend']>, reducedMotio
         name: 'Analyses',
         type: 'bar',
         data: total,
-        barWidth: 20,
+        barWidth: 18,
         itemStyle: { color: muted },
-        label: { show: true, position: 'top', color: foreground, fontSize: 10 },
+        label: { show: false },
       },
       {
         name: 'Malware',
         type: 'line',
         data: malware,
         symbolSize: 5,
-        itemStyle: { color: accent },
-        lineStyle: { width: 2, color: accent },
-        label: { show: true, position: 'top', color: accent, fontSize: 10 },
+        itemStyle: { color: critical },
+        lineStyle: { width: 2, color: critical },
+        label: { show: false },
       },
     ],
   }
@@ -99,44 +95,41 @@ export function TrendChart({ trend, reducedMotion }: { trend: DashboardSummary['
   const analysesTotal = total.reduce((sum, value) => sum + value, 0)
   const malwareTotal = malware.reduce((sum, value) => sum + value, 0)
   const option = useMemo(() => trendOption(trend, reducedMotion), [trend, reducedMotion])
+  const windowDays = labels.length
 
   return (
-    <Panel eyebrow="Trend" title="10-day analysis trend" note={scope}>
+    <Panel
+      eyebrow="Trend"
+      title={windowDays ? `${windowDays}-day analysis trend` : 'Analysis trend'}
+      note={scope}
+    >
       {hasData ? (
-        <EChart option={option} label="Ten-day analyses and malware trend" />
+        <EChart option={option} label={`Analyses and malware per day over ${windowDays} days`} />
       ) : (
-        <p className="mt-4 text-[11px] text-text-subtle">No trend data recorded for this period.</p>
+        <p className="text-[14px] text-ink-3">No trend data recorded for this period.</p>
       )}
-      <Disclosure title="Daily counts" meta="ten-day table" className="mt-3">
+      <Disclosure title="Daily counts" meta={windowDays ? `${windowDays}-day table` : 'table'} className="mt-4">
         <table className="mg-table">
-          <caption className="mt-2 text-[11px] font-semibold text-text-subtle">Daily counts</caption>
+          <caption>Daily counts</caption>
           <thead>
             <tr>
               <th scope="col">Date</th>
-              <th scope="col" className="text-right">
-                Analyses
-              </th>
-              <th scope="col" className="text-right">
-                Malware
-              </th>
+              <th scope="col" className="text-right">Analyses</th>
+              <th scope="col" className="text-right">Malware</th>
             </tr>
           </thead>
           <tbody>
             {labels.map((label, index) => (
               <tr key={label}>
-                <td>
-                  <span className="font-mono text-[12px]">{label}</span>
-                </td>
-                <td className="text-right font-mono text-[12px]">{String(total[index] ?? 0)}</td>
-                <td className="text-right font-mono text-[12px] text-text-subtle">
-                  {String(malware[index] ?? 0)}
-                </td>
+                <td>{label}</td>
+                <td className="text-right">{String(total[index] ?? 0)}</td>
+                <td className="text-right text-ink-3">{String(malware[index] ?? 0)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </Disclosure>
-      <p className="mt-3 text-[11px] leading-relaxed text-text-subtle">
+      <p className="mt-4 text-[14px] leading-relaxed text-ink-3">
         Over the period, {analysesTotal} analyses were recorded and {malwareTotal} were classified as malware.
       </p>
     </Panel>
@@ -144,9 +137,9 @@ export function TrendChart({ trend, reducedMotion }: { trend: DashboardSummary['
 }
 
 /**
- * Risk levels are four ordered categories, so a bar chart adds a second
- * encoding of the same four numbers the table already states. The table is the
- * panel; the chart was removed rather than maintained beside it.
+ * Risk levels are five ordered categories, so they are shown as a ramp with a
+ * count beside each step. No verdict hue is used here: a critical risk is a
+ * magnitude, not a second alarm.
  */
 export function RiskChart({ risk }: { risk: DashboardSummary['risk'] }) {
   const { values, scope } = risk
@@ -166,19 +159,15 @@ export function RiskChart({ risk }: { risk: DashboardSummary['risk'] }) {
   return (
     <Panel eyebrow="Risk" title="Risk distribution" note={scope}>
       {entries.length === 0 ? (
-        <p className="text-[11px] text-text-subtle">No risk data recorded for this period.</p>
+        <p className="text-[14px] text-ink-3">No risk data recorded for this period.</p>
       ) : (
         <table className="mg-table">
-          <caption className="text-[11px] font-semibold text-text-subtle">Risk levels</caption>
+          <caption>Risk levels</caption>
           <thead>
             <tr>
               <th scope="col">Risk level</th>
-              <th scope="col" className="text-right">
-                Analyses
-              </th>
-              <th scope="col" className="text-right">
-                Share
-              </th>
+              <th scope="col" className="text-right">Analyses</th>
+              <th scope="col" className="text-right">Share</th>
             </tr>
           </thead>
           <tbody>
@@ -186,18 +175,16 @@ export function RiskChart({ risk }: { risk: DashboardSummary['risk'] }) {
               const share = total ? (count / total) * 100 : 0
               return (
                 <tr key={name}>
-                  <td>
-                    <StatusBadge tone={toneForRisk(name)}>{capitalize(name)}</StatusBadge>
-                  </td>
-                  <td className="text-right font-mono text-[12px]">{count}</td>
-                  <td className="text-right text-[12px] text-text-subtle">{share.toFixed(1)}%</td>
+                  <td><RiskBadge level={name} /></td>
+                  <td className="text-right">{count}</td>
+                  <td className="text-right text-ink-3">{share.toFixed(1)}%</td>
                 </tr>
               )
             })}
           </tbody>
         </table>
       )}
-      <p className="mt-3 text-[11px] leading-relaxed text-text-subtle">
+      <p className="mt-4 text-[14px] leading-relaxed text-ink-3">
         {total} scored analyses across {entries.length} risk levels, {highRisk} of which carry high or critical risk.
       </p>
     </Panel>

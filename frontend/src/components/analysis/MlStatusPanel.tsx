@@ -51,7 +51,7 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
             value: (
               <div>
                 <StatusBadge tone={statusTone}>{statusText}</StatusBadge>
-                {detail && <p className="mt-1 text-[11px] text-text-subtle">{detail}</p>}
+                {detail && <p className="mt-1 text-[12px] text-text-subtle">{detail}</p>}
               </div>
             ),
           },
@@ -103,7 +103,7 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
         ]}
       />
       {result.ml_enforcement_eligible === false && result.ml_enforcement_reason && (
-        <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-[11px] text-warning">
+        <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-[12px] text-warning">
           Advisory prediction: {result.ml_enforcement_reason}
         </p>
       )}
@@ -120,7 +120,7 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
         <p className="mg-error mt-3" role="note">{fallback}</p>
       )}
       {ml_declined && isLanguageRefusal(result.ml_inference_status) && (
-        <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-[11px] text-warning">
+        <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-[12px] text-warning">
           The selected model is validated for PowerShell only; no model was run for this
           script language. Static analysis and risk scoring are unaffected.
         </p>
@@ -128,7 +128,7 @@ export function MlStatusPanel({ workspace }: { workspace: AnalysisWorkspace }) {
       {ml_declined &&
         (result.ml_inference_status == null ||
           result.ml_inference_status === 'withheld') && (
-        <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-[11px] text-warning">
+        <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-[12px] text-warning">
           {not_validated_message} Detected: {result.file_type.toUpperCase()}{detected}.
         </p>
       )}

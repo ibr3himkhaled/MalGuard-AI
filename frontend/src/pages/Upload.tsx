@@ -319,105 +319,6 @@ export default function Upload() {
         <LoadingBlock label="Loading capabilities" />
       ) : (
         <>
-          <Panel
-            eyebrow="Supported file types"
-            title="Formats and coverage"
-            note="A format can support static analysis without ML scoring. Only a selected model is used for scoring."
-          >
-            <div className="mg-table-wrap">
-              <table className="mg-table">
-                <caption className="sr-only">Static analysis and ML scoring availability by file format</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Format</th>
-                    <th scope="col">Supported Extensions</th>
-                    <th scope="col">Static Analysis</th>
-                    <th scope="col">ML Scoring</th>
-                    <th scope="col">Model in Use</th>
-                    <th scope="col">Algorithm / Version</th>
-                    <th scope="col">Enforcement Mode</th>
-                    <th scope="col">Model Maturity</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {formats.map((format) => (
-                    <tr key={format.id}>
-                      <th scope="row" className="font-medium text-foreground">
-                        <div>{format.label}</div>
-                        <div className="flex flex-wrap gap-1 mt-1.5">
-                          {format.extensions.map((extension) => (
-                            <span
-                              key={extension}
-                              className="inline-flex items-center gap-0.5 rounded-md border border-border bg-surface-2 px-2 py-0.5 text-[10px] font-mono text-text-subtle"
-                            >
-                              {extension}
-                            </span>
-                          ))}
-                        </div>
-                      </th>
-                      <td className="font-medium">
-                        {format.static_analysis ? (
-                          <span className="text-success">Available</span>
-                        ) : (
-                          <span className="text-muted-foreground">Not available</span>
-                        )}
-                      </td>
-                      <td
-                        title={
-                          format.ml_state === 'dedicated'
-                            ? 'ML scoring through a dedicated inference service outside the central model registry.'
-                            : undefined
-                        }
-                      >
-                        <StatusBadge tone={mlTone(format.ml_state)}>
-                          {mlScoringLabel(format)}
-                        </StatusBadge>
-                      </td>
-                      <td className="min-w-0">
-                        {format.ml_state === 'selected' || format.ml_state === 'dedicated' ? (
-                          <div className="font-medium text-foreground">{format.ml_candidate ?? '—'}</div>
-                        ) : (
-                          <span className="text-text-subtle">—</span>
-                        )}
-                      </td>
-                      <td className="min-w-0">
-                        {format.ml_state === 'selected' || format.ml_state === 'dedicated' ? (
-                          <div className="text-[11px] font-mono text-text-subtle">
-                            {format.ml_algorithm ?? '—'} · v{formatVersion(format.ml_version)}
-                          </div>
-                        ) : (
-                          <span className="text-text-subtle">—</span>
-                        )}
-                      </td>
-                      <td className="text-right text-[12px] text-text-subtle">
-                        {format.enforcement_mode ? enforcementLabel(format.enforcement_mode) : '—'}
-                      </td>
-                      <td className="text-[12px] text-text-subtle">
-                        {format.experimental ? (
-                          <span className="text-warning">Experimental</span>
-                        ) : format.experimental === false ? (
-                          <span className="text-muted-foreground">Production</span>
-                        ) : (
-                          <span className="text-muted-foreground">Not specified</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  {formats.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="text-text-subtle">
-                        No supported formats recorded.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-3 text-[11px] leading-relaxed text-text-subtle">
-              Maximum file size: {maxUploadMb} MB. Uploaded samples are deleted after analysis; analysis metadata is retained in history.
-            </p>
-          </Panel>
-
           <Panel eyebrow="Select a file" title="Choose one file to analyse" note="Drag a file onto the dropzone, or click it to browse. The server validates type and size on upload.">
             <form onSubmit={handleSubmit} className="mt-4 space-y-4">
               <div
@@ -445,8 +346,8 @@ export default function Upload() {
                 )}
               >
                 <UploadCloud className="size-7 shrink-0 text-signal" aria-hidden="true" />
-                <span className="text-[13px] font-semibold text-ink">Drop a file to analyse</span>
-                <span className="mg-mono text-[10.5px] text-ink-3">
+                <span className="text-[14px] font-semibold text-ink">Drop a file to analyse</span>
+                <span className="mg-mono text-[12px] text-ink-3">
                   or <span className="text-signal underline underline-offset-2">browse local files</span>
                 </span>
                 <input
@@ -461,7 +362,7 @@ export default function Upload() {
                   onChange={handleChange}
                 />
               </div>
-              <p id="dropzone-help" className="text-[11px] leading-relaxed text-text-subtle">
+              <p id="dropzone-help" className="text-[12px] leading-relaxed text-text-subtle">
                 Choose a file up to {maxUploadMb} MB. Press Enter or Space to open the file picker.
               </p>
               {selected && (
@@ -472,7 +373,7 @@ export default function Upload() {
                       <div className="font-medium text-foreground truncate" title={selected.name}>
                         {selected.name}
                       </div>
-                      <div className="text-[11px] text-text-subtle">
+                      <div className="text-[12px] text-text-subtle">
                         {formatBytes(selected.size)} · limit {maxUploadMb} MB
                       </div>
                     </div>
@@ -512,15 +413,109 @@ export default function Upload() {
             </form>
           </Panel>
 
+          <div className="mg-section">
+            <Panel
+              eyebrow="Reference"
+              title="Formats and coverage"
+              note="A format can support static analysis without ML scoring. Only a selected model is used for scoring."
+              collapsible
+              defaultOpen={false}
+            >
+              <div className="mg-table-wrap">
+                <table className="mg-table">
+                  <caption className="sr-only">Static analysis and ML scoring availability by file format</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Format</th>
+                      <th scope="col">Static analysis</th>
+                      <th scope="col">ML scoring</th>
+                      <th scope="col">Model</th>
+                      <th scope="col">Enforcement</th>
+                      <th scope="col">Maturity</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {formats.map((format) => (
+                      <tr key={format.id}>
+                        <th scope="row" className="min-w-0 font-medium text-ink">
+                          <div>{format.label}</div>
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {format.extensions.map((extension) => (
+                              <span
+                                key={extension}
+                                className="mg-mono rounded border border-line bg-surface-2 px-1.5 py-0.5 text-ink-3"
+                              >
+                                {extension}
+                              </span>
+                            ))}
+                          </div>
+                        </th>
+                        <td>
+                          {format.static_analysis ? (
+                            <span className="text-success">Available</span>
+                          ) : (
+                            <span className="text-ink-3">Not available</span>
+                          )}
+                        </td>
+                        <td
+                          title={
+                            format.ml_state === 'dedicated'
+                              ? 'ML scoring through a dedicated inference service outside the central model registry.'
+                              : undefined
+                          }
+                        >
+                          <StatusBadge tone={mlTone(format.ml_state)}>{mlScoringLabel(format)}</StatusBadge>
+                        </td>
+                        <td className="min-w-0">
+                          {format.ml_state === 'selected' || format.ml_state === 'dedicated' ? (
+                            <div>
+                              <div className="truncate text-ink">{format.ml_candidate ?? '—'}</div>
+                              <div className="mg-mono text-ink-3">
+                                {format.ml_algorithm ?? '—'} · v{formatVersion(format.ml_version)}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-ink-3">—</span>
+                          )}
+                        </td>
+                        <td className="text-ink-2">
+                          {format.enforcement_mode ? enforcementLabel(format.enforcement_mode) : '—'}
+                        </td>
+                        <td>
+                          {format.experimental ? (
+                            <StatusBadge tone="warning">Experimental</StatusBadge>
+                          ) : format.experimental === false ? (
+                            <span className="text-ink-3">Production</span>
+                          ) : (
+                            <span className="text-ink-3">Not specified</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {formats.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="text-ink-3">No supported formats recorded.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-4 text-[12px] leading-relaxed text-ink-3">
+                Maximum file size: {maxUploadMb} MB. Uploaded samples are deleted after analysis; analysis metadata is retained.
+              </p>
+            </Panel>
+          </div>
+
+
           {stage && !analysisResult && (
             <section role="status" aria-live="polite" aria-atomic="true" className="mg-panel mt-4">
               <div className="mg-panel-head"><div className="mg-panel-tag">{stage.label}</div></div>
               <div className="mg-panel-body">
               <div className="flex items-center gap-2">
-                <h3 className="text-[13px] font-semibold text-ink">{stage.label}</h3>
+                <h3 className="text-[14px] font-semibold text-ink">{stage.label}</h3>
                 <StatusBadge tone={stageTone(stage.status)}>{stage.label}</StatusBadge>
               </div>
-              <ul className="mt-2 space-y-1 font-mono text-[11px] text-ink-2">
+              <ul className="mt-2 space-y-1 font-mono text-[12px] text-ink-2">
                 {stage.details.map((detail, index) =>
                   detail ? <li key={index}>{detail}</li> : null,
                 )}
@@ -534,9 +529,9 @@ export default function Upload() {
               <section className="mg-result mg-result-success mt-4" aria-live="polite">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="size-3.5 shrink-0" aria-hidden="true" />
-                  <h3 className="text-[13px] font-semibold">Analysis complete</h3>
+                  <h3 className="text-[14px] font-semibold">Analysis complete</h3>
                 </div>
-                <p className="mt-1 text-[11.5px] opacity-80">The file is ready for investigation.</p>
+                <p className="mt-1 text-[12px] opacity-80">The file is ready for investigation.</p>
                 <Link
                   to={`/dashboard/analysis/${analysisResult.analysisId}`}
                   className="mg-btn mg-btn-primary mg-btn-sm mt-3"
@@ -614,9 +609,9 @@ export default function Upload() {
             <section className="mg-result mg-result-critical mt-4" role="alert" aria-live="assertive">
               <div className="flex items-center gap-2">
                 <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                <h3 className="text-[13px] font-semibold">Analysis failed</h3>
+                <h3 className="text-[14px] font-semibold">Analysis failed</h3>
               </div>
-              <p className="mt-1 text-[11.5px] opacity-80">{analysisResult.message}</p>
+              <p className="mt-1 text-[12px] opacity-80">{analysisResult.message}</p>
               {analysisResult.analysisId && (
                 <Link
                   to={`/dashboard/analysis/${analysisResult.analysisId}`}

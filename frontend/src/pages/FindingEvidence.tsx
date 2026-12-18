@@ -11,8 +11,7 @@ import {
   LoadingBlock,
   PageHeader,
   Panel,
-  StatusBadge,
-  toneForRisk,
+  RiskBadge,
 } from '@/components/common'
 import { PanelReveal, Stagger } from '@/components/motion/Primitives'
 import {
@@ -35,12 +34,12 @@ function signed(value: number): string {
 }
 
 function FieldValue({ fields }: { fields: Record<string, unknown> }) {
-  if ('value' in fields) return <span className="mg-mono text-[11px]">{text(fields.value)}</span>
+  if ('value' in fields) return <span className="mg-mono text-[12px]">{text(fields.value)}</span>
   if (Array.isArray(fields.sample)) {
     return (
       <div className="space-y-1">
-        <div className="mg-mono text-[11px] text-ink-2">count: {text(fields.count)}</div>
-        <ul className="space-y-0.5 text-[11px] text-ink-2">
+        <div className="mg-mono text-[12px] text-ink-2">count: {text(fields.count)}</div>
+        <ul className="space-y-0.5 text-[12px] text-ink-2">
           {fields.sample.map((entry, index) => (
             <li key={index} className="mg-mono break-all">
               {typeof entry === 'object' && entry !== null
@@ -53,7 +52,7 @@ function FieldValue({ fields }: { fields: Record<string, unknown> }) {
     )
   }
   return (
-    <dl className="space-y-0.5 text-[11px]">
+    <dl className="space-y-0.5 text-[12px]">
       {Object.entries(fields).map(([key, value]) => (
         <div key={key} className="flex gap-2">
           <dt className="mg-mono shrink-0 text-ink-3">{key}</dt>
@@ -81,16 +80,16 @@ function EvidenceTable({ items }: { items: FindingEvidenceItem[] }) {
           {items.map((item) => (
             <TableRow key={item.evidence_id}>
               <TableCell>
-                <div className="mg-mono text-[11px] text-ink">{item.label}</div>
-                <div className="font-mono text-[10px] text-ink-3">{item.kind}</div>
+                <div className="mg-mono text-[12px] text-ink">{item.label}</div>
+                <div className="font-mono text-[12px] text-ink-3">{item.kind}</div>
                 {item.limitations && (
-                  <p className="mt-1 text-[10.5px] text-text-subtle">{item.limitations}</p>
+                  <p className="mt-1 text-[12px] text-text-subtle">{item.limitations}</p>
                 )}
               </TableCell>
               <TableCell>
-                <div className="mg-mono text-[10.5px] text-ink-2">{item.source}</div>
+                <div className="mg-mono text-[12px] text-ink-2">{item.source}</div>
                 {item.feature && (
-                  <div className="font-mono text-[10px] text-ink-3">{item.feature}</div>
+                  <div className="font-mono text-[12px] text-ink-3">{item.feature}</div>
                 )}
               </TableCell>
               <TableCell>
@@ -149,7 +148,7 @@ export default function FindingEvidencePage() {
                         : `${data.score_before.toFixed(1)} → ${data.score_after.toFixed(1)}`,
                     mono: true,
                   },
-                  { label: 'Severity', value: <StatusBadge tone={toneForRisk(data.severity)}>{data.severity}</StatusBadge> },
+                  { label: 'Severity', value: <RiskBadge level={data.severity} /> },
                   { label: 'Category', value: data.category, mono: true },
                   { label: 'Claim', value: data.evidence_kind, mono: true },
                   { label: 'Score basis', value: data.score_basis },

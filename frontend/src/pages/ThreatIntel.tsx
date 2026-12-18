@@ -90,19 +90,19 @@ function ObservationsTable({
                   {formatValue(obs.analysis_id)}
                 </a>
               </TableCell>
-              <TableCell className="font-mono text-[11px] text-ink-2 truncate min-w-0" title={formatValue(obs.file_name)}>
+              <TableCell className="font-mono text-[12px] text-ink-2 truncate min-w-0" title={formatValue(obs.file_name)}>
                 {formatValue(obs.file_name)}
               </TableCell>
-              <TableCell className="font-mono text-[11px] text-ink-2 uppercase">
+              <TableCell className="font-mono text-[12px] text-ink-2 uppercase">
                 {formatValue(obs.file_type)}
               </TableCell>
-              <TableCell className="font-mono text-[11px] text-ink-2">
+              <TableCell className="font-mono text-[12px] text-ink-2">
                 {formatValue(obs.first_observed)}
               </TableCell>
-              <TableCell className="font-mono text-[11px] text-ink-2 truncate" title={formatValue(obs.source_engine)}>
+              <TableCell className="font-mono text-[12px] text-ink-2 truncate" title={formatValue(obs.source_engine)}>
                 {formatValue(obs.source_engine)}
               </TableCell>
-              <TableCell className="font-mono text-[11px] text-right">
+              <TableCell className="font-mono text-[12px] text-right">
                 <Button
                   size="sm"
                   variant="outline"
@@ -189,7 +189,7 @@ function ThreatGraph({
     <Card className="relative">
       <CardHeader className="flex flex-row items-center justify-between pb-2">
         <CardTitle className="text-[12px] font-semibold">Threat graph</CardTitle>
-        <CardDescription className="text-[11px]">
+        <CardDescription className="text-[12px]">
           {nodes.length} node(s) · {edges.length} relationship(s){truncated ? ' · bounded' : ''}
         </CardDescription>
       </CardHeader>
@@ -244,7 +244,7 @@ function ThreatGraph({
                 <circle cx={p.x} cy={p.y} r={isSeed ? 10 : 7} fill={isSeed ? '#ef4444' : color} stroke="#fff" strokeWidth={2} />
                 <foreignObject x={p.x - 56} y={p.y + 16} width={112} height={26}>
                   <div
-                    className="text-[9px] font-medium text-ink leading-tight text-center truncate"
+                    className="text-[12px] font-medium text-ink leading-tight text-center truncate"
                     style={{ width: 112, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
                   >
                     {label}
@@ -333,7 +333,7 @@ export default function ThreatIntel() {
                     type="button"
                     value={type}
                     onClick={() => setIndicatorType(type)}
-                    className={`text-[10px] ${
+                    className={`text-[12px] ${
                       indicatorType === type ? 'mg-btn-primary' : 'mg-btn-outline mg-btn-sm'
                     }`}
                   >
@@ -360,7 +360,7 @@ export default function ThreatIntel() {
         </CardContent>
         <CardFooter className="flex items-center justify-between">
           {value && (
-            <div className="flex items-center gap-2 text-[11px] text-text-subtle">
+            <div className="flex items-center gap-2 text-[12px] text-text-subtle">
               <Globe className="size-3.5" /> Exact match on normalized value{' '}
               <Button variant="link" size="sm" onClick={() => doPivot(indicatorType, value)}>
                 Refresh

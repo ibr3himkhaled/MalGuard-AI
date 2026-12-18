@@ -15,8 +15,7 @@ import {
   LoadingBlock,
   PageHeader,
   Panel,
-  StatusBadge,
-  toneForRisk,
+  RiskMeter,
   verdictLabel,
 } from '@/components/common'
 import { PanelReveal, Stagger } from '@/components/motion/Primitives'
@@ -89,7 +88,7 @@ function IdentityPanel({
   const { result } = workspace
   return (
     <Panel title="Model identity" eyebrow="What produced this prediction">
-      <dl className="space-y-2 text-[11px]">
+      <dl className="space-y-2 text-[12px]">
         {[
           ['Model', `${result.model_name ?? '—'} v${result.model_version ?? '—'}`],
           ['Analysis ID', result.analysis_id],
@@ -118,7 +117,7 @@ function PredictionPanel({ workspace }: { workspace: AnalysisWorkspace }) {
     result.ml_prediction_status === 'advisory' || result.ml_enforcement_eligible === false
   return (
     <Panel title="Prediction" eyebrow="Advisory model output">
-      <dl className="space-y-2 text-[11px]">
+      <dl className="space-y-2 text-[12px]">
         {[
           ['Predicted class', result.ml_predicted_class ?? 'not available'],
           [
@@ -153,13 +152,13 @@ function PredictionPanel({ workspace }: { workspace: AnalysisWorkspace }) {
         ))}
       </dl>
       {!calibrated && (
-        <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-[11px] text-warning">
+        <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-[12px] text-warning">
           This score is uncalibrated: it is the model's own positive-class output, not a
           real-world probability of malware.
         </p>
       )}
       {advisory && (
-        <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-[11px] text-warning">
+        <p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-[12px] text-warning">
           Advisory prediction only. {result.ml_enforcement_reason ?? 'It could not set the system verdict.'}
         </p>
       )}
@@ -170,7 +169,7 @@ function PredictionPanel({ workspace }: { workspace: AnalysisWorkspace }) {
 function IntegrityPanel({ local }: { local: LocalExplanation }) {
   return (
     <Panel title="Explanation integrity" eyebrow="How this explanation was verified">
-      <dl className="space-y-2 text-[11px]">
+      <dl className="space-y-2 text-[12px]">
         {[
           ['Method', local.method],
           ['Scope', local.scope],
@@ -188,14 +187,14 @@ function IntegrityPanel({ local }: { local: LocalExplanation }) {
           </div>
         ))}
       </dl>
-      <p className="mt-3 text-[11px] leading-relaxed text-text-subtle">
+      <p className="mt-3 text-[12px] leading-relaxed text-text-subtle">
         The base value plus the signed contributions reconstructs the reference output in
         {' '}{local.unit}. A positive contribution moved the model toward the malicious
         class; a negative contribution moved it away. Neither is a static malware finding
         and neither changes the static risk score.
       </p>
       {!local.verified && (
-        <p className="mt-3 text-[11px] text-warning">
+        <p className="mt-3 text-[12px] text-warning">
           The additivity check did not pass, so these numbers do not reconstruct the
           prediction reliably.
         </p>
@@ -221,7 +220,7 @@ function FeatureDetail({
   const positive = row.contribution >= 0
   const provenance = row.provenance
   return (
-    <div className="space-y-2 bg-surface-1 p-3 text-[11px]">
+    <div className="space-y-2 bg-surface-1 p-3 text-[12px]">
       <div>
         <span className="text-ink-3">Definition: </span>
         <span className="text-ink-2">
@@ -357,9 +356,9 @@ function FeatureTable({
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search feature names"
           aria-label="Search feature names"
-          className="mg-input w-56 py-1 text-[11px]"
+          className="mg-input w-56 py-1 text-[12px]"
         />
-        <p className="text-[11px] text-text-subtle">
+        <p className="text-[12px] text-text-subtle">
           {visible.length} of {rows.length} persisted contribution(s); sorted by absolute
           contribution. Click a feature to inspect its exact input value and provenance.
         </p>
@@ -379,17 +378,17 @@ function FeatureTable({
           <TableBody>
             {visible.map((row, index) => (
               <TableRow key={row.feature}>
-                <TableCell className="mg-mono text-[10.5px] text-ink-3">{index + 1}</TableCell>
-                <TableCell className="mg-mono text-[11px]">{row.feature}</TableCell>
-                <TableCell className="mg-mono text-right text-[11px]">
+                <TableCell className="mg-mono text-[12px] text-ink-3">{index + 1}</TableCell>
+                <TableCell className="mg-mono text-[12px]">{row.feature}</TableCell>
+                <TableCell className="mg-mono text-right text-[12px]">
                   {valueText(row.value)}
                 </TableCell>
-                <TableCell className="mg-mono text-right text-[11px]">
+                <TableCell className="mg-mono text-right text-[12px]">
                   <span className={row.contribution >= 0 ? 'text-high' : 'text-success'}>
                     {signed(row.contribution)}
                   </span>
                 </TableCell>
-                <TableCell className="text-[11px] text-text-subtle">
+                <TableCell className="text-[12px] text-text-subtle">
                   {row.contribution >= 0 ? 'Toward malicious' : 'Away from malicious'}
                 </TableCell>
                 <TableCell>
@@ -439,7 +438,7 @@ function GlobalImportance({ features }: { features: Record<string, number> }) {
   const max = Math.abs(entries[0]?.[1] ?? 1) || 1
   return (
     <Panel title="Global model importance" eyebrow="Model behaviour">
-      <p className="mb-3 text-[11px] text-text-subtle">
+      <p className="mb-3 text-[12px] text-text-subtle">
         Model-level importance across the training population. It is not this file's
         explanation and was not used to explain this prediction; the per-prediction
         contributions above are the explanation.
@@ -447,11 +446,11 @@ function GlobalImportance({ features }: { features: Record<string, number> }) {
       <div className="space-y-2">
         {entries.slice(0, 15).map(([name, value]) => (
           <div key={name} className="grid grid-cols-[minmax(0,1fr)_120px_64px] items-center gap-3">
-            <span className="mg-mono truncate text-[11px] text-ink-2" title={name}>{name}</span>
+            <span className="mg-mono truncate text-[12px] text-ink-2" title={name}>{name}</span>
             <div className="h-[3px] bg-surface-3">
               <div className="h-full bg-signal" style={{ width: `${(Math.abs(value) / max) * 100}%` }} />
             </div>
-            <span className="mg-num text-right text-[10.5px] text-ink">{value.toFixed(4)}</span>
+            <span className="mg-num text-right text-[12px] text-ink">{value.toFixed(4)}</span>
           </div>
         ))}
       </div>
@@ -505,14 +504,12 @@ export default function ModelExplanationPage() {
           <PanelReveal>
             <Panel title="Risk and verdict" eyebrow="Unchanged by this explanation">
               <div className="flex flex-wrap items-center gap-2">
-                <StatusBadge tone={toneForRisk(result.risk_level)}>
-                  {result.risk_level} risk
-                </StatusBadge>
-                <span className="mg-mono text-[11px] text-ink-2">
+                <RiskMeter level={result.risk_level} score={result.risk_score} />
+                <span className="mg-mono text-[12px] text-ink-2">
                   static score {result.risk_score != null ? result.risk_score.toFixed(3) : 'not scored'}
                 </span>
               </div>
-              <p className="mt-2 text-[11px] text-text-subtle">
+              <p className="mt-2 text-[12px] text-text-subtle">
                 Static findings: {result.breakdown.length}. The model prediction above is
                 advisory; feature contributions never become static risk findings.
               </p>
@@ -538,7 +535,7 @@ export default function ModelExplanationPage() {
                     workspace.explanation_state.reason ||
                     'No per-prediction explanation was recorded for this analysis.'}
                 </p>
-                <p className="mt-2 text-[11px] text-text-subtle">
+                <p className="mt-2 text-[12px] text-text-subtle">
                   The model prediction and its global importance remain visible, but neither
                   is a per-file explanation and no contribution is invented to fill this gap.
                 </p>

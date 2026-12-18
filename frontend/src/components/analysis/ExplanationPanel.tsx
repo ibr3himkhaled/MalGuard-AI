@@ -114,7 +114,7 @@ export function ExplanationPanel({
               },
             ]}
           />
-          <p className="mt-3 text-[11px] leading-relaxed text-text-subtle">
+          <p className="mt-3 text-[12px] leading-relaxed text-text-subtle">
             Base value {local.base_value.toFixed(4)} plus{' '}
             {local.total_contribution.toFixed(4)} from all features equals{' '}
             {local.reference_output.toFixed(4)}, the model's own output for this file
@@ -162,7 +162,7 @@ export function ExplanationPanel({
                               {signed(contribution.contribution)}
                             </span>
                           </TableCell>
-                          <TableCell className="text-[11px] text-text-subtle">
+                          <TableCell className="text-[12px] text-text-subtle">
                             {positive ? 'Toward malicious' : 'Away from malicious'}
                           </TableCell>
                         </TableRow>

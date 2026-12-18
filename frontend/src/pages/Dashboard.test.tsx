@@ -85,7 +85,7 @@ describe('Dashboard', () => {
     expect(screen.queryByText(/Average confidence/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Confidence sample/)).not.toBeInTheDocument()
     // The cluster itself still carries both figures.
-    expect(screen.getByText('Avg malicious-class score')).toBeInTheDocument()
-    expect(screen.getByText('Scored sample')).toBeInTheDocument()
+    expect(screen.getByText('Mean malicious-class score')).toBeInTheDocument()
+    expect(screen.getByText('Scored by a model')).toBeInTheDocument()
   })
 })
