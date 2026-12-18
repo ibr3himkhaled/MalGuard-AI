@@ -454,25 +454,9 @@ class CapaRunner:
             result.limitations.append("capa disabled; capability analysis skipped")
             return result
 
-        # Binary availability.
-        if not self.is_available():
-            result.status = CapaStatus.EXTERNAL_SERVICE_UNAVAILABLE
-            result.error = "capa binary not found"
-            result.limitations.append("capa not installed; capability analysis skipped")
-            return result
-
-        if not self.is_rules_ready():
-            result.status = CapaStatus.NOT_CONFIGURED
-            result.error = "capa rules are not configured: rules directory missing or empty"
-            result.limitations.append(
-                "capa rules unavailable; capability analysis skipped"
-            )
-            return result
-
-        # The sample path must be absolute before it is handed to a subprocess
-        # with a different working directory. Resolve it here, in the process
-        # that owns the file, and refuse a missing sample rather than letting
-        # capa report an opaque exit code.
+        # Validate the sample before probing optional external tooling. A missing
+        # or non-regular input is an input error regardless of whether CAPA is
+        # installed; do not let executable availability mask the real cause.
         sample = Path(file_path).expanduser()
         try:
             sample = sample.resolve(strict=True)
@@ -485,6 +469,21 @@ class CapaRunner:
             result.status = CapaStatus.ERROR
             result.error = "capa sample path is not a regular file"
             result.limitations.append("sample unavailable at capa execution time")
+            return result
+
+        # Binary availability is checked only after the input is known to exist.
+        if not self.is_available():
+            result.status = CapaStatus.EXTERNAL_SERVICE_UNAVAILABLE
+            result.error = "capa binary not found"
+            result.limitations.append("capa not installed; capability analysis skipped")
+            return result
+
+        if not self.is_rules_ready():
+            result.status = CapaStatus.NOT_CONFIGURED
+            result.error = "capa rules are not configured: rules directory missing or empty"
+            result.limitations.append(
+                "capa rules unavailable; capability analysis skipped"
+            )
             return result
 
         # Execute capa with isolated constraints.
