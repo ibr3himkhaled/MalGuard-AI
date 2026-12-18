@@ -6,7 +6,7 @@ import secrets
 from pathlib import Path
 from typing import Literal
 
-from pydantic import PrivateAttr, model_validator
+from pydantic import Field, PrivateAttr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 #: The repository root. ``.env`` is loaded from here regardless of the process
@@ -156,6 +156,11 @@ class Settings(BaseSettings):
     max_zip_central_directory_bytes: int = 16 * 1024 * 1024
     analysis_timeout_seconds: int = 300
 
+    # --- Optional threat engines ---------------------------------------
+    #: YARA signature scanning. Enabled by default when yara-python is
+    #: installed; disabling it only skips an optional evidence source.
+    yara_enabled: bool = True
+    yara_timeout_seconds: float = 30.0
     #: Optional server-controlled YARA trust registry. Empty means the
     #: repository ``config/yara_trusted_rules.json`` when present, otherwise an
     #: empty (fail-closed) registry.
@@ -163,6 +168,21 @@ class Settings(BaseSettings):
     #: Root containing inert YARA fixture directories, each named by fixture_id.
     #: Empty disables the rule-test endpoint until an operator configures data.
     yara_fixture_dir: str = ""
+
+    #: Optional Mandiant capa integration. Only PE/ELF inputs are applicable.
+    #: An empty path falls back to bundled/PATH discovery.
+    capa_enabled: bool = True
+    capa_path: str = ""
+    capa_rules_dir: str = ""
+    capa_timeout_seconds: float = 60.0
+
+    #: Optional read-only MISP threat-intelligence enrichment. Disabled unless
+    #: explicitly enabled with a URL and API key.
+    misp_enabled: bool = False
+    misp_url: str = ""
+    misp_api_key: str = Field(default="", repr=False)
+    misp_verify_tls: bool = True
+    misp_timeout: int = 10
 
     # --- M4: bounded execution (see docs/security/EXECUTION_ISOLATION.md) ---
     # Worker processes running untrusted parsers. Sized for a 16 GB dev box:
@@ -411,6 +431,50 @@ class Settings(BaseSettings):
         return {p.strip().lower() for p in self.trusted_proxies.split(",") if p.strip()}
 
     # ------------------------------------------------------------ validation
+
+    @field_validator(
+        "yara_enabled",
+        "capa_enabled",
+        "misp_enabled",
+        "misp_verify_tls",
+        mode="before",
+    )
+    @classmethod
+    def _safe_optional_engine_bool(cls, value, info):
+        """Malformed optional-integration flags must not block startup."""
+        defaults = {
+            "yara_enabled": True,
+            "capa_enabled": True,
+            "misp_enabled": False,
+            "misp_verify_tls": True,
+        }
+        if isinstance(value, bool):
+            return value
+        text = str(value).strip().lower() if value is not None else ""
+        if text in {"1", "true", "yes", "on"}:
+            return True
+        if text in {"0", "false", "no", "off"}:
+            return False
+        return defaults[info.field_name]
+
+    @field_validator("yara_timeout_seconds", "capa_timeout_seconds", mode="before")
+    @classmethod
+    def _safe_optional_engine_timeout(cls, value, info):
+        default = 30.0 if info.field_name == "yara_timeout_seconds" else 60.0
+        try:
+            parsed = float(value)
+        except (TypeError, ValueError):
+            return default
+        return parsed if parsed > 0 else default
+
+    @field_validator("misp_timeout", mode="before")
+    @classmethod
+    def _safe_misp_timeout(cls, value):
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            return 10
+        return parsed if parsed > 0 else 10
 
     @model_validator(mode="after")
     def _resolve_secret_key(self) -> "Settings":

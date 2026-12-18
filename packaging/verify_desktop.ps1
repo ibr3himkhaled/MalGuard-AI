@@ -35,11 +35,18 @@ foreach ($relative in @(
     'experiments\apk_candidate\v030\apk_candidate_v0.3.0.joblib',
     'experiments\apk_lamda_parity\tools\apktool.jar',
     'experiments\exp-009-script-model\powershell_candidate_v0.1.0.joblib',
-    'experiments\security_intelligence\operational_verification\enterprise-attack.json',
-    'capa\capa.exe',
-    'capa-rules\anti-analysis'
+    'experiments\security_intelligence\operational_verification\enterprise-attack.json'
 )) {
     Check "bundle $relative" (Test-Path (Join-Path $Internal $relative)) ''
+}
+# CAPA is optional: verify the bundled copy only when the build had one staged.
+$capaSource = Join-Path $Root 'experiments\security_intelligence\operational_verification\capa-v10.0.0\capa.exe'
+$capaRulesSource = Join-Path $Root 'experiments\security_intelligence\operational_verification\capa-rules-master\capa-rules-master'
+if (Test-Path $capaSource) {
+    Check 'bundle capa\capa.exe' (Test-Path (Join-Path $Internal 'capa\capa.exe')) ''
+}
+if (Test-Path $capaRulesSource) {
+    Check 'bundle capa-rules\anti-analysis' (Test-Path (Join-Path $Internal 'capa-rules\anti-analysis')) ''
 }
 
 $staged = Join-Path $Dist 'desktop-models'

@@ -343,7 +343,18 @@ async def threat_intel_lookup(
     result.
     """
     try:
-        result = _misp_service.lookup_indicator(indicator, indicator_type)
+        # Refresh against current (Settings/env) configuration so a config
+        # change is reflected without relying on import-time env only. If the
+        # configuration is unchanged, keep the module service instance.
+        from malguard.security_intelligence.threat_intelligence.misp import (
+            MISPConfig,
+        )
+
+        service = _misp_service
+        current_config = MISPConfig.from_env()
+        if getattr(service, "config", None) != current_config:
+            service = MISPService(current_config)
+        result = service.lookup_indicator(indicator, indicator_type)
         payload = result.to_dict()
         payload["correlation_id"] = _si_correlation_id(request)
         return JSONResponse(content=payload)
@@ -615,6 +626,20 @@ async def capa_scan(request: Request, file: UploadFile):
                     "correlation_id": _si_correlation_id(request),
                 }
             )
+        if (
+            not getattr(settings, "capa_enabled", True)
+            or getattr(_capa_runner, "enabled", True) is False
+        ):
+            return JSONResponse(
+                content={
+                    "analysis_id": analysis_id,
+                    "file_sha256": file_sha256,
+                    "file_format": file_format,
+                    "status": "disabled",
+                    "error": "CAPA integration is disabled",
+                    "correlation_id": _si_correlation_id(request),
+                }
+            )
 
         result = _capa_runner.run(str(tmp), file_format, file_sha256)
         return JSONResponse(
@@ -693,7 +718,11 @@ def _build_attack_coverage_report(request: Request) -> dict[str, Any]:
         dataset=dataset,
         yara_rules=yara_rules,
         capa_matches=capa_matches,
-        capa_available=_capa_runner.is_available(),
+        capa_available=bool(
+            getattr(settings, "capa_enabled", True)
+            and getattr(_capa_runner, "enabled", True)
+            and _capa_runner.is_available()
+        ),
     )
     if filters.get("detector_type"):
         allowed = {s.strip().lower() for s in str(filters["detector_type"]).split(",") if s.strip()}

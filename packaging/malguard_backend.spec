@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 from pathlib import Path
 from PyInstaller.utils.hooks import (
@@ -66,11 +67,16 @@ datas: list[tuple[str, str]] = [
     (data("experiments/exp-009-script-model"), "experiments/exp-009-script-model"),
     # ATT&CK STIX dataset (52 MB), a runtime dependency of the coverage API.
     (data(f"{CAPA}/enterprise-attack.json"), CAPA),
-    # Capa binary and rules. The rules tree is deep enough that its original
-    # experiments/... path exceeds the 260-character NSIS source-path limit.
-    (data(f"{CAPA}/capa-v10.0.0/capa.exe"), "capa"),
-    (data(f"{CAPA}/capa-rules-master/capa-rules-master"), "capa-rules"),
 ]
+
+# Capa is an optional external engine; bundle it only when the operator has
+# staged the binary and rules, so a build without CAPA still succeeds.
+_capa_binary = Path(data(f"{CAPA}/capa-v10.0.0/capa.exe"))
+_capa_rules = Path(data(f"{CAPA}/capa-rules-master/capa-rules-master"))
+if _capa_binary.is_file():
+    datas.append((str(_capa_binary), "capa"))
+if _capa_rules.is_dir():
+    datas.append((str(_capa_rules), "capa-rules"))
 
 # Package-owned non-Python data that PyInstaller does not infer.
 for _package in (
@@ -99,6 +105,10 @@ for _package in ("magic", "xgboost"):
     except Exception:
         pass
 
+# Optional YARA/MISP packages may be absent from a minimal install.
+optional_hiddenimports = []
+if importlib.util.find_spec("yara") is not None:
+    optional_hiddenimports.append("yara")
 hiddenimports = (
     modules("malguard")
     + modules("config")
@@ -112,7 +122,7 @@ hiddenimports = (
     + [
         "dnfile",
         "lief",
-        "yara",
+        *optional_hiddenimports,
         "tldextract",
         "extractor",
         # Uvicorn loads these through import strings, so static analysis misses them.

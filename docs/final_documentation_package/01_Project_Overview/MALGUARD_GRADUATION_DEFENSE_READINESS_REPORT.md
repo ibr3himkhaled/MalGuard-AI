@@ -212,8 +212,9 @@ sharing with a threat-intelligence platform.
 
 **Verified facts**
 
-- Configuration is environment-based: `MISP_URL`, `MISP_API_KEY`,
-  `MISP_VERIFY_TLS`, `MISP_TIMEOUT`, `MISP_ENABLED` (default `false`).
+- Configuration is environment-based: `MALGUARD_MISP_ENABLED`,
+  `MALGUARD_MISP_URL`, `MALGUARD_MISP_API_KEY`, `MALGUARD_MISP_VERIFY_TLS`,
+  `MALGUARD_MISP_TIMEOUT` (`MALGUARD_MISP_ENABLED` defaults to `false`).
 - The client is read-only: it searches attributes; it never uploads a sample or
   publishes an event.
 - With no server configured, `MISPService.lookup_indicator` returns

@@ -33,7 +33,9 @@ This checklist describes **actual behavior visible in code/config** as of this p
 - **Optional/Conditional - External object storage.** If used later, ensure encryption, access controls, and lifecycle policies; current defaults are local paths.
 
 ## 6. Optional Security Intelligence integrations
-- **Optional - MISP.** Requires `MISP_URL` and `MISP_API_KEY`. When unconfigured/unavailable, endpoints should report disabled/unavailable, never a false clean.
+- **Optional - MISP.** Requires `MALGUARD_MISP_ENABLED=true`,
+  `MALGUARD_MISP_URL` and `MALGUARD_MISP_API_KEY`. When disabled, unconfigured or
+  unavailable, endpoints should report `disabled`/`not_configured`, never a false clean.
 - **Optional - YARA/capa/ATT&CK/STIX.** Capabilities depend on installed tools/datasets/rules. ATT&CK dataset is loaded from known paths; unavailable dataset returns explicit unavailable response.
 - **Required when enabled - Network egress control.** Restrict outbound access for TI lookups to approved endpoints; monitor for failures/timeouts.
 - **Required - Error handling.** SI endpoints now include correlation IDs and internal error codes; logs must be protected because they may contain operational diagnostics. Do not expose raw exception details to clients.

@@ -45,14 +45,10 @@ dependencies = [
     # Authenticated encryption of persisted integration credentials.
     "cryptography>=51.0.1",
 
-    # Security-intelligence layer. All three are imported by shipped code:
-    # YARA scanning, STIX 2.1 export/validation, and optional MISP lookups.
-    "yara-python>=4.5.4",
+    # Security-intelligence core: STIX 2.1 export/validation is imported by
+    # shipped code. Optional YARA/MISP integrations are installed from the
+    # "threat-engines" extra below (the pinned lock still carries them).
     "stix2>=3.0.2",
-    # 3.0.0 declares python-dateutil>=3.0.0, which cannot coexist with the
-    # dateutil 2.9 line the pinned pandas/matplotlib build uses. 2.5.34.4 is
-    # the last release with the same PyMISP constructor/search contract.
-    "pymisp>=2.5.34,<3.0.0",
 
     # M11: these four were imported by shipped code but declared nowhere.
     #
@@ -82,6 +78,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Optional threat engines. MalGuard runs without them when absent or disabled.
+threat-engines = [
+    "yara-python>=4.5.4",
+    # 3.0.0 declares python-dateutil>=3.0.0, which cannot coexist with the
+    # dateutil 2.9 line the pinned pandas/matplotlib build uses. 2.5.34.4 is
+    # the last release with the same PyMISP constructor/search contract.
+    "pymisp>=2.5.34,<3.0.0",
+]
 dev = [
     "pytest>=8.0.0",
     "pytest-cov>=4.1.0",

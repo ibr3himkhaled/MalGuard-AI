@@ -57,7 +57,24 @@ class YaraScanner:
         self.engine = engine or load_yara_engine
         self.rule_manager = rule_manager or build_default_rule_manager()
         self.rule_store = rule_store
-        self.config = config or YaraScanConfig()
+        if config is None:
+            timeout = 30.0
+            try:
+                raw_timeout = os.environ.get("MALGUARD_YARA_TIMEOUT_SECONDS")
+                if raw_timeout is not None:
+                    timeout = float(raw_timeout)
+                else:
+                    from config.settings import settings
+
+                    timeout = float(
+                        getattr(settings, "yara_timeout_seconds", 30.0)
+                    )
+            except (TypeError, ValueError):
+                timeout = 30.0
+            except Exception:  # pragma: no cover - optional import boundary
+                timeout = 30.0
+            config = YaraScanConfig(timeout_seconds=timeout if timeout > 0 else 30.0)
+        self.config = config
         self._compiled = False
         self._last_compile_report: dict[str, Any] = {}
         self._source_digests: dict[str, str] = {}
@@ -182,8 +199,6 @@ class YaraScanner:
         """
         if self.rule_store is None or not self._compiled:
             return
-        if not self._compiled_manifest:
-            return
         try:
             ruleset = self.rule_store.get_ruleset()
         except Exception:  # noqa: BLE001 - keep the last good snapshot
@@ -191,6 +206,21 @@ class YaraScanner:
         latest = getattr(ruleset, "manifest_digest", None) if ruleset else None
         if latest and latest != self._compiled_manifest:
             self.initialize()
+
+    def is_enabled(self) -> bool:
+        raw = os.environ.get("MALGUARD_YARA_ENABLED")
+        if raw is not None:
+            text = raw.strip().lower()
+            if text in {"1", "true", "yes", "on"}:
+                return True
+            if text in {"0", "false", "no", "off"}:
+                return False
+        try:
+            from config.settings import settings
+
+            return bool(getattr(settings, "yara_enabled", True))
+        except Exception:  # pragma: no cover - optional import boundary
+            return True
 
     def is_available(self) -> bool:
         return self.engine.is_available()
@@ -211,6 +241,24 @@ class YaraScanner:
             collector = EvidenceCollector(
                 analysis_id=analysis_id, file_sha256=file_sha256
             )
+
+        if not self.is_enabled():
+            return {
+                "result": {
+                    "engine": "yara",
+                    "engine_type": self.engine.engine_type
+                    if hasattr(self.engine, "engine_type")
+                    else "unknown",
+                    "status": EngineStatus.DISABLED.value,
+                    "error": "YARA integration is disabled",
+                    "limitations": [
+                        "YARA disabled by configuration; no signature scan performed"
+                    ],
+                    "matches": [],
+                    "errors": [],
+                },
+                "evidence": [],
+            }
 
         # Safety: check file size before scanning.
         file_size = None

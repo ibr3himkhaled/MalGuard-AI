@@ -213,6 +213,7 @@ def _enrichment(
         "apk": None,
         "secondary": None,
     }
+    from config.settings import settings
 
     # The format-dedicated model extractors and the similarity fingerprinter
     # used to reread this upload in the API process. Build them beside the
@@ -290,6 +291,14 @@ def _enrichment(
                 "status": EngineStatus.UNSUPPORTED_INPUT.value,
                 "matches": [],
                 "error": f"capa does not support {job.file_type}",
+            }
+        elif not getattr(settings, "capa_enabled", True) or getattr(
+            runner, "enabled", True
+        ) is False:
+            result["capa"] = {
+                "status": EngineStatus.DISABLED.value,
+                "matches": [],
+                "error": "CAPA integration is disabled",
             }
         elif not runner.is_available():
             result["capa"] = {

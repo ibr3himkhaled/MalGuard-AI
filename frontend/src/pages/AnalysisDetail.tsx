@@ -997,7 +997,7 @@ export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorksp
         Coverage describes what was observed, not how dangerous the file is, and not how sure
         the verdict is. A zero risk score over a partial inspection is not a clean result.
         Engine execution counts only applicable and configured engines; unsupported,
-        not-applicable and unconfigured engines are listed separately, never as failures, while
+        not-applicable, unconfigured and disabled engines are listed separately, never as failures, while
         size/resource-limit skips remain incomplete rather than successful. Feature diagnostics
         describe the vector the routed model scored; static extraction provenance may name
         policy-filled values outside that vector.

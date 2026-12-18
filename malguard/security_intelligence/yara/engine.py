@@ -330,19 +330,35 @@ class _RealYaraEngine(YaraEngine):
             )
 
         start = time.time()
+        timeout_error = getattr(self._yara, "TimeoutError", None)
         try:
             matches = self._compiled_rules.match(
                 file_path,
-                timeout=int(timeout_seconds),
-            )
-        except self._yara.Error as exc:  # type: ignore[attr-defined]
-            return YaraScanResult(
-                engine_type=YaraEngineType.YARA.value,
-                status="error",
-                error=str(exc),
-                limitations=["YARA scan error"],
+                timeout=max(1, int(timeout_seconds)),
             )
         except Exception as exc:  # noqa: BLE001
+            if (
+                isinstance(exc, TimeoutError)
+                or (
+                    isinstance(timeout_error, type)
+                    and isinstance(exc, timeout_error)
+                )
+                or type(exc).__name__ == "TimeoutError"
+            ):
+                return YaraScanResult(
+                    engine_type=YaraEngineType.YARA.value,
+                    status="timeout",
+                    error=f"YARA scan timed out after {timeout_seconds}s",
+                    limitations=["YARA scan timed out; partial signature coverage"],
+                )
+            error_type = getattr(self._yara, "Error", None)
+            if isinstance(error_type, type) and isinstance(exc, error_type):
+                return YaraScanResult(
+                    engine_type=YaraEngineType.YARA.value,
+                    status="error",
+                    error=str(exc),
+                    limitations=["YARA scan error"],
+                )
             return YaraScanResult(
                 engine_type=YaraEngineType.YARA.value,
                 status="error",
@@ -511,9 +527,16 @@ class _RealYaraXEngine(YaraEngine):
         try:
             matches = self._compiled_rules.match(
                 file_path,
-                timeout=int(timeout_seconds),
+                timeout=max(1, int(timeout_seconds)),
             )
         except Exception as exc:  # noqa: BLE001
+            if isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError":
+                return YaraScanResult(
+                    engine_type=YaraEngineType.YARA_X.value,
+                    status="timeout",
+                    error=f"YARA-X scan timed out after {timeout_seconds}s",
+                    limitations=["YARA-X scan timed out; partial signature coverage"],
+                )
             return YaraScanResult(
                 engine_type=YaraEngineType.YARA_X.value,
                 status="error",
@@ -523,8 +546,14 @@ class _RealYaraXEngine(YaraEngine):
 
         elapsed_ms = (time.time() - start) * 1000
         yara_matches: list[YaraMatch] = []
+        limitations: list[str] = []
 
         for match in matches:
+            if len(yara_matches) >= max_matches:
+                limitations.append(
+                    f"match limit reached ({max_matches}); additional matches not recorded"
+                )
+                break
             namespace = getattr(match, "namespace", "default")
             rule_id = getattr(match, "rule", "unknown")
             tags = list(getattr(match, "tags", []))
@@ -559,6 +588,7 @@ class _RealYaraXEngine(YaraEngine):
             ),
             matches=yara_matches,
             ruleset_manifest_digest=self._manifest_digest,
+            limitations=limitations,
         )
 
     def get_ruleset_digest(self) -> str | None:
