@@ -494,6 +494,7 @@ def _build_capabilities_uncached() -> dict[str, Any]:
         route_summaries = [
             {
                 "route": item["route"],
+                "file_type": item["file_type"],
                 "display_name": item["display"]["name"],
                 "selected_candidate": item["selected_candidate"],
                 "algorithm": item["algorithm"],
