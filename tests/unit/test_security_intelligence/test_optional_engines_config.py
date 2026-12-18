@@ -158,11 +158,18 @@ def test_legacy_misp_url_and_key_alone_do_not_enable(
         "MALGUARD_MISP_TIMEOUT",
     ):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(settings, "misp_enabled", False, raising=False)
-    monkeypatch.setattr(settings, "misp_url", "", raising=False)
-    monkeypatch.setattr(settings, "misp_api_key", "", raising=False)
-    monkeypatch.setattr(settings, "misp_verify_tls", True, raising=False)
-    monkeypatch.setattr(settings, "misp_timeout", 10, raising=False)
+    monkeypatch.setattr(
+        settings_module,
+        "settings",
+        SimpleNamespace(
+            model_fields_set=set(),
+            misp_enabled=False,
+            misp_url="",
+            misp_api_key="",
+            misp_verify_tls=True,
+            misp_timeout=10,
+        ),
+    )
     monkeypatch.setenv("MISP_URL", "https://legacy.invalid")
     monkeypatch.setenv("MISP_API_KEY", "legacy-key")
 
