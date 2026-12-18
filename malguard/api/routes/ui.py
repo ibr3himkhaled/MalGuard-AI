@@ -119,6 +119,18 @@ async def ui_dashboard(request: Request) -> dict[str, Any]:
             "file_type": result.file_type,
             "verdict": result.verdict,
             "status": result.status,
+            "analysis_complete": (
+                result.core_analysis_summary or {}
+            ).get("analysis_complete"),
+            "core_analysis_status": (
+                result.core_analysis_summary or {}
+            ).get("core_analysis_status"),
+            "core_analysis_label": (
+                result.core_analysis_summary or {}
+            ).get("core_analysis_label"),
+            "optional_enrichment_status": (
+                result.core_analysis_summary or {}
+            ).get("optional_enrichment_status"),
             "risk_level": result.risk_result.level,
             "risk_score": result.risk_result.score if result.is_scored else None,
             "is_scored": result.is_scored,

@@ -206,6 +206,10 @@ export interface RecentAnalysis {
   file_type: string
   verdict: string
   status: string
+  analysis_complete?: boolean | null
+  core_analysis_status?: string | null
+  core_analysis_label?: string | null
+  optional_enrichment_status?: string | null
   risk_level: string
   risk_score: number | null
   is_scored: boolean
@@ -259,6 +263,11 @@ export interface HistoryItem {
   started_at: string
   completed_at?: string | null
   error?: string | null
+  analysis_complete?: boolean | null
+  core_analysis_status?: string | null
+  core_analysis_label?: string | null
+  optional_enrichment_status?: string | null
+  optional_enrichment_label?: string | null
   detail_url?: string
 }
 
@@ -352,6 +361,45 @@ export interface LanguageMetadata {
   deobfuscation_detected_language_meaning: string | null
 }
 
+export interface CoreAnalysisSummary {
+  status: string
+  complete: boolean
+  label: string
+  meaning: string
+  basis: string
+  static_extraction: string
+  model_input: string
+  structural_validation: string
+  ml_coverage: string
+  ml_status: string | null
+  ml_reason: string | null
+  engines_completed: number | null
+  engines_total: number | null
+  engines_configured_total: number | null
+  engine_states: Record<string, string> | null
+  incomplete_reasons: string[]
+  archive_metadata_only: boolean
+}
+
+export interface OptionalEnrichmentSummary {
+  status: string
+  complete: boolean
+  label: string
+  meaning: string
+  basis: string
+  engine_execution: string
+  engine_execution_ratio: number | null
+  engines_completed: number | null
+  engines_total: number | null
+  engines_configured_total: number | null
+  engines_excluded: Record<string, string>
+  engines_excluded_counts: Record<string, number>
+  engine_states: Record<string, string> | null
+  status_counts: Record<string, number>
+  dependencies: Record<string, string>
+  engine_execution_meaning: string
+}
+
 export interface CompletionSummary {
   workflow_status: string
   workflow_status_meaning: string
@@ -371,6 +419,8 @@ export interface CompletionSummary {
   engines_excluded: Record<string, number>
   engine_states: Record<string, string> | null
   engine_execution_meaning: string
+  core_analysis?: CoreAnalysisSummary | null
+  optional_enrichment?: OptionalEnrichmentSummary | null
   overall_evidence_completeness: string
   overall_evidence_completeness_basis: string
   overall_evidence_completeness_meaning?: string

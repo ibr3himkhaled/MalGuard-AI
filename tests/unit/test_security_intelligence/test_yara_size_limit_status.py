@@ -21,6 +21,42 @@ class _FakeEngine:
     engine_type = "yara"
 
 
+def test_unavailable_engine_is_reported_before_size_limit(tmp_path: Path) -> None:
+    sample = tmp_path / "oversized.exe"
+    sample.write_bytes(b"x" * 128)
+    calls: list[str] = []
+
+    class UnavailableEngine:
+        engine_type = "unavailable"
+
+        def is_available(self) -> bool:
+            return False
+
+        def compile_rules(self, rule_sources):
+            calls.append("compile")
+            return {"loaded": 0, "errors": [], "warnings": [], "namespaces": {}}
+
+        def scan_file(self, file_path, timeout_seconds=30.0, max_matches=100):
+            calls.append("scan")
+            raise AssertionError("unavailable engine must never scan")
+
+    scanner = YaraScanner(
+        engine=UnavailableEngine(),
+        config=YaraScanConfig(max_file_size_bytes=64),
+    )
+
+    output = scanner.scan(str(sample), analysis_id="unavailable-before-limit")
+
+    result = output["result"]
+    assert result["status"] == EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value
+    assert result["status"] != EngineStatus.SKIPPED_SIZE_LIMIT.value
+    assert result["status"] != EngineStatus.COMPLETED_NO_FINDINGS.value
+    assert "not installed" in (result["error"] or "").lower()
+    assert result["matches"] == []
+    assert output["evidence"] == []
+    assert calls == []
+
+
 def test_scanner_returns_dedicated_size_limit_status(tmp_path: Path) -> None:
     sample = tmp_path / "oversized.tar"
     sample.write_bytes(b"x" * 128)

@@ -38,6 +38,8 @@ def _seed(
     ml_error: str | None = None,
     file_type: str = "pe",
     security_intelligence: dict | None = None,
+    extraction_provenance: dict | None = None,
+    structural_validation: dict | None = None,
 ) -> None:
     analysis_store.create(
         analysis_id,
@@ -64,6 +66,8 @@ def _seed(
             status=status,
             error=error,
             ml_error=ml_error,
+            extraction_provenance=extraction_provenance,
+            structural_validation=structural_validation,
             analysis_evidence=(
                 {"security_intelligence": security_intelligence}
                 if security_intelligence is not None
@@ -175,11 +179,101 @@ class TestAnalysisDetailLabelsSecurityIntelligenceStates:
             "Error",
         ):
             assert label in html, f"missing SI label: {label!r}"
+        # Only engines that ran get cards/pills; unavailable or failed optional
+        # engines are named as neutral optional enrichment status, not alarming
+        # failure cards.
         pills = re.findall(
             r'<span class="mg-pill mg-pill-([a-z_]+)">([^<]*)</span>', html
         )
         labels = [label for _state, label in pills]
-        assert len(labels) == len(set(labels)) == 4, f"pills are not distinct: {pills!r}"
+        assert len(labels) == len(set(labels)) == 2, f"pills are not distinct: {pills!r}"
+        assert set(labels) == {"Completed, no findings", "Completed with findings"}
+        assert "Optional enrichment status (not core failures):" in html
+        assert "capa: Error (boom)" in html
+        assert "ATT&amp;CK: Not configured" in html
+
+    def test_core_complete_is_shown_despite_optional_engine_unavailable(self, client) -> None:
+        _seed(
+            "core-complete-optional-unavailable",
+            status="completed",
+            ml_result=MLResult(
+                prediction=0, confidence=0.1, model_name="xgboost", model_version="1.0"
+            ),
+            risk_result=RiskResult(score=0.0, level="low", breakdown=[]),
+            extraction_provenance={"status": "complete"},
+            structural_validation={"status": "validated", "complete": True},
+            security_intelligence={
+                "engine_verdicts": {
+                    "yara": {
+                        "engine": "yara",
+                        "status": "external_service_unavailable",
+                        "evidence_count": 0,
+                        "error": "YARA engine not installed",
+                    },
+                    "ioc": {
+                        "engine": "ioc",
+                        "status": "completed_no_findings",
+                        "evidence_count": 0,
+                        "error": None,
+                    },
+                    "capa": {
+                        "engine": "capa",
+                        "status": "timeout",
+                        "evidence_count": 0,
+                        "error": "capa timed out",
+                    },
+                    "attck": {
+                        "engine": "attck",
+                        "status": "skipped_dependency_failed",
+                        "evidence_count": 0,
+                        "error": "no capability input",
+                    },
+                    "misp": {
+                        "engine": "misp",
+                        "status": "disabled",
+                        "evidence_count": 0,
+                        "error": "MISP integration is disabled",
+                    },
+                },
+                "extended_risk": {
+                    "coverage": {
+                        "core_analysis": {
+                            "status": "complete",
+                            "complete": True,
+                            "label": "Analysis Complete",
+                            "basis": "core engine execution 1/1 required core engines completed",
+                            "engine_states": {"ioc": "completed_no_findings"},
+                            "incomplete_reasons": [],
+                        },
+                        "optional_enrichment": {
+                            "status": "partial",
+                            "complete": False,
+                            "label": "Optional Enrichment Partial",
+                            "basis": "optional engine execution minimal (0 of 3)",
+                            "engines_completed": 0,
+                            "engines_configured_total": 3,
+                            "engine_states": {
+                                "yara": "external_service_unavailable",
+                                "capa": "timeout",
+                                "attck": "skipped_dependency_failed",
+                                "misp": "disabled",
+                            },
+                            "engines_excluded": {"misp": "disabled"},
+                        },
+                    }
+                },
+                "evidence": {"evidence": []},
+            },
+        )
+        html = _get(client, "core-complete-optional-unavailable")
+
+        assert "Analysis Complete" in html
+        assert 'data-core-analysis-status="complete"' in html
+        assert "Core analysis" in html
+        assert "Optional enrichment" in html
+        assert "YARA: External service unavailable" in html
+        assert "capa: Timeout" in html
+        assert "MISP: Disabled" in html
 
 
 class TestAnalysisDetailHasNoFabricatedSections:
@@ -232,6 +326,42 @@ class TestAnalysisDetailHasNoFabricatedSections:
         section_end = html.index("<!-- Deobfuscation Analysis -->", section_start)
         security_intelligence_html = html[section_start:section_end]
         assert "YARA" not in security_intelligence_html
+
+
+def test_history_and_dashboard_show_core_status_without_mixing_optional(client) -> None:
+    _seed(
+        "history-core-status",
+        status="completed",
+        ml_result=MLResult(
+            prediction=0, confidence=0.1, model_name="xgboost", model_version="1.0"
+        ),
+        risk_result=RiskResult(score=0.0, level="low", breakdown=[]),
+        extraction_provenance={"status": "complete"},
+        structural_validation={"status": "validated", "complete": True},
+        security_intelligence={
+            "extended_risk": {
+                "coverage": {
+                    "core_analysis": {
+                        "status": "complete",
+                        "complete": True,
+                        "label": "Analysis Complete",
+                    },
+                    "optional_enrichment": {
+                        "status": "unavailable",
+                        "complete": False,
+                        "label": "Optional Enrichment Unavailable",
+                    },
+                }
+            }
+        },
+    )
+    history = client.get("/dashboard/history")
+    assert history.status_code == 200
+    assert "Analysis Complete" in history.text
+    assert "Optional Enrichment Unavailable" in history.text
+    dashboard = client.get("/dashboard")
+    assert dashboard.status_code == 200
+    assert "Analysis Complete" in dashboard.text
 
 
 class TestAnalysisDetailTablesHaveScope:

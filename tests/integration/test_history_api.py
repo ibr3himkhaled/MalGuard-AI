@@ -16,6 +16,7 @@ import pytest
 from malguard.api.analysis_store import AnalysisStore
 from malguard.common.constants import AnalysisStatus
 from malguard.common.types import AnalysisResult, MLResult, RiskResult
+from malguard.history.query import HistoryQuery
 
 from .test_history_rendering import TestCrossUserIsolationInTheBrowser, _scored, _unscored
 
@@ -480,6 +481,71 @@ class TestTheApiIsScoped:
 
         assert analyst_client.get(LISTING).json()["total"] == 0
         assert client_total() == 3
+
+
+def test_history_rows_carry_separated_core_and_optional_status(client, store: AnalysisStore) -> None:
+    """History listings carry the compact core/optional labels without loading
+    the full observability blob; optional unavailability never changes core."""
+    analysis_id = "history-core-optional"
+    store.create(
+        analysis_id,
+        file_name="crop.exe",
+        file_type="pe",
+        sha256="c" * 64,
+        file_size=16,
+    )
+    store.set_status(analysis_id, AnalysisStatus.PROCESSING.value)
+    started = store.get(analysis_id).started_at
+    store.save(
+        analysis_id,
+        AnalysisResult(
+            file_name="crop.exe",
+            file_type="pe",
+            sha256="c" * 64,
+            file_size=16,
+            is_malicious=None,
+            ml_result=None,
+            risk_result=RiskResult(score=0.0, level="low", breakdown=[]),
+            explanation="",
+            features={},
+            started_at=started,
+            completed_at=started,
+            status=AnalysisStatus.COMPLETED.value,
+            structural_validation={"status": "validated", "complete": True},
+            extraction_provenance={"status": "complete"},
+            analysis_evidence={
+                "security_intelligence": {
+                    "extended_risk": {
+                        "coverage": {
+                            "core_analysis": {
+                                "status": "complete",
+                                "complete": True,
+                                "label": "Analysis Complete",
+                            },
+                            "optional_enrichment": {
+                                "status": "unavailable",
+                                "complete": False,
+                                "label": "Optional Enrichment Unavailable",
+                            },
+                        }
+                    }
+                },
+                "large_blob": "must-not-be-loaded-into-history-row",
+            },
+        ),
+    )
+    item = client.get(LISTING).json()["items"][0]
+    assert item["analysis_complete"] is True
+    assert item["core_analysis_status"] == "complete"
+    assert item["core_analysis_label"] == "Analysis Complete"
+    assert item["optional_enrichment_status"] == "unavailable"
+    assert item["optional_enrichment_label"] == "Optional Enrichment Unavailable"
+    listed = dict(store.list())[analysis_id]
+    assert listed.core_analysis_summary is None
+    page = store.history_page(HistoryQuery(include_all=True))
+    row = next(result for aid, result in page.items if aid == analysis_id)
+    assert row.core_analysis_summary is not None
+    assert row.core_analysis_summary["core_analysis_label"] == "Analysis Complete"
 
 
 def client_total() -> int:

@@ -308,6 +308,9 @@ class AnalysisResult:
     #: observability JSON so a finding stays explainable after a restart.
     #: ``None`` means the snapshot was never recorded (historical row).
     finding_evidence: dict[str, Any] | None = None
+    #: Presentation-only compact coverage summary restored for history rows
+    #: without loading the full observability blob. Never persisted here.
+    core_analysis_summary: dict[str, Any] | None = None
 
     @property
     def verdict(self) -> str:

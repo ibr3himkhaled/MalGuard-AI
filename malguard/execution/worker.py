@@ -306,6 +306,12 @@ def _enrichment(
                 "matches": [],
                 "error": "capa binary not installed",
             }
+        elif callable(getattr(runner, "is_rules_ready", None)) and not runner.is_rules_ready():
+            result["capa"] = {
+                "status": EngineStatus.NOT_CONFIGURED.value,
+                "matches": [],
+                "error": "capa rules are not configured",
+            }
         else:
             if send is not None:
                 send({"type": "stage", "stage": "capa", "analysis_id": job.analysis_id})

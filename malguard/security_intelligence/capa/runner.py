@@ -48,6 +48,7 @@ class CapaStatus(str, Enum):
     COMPLETED_NO_FINDINGS = "completed_no_findings"
     UNSUPPORTED_INPUT = "unsupported_input"
     DISABLED = "disabled"
+    NOT_CONFIGURED = "not_configured"
     TIMEOUT = "timeout"
     ERROR = "error"
     EXTERNAL_SERVICE_UNAVAILABLE = "external_service_unavailable"
@@ -281,6 +282,19 @@ class CapaRunner:
     def is_available(self) -> bool:
         return self.capa_binary is not None and os.path.isfile(self.capa_binary)
 
+    def is_rules_ready(self) -> bool:
+        """Whether configured rules exist; unset rules defer to capa defaults."""
+        if not self.rules_dir:
+            return True
+        root = Path(self.rules_dir)
+        if not root.is_dir():
+            return False
+        return any(
+            path.is_file()
+            for path in root.rglob("*")
+            if path.suffix.lower() in {".yml", ".yaml"}
+        )
+
     def is_format_supported(self, file_format: str) -> bool:
         """Whether capa supports this file format."""
         return file_format.lower() in self.SUPPORTED_FORMATS
@@ -296,7 +310,11 @@ class CapaRunner:
         if not self.rules_dir or not os.path.isdir(self.rules_dir):
             return None
         root = Path(self.rules_dir).resolve()
-        paths = sorted(p for p in root.rglob("*.yml") if p.is_file())
+        paths = sorted(
+            path
+            for path in root.rglob("*")
+            if path.is_file() and path.suffix.lower() in {".yml", ".yaml"}
+        )
         cache_key = (
             str(root),
             tuple(
@@ -308,11 +326,11 @@ class CapaRunner:
                 for path in paths
             ),
         )
-        cached = type(self)._RULESET_FINGERPRINT_CACHE.get(cache_key)
-        if cached:
-            return cached
         import hashlib
 
+        # Always hash the loaded rule bytes. Reusing a metadata-keyed digest
+        # returned a stale fingerprint after a same-size edit within one
+        # filesystem timestamp tick.
         digest = hashlib.sha256()
         for path in paths:
             digest.update(str(path.relative_to(root)).replace("\\", "/").encode())
@@ -363,6 +381,14 @@ class CapaRunner:
             result.limitations.append("capa not installed; capability analysis skipped")
             return result
 
+        if not self.is_rules_ready():
+            result.status = CapaStatus.NOT_CONFIGURED
+            result.error = "capa rules are not configured: rules directory missing or empty"
+            result.limitations.append(
+                "capa rules unavailable; capability analysis skipped"
+            )
+            return result
+
         # The sample path must be absolute before it is handed to a subprocess
         # with a different working directory. Resolve it here, in the process
         # that owns the file, and refuse a missing sample rather than letting
@@ -383,7 +409,16 @@ class CapaRunner:
 
         # Execute capa with isolated constraints.
         try:
-            result = self._execute_capa(str(sample), file_sha256)
+            try:
+                result = self._execute_capa(
+                    str(sample), file_sha256, file_format=file_format
+                )
+            except TypeError as exc:
+                # Test doubles written before the format hint only accept the
+                # two-positional-argument signature.
+                if "file_format" not in str(exc):
+                    raise
+                result = self._execute_capa(str(sample), file_sha256)
         except Exception as exc:  # noqa: BLE001
             result.status = CapaStatus.ERROR
             result.error = type(exc).__name__
@@ -529,6 +564,8 @@ class CapaRunner:
         self,
         file_path: str,
         file_sha256: str | None = None,
+        *,
+        file_format: str | None = None,
     ) -> CapaResult:
         """Execute capa binary with isolated constraints.
 
@@ -547,6 +584,13 @@ class CapaRunner:
             "--json",
             "--quiet",
         ]
+        normalised_format = str(file_format or "").strip().lower()
+        if normalised_format == "pe":
+            # Bundled capa v10 accepts explicit PE/Windows selection. ELF needs
+            # both its format and OS (auto-detection refuses minimal ELF).
+            cmd.extend(("--format", "pe", "--os", "windows"))
+        elif normalised_format == "elf":
+            cmd.extend(("--format", "elf", "--os", "linux"))
         if self.rules_dir:
             cmd.extend(("-r", self.rules_dir))
         cmd.append(file_path)

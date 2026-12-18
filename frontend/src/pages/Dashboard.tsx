@@ -162,6 +162,7 @@ function DashboardContent() {
                   <th scope="col">File</th>
                   <th scope="col">Type</th>
                   <th scope="col">Verdict</th>
+                  <th scope="col">Core analysis</th>
                   <th scope="col">Risk</th>
                   <th scope="col" className="text-right">Malicious-class score</th>
                   <th scope="col" className="text-right w-20">Detail</th>
@@ -181,6 +182,15 @@ function DashboardContent() {
                       <StatusBadge tone={toneForVerdict(analysis.verdict)}>
                         {verdictLabel(analysis.verdict)}
                       </StatusBadge>
+                    </td>
+                    <td>
+                      {analysis.core_analysis_label ? (
+                        <StatusBadge tone={analysis.analysis_complete ? 'success' : 'neutral'}>
+                          {analysis.core_analysis_label}
+                        </StatusBadge>
+                      ) : (
+                        <span className="text-[10.5px] text-ink-3">Not recorded</span>
+                      )}
                     </td>
                     <td className="min-w-0">
                       <div className="flex items-center gap-1.5">

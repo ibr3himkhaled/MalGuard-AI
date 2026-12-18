@@ -107,6 +107,24 @@ ENGINE_INVENTORY: tuple[str, ...] = (
     "misp",
 )
 
+#: Required built-in engines whose completion belongs to core analysis.
+CORE_ENGINE_INVENTORY: tuple[str, ...] = (
+    "ioc",
+    "deobfuscator",
+)
+
+#: Optional enrichment engines reported in their own coverage denominator.
+OPTIONAL_ENGINE_INVENTORY: tuple[str, ...] = (
+    "yara",
+    "capa",
+    "attck",
+    "misp",
+)
+
+#: Optional engines that cannot independently produce evidence and depend on
+#: another engine. ATT&CK maps explicit references from CAPA output only.
+ENGINE_DEPENDENCIES: dict[str, str] = {"attck": "capa"}
+
 #: Evidence producers whose ``engine`` string differs from their engine slot.
 #: Canonicalising at the boundary keeps provenance intact while counting each
 #: engine once.
@@ -137,10 +155,14 @@ def applicable_engines(file_type: str | None) -> tuple[str, ...]:
     normalised = str(file_type or "").strip().lower()
     if normalised in {"", "unknown", "script"}:
         return ENGINE_INVENTORY
-    # APK and every binary format have no deobfuscation slot: the pipeline
-    # never runs it for them, and counting a slot that policy does not invoke
-    # would penalise coverage for work that was never applicable. If a
-    # deobfuscation result is ever produced, the caller still adds it back.
+    if normalised in {"ooxml", "legacy_office"}:
+        # Office documents are statically deobfuscated for VBA macros.
+        return ENGINE_INVENTORY
+    # APK and binary/document formats without a static deobfuscation path have
+    # no deobfuscation slot: the pipeline never runs it for them, and counting
+    # a slot that policy does not invoke would penalise coverage for work that
+    # was never applicable. If a deobfuscation result is ever produced, the
+    # caller still adds it back.
     return tuple(name for name in ENGINE_INVENTORY if name != "deobfuscator")
 
 
@@ -318,6 +340,9 @@ __all__ = [
     "EngineStatus",
     "EngineResult",
     "ENGINE_INVENTORY",
+    "CORE_ENGINE_INVENTORY",
+    "OPTIONAL_ENGINE_INVENTORY",
+    "ENGINE_DEPENDENCIES",
     "applicable_engines",
     "canonical_engine_name",
 ]

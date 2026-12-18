@@ -159,12 +159,60 @@ class LanguageMetadata(BaseModel):
         return self
 
 
+class CoreAnalysisSummary(BaseModel):
+    """Completeness of required core analysis work only.
+
+    Optional enrichment engines never enter this structure's denominator.
+    """
+
+    status: str = "unknown"
+    complete: bool = False
+    label: str = "Analysis Unknown"
+    meaning: str = ""
+    basis: str = ""
+    static_extraction: str = "unknown"
+    model_input: str = "unknown"
+    structural_validation: str = "not_checked"
+    ml_coverage: str = "unknown"
+    ml_status: str | None = None
+    ml_reason: str | None = None
+    engines_completed: int | None = None
+    engines_total: int | None = None
+    engines_configured_total: int | None = None
+    engine_states: dict[str, str] | None = None
+    incomplete_reasons: list[str] = Field(default_factory=list)
+    archive_metadata_only: bool = False
+
+
+class OptionalEnrichmentSummary(BaseModel):
+    """Optional enrichment coverage with its own denominator and statuses."""
+
+    status: str = "unknown"
+    complete: bool = False
+    label: str = "Optional Enrichment Unknown"
+    meaning: str = ""
+    basis: str = ""
+    engine_execution: str = "unknown"
+    engine_execution_ratio: float | None = None
+    engines_completed: int | None = None
+    engines_total: int | None = None
+    engines_configured_total: int | None = None
+    engines_excluded: dict[str, str] = Field(default_factory=dict)
+    engines_excluded_counts: dict[str, int] = Field(default_factory=dict)
+    engine_states: dict[str, str] | None = None
+    status_counts: dict[str, int] = Field(default_factory=dict)
+    dependencies: dict[str, str] = Field(default_factory=dict)
+    engine_execution_meaning: str = ""
+
+
 class CompletionSummary(BaseModel):
     """Explicit completion dimensions, each with its own meaning.
 
     Workflow completion is not evidence completeness. A run can finish, pass
     structural validation and still have partial extraction, an excluded
     engine and withheld ML; every such state is named rather than collapsed.
+    ``core_analysis`` and ``optional_enrichment`` are the authoritative
+    separated coverage structures; legacy fields remain for compatibility.
     """
 
     workflow_status: str
@@ -185,6 +233,8 @@ class CompletionSummary(BaseModel):
     engines_excluded: dict[str, int] = Field(default_factory=dict)
     engine_states: dict[str, str] | None = None
     engine_execution_meaning: str
+    core_analysis: CoreAnalysisSummary | None = None
+    optional_enrichment: OptionalEnrichmentSummary | None = None
     overall_evidence_completeness: str
     overall_evidence_completeness_basis: str
     overall_evidence_completeness_meaning: str = ""
@@ -220,6 +270,41 @@ class CompletionSummary(BaseModel):
             raise ValueError(
                 "a workflow that did not complete cannot have complete evidence"
             )
+        if self.core_analysis is not None:
+            if self.core_analysis.complete != (self.core_analysis.status == "complete"):
+                raise ValueError(
+                    "core analysis 'complete' must agree with its status"
+                )
+            if self.analysis_complete != self.core_analysis.complete:
+                raise ValueError(
+                    "legacy analysis_complete must reflect core analysis completeness"
+                )
+            if self.core_analysis.complete and (
+                self.static_extraction != "complete"
+                or self.structural_validation != "validated"
+                or self.workflow_status in {"failed", "queued", "processing"}
+                or self.core_analysis.archive_metadata_only
+            ):
+                raise ValueError(
+                    "complete core analysis requires complete extraction, "
+                    "validated structure, a finished workflow and full "
+                    "inspection scope"
+                )
+        if self.optional_enrichment is not None:
+            opt = self.optional_enrichment
+            if (
+                opt.engine_execution == "full"
+                and opt.engines_configured_total is not None
+                and opt.engines_completed != opt.engines_configured_total
+            ):
+                raise ValueError(
+                    "optional enrichment execution 'full' requires every "
+                    "applicable configured optional engine to have completed"
+                )
+            if opt.complete != (opt.status == "complete"):
+                raise ValueError(
+                    "optional enrichment 'complete' must agree with its status"
+                )
         return self
 
 
@@ -497,6 +582,13 @@ class HistoryItemSchema(BaseModel):
     started_at: str
     completed_at: str | None = None
     error: str | None = None
+    #: Compact separated coverage status; ``None`` on rows without recorded
+    #: coverage facts. Never inferred from workflow completion alone.
+    analysis_complete: bool | None = None
+    core_analysis_status: str | None = None
+    core_analysis_label: str | None = None
+    optional_enrichment_status: str | None = None
+    optional_enrichment_label: str | None = None
     detail_url: str
 
 

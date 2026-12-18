@@ -105,10 +105,11 @@ for _package in ("magic", "xgboost"):
     except Exception:
         pass
 
-# Optional YARA/MISP packages may be absent from a minimal install.
+# Optional YARA/YARA-X/MISP packages may be absent from a minimal install.
 optional_hiddenimports = []
-if importlib.util.find_spec("yara") is not None:
-    optional_hiddenimports.append("yara")
+for _optional in ("yara", "yara_x", "pymisp"):
+    if importlib.util.find_spec(_optional) is not None:
+        optional_hiddenimports.append(_optional)
 hiddenimports = (
     modules("malguard")
     + modules("config")

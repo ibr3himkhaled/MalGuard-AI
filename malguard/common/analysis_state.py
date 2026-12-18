@@ -92,6 +92,320 @@ def ml_inference_status(result: Any) -> str | None:
 
     return _script_refusal_status(getattr(result, "ml_error", None))
 
+
+def ml_inference_reason(result: Any) -> str | None:
+    """Structured reason recorded with the ML inference state, if any."""
+    governance = getattr(result, "ml_governance", None)
+    if isinstance(governance, dict):
+        inference = governance.get("inference")
+        if isinstance(inference, dict):
+            reason = inference.get("reason")
+            if isinstance(reason, str) and reason:
+                return reason
+    trace = getattr(result, "analysis_trace", None)
+    if isinstance(trace, dict):
+        for event in trace.get("events") or []:
+            if not isinstance(event, dict) or event.get("stage") != "ml_prediction":
+                continue
+            details = event.get("details")
+            if isinstance(details, dict):
+                reason = details.get("reason")
+                if isinstance(reason, str) and reason:
+                    return reason
+    return None
+
+
+def _core_engine_names(file_type: str | None) -> tuple[str, ...] | None:
+    try:
+        from malguard.security_intelligence.models import (
+            CORE_ENGINE_INVENTORY,
+            applicable_engines,
+        )
+    except Exception:  # pragma: no cover - defensive import boundary
+        return None
+    if file_type is None:
+        return CORE_ENGINE_INVENTORY
+    inventory = applicable_engines(file_type)
+    return tuple(name for name in inventory if name in CORE_ENGINE_INVENTORY)
+
+
+def derive_core_analysis(
+    *,
+    extraction_status: str | None,
+    model_input_status: str | None,
+    structural_status: str | None,
+    ml_coverage: str | None,
+    ml_status: str | None = None,
+    ml_reason: str | None = None,
+    core_engine_states: dict[str, str] | None = None,
+    file_type: str | None = None,
+) -> dict[str, Any]:
+    """Derive core-analysis completeness from required work only.
+
+    Core work is applicable built-in engines, static extraction, structural
+    validation and ML execution/failure status. Optional enrichment engines
+    never appear in this denominator.
+    """
+    extraction = str(extraction_status or "unknown")
+    model_input = str(model_input_status or "unknown")
+    structural = str(structural_status or "not_checked")
+    ml_cov = str(ml_coverage or ml_coverage_state(ml_status))
+
+    engine_states_out: dict[str, str] | None = None
+    configured_total: int | None = None
+    completed_count: int | None = None
+    engine_incomplete: dict[str, str] = {}
+    if core_engine_states is not None:
+        allowed = set(_core_engine_names(file_type) or ())
+        states = {
+            str(name): str(status)
+            for name, status in core_engine_states.items()
+            if not allowed or str(name) in allowed
+        }
+        engine_states_out = states
+        configured = {
+            name: status
+            for name, status in states.items()
+            if status not in {"unsupported_input", "not_applicable"}
+        }
+        configured_total = len(configured)
+        completed_count = sum(
+            1 for status in configured.values() if status in COMPLETED_ENGINE_STATUSES
+        )
+        engine_incomplete = {
+            name: status
+            for name, status in configured.items()
+            if status not in COMPLETED_ENGINE_STATUSES
+        }
+
+    ml_failure = False
+    ml_failure_label: str | None = None
+    if ml_status in {"inference_error", "unavailable"} or ml_cov == "unavailable":
+        ml_failure = True
+        ml_failure_label = ml_reason or ml_status or "unavailable"
+    elif ml_status == "not_run" or ml_cov == "not_run":
+        ml_failure = True
+        ml_failure_label = ml_status or "not_run"
+    elif str(ml_reason or "") == "artifact_unavailable":
+        ml_failure = True
+        ml_failure_label = "artifact_unavailable"
+
+    is_archive = str(file_type or "").strip().lower() == "archive"
+    known_facts = bool(
+        extraction != "unknown"
+        or structural != "not_checked"
+        or (engine_states_out is not None and bool(engine_states_out))
+        or ml_cov not in {"unknown", ""}
+        or ml_status
+        or ml_reason
+    )
+
+    reasons: list[str] = []
+    if extraction == "unknown":
+        if known_facts:
+            reasons.append("static_extraction:not_recorded")
+    elif extraction != "complete":
+        reasons.append(f"static_extraction:{extraction}")
+    if model_input in {"partial", "failed"}:
+        reasons.append(f"model_input:{model_input}")
+    if structural == "not_checked":
+        if known_facts:
+            reasons.append("structural_validation:not_checked")
+    elif structural != "validated":
+        reasons.append(f"structural_validation:{structural}")
+    for name, status in sorted(engine_incomplete.items()):
+        reasons.append(f"core_engine:{name}={status}")
+    if core_engine_states is not None and configured_total == 0:
+        reasons.append("core_engine:none_recorded")
+    if ml_failure:
+        reasons.append(f"ml:{ml_failure_label}")
+    if is_archive:
+        reasons.append("archive_member_contents_not_inspected")
+
+    engine_ok = core_engine_states is None or (
+        (configured_total or 0) > 0 and completed_count == configured_total
+    )
+    complete = bool(
+        extraction == "complete"
+        and structural == "validated"
+        and model_input not in {"partial", "failed"}
+        and engine_ok
+        and not ml_failure
+        and not is_archive
+    )
+    if complete:
+        status = "complete"
+    elif not known_facts:
+        status = "unknown"
+    else:
+        status = "partial"
+
+    parts: list[str] = []
+    if configured_total is not None:
+        parts.append(
+            f"core engine execution {completed_count}/{configured_total} "
+            "required core engines completed"
+        )
+    else:
+        parts.append("core engine execution not recorded")
+    parts.append(
+        f"static extraction {extraction}; model input {model_input}; "
+        f"structural validation {structural}; ML {ml_cov}"
+    )
+    if ml_reason:
+        parts.append(f"ML reason {ml_reason}")
+    if is_archive:
+        parts.append("archive member contents not inspected (metadata-only walk)")
+    return {
+        "status": status,
+        "complete": complete,
+        "label": CORE_STATUS_LABELS.get(status, "Analysis Unknown"),
+        "meaning": CORE_ANALYSIS_MEANING,
+        "basis": "; ".join(parts),
+        "static_extraction": extraction,
+        "model_input": model_input,
+        "structural_validation": structural,
+        "ml_coverage": ml_cov,
+        "ml_status": str(ml_status) if ml_status else None,
+        "ml_reason": str(ml_reason) if ml_reason else None,
+        "engines_completed": completed_count,
+        "engines_total": len(engine_states_out) if engine_states_out is not None else None,
+        "engines_configured_total": configured_total,
+        "engine_states": engine_states_out,
+        "incomplete_reasons": reasons,
+        "archive_metadata_only": is_archive,
+    }
+
+
+def derive_optional_enrichment(
+    optional_engine_states: dict[str, str] | None,
+) -> dict[str, Any]:
+    """Derive optional-enrichment coverage with its own statuses/denominator."""
+    try:
+        from malguard.security_intelligence.models import (
+            ENGINE_DEPENDENCIES,
+            OPTIONAL_ENGINE_INVENTORY,
+        )
+    except Exception:  # pragma: no cover - defensive import boundary
+        OPTIONAL_ENGINE_INVENTORY = ("yara", "capa", "attck", "misp")
+        ENGINE_DEPENDENCIES = {"attck": "capa"}
+    dependencies = dict(ENGINE_DEPENDENCIES)
+    if optional_engine_states is None:
+        return {
+            "status": "unknown",
+            "complete": False,
+            "label": OPTIONAL_STATUS_LABELS["unknown"],
+            "meaning": OPTIONAL_ENRICHMENT_MEANING,
+            "basis": "optional enrichment status not recorded",
+            "engine_execution": "unknown",
+            "engine_execution_ratio": None,
+            "engines_completed": None,
+            "engines_total": None,
+            "engines_configured_total": None,
+            "engines_excluded": {},
+            "engines_excluded_counts": {},
+            "engine_states": None,
+            "status_counts": {},
+            "dependencies": dependencies,
+            "engine_execution_meaning": (
+                "optional enrichment was not recorded for this analysis"
+            ),
+        }
+
+    allowed = set(OPTIONAL_ENGINE_INVENTORY)
+    states = {
+        str(name): str(status)
+        for name, status in optional_engine_states.items()
+        if str(name) in allowed
+    }
+    excluded = {
+        name: status
+        for name, status in states.items()
+        if status in OPTIONAL_EXCLUDED_STATUSES
+    }
+    configured = {
+        name: status
+        for name, status in states.items()
+        if status not in OPTIONAL_EXCLUDED_STATUSES
+    }
+    excluded_counts: dict[str, int] = {}
+    for status in excluded.values():
+        excluded_counts[status] = excluded_counts.get(status, 0) + 1
+    status_counts: dict[str, int] = {}
+    for status in states.values():
+        status_counts[status] = status_counts.get(status, 0) + 1
+    total = len(states)
+    configured_total = len(configured)
+    completed = sum(
+        1 for status in configured.values() if status in COMPLETED_ENGINE_STATUSES
+    )
+    if configured_total == 0:
+        engine_state = "none"
+        ratio = 0.0
+        if total == 0:
+            status = "unknown"
+        elif all(
+            s in {"unsupported_input", "not_applicable"} for s in states.values()
+        ):
+            status = "not_applicable"
+        elif any(s == "not_configured" for s in states.values()):
+            status = "not_configured"
+        elif any(s == "disabled" for s in states.values()):
+            status = "disabled"
+        else:
+            status = "not_applicable"
+    else:
+        ratio = completed / configured_total
+        if ratio == 1.0:
+            engine_state = "full"
+            status = "complete"
+        elif ratio >= 0.5:
+            engine_state = "partial"
+            status = "partial"
+        elif ratio > 0:
+            engine_state = "minimal"
+            status = "partial"
+        else:
+            engine_state = "none"
+            status = "unavailable"
+
+    basis = (
+        f"optional engine execution {engine_state} "
+        f"({completed} of {configured_total} applicable and configured optional "
+        "engines completed)"
+        + (
+            f"; excluded from denominator: {len(excluded)} "
+            f"({', '.join(sorted(excluded))})"
+            if excluded
+            else ""
+        )
+    )
+    return {
+        "status": status,
+        "complete": status == "complete",
+        "label": OPTIONAL_STATUS_LABELS.get(status, "Optional Enrichment Unknown"),
+        "meaning": OPTIONAL_ENRICHMENT_MEANING,
+        "basis": basis,
+        "engine_execution": engine_state,
+        "engine_execution_ratio": ratio,
+        "engines_completed": completed,
+        "engines_total": total,
+        "engines_configured_total": configured_total,
+        "engines_excluded": excluded,
+        "engines_excluded_counts": excluded_counts,
+        "engine_states": states,
+        "status_counts": status_counts,
+        "dependencies": dependencies,
+        "engine_execution_meaning": (
+            f"{completed} of {configured_total} applicable and configured "
+            "optional engines completed; disabled, unconfigured, unsupported "
+            "and not-applicable engines are excluded from the denominator and "
+            "reported separately; unavailable engines, timeouts, errors, "
+            "size/resource-limit skips and dependency skips remain in the "
+            "denominator and are never counted as completed or as no findings"
+        ),
+    }
+
 PRIMARY_LANGUAGE_SOURCE_CONTENT = "script_content_classifier"
 PRIMARY_LANGUAGE_SOURCE_LEGACY = "legacy_ml_routing_metadata"
 PRIMARY_LANGUAGE_SOURCE_NONE = "not_recorded"
@@ -127,12 +441,45 @@ ML_MEANING = (
     "inference failures"
 )
 ANALYSIS_COMPLETE_MEANING = (
-    "engine execution full, static extraction complete and structural "
-    "validation passed; ML compatibility is deliberately not part of this flag"
+    "core analysis complete: applicable built-in engines (IOC extraction and "
+    "deobfuscation where applicable) completed, static feature extraction "
+    "completed, structural validation passed, model inference did not fail or "
+    "require a missing artifact, and archive scope (when applicable) was fully "
+    "inspected; optional YARA/CAPA/MISP/ATT&CK enrichment is reported "
+    "separately and never controls this flag"
+)
+CORE_ANALYSIS_MEANING = ANALYSIS_COMPLETE_MEANING
+OPTIONAL_ENRICHMENT_MEANING = (
+    "optional enrichment coverage across YARA, CAPA, MISP and dependent "
+    "ATT&CK mapping; unavailable, disabled, unconfigured, unsupported and "
+    "not-applicable engines are reported with their own statuses and never "
+    "affect core analysis completeness"
 )
 OVERALL_MEANING = (
-    "whether engine execution, static extraction, structural validation and ML "
-    "together represent the intended inspection scope"
+    "legacy combined view of engine execution, static extraction, structural "
+    "validation and ML; core analysis completeness and optional enrichment "
+    "coverage are the separated authoritative dimensions"
+)
+
+CORE_STATUS_LABELS = {
+    "complete": "Analysis Complete",
+    "partial": "Analysis Incomplete",
+    "unknown": "Analysis Unknown",
+}
+OPTIONAL_STATUS_LABELS = {
+    "complete": "Optional Enrichment Complete",
+    "partial": "Optional Enrichment Partial",
+    "unavailable": "Optional Enrichment Unavailable",
+    "not_applicable": "Optional Enrichment Not Applicable",
+    "disabled": "Optional Enrichment Disabled",
+    "not_configured": "Optional Enrichment Not Configured",
+    "unknown": "Optional Enrichment Unknown",
+}
+COMPLETED_ENGINE_STATUSES = frozenset(
+    {"completed_with_findings", "completed_no_findings"}
+)
+OPTIONAL_EXCLUDED_STATUSES = frozenset(
+    {"unsupported_input", "not_applicable", "not_configured", "disabled"}
 )
 
 ML_COVERAGE_BY_STATUS = {
@@ -255,16 +602,27 @@ def build_completion(result: Any, ml_status: str | None) -> dict[str, Any]:
     structural_record = getattr(result, "structural_validation", None)
     extraction_record = getattr(result, "extraction_provenance", None)
     coverage = coverage_from_result(result) or {}
+    stored_core = coverage.get("core_analysis")
+    if not isinstance(stored_core, dict):
+        stored_core = None
 
     structural = (
         str(structural_record.get("status"))
         if isinstance(structural_record, dict) and structural_record.get("status")
-        else str(coverage.get("structural_validation") or "not_checked")
+        else str(
+            coverage.get("structural_validation")
+            or (stored_core or {}).get("structural_validation")
+            or "not_checked"
+        )
     )
     extraction = (
         str(extraction_record.get("status"))
         if isinstance(extraction_record, dict) and extraction_record.get("status")
-        else str(coverage.get("static_extraction") or "unknown")
+        else str(
+            coverage.get("static_extraction")
+            or (stored_core or {}).get("static_extraction")
+            or "unknown"
+        )
     )
     extraction_reason = None
     if isinstance(extraction_record, dict):
@@ -316,7 +674,77 @@ def build_completion(result: Any, ml_status: str | None) -> dict[str, Any]:
         "and reported separately"
     )
 
-    ml_coverage = str(coverage.get("ml_coverage") or ml_coverage_state(ml_status))
+    ml_coverage = str(
+        coverage.get("ml_coverage")
+        or (stored_core or {}).get("ml_coverage")
+        or ml_coverage_state(ml_status)
+    )
+    ml_reason = ml_inference_reason(result)
+    if not ml_reason and stored_core is not None:
+        stored_reason = stored_core.get("ml_reason")
+        if isinstance(stored_reason, str) and stored_reason:
+            ml_reason = stored_reason
+    stored_ml_status = (stored_core or {}).get("ml_status")
+    if not ml_status and isinstance(stored_ml_status, str) and stored_ml_status:
+        ml_status = stored_ml_status
+    if stored_core is not None and isinstance(stored_core.get("engine_states"), dict):
+        core_engine_states = dict(stored_core["engine_states"])
+    elif isinstance(coverage.get("engine_states"), dict):
+        core_engine_states = dict(coverage["engine_states"])
+    else:
+        core_engine_states = None
+    diagnostics_record = getattr(result, "feature_diagnostics", None)
+    model_input = coverage.get("model_input") or (stored_core or {}).get("model_input")
+    if not isinstance(model_input, str) or not model_input:
+        if isinstance(diagnostics_record, dict) and diagnostics_record.get(
+            "model_input_status"
+        ):
+            model_input = str(diagnostics_record["model_input_status"])
+        else:
+            model_input = extraction
+    core_analysis = derive_core_analysis(
+        extraction_status=extraction,
+        model_input_status=model_input,
+        structural_status=structural,
+        ml_coverage=ml_coverage,
+        ml_status=ml_status,
+        ml_reason=ml_reason,
+        core_engine_states=core_engine_states,
+        file_type=str(getattr(result, "file_type", "") or "") or None,
+    )
+    if status in {"failed", "queued", "processing"} and core_analysis["complete"]:
+        core_analysis = {
+            **core_analysis,
+            "status": "partial",
+            "complete": False,
+            "label": CORE_STATUS_LABELS["partial"],
+            "incomplete_reasons": [
+                *core_analysis["incomplete_reasons"],
+                f"workflow:{status}",
+            ],
+        }
+    if not coverage and core_analysis["complete"]:
+        # Without a recorded security-intelligence coverage envelope the core
+        # engine work is unverified; never promote missing evidence to complete.
+        core_analysis = {
+            **core_analysis,
+            "status": "unknown",
+            "complete": False,
+            "label": CORE_STATUS_LABELS["unknown"],
+            "incomplete_reasons": [
+                *core_analysis["incomplete_reasons"],
+                "coverage:not_recorded",
+            ],
+        }
+    stored_optional = coverage.get("optional_enrichment")
+    if isinstance(stored_optional, dict):
+        optional_enrichment = dict(stored_optional)
+    elif isinstance(coverage.get("engine_states"), dict):
+        optional_enrichment = derive_optional_enrichment(
+            dict(coverage["engine_states"])
+        )
+    else:
+        optional_enrichment = derive_optional_enrichment(None)
 
     known_engine = completed is not None and configured is not None
     if engine_execution == "full" and extraction == "complete" and structural == "validated":
@@ -335,9 +763,7 @@ def build_completion(result: Any, ml_status: str | None) -> dict[str, Any]:
         + f"; static extraction {extraction}; structural validation {structural}; "
         f"ML {ml_coverage}"
     )
-    analysis_complete = bool(
-        engine_execution == "full" and extraction == "complete" and structural == "validated"
-    )
+    analysis_complete = bool(core_analysis["complete"])
     if str(getattr(result, "file_type", "") or "").strip().lower() == "archive":
         basis += "; archive member contents not inspected (metadata-only walk)"
         if overall == "complete":
@@ -366,9 +792,11 @@ def build_completion(result: Any, ml_status: str | None) -> dict[str, Any]:
             else None
         ),
         "engine_execution_meaning": engine_meaning,
+        "core_analysis": core_analysis,
+        "optional_enrichment": optional_enrichment,
         "overall_evidence_completeness": overall,
         "overall_evidence_completeness_basis": basis,
         "analysis_complete": analysis_complete,
-        "analysis_complete_meaning": ANALYSIS_COMPLETE_MEANING,
+        "analysis_complete_meaning": CORE_ANALYSIS_MEANING,
         "overall_evidence_completeness_meaning": OVERALL_MEANING,
     }

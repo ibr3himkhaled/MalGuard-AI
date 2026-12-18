@@ -733,7 +733,8 @@ class ReportGenerator:
             return []
         completed = completion.get("engines_completed")
         configured = completion.get("engines_configured_total")
-        excluded = completion.get("engines_excluded") or {}
+        core = completion.get("core_analysis") or {}
+        optional = completion.get("optional_enrichment") or {}
         lines = [
             f"Workflow: {_text(completion['workflow_status'])}",
             (
@@ -752,17 +753,57 @@ class ReportGenerator:
                 + (f" ({_text(completion['ml_status'])})" if completion.get("ml_status") else "")
             ),
             (
-                "Engine execution: "
-                f"{_text(completion['engine_execution'])} "
-                f"({completed if completed is not None else 'unknown'} of "
-                f"{configured if configured is not None else 'unknown'} applicable "
-                "and configured engines completed)"
+                f"Core analysis: {core.get('status', 'unknown')} "
+                f"({_text(core.get('label', 'Analysis Unknown'))}) — "
+                f"{_text(core.get('basis', 'core analysis status not recorded'))}"
+            ),
+            (
+                f"Optional enrichment: {optional.get('status', 'unknown')} "
+                f"({_text(optional.get('label', 'Optional Enrichment Unknown'))}) — "
+                f"{_text(optional.get('basis', 'optional enrichment status not recorded'))}"
             ),
         ]
-        if excluded:
+        core_states = core.get("engine_states")
+        if isinstance(core_states, dict) and core_states:
             lines.append(
-                "Engines excluded (not successes, not failures): "
-                + ", ".join(f"{_text(state)}: {count}" for state, count in excluded.items())
+                "Core engine states: "
+                + "; ".join(
+                    f"{_text(name)}={_text(state)}"
+                    for name, state in sorted(core_states.items())
+                )
+                + "."
+            )
+        optional_states = optional.get("engine_states")
+        if isinstance(optional_states, dict) and optional_states:
+            lines.append(
+                "Optional engine states: "
+                + "; ".join(
+                    f"{_text(name)}={_text(state)}"
+                    for name, state in sorted(optional_states.items())
+                )
+                + "."
+            )
+        optional_excluded = optional.get("engines_excluded")
+        if isinstance(optional_excluded, dict) and optional_excluded:
+            lines.append(
+                "Optional engines excluded (not successes, not failures, not in "
+                "the denominator): "
+                + "; ".join(
+                    f"{_text(name)}={_text(state)}"
+                    for name, state in sorted(optional_excluded.items())
+                )
+                + "."
+            )
+        # Legacy combined fields stay visible for old report consumers without
+        # being presented as a denominator for either separated structure.
+        if completed is not None or configured is not None:
+            lines.append(
+                "Legacy combined engine execution: "
+                f"{_text(completion['engine_execution'])} "
+                f"({completed if completed is not None else 'unknown'} of "
+                f"{configured if configured is not None else 'unknown'}); "
+                "authoritative coverage is the separated core analysis and "
+                "optional enrichment above."
             )
         diagnostics = getattr(result, "feature_diagnostics", None)
         if isinstance(diagnostics, dict) and not diagnostics.get("diagnostics_failed"):
@@ -830,14 +871,15 @@ class ReportGenerator:
                         "Inspection limitations: " + " ".join(rendered_limits)
                     )
         lines.append(
-            "Overall evidence completeness: "
-            f"{_text(completion['overall_evidence_completeness'])} — "
-            f"{_text(completion['overall_evidence_completeness_basis'])}"
+            f"Analysis complete: "
+            f"{'yes' if completion['analysis_complete'] else 'no'} — "
+            f"{_text(core.get('label', 'Analysis Unknown'))}: "
+            f"{_text(completion['analysis_complete_meaning'])}"
         )
         lines.append(
-            "Analysis complete: "
-            f"{'yes' if completion['analysis_complete'] else 'no'} — "
-            f"{_text(completion['analysis_complete_meaning'])}"
+            "Optional enrichment complete: "
+            f"{'yes' if optional.get('complete') else 'no'} — "
+            f"{_text(optional.get('basis', ''))}"
         )
         story: list = [Paragraph("Analysis Completion", self.styles["Heading2"])]
         story.extend(Paragraph(line, self.styles["Normal"]) for line in lines)

@@ -647,11 +647,17 @@ class AnalysisStore:
                 offset=query.offset,
                 where=base,
             )
+            summaries = self._history_coverage_summaries(
+                db,
+                [(row.external_id, row.file_type) for row in stmt],
+            )
+            items: list[tuple[str, AnalysisResult]] = []
+            for row in stmt:
+                result = self._to_result(db, row, include_observability=False)
+                result.core_analysis_summary = summaries.get(row.external_id)
+                items.append((row.external_id, result))
             return HistoryPage(
-                items=[
-                    (row.external_id, self._to_result(db, row, include_observability=False))
-                    for row in stmt
-                ],
+                items=items,
                 total=total,
                 page=query.page,
                 page_size=query.page_size,
@@ -1284,6 +1290,133 @@ class AnalysisStore:
             )
 
     # ------------------------------------------------- row -> AnalysisResult
+
+    @staticmethod
+    def _history_coverage_summaries(
+        db: Session,
+        rows: Sequence[tuple[str, str]],
+    ) -> dict[str, dict[str, Any]]:
+        """Compact core/optional coverage labels for history rows.
+
+        Reads only small JSON scalar/object paths from ``observability`` in one
+        query per page, never the full per-analysis evidence blob. Older rows
+        derive a conservative summary from recorded extraction/structural/ML
+        status; missing facts stay ``unknown``.
+        """
+        if not rows:
+            return {}
+        ids = [analysis_id for analysis_id, _ in rows]
+        file_types = {analysis_id: file_type for analysis_id, file_type in rows}
+        obs = Analysis.observability
+        coverage_path = obs["analysis_evidence"]["security_intelligence"][
+            "extended_risk"
+        ]["coverage"]
+        core_path = coverage_path["core_analysis"]
+        optional_path = coverage_path["optional_enrichment"]
+        try:
+            records = db.execute(
+                select(
+                    Analysis.external_id,
+                    core_path["status"].as_string(),
+                    core_path["complete"].as_boolean(),
+                    core_path["label"].as_string(),
+                    optional_path["status"].as_string(),
+                    optional_path["label"].as_string(),
+                    obs["extraction_provenance"]["status"].as_string(),
+                    obs["structural_validation"]["status"].as_string(),
+                    obs["ml_governance"]["inference"]["inference_status"].as_string(),
+                    obs["ml_governance"]["inference"]["reason"].as_string(),
+                ).where(Analysis.external_id.in_(ids))
+            ).all()
+        except Exception:  # noqa: BLE001 - history summary is optional metadata
+            logger.debug("history coverage summary unavailable", exc_info=True)
+            return {}
+
+        from malguard.common.analysis_state import (
+            CORE_STATUS_LABELS,
+            OPTIONAL_STATUS_LABELS,
+            derive_core_analysis,
+            derive_optional_enrichment,
+            ml_coverage_state,
+        )
+
+        def as_bool(raw: Any) -> bool | None:
+            if isinstance(raw, bool):
+                return raw
+            if isinstance(raw, (int, float)):
+                return bool(raw)
+            if isinstance(raw, str):
+                text = raw.strip().lower()
+                if text in {"1", "true", "yes", "on"}:
+                    return True
+                if text in {"0", "false", "no", "off"}:
+                    return False
+            return None
+
+        summaries: dict[str, dict[str, Any]] = {}
+        for (
+            analysis_id,
+            core_status,
+            core_complete_raw,
+            core_label,
+            optional_status,
+            optional_label,
+            extraction,
+            structural,
+            ml_status,
+            ml_reason,
+        ) in records:
+            core_complete = as_bool(core_complete_raw)
+            if (
+                isinstance(core_status, str)
+                and core_status
+                and isinstance(core_complete, bool)
+            ):
+                core = {
+                    "status": core_status,
+                    "complete": core_complete,
+                    "label": (
+                        core_label
+                        if isinstance(core_label, str) and core_label
+                        else CORE_STATUS_LABELS.get(core_status, "Analysis Unknown")
+                    ),
+                }
+            else:
+                core = derive_core_analysis(
+                    extraction_status=extraction,
+                    model_input_status=extraction,
+                    structural_status=structural,
+                    ml_coverage=ml_coverage_state(ml_status),
+                    ml_status=ml_status,
+                    ml_reason=ml_reason,
+                    core_engine_states=None,
+                    file_type=file_types.get(analysis_id),
+                )
+            if isinstance(optional_status, str) and optional_status:
+                optional = {
+                    "status": optional_status,
+                    "label": (
+                        optional_label
+                        if isinstance(optional_label, str) and optional_label
+                        else OPTIONAL_STATUS_LABELS.get(
+                            optional_status, "Optional Enrichment Unknown"
+                        )
+                    ),
+                }
+            else:
+                optional = derive_optional_enrichment(None)
+            summaries[str(analysis_id)] = {
+                "analysis_complete": bool(core.get("complete")),
+                "core_analysis_status": str(core.get("status") or "unknown"),
+                "core_analysis_label": str(core.get("label") or "Analysis Unknown"),
+                "optional_enrichment_status": str(
+                    optional.get("status") or "unknown"
+                ),
+                "optional_enrichment_label": str(
+                    optional.get("label") or "Optional Enrichment Unknown"
+                ),
+            }
+        return summaries
 
     def _to_result(
         self,

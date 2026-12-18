@@ -905,6 +905,56 @@ def check_consistency(
                 f"engine execution is 'full' but {completed} of {configured} "
                 "applicable configured engines completed",
             )
+        core = coverage.get("core_analysis")
+        if isinstance(core, dict):
+            core_complete = core.get("complete")
+            core_status = core.get("status")
+            if isinstance(core_complete, bool) and core_status in {
+                "complete",
+                "partial",
+                "unknown",
+            }:
+                if core_complete != (core_status == "complete"):
+                    collector.violation(
+                        "coverage_core_contradiction",
+                        f"core analysis status '{core_status}' disagrees with "
+                        f"complete={core_complete}",
+                    )
+            if (
+                "analysis_complete" in coverage
+                and isinstance(core_complete, bool)
+                and bool(coverage.get("analysis_complete")) != core_complete
+            ):
+                collector.violation(
+                    "coverage_core_contradiction",
+                    "analysis_complete disagrees with core_analysis.complete",
+                )
+            if core_complete is True and (
+                coverage.get("static_extraction") not in {None, "complete"}
+                or coverage.get("structural_validation")
+                not in {None, "validated"}
+            ):
+                collector.violation(
+                    "coverage_core_contradiction",
+                    "core analysis is complete while extraction or structural "
+                    "validation is incomplete",
+                )
+        optional = coverage.get("optional_enrichment")
+        if isinstance(optional, dict):
+            opt_completed = optional.get("engines_completed")
+            opt_configured = optional.get("engines_configured_total")
+            if (
+                optional.get("engine_execution") == "full"
+                and isinstance(opt_completed, int)
+                and isinstance(opt_configured, int)
+                and opt_completed != opt_configured
+            ):
+                collector.violation(
+                    "coverage_completion_contradiction",
+                    f"optional enrichment execution is 'full' but "
+                    f"{opt_completed} of {opt_configured} applicable configured "
+                    "optional engines completed",
+                )
     return ConsistencyReport(
         findings=tuple(collector.findings),
         findings_truncated=collector.truncated,

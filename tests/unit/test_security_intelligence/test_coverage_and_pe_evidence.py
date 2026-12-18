@@ -109,12 +109,13 @@ def test_ooxml_coverage_excludes_unsupported_and_not_applicable_engines():
     assert assessment.evidence_coverage == "full"
 
 
-def test_supported_format_with_missing_engine_stays_partial():
-    """A supported format whose engine is genuinely unavailable is partial.
+def test_supported_format_with_missing_optional_engine_keeps_optional_partial():
+    """A missing optional engine is a real optional gap, not a core failure.
 
-    CAPA is applicable to PE, so its unavailability is a real gap; ATT&CK is
-    skipped because its only input failed. Both stay in the denominator and
-    the analysis is not complete.
+    CAPA is optional enrichment for PE, so its unavailability is recorded in
+    the optional denominator; ATT&CK is skipped because its only input failed.
+    Both stay in that optional denominator and optional enrichment is partial,
+    while the required core analysis is complete.
     """
     completed = EngineStatus.COMPLETED_NO_FINDINGS.value
     assessment = ExtendedRiskEngine().assess(
@@ -135,11 +136,22 @@ def test_supported_format_with_missing_engine_stays_partial():
     )
 
     coverage = assessment.coverage
+    # Legacy mixed view remains partial for compatibility.
     assert coverage["engines_configured_total"] == 5
     assert coverage["engines_completed"] == 3
     assert coverage["engine_execution"] == "partial"
-    assert coverage["analysis_complete"] is False
     assert assessment.evidence_coverage == "partial"
+    # Authoritative separated view: core complete, optional enrichment partial.
+    assert coverage["analysis_complete"] is True
+    assert coverage["core_analysis"]["status"] == "complete"
+    assert coverage["core_analysis"]["complete"] is True
+    optional = coverage["optional_enrichment"]
+    assert optional["status"] == "partial"
+    assert optional["complete"] is False
+    assert optional["engines_completed"] == 1
+    assert optional["engines_configured_total"] == 3
+    assert optional["engine_states"]["capa"] == EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value
+    assert optional["engine_states"]["attck"] == EngineStatus.SKIPPED_DEPENDENCY_FAILED.value
 
 
 def test_pe_inventory_has_no_deobfuscation_slot():

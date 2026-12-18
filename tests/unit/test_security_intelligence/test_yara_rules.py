@@ -47,6 +47,46 @@ def test_production_rules_compile_with_real_conditions():
     assert isinstance(digest, str) and len(digest) == 64
 
 
+def test_unavailable_engine_reports_unavailable_without_scanning(tmp_path: Path) -> None:
+    class NoopManager:
+        def __init__(self) -> None:
+            self.compile_calls = 0
+
+        def compile_to_sources(self):
+            self.compile_calls += 1
+            return {"default": "rule X { condition: true }"}
+
+        def list_rules(self):
+            return []
+
+    manager = NoopManager()
+
+    class UnavailableEngine:
+        engine_type = "unavailable"
+
+        def is_available(self) -> bool:
+            return False
+
+        def compile_rules(self, rule_sources):
+            raise AssertionError("unavailable engine must not compile")
+
+        def scan_file(self, file_path, timeout_seconds=30.0, max_matches=100):
+            raise AssertionError("unavailable engine must not scan")
+
+    scanner = YaraScanner(engine=UnavailableEngine(), rule_manager=manager)
+    sample = tmp_path / "sample.bin"
+    sample.write_bytes(b"benign content\n")
+    output = scanner.scan(str(sample), analysis_id="unavailable-yara")
+
+    result = output["result"]
+    assert result["status"] == "external_service_unavailable"
+    assert result["status"] != "completed_no_findings"
+    assert result["matches"] == []
+    assert result["error"]
+    assert output["evidence"] == []
+    assert manager.compile_calls == 0
+
+
 def test_benign_text_does_not_match(tmp_path):
     output = _scan(
         tmp_path,

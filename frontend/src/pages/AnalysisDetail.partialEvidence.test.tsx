@@ -199,6 +199,53 @@ describe('AnalysisCoveragePanel completion dimensions', () => {
         misp: 'not_configured',
       },
       engine_execution_meaning: 'engine meaning',
+      core_analysis: {
+        status: 'partial',
+        complete: false,
+        label: 'Analysis Incomplete',
+        meaning: 'core meaning',
+        basis: 'core basis',
+        static_extraction: 'partial',
+        model_input: 'partial',
+        structural_validation: 'validated',
+        ml_coverage: 'withheld_unsupported_language',
+        ml_status: 'unsupported_language',
+        ml_reason: null,
+        engines_completed: 1,
+        engines_total: 1,
+        engines_configured_total: 1,
+        engine_states: { ioc: 'completed_with_findings' },
+        incomplete_reasons: ['static_extraction:partial'],
+        archive_metadata_only: false,
+      },
+      optional_enrichment: {
+        status: 'partial',
+        complete: false,
+        label: 'Optional Enrichment Partial',
+        meaning: 'optional meaning',
+        basis: 'optional basis',
+        engine_execution: 'minimal',
+        engine_execution_ratio: 0.25,
+        engines_completed: 1,
+        engines_total: 4,
+        engines_configured_total: 3,
+        engines_excluded: { misp: 'not_configured' },
+        engines_excluded_counts: { not_configured: 1 },
+        engine_states: {
+          yara: 'completed_no_findings',
+          capa: 'error',
+          attck: 'skipped_dependency_failed',
+          misp: 'not_configured',
+        },
+        status_counts: {
+          completed_no_findings: 1,
+          error: 1,
+          skipped_dependency_failed: 1,
+          not_configured: 1,
+        },
+        dependencies: { attck: 'capa' },
+        engine_execution_meaning: 'optional engine meaning',
+      },
       overall_evidence_completeness: 'partial',
       overall_evidence_completeness_basis: 'coverage basis',
       analysis_complete: false,
@@ -207,10 +254,14 @@ describe('AnalysisCoveragePanel completion dimensions', () => {
 
     render(<AnalysisCoveragePanel workspace={withCompletion} />)
 
-    expect(screen.getByText('partial · 2 of 4 applicable and configured')).toBeTruthy()
+    expect(screen.getByText('Core analysis coverage')).toBeTruthy()
+    expect(screen.getByText('Optional enrichment coverage')).toBeTruthy()
+    expect(screen.getByText('Analysis Incomplete')).toBeTruthy()
+    expect(screen.getByText('Optional Enrichment Partial')).toBeTruthy()
+    expect(screen.getByText('ioc: completed, findings recorded')).toBeTruthy()
     expect(
       screen.getByText(
-        'yara: completed, no findings · ioc: completed, findings recorded · capa: failed — capa exited with code 1 · attck: skipped (dependency failed)',
+        'yara: completed, no findings · capa: failed — capa exited with code 1 · attck: skipped (dependency failed)',
       ),
     ).toBeTruthy()
     expect(screen.getByText('misp: not configured')).toBeTruthy()
@@ -219,8 +270,114 @@ describe('AnalysisCoveragePanel completion dimensions', () => {
     expect(screen.queryByText(/skipped_dependency_failed/)).toBeNull()
     expect(screen.queryByText(/not_configured/)).toBeNull()
     expect(screen.getByText('withheld_unsupported_language · unsupported_language')).toBeTruthy()
-    expect(screen.getByText('no')).toBeTruthy()
     expect(screen.getByText(/never as failures/i)).toBeTruthy()
+  })
+
+  it('shows Analysis Complete on the core panel despite unavailable optional engines', () => {
+    const ws = workspace()
+    ws.security_intelligence = {
+      engine_verdicts: {
+        yara: { status: 'external_service_unavailable', error: 'YARA not installed' },
+        ioc: { status: 'completed_no_findings' },
+        capa: { status: 'timeout', error: 'capa timed out' },
+        attck: { status: 'skipped_dependency_failed' },
+        misp: { status: 'disabled' },
+      },
+      extended_risk: { limitations: [] },
+      security_explanation: { limitations: [] },
+      limitations: [],
+    }
+    ws.result.static_analysis_status = 'completed_empty'
+    ws.result.completion = {
+      workflow_status: 'completed',
+      workflow_status_meaning: 'workspace meaning',
+      structural_validation: 'validated',
+      structural_validation_meaning: 'structure meaning',
+      static_extraction: 'complete',
+      static_extraction_meaning: 'extraction meaning',
+      static_extraction_reason: null,
+      ml_status: 'predicted',
+      ml_status_meaning: 'ml meaning',
+      ml_coverage: 'executed',
+      engine_execution: 'none',
+      engine_execution_ratio: 0,
+      engines_completed: 1,
+      engines_configured_total: 4,
+      engines_total: 5,
+      engines_excluded: { disabled: 1 },
+      engine_states: {
+        yara: 'external_service_unavailable',
+        ioc: 'completed_no_findings',
+        capa: 'timeout',
+        attck: 'skipped_dependency_failed',
+        misp: 'disabled',
+      },
+      engine_execution_meaning: 'engine meaning',
+      core_analysis: {
+        status: 'complete',
+        complete: true,
+        label: 'Analysis Complete',
+        meaning: 'core meaning',
+        basis: 'core basis',
+        static_extraction: 'complete',
+        model_input: 'complete',
+        structural_validation: 'validated',
+        ml_coverage: 'executed',
+        ml_status: 'predicted',
+        ml_reason: null,
+        engines_completed: 1,
+        engines_total: 1,
+        engines_configured_total: 1,
+        engine_states: { ioc: 'completed_no_findings' },
+        incomplete_reasons: [],
+        archive_metadata_only: false,
+      },
+      optional_enrichment: {
+        status: 'unavailable',
+        complete: false,
+        label: 'Optional Enrichment Unavailable',
+        meaning: 'optional meaning',
+        basis: 'optional engine execution none (0 of 3 applicable and configured optional engines completed)',
+        engine_execution: 'none',
+        engine_execution_ratio: 0,
+        engines_completed: 0,
+        engines_total: 4,
+        engines_configured_total: 3,
+        engines_excluded: { misp: 'disabled' },
+        engines_excluded_counts: { disabled: 1 },
+        engine_states: {
+          yara: 'external_service_unavailable',
+          capa: 'timeout',
+          attck: 'skipped_dependency_failed',
+          misp: 'disabled',
+        },
+        status_counts: {
+          external_service_unavailable: 1,
+          timeout: 1,
+          skipped_dependency_failed: 1,
+          disabled: 1,
+        },
+        dependencies: { attck: 'capa' },
+        engine_execution_meaning: 'optional engine meaning',
+      },
+      overall_evidence_completeness: 'partial',
+      overall_evidence_completeness_basis: 'coverage basis',
+      analysis_complete: true,
+      analysis_complete_meaning: 'core meaning',
+    }
+
+    render(<AnalysisCoveragePanel workspace={ws} />)
+
+    expect(screen.getByText('Analysis Complete')).toBeTruthy()
+    expect(screen.getByText('Optional Enrichment Unavailable')).toBeTruthy()
+    expect(screen.getByText('ioc: completed, no findings')).toBeTruthy()
+    expect(
+      screen.getByText(
+        'yara: external service unavailable — YARA not installed · capa: timed out — capa timed out · attck: skipped (dependency failed)',
+      ),
+    ).toBeTruthy()
+    expect(screen.getByText('misp: disabled')).toBeTruthy()
+    expect(screen.getByText(/0 of 3 applicable and configured optional engines completed/)).toBeTruthy()
   })
 
   it('lists disabled and unconfigured optional engines separately from failures', () => {
@@ -378,7 +535,7 @@ describe('AnalysisCoveragePanel engine state source priority', () => {
 
     render(<AnalysisCoveragePanel workspace={ws} />)
 
-    expect(screen.getByText('not recorded')).toBeTruthy()
+    expect(screen.getAllByText('not recorded').length).toBeGreaterThan(0)
   })
 
   it('prefers non-empty completion states over verdict and security states', () => {
@@ -567,9 +724,10 @@ describe('Archive provenance and coverage rendering', () => {
     expect(
       screen.getByText('not inspected (metadata-only walk; no recursive unpacking)'),
     ).toBeTruthy()
+    expect(screen.getByText('ioc: completed, no findings')).toBeTruthy()
     expect(
       screen.getByText(
-        'yara: skipped (size/resource limit) — file size 67871232 exceeds limit 52428800 · ioc: completed, no findings',
+        'yara: skipped (size/resource limit) — file size 67871232 exceeds limit 52428800',
       ),
     ).toBeTruthy()
     expect(
