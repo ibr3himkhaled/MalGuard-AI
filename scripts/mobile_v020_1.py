@@ -15,7 +15,6 @@ from scipy.sparse import csr_matrix
 OUT = "experiments/apk_candidate/v020"
 os.makedirs(OUT, exist_ok=True)
 
-# ---- load ----
 data = np.load("E:/Malguard_External/android/lamda_baseline/processed/lamda_baseline.npz", allow_pickle=True)
 X = csr_matrix((data["data"], data["indices"], data["indptr"]), shape=data["shape"])
 meta = np.load("E:/Malguard_External/android/lamda_baseline/processed/lamda_baseline_meta.npz", allow_pickle=True)

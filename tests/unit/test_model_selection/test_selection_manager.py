@@ -22,7 +22,6 @@ from malguard.ml.model_selection import (
 MODEL_DIR = Path(__file__).resolve().parent.parent.parent.parent / "models"
 
 
-# ------------------------------------------------------------------ discovery
 
 def test_production_routes_nonempty():
     """There is an authoritative list of production routes."""
@@ -126,7 +125,6 @@ def test_selection_reason_nonempty():
     assert len(sel.selection_reason) > 10
 
 
-# ------------------------------------------------------------------ eligibility
 
 def test_ineligible_candidates_record_reason():
     """Ineligible candidates have a non-empty ineligible_reason."""
@@ -182,7 +180,6 @@ def test_active_beats_inactive_with_equal_evidence(tmp_path):
     assert rs.selection.selected_candidate == "active_one"
 
 
-# ------------------------------------------------------------------ explain
 
 def test_explain_selection_returns_dict():
     """explain_selection returns a dict with route, status, candidates."""

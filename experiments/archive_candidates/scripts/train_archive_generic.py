@@ -342,13 +342,11 @@ def main() -> int:
     print(f"  Recall={test_metrics['recall']:.4f} FPR={test_metrics['false_positive_rate']:.4f}")
     print(f"  Confusion matrix: {test_metrics['confusion_matrix']}")
 
-    # Save artifact
     artifact_path = MODEL_DIR / f"{CANDIDATE_NAME}_v{VERSION}.joblib"
     joblib.dump(model, artifact_path)
     artifact_sha = sha256_bytes(artifact_path.read_bytes())
     print(f"\nArtifact: {artifact_path} (SHA-256: {artifact_sha})")
 
-    # Create sidecar
     sidecar_path = MODEL_DIR / f"{CANDIDATE_NAME}_v{VERSION}.json"
     sidecar = {
         "activation": {

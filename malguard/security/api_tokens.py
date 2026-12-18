@@ -86,7 +86,6 @@ class ApiTokenStore:
         self._store.path = value
         self._last_touch.clear()
 
-    # ----------------------------------------------------------------- writes
 
     def issue(
         self,
@@ -167,7 +166,6 @@ class ApiTokenStore:
         self._store.mutate(_revoke)
         return count
 
-    # --------------------------------------------------------------- queries
 
     def verify(self, raw: str) -> dict[str, Any] | None:
         """Return the live token record for a raw bearer value, else ``None``."""

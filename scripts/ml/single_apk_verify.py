@@ -78,7 +78,6 @@ for root, _dirs, files in os.walk(decode_dir):
 print(f'Smali files: {smali_count}')
 print(f'Ref tokens: perms={len(sf.required_permissions)}, activities={len(sf.activities)}, services={len(sf.services)}, receivers={len(sf.broadcast_receivers)}, intents={len(sf.intent_filters)}, hw={len(sf.hardware_components)}, used_perm={len(sf.used_permission)}, restricted={len(sf.restricted_apicall)}, suspicious={len(sf.suspicious_apicall)}, urls={len(sf.network_address)}')
 
-# Build output
 output = []
 for perm in sorted(sf.required_permissions): output.append(f'RequestedPermissionList_{perm}')
 for activity in sorted(sf.activities): output.append(f'ActivityList_{activity}')
@@ -107,7 +106,6 @@ if cand_result.extraction_ok:
     print(f'Cand tokens: {cand_result.n_tokens}')
     print(f'Cand active features: {int(cand_result.vector.sum())}')
     
-    # Compare
     ref_set = set(output); cand_set = set(cand_result.tokens)
     common = ref_set & cand_set
     print(f'Common tokens: {len(common)}')

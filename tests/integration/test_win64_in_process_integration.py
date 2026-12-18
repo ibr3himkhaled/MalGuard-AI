@@ -338,8 +338,6 @@ def isolated_inactive_win64_app(tmp_path: Path, client):
     service.refresh()
 
 
-# Test Helpers
-# ========================================================================
 
 MIME = {
     "pe": "application/x-msdownload",

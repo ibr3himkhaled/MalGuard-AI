@@ -56,7 +56,6 @@ def _make_analysis(
 
 
 def test_api_case_create_list_get(client) -> None:
-    # Create
     r = client.post(
         "/api/v1/cases",
         json={"title": "Campaign A", "description": "desc", "status": "open"},
@@ -68,13 +67,11 @@ def test_api_case_create_list_get(client) -> None:
     assert body["status"] == "open"
     assert body["case_number"]
 
-    # List
     r = client.get("/api/v1/cases")
     assert r.status_code == 200, r.text
     cases = r.json()["items"]
     assert any(c["case_id"] == case_id for c in cases)
 
-    # Get
     r = client.get(f"/api/v1/cases/{case_id}")
     assert r.status_code == 200, r.text
     assert r.json()["case_id"] == case_id
@@ -175,7 +172,6 @@ def test_api_case_notes_and_timeline(client) -> None:
     note = r.json()
     assert note["content"] == "Check the YARA rule"
 
-    # Timeline.
     r = client.get(f"/api/v1/cases/{case_id}/timeline")
     assert r.status_code == 200, r.text
     events = r.json()["events"]

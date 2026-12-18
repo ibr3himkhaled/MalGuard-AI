@@ -80,7 +80,6 @@ class AnalysisEvidence:
     risk: dict[str, Any] | None = None
     verdict: dict[str, Any] | None = None
 
-    # ------------------------------------------------------------- sections
 
     def state_of(self, section: str) -> str:
         """``recorded`` / ``not_recorded`` for one section name.
@@ -92,7 +91,6 @@ class AnalysisEvidence:
             raise ValueError(f"unknown evidence section: {section!r}")
         return "recorded" if getattr(self, section) is not None else "not_recorded"
 
-    # ------------------------------------------------------------- serialize
 
     def as_dict(self) -> dict[str, Any]:
         """Persistable/serializable envelope.

@@ -136,7 +136,6 @@ def get_feature_schema(schema_id: str) -> FeatureSchema | None:
         )
 
 
-# -------------------------------------------------------------------- writing
 
 
 def store_feature_vector(
@@ -249,7 +248,6 @@ def _coerce(value: Any, name: str) -> float:
     )
 
 
-# -------------------------------------------------------------------- reading
 
 
 def get_feature_vector(analysis_id: str) -> FeatureVector | None:
@@ -309,7 +307,6 @@ def verify_round_trip(vector: FeatureVector) -> bool:
     return vector_digest(list(vector.values)) == vector.values_digest
 
 
-# ------------------------------------------------------------------- retention
 
 
 def prune() -> dict[str, int]:

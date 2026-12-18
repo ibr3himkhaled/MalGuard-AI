@@ -43,7 +43,6 @@ class UserStore:
             default={"version": _STORE_VERSION, "users": []},
         )
 
-    # ------------------------------------------------------------- helpers
 
     @property
     def path(self):
@@ -54,7 +53,6 @@ class UserStore:
     def path(self, value) -> None:
         self._store.path = value
 
-    # ------------------------------------------------------------- queries
 
     def count(self) -> int:
         return len(self._store.read().get("users", []))
@@ -75,7 +73,6 @@ class UserStore:
                 return dict(user)
         return None
 
-    # -------------------------------------------------------------- writes
 
     @staticmethod
     def validate_username(username: str) -> str:

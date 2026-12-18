@@ -228,7 +228,6 @@ class EvidencePackageBuilder:
         }
         self._write_text("case_metadata.json", json.dumps(metadata, indent=2))
 
-        # ---- PDF reports --------------------------------------------------
         reports_dir = self._root / "reports"
         reports_dir.mkdir(exist_ok=True)
         report_entries: list[dict[str, Any]] = []
@@ -322,7 +321,6 @@ class EvidencePackageBuilder:
         custody = _build_custody(db, row, exported_at)
         self._write_text("evidence/custody_ledger.json", json.dumps(custody, indent=2))
 
-        # ---- manifest ------------------------------------------------------
         manifest = self._build_manifest()
         self._write_text("manifest.json", json.dumps(manifest, indent=2))
 
@@ -355,7 +353,6 @@ class EvidencePackageBuilder:
             "custody_limitations": list(CUSTODY_LIMITATIONS),
         }
 
-    # ---------------------------------------------------------------- internals
 
     def _build_stix_bundle(
         self,

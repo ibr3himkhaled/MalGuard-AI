@@ -184,7 +184,6 @@ class YaraRuleStore:
     and administrators.
     """
 
-    # ------------------------------------------------------------- creation
 
     def create_rule(
         self,
@@ -249,7 +248,6 @@ class YaraRuleStore:
             db.flush()
             return row
 
-    # ------------------------------------------------------------- retrieval
 
     def get_rule(self, rule_id: str, owner: Principal | None = None) -> YaraRule | None:
         """Return one rule by id, or ``None`` when not visible to ``owner``."""
@@ -319,7 +317,6 @@ class YaraRuleStore:
             )
             return row
 
-    # ------------------------------------------------------------- mutation
 
     def update_rule(
         self,
@@ -566,7 +563,6 @@ class YaraRuleStore:
             "YARA ruleset rollback is not implemented; no rollback was performed"
         )
 
-    # ------------------------------------------------------------- ruleset
 
     def get_ruleset(self) -> YaraRuleSet | None:
         """Return the current active ruleset."""
@@ -593,7 +589,6 @@ class YaraRuleStore:
             rows = db.execute(stmt).scalars().unique().all()
             return list(rows)
 
-    # ------------------------------------------------------------- helpers
 
     @staticmethod
     def _resolve_owner(
@@ -813,7 +808,6 @@ class YaraRuleStore:
             )
         )
 
-    # ------------------------------------------------------------- linking
 
     def link_analysis(
         self,

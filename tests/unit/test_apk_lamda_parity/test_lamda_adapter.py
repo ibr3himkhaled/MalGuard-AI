@@ -49,9 +49,6 @@ LEDGER_PATH = Path("experiments/apk_lamda_parity/data/usable_rows_ledger.csv")
 LEDGER_REQUIRED = pytest.mark.requires_external_corpus(str(LEDGER_PATH))
 
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture

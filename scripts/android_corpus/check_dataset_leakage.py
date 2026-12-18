@@ -222,7 +222,6 @@ def main() -> None:
             details="No overlap identified with any reference dataset",
         ))
 
-    # Build report
     leakage_by_type: dict[str, int] = {}
     for r in records:
         leakage_by_type[r.leakage_type] = leakage_by_type.get(r.leakage_type, 0) + 1

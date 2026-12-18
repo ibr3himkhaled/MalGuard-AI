@@ -92,7 +92,6 @@ class FlowFailure(Exception):
     """A workflow could not be exercised at all, as opposed to failing."""
 
 
-# --------------------------------------------------------------------- helpers
 
 
 def _free_port(preferred: int) -> int:
@@ -214,7 +213,6 @@ def _login(
         )
 
 
-# ------------------------------------------------------------------- workflows
 
 
 class Workflows:
@@ -229,7 +227,6 @@ class Workflows:
         #: nothing about. Expectations that count the whole table need it.
         self.scale = int(results.get("scale") or 0)
 
-    # -- recording
 
     def check(self, name: str, condition: bool, detail: str) -> bool:
         self.r.setdefault("checks", []).append(

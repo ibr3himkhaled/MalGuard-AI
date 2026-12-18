@@ -18,7 +18,6 @@ X = csr_matrix((sp['data'], sp['indices'], sp['indptr']), shape=tuple(sp['shape'
 y = meta['y']
 years = np.array([int(str(y)[:4]) for y in meta['year_months']])
 
-# Vocabulary
 vocab = []
 with open("experiments/apk_lamda_parity/sources/vocabulary_selected.txt") as f:
     vocab = [line.strip() for line in f]
@@ -61,7 +60,6 @@ n_neg = train_mask.sum() - n_pos
 params['scale_pos_weight'] = n_neg / n_pos
 print(f"scale_pos_weight: {params['scale_pos_weight']:.3f}")
 
-# Prepare data
 X_tr = X[train_mask][:, keep_mask]
 X_val = X[val_mask][:, keep_mask]
 X_te = X[test_mask][:, keep_mask]
@@ -75,7 +73,6 @@ dtrain = xgb.DMatrix(X_tr, label=y_tr)
 dval = xgb.DMatrix(X_val, label=y_val)
 dtest = xgb.DMatrix(X_te, label=y_te)
 
-# Train
 t0 = time.time()
 bst = xgb.train(params, dtrain, num_boost_round=500,
                 evals=[(dtrain, 'train'), (dval, 'val')],

@@ -719,7 +719,6 @@ class ModelCapability:
     def _names(values: Iterable[PESubtype]) -> tuple[str, ...]:
         return tuple(sorted({v.value for v in values}))
 
-    # -- construction ------------------------------------------------------
     @classmethod
     def for_pe_model(
         cls,

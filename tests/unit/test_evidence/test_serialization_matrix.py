@@ -34,9 +34,6 @@ from malguard.evidence.envelope import AnalysisEvidence
 from malguard.evidence.trace import DecisionTrace
 from malguard.validation.extraction import ExtractionRecord, ExtractionStatus
 
-# ---------------------------------------------------------------------------
-# helpers
-# ---------------------------------------------------------------------------
 
 
 def _current_extraction_payload() -> dict[str, Any]:

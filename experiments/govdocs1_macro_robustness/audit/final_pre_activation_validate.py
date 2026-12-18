@@ -31,7 +31,6 @@ evidence = {"date": "2026-11-12", "variant": VARIANT, "artifact": str(ART_PATH),
             "n_features_declared": art["n_features"]}
 print("artifact:", art["name"], "| is_active:", art["is_active"], "| thr:", art["threshold"])
 
-# ------------------------------------------------------------------ helpers
 def sha256_file(p):
     h = hashlib.sha256()
     with Path(p).open("rb") as fh:

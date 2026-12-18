@@ -157,7 +157,6 @@ def main() -> None:
     report_path = MANIFESTS_DIR / "verification_report.json"
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
-    # Log
     log_path = LOGS_DIR / "verification.log"
     with open(log_path, "a", encoding="utf-8") as f:
         f.write(f"{report['generated_utc']} | checked={len(results)} verified={verified} "

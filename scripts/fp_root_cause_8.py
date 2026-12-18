@@ -13,7 +13,6 @@ years = meta['year_months']
 
 print(f"Training data: {X_train.shape}, malware={y_train.sum()}, benign={len(y_train)-y_train.sum()}")
 
-# Vocabulary
 vocab = []
 with open("experiments/apk_lamda_parity/sources/vocabulary_selected.txt") as f:
     vocab = [line.strip() for line in f]

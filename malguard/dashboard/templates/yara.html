@@ -14,7 +14,6 @@
 
     {% set principal = current_user(request) if request is defined else none %}
 
-    <!-- Active ruleset -->
     <section class="mg-card p-6" aria-labelledby="ruleset-heading">
         <h2 id="ruleset-heading" class="text-lg font-semibold text-surface-900">Active Ruleset</h2>
         {% if ruleset %}
@@ -41,7 +40,6 @@
         {% endif %}
     </section>
 
-    <!-- Rules table -->
     <section class="mg-card p-6" aria-labelledby="rules-heading">
         <h2 id="rules-heading" class="text-lg font-semibold text-surface-900">Rules</h2>
         <div class="mt-4 overflow-x-auto">
@@ -100,7 +98,6 @@
         </div>
     </section>
 
-    <!-- Create rule form -->
     <section class="mg-card p-6" aria-labelledby="create-heading">
         <h2 id="create-heading" class="text-lg font-semibold text-surface-900">Create Rule</h2>
         <form class="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4" data-yara-create-form>

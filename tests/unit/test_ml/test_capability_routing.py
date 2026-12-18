@@ -76,7 +76,6 @@ MACHINE_AMD64 = 34404.0     # IMAGE_FILE_MACHINE_AMD64  -> win64
 CLR_HEADER_SIZE = 72.0      # dd_15_size, the CLR Runtime Header
 
 
-# --------------------------------------------------------------------- helpers
 
 
 def pe_features(machine: float = MACHINE_I386, clr: float = 0.0, **extra):

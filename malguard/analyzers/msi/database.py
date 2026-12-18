@@ -4113,7 +4113,6 @@ class _BoundedCfbReader:
             )
         return values
 
-    # ---------------------------------------------------------------- read
 
     def _stream_entry(self, logical: str) -> tuple[str, int, int, int] | None:
         for entry in self._read_cached():

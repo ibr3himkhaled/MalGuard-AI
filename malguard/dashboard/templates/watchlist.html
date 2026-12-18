@@ -14,7 +14,6 @@
 
     {% set principal = current_user(request) if request is defined else none %}
 
-    <!-- Add entry form -->
     <section class="mg-card p-6" aria-labelledby="add-entry-heading">
         <h2 id="add-entry-heading" class="text-lg font-semibold text-surface-900">Add Watchlist Entry</h2>
         <form class="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4" data-watchlist-create-form>
@@ -64,7 +63,6 @@
         </form>
     </section>
 
-    <!-- Entries table -->
     <section class="mg-card p-6" aria-labelledby="entries-heading">
         <h2 id="entries-heading" class="text-lg font-semibold text-surface-900">Watchlist Entries</h2>
         <div class="mt-4 overflow-x-auto">

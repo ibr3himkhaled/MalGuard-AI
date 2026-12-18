@@ -68,7 +68,6 @@ def _feedback_scope(db: Session, owner: Principal | None):
 class AnalystFeedbackStore:
     """CRUD and query operations for analyst feedback."""
 
-    # ------------------------------------------------------------- creation
 
     def create_feedback(
         self,
@@ -159,7 +158,6 @@ class AnalystFeedbackStore:
             db.flush()
             return row
 
-    # ------------------------------------------------------------- retrieval
 
     def get_feedback(
         self,
@@ -234,7 +232,6 @@ class AnalystFeedbackStore:
             rows = db.execute(stmt).scalars().unique().all()
             return list(rows)
 
-    # ------------------------------------------------------------- mutation
 
     def update_feedback(
         self,
@@ -345,7 +342,6 @@ class AnalystFeedbackStore:
             db.flush()
             return True
 
-    # ------------------------------------------------------------- audit
 
     def get_audit_trail(
         self,
@@ -381,7 +377,6 @@ class AnalystFeedbackStore:
             rows = db.execute(stmt).scalars().all()
             return list(rows)
 
-    # ------------------------------------------------------------- helpers
 
     @staticmethod
     def _row_to_dict(row: AnalystFeedback) -> dict[str, Any]:

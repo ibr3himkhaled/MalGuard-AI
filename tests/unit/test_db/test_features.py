@@ -346,7 +346,6 @@ class TestRoundTrip:
         assert len(list_feature_vectors(analysis)) == 2
 
 
-# ---------------------------------------------------------------------- retention
 
 
 class TestRetention:

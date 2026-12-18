@@ -163,7 +163,6 @@ def _label_row(r):
         return "invalid_or_corrupt" if r.get("error") or r.get("olevba_error") else "macro_present_unresolved"
     return "benign_macro_candidate" if hits == 0 else "macro_present_unresolved"
 
-# =====================================================================
 def main():
     for d in (MODEL_DIR, CACHE, AUD):
         d.mkdir(parents=True, exist_ok=True)

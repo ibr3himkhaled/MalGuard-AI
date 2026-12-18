@@ -56,7 +56,6 @@ from scripts.ml.train_apk_candidate import (
     reconcile_rows,
 )
 
-# ------------------------------------------------------------------ fixtures
 
 
 def audit_fixture(**overrides: object):

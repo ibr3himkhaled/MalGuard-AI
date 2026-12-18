@@ -104,7 +104,6 @@ chk = {"checked_at": datetime.now(timezone.utc).isoformat(),
     "all_repaired_inactive": chk["all_repaired_inactive"],
     "evaluation_was_read_only": True, "nothing_committed_or_pushed": True}, indent=2))
 
-# ---- execution log ----
 (AUD / "audit_execution.log").write_text(
     run_log + "\n===== finisher (post-crash completion; read-only) =====\n"
     "production: %s | original defective: %s | repaired match manifest: %s | inactive: %s\n"

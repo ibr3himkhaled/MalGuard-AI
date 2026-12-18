@@ -18,12 +18,10 @@ X = csr_matrix((sp['data'], sp['indices'], sp['indptr']), shape=tuple(sp['shape'
 y = meta['y']
 years = np.array([int(str(y)[:4]) for y in meta['year_months']])
 
-# Vocabulary
 vocab = []
 with open("experiments/apk_lamda_parity/sources/vocabulary_selected.txt") as f:
     vocab = [line.strip() for line in f]
 
-# Splits
 train_010 = years <= 2020
 val_010 = years == 2021
 test_010 = (years >= 2022) & (years <= 2025)
@@ -173,7 +171,6 @@ for name, tr_mask, val_mask, te_mask, feat_mask, extra in experiments:
     model_path = OUT / f"{name}.joblib"
     joblib.dump(bst, model_path)
     
-    # Save sidecar
     sidecar = {
         'version': '0.3.0-experimental',
         'experiment': name,
@@ -222,7 +219,6 @@ for name in results_all:
     fpr = fp / len(pred)
     print(f"  {name}: FP={fp}/250 ({fpr:.2%}), mean_prob={prob.mean():.4f}")
 
-# Save summary
 with open(OUT / "experiment_summary.json", 'w') as f:
     summary = {}
     for name, r in results_all.items():

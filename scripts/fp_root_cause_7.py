@@ -19,7 +19,6 @@ thr2 = 0.22638675570487996
 b1 = m1.get_booster()
 b2 = m2.get_booster()
 
-# Vocabulary
 vocab = []
 with open("experiments/apk_lamda_parity/sources/vocabulary_selected.txt") as f:
     vocab = [line.strip() for line in f]

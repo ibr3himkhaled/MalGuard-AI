@@ -34,7 +34,6 @@ def bh_fdr(pvals, alpha=0.05):
     adj_full[order] = adj
     return rejected, adj_full
 
-# ---- Load data ----
 OUT = Path("experiments/apk_candidate/external_validation")
 X = load_npz(OUT / "features/fdroid_features.npz")
 preds = pd.read_csv(OUT / "results/fp_groups.csv")
@@ -86,7 +85,6 @@ for j in range(X.shape[1]):
 # Multiple testing correction
 rejected, pvals_fdr = bh_fdr(pvals)
 
-# ---- Build results DataFrame ----
 results = pd.DataFrame({
     'feature': vocab,
     'fp_activation_count': fp_activations.astype(int),
@@ -133,6 +131,5 @@ for name, feats in sdk_patterns.items():
     corr_any = sum(1 for i in np.where(correct_mask)[0] if any(X_dense[i, vocab.index(f)] for f in feats))
     print(f"  {name}: {len(feats)} features | FP any={fp_any}/{n_fp} ({fp_any/n_fp:.1%}) | Corr any={corr_any}/{n_correct} ({corr_any/n_correct:.1%})")
 
-# ---- Save full results ----
 results.to_csv(OUT / "results/feature_fp_analysis.csv", index=False)
 print(f"\nSaved to {OUT}/results/feature_fp_analysis.csv")

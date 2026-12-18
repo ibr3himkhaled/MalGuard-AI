@@ -449,7 +449,6 @@ def main(argv: list[str] | None = None) -> int:
         }, indent=2))
         return 0
 
-    # report
     report = build_report(samples)
     meta_path = WORK_ROOT / "run_meta.json"
     if meta_path.is_file():

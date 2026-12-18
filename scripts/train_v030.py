@@ -123,7 +123,6 @@ def train_and_eval(name, train_mask, val_mask, test_mask, params, feature_mask=N
     dval = xgb.DMatrix(X_val, label=y_val)
     dtest = xgb.DMatrix(X_test, label=y_test)
     
-    # Train
     evals = [(dtrain, 'train'), (dval, 'val')]
     bst = xgb.train(params, dtrain, num_boost_round=params.get('n_estimators', 500),
                     evals=evals, early_stopping_rounds=50, verbose_eval=False)

@@ -48,7 +48,6 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 _setup_lock = asyncio.Lock()
 
 
-# ------------------------------------------------------------------ schemas
 
 
 class LoginRequest(BaseModel):
@@ -72,7 +71,6 @@ class TokenRequest(BaseModel):
     scopes: list[str] | None = None
 
 
-# ------------------------------------------------------------------ helpers
 
 _GENERIC_LOGIN_FAILURE = "Invalid username or password"
 
@@ -134,7 +132,6 @@ def _session_cookie_header(sid: str) -> str:
     )
 
 
-# ------------------------------------------------------------------ handlers
 
 
 @router.get("/csrf")

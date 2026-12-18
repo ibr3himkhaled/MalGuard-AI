@@ -626,9 +626,6 @@ class IOCExtractor:
         iocs = deduplicate_iocs(iocs)
         return iocs[:max_iocs]
 
-    # ------------------------------------------------------------------
-    # Helpers
-    # ------------------------------------------------------------------
 
     @staticmethod
     def _bounded_context(haystack: str, position: int) -> str | None:

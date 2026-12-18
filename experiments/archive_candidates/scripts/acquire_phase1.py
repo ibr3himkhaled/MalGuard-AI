@@ -375,7 +375,6 @@ def main() -> int:
         print("  " + fmt + ": " + str(len(rows)) + " samples")
         write_manifest(fmt, rows)
 
-    # Summary
     print("\n=== ACQUISITION SUMMARY ===")
     total = 0
     for fmt in FORMATS:

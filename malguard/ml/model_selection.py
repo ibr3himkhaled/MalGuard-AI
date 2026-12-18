@@ -778,7 +778,6 @@ class ModelSelectionManager:
         )
         self._route_cache: dict[str, RouteSelection] = {}
 
-    # ---------------------------------------------------------------- discovery
 
     def discover_routes(self) -> tuple[str, ...]:
         """Authoritative production route inventory, discovered from the registry.

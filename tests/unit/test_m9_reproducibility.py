@@ -107,7 +107,6 @@ class TestStratifiedSplit:
         assert len(np.unique(allidx)) == len(y)
 
 
-# ------------------------------------------------------------------- audit
 
 class TestAuditSplits:
     def test_clean_splits_pass(self):
@@ -168,7 +167,6 @@ class TestSelectionLeakage:
         assert selection_is_clean(None) is False
 
 
-# ----------------------------------------------------------------- metrics
 
 class TestComputeMetrics:
     def test_perfect_prediction(self):

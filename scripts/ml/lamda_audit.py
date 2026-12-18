@@ -295,7 +295,6 @@ def main() -> None:
             writer.writeheader()
             writer.writerows(ledger_rows)
 
-    # Write JSON summary
     summary = {
         "audit_timestamp": datetime.now(timezone.utc).isoformat(),
         "dataset": "IQSeC-Lab/LAMDA (Baseline config)",
@@ -326,7 +325,6 @@ def main() -> None:
     with open(summary_json, "w", encoding="utf-8") as fh:
         json.dump(summary, fh, indent=2)
 
-    # Print summary
     print("\n=== LAMDA Dataset Audit Summary ===")
     print(f"Total rows (all files): {total_rows:,}")
     print(f"Total unique hashes: {cross['total_unique_hashes']:,}")

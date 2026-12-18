@@ -307,7 +307,6 @@ def main() -> int:
     for entry in archive_details:
         entry["zip_sha256"] = sha256_path(DATASET_ROOT / entry["relative_path"])
 
-    # ---------------- write manifest ----------------
     MANIFEST_CSV.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = list(rows[0].keys()) if rows else []
     with MANIFEST_CSV.open("w", newline="", encoding="utf-8") as fh:
@@ -315,7 +314,6 @@ def main() -> int:
         writer.writeheader()
         writer.writerows(rows)
 
-    # ---------------- reports ----------------
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     inventory = {
         "dataset_root": str(DATASET_ROOT),

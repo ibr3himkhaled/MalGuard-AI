@@ -150,7 +150,6 @@ function init(options) {
         return;
     }
 
-    /* ---- signup ---- */
     var form = document.getElementById('signup-form');
     var submit = document.getElementById('submit');
     var username = document.getElementById('username');

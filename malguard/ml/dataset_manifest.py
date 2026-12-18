@@ -95,7 +95,6 @@ class DatasetManifest:
     # Label definitions
     label_definitions: Dict[int, str] = field(default_factory=lambda: {0: "benign", 1: "malicious"})
 
-    # Samples
     samples: List[SampleRecord] = field(default_factory=list)
 
     # Split integrity

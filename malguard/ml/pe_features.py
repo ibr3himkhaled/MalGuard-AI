@@ -731,7 +731,6 @@ def flatten_pe_features(raw: Mapping[str, Any]) -> dict[str, float]:
     for field_name in OPTIONAL_HEADER_SCALARS:
         flat[f"pe_{field_name}"] = safe_float(optional.get(field_name, 0))
 
-    # -- sections ----------------------------------------------------------
     section = raw.get("section")
     if not isinstance(section, Mapping):
         section = {}

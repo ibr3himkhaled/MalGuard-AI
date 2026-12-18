@@ -94,7 +94,6 @@ class TestNativePERouting:
         assert decision.subtype.value == "win32"
 
 
-# ------------------------------------------------------------------- 3
 
 
 class TestManagedDotnetRouting:

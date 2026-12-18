@@ -22,7 +22,6 @@ counts = np.array(counts)
 print(f"\nnode counts: min={counts.min()}, max={counts.max()}, "
       f"n_single_leaf={(counts==1).sum()}, n_multi={(counts>1).sum()}")
 
-# Config
 print("\n=== XGBoost config (learner params) ===")
 cfg = booster.save_config()
 import json as _json

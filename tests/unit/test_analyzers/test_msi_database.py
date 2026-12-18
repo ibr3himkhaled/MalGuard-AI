@@ -2843,7 +2843,6 @@ def _write_cfb(
     for slot, (_logical, pname, body) in enumerate(physical, start=1):
         put_entry(slot, pname, 2, starts[_logical], len(body))
 
-    # ---- serialize ----------------------------------------------------
     out = bytearray((total_sectors + 1) * sector_size)
 
     def write_sector(sector_id: int, piece: bytes) -> None:
@@ -2898,7 +2897,6 @@ def _write_cfb(
     return bytes(out)
 
 
-# ------------------------------------------------------------------ tests
 
 
 def test_name_codec_round_trip() -> None:

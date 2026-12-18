@@ -96,7 +96,6 @@ class ExtendedRiskAssessment:
     #: that extraction measured every field or that the model accepted them.
     coverage: dict = field(default_factory=dict)
 
-    # Scores.
     baseline_score: float = 0.0  # existing RiskEngine score (0-100)
     evidence_score: float = 0.0  # independent evidence score (0-40)
     combined_score: float = 0.0  # final combined score (0-100)

@@ -23,7 +23,6 @@ from sklearn.metrics import (
 )
 from xgboost import XGBClassifier
 
-# Paths
 DATA_DIR = Path("E:/Malguard_External/android/lamda_baseline/processed")
 MAPPING_CSV = Path("E:/Malguard_External/android/lamda_baseline/Baseline/feature_mapping.csv")
 VOCAB_TXT = Path("E:/Malguard_External/android/lamda_baseline/Baseline/vocabulary_selected.txt")

@@ -436,7 +436,6 @@ def test_win64_rollback_rehearsal_through_real_api_process(tmp_path: Path) -> No
         assert 0.0 <= float(active_result["ml_confidence"]) <= 1.0
         assert active_result["ml_error"] is None
 
-        # ------------------------------------------------------- rollback
         status, _headers, deactivated = client.post_json(
             "/api/v1/models/deactivate-subtype", {"subtype": "win64"}
         )

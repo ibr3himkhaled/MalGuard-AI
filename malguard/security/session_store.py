@@ -98,7 +98,6 @@ class SessionStore:
         self._store.path = value
         self._last_touch.clear()
 
-    # -------------------------------------------------------------- lifecycle
 
     def create(
         self,

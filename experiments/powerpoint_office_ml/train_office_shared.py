@@ -266,7 +266,6 @@ def main() -> int:
     X_val, y_val = matrix[val_idx], y[val_idx]
     X_test, y_test = matrix[test_idx], y[test_idx]
 
-    # ---- candidates -------------------------------------------------------
     pos = int(y_train.sum())
     neg = int((y_train == 0).sum())
     scale = neg / max(pos, 1)

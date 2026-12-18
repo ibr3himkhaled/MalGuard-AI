@@ -99,7 +99,6 @@ class RescanStore:
             return {"active_rule_count": 0, "rule_ids": [], "digest": "unavailable"}
 
 
-    # ---------------------------------------------------------------- eligibility
     def preview_eligibility(self, criteria_type: str, criteria: dict[str, Any], owner, include_all: bool) -> dict[str, Any]:
         with session_scope() as db:
             eligible, unavailable = self._resolve(db, criteria_type, criteria or {}, owner, include_all)
@@ -176,7 +175,6 @@ class RescanStore:
                 break
         return out, unavailable
 
-    # ---------------------------------------------------------------- jobs
     def _audit(self, db, *, action: str, actor=None, subject_type=None, subject_id=None, detail=None):
         try:
             payload = json.dumps(detail, default=str)[:4000] if detail is not None else None
@@ -294,7 +292,6 @@ class RescanStore:
         return {"id": str(r.id), "job_id": str(r.job_id), "original_analysis_id": r.original_analysis_id, "sample_sha256": r.sample_sha256, "file_name": r.file_name, "file_type": r.file_type, "status": r.status, "original_verdict": r.original_verdict, "rescan_verdict": r.rescan_verdict, "original_risk_score": r.original_risk_score, "rescan_risk_score": r.rescan_risk_score, "original_risk_level": r.original_risk_level, "rescan_risk_level": r.rescan_risk_level, "model_name": r.model_name, "model_version": r.model_version, "model_digest": r.model_digest, "ruleset_digest": r.ruleset_digest, "config_digest": r.config_digest, "change_classification": r.change_classification, "comparison_summary": r.comparison_summary or {}, "error": r.error, "started_at": r.started_at.isoformat() if r.started_at else None, "completed_at": r.completed_at.isoformat() if r.completed_at else None, "created_at": r.created_at.isoformat() if r.created_at else None}
 
 
-    # ---------------------------------------------------------------- execution
     def _owner_principal(self, username: str | None):
         from malguard.security.access_control import Principal
         if not username:
@@ -496,7 +493,6 @@ class RescanStore:
         return
 
 
-    # ---------------------------------------------------------------- scheduling
     def start_scheduler(self) -> None:
         if not settings.scheduler_enabled: return
         if self._sched_thread and self._sched_thread.is_alive(): return

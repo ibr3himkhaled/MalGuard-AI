@@ -215,7 +215,6 @@ for i, apk_path in enumerate(apks):
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
 
-# Summary
 both_ok = [r for r in results if r['reference']['extract_ok'] and r['candidate']['extract_ok']]
 exact_token = [r for r in both_ok if r['token_comparison']['exact_token_match']]
 exact_vector = [r for r in both_ok if r['vector_comparison']['exact_vector_equality']]
