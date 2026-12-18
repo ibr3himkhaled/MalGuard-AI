@@ -604,7 +604,7 @@ async def reports_page(request: Request):
 
 @router.get("/dashboard/history", response_class=HTMLResponse)
 async def history_page(request: Request):
-    analyses, page, query = _history_context(request)
+    analyses, page, query = await run_in_threadpool(_history_context, request)
     return templates.TemplateResponse(
         request,
         "reports.html",
