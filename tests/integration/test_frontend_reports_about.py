@@ -124,9 +124,14 @@ def test_about_page_lists_the_real_capabilities(client) -> None:
     assert len(format_rows) == len(capabilities["formats"]) + 1
 
     selected_names = {
-        entry["ml_candidate"]
+        candidate
         for entry in capabilities["formats"]
-        if entry["ml_state"] == "selected" and entry["ml_candidate"]
+        for candidate in (
+            [summary["selected_candidate"] for summary in entry["ml_route_summaries"]]
+            if len(entry["ml_route_summaries"]) > 1
+            else [entry["ml_candidate"]]
+        )
+        if candidate
     }
     for entry in capabilities["formats"]:
         expected_label = " ".join([entry["label"], *entry["extensions"]])
@@ -136,7 +141,15 @@ def test_about_page_lists_the_real_capabilities(client) -> None:
         expected_static = "Available" if entry["static_analysis"] else "Not available"
         assert row[1] == expected_static
         assert entry["ml_state"].replace("_", " ").title() in row[2]
-        if entry["ml_state"] == "selected":
+        summaries = entry["ml_route_summaries"]
+        if len(summaries) > 1:
+            for summary in summaries:
+                assert summary["display_name"] in row[3]
+                if summary["selected_candidate"]:
+                    assert summary["selected_candidate"] in row[3]
+                else:
+                    assert "no selected model" in row[3]
+        elif entry["ml_state"] == "selected":
             assert entry["ml_candidate"] in row[3]
         else:
             assert row[3] == "—"
