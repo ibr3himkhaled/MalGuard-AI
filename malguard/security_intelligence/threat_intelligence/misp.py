@@ -109,6 +109,14 @@ class MISPConfig:
 
         legacy_used: list[str] = []
 
+        def setting_was_explicitly_set(attr: str) -> bool:
+            if settings_obj is None:
+                return False
+            fields_set = getattr(settings_obj, "model_fields_set", None)
+            if fields_set is None:
+                fields_set = getattr(settings_obj, "__pydantic_fields_set__", ())
+            return attr in fields_set
+
         def value(
             env_name: str,
             attr: str,
@@ -119,7 +127,9 @@ class MISPConfig:
                 return os.environ[env_name]
             if settings_obj is not None:
                 current = getattr(settings_obj, attr, default)
-                if current != default:
+                # An explicitly supplied canonical value wins even if it equals
+                # the default (e.g. MALGUARD_MISP_ENABLED=false).
+                if setting_was_explicitly_set(attr):
                     return current
             if legacy_name is not None and legacy_name in os.environ:
                 legacy_used.append(legacy_name)

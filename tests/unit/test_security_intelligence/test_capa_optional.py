@@ -41,6 +41,7 @@ def test_capa_configured_missing_rules_is_not_configured_without_running(
     )
     missing_rules = tmp_path / "missing-rules"
     runner = CapaRunner(capa_binary=__file__, rules_dir=str(missing_rules))
+    monkeypatch.setattr(runner, "is_available", lambda: True)
 
     result = runner.run(str(sample), "pe")
 
@@ -67,6 +68,7 @@ def test_capa_configured_empty_rules_is_not_configured(
         ),
     )
     runner = CapaRunner(capa_binary=__file__, rules_dir=str(empty_rules))
+    monkeypatch.setattr(runner, "is_available", lambda: True)
 
     result = runner.run(str(sample), "pe")
 
@@ -303,6 +305,7 @@ def test_pipeline_capa_missing_rules_is_not_configured(tmp_path: Path, monkeypat
         capa_binary=__file__,
         rules_dir=str(tmp_path / "missing-rules"),
     )
+    monkeypatch.setattr(service.capa_runner, "is_available", lambda: True)
 
     result = service.analyze(
         analysis_id="pipeline-capa-no-rules",
@@ -406,3 +409,60 @@ def test_worker_environment_carries_capa_settings_but_not_misp_credentials(
     assert "MISP_API_KEY" not in child
     assert all("misp-secret-value" not in value for value in child.values())
     assert all("legacy-secret-value" not in value for value in child.values())
+
+def test_capa_availability_probe_runs_version_without_a_sample_and_caches(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import os
+
+    binary = tmp_path / ("capa.exe" if os.name == "nt" else "capa")
+    binary.write_bytes(b"test executable placeholder")
+    if os.name != "nt":
+        binary.chmod(0o755)
+
+    calls: list[tuple[list[str], dict[str, object]]] = []
+
+    class ProbeProcess:
+        def wait(self, timeout=None):
+            assert timeout == 3.0
+            return 0
+
+    def fake_popen(command, **kwargs):
+        calls.append((command, kwargs))
+        return ProbeProcess()
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", fake_popen)
+    runner = CapaRunner(capa_binary=str(binary), rules_dir=None, work_dir=str(tmp_path))
+
+    assert runner.is_available() is True
+    assert runner.is_available() is True
+    assert len(calls) == 1
+    command, kwargs = calls[0]
+    assert command == [str(binary.resolve()), "--version"]
+    assert kwargs["stdin"] is runner_module.subprocess.DEVNULL
+    assert kwargs["stdout"] is runner_module.subprocess.DEVNULL
+    assert kwargs["stderr"] is runner_module.subprocess.DEVNULL
+    assert kwargs["cwd"] == str(tmp_path)
+    assert "sample.exe" not in command
+
+
+def test_capa_availability_probe_rejects_nonzero_version_exit(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import os
+
+    binary = tmp_path / ("capa.exe" if os.name == "nt" else "capa")
+    binary.write_bytes(b"test executable placeholder")
+    if os.name != "nt":
+        binary.chmod(0o755)
+
+    class BrokenProbe:
+        def wait(self, timeout=None):
+            return 7
+
+    monkeypatch.setattr(
+        runner_module.subprocess, "Popen", lambda *args, **kwargs: BrokenProbe()
+    )
+    runner = CapaRunner(capa_binary=str(binary), rules_dir=None, work_dir=str(tmp_path))
+    assert runner.is_available() is False
+

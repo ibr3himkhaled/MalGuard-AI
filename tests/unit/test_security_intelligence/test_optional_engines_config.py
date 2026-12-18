@@ -521,3 +521,36 @@ def test_misp_lookup_wrappers_use_cache_and_keep_indicator_types() -> None:
     assert service.lookup_ip("192.0.2.10").matches[0].value == "192.0.2.10"
     assert service.lookup_domain("example.com").matches[0].value == "example.com"
     assert len(fake.calls) == 3
+
+def test_explicit_settings_false_beats_legacy_misp_enabled_true(monkeypatch, caplog) -> None:
+    from types import SimpleNamespace
+    import config.settings as settings_module
+
+    for name in (
+        "MALGUARD_MISP_ENABLED",
+        "MALGUARD_MISP_URL",
+        "MALGUARD_MISP_API_KEY",
+        "MALGUARD_MISP_VERIFY_TLS",
+        "MALGUARD_MISP_TIMEOUT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("MISP_ENABLED", "true")
+    monkeypatch.setattr(
+        settings_module,
+        "settings",
+        SimpleNamespace(
+            model_fields_set={"misp_enabled"},
+            misp_enabled=False,
+            misp_url="",
+            misp_api_key="",
+            misp_verify_tls=True,
+            misp_timeout=10,
+        ),
+    )
+
+    with caplog.at_level("WARNING"):
+        config = MISPConfig.from_env()
+
+    assert config.enabled is False
+    assert "MISP_ENABLED" not in caplog.text
+

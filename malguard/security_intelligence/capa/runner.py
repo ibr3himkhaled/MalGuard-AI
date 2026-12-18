@@ -278,9 +278,89 @@ class CapaRunner:
         if enabled is None:
             enabled = bool(self._configured_setting("capa_enabled", True))
         self.enabled = bool(enabled)
+        self._availability_signature: tuple[str, int, int] | None = None
+        self._availability_checked = False
+        self._availability_available = False
+
+    @staticmethod
+    def _restricted_environment() -> dict[str, str]:
+        """Environment shared by the version probe and the actual CAPA process."""
+        return {
+            key: os.environ[key]
+            for key in (
+                "PATH",
+                "SYSTEMROOT",
+                "SYSTEMDRIVE",
+                "WINDIR",
+                "TEMP",
+                "TMP",
+                "HOME",
+                "USERPROFILE",
+                "USERNAME",
+                "LOCALAPPDATA",
+                "PROGRAMDATA",
+            )
+            if key in os.environ
+        }
 
     def is_available(self) -> bool:
-        return self.capa_binary is not None and os.path.isfile(self.capa_binary)
+        """Confirm CAPA can start and answer a bounded version probe.
+
+        File existence alone is not an availability check. The probe receives
+        no sample path, discards output, uses a restricted environment and is
+        terminated with its process tree if it exceeds the short time budget.
+        """
+        if not self.capa_binary:
+            return False
+        try:
+            binary_path = Path(self.capa_binary).expanduser().resolve(strict=True)
+            binary_stat = binary_path.stat()
+        except (OSError, RuntimeError):
+            return False
+        if not binary_path.is_file():
+            return False
+        if os.name != "nt" and not os.access(binary_path, os.X_OK):
+            return False
+
+        signature = (
+            str(binary_path),
+            int(binary_stat.st_mtime_ns),
+            int(binary_stat.st_size),
+        )
+        if self._availability_checked and self._availability_signature == signature:
+            return self._availability_available
+
+        self._availability_signature = signature
+        self._availability_checked = True
+        self._availability_available = False
+        proc = None
+        try:
+            proc = subprocess.Popen(
+                [str(binary_path), "--version"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                cwd=self.work_dir,
+                env=self._restricted_environment(),
+            )
+            self._availability_available = proc.wait(timeout=3.0) == 0
+        except subprocess.TimeoutExpired:
+            if proc is not None:
+                self._kill_process_tree(proc)
+                try:
+                    proc.wait(timeout=5.0)
+                except subprocess.TimeoutExpired:
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+                    try:
+                        proc.wait(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        pass
+        except (OSError, subprocess.SubprocessError):
+            self._availability_available = False
+        return self._availability_available
 
     def is_rules_ready(self) -> bool:
         """Whether configured rules exist; unset rules defer to capa defaults."""
@@ -596,23 +676,7 @@ class CapaRunner:
         cmd.append(file_path)
 
         # Restricted environment: only the variables capa needs to run.
-        env = {
-            key: os.environ[key]
-            for key in (
-                "PATH",
-                "SYSTEMROOT",
-                "SYSTEMDRIVE",
-                "WINDIR",
-                "TEMP",
-                "TMP",
-                "HOME",
-                "USERPROFILE",
-                "USERNAME",
-                "LOCALAPPDATA",
-                "PROGRAMDATA",
-            )
-            if key in os.environ
-        }
+        env = self._restricted_environment()
 
         try:
             proc = subprocess.Popen(

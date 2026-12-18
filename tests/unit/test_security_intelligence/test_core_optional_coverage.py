@@ -523,6 +523,7 @@ def test_report_separates_core_and_optional_coverage() -> None:
     assert "capa=timeout" in text
     assert "misp=disabled" in text
     assert "0 of 3 applicable and configured optional engines completed" in text
+    assert "Legacy combined engine execution" not in text
 
 
 def test_build_completion_legacy_archive_without_new_structures_stays_honest() -> None:
@@ -568,3 +569,48 @@ def test_build_completion_legacy_archive_without_new_structures_stays_honest() -
     assert completion["analysis_complete"] is False
     assert completion["optional_enrichment"]["engines_completed"] == 1
     assert completion["optional_enrichment"]["engines_configured_total"] == 1
+
+@pytest.mark.parametrize(
+    "file_type",
+    [
+        "pe",
+        "apk",
+        "pdf",
+        "script",
+        "archive",
+        "ooxml",
+        "legacy_office",
+        "elf",
+        "msi",
+    ],
+)
+def test_core_completeness_is_independent_of_optional_engines_for_all_analyzers(
+    file_type: str,
+) -> None:
+    statuses = {
+        name: EngineStatus.COMPLETED_NO_FINDINGS.value
+        for name in applicable_engines(file_type)
+    }
+
+    assessment = _assess(statuses, file_type=file_type)
+    core = assessment.coverage["core_analysis"]
+    if file_type == "archive":
+        # Archive processing remains metadata-only, not recursive member analysis.
+        assert core["status"] == "partial"
+        assert core["complete"] is False
+    else:
+        assert core["status"] == "complete"
+        assert core["complete"] is True
+
+    extraction_gap = _assess(
+        statuses, file_type=file_type, extraction="partial"
+    ).coverage["core_analysis"]
+    assert extraction_gap["status"] == "partial"
+    assert extraction_gap["complete"] is False
+
+    validation_gap = _assess(
+        statuses, file_type=file_type, structural="indeterminate"
+    ).coverage["core_analysis"]
+    assert validation_gap["status"] == "partial"
+    assert validation_gap["complete"] is False
+

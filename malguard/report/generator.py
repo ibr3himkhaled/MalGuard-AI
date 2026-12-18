@@ -731,8 +731,6 @@ class ReportGenerator:
         completion = build_completion(result, ml_inference_status(result))
         if not completion.get("workflow_status"):
             return []
-        completed = completion.get("engines_completed")
-        configured = completion.get("engines_configured_total")
         core = completion.get("core_analysis") or {}
         optional = completion.get("optional_enrichment") or {}
         lines = [
@@ -793,17 +791,6 @@ class ReportGenerator:
                     for name, state in sorted(optional_excluded.items())
                 )
                 + "."
-            )
-        # Legacy combined fields stay visible for old report consumers without
-        # being presented as a denominator for either separated structure.
-        if completed is not None or configured is not None:
-            lines.append(
-                "Legacy combined engine execution: "
-                f"{_text(completion['engine_execution'])} "
-                f"({completed if completed is not None else 'unknown'} of "
-                f"{configured if configured is not None else 'unknown'}); "
-                "authoritative coverage is the separated core analysis and "
-                "optional enrichment above."
             )
         diagnostics = getattr(result, "feature_diagnostics", None)
         if isinstance(diagnostics, dict) and not diagnostics.get("diagnostics_failed"):
