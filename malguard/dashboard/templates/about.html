@@ -168,7 +168,19 @@
                             ) }}
                         </td>
                         <td class="text-sm text-surface-700">
-                            {% if format.ml_state == "selected" %}
+                            {% if format.ml_route_summaries|length > 1 %}
+                                {% for route_model in format.ml_route_summaries %}
+                                <span class="block mb-1" data-ml-route="{{ route_model.route }}">
+                                    <span class="font-medium">{{ route_model.display_name }}:</span>
+                                    {% if route_model.selected_candidate %}
+                                    {{ route_model.selected_candidate }}
+                                    <span class="block text-xs text-surface-500 ml-2">{{ route_model.algorithm }} · v{{ route_model.version }}{% if route_model.effective_enforcement_mode == "report_only" %} · report-only{% endif %}</span>
+                                    {% else %}
+                                    <span class="text-surface-400">no selected model</span>
+                                    {% endif %}
+                                </span>
+                                {% endfor %}
+                            {% elif format.ml_state == "selected" %}
                             <span class="block font-medium text-surface-900">{{ format.ml_candidate }}</span>
                             <span class="block text-xs text-surface-500">{{ format.ml_algorithm }} · v{{ format.ml_version }}</span>
                             {% else %}
