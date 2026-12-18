@@ -33,10 +33,12 @@ export function ExplanationPanel({
   state,
   local,
   analysisId,
+  collapsible = false,
 }: {
   state: ExplanationState
   local: LocalExplanation | null
   analysisId?: string
+  collapsible?: boolean
 }) {
   const isLocal = state.state === 'local'
   const isGlobal = state.state === 'global'
@@ -45,7 +47,17 @@ export function ExplanationPanel({
   )
 
   return (
-    <Panel title="Explanation state" eyebrow="Model explainability">
+    <Panel
+      title="Explanation state"
+      eyebrow="Model explainability"
+      note={
+        isLocal && local
+          ? `local${local.verified ? ' · verified' : ' · unverified'} · ${local.contributions.length} contributions`
+          : `${state.state} · model-internal`
+      }
+      collapsible={collapsible}
+      defaultOpen={!collapsible}
+    >
       <DefinitionList
         items={[
           {

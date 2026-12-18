@@ -14,13 +14,21 @@ function text(value: unknown): string {
 export function FormatCapabilityPanel({
   capability,
   fileName,
+  collapsible = false,
 }: {
   capability: Record<string, unknown> | null
   fileName?: string | null
+  collapsible?: boolean
 }) {
   if (!capability) {
     return (
-      <Panel title="Format capability" eyebrow="Capability matrix">
+      <Panel
+        title="Format capability"
+        eyebrow="Capability matrix"
+        note={fileName ? `no capability row for ${fileName}` : 'no capability row'}
+        collapsible={collapsible}
+        defaultOpen={!collapsible}
+      >
         <p className="text-[12px] text-text-subtle">
           No capability row is recorded for this extension
           {fileName ? ` (${fileName})` : ''}. The explorer does not assume an
@@ -30,7 +38,13 @@ export function FormatCapabilityPanel({
     )
   }
   return (
-    <Panel title="Format capability" eyebrow="Capability matrix" note={text(capability.evidence_note)}>
+    <Panel
+      title="Format capability"
+      eyebrow="Capability matrix"
+      note={`${text(capability.extension)} · ${text(capability.family)} · parser ${text(capability.parser)}`}
+      collapsible={collapsible}
+      defaultOpen={!collapsible}
+    >
       <DefinitionList
         items={[
           { label: 'Extension', value: text(capability.extension), mono: true },

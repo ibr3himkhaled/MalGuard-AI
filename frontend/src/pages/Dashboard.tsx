@@ -125,33 +125,14 @@ function DashboardContent() {
               <div className="mg-num text-[22px] font-semibold leading-none text-ink">{data.confidence_sample}</div>
               <div className="mt-2 text-[10px] text-ink-3">Scored sample</div>
             </div>
-            <div className="col-span-2 bg-surface p-4">
-              <div className="mg-eyebrow mb-1">Signal basis</div>
-              <p className="text-[10.5px] leading-relaxed text-ink-2">
-                Static analysis and route-specific models. No external calls, no fabricated findings.
-              </p>
-            </div>
           </div>
         </section>
       </Reveal>
-
-      {/* Trend / risk */}
-      <section className="mg-section">
-        <div className="mg-section-head">
-          <h2 className="mg-section-title">Signal history</h2>
-          <span className="mg-eyebrow">Aggregated from completed analyses</span>
-        </div>
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <PanelReveal><TrendChart trend={trend} reducedMotion={reduced} /></PanelReveal>
-          <PanelReveal><RiskChart risk={risk} reducedMotion={reduced} /></PanelReveal>
-        </div>
-      </section>
 
       <PanelReveal>
         <Panel
           eyebrow="Ledger"
           title="Recent analyses"
-          note={`Confidence sample: n = ${data.confidence_sample}`}
           actions={<Link to="/dashboard/history" className="mg-btn mg-btn-ghost mg-btn-sm">Full history →</Link>}
           flush
         >
@@ -219,11 +200,20 @@ function DashboardContent() {
               </tbody>
             </table>
           </div>
-          <p className="border-t border-line px-4 py-3 text-[10.5px] text-ink-3">
-            Average confidence {formatPercent(data.avg_confidence)} across {data.confidence_sample} scored analyses.
-          </p>
         </Panel>
       </PanelReveal>
+
+      {/* Signal history: one chart, and the numbers behind it */}
+      <section className="mg-section">
+        <div className="mg-section-head">
+          <h2 className="mg-section-title">Signal history</h2>
+          <span className="mg-eyebrow">Aggregated from completed analyses</span>
+        </div>
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <PanelReveal><TrendChart trend={trend} reducedMotion={reduced} /></PanelReveal>
+          <PanelReveal><RiskChart risk={risk} /></PanelReveal>
+        </div>
+      </section>
     </Stagger>
   )
 }

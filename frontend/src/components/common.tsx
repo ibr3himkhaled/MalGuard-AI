@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { AlertTriangle, Check, Copy, RefreshCw, ScanSearch } from 'lucide-react'
-import { motion } from 'motion/react'
+import { AnimatePresence, motion } from 'motion/react'
 import { Button } from '@/components/ui/button'
-import { riseItem } from '@/animations/variants'
+import { disclosureVariants, riseItem } from '@/animations/variants'
 import { cn } from '@/lib/utils'
 
 export function PageHeader({ eyebrow, title, lede, actions, index }: {
@@ -24,7 +24,23 @@ export function PageHeader({ eyebrow, title, lede, actions, index }: {
   )
 }
 
-export function Panel({ title, eyebrow, note, actions, children, className, flush }: {
+/**
+ * A panel that can fold its body behind its own header. The header keeps the
+ * eyebrow, title and note, so a collapsed provenance panel still states what it
+ * holds; the trigger is the title itself, inside the heading, so the page keeps
+ * its heading outline and the target is a real button.
+ */
+export function Panel({
+  title,
+  eyebrow,
+  note,
+  actions,
+  children,
+  className,
+  flush,
+  collapsible = false,
+  defaultOpen = true,
+}: {
   title: string
   eyebrow?: string
   note?: string
@@ -32,18 +48,56 @@ export function Panel({ title, eyebrow, note, actions, children, className, flus
   children: ReactNode
   className?: string
   flush?: boolean
+  collapsible?: boolean
+  defaultOpen?: boolean
 }) {
+  const [open, setOpen] = useState(defaultOpen)
+  const expanded = collapsible ? open : true
   return (
     <motion.section className={cn('mg-panel', className)} variants={riseItem}>
       <div className="mg-panel-head">
-        <div className="min-w-0">
+        <div className={cn('min-w-0', collapsible && 'flex-1')}>
           {eyebrow && <div className="mg-panel-tag mb-1.5">{eyebrow}</div>}
-          <h2 className="mg-panel-title">{title}</h2>
+          <h2 className="mg-panel-title">
+            {collapsible ? (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setOpen((value) => !value)}
+                className="mg-panel-toggle"
+              >
+                <span className="min-w-0">{title}</span>
+                <motion.span
+                  aria-hidden="true"
+                  animate={{ rotate: expanded ? 90 : 0 }}
+                  transition={{ duration: 0.18 }}
+                  className="mg-panel-chevron"
+                >
+                  ›
+                </motion.span>
+              </button>
+            ) : (
+              title
+            )}
+          </h2>
           {note && <p className="mg-panel-note">{note}</p>}
         </div>
         {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
       </div>
-      <div className={flush ? 'mg-panel-body-flush' : 'mg-panel-body'}>{children}</div>
+      <AnimatePresence initial={false}>
+        {expanded && (
+          <motion.div
+            key="body"
+            variants={disclosureVariants}
+            initial="hidden"
+            animate="show"
+            exit="exit"
+            style={{ overflow: 'hidden' }}
+          >
+            <div className={flush ? 'mg-panel-body-flush' : 'mg-panel-body'}>{children}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.section>
   )
 }

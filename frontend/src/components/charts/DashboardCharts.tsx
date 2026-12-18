@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { Panel, StatusBadge, toneForRisk } from '@/components/common'
+import { Disclosure } from '@/components/motion/Primitives'
 import { EChart } from './EChart'
 import { capitalize } from '@/lib/utils'
 import type { DashboardSummary } from '@/lib/types'
@@ -24,25 +25,8 @@ const tokens = () => ({
 })
 
 type AxisTooltipParams = Array<{ name?: unknown; seriesName?: unknown; value?: unknown }>
-type ItemTooltipParams = { name?: unknown; value?: unknown } | null
 
 const severityOrder: string[] = ['critical', 'high', 'medium', 'low']
-
-function riskColor(name: string): string {
-  const { critical, high, warning, success, subtle } = tokens()
-  switch (name.toLowerCase()) {
-    case 'critical':
-      return critical
-    case 'high':
-      return high
-    case 'medium':
-      return warning
-    case 'low':
-      return success
-    default:
-      return subtle
-  }
-}
 
 function trendOption(trend: NonNullable<DashboardSummary['trend']>, reducedMotion: boolean) {
   const { labels, total, malware } = trend
@@ -109,69 +93,6 @@ function trendOption(trend: NonNullable<DashboardSummary['trend']>, reducedMotio
   }
 }
 
-function riskOption(values: Record<string, number>, reducedMotion: boolean) {
-  const entries = Object.entries(values)
-    .filter(([, count]) => count > 0)
-    .sort(([nameA], [nameB]) => {
-      const tierA = severityOrder.indexOf(nameA)
-      const tierB = severityOrder.indexOf(nameB)
-      if (tierA !== tierB) return tierA - tierB
-      return values[nameB] - values[nameA] || nameA.localeCompare(nameB)
-    })
-  const total = entries.reduce((sum, [, count]) => sum + count, 0)
-  const { foreground, muted, subtle, border, card } = tokens()
-  const categories = entries.map(([name]) => capitalize(name)).reverse()
-  return {
-    animation: !reducedMotion,
-    backgroundColor: 'transparent',
-    grid: { left: 72, right: 24, top: 16, bottom: 36, containLabel: true },
-    tooltip: {
-      trigger: 'item',
-      renderMode: 'richText',
-      confine: true,
-      borderWidth: 1,
-      borderColor: border,
-      backgroundColor: card,
-      textStyle: { color: foreground, fontSize: 12 },
-      rich: {
-        lbl: { color: foreground, fontSize: 12, fontWeight: 'bold' },
-        val: { color: muted, fontSize: 11 },
-        pct: { color: subtle, fontSize: 11 },
-      },
-      formatter: (param: ItemTooltipParams): string => {
-        if (!param) return ''
-        const name = String(param.name ?? '')
-        const value = Number(param.value ?? 0)
-        const share = total ? (value / total) * 100 : 0
-        return `{lbl|${name}} {val|${value} analyses} {pct|${share.toFixed(1)}%}`
-      },
-    },
-    xAxis: {
-      type: 'value',
-      min: 0,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: { color: subtle, fontSize: 11 },
-      splitLine: { lineStyle: { color: border, width: 1 } },
-    },
-    yAxis: {
-      type: 'category',
-      data: categories,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: { color: foreground, fontSize: 11 },
-    },
-    series: [
-      {
-        name: 'Analyses',
-        type: 'bar',
-        data: entries.map(([name, count]) => ({ value: count, itemStyle: { color: riskColor(name) } })),
-        label: { show: true, position: 'right', color: foreground, fontSize: 11 },
-      },
-    ],
-  }
-}
-
 export function TrendChart({ trend, reducedMotion }: { trend: DashboardSummary['trend']; reducedMotion: boolean }) {
   const { labels, total, malware, scope } = trend
   const hasData = labels.length > 0
@@ -186,33 +107,35 @@ export function TrendChart({ trend, reducedMotion }: { trend: DashboardSummary['
       ) : (
         <p className="mt-4 text-[11px] text-text-subtle">No trend data recorded for this period.</p>
       )}
-      <table className="mg-table">
-        <caption className="mt-2 text-[11px] font-semibold text-text-subtle">Daily counts</caption>
-        <thead>
-          <tr>
-            <th scope="col">Date</th>
-            <th scope="col" className="text-right">
-              Analyses
-            </th>
-            <th scope="col" className="text-right">
-              Malware
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {labels.map((label, index) => (
-            <tr key={label}>
-              <td>
-                <span className="font-mono text-[12px]">{label}</span>
-              </td>
-              <td className="text-right font-mono text-[12px]">{String(total[index] ?? 0)}</td>
-              <td className="text-right font-mono text-[12px] text-text-subtle">
-                {String(malware[index] ?? 0)}
-              </td>
+      <Disclosure title="Daily counts" meta="ten-day table" className="mt-3">
+        <table className="mg-table">
+          <caption className="mt-2 text-[11px] font-semibold text-text-subtle">Daily counts</caption>
+          <thead>
+            <tr>
+              <th scope="col">Date</th>
+              <th scope="col" className="text-right">
+                Analyses
+              </th>
+              <th scope="col" className="text-right">
+                Malware
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {labels.map((label, index) => (
+              <tr key={label}>
+                <td>
+                  <span className="font-mono text-[12px]">{label}</span>
+                </td>
+                <td className="text-right font-mono text-[12px]">{String(total[index] ?? 0)}</td>
+                <td className="text-right font-mono text-[12px] text-text-subtle">
+                  {String(malware[index] ?? 0)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Disclosure>
       <p className="mt-3 text-[11px] leading-relaxed text-text-subtle">
         Over the period, {analysesTotal} analyses were recorded and {malwareTotal} were classified as malware.
       </p>
@@ -220,7 +143,12 @@ export function TrendChart({ trend, reducedMotion }: { trend: DashboardSummary['
   )
 }
 
-export function RiskChart({ risk, reducedMotion }: { risk: DashboardSummary['risk']; reducedMotion: boolean }) {
+/**
+ * Risk levels are four ordered categories, so a bar chart adds a second
+ * encoding of the same four numbers the table already states. The table is the
+ * panel; the chart was removed rather than maintained beside it.
+ */
+export function RiskChart({ risk }: { risk: DashboardSummary['risk'] }) {
   const { values, scope } = risk
   const entries = Object.entries(values)
     .filter(([, count]) => count > 0)
@@ -231,47 +159,44 @@ export function RiskChart({ risk, reducedMotion }: { risk: DashboardSummary['ris
       return values[nameB] - values[nameA] || nameA.localeCompare(nameB)
     })
   const total = entries.reduce((sum, [, count]) => sum + count, 0)
-  const hasData = entries.length > 0
   const highRisk = entries
     .filter(([name]) => ['critical', 'high'].includes(name.toLowerCase()))
     .reduce((sum, [, count]) => sum + count, 0)
-  const option = useMemo(() => riskOption(values, reducedMotion), [values, reducedMotion])
 
   return (
     <Panel eyebrow="Risk" title="Risk distribution" note={scope}>
-      {hasData ? (
-        <EChart option={option} label="Risk distribution across recent analyses" />
+      {entries.length === 0 ? (
+        <p className="text-[11px] text-text-subtle">No risk data recorded for this period.</p>
       ) : (
-        <p className="mt-4 text-[11px] text-text-subtle">No risk data recorded for this period.</p>
+        <table className="mg-table">
+          <caption className="text-[11px] font-semibold text-text-subtle">Risk levels</caption>
+          <thead>
+            <tr>
+              <th scope="col">Risk level</th>
+              <th scope="col" className="text-right">
+                Analyses
+              </th>
+              <th scope="col" className="text-right">
+                Share
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map(([name, count]) => {
+              const share = total ? (count / total) * 100 : 0
+              return (
+                <tr key={name}>
+                  <td>
+                    <StatusBadge tone={toneForRisk(name)}>{capitalize(name)}</StatusBadge>
+                  </td>
+                  <td className="text-right font-mono text-[12px]">{count}</td>
+                  <td className="text-right text-[12px] text-text-subtle">{share.toFixed(1)}%</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
       )}
-      <table className="mg-table">
-        <caption className="mt-2 text-[11px] font-semibold text-text-subtle">Risk levels</caption>
-        <thead>
-          <tr>
-            <th scope="col">Risk level</th>
-            <th scope="col" className="text-right">
-              Analyses
-            </th>
-            <th scope="col" className="text-right">
-              Share
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {entries.map(([name, count]) => {
-            const share = total ? (count / total) * 100 : 0
-            return (
-              <tr key={name}>
-                <td>
-                  <StatusBadge tone={toneForRisk(name)}>{capitalize(name)}</StatusBadge>
-                </td>
-                <td className="text-right font-mono text-[12px]">{count}</td>
-                <td className="text-right text-[12px] text-text-subtle">{share.toFixed(1)}%</td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
       <p className="mt-3 text-[11px] leading-relaxed text-text-subtle">
         {total} scored analyses across {entries.length} risk levels, {highRisk} of which carry high or critical risk.
       </p>

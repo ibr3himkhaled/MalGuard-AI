@@ -30,7 +30,6 @@ import {
   verdictLabel,
 } from '@/components/common'
 import { IdentityPanel } from '@/components/analysis/IdentityPanel'
-import { VerdictRiskPanel } from '@/components/analysis/VerdictRiskPanel'
 import { MlStatusPanel } from '@/components/analysis/MlStatusPanel'
 import { ExplanationPanel } from '@/components/analysis/ExplanationPanel'
 import { FormatCapabilityPanel } from '@/components/analysis/FormatCapabilityPanel'
@@ -88,6 +87,11 @@ function VerdictHero({ workspace }: { workspace: AnalysisWorkspace }) {
               Score {result.is_scored && result.risk_score != null ? result.risk_score.toFixed(3) : '—'}
             </span>
           </div>
+          {result.verdict_reason && (
+            <p className="mt-2 max-w-[46ch] text-[11px] leading-relaxed text-ink-3">
+              {result.verdict_reason}
+            </p>
+          )}
         </div>
         <div className="lg:col-span-4">
           <div className="mg-eyebrow mb-2">Malicious-class score</div>
@@ -244,12 +248,24 @@ function MlExplanationEntry({ workspace }: { workspace: AnalysisWorkspace }) {
   )
 }
 
-function TopFeatures({ features }: { features: Record<string, number> }) {
+function TopFeatures({
+  features,
+  collapsible = false,
+}: {
+  features: Record<string, number>
+  collapsible?: boolean
+}) {
   const entries = Object.entries(features).sort((a, b) => b[1] - a[1])
   if (entries.length === 0) return <NotRecorded integration="Top features" />
   const max = Math.abs(entries[0]?.[1] ?? 1) || 1
   return (
-    <Panel title="Top features" eyebrow="Feature importance">
+    <Panel
+      title="Top features"
+      eyebrow="Feature importance"
+      note={`${entries.length} features · top ${Math.min(12, entries.length)} shown`}
+      collapsible={collapsible}
+      defaultOpen={!collapsible}
+    >
       <div className="space-y-2.5">
         {entries.slice(0, 12).map(([name, value]) => (
           <div key={name} className="grid grid-cols-[minmax(0,1fr)_120px_56px] items-center gap-3">
@@ -313,8 +329,10 @@ function stringList(value: unknown): string[] {
 /** What bounded package inspection established, or "not recorded". */
 export function StructuralValidationPanel({
   evidence,
+  collapsible = false,
 }: {
   evidence?: Record<string, unknown> | null
+  collapsible?: boolean
 }) {
   const sections = asRecord(evidence?.sections)
   const structural = asRecord(sections?.structural)
@@ -328,8 +346,19 @@ export function StructuralValidationPanel({
     .map(asRecord)
     .filter((check): check is Record<string, unknown> => check !== null)
   const tone = status === 'validated' ? 'success' : status === 'invalid' ? 'critical' : 'warning'
+  const passed = checks.filter((check) => check.passed === true).length
+  const summary =
+    checks.length > 0
+      ? `${capitalize(status)} · ${passed} of ${checks.length} checks passed`
+      : `${capitalize(status)} · no checks recorded`
   return (
-    <Panel title="Structural validation" eyebrow="Format integrity">
+    <Panel
+      title="Structural validation"
+      eyebrow="Format integrity"
+      note={summary}
+      collapsible={collapsible}
+      defaultOpen={!collapsible}
+    >
       <DefinitionList
         items={[
           {
@@ -363,7 +392,13 @@ export function StructuralValidationPanel({
 }
 
 /** Office macro evidence: never a guessed language. */
-export function MacroEvidencePanel({ result }: { result: AnalysisResult }) {
+export function MacroEvidencePanel({
+  result,
+  collapsible = false,
+}: {
+  result: AnalysisResult
+  collapsible?: boolean
+}) {
   const office = result.file_type === 'ooxml' || result.file_type === 'legacy_office'
   if (!office) return null
   const deob = result.deobfuscation
@@ -377,7 +412,15 @@ export function MacroEvidencePanel({ result }: { result: AnalysisResult }) {
   const text = confirmed ? 'VBA project confirmed' : incomplete ? 'VBA inspection incomplete' : 'No VBA project found'
   const tone = confirmed ? 'success' : incomplete ? 'warning' : 'neutral'
   return (
-    <Panel title="Macro evidence" eyebrow="Deobfuscation">
+    <Panel
+      title="Macro evidence"
+      eyebrow="Deobfuscation"
+      note={`${text} · inspection ${
+        inspection === 'parser_unavailable' ? 'parser unavailable' : capitalize(inspection ?? status)
+      }`}
+      collapsible={collapsible}
+      defaultOpen={!collapsible}
+    >
       <DefinitionList
         items={[
           { label: 'Macro evidence', value: <StatusBadge tone={tone}>{text}</StatusBadge> },
@@ -427,8 +470,10 @@ function fillDetail(diagnostics: Record<string, unknown>) {
 /** Counts and the affected feature names, not just a warning keyword. */
 export function FeatureDiagnosticsPanel({
   diagnostics,
+  collapsible = false,
 }: {
   diagnostics?: Record<string, unknown> | null
+  collapsible?: boolean
 }) {
   if (!diagnostics || Object.keys(diagnostics).length === 0) {
     return <NotRecorded integration="Feature diagnostics" />
@@ -451,8 +496,17 @@ export function FeatureDiagnosticsPanel({
     .filter(Boolean)
     .map(String)
     .join(' v')
+  const summary = `${
+    measured !== null ? `measured ${measured}/${expected}` : `${observed} names`
+  } · does not change this verdict`
   return (
-    <Panel title="Feature diagnostics" eyebrow="Input validation">
+    <Panel
+      title="Feature diagnostics"
+      eyebrow="Input validation"
+      note={summary}
+      collapsible={collapsible}
+      defaultOpen={!collapsible}
+    >
       <p className="text-[12px] text-text-subtle">
         {measured !== null ? `${measured} of ${expected} measured` : `${observed} observed names`},{' '}
         {numeric(diagnostics.policy_filled_count) ?? 0} policy-filled,{' '}
@@ -535,9 +589,11 @@ function observationValues(
 export function ExtractionObservationsPanel({
   evidence,
   skip = [],
+  collapsible = false,
 }: {
   evidence?: Record<string, unknown> | null
   skip?: string[]
+  collapsible?: boolean
 }) {
   const values = observationValues(evidence)
   const sections = asRecord(evidence?.sections)
@@ -551,7 +607,13 @@ export function ExtractionObservationsPanel({
     return skip.length > 0 ? null : <NotRecorded integration="Extraction observations" />
   }
   return (
-    <Panel title="Extraction observations" eyebrow="Analyzer output">
+    <Panel
+      title="Extraction observations"
+      eyebrow="Analyzer output"
+      note={`${visible.length} record group${visible.length === 1 ? '' : 's'}`}
+      collapsible={collapsible}
+      defaultOpen={!collapsible}
+    >
       <div className="space-y-4">
         {visible.map(([name, value]) => {
           const record = asRecord(value)
@@ -672,9 +734,11 @@ const APK_OBSERVATION_KEYS = [
 export function ApkEvidencePanel({
   evidence,
   fileType,
+  collapsible = false,
 }: {
   evidence?: Record<string, unknown> | null
   fileType?: string | null
+  collapsible?: boolean
 }) {
   if (fileType !== 'apk') return null
   const values = observationValues(evidence) ?? {}
@@ -710,8 +774,15 @@ export function ApkEvidencePanel({
         ? 'Not parsed'
         : 'Not recorded'
   const tone = parsed === true ? 'success' : parsed === false ? 'warning' : 'neutral'
+  const permissionCount = String(values.permission_count ?? values.num_permissions ?? '—')
   return (
-    <Panel title="Android manifest" eyebrow="Format adapter">
+    <Panel
+      title="Android manifest"
+      eyebrow="Format adapter"
+      note={`${manifestText} · ${permissionCount} declared permissions`}
+      collapsible={collapsible}
+      defaultOpen={!collapsible}
+    >
       <DefinitionList
         items={[
           {
@@ -903,7 +974,13 @@ function optionalStatusTone(status: string): 'success' | 'info' | 'neutral' {
  * optional engine never reads as a failed analysis, and successful optional
  * findings stay visible in their own panel.
  */
-export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorkspace }) {
+export function AnalysisCoveragePanel({
+  workspace,
+  optionalCollapsible = false,
+}: {
+  workspace: AnalysisWorkspace
+  optionalCollapsible?: boolean
+}) {
   const { result } = workspace
   const sections = asRecord(asRecord(result.evidence)?.sections) ?? {}
   const structural = asRecord(asRecord(sections.structural)?.content)
@@ -1074,6 +1151,11 @@ export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorksp
       <Panel
         title="Optional enrichment coverage"
         eyebrow="Optional engines"
+        note={`${optional.enginesCompleted ?? 'unknown'} of ${
+          optional.enginesConfiguredTotal ?? 'unknown'
+        } applicable engines completed · own denominator`}
+        collapsible={optionalCollapsible}
+        defaultOpen={!optionalCollapsible}
         actions={
           <StatusBadge tone={optionalStatusTone(optional.status)}>
             {optionalStatusLabel}
@@ -1241,7 +1323,13 @@ function AttributionRecordCard({ record, analysisId }: { record: AttributionReco
   )
 }
 
-function AttributionPanel({ analysisId }: { analysisId: string }) {
+function AttributionPanel({
+  analysisId,
+  collapsible = false,
+}: {
+  analysisId: string
+  collapsible?: boolean
+}) {
   const { data, isPending, error, refetch } = useQuery({
     queryKey: ['attribution', analysisId],
     queryFn: () => api.attribution.get(analysisId),
@@ -1249,7 +1337,14 @@ function AttributionPanel({ analysisId }: { analysisId: string }) {
   if (isPending) return <LoadingBlock rows={3} label="Loading attribution" />
   if (error) return <ErrorState message="Failed to load attribution" onRetry={refetch} />
   return (
-    <Panel eyebrow="Attribution" title="Family and campaign attribution" actions={<ShieldQuestion className="size-4 text-ink-3" />}>
+    <Panel
+      eyebrow="Attribution"
+      title="Family and campaign attribution"
+      note={`Family: ${statusLabel(data?.family?.status)} · Campaign: ${statusLabel(data?.campaign?.status)}`}
+      collapsible={collapsible}
+      defaultOpen={!collapsible}
+      actions={<ShieldQuestion className="size-4 text-ink-3" />}
+    >
       <div className="space-y-4">
         <p className="text-xs text-ink-3">Deterministic, evidence-based. Candidate/Inconclusive/Unknown are not confirmed identities. Confidence is explainable ordering, not calibrated probability.</p>
         <div className="grid gap-3 md:grid-cols-2">
@@ -1265,13 +1360,32 @@ function AttributionPanel({ analysisId }: { analysisId: string }) {
 }
 
 
-function RescanHistory({ analysisId }: { analysisId: string }) {
+function RescanHistory({
+  analysisId,
+  collapsible = false,
+}: {
+  analysisId: string
+  collapsible?: boolean
+}) {
   const { data, isPending, error, refetch } = useQuery({
     queryKey: ['rescans', analysisId],
     queryFn: () => api.rescan.analysisHistory(analysisId),
   })
   return (
-    <Panel eyebrow="Retro-Hunt" title="Rescan history" actions={<span className="mg-eyebrow">Immutable</span>}>
+    <Panel
+      eyebrow="Retro-Hunt"
+      title="Rescan history"
+      note={
+        data
+          ? data.items.length === 0
+            ? 'none recorded · immutable'
+            : `${data.items.length} record${data.items.length === 1 ? '' : 's'} · immutable`
+          : undefined
+      }
+      collapsible={collapsible}
+      defaultOpen={!collapsible}
+      actions={<span className="mg-eyebrow">Immutable</span>}
+    >
       {isPending ? <LoadingBlock rows={3} label="Loading rescan history" /> : null}
       {error ? <ErrorState message="Failed to load rescan history" onRetry={refetch} /> : null}
       {data && data.items.length === 0 ? <div className="text-sm text-ink-3">No rescan records for this analysis.</div> : null}
@@ -1297,8 +1411,10 @@ function RescanHistory({ analysisId }: { analysisId: string }) {
 }
 function RelatedSamples({
   sampleSha256,
+  collapsible = false,
 }: {
   sampleSha256: string
+  collapsible?: boolean
 }) {
   const { data, isPending, error, refetch } = useQuery({
     queryKey: ['similar', sampleSha256],
@@ -1311,14 +1427,26 @@ function RelatedSamples({
   const matches = data?.matches ?? []
   if (matches.length === 0) {
     return (
-      <Panel eyebrow="Related Samples" title="No similar samples found">
+      <Panel
+        eyebrow="Related Samples"
+        title="No similar samples found"
+        note="no shared fingerprints"
+        collapsible={collapsible}
+        defaultOpen={!collapsible}
+      >
         No other analyses share fingerprints with this sample.
       </Panel>
     )
   }
 
   return (
-    <Panel eyebrow="Related Samples" title="Similar samples">
+    <Panel
+      eyebrow="Related Samples"
+      title="Similar samples"
+      note={`${matches.length} similar sample${matches.length === 1 ? '' : 's'}`}
+      collapsible={collapsible}
+      defaultOpen={!collapsible}
+    >
       <div className="space-y-3">
         {matches.length > 0 ? matches.slice(0, 8).map((m) => (
               <div key={m.sample_sha256} className="flex items-center justify-between py-2 border-b border-surface-1 last:border-0">
@@ -1331,12 +1459,12 @@ function RelatedSamples({
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <a
-                    href={`/dashboard/analysis/${encodeURIComponent(m.analysis_id || '')}`}
+                  <Link
+                    to={`/dashboard/analysis/${encodeURIComponent(m.analysis_id || '')}`}
                     className="text-xs text-brand-600 hover:text-brand-800 underline"
                   >
                     View analysis
-                  </a>
+                  </Link>
                   <span className="text-xs font-mono text-ink-2">
                     {((m.similarity ?? 0) * 100).toFixed(0)}% match
                   </span>
@@ -1418,7 +1546,6 @@ function AnalysisDetailContent() {
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-4">
-          <PanelReveal><VerdictRiskPanel result={result} /></PanelReveal>
           <PanelReveal><IdentityPanel result={result} peSubtypeLabel={workspace.pe_subtype_label} /></PanelReveal>
           {result.file_type === 'pe' ? (
             <PanelReveal><AuthenticodePanel record={result.authenticode ?? null} /></PanelReveal>
@@ -1429,33 +1556,36 @@ function AnalysisDetailContent() {
               state={workspace.explanation_state}
               local={workspace.local_explanation}
               analysisId={analysisId}
+              collapsible
             />
           </PanelReveal>
         </div>
         <div className="space-y-4 lg:col-span-8">
-          <PanelReveal><AnalysisCoveragePanel workspace={workspace} /></PanelReveal>
+          <PanelReveal><AnalysisCoveragePanel workspace={workspace} optionalCollapsible /></PanelReveal>
           <PanelReveal><StaticFindings breakdown={result.breakdown} status={result.static_analysis_status} label={result.static_analysis_label} reason={result.static_analysis_reason} analysisId={analysisId} /></PanelReveal>
           <PanelReveal><MlExplanationEntry workspace={workspace} /></PanelReveal>
-          <PanelReveal><StructuralValidationPanel evidence={result.evidence} /></PanelReveal>
-          <PanelReveal><ApkEvidencePanel evidence={result.evidence} fileType={result.file_type} /></PanelReveal>
+          <PanelReveal><StructuralValidationPanel evidence={result.evidence} collapsible /></PanelReveal>
+          <PanelReveal><ApkEvidencePanel evidence={result.evidence} fileType={result.file_type} collapsible /></PanelReveal>
           <PanelReveal>
             <ExtractionObservationsPanel
               evidence={result.evidence}
               skip={result.file_type === 'apk' ? APK_OBSERVATION_KEYS : []}
+              collapsible
             />
           </PanelReveal>
-          <PanelReveal><MacroEvidencePanel result={result} /></PanelReveal>
-          <PanelReveal><FeatureDiagnosticsPanel diagnostics={result.feature_diagnostics} /></PanelReveal>
+          <PanelReveal><MacroEvidencePanel result={result} collapsible /></PanelReveal>
+          <PanelReveal><FeatureDiagnosticsPanel diagnostics={result.feature_diagnostics} collapsible /></PanelReveal>
           <PanelReveal>
             <FormatCapabilityPanel
               capability={workspace.evidence_capability}
               fileName={result.file_name}
+              collapsible
             />
           </PanelReveal>
           <PanelReveal><AnalysisLimitationsPanel workspace={workspace} /></PanelReveal>
-          <PanelReveal><TopFeatures features={workspace.top_features} /></PanelReveal>
-          <PanelReveal><AttributionPanel analysisId={analysisId} /></PanelReveal>
-          <PanelReveal><RescanHistory analysisId={analysisId} /></PanelReveal>
+          <PanelReveal><TopFeatures features={workspace.top_features} collapsible /></PanelReveal>
+          <PanelReveal><AttributionPanel analysisId={analysisId} collapsible /></PanelReveal>
+          <PanelReveal><RescanHistory analysisId={analysisId} collapsible /></PanelReveal>
           <div className="mg-section-head pt-2">
             <h2 className="mg-section-title">Evidence record</h2>
             <span className="mg-eyebrow">Expand to inspect</span>
@@ -1463,7 +1593,7 @@ function AnalysisDetailContent() {
           <EvidenceDisclosure title="Security intelligence" eyebrow="Threat intel" integration="Security intelligence" record={workspace.security_intelligence} />
           <EvidenceDisclosure title="Decision trace" eyebrow="Model reasoning" integration="Decision trace" record={result.decision_trace} />
           <EvidenceDisclosure title="Consistency report" eyebrow="Cross-checks" integration="Consistency report" record={result.consistency_report} />
-          <RelatedSamples sampleSha256={result.sha256} />
+          <RelatedSamples sampleSha256={result.sha256} collapsible />
         </div>
       </div>
     </Stagger>
