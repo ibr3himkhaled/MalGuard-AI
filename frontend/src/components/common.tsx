@@ -222,7 +222,7 @@ export function LoadingBlock({ rows = 4, label = 'Loading data' }: { rows?: numb
 
 export function DefinitionList({ items }: { items: Array<{ label: string; value: ReactNode; mono?: boolean }> }) {
   return (
-    <dl className="mg-def grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-[140px_minmax(0,1fr)]">
+    <dl className="mg-def grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-[118px_minmax(0,1fr)]">
       {items.map((item) => (
         <div key={item.label} className="min-w-0 contents">
           <dt>{item.label}</dt>
