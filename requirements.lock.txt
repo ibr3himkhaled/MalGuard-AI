@@ -152,7 +152,7 @@ librt==0.15.0
 lief==1.0.0
 lightgbm==4.7.0
 llvmlite==0.48.0
-loguru==0.7.3
+loguru==0.8.0
 lxml==6.1.1
 Mako==1.4.3
 markdown-it-py==4.2.0
