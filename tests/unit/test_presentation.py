@@ -58,6 +58,7 @@ def test_format_entries_expose_static_analysis_and_ml_state_separately(
             "extensions",
             "static_analysis",
             "ml_route",
+            "ml_route_summaries",
             "ml_state",
             "ml_candidate",
             "ml_algorithm",
@@ -163,13 +164,13 @@ def test_no_route_is_selected_by_list_position(capabilities: dict) -> None:
         )
 
     rar = next(entry for entry in capabilities["routes"] if entry["route"] == "rar")
-    # Legacy Logistic Regression stays visible as a baseline but is never the
-    # automatic winner: a primary-family candidate now holds the selection.
+    # A legacy baseline may be present for comparison, but it is not required
+    # in the slim runtime bundle and must never become the selected candidate.
     legacy = [
         candidate for candidate in rar["candidates"]
         if candidate["algorithm"] == "Logistic_Regression"
     ]
-    assert legacy and all(c["display_status"] != "selected" for c in legacy)
+    assert all(c["display_status"] != "selected" for c in legacy)
     selected = next(
         candidate for candidate in rar["candidates"]
         if candidate["candidate_id"] == rar["selected_candidate_id"]
@@ -249,12 +250,41 @@ def test_other_algorithms_records_the_selected_routes(capabilities: dict) -> Non
 def test_format_ml_state_reflects_the_route_selection(capabilities: dict) -> None:
     routes = {entry["route"]: entry for entry in capabilities["routes"]}
     for entry in capabilities["formats"]:
+        summaries = entry["ml_route_summaries"]
+        if len(summaries) > 1:
+            selected = [
+                summary for summary in summaries if summary["selected_candidate"]
+            ]
+            assert entry["ml_route"] is None
+            if len(selected) == len(summaries):
+                assert entry["ml_state"] == "selected"
+            elif selected:
+                assert entry["ml_state"] != "selected"
+            continue
+
         route = routes.get(entry["ml_route"])
         if route and route["selected_candidate"] is not None:
             assert entry["ml_state"] == "selected"
             assert entry["ml_candidate"] == route["selected_candidate"]
         elif route and route["eligible_count"] == 0:
             assert entry["ml_state"] != "selected"
+
+
+def test_format_summaries_include_every_route_for_their_file_type(
+    capabilities: dict,
+) -> None:
+    for entry in capabilities["formats"]:
+        summaries = entry["ml_route_summaries"]
+        if not summaries:
+            continue
+        file_type = summaries[0]["file_type"]
+        expected = {
+            route["route"]
+            for route in capabilities["routes"]
+            if route["file_type"] == file_type
+        }
+        assert {summary["route"] for summary in summaries} == expected
+        assert all(summary["file_type"] == file_type for summary in summaries)
 
 
 def test_capabilities_are_json_serialisable(capabilities: dict) -> None:
