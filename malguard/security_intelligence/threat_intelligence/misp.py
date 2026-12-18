@@ -114,8 +114,8 @@ class MISPConfig:
                 return False
             fields_set = getattr(settings_obj, "model_fields_set", None)
             if fields_set is None:
-                fields_set = getattr(settings_obj, "__pydantic_fields_set__", ())
-            return attr in fields_set
+                fields_set = getattr(settings_obj, "__pydantic_fields_set__", None)
+            return isinstance(fields_set, (set, frozenset)) and attr in fields_set
 
         def value(
             env_name: str,
