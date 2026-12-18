@@ -5,6 +5,7 @@ from typing import NoReturn
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from malguard.common.utils.logger import get_logger
 from malguard.core.capability_registry import capability_registry
@@ -31,6 +32,14 @@ router = APIRouter(tags=["models"])
 registry = ModelRegistry()
 
 logger = get_logger("routes.models")
+
+
+def _present_models(target_analyzer: str | None = None) -> list[dict]:
+    """Read model sidecars and build their display data off the event loop."""
+    models = registry.list_models(target_analyzer)
+    for model in models:
+        model["display"] = metric_display.display_block(model)
+    return models
 
 
 def _json_safe(value):
@@ -128,9 +137,7 @@ async def list_models():
     have to know the sidecar layout to avoid presenting an unverified number as
     a result. The top-level ``caveat`` applies to the whole response.
     """
-    models = registry.list_models()
-    for model in models:
-        model["display"] = metric_display.display_block(model)
+    models = await run_in_threadpool(_present_models)
     return _json_safe({
         "models": models,
         "caveat": (
@@ -173,7 +180,8 @@ async def model_metric_provenance():
     caller. Use ``/provenance/verify`` to recompute the digests.
     """
     records = []
-    for model in registry.list_models():
+    models = await run_in_threadpool(registry.list_models)
+    for model in models:
         prov = model.get("provenance") or {}
         records.append(
             {
@@ -601,11 +609,8 @@ async def reevaluate_selection(request: Request):
 
 @router.get("/{target_analyzer}")
 async def list_models_for_analyzer(target_analyzer: str):
-    all_models = registry.list_models()
-    filtered = [m for m in all_models if m.get("target_analyzer") == target_analyzer]
-    for model in filtered:
-        model["display"] = metric_display.display_block(model)
-    active = registry.get_active_name(target_analyzer)
+    filtered = await run_in_threadpool(_present_models, target_analyzer)
+    active = await run_in_threadpool(registry.get_active_name, target_analyzer)
     return _json_safe({
         "models": filtered,
         "active": active,

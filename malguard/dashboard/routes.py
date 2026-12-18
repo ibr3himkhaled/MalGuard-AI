@@ -8,6 +8,7 @@ from typing import NamedTuple
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import select
 
 from malguard.api.analysis_store import analysis_store
@@ -588,7 +589,7 @@ def _history_context(
 
 @router.get("/dashboard/reports", response_class=HTMLResponse)
 async def reports_page(request: Request):
-    analyses, page, query = _history_context(request)
+    analyses, page, query = await run_in_threadpool(_history_context, request)
     return templates.TemplateResponse(
         request,
         "reports.html",

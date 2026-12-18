@@ -142,26 +142,26 @@ class TestEventLoopResponsiveness:
         # render, and counting that one-off compile as event-loop blocking is a
         # false positive (C6 is about per-request work on the loop).
         probes = (
-            lambda: client.get("/api/v1/health"),
-            lambda: client.get(f"/api/v1/analyze/{ids[0]}"),
-            lambda: client.get("/api/v1/models/"),
-            lambda: client.get("/dashboard/history"),
+            ("health", lambda: client.get("/api/v1/health")),
+            ("analysis_detail", lambda: client.get(f"/api/v1/analyze/{ids[0]}")),
+            ("model_inventory", lambda: client.get("/api/v1/models/")),
+            ("dashboard_history", lambda: client.get("/dashboard/history")),
         )
-        for probe in probes:
+        for _name, probe in probes:
             assert probe().status_code in (200, 503)
 
-        samples: list[float] = []
+        samples: list[tuple[str, float]] = []
         for _ in range(5):
-            for probe in probes:
+            for name, probe in probes:
                 started = time.perf_counter()
                 response = probe()
-                samples.append(time.perf_counter() - started)
+                samples.append((name, time.perf_counter() - started))
                 assert response.status_code in (200, 503)
 
-        worst = max(samples)
+        worst_probe, worst = max(samples, key=lambda sample: sample[1])
         assert worst < RESPONSIVENESS_BUDGET_SECONDS, (
-            f"API latency reached {worst * 1000:.1f} ms while analysis workers "
-            "were busy; the event loop is blocking again (C6)"
+            f"{worst_probe} latency reached {worst * 1000:.1f} ms while analysis "
+            "workers were busy; the event loop is blocking again (C6)"
         )
 
 

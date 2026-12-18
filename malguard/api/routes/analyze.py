@@ -9,6 +9,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from config.settings import settings
 from malguard.api.analysis_store import analysis_store
@@ -401,8 +402,9 @@ async def stream_analysis(analysis_id: str, request: Request):
 
 @router.get("/{analysis_id}", response_model=AnalysisResponse)
 async def get_analysis(analysis_id: str, request: Request):
-    result = _authorized_get(analysis_id, principal_of(request))
-    return _to_response(analysis_id, result)
+    return await run_in_threadpool(
+        _authorized_analysis_response, analysis_id, principal_of(request)
+    )
 
 
 @router.get(
@@ -494,3 +496,10 @@ def _authorized_get(analysis_id: str, principal: Principal | None) -> AnalysisRe
 
 def _to_response(analysis_id: str, result: AnalysisResult) -> AnalysisResponse:
     return build_analysis_response(analysis_id, result)
+
+
+def _authorized_analysis_response(
+    analysis_id: str, principal: Principal | None
+) -> AnalysisResponse:
+    """Load and present one analysis without blocking the API event loop."""
+    return _to_response(analysis_id, _authorized_get(analysis_id, principal))
