@@ -461,9 +461,11 @@ def _build_capabilities_uncached() -> dict[str, Any]:
         record["file_type"]: record for record in capability_registry.to_summary()
     }
     routes_by_name = {route["route"]: route for route in routes}
-    route_by_file_type: dict[str, str] = {}
+    route_by_file_type: dict[str, list[str]] = {}
     for route_name_in_inventory in route_inventory:
-        route_by_file_type.setdefault(_route_file_type(route_name_in_inventory), route_name_in_inventory)
+        route_by_file_type.setdefault(
+            _route_file_type(route_name_in_inventory), []
+        ).append(route_name_in_inventory)
 
     #: Dedicated inference services (APK) are not registry routes, so their
     #: capability is looked up separately and overlaid on the matching format
@@ -480,8 +482,28 @@ def _build_capabilities_uncached() -> dict[str, Any]:
         static_analysis = bool(
             (summary.get("static_analysis") or {}).get("available", False)
         )
-        route_name = route_by_file_type.get(file_type)
-        route_info: dict[str, Any] | None = routes_by_name.get(route_name or "")
+        route_names = route_by_file_type.get(file_type, [])
+        route_infos = [
+            routes_by_name[name] for name in route_names if name in routes_by_name
+        ]
+        route_info: dict[str, Any] | None = (
+            route_infos[0] if len(route_infos) == 1 else None
+        )
+        route_name = route_info["route"] if route_info is not None else None
+        multi_route = len(route_infos) > 1
+        route_summaries = [
+            {
+                "route": item["route"],
+                "display_name": item["display"]["name"],
+                "selected_candidate": item["selected_candidate"],
+                "algorithm": item["algorithm"],
+                "version": item["version"],
+                "effective_enforcement_mode": item["effective_enforcement_mode"],
+                "selection_status": item["selection_status"],
+                "candidate_count": item["candidate_count"],
+            }
+            for item in route_infos
+        ]
 
         dedicated = dedicated_by_file_type.get(file_type)
 
@@ -498,7 +520,29 @@ def _build_capabilities_uncached() -> dict[str, Any]:
         report_only = False
         note: str
 
-        if route_info is not None:
+        if multi_route:
+            selected_routes = [
+                item for item in route_infos if item["selected_candidate"] is not None
+            ]
+            if len(selected_routes) == len(route_infos):
+                state = "selected"
+            elif selected_routes:
+                state = "candidate"
+            elif any(item["eligible_count"] > 0 for item in route_infos):
+                state = "eligible"
+            elif any(item["candidates"] for item in route_infos):
+                state = "candidate"
+            report_only = bool(selected_routes) and all(
+                item["effective_enforcement_mode"] == "report_only"
+                for item in selected_routes
+            )
+            note = (
+                f"Format-specific routing selects among {len(route_infos)} ML routes; "
+                f"{len(selected_routes)} have a selected candidate. Each candidate is "
+                "limited to its compatible subtype. Report-only predictions are advisory "
+                "and do not change the static risk score or verdict."
+            )
+        elif route_info is not None:
             if route_info["selected_candidate"] is not None:
                 state = "selected"
                 candidate_name = route_info["selected_candidate"]
@@ -551,8 +595,10 @@ def _build_capabilities_uncached() -> dict[str, Any]:
             report_only = dedicated.report_only
             route_name = None  # no central route for dedicated services
 
-        if state == "unavailable":
-            note = _unavailable_note(static_analysis, route_info is not None)
+        if multi_route:
+            pass
+        elif state == "unavailable":
+            note = _unavailable_note(static_analysis, bool(route_infos))
         elif dedicated is not None and route_info is None:
             note = dedicated.note
         else:
@@ -576,6 +622,7 @@ def _build_capabilities_uncached() -> dict[str, Any]:
                 "extensions": list(extensions),
                 "static_analysis": static_analysis,
                 "ml_route": route_name,
+                "ml_route_summaries": route_summaries,
                 "ml_state": state,
                 "ml_candidate": candidate_name,
                 "ml_algorithm": algorithm_name,
