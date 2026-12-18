@@ -190,11 +190,11 @@ and reports what it actually sees.
 
 **Live path (no server configured)**
 
-- `MISP_ENABLED` defaults to `false`.
-- `MISPService.lookup_indicator` returns `status: "disabled"` with
-  `error: "MISP not configured"`.
-- The analysis pipeline records `misp: not_configured`.
-- The UI/API must show “not configured”, never “clean”.
+- `MALGUARD_MISP_ENABLED` defaults to `false`.
+- `MISPService.lookup_indicator` returns `status: "disabled"` (not configured)
+  when MISP is off, and `not_configured` when enabled without a URL/API key.
+- The analysis pipeline records `misp: disabled` by default, never `completed`.
+- The UI/API must show the excluded/not-configured state, never “clean”.
 
 **Mocked path (test double)**
 
@@ -210,11 +210,11 @@ and reports what it actually sees.
 **To test against a real MISP server** (not done here):
 
 ```powershell
-$env:MISP_ENABLED = "true"
-$env:MISP_URL = "https://misp.example.org"
-$env:MISP_API_KEY = "<read-only key>"
-$env:MISP_VERIFY_TLS = "true"
-$env:MISP_TIMEOUT = "10"
+$env:MALGUARD_MISP_ENABLED = "true"
+$env:MALGUARD_MISP_URL = "https://misp.example.org"
+$env:MALGUARD_MISP_API_KEY = "<read-only key>"
+$env:MALGUARD_MISP_VERIFY_TLS = "true"
+$env:MALGUARD_MISP_TIMEOUT = "10"
 ```
 
 Then rerun the demo. The live block should change from `disabled` to `enabled`

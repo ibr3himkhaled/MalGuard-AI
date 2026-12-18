@@ -138,8 +138,9 @@ direct dependency present).
 
 ### 4.6 MISP
 
-- Environment configuration: `MISP_URL`, `MISP_API_KEY`, `MISP_VERIFY_TLS`,
-  `MISP_TIMEOUT`, `MISP_ENABLED` (default `false`).
+- Environment configuration: `MALGUARD_MISP_ENABLED`, `MALGUARD_MISP_URL`,
+  `MALGUARD_MISP_API_KEY`, `MALGUARD_MISP_VERIFY_TLS`, `MALGUARD_MISP_TIMEOUT`
+  (`MALGUARD_MISP_ENABLED` defaults to `false`).
 - Read-only client; no sample upload, no event publishing.
 - Unconfigured: `status: "disabled"`, error `MISP not configured`; pipeline
   records `misp: not_configured`.

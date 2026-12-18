@@ -61,7 +61,7 @@ All existing functionality is preserved. No model artifacts, thresholds, feature
 | `misp.py` | `MISPConfig` (env-var config), `MISPClient` (PyMISP/HTTP adapter, read-only), `MISPService` (TTL caching, circuit breaker, warning lists), `MISPResult`, `MISPAttribute`, `CircuitBreaker` |
 | `__init__.py` | Package exports |
 
-**Design:** Optional, read-only by default, offline-first. Configuration via `MISP_URL`, `MISP_API_KEY`, `MISP_VERIFY_TLS`, `MISP_TIMEOUT`, `MISP_ENABLED`. No file uploads, no event publishing. Unavailable MISP is never interpreted as a clean result.
+**Design:** Optional, read-only by default, offline-first. Configuration via the canonical Settings variables `MALGUARD_MISP_ENABLED`, `MALGUARD_MISP_URL`, `MALGUARD_MISP_API_KEY`, `MALGUARD_MISP_VERIFY_TLS`, `MALGUARD_MISP_TIMEOUT`. No file uploads, no event publishing. Unavailable or disabled MISP is never interpreted as a clean result.
 
 ### 2.5 STIX 2.1 (`malguard/security_intelligence/stix/`)
 
@@ -265,7 +265,7 @@ The 1 failure (`test_shipped_sidecars_still_parse`) is **pre-existing** — hist
 1. Install YARA (`pip install yara-python`) for signature-based detection
 2. Install capa (`pip install capa`) for capability analysis
 3. Install PyMISP (`pip install pymisp`) for threat intelligence integration
-4. Configure MISP environment variables (`MISP_URL`, `MISP_API_KEY`)
+4. Configure MISP environment variables (`MALGUARD_MISP_ENABLED`, `MALGUARD_MISP_URL`, `MALGUARD_MISP_API_KEY`)
 5. Load a MITRE ATT&CK STIX 2.1 dataset via `ATTACKDatasetLoader`
 6. Run the full test suite including new security intelligence tests
 7. Commit changes when explicitly requested
