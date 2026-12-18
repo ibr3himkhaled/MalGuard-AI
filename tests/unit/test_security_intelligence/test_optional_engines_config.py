@@ -8,8 +8,10 @@ must never prevent the core application from starting.
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
-from config.settings import Settings, settings
+import config.settings as settings_module
+from config.settings import Settings
 from malguard.security_intelligence.threat_intelligence.misp import (
     MISPAttribute,
     MISPClient,
@@ -114,11 +116,18 @@ def test_legacy_unprefixed_misp_variables_are_read_with_warning_and_no_secret(
         "MALGUARD_MISP_TIMEOUT",
     ):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(settings, "misp_enabled", False, raising=False)
-    monkeypatch.setattr(settings, "misp_url", "", raising=False)
-    monkeypatch.setattr(settings, "misp_api_key", "", raising=False)
-    monkeypatch.setattr(settings, "misp_verify_tls", True, raising=False)
-    monkeypatch.setattr(settings, "misp_timeout", 10, raising=False)
+    monkeypatch.setattr(
+        settings_module,
+        "settings",
+        SimpleNamespace(
+            model_fields_set=set(),
+            misp_enabled=False,
+            misp_url="",
+            misp_api_key="",
+            misp_verify_tls=True,
+            misp_timeout=10,
+        ),
+    )
     monkeypatch.setenv("MISP_ENABLED", "true")
     monkeypatch.setenv("MISP_URL", "https://legacy.invalid")
     monkeypatch.setenv("MISP_API_KEY", "legacy-secret-value")
@@ -178,7 +187,18 @@ def test_canonical_misp_environment_and_settings_take_precedence_over_legacy(
     monkeypatch.setenv("MISP_API_KEY", "legacy-secret-value")
     monkeypatch.setenv("MISP_ENABLED", "true")
     monkeypatch.setenv("MISP_TIMEOUT", "99")
-    monkeypatch.setattr(settings, "misp_timeout", 17, raising=False)
+    monkeypatch.setattr(
+        settings_module,
+        "settings",
+        SimpleNamespace(
+            model_fields_set=set(),
+            misp_enabled=False,
+            misp_url="",
+            misp_api_key="",
+            misp_verify_tls=True,
+            misp_timeout=17,
+        ),
+    )
 
     with caplog.at_level("WARNING"):
         config = MISPConfig.from_env()
@@ -196,9 +216,18 @@ def test_canonical_misp_environment_and_settings_take_precedence_over_legacy(
     monkeypatch.delenv("MALGUARD_MISP_URL")
     monkeypatch.delenv("MALGUARD_MISP_API_KEY")
     monkeypatch.delenv("MALGUARD_MISP_ENABLED")
-    monkeypatch.setattr(settings, "misp_url", "https://settings.invalid", raising=False)
-    monkeypatch.setattr(settings, "misp_api_key", "settings-secret", raising=False)
-    monkeypatch.setattr(settings, "misp_enabled", True, raising=False)
+    monkeypatch.setattr(
+        settings_module,
+        "settings",
+        SimpleNamespace(
+            model_fields_set={"misp_url", "misp_api_key", "misp_enabled"},
+            misp_enabled=True,
+            misp_url="https://settings.invalid",
+            misp_api_key="settings-secret",
+            misp_verify_tls=True,
+            misp_timeout=17,
+        ),
+    )
     caplog.clear()
 
     with caplog.at_level("WARNING"):
