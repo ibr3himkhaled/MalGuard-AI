@@ -3,7 +3,10 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import * as fx from './review/fixtures'
 
-const OUT = resolve('/tmp/mg/review-shots')
+// Screenshots and the metrics dump land inside the package by default, so no
+// predictable file is ever created in the OS temp dir (CWE-377). REVIEW_OUT
+// overrides the destination when the shots are needed somewhere else.
+const OUT = process.env.REVIEW_OUT ?? resolve(process.cwd(), 'review-shots')
 mkdirSync(OUT, { recursive: true })
 
 const ANALYSIS = 'an_9f3c1d7e42'
