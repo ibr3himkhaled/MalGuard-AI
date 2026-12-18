@@ -8,9 +8,12 @@ must never prevent the core application from starting.
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
-from config.settings import Settings, settings
+import config.settings as settings_module
+from config.settings import Settings
 from malguard.security_intelligence.threat_intelligence.misp import (
+    MISPAttribute,
     MISPClient,
     MISPConfig,
     MISPResult,
@@ -102,7 +105,9 @@ def test_misp_config_never_raises_on_malformed_legacy_or_prefixed_timeout(
     assert config.timeout == 10
 
 
-def test_legacy_unprefixed_misp_variables_are_not_read(monkeypatch) -> None:
+def test_legacy_unprefixed_misp_variables_are_read_with_warning_and_no_secret(
+    monkeypatch, caplog
+) -> None:
     for name in (
         "MALGUARD_MISP_ENABLED",
         "MALGUARD_MISP_URL",
@@ -111,20 +116,136 @@ def test_legacy_unprefixed_misp_variables_are_not_read(monkeypatch) -> None:
         "MALGUARD_MISP_TIMEOUT",
     ):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(settings, "misp_enabled", False, raising=False)
-    monkeypatch.setattr(settings, "misp_url", "", raising=False)
-    monkeypatch.setattr(settings, "misp_api_key", "", raising=False)
-    monkeypatch.setattr(settings, "misp_verify_tls", True, raising=False)
-    monkeypatch.setattr(settings, "misp_timeout", 10, raising=False)
+    monkeypatch.setattr(
+        settings_module,
+        "settings",
+        SimpleNamespace(
+            model_fields_set=set(),
+            misp_enabled=False,
+            misp_url="",
+            misp_api_key="",
+            misp_verify_tls=True,
+            misp_timeout=10,
+        ),
+    )
     monkeypatch.setenv("MISP_ENABLED", "true")
+    monkeypatch.setenv("MISP_URL", "https://legacy.invalid")
+    monkeypatch.setenv("MISP_API_KEY", "legacy-secret-value")
+    monkeypatch.setenv("MISP_VERIFY_TLS", "false")
+    monkeypatch.setenv("MISP_TIMEOUT", "25")
+
+    with caplog.at_level("WARNING"):
+        config = MISPConfig.from_env()
+
+    assert config.enabled is True
+    assert config.url == "https://legacy.invalid"
+    assert config.api_key == "legacy-secret-value"
+    assert config.verify_tls is False
+    assert config.timeout == 25
+    assert "MISP_API_KEY" in caplog.text
+    assert "MISP_URL" in caplog.text
+    assert "legacy-secret-value" not in caplog.text
+
+
+def test_legacy_misp_url_and_key_alone_do_not_enable(
+    monkeypatch, caplog
+) -> None:
+    for name in (
+        "MALGUARD_MISP_ENABLED",
+        "MALGUARD_MISP_URL",
+        "MALGUARD_MISP_API_KEY",
+        "MALGUARD_MISP_VERIFY_TLS",
+        "MALGUARD_MISP_TIMEOUT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(
+        settings_module,
+        "settings",
+        SimpleNamespace(
+            model_fields_set=set(),
+            misp_enabled=False,
+            misp_url="",
+            misp_api_key="",
+            misp_verify_tls=True,
+            misp_timeout=10,
+        ),
+    )
     monkeypatch.setenv("MISP_URL", "https://legacy.invalid")
     monkeypatch.setenv("MISP_API_KEY", "legacy-key")
 
-    config = MISPConfig.from_env()
+    with caplog.at_level("WARNING"):
+        config = MISPConfig.from_env()
 
     assert config.enabled is False
-    assert config.url is None
-    assert config.api_key is None
+    assert config.url == "https://legacy.invalid"
+    assert config.api_key == "legacy-key"
+    assert config.is_configured() is False
+    assert config.configuration_status() is MISPStatus.DISABLED
+    assert "MISP_API_KEY" in caplog.text
+
+
+def test_canonical_misp_environment_and_settings_take_precedence_over_legacy(
+    monkeypatch, caplog
+) -> None:
+    monkeypatch.setenv("MALGUARD_MISP_URL", "https://canonical.invalid")
+    monkeypatch.setenv("MALGUARD_MISP_API_KEY", "canonical-secret-value")
+    monkeypatch.setenv("MALGUARD_MISP_ENABLED", "false")
+    monkeypatch.setenv("MISP_URL", "https://legacy.invalid")
+    monkeypatch.setenv("MISP_API_KEY", "legacy-secret-value")
+    monkeypatch.setenv("MISP_ENABLED", "true")
+    monkeypatch.setenv("MISP_TIMEOUT", "99")
+    monkeypatch.setattr(
+        settings_module,
+        "settings",
+        SimpleNamespace(
+            model_fields_set={"misp_timeout"},
+            misp_enabled=False,
+            misp_url="",
+            misp_api_key="",
+            misp_verify_tls=True,
+            misp_timeout=17,
+        ),
+    )
+
+    with caplog.at_level("WARNING"):
+        config = MISPConfig.from_env()
+
+    assert config.url == "https://canonical.invalid"
+    assert config.api_key == "canonical-secret-value"
+    assert config.enabled is False
+    assert config.timeout == 17
+    assert "MISP_URL" not in caplog.text
+    assert "MISP_API_KEY" not in caplog.text
+    assert "MISP_ENABLED" not in caplog.text
+    assert "legacy-secret-value" not in caplog.text
+    assert "canonical-secret-value" not in caplog.text
+
+    monkeypatch.delenv("MALGUARD_MISP_URL")
+    monkeypatch.delenv("MALGUARD_MISP_API_KEY")
+    monkeypatch.delenv("MALGUARD_MISP_ENABLED")
+    monkeypatch.setattr(
+        settings_module,
+        "settings",
+        SimpleNamespace(
+            model_fields_set={"misp_url", "misp_api_key", "misp_enabled"},
+            misp_enabled=True,
+            misp_url="https://settings.invalid",
+            misp_api_key="settings-secret",
+            misp_verify_tls=True,
+            misp_timeout=17,
+        ),
+    )
+    caplog.clear()
+
+    with caplog.at_level("WARNING"):
+        settings_config = MISPConfig.from_env()
+
+    assert settings_config.url == "https://settings.invalid"
+    assert settings_config.api_key == "settings-secret"
+    assert settings_config.enabled is True
+    assert "MISP_URL" not in caplog.text
+    assert "MISP_API_KEY" not in caplog.text
+    assert "MISP_ENABLED" not in caplog.text
 
 
 def test_misp_service_distinguishes_disabled_from_not_configured() -> None:
@@ -270,3 +391,202 @@ def test_misp_service_does_not_cache_errors_or_mutate_cached_results() -> None:
     assert fake.calls == 2
     assert second.cache_hit is False
     assert second.cache_age_seconds is None
+
+
+class _DeepCopyClient:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    def is_available(self) -> bool:
+        return True
+
+    def _result(self, value: str, attribute_type: str) -> MISPResult:
+        return MISPResult(
+            status=MISPStatus.ENABLED,
+            indicator=value,
+            indicator_type=attribute_type,
+            matches=[
+                MISPAttribute(
+                    attribute_uuid="uuid-1",
+                    attribute_type=attribute_type,
+                    value=value,
+                    event_info="original event",
+                )
+            ],
+            warning_list_matches=["original-warning"],
+        )
+
+    def search_attribute(self, value: str, attribute_type: str) -> MISPResult:
+        self.calls.append((value, attribute_type))
+        return self._result(value, attribute_type)
+
+    def check_warning_list(self, value: str) -> list[str]:
+        return ["original-warning"]
+
+
+def test_misp_cache_isolates_nested_matches_from_storage_retrieval_and_caller() -> None:
+    service = MISPService(
+        MISPConfig(
+            url="https://misp.example.invalid",
+            api_key="test-key",
+            enabled=True,
+        )
+    )
+    fake = _DeepCopyClient()
+    service.client = fake
+
+    first = service.lookup_indicator("example.com", "domain")
+    assert first.cache_hit is False
+    # Caller mutation after the first, uncached lookup must not leak into the
+    # stored cache snapshot.
+    first.matches[0].value = "mutated-by-caller"
+    first.matches[0].event_info = "mutated event"
+    first.matches.append(
+        MISPAttribute(
+            attribute_uuid="injected",
+            attribute_type="domain",
+            value="injected.invalid",
+        )
+    )
+    first.warning_list_matches.append("mutated-warning")
+
+    second = service.lookup_indicator("example.com", "domain")
+    assert second.cache_hit is True
+    assert fake.calls == [("example.com", "domain")]
+    assert len(second.matches) == 1
+    assert second.matches[0].value == "example.com"
+    assert second.matches[0].event_info == "original event"
+    assert second.warning_list_matches == ["original-warning"]
+
+    # Mutating a cache-hit result must not corrupt the stored snapshot or the
+    # next cache hit.
+    second.matches[0].value = "mutated-by-cache-hit"
+    second.warning_list_matches.append("cache-hit-warning")
+
+    third = service.lookup_indicator("example.com", "domain")
+    assert third.cache_hit is True
+    assert third.cache_age_seconds is not None
+    assert len(third.matches) == 1
+    assert third.matches[0].value == "example.com"
+    assert third.warning_list_matches == ["original-warning"]
+
+
+def test_misp_cache_preserves_ttl_and_caches_clean_no_match(monkeypatch) -> None:
+    from malguard.security_intelligence.threat_intelligence import misp as misp_module
+
+    class NoMatchClient:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def is_available(self) -> bool:
+            return True
+
+        def search_attribute(self, value: str, attribute_type: str) -> MISPResult:
+            self.calls += 1
+            return MISPResult(
+                status=MISPStatus.ENABLED,
+                indicator=value,
+                indicator_type=attribute_type,
+            )
+
+        def check_warning_list(self, value: str) -> list[str]:
+            return []
+
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(misp_module.time, "time", lambda: clock["now"])
+    service = MISPService(
+        MISPConfig(
+            url="https://misp.example.invalid",
+            api_key="test-key",
+            enabled=True,
+        )
+    )
+    fake = NoMatchClient()
+    service.client = fake
+
+    first = service.lookup_indicator("example.com", "domain")
+    assert first.status is MISPStatus.ENABLED
+    assert first.matches == []
+    assert first.cache_hit is False
+    second = service.lookup_indicator("example.com", "domain")
+    assert second.cache_hit is True
+    assert fake.calls == 1
+
+    clock["now"] += service._cache_ttl_seconds + 1
+    third = service.lookup_indicator("example.com", "domain")
+    assert third.cache_hit is False
+    assert fake.calls == 2
+
+
+def test_misp_lookup_wrappers_use_cache_and_keep_indicator_types() -> None:
+    service = MISPService(
+        MISPConfig(
+            url="https://misp.example.invalid",
+            api_key="test-key",
+            enabled=True,
+        )
+    )
+    fake = _DeepCopyClient()
+    service.client = fake
+
+    hash_first = service.lookup_hash("a" * 64, "sha256")
+    hash_second = service.lookup_hash("a" * 64, "sha256")
+    ip_first = service.lookup_ip("192.0.2.10")
+    ip_second = service.lookup_ip("192.0.2.10")
+    domain_first = service.lookup_domain("example.com")
+    domain_second = service.lookup_domain("example.com")
+
+    assert fake.calls == [
+        ("a" * 64, "sha256"),
+        ("192.0.2.10", "ip-dst|ip-src"),
+        ("example.com", "domain"),
+    ]
+    assert hash_first.indicator_type == "sha256"
+    assert hash_second.cache_hit is True
+    assert hash_second.matches[0].value == "a" * 64
+    assert ip_first.indicator_type == "ip-dst|ip-src"
+    assert ip_second.cache_hit is True
+    assert ip_second.matches[0].value == "192.0.2.10"
+    assert domain_first.indicator_type == "domain"
+    assert domain_second.cache_hit is True
+
+    hash_second.matches[0].value = "mutated"
+    ip_second.matches[0].value = "mutated"
+    domain_second.matches[0].value = "mutated"
+    assert service.lookup_hash("a" * 64, "sha256").matches[0].value == "a" * 64
+    assert service.lookup_ip("192.0.2.10").matches[0].value == "192.0.2.10"
+    assert service.lookup_domain("example.com").matches[0].value == "example.com"
+    assert len(fake.calls) == 3
+
+def test_explicit_settings_false_beats_legacy_misp_enabled_true(monkeypatch, caplog) -> None:
+    from types import SimpleNamespace
+    import config.settings as settings_module
+
+    for name in (
+        "MALGUARD_MISP_ENABLED",
+        "MALGUARD_MISP_URL",
+        "MALGUARD_MISP_API_KEY",
+        "MALGUARD_MISP_VERIFY_TLS",
+        "MALGUARD_MISP_TIMEOUT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("MISP_ENABLED", "true")
+    monkeypatch.setattr(
+        settings_module,
+        "settings",
+        SimpleNamespace(
+            model_fields_set={"misp_enabled"},
+            misp_enabled=False,
+            misp_url="",
+            misp_api_key="",
+            misp_verify_tls=True,
+            misp_timeout=10,
+        ),
+    )
+
+    with caplog.at_level("WARNING"):
+        config = MISPConfig.from_env()
+
+    assert config.enabled is False
+    assert "MISP_ENABLED" not in caplog.text
+

@@ -93,9 +93,14 @@ See `DATABASE_OPERATIONS.md` §2.
 YARA, CAPA and MISP are optional evidence sources. Core analysis (file
 identification, static analyzers, feature extraction, structural validation,
 ML routing, authoritative risk scoring, persistence, API, frontend and reports)
-works when they are disabled or unavailable. Disabled, unconfigured,
-unsupported and not-applicable engines are excluded from the configured-engine
-denominator and are never reported as successful scans.
+works when they are disabled or unavailable. Coverage is reported in two
+separate structures: `core_analysis` (required built-in work) and
+`optional_enrichment` (YARA, CAPA, MISP and dependent ATT&CK mapping) with its
+own denominator. Disabled, unconfigured, unsupported and not-applicable
+engines are excluded from the optional denominator and listed separately;
+unavailable engines, missing CAPA rules, timeouts, errors, size/resource-limit
+skips and dependency skips stay visible and are never reported as successful
+no-findings scans or as core failures.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
@@ -105,7 +110,7 @@ denominator and are never reported as successful scans.
 | `MALGUARD_YARA_FIXTURE_DIR` | *(empty)* | Optional inert fixture root for the YARA rule-test endpoint. |
 | `MALGUARD_CAPA_ENABLED` | `true` | Set `false` to disable CAPA. CAPA only applies to PE/ELF and is bounded by timeout/output limits. |
 | `MALGUARD_CAPA_PATH` | *(empty)* | Explicit `capa` executable. Empty uses bundled/PATH discovery; missing binary reports `external_service_unavailable` on supported inputs. |
-| `MALGUARD_CAPA_RULES_DIR` | *(empty)* | Optional explicit CAPA rules directory passed as `-r`. |
+| `MALGUARD_CAPA_RULES_DIR` | *(empty)* | Optional explicit CAPA rules directory passed as `-r`. A configured missing or empty rules directory reports `not_configured`; unset leaves CAPA's built-in default discovery. |
 | `MALGUARD_CAPA_TIMEOUT_SECONDS` | `60` | CAPA execution timeout; on expiry the process tree is killed and status is `timeout`. |
 | `MALGUARD_MISP_ENABLED` | `false` | MISP lookups stay off unless explicitly set to `true` **and** URL/API key are set. |
 | `MALGUARD_MISP_URL` | *(empty)* | Read-only MISP instance URL. |
@@ -117,7 +122,20 @@ Malformed optional-engine numeric/boolean values fall back to the safe
 defaults above. YARA and MISP Python packages are available through the
 optional extra: `pip install -e ".[threat-engines]"` (the pinned
 `requirements.lock.txt` and desktop build already include them). CAPA is an
-external executable, not a Python dependency.
+external executable, not a Python dependency. Nothing is downloaded at
+runtime; missing optional packages never prevent the standard installation from
+starting or completing core analysis.
+
+### Deprecated unprefixed MISP aliases
+
+`MISP_ENABLED`, `MISP_URL`, `MISP_API_KEY`, `MISP_VERIFY_TLS` and
+`MISP_TIMEOUT` are still read as a compatibility fallback **only** when the
+corresponding canonical `MALGUARD_MISP_*` value was not supplied through the
+environment or loaded Settings (including `.env`). Canonical values always
+take precedence. When an alias is used, startup logs a warning naming only the
+deprecated variable names — never URLs or API keys. Legacy URL/API key values
+alone never enable MISP; `MALGUARD_MISP_ENABLED=true` (or `MISP_ENABLED=true`)
+is still required, and MISP remains disabled by default with no network calls.
 
 ---
 
@@ -202,9 +220,10 @@ These look like they should work and are silently ignored:
 - `MALGUARD_ADMIN_EMAIL` — **does not exist.**
 - `MALGUARD_DATASETS_DIR` — wrong name; the field is `dataset_dir` →
   `MALGUARD_DATASET_DIR`.
-- `MISP_ENABLED`, `MISP_URL`, `MISP_API_KEY`, `MISP_VERIFY_TLS`,
-  `MISP_TIMEOUT` — **do not exist as a second configuration surface.** Use the
-  `MALGUARD_MISP_*` names above; unprefixed variables are ignored.
+- The unprefixed `MISP_*` names (`MISP_ENABLED`, `MISP_URL`, `MISP_API_KEY`,
+  `MISP_VERIFY_TLS`, `MISP_TIMEOUT`) are **deprecated compatibility aliases
+  only** and are used solely when the canonical `MALGUARD_MISP_*` value is
+  absent; they log a warning and are not a second configuration surface.
 
 ---
 

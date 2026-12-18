@@ -107,6 +107,20 @@ class TestSuccessfulRunTrace:
         assert "risk_assessment" in stages
         assert "feature_diagnostics" in stages
         assert "verdict" in stages
+        coverage_events = [
+            event
+            for event in trace["events"]
+            if event.get("stage") == "analysis"
+            and "core_analysis_status" in (event.get("details") or {})
+        ]
+        assert coverage_events
+        coverage_details = coverage_events[-1]["details"]
+        assert coverage_details["core_analysis_status"] in {
+            "complete",
+            "partial",
+            "unknown",
+        }
+        assert "optional_enrichment_status" in coverage_details
 
     def test_trace_is_deterministic_for_identical_inputs(
         self, successful_outcome, stubbed_ml, cleaned_job

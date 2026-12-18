@@ -453,7 +453,7 @@ class _RealYaraEngine(YaraEngine):
 
 
 class _RealYaraXEngine(YaraEngine):
-    """Wrapper around YARA-X (delegates to the same interface)."""
+    """Wrapper around YARA-X using its native multi-namespace API."""
 
     def __init__(self, yara_x_module) -> None:
         self._yx = yara_x_module
@@ -465,37 +465,92 @@ class _RealYaraXEngine(YaraEngine):
     def is_available(self) -> bool:
         return True
 
+    @staticmethod
+    def _diagnostic_text(item: Any) -> str:
+        if isinstance(item, dict):
+            value = item.get("text") or item.get("title") or item.get("type") or item
+            return str(value)[:500]
+        return str(item)[:500]
+
     def compile_rules(self, rule_sources: dict[str, str]) -> dict[str, Any]:
         errors: list[str] = []
         warnings: list[str] = []
         namespaces: dict[str, list[str]] = {}
-        loaded = 0
-        rules = None
+        declared_total = 0
+        compiled_rules = None
+        compiler = None
 
-        for namespace, rule_text in rule_sources.items():
+        ordered_sources = sorted(
+            rule_sources.items(),
+            key=lambda item: (
+                str(item[0]).strip().lower() not in {"", "default"},
+                str(item[0]).strip().lower(),
+            ),
+        )
+        if ordered_sources:
             try:
-                # YARA-X API may differ; attempt standard compile.
-                rules = self._yx.compile(source=rule_text)
-                rule_count = 0
+                compiler = self._yx.Compiler()
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"compiler initialization: {type(exc).__name__}: {exc}")
+
+        for raw_namespace, rule_text in ordered_sources:
+            namespace = str(raw_namespace).strip() or "default"
+            rule_names = re.findall(r"(?m)^\s*rule\s+([A-Za-z_]\w*)", rule_text)
+            namespaces[namespace] = rule_names
+            declared_total += len(rule_names)
+            if not rule_names:
+                errors.append(f"namespace {namespace}: no declared YARA rules")
+                continue
+            if compiler is None:
+                continue
+            if namespace.lower() != "default":
                 try:
-                    rule_count = len(rules)
-                except TypeError:
-                    rule_count = 1
-                loaded += rule_count
-                namespaces[namespace] = [f"rule_{i}" for i in range(rule_count)]
+                    compiler.new_namespace(namespace)
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(f"namespace {namespace}: {type(exc).__name__}: {exc}")
+                    continue
+            try:
+                compiler.add_source(rule_text, origin=namespace)
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"namespace {namespace}: {type(exc).__name__}: {exc}")
 
-        self._compiled_rules = rules if rule_sources else None
-        self._rule_sources = rule_sources
+        if compiler is not None:
+            try:
+                compiler_errors = compiler.errors()
+                errors.extend(
+                    f"YARA-X compiler: {self._diagnostic_text(item)}"
+                    for item in (compiler_errors or [])
+                )
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"YARA-X compiler diagnostics: {type(exc).__name__}")
+            try:
+                compiler_warnings = compiler.warnings()
+                warnings.extend(
+                    self._diagnostic_text(item) for item in (compiler_warnings or [])
+                )
+            except Exception:  # pragma: no cover - older YARA-X bindings
+                pass
+
+            # Fail closed: never publish a partially compiled multi-namespace set.
+            if not errors and declared_total > 0:
+                try:
+                    compiled_rules = compiler.build()
+                    if compiled_rules is None:
+                        errors.append("YARA-X compiler returned no compiled rules")
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(f"YARA-X build: {type(exc).__name__}: {exc}")
+
+        self._compiled_rules = compiled_rules if not errors else None
+        self._rule_sources = dict(rule_sources)
         self._compile_error = "; ".join(errors) if errors else None
+
         import hashlib
 
         canonical = "|".join(f"{k}:{v}" for k, v in sorted(rule_sources.items()))
         self._manifest_digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
         return {
-            "loaded": loaded,
+            "loaded": declared_total if self._compiled_rules is not None else 0,
             "errors": errors,
             "warnings": warnings,
             "namespaces": namespaces,
@@ -513,61 +568,77 @@ class _RealYaraXEngine(YaraEngine):
                 return YaraScanResult(
                     engine_type=YaraEngineType.YARA_X.value,
                     status="error",
-                    error=f"YARA rule compilation failed: {self._compile_error}",
-                    limitations=["scan refused: the YARA ruleset did not compile"],
+                    error=f"YARA-X rule compilation failed: {self._compile_error}",
+                    limitations=["scan refused: the complete YARA-X ruleset did not compile"],
+                    ruleset_manifest_digest=self._manifest_digest,
                 )
             return YaraScanResult(
                 engine_type=YaraEngineType.YARA_X.value,
                 status="not_configured",
-                error="no enabled YARA rules are configured",
-                limitations=["no enabled YARA rules; signature scan had nothing to run"],
+                error="no enabled YARA-X rules are configured",
+                limitations=["no enabled YARA-X rules; signature scan had nothing to run"],
+                ruleset_manifest_digest=self._manifest_digest,
             )
 
         start = time.time()
+        match_limit = max(1, int(max_matches))
         try:
-            matches = self._compiled_rules.match(
-                file_path,
-                timeout=max(1, int(timeout_seconds)),
-            )
+            scanner = self._yx.Scanner(self._compiled_rules)
+            scanner.set_timeout(max(1, int(timeout_seconds)))
+            scanner.max_matches_per_pattern(match_limit)
+            scan_results = scanner.scan_file(file_path)
+            matching_rules = getattr(scan_results, "matching_rules", None)
+            if matching_rules is None:
+                raise RuntimeError("YARA-X returned an invalid scan result")
         except Exception as exc:  # noqa: BLE001
-            if isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError":
+            timeout_error = getattr(self._yx, "TimeoutError", None)
+            if (
+                isinstance(exc, TimeoutError)
+                or (isinstance(timeout_error, type) and isinstance(exc, timeout_error))
+                or type(exc).__name__ == "TimeoutError"
+            ):
                 return YaraScanResult(
                     engine_type=YaraEngineType.YARA_X.value,
                     status="timeout",
                     error=f"YARA-X scan timed out after {timeout_seconds}s",
                     limitations=["YARA-X scan timed out; partial signature coverage"],
+                    rules_loaded=sum(
+                        len(re.findall(r"(?m)^\s*rule\s+[A-Za-z_]\w*", text))
+                        for text in self._rule_sources.values()
+                    ),
+                    ruleset_manifest_digest=self._manifest_digest,
                 )
             return YaraScanResult(
                 engine_type=YaraEngineType.YARA_X.value,
                 status="error",
                 error=f"{type(exc).__name__}: {exc}",
                 limitations=["YARA-X scan error"],
+                ruleset_manifest_digest=self._manifest_digest,
             )
 
         elapsed_ms = (time.time() - start) * 1000
         yara_matches: list[YaraMatch] = []
         limitations: list[str] = []
-
-        for match in matches:
-            if len(yara_matches) >= max_matches:
+        for rule in matching_rules:
+            if len(yara_matches) >= match_limit:
                 limitations.append(
-                    f"match limit reached ({max_matches}); additional matches not recorded"
+                    f"match limit reached ({match_limit}); additional matches not recorded"
                 )
                 break
-            namespace = getattr(match, "namespace", "default")
-            rule_id = getattr(match, "rule", "unknown")
-            tags = list(getattr(match, "tags", []))
+            namespace = str(getattr(rule, "namespace", "default"))
+            rule_id = str(getattr(rule, "identifier", "unknown"))
+            tags = list(getattr(rule, "tags", ()) or ())
             patterns: list[dict[str, Any]] = []
-            strings = getattr(match, "strings", [])
-            for sm in strings:
-                patterns.append(
-                    {
-                        "identifier": sm[1] if len(sm) > 1 else f"string_{len(patterns)}",
-                        "offset": sm[0] if len(sm) > 0 else None,
-                        "length": None,
-                    }
-                )
-
+            for pattern in getattr(rule, "patterns", ()) or ():
+                identifier = str(getattr(pattern, "identifier", ""))
+                for instance in getattr(pattern, "matches", ()) or ():
+                    patterns.append(
+                        {
+                            "identifier": identifier,
+                            "offset": getattr(instance, "offset", None),
+                            "length": getattr(instance, "length", None),
+                        }
+                    )
             yara_matches.append(
                 YaraMatch(
                     rule_id=rule_id,

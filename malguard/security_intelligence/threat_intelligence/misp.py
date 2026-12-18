@@ -31,14 +31,18 @@ Not allowed by default:
 
 from __future__ import annotations
 
+import copy
 import os
 import re
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
 from malguard.common.redaction import redact_host_paths
+from malguard.common.utils.logger import get_logger
+
+logger = get_logger("security_intelligence.misp")
 
 
 class MISPStatus(str, Enum):
@@ -103,27 +107,66 @@ class MISPConfig:
         except Exception:  # pragma: no cover - defensive import boundary
             settings_obj = None
 
-        def value(env_name: str, attr: str, default: object) -> object:
+        legacy_used: list[str] = []
+
+        def setting_was_explicitly_set(attr: str) -> bool:
+            if settings_obj is None:
+                return False
+            fields_set = getattr(settings_obj, "model_fields_set", None)
+            if fields_set is None:
+                fields_set = getattr(settings_obj, "__pydantic_fields_set__", None)
+            return isinstance(fields_set, (set, frozenset)) and attr in fields_set
+
+        def value(
+            env_name: str,
+            attr: str,
+            default: object,
+            legacy_name: str | None = None,
+        ) -> object:
             if env_name in os.environ:
                 return os.environ[env_name]
+            if settings_obj is not None:
+                current = getattr(settings_obj, attr, default)
+                # An explicitly supplied canonical value wins even if it equals
+                # the default (e.g. MALGUARD_MISP_ENABLED=false).
+                if setting_was_explicitly_set(attr):
+                    return current
+            if legacy_name is not None and legacy_name in os.environ:
+                legacy_used.append(legacy_name)
+                return os.environ[legacy_name]
             if settings_obj is not None:
                 return getattr(settings_obj, attr, default)
             return default
 
-        url = value("MALGUARD_MISP_URL", "misp_url", "")
-        api_key = value("MALGUARD_MISP_API_KEY", "misp_api_key", "")
+        url = value("MALGUARD_MISP_URL", "misp_url", "", "MISP_URL")
+        api_key = value(
+            "MALGUARD_MISP_API_KEY", "misp_api_key", "", "MISP_API_KEY"
+        )
         verify_tls = _parse_bool(
-            value("MALGUARD_MISP_VERIFY_TLS", "misp_verify_tls", True),
+            value(
+                "MALGUARD_MISP_VERIFY_TLS",
+                "misp_verify_tls",
+                True,
+                "MISP_VERIFY_TLS",
+            ),
             True,
         )
         timeout = _parse_timeout(
-            value("MALGUARD_MISP_TIMEOUT", "misp_timeout", 10),
+            value("MALGUARD_MISP_TIMEOUT", "misp_timeout", 10, "MISP_TIMEOUT"),
             10,
         )
         enabled = _parse_bool(
-            value("MALGUARD_MISP_ENABLED", "misp_enabled", False),
+            value(
+                "MALGUARD_MISP_ENABLED", "misp_enabled", False, "MISP_ENABLED"
+            ),
             False,
         )
+        if legacy_used:
+            logger.warning(
+                "Deprecated unprefixed MISP environment variable(s) in use: %s. "
+                "Use the MALGUARD_MISP_* names instead.",
+                ", ".join(dict.fromkeys(legacy_used)),
+            )
         return cls(
             url=str(url).strip() or None if url is not None else None,
             api_key=str(api_key).strip() or None if api_key is not None else None,
@@ -577,14 +620,13 @@ class MISPService:
 
         # Check cache first.
         if use_cache and cache_key in self._cache:
-            result, cached_at = self._cache[cache_key]
+            stored, cached_at = self._cache[cache_key]
             age = time.time() - cached_at
             if age < self._cache_ttl_seconds:
-                return replace(
-                    result,
-                    cache_hit=True,
-                    cache_age_seconds=round(age, 1),
-                )
+                cached = copy.deepcopy(stored)
+                cached.cache_hit = True
+                cached.cache_age_seconds = round(age, 1)
+                return cached
 
         # Query MISP.
         if self.client is None:
@@ -600,27 +642,24 @@ class MISPService:
 
         # Cache only successful lookups, including clean no-match responses.
         if use_cache and result.status is MISPStatus.ENABLED:
-            self._cache[cache_key] = (replace(result), time.time())
+            self._cache[cache_key] = (copy.deepcopy(result), time.time())
 
-        return result
+        return copy.deepcopy(result)
 
     def lookup_hash(self, hash_value: str, hash_type: str = "sha256") -> MISPResult:
         """Look up a file hash in MISP."""
-        if self.client is None:
-            return self._unavailable_result(hash_value, hash_type)
-        return self.client.search_hash(hash_value, hash_type)
+        type_map = {"sha256": "sha256", "sha1": "sha1", "md5": "md5"}
+        return self.lookup_indicator(
+            hash_value, type_map.get(hash_type.lower(), "sha256")
+        )
 
     def lookup_ip(self, ip_value: str) -> MISPResult:
         """Look up an IP address in MISP."""
-        if self.client is None:
-            return self._unavailable_result(ip_value, "ip")
-        return self.client.search_ip(ip_value)
+        return self.lookup_indicator(ip_value, "ip-dst|ip-src")
 
     def lookup_domain(self, domain_value: str) -> MISPResult:
         """Look up a domain in MISP."""
-        if self.client is None:
-            return self._unavailable_result(domain_value, "domain")
-        return self.client.search_domain(domain_value)
+        return self.lookup_indicator(domain_value, "domain")
 
     def clear_cache(self) -> None:
         self._cache.clear()

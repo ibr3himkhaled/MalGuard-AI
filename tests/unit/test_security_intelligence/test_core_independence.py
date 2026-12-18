@@ -115,10 +115,23 @@ def test_core_analysis_survives_unavailable_optional_engines(
     }
 
     coverage = result.extended_risk.coverage
+    # Legacy mixed fields remain for compatibility: optional engines that were
+    # unavailable remain visible as incomplete in that legacy denominator.
     assert coverage["engine_execution"] == "minimal"
     assert coverage["engines_completed"] == 1
     assert coverage["engines_configured_total"] == 4
-    assert coverage["analysis_complete"] is False
+    # Core analysis is independent of optional enrichment.
+    assert coverage["analysis_complete"] is True
+    assert result.extended_risk.analysis_complete is True
+    assert coverage["core_analysis"]["status"] == "complete"
+    assert coverage["core_analysis"]["complete"] is True
+    optional = coverage["optional_enrichment"]
+    assert optional["status"] == "unavailable"
+    assert optional["engines_completed"] == 0
+    assert optional["engines_configured_total"] == 3
+    assert optional["engine_states"]["yara"] == EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value
+    assert optional["engine_states"]["capa"] == EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value
+    assert optional["engine_states"]["attck"] == EngineStatus.SKIPPED_DEPENDENCY_FAILED.value
     assert result.extended_risk.baseline_score == baseline.score
 
 

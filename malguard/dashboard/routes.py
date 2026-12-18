@@ -359,6 +359,21 @@ def _to_dict(aid: str, r) -> dict:
         "risk_score_basis": r.risk_result.score_basis,
         "verdict": r.verdict,
         "is_malicious": r.is_malicious,
+        "analysis_complete": (
+            r.core_analysis_summary or {}
+        ).get("analysis_complete"),
+        "core_analysis_status": (
+            r.core_analysis_summary or {}
+        ).get("core_analysis_status"),
+        "core_analysis_label": (
+            r.core_analysis_summary or {}
+        ).get("core_analysis_label"),
+        "optional_enrichment_status": (
+            r.core_analysis_summary or {}
+        ).get("optional_enrichment_status"),
+        "optional_enrichment_label": (
+            r.core_analysis_summary or {}
+        ).get("optional_enrichment_label"),
         "confidence": confidence,
         "confidence_display": confidence_display,
         "model_name": r.ml_result.model_name if r.ml_result else None,

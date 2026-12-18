@@ -48,6 +48,16 @@
             <span class="text-surface-300">|</span>
             {% endif %}
             <span class="text-surface-600">Status: <strong class="text-surface-900">{{ result.status|capitalize }}</strong></span>
+            {% if result.completion and result.completion.core_analysis %}
+            <span class="text-surface-300">|</span>
+            <span class="text-surface-600">Core analysis:
+                <strong id="core-analysis-status"
+                        data-core-analysis-status="{{ result.completion.core_analysis.status }}"
+                        class="{% if result.completion.core_analysis.status == 'complete' %}text-green-600{% elif result.completion.core_analysis.status == 'partial' %}text-amber-600{% else %}text-surface-900{% endif %}">
+                    {{ result.completion.core_analysis.label }}
+                </strong>
+            </span>
+            {% endif %}
             <span class="text-surface-300">|</span>
             <span class="text-surface-600">Date: <strong class="text-surface-900">{{ result.created_at[:10] if result.created_at else 'N/A' }}</strong></span>
         </div>
@@ -521,25 +531,51 @@
                 </div>
                 {% endif %}
                 {% if result.completion %}
+                {% set core_cov = result.completion.core_analysis %}
+                {% set optional_cov = result.completion.optional_enrichment %}
                 <div class="mt-4 border-t border-surface-200 pt-3 text-xs" id="completion-dimensions">
                     <h3 class="text-sm font-semibold text-surface-900 mb-1">Completion dimensions</h3>
-                    <ul class="space-y-1 text-surface-700">
-                        <li><strong>Workflow:</strong> {{ result.completion.workflow_status }} — {{ result.completion.workflow_status_meaning }}</li>
-                        <li><strong>Structural validation:</strong> {{ result.completion.structural_validation }} — {{ result.completion.structural_validation_meaning }}</li>
-                        <li><strong>Static extraction:</strong> {{ result.completion.static_extraction }}{% if result.completion.static_extraction_reason %} ({{ result.completion.static_extraction_reason }}){% endif %} — {{ result.completion.static_extraction_meaning }}</li>
-                        <li><strong>ML coverage:</strong> {{ result.completion.ml_coverage }}{% if result.completion.ml_status %} · {{ result.completion.ml_status }}{% endif %} — {{ result.completion.ml_status_meaning }}</li>
-                        <li><strong>Engine execution:</strong> {{ result.completion.engine_execution }}
-                            ({{ result.completion.engines_completed if result.completion.engines_completed is not none else 'unknown' }} of
-                            {{ result.completion.engines_configured_total if result.completion.engines_configured_total is not none else 'unknown' }}
-                            applicable and configured) — {{ result.completion.engine_execution_meaning }}</li>
-                        {% if result.completion.engines_excluded %}
-                        <li><strong>Engines excluded:</strong>
-                            {% for state, count in result.completion.engines_excluded.items() %}{{ state }}: {{ count }}{{ ", " if not loop.last }}{% endfor %}
-                            (not successes, not failures)</li>
-                        {% endif %}
-                        <li><strong>Overall evidence completeness:</strong> {{ result.completion.overall_evidence_completeness }} — {{ result.completion.overall_evidence_completeness_basis }}</li>
-                        <li><strong>Analysis complete:</strong> {{ 'yes' if result.completion.analysis_complete else 'no' }} — {{ result.completion.analysis_complete_meaning }}</li>
-                    </ul>
+                    <div id="core-analysis-coverage">
+                        <h4 class="text-xs font-semibold uppercase tracking-wide text-surface-600 mb-1">Core analysis</h4>
+                        <ul class="space-y-1 text-surface-700">
+                            <li><strong>Workflow:</strong> {{ result.completion.workflow_status }} — {{ result.completion.workflow_status_meaning }}</li>
+                            <li><strong>Structural validation:</strong> {{ result.completion.structural_validation }} — {{ result.completion.structural_validation_meaning }}</li>
+                            <li><strong>Static extraction:</strong> {{ result.completion.static_extraction }}{% if result.completion.static_extraction_reason %} ({{ result.completion.static_extraction_reason }}){% endif %} — {{ result.completion.static_extraction_meaning }}</li>
+                            <li><strong>ML coverage:</strong> {{ result.completion.ml_coverage }}{% if result.completion.ml_status %} · {{ result.completion.ml_status }}{% endif %} — {{ result.completion.ml_status_meaning }}</li>
+                            {% if core_cov %}
+                            <li><strong>Core analysis:</strong> {{ core_cov.label }} ({{ core_cov.status }}) — {{ core_cov.basis }}</li>
+                            {% if core_cov.engine_states %}
+                            <li><strong>Core engines:</strong>
+                                {% for engine, state in core_cov.engine_states.items() %}{{ engine }}: {{ state|replace('_', ' ') }}{{ ", " if not loop.last }}{% endfor %}
+                            </li>
+                            {% endif %}
+                            {% if core_cov.incomplete_reasons %}
+                            <li><strong>Core incomplete reasons:</strong> {{ core_cov.incomplete_reasons | join(', ') }}</li>
+                            {% endif %}
+                            {% endif %}
+                            <li><strong>Analysis complete:</strong> {{ 'yes' if result.completion.analysis_complete else 'no' }} — {{ result.completion.analysis_complete_meaning }}</li>
+                        </ul>
+                    </div>
+                    {% if optional_cov %}
+                    <div class="mt-3 border-t border-surface-200 pt-3" id="optional-enrichment-coverage">
+                        <h4 class="text-xs font-semibold uppercase tracking-wide text-surface-600 mb-1">Optional enrichment</h4>
+                        <ul class="space-y-1 text-surface-700">
+                            <li><strong>Optional enrichment:</strong> {{ optional_cov.label }} ({{ optional_cov.status }}) — {{ optional_cov.basis }}</li>
+                            <li><strong>Optional engine execution:</strong> {{ optional_cov.engines_completed if optional_cov.engines_completed is not none else 'unknown' }} of {{ optional_cov.engines_configured_total if optional_cov.engines_configured_total is not none else 'unknown' }} applicable and configured optional engines completed</li>
+                            {% if optional_cov.engine_states %}
+                            <li><strong>Optional engine states:</strong>
+                                {% for engine, state in optional_cov.engine_states.items() %}{{ engine }}: {{ state|replace('_', ' ') }}{{ ", " if not loop.last }}{% endfor %}
+                            </li>
+                            {% endif %}
+                            {% if optional_cov.engines_excluded %}
+                            <li><strong>Optional engines excluded:</strong>
+                                {% for engine, state in optional_cov.engines_excluded.items() %}{{ engine }}: {{ state|replace('_', ' ') }}{{ ", " if not loop.last }}{% endfor %}
+                                (not successes, not failures)</li>
+                            {% endif %}
+                            <li><strong>Dependency:</strong> ATT&amp;CK mapping depends on CAPA capability output.</li>
+                        </ul>
+                    </div>
+                    {% endif %}
                 </div>
                 {% endif %}
                 {% if result.feature_diagnostics %}
@@ -655,18 +691,21 @@
                     'skipped_size_limit': 'Skipped (size/resource limit)',
                     'partial_analysis': 'Partial analysis',
                 } %}
+                {% set completed_engine_states = ['completed_with_findings', 'completed_no_findings'] %}
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                     {% for key, engine_label, note in [
-                        ('yara', 'YARA', 'Signature-based detection'),
                         ('ioc', 'IOCs', 'Indicators of compromise'),
+                        ('yara', 'YARA', 'Signature-based detection'),
                         ('attck', 'ATT&CK', 'Adversary techniques'),
                         ('capa', 'capa', 'Malware capabilities'),
                     ] %}
                     {% set v = verdicts.get(key) %}
-                    {# Only render an engine card when that engine actually ran.
-                       Rendering a card for an engine that produced nothing would
-                       fabricate a section the analysis never had. #}
-                    {% if v %}
+                    {# Only render a card when that engine ran (or for the built-in
+                       IOC core engine). Unavailable, disabled, unconfigured,
+                       unsupported or failed optional engines are named below as
+                       neutral optional-enrichment status, never as alarming
+                       analysis-failure cards. Successful findings stay visible. #}
+                    {% if v and (key == 'ioc' or v.status in completed_engine_states) %}
                     <div class="bg-surface-50 border border-surface-200 rounded-lg p-3">
                         <div class="flex items-center justify-between">
                             <div>
@@ -680,6 +719,24 @@
                     {% endif %}
                     {% endfor %}
                 </div>
+                {% set ns_optional = namespace(count=0) %}
+                {% for key in ['yara', 'capa', 'attck', 'misp'] %}
+                    {% set v = verdicts.get(key) %}
+                    {% if v and v.status not in completed_engine_states and key not in ['ioc'] %}
+                        {% set ns_optional.count = ns_optional.count + 1 %}
+                    {% endif %}
+                {% endfor %}
+                {% if ns_optional.count > 0 %}
+                <div class="mt-3 text-xs text-surface-500" id="optional-enrichment-states">
+                    <strong class="text-surface-700">Optional enrichment status (not core failures):</strong>
+                    {% for key, engine_label in [('yara', 'YARA'), ('capa', 'capa'), ('attck', 'ATT&CK'), ('misp', 'MISP')] %}
+                        {% set v = verdicts.get(key) %}
+                        {% if v and v.status not in completed_engine_states and key not in ['ioc'] %}
+                            <span class="mr-3">{{ engine_label }}: {{ si_labels.get(v.status, v.status|replace('_', ' ')|title) }}{% if v.error %} ({{ v.error }}){% endif %}</span>
+                        {% endif %}
+                    {% endfor %}
+                </div>
+                {% endif %}
                 <div class="mt-4 border border-surface-200 rounded-lg p-3" id="si-details">
                     {% set items = (si.get('evidence') or {}).get('evidence', []) %}
                     {% if items %}

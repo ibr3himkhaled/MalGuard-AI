@@ -106,7 +106,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         max_age_seconds=settings.analysis_timeout_seconds + 60,
     )
     if removed:
-        logger.info("Removed %d orphaned upload(s) on startup", removed)
+        logger.info("Removed %d orphaned upload(s) on startup", len(removed))
     analysis_pool.start()
     try:
         from malguard.forensics.rescan_store import rescan_store

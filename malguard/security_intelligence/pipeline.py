@@ -337,6 +337,9 @@ class SecurityIntelligenceService:
             ml_inference_status=(
                 str((ml_inference or {}).get("inference_status") or "") or None
             ),
+            ml_inference_reason=(
+                str((ml_inference or {}).get("reason") or "") or None
+            ),
         )
 
         # ---- Model explanation (Layer A) ---------------------------------
@@ -1154,6 +1157,14 @@ class SecurityIntelligenceService:
                 status=EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
                 evidence_count=0,
                 error="capa binary not installed",
+            )
+        is_rules_ready = getattr(self.capa_runner, "is_rules_ready", None)
+        if callable(is_rules_ready) and not is_rules_ready():
+            return EngineVerdict(
+                engine="capa",
+                status=EngineStatus.NOT_CONFIGURED.value,
+                evidence_count=0,
+                error="capa rules are not configured",
             )
         if storage_path is None:
             return EngineVerdict(

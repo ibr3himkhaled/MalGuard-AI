@@ -905,6 +905,35 @@ class AnalysisExecutor:
                 logger.exception(
                     "Security intelligence analysis failed for %s", job.analysis_id
                 )
+            if si_result is not None:
+                si_coverage = (
+                    getattr(getattr(si_result, "extended_risk", None), "coverage", None)
+                    or {}
+                )
+                core_cov = si_coverage.get("core_analysis") or {}
+                optional_cov = si_coverage.get("optional_enrichment") or {}
+                if core_cov or optional_cov:
+                    trace.record(
+                        TraceStage.ANALYSIS,
+                        EventKind.INFO,
+                        "core analysis and optional enrichment coverage recorded",
+                        core_analysis_status=str(core_cov.get("status") or "unknown"),
+                        core_analysis_complete=bool(core_cov.get("complete")),
+                        optional_enrichment_status=str(
+                            optional_cov.get("status") or "unknown"
+                        ),
+                        optional_enrichment_complete=bool(optional_cov.get("complete")),
+                        core_engines_completed=core_cov.get("engines_completed"),
+                        core_engines_configured_total=core_cov.get(
+                            "engines_configured_total"
+                        ),
+                        optional_engines_completed=optional_cov.get(
+                            "engines_completed"
+                        ),
+                        optional_engines_configured_total=optional_cov.get(
+                            "engines_configured_total"
+                        ),
+                    )
 
             # --- Watchlist matching ---
             # Match IOCs from this analysis against enabled watchlist entries.

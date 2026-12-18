@@ -2,7 +2,6 @@
 
 import { Link, useParams } from 'react-router-dom'
 import { useState } from 'react'
-import type { ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'motion/react'
 import { Download, Network, ShieldQuestion } from 'lucide-react'
@@ -46,11 +45,26 @@ function signed(value: number): string {
   return `${value >= 0 ? '+' : ''}${value}`
 }
 
+function coreStatusTone(status: string | undefined): 'success' | 'warning' | 'neutral' {
+  if (status === 'complete') return 'success'
+  if (status === 'partial') return 'warning'
+  return 'neutral'
+}
+
 function VerdictHero({ workspace }: { workspace: AnalysisWorkspace }) {
   const { result } = workspace
   const tone = toneForVerdict(result.verdict)
   const color = toneColor(tone)
   const confidence = result.ml_confidence
+  const core = result.completion?.core_analysis
+  const coreStatus = core?.status ?? (result.completion?.analysis_complete ? 'complete' : undefined)
+  const coreLabel =
+    core?.label ??
+    (result.completion?.analysis_complete
+      ? 'Analysis Complete'
+      : result.completion
+        ? 'Analysis Incomplete'
+        : null)
   return (
     <motion.section
       className="mg-verdict"
@@ -67,6 +81,9 @@ function VerdictHero({ workspace }: { workspace: AnalysisWorkspace }) {
             <StatusBadge tone={toneForRisk(result.risk_level)}>
               {capitalize(result.risk_level)} risk
             </StatusBadge>
+            {coreLabel && (
+              <StatusBadge tone={coreStatusTone(coreStatus)}>{coreLabel}</StatusBadge>
+            )}
             <span className="mg-mono text-[10.5px] text-ink-2">
               Score {result.is_scored && result.risk_score != null ? result.risk_score.toFixed(3) : '—'}
             </span>
@@ -814,70 +831,77 @@ function excludedEnginesText(
     .join(' · ')
 }
 
-/** Completion dimensions that the server names, with their denominators. */
-function completionItems(
-  completion: CompletionSummary | null | undefined,
-): Array<{ label: string; value: ReactNode; mono?: boolean }> {
-  if (!completion) return []
-  return [
-    {
-      label: 'Workflow',
-      value: (
-        <span className="mg-mono" title={completion.workflow_status_meaning}>
-          {completion.workflow_status}
-        </span>
-      ),
-    },
-    {
-      label: 'Extraction (named)',
-      value: (
-        <span className="mg-mono" title={completion.static_extraction_meaning}>
-          {completion.static_extraction}
-          {completion.static_extraction_reason ? ` (${completion.static_extraction_reason})` : ''}
-        </span>
-      ),
-    },
-    {
-      label: 'ML coverage',
-      value: (
-        <span className="mg-mono" title={completion.ml_status_meaning}>
-          {completion.ml_coverage}
-          {completion.ml_status ? ` · ${completion.ml_status}` : ''}
-        </span>
-      ),
-    },
-    {
-      label: 'Engine execution',
-      value: (
-        <span className="mg-mono" title={completion.engine_execution_meaning}>
-          {completion.engine_execution} · {completion.engines_completed ?? 'unknown'} of{' '}
-          {completion.engines_configured_total ?? 'unknown'} applicable and configured
-        </span>
-      ),
-    },
-    {
-      label: 'Overall evidence',
-      value: (
-        <span className="mg-mono" title={completion.overall_evidence_completeness_basis}>
-          {completion.overall_evidence_completeness}
-        </span>
-      ),
-    },
-    {
-      label: 'Analysis complete',
-      value: (
-        <span className="mg-mono" title={completion.analysis_complete_meaning}>
-          {completion.analysis_complete ? 'yes' : 'no'}
-        </span>
-      ),
-    },
-  ]
+const CORE_ENGINE_NAMES = new Set(['ioc', 'deobfuscator'])
+const OPTIONAL_ENGINE_NAMES = new Set(['yara', 'capa', 'attck', 'misp'])
+
+function filterEngineStates(
+  states: Record<string, string>,
+  names: Set<string>,
+): Record<string, string> {
+  return Object.fromEntries(Object.entries(states).filter(([engine]) => names.has(engine)))
+}
+
+function coreAnalysisView(completion: CompletionSummary | null | undefined) {
+  const core = completion?.core_analysis
+  const status =
+    core?.status ??
+    (completion
+      ? completion.analysis_complete
+        ? 'complete'
+        : completion.static_extraction === 'unknown' &&
+            completion.structural_validation === 'not_checked'
+          ? 'unknown'
+          : 'partial'
+      : 'unknown')
+  const label =
+    core?.label ??
+    (status === 'complete'
+      ? 'Analysis Complete'
+      : status === 'partial'
+        ? 'Analysis Incomplete'
+        : 'Analysis Unknown')
+  return {
+    status,
+    complete: core?.complete ?? completion?.analysis_complete ?? false,
+    label,
+    basis: core?.basis ?? completion?.analysis_complete_meaning ?? '',
+    engineStates: core?.engine_states ?? null,
+    enginesCompleted: core?.engines_completed ?? null,
+    enginesConfiguredTotal: core?.engines_configured_total ?? null,
+    incompleteReasons: core?.incomplete_reasons ?? [],
+  }
+}
+
+function optionalEnrichmentView(completion: CompletionSummary | null | undefined) {
+  const optional = completion?.optional_enrichment
+  return {
+    status: optional?.status ?? 'unknown',
+    complete: optional?.complete ?? false,
+    label: optional?.label ?? 'Optional Enrichment Unknown',
+    basis: optional?.basis ?? 'Optional enrichment status not recorded.',
+    engineExecution: optional?.engine_execution ?? completion?.engine_execution ?? 'unknown',
+    enginesCompleted: optional?.engines_completed ?? null,
+    enginesConfiguredTotal: optional?.engines_configured_total ?? null,
+    engineStates: optional?.engine_states ?? null,
+    enginesExcluded: optional?.engines_excluded ?? null,
+    enginesExcludedCounts: optional?.engines_excluded_counts ?? (completion?.engines_excluded ?? {}),
+    meaning:
+      optional?.engine_execution_meaning ??
+      'Optional enrichment is reported in its own denominator and never changes core analysis completeness.',
+  }
+}
+
+function optionalStatusTone(status: string): 'success' | 'info' | 'neutral' {
+  if (status === 'complete') return 'success'
+  if (status === 'partial') return 'info'
+  return 'neutral'
 }
 
 /**
- * Coverage is a separate fact from the risk score. A zero score over an
- * incomplete inspection is not a clean result, and the UI says which parts
- * were actually recorded.
+ * Coverage is a separate fact from the risk score. Core analysis completeness
+ * is shown independently from optional enrichment coverage so an unavailable
+ * optional engine never reads as a failed analysis, and successful optional
+ * findings stay visible in their own panel.
  */
 export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorkspace }) {
   const { result } = workspace
@@ -895,8 +919,22 @@ export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorksp
       : Object.keys(verdictStates).length > 0
         ? verdictStates
         : readEngineStates(security?.engine_states)
-  const engineStateText = engineStatesText(engineStates, verdicts)
-  const excludedText = excludedEnginesText(engineStates, completion?.engines_excluded)
+  const core = coreAnalysisView(completion)
+  const optional = optionalEnrichmentView(completion)
+  const coreStates = core.engineStates ?? filterEngineStates(engineStates, CORE_ENGINE_NAMES)
+  const optionalStates =
+    optional.engineStates ?? filterEngineStates(engineStates, OPTIONAL_ENGINE_NAMES)
+  const coreEnginesText = engineStatesText(
+    Object.fromEntries(
+      Object.entries(coreStates).filter(([, state]) => !EXCLUDED_ENGINE_STATES.has(state)),
+    ),
+    verdicts,
+  )
+  const optionalEnginesText = engineStatesText(optionalStates, verdicts)
+  const optionalExcludedText = excludedEnginesText(
+    optionalStates,
+    optional.enginesExcludedCounts,
+  )
   const diagnostics = result.feature_diagnostics
   const measured = numeric(diagnostics?.measured_count)
   const expected = numeric(diagnostics?.expected_count)
@@ -910,99 +948,194 @@ export function AnalysisCoveragePanel({ workspace }: { workspace: AnalysisWorksp
       ...stringList(extraction?.contract_default_value_names),
     ]),
   ]
+  const coreStatusToneValue: 'success' | 'warning' | 'neutral' =
+    core.status === 'complete' ? 'success' : core.status === 'partial' ? 'warning' : 'neutral'
+  const optionalStatusLabel = optional.label
+  const optionalExecutionText = `${
+    optional.enginesCompleted ?? 'unknown'
+  } of ${optional.enginesConfiguredTotal ?? 'unknown'} applicable and configured optional engines completed`
   return (
-    <Panel title="Evidence coverage" eyebrow="What was inspected">
-      <DefinitionList
-        items={[
-          { label: 'Analysis status', value: <span className="mg-mono">{result.status}</span> },
-          {
-            label: 'Static findings',
-            value: (
-              <span className="mg-mono">
-                {result.breakdown.length}
-                {result.static_analysis_status ? ` (${result.static_analysis_status})` : ''}
-              </span>
-            ),
-          },
-          {
-            label: 'Structural validation',
-            value: (
-              <span className="mg-mono">
-                {String(structural?.status ?? 'not recorded')}
-                {structural?.complete === true ? ' (complete)' : ''}
-              </span>
-            ),
-          },
-          {
-            label: 'Extraction',
-            value: (
-              <span className="mg-mono">
-                {String(extraction?.status ?? 'not recorded')}
-                {extractionFills.length > 0
-                  ? ` · policy-filled: ${extractionFills.join(', ')}`
-                  : ''}
-              </span>
-            ),
-          },
-          {
-            label: 'Model input',
-            value: (
-              <span className="mg-mono">
-                {measured !== null && expected !== null
-                  ? `${measured} of ${expected} measured${
-                      modelInputStatus ? ` (${modelInputStatus})` : ''
-                    }`
-                  : modelInputStatus
-                    ? `not recorded (${modelInputStatus})`
+    <div className="space-y-4">
+      <Panel
+        title="Core analysis coverage"
+        eyebrow="Evidence coverage"
+        actions={<StatusBadge tone={coreStatusToneValue}>{core.label}</StatusBadge>}
+      >
+        <DefinitionList
+          items={[
+            {
+              label: 'Workflow status',
+              value: (
+                <span
+                  className="mg-mono"
+                  title={completion?.workflow_status_meaning}
+                >
+                  {completion?.workflow_status ?? result.status}
+                </span>
+              ),
+            },
+            {
+              label: 'Core analysis',
+              value: (
+                <span className="mg-mono" title={core.basis}>
+                  {core.status}
+                  {core.incompleteReasons.length > 0
+                    ? ` · ${core.incompleteReasons.join(', ')}`
+                    : ''}
+                </span>
+              ),
+            },
+            {
+              label: 'Static findings',
+              value: (
+                <span className="mg-mono">
+                  {result.breakdown.length}
+                  {result.static_analysis_status ? ` (${result.static_analysis_status})` : ''}
+                </span>
+              ),
+            },
+            {
+              label: 'Structural validation',
+              value: (
+                <span className="mg-mono">
+                  {String(structural?.status ?? completion?.structural_validation ?? 'not recorded')}
+                  {structural?.complete === true ? ' (complete)' : ''}
+                </span>
+              ),
+            },
+            {
+              label: 'Extraction',
+              value: (
+                <span className="mg-mono">
+                  {String(extraction?.status ?? completion?.static_extraction ?? 'not recorded')}
+                  {extractionFills.length > 0
+                    ? ` · policy-filled: ${extractionFills.join(', ')}`
+                    : ''}
+                </span>
+              ),
+            },
+            {
+              label: 'Model input',
+              value: (
+                <span className="mg-mono">
+                  {measured !== null && expected !== null
+                    ? `${measured} of ${expected} measured${
+                        modelInputStatus ? ` (${modelInputStatus})` : ''
+                      }`
+                    : modelInputStatus
+                      ? `not recorded (${modelInputStatus})`
+                      : completion?.core_analysis?.model_input ?? 'not recorded'}
+                </span>
+              ),
+            },
+            {
+              label: 'ML coverage',
+              value: (
+                <span className="mg-mono" title={completion?.ml_status_meaning}>
+                  {completion?.ml_coverage ?? completion?.core_analysis?.ml_coverage ?? 'unknown'}
+                  {completion?.ml_status ? ` · ${completion.ml_status}` : ''}
+                </span>
+              ),
+            },
+            {
+              label: 'Core engines',
+              value: (
+                <span className="text-[11px] text-text-subtle">
+                  {Object.keys(coreStates).length > 0 ? coreEnginesText : 'not recorded'}
+                </span>
+              ),
+            },
+            ...(result.file_type === 'archive'
+              ? [
+                  {
+                    label: 'Member contents',
+                    value: (
+                      <span className="mg-mono">
+                        not inspected (metadata-only walk; no recursive unpacking)
+                      </span>
+                    ),
+                  },
+                ]
+              : []),
+            {
+              label: 'ML explanation',
+              value: <span className="mg-mono">{workspace.explanation_state.state}</span>,
+            },
+          ]}
+        />
+        <p className="mt-2 text-[11px] leading-relaxed text-text-subtle">
+          Core analysis covers required extraction, structural validation, ML compatibility and
+          built-in IOC/deobfuscation only. Unavailable optional engines never make core analysis
+          partial. Coverage describes what was observed, not how dangerous the file is: a zero
+          risk score over a partial inspection is not a clean result.
+        </p>
+      </Panel>
+
+      <Panel
+        title="Optional enrichment coverage"
+        eyebrow="Optional engines"
+        actions={
+          <StatusBadge tone={optionalStatusTone(optional.status)}>
+            {optionalStatusLabel}
+          </StatusBadge>
+        }
+      >
+        <DefinitionList
+          items={[
+            {
+              label: 'Optional status',
+              value: (
+                <span className="mg-mono" title={optional.basis}>
+                  {optional.status}
+                </span>
+              ),
+            },
+            {
+              label: 'Engine execution',
+              value: (
+                <span className="mg-mono" title={optional.meaning}>
+                  {optional.engineExecution} · {optionalExecutionText}
+                </span>
+              ),
+            },
+            {
+              label: 'Optional engine states',
+              value: (
+                <span className="text-[11px] text-text-subtle">
+                  {Object.keys(optionalStates).length > 0
+                    ? optionalEnginesText
                     : 'not recorded'}
-              </span>
-            ),
-          },
-          ...(result.file_type === 'archive'
-            ? [
-                {
-                  label: 'Member contents',
-                  value: (
-                    <span className="mg-mono">
-                      not inspected (metadata-only walk; no recursive unpacking)
-                    </span>
-                  ),
-                },
-              ]
-            : []),
-          {
-            label: 'ML explanation',
-            value: <span className="mg-mono">{workspace.explanation_state.state}</span>,
-          },
-          {
-            label: 'Engine states',
-            value: (
-              <span className="text-[11px] text-text-subtle">
-                {Object.keys(engineStates).length > 0 ? engineStateText : 'not recorded'}
-              </span>
-            ),
-          },
-          ...(excludedText
-            ? [
-                {
-                  label: 'Engines excluded',
-                  value: <span className="mg-mono">{excludedText}</span>,
-                },
-              ]
-            : []),
-          ...completionItems(completion),
-        ]}
-      />
-      <p className="mt-2 text-[11px] leading-relaxed text-text-subtle">
-        Coverage describes what was observed, not how dangerous the file is, and not how sure
-        the verdict is. A zero risk score over a partial inspection is not a clean result.
-        Engine execution counts only applicable and configured engines; unsupported,
-        not-applicable, unconfigured and disabled engines are listed separately, never as failures, while
-        size/resource-limit skips remain incomplete rather than successful. Feature diagnostics
-        describe the vector the routed model scored; static extraction provenance may name
-        policy-filled values outside that vector.
-      </p>
-    </Panel>
+                </span>
+              ),
+            },
+            ...(optionalExcludedText
+              ? [
+                  {
+                    label: 'Optional engines excluded',
+                    value: <span className="mg-mono">{optionalExcludedText}</span>,
+                  },
+                ]
+              : []),
+            {
+              label: 'Dependency',
+              value: (
+                <span className="text-[11px] text-text-subtle">
+                  ATT&amp;CK mapping depends on CAPA capability output; a skipped dependency is
+                  not a CAPA failure.
+                </span>
+              ),
+            },
+          ]}
+        />
+        <p className="mt-2 text-[11px] leading-relaxed text-text-subtle">
+          Optional enrichment is reported in its own denominator. Disabled, unconfigured,
+          unsupported and not-applicable engines are listed separately, never as failures;
+          unavailable engines, timeouts, errors, size/resource-limit skips and dependency skips
+          stay visible and are never counted as successful no-findings scans. Successful optional
+          findings remain visible in the Security intelligence evidence section.
+        </p>
+      </Panel>
+    </div>
   )
 }
 

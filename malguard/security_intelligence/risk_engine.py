@@ -24,6 +24,9 @@ from dataclasses import dataclass, field
 
 from malguard.common.analysis_state import (
     ANALYSIS_COMPLETE_MEANING,
+    COMPLETED_ENGINE_STATUSES,
+    derive_core_analysis,
+    derive_optional_enrichment,
     ml_coverage_state,
 )
 from malguard.common.types import MLResult, RiskResult
@@ -34,6 +37,8 @@ from malguard.security_intelligence.correlation import (
     EvidenceCorrelator,
 )
 from malguard.security_intelligence.models import (
+    CORE_ENGINE_INVENTORY,
+    OPTIONAL_ENGINE_INVENTORY,
     ConfidenceLevel,
     EngineResult,
     EngineStatus,
@@ -148,6 +153,7 @@ class ExtendedRiskEngine:
         structural: dict | None = None,
         model_state: str | None = None,
         ml_inference_status: str | None = None,
+        ml_inference_reason: str | None = None,
     ) -> ExtendedRiskAssessment:
         """Produce a full extended risk assessment.
 
@@ -273,6 +279,7 @@ class ExtendedRiskEngine:
             structural=structural,
             model_state=model_state,
             ml_inference_status=ml_inference_status,
+            ml_inference_reason=ml_inference_reason,
         )
         coverage = coverage_states["engine_execution"]
 
@@ -320,12 +327,22 @@ class ExtendedRiskEngine:
                 "but not enforced"
             )
         if coverage != "full":
-            limitations.append(
-                f"engine coverage is {coverage}: "
-                f"{coverage_states['engines_completed']} of "
-                f"{coverage_states['engines_configured_total']} applicable and "
-                "configured engines completed"
-            )
+            if coverage_states.get("core_analysis", {}).get("complete"):
+                optional_coverage = coverage_states.get("optional_enrichment", {})
+                limitations.append(
+                    "optional enrichment coverage is "
+                    f"{optional_coverage.get('status', 'unknown')}: "
+                    f"{optional_coverage.get('engines_completed', 'unknown')} of "
+                    f"{optional_coverage.get('engines_configured_total', 'unknown')} "
+                    "applicable and configured optional engines completed"
+                )
+            else:
+                limitations.append(
+                    f"engine coverage is {coverage}: "
+                    f"{coverage_states['engines_completed']} of "
+                    f"{coverage_states['engines_configured_total']} applicable and "
+                    "configured engines completed"
+                )
 
         model_advisory = bool(
             ml_result is not None
@@ -424,29 +441,16 @@ class ExtendedRiskEngine:
         structural: dict | None = None,
         model_state: str | None = None,
         ml_inference_status: str | None = None,
+        ml_inference_reason: str | None = None,
     ) -> dict:
         """Report each coverage dimension separately and honestly.
 
-        Counting only engines that produced evidence used to make a run with
-        one of five engines completed look "full". Execution coverage is
-        therefore computed over the applicable engines that were actually
-        candidates to run: unsupported, not-applicable, unconfigured and
-        disabled slots are named separately, not counted as incomplete work.
-        When ``file_type`` is supplied, the denominator is that format's
-        inventory; an applicable engine that did not run appears as
-        ``not_run`` rather than disappearing.
-
-        ``full`` means exactly *all* applicable and configured engines
-        completed. A 4-of-5 run is ``partial``; the former 80% threshold hid
-        the missing fifth behind a label that read like total coverage.
+        The legacy mixed engine-execution fields remain for compatibility.
+        Authoritative completeness is split between ``core_analysis`` (required
+        built-in work) and ``optional_enrichment`` (YARA, CAPA, MISP and the
+        dependent ATT&CK mapping), each with its own denominator.
         """
-        completed_statuses = {
-            EngineStatus.COMPLETED_WITH_FINDINGS.value,
-            EngineStatus.COMPLETED_NO_FINDINGS.value,
-        }
-        # Unsupported, not-applicable, unconfigured and disabled engines are not
-        # failures and were never candidates to complete. Counting them in the
-        # denominator made "2 of 5" out of two applicable engines that both ran.
+        completed_statuses = COMPLETED_ENGINE_STATUSES
         excluded_statuses = {
             EngineStatus.UNSUPPORTED_INPUT.value,
             EngineStatus.NOT_APPLICABLE.value,
@@ -543,6 +547,44 @@ class ExtendedRiskEngine:
         elif ml_coverage == "unknown" and model_state == "withheld":
             ml_coverage = "withheld"
 
+        # Core and optional engines are partitioned using the format inventory,
+        # never a mixed denominator.
+        if file_type is not None:
+            inventory = applicable_engines(file_type)
+            core_states = {
+                name: engine_states.get(name, EngineStatus.NOT_RUN.value)
+                for name in inventory
+                if name in CORE_ENGINE_INVENTORY
+            }
+            optional_states = {
+                name: engine_states.get(name, EngineStatus.NOT_RUN.value)
+                for name in inventory
+                if name in OPTIONAL_ENGINE_INVENTORY
+            }
+        else:
+            core_states = {
+                name: status
+                for name, status in engine_states.items()
+                if name in CORE_ENGINE_INVENTORY
+            }
+            optional_states = {
+                name: status
+                for name, status in engine_states.items()
+                if name in OPTIONAL_ENGINE_INVENTORY
+            }
+        core_analysis = derive_core_analysis(
+            extraction_status=extraction_status,
+            model_input_status=model_input_state,
+            structural_status=structural_status,
+            ml_coverage=ml_coverage,
+            ml_status=ml_inference_status,
+            ml_reason=ml_inference_reason,
+            core_engine_states=core_states,
+            file_type=file_type,
+        )
+        optional_enrichment = derive_optional_enrichment(optional_states)
+
+        is_archive = str(file_type or "").strip().lower() == "archive"
         if (
             engine_state == "full"
             and extraction_status == "complete"
@@ -558,25 +600,21 @@ class ExtendedRiskEngine:
             overall = "unknown"
         else:
             overall = "partial"
-
-        analysis_complete = bool(
-            engine_state == "full"
-            and extraction_status == "complete"
-            and structural_status == "validated"
-        )
         basis = (
             f"engine execution {engine_state} ({completed}/{configured_total} "
             f"applicable and configured); static extraction {extraction_status}; "
-            f"structural validation {structural_status}; ML {ml_coverage}"
+            f"structural validation {structural_status}; ML {ml_coverage}; "
+            f"core analysis {core_analysis['status']}; optional enrichment "
+            f"{optional_enrichment['status']}"
         )
-        if str(file_type or "").strip().lower() == "archive":
+        if is_archive:
             # Archive inspection is a bounded metadata walk; member payloads
             # are not recursively unpacked or scanned as members. That scope
             # cannot be promoted to complete inspection coverage.
             basis += "; archive member contents not inspected (metadata-only walk)"
             if overall == "complete":
                 overall = "partial"
-            analysis_complete = False
+        analysis_complete = bool(core_analysis["complete"])
 
         return {
             "engine_execution": engine_state,
@@ -594,6 +632,8 @@ class ExtendedRiskEngine:
                 "denominator and reported separately; size/resource-limit "
                 "skips remain in the denominator and are not counted as completed"
             ),
+            "core_analysis": core_analysis,
+            "optional_enrichment": optional_enrichment,
             "evidence_collection": evidence_state,
             "static_extraction": extraction_status,
             "structural_validation": structural_status,

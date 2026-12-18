@@ -351,6 +351,7 @@ def _known_file_types() -> tuple[str, ...]:
 
 def _to_history_item(analysis_id: str, result: AnalysisResult) -> HistoryItemSchema:
     ml = result.ml_result
+    summary = result.core_analysis_summary or {}
     return HistoryItemSchema(
         analysis_id=analysis_id,
         file_name=result.file_name,
@@ -371,6 +372,11 @@ def _to_history_item(analysis_id: str, result: AnalysisResult) -> HistoryItemSch
         started_at=result.started_at.isoformat(),
         completed_at=result.completed_at.isoformat() if result.completed_at else None,
         error=result.error,
+        analysis_complete=summary.get("analysis_complete"),
+        core_analysis_status=summary.get("core_analysis_status"),
+        core_analysis_label=summary.get("core_analysis_label"),
+        optional_enrichment_status=summary.get("optional_enrichment_status"),
+        optional_enrichment_label=summary.get("optional_enrichment_label"),
         detail_url=f"/api/v1/analyze/{analysis_id}",
     )
 

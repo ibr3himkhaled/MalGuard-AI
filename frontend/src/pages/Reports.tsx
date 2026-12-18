@@ -246,6 +246,7 @@ export function HistoryList({ variant }: { variant: 'reports' | 'history' }) {
                         <TableHead className="sticky top-0 z-20 bg-background/80">File name</TableHead>
                         <TableHead className="sticky top-0 z-20 bg-background/80">Hash</TableHead>
                         <TableHead className="sticky top-0 z-20 bg-background/80">Verdict</TableHead>
+                        <TableHead className="sticky top-0 z-20 bg-background/80">Core analysis</TableHead>
                         <TableHead className="sticky top-0 z-20 bg-background/80">Risk score</TableHead>
                         <TableHead className="sticky top-0 z-20 bg-background/80">Date</TableHead>
                         <TableHead className="sticky top-0 z-20 bg-background/80">Actions</TableHead>
@@ -271,6 +272,24 @@ export function HistoryList({ variant }: { variant: 'reports' | 'history' }) {
                             <StatusBadge tone={toneForVerdict(item.verdict)}>
                               {verdictLabel(item.verdict)}
                             </StatusBadge>
+                          </TableCell>
+                          <TableCell>
+                            {item.core_analysis_label ? (
+                              <div className="space-y-1">
+                                <StatusBadge
+                                  tone={item.analysis_complete ? 'success' : 'neutral'}
+                                >
+                                  {item.core_analysis_label}
+                                </StatusBadge>
+                                {item.optional_enrichment_label && (
+                                  <div className="text-[10.5px] text-text-subtle">
+                                    {item.optional_enrichment_label}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-text-subtle">Not recorded</span>
+                            )}
                           </TableCell>
                           <TableCell>
                             {item.is_scored && item.risk_score !== null ? (

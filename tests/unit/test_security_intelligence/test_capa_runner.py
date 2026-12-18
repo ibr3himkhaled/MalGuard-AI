@@ -215,9 +215,16 @@ def test_capa_result_serialization_redacts_host_paths():
     assert result.to_dict()["file_path"] == "upload.exe"
 
 
-def test_capa_missing_sample_error_does_not_disclose_path(tmp_path):
+def test_capa_missing_sample_error_does_not_disclose_path(tmp_path, monkeypatch):
     missing = tmp_path / "private" / "sample.exe"
     runner = CapaRunner(capa_binary=__file__, rules_dir=None)
+    monkeypatch.setattr(
+        runner,
+        "is_available",
+        lambda: (_ for _ in ()).throw(
+            AssertionError("CAPA availability must not mask a missing sample")
+        ),
+    )
 
     result = runner.run(str(missing), "pe")
 

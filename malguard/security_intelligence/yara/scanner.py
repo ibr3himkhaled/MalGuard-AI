@@ -223,7 +223,15 @@ class YaraScanner:
             return True
 
     def is_available(self) -> bool:
-        return self.engine.is_available()
+        is_available = getattr(self.engine, "is_available", None)
+        if not callable(is_available):
+            # Test doubles that predate the availability probe keep the old
+            # assumption that a supplied engine object can be asked to scan.
+            return True
+        try:
+            return bool(is_available())
+        except Exception:  # noqa: BLE001 - broken optional probe is unavailable
+            return False
 
     def scan(
         self,
@@ -254,6 +262,34 @@ class YaraScanner:
                     "limitations": [
                         "YARA disabled by configuration; no signature scan performed"
                     ],
+                    "matches": [],
+                    "errors": [],
+                },
+                "evidence": [],
+            }
+
+        is_available = getattr(self.engine, "is_available", None)
+        available = True
+        if callable(is_available):
+            try:
+                available = bool(is_available())
+            except Exception:  # noqa: BLE001 - broken optional probe is unavailable
+                available = False
+        if not available:
+            return {
+                "result": {
+                    "engine": "yara",
+                    "engine_type": getattr(
+                        self.engine,
+                        "engine_type",
+                        YaraEngineType.UNAVAILABLE.value,
+                    ),
+                    "status": EngineStatus.EXTERNAL_SERVICE_UNAVAILABLE.value,
+                    "error": "YARA engine not installed: install yara-python or yara-x",
+                    "limitations": [
+                        "YARA scanning unavailable; no signature-based detection performed"
+                    ],
+                    "file_sha256": file_sha256,
                     "matches": [],
                     "errors": [],
                 },
