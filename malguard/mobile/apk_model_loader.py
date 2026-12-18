@@ -1,10 +1,10 @@
 """APK model loader for v0.3.0.
 
-Loads the experimental APK candidate v0.3.0 artifact with hash verification,
+Loads the reviewed APK candidate v0.3.0 artifact with hash verification,
 reads its sidecar, validates feature dimensions, and exposes a ready-to-score
-model handle. The artifact is kept isolated from the production model registry:
-it is never registered in the production model directory and is served for APK
-uploads only, through the dedicated ``apk`` capability contract.
+model handle. The artifact lives in ``models/`` alongside the other deployed
+artifacts, but stays outside the generic model registry: it is validated and
+served only through the dedicated ``apk`` adapter/service.
 """
 
 from __future__ import annotations
@@ -52,10 +52,8 @@ if getattr(sys, "frozen", False):
 else:
     _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 
-#: Default location of the active experimental APK candidate artifacts.
-DEFAULT_ARTIFACT_DIR = _PACKAGE_ROOT / "experiments"
-#: Preserved originals, used as a fallback when the active copies are absent.
-PRESERVED_ARTIFACT_DIR = _PACKAGE_ROOT / "experiments" / "apk_candidate" / "v030"
+#: Default location of the active APK candidate artifacts in models/.
+DEFAULT_ARTIFACT_DIR = _PACKAGE_ROOT / "models"
 
 #: Default LAMDA vocabulary path (used to map removed feature names to indices).
 DEFAULT_VOCABULARY_PATH = (
@@ -197,9 +195,7 @@ def load_v030_model(
     ----------
     artifact_dir : Path | None
         Directory containing the artifact and sidecar. When omitted, the
-        active artifacts in ``experiments/`` are preferred and the preserved
-        originals in ``experiments/apk_candidate/v030/`` are used as a
-        fallback.
+        active artifacts in ``models/`` are used.
     artifact_name : str
         Filename of the joblib artifact.
     sidecar_name : str
@@ -219,7 +215,7 @@ def load_v030_model(
     if artifact_dir is not None:
         candidates = [artifact_dir]
     else:
-        candidates = [DEFAULT_ARTIFACT_DIR, PRESERVED_ARTIFACT_DIR]
+        candidates = [DEFAULT_ARTIFACT_DIR]
 
     root = None
     for candidate in candidates:

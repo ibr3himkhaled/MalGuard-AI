@@ -4,9 +4,9 @@ Ties together the model loader and feature adapter to provide a complete
 inference path: APK file -> static feature extraction -> 4,556-dim CSR
 matrix -> v0.3.0 XGBoost prediction -> structured result.
 
-The model is experimental and active: it is never the production default and
-is never registered in the production model directory. It is served for APK
-uploads through the dedicated ``apk`` capability contract, and only there.
+The model is experimental and active. It lives in ``models/`` but stays outside
+the generic registry and is served for APK uploads through the dedicated
+``apk`` capability contract, and only there.
 """
 
 from __future__ import annotations

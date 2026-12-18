@@ -1,12 +1,12 @@
 """Central discovery of the dedicated APK candidate.
 
-The APK v0.3.0 artifact is staged in ``experiments/`` (or, for a promoted
-deployment, in the production model directory).  It is not a generic registry
-model: it is a raw XGBoost ``Booster`` with 4,556 duplicated LAMDA feature names
-and must be scored from a CSR matrix.  This module keeps that dedicated loader
-but presents the candidate to :class:`~malguard.ml.model_selection.ModelSelectionManager`
-as a normal, evidence-backed candidate, so route selection is central instead of
-hardcoded in the executor.
+The APK v0.3.0 artifact lives in the production model directory
+(``models/``). It is not a generic registry model: it is a raw XGBoost
+``Booster`` with 4,556 duplicated LAMDA feature names and must be scored from a
+CSR matrix. This module keeps that dedicated loader but presents the candidate
+to :class:`~malguard.ml.model_selection.ModelSelectionManager` as a normal,
+evidence-backed candidate, so route selection is central instead of hardcoded
+in the executor.
 
 Nothing here mutates an artifact or a sidecar.  The provenance block is derived
 from the reviewed sidecar's own recorded facts and the artifact's actual digest;
@@ -33,23 +33,11 @@ def _sha256_file(path: Path) -> str | None:
 
 
 def candidate_directories(model_dir: Path | str | None = None) -> tuple[Path, ...]:
-    """Where an APK candidate sidecar/artifact may live, most-specific first."""
+    """Return the production model directory when it exists."""
     from config.settings import settings
 
     base = Path(model_dir or settings.model_path)
-    directories: list[Path] = [base]
-    try:
-        from malguard.ml.registry.model_registry import resolve_experimental_root
-
-        experimental = resolve_experimental_root(base)
-    except (OSError, ValueError):
-        experimental = None
-    if experimental is not None:
-        directories.extend([experimental, experimental / "apk_candidate" / "v030"])
-    # The historical loader also searches the source-tree experiments directory.
-    root = Path(__file__).resolve().parents[2]
-    directories.extend([root / "experiments", root / "experiments" / "apk_candidate" / "v030"])
-    return tuple(dict.fromkeys(path for path in directories if path.is_dir()))
+    return (base,) if base.is_dir() else ()
 
 
 def _read_sidecar(path: Path) -> dict[str, Any] | None:

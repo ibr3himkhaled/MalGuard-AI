@@ -204,8 +204,12 @@ def _blocked_routes() -> dict[str, str]:
 
 
 def _load_sidecars(model_dir: Path) -> list[tuple[Path, dict[str, Any]]]:
+    from malguard.ml.discovery import is_sidecar_name
+
     found: list[tuple[Path, dict[str, Any]]] = []
     for path in sorted(model_dir.glob("*.json")):
+        if not is_sidecar_name(path):
+            continue
         try:
             meta = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
@@ -295,9 +299,9 @@ def build_matrix(
         else tuple(dict.fromkeys((*PRODUCTION_ROUTES, *manager.discover_routes())))
     )
     sidecars = _load_sidecars(base)
-    # The reviewed APK and PowerShell pairs may live outside the production
-    # model directory (``experiments/``). Report them in the same matrix without
-    # copying an artifact into ``models/``; skip one already registered.
+    # The reviewed APK and PowerShell pairs are dedicated candidates in
+    # ``models/`` discovered by their own adapters, not generic sidecars.
+    # Add them to the same matrix; skip one already registered.
     from malguard.ml.apk_candidate import discover_apk_candidates
     from malguard.ml.powershell_candidate import discover_powershell_candidates
 

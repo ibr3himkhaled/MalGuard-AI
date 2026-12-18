@@ -268,6 +268,9 @@ class TestDiscoveryRules:
         # Contains ``-v1`` rather than ``_v1``: the separator must be an underscore.
         assert not is_sidecar_name(Path("arm-v1_0_0.json"))
         assert not is_sidecar_name(Path("paired-control-vs-v1_0_0.json"))
+        # Dedicated APK/PowerShell pairs are validated by their adapters.
+        assert not is_sidecar_name(Path("apk_candidate_v0.3.0.json"))
+        assert not is_sidecar_name(Path("powershell_candidate_v0.1.0.sidecar.json"))
         # Underscores and multi-part versions are legal in a real model name; the
         # first version of this rule excluded the repository's only PE sidecar.
         assert is_sidecar_name(Path("win32_candidate_v0.1.0.json"))

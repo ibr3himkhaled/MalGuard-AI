@@ -62,9 +62,13 @@ datas: list[tuple[str, str]] = [
     (data(f"{APK}/sources/feature_mapping.csv"), f"{APK}/sources"),
     (data(f"{APK}/sources/vocabulary_selected.txt"), f"{APK}/sources"),
     (data(f"{APK}/sources/SmallCasePScoutPermApiDict.json"), f"{APK}/sources"),
-    (data("experiments/apk_candidate/v030"), "experiments/apk_candidate/v030"),
-    # Experimental script inference artifact (36 MB, not in models/).
-    (data("experiments/exp-009-script-model"), "experiments/exp-009-script-model"),
+    # Dedicated APK and PowerShell candidates live in models/ with the rest of
+    # the deployed model artifacts. APK runtime assets (active v0.3.0 artifact,
+    # vocabulary, mapping, jar) are bundled under their existing paths.
+    (data("models/apk_candidate_v0.3.0.joblib"), "models"),
+    (data("models/apk_candidate_v0.3.0.json"), "models"),
+    (data("models/powershell_candidate_v0.1.0.joblib"), "models"),
+    (data("models/powershell_candidate_v0.1.0.sidecar.json"), "models"),
     # ATT&CK STIX dataset (52 MB), a runtime dependency of the coverage API.
     (data(f"{CAPA}/enterprise-attack.json"), CAPA),
 ]

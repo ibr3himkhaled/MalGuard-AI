@@ -93,9 +93,10 @@ Results are written next to the artifacts as `verify-result.json`,
   `models\random_forest_v1.0.joblib` on first launch and deletes the archive.
   The model's sidecar digest still matches, because expansion is lossless.
 - APK runtime assets: apktool jar (2.9.3 and 3.0.3), the active
-  `apk_candidate_v0.3.0` artifact and sidecar, LAMDA vocabulary/feature
-  mapping, and the extractor/vectorizer modules.
-- The PowerShell script candidate (`experiments/exp-009-script-model`).
+  `apk_candidate_v0.3.0` artifact and sidecar in `models\`, LAMDA
+  vocabulary/feature mapping, and the extractor/vectorizer modules.
+- The PowerShell script candidate (`models\powershell_candidate_v0.1.0.joblib`
+  and its sidecar).
 - The ATT&CK STIX dataset (`enterprise-attack.json`, ~52 MB).
 - `libmagic` (`libmagic.dll` + `magic.mgc`) and the `signify`/`mscerts`
   Authenticode trust data.

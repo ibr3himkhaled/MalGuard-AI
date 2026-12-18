@@ -215,6 +215,10 @@ blob-report/
 !/models/
 /models/*
 !/models/route_selections.json
+!/models/apk_candidate_v0.3.0.json
+!/models/apk_candidate_v0.3.0.joblib
+!/models/powershell_candidate_v0.1.0.joblib
+!/models/powershell_candidate_v0.1.0.sidecar.json
 !/models/docm_ooxml_lightgbm_unified_candidate_v1.0.0.json
 !/models/docm_ooxml_lightgbm_unified_candidate_v1.0.0.joblib
 !/models/docx_ooxml_lightgbm_unified_candidate_v1.0.0.json
@@ -256,8 +260,5 @@ blob-report/
 !/models/zip_random_forest_unified_candidate_v1.0.0.json
 !/models/zip_random_forest_unified_candidate_v1.0.0.joblib
 
-# Active APK candidate (reviewed profile) stays in experiments/ where the
-# dedicated loader expects it; the PowerShell pair is already tracked there
-# (exp-009-script-model.joblib + sidecar).
-!/experiments/apk_candidate_v0.3.0.json
-!/experiments/apk_candidate_v0.3.0.joblib
+# Active APK and PowerShell dedicated candidates live in models/ alongside the
+# registry models; their files are covered by the exact exceptions above.

@@ -1,6 +1,5 @@
 # Published model artifacts are hash-pinned byte-for-byte; never normalize EOL.
 models/* -text
-experiments/apk_candidate_v0.3.0.* -text
 
 # Control fixtures are hashed byte-for-byte; never normalize their line endings.
 tests/fixtures/scripts/* -text

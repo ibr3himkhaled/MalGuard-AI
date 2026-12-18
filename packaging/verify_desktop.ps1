@@ -32,9 +32,11 @@ foreach ($relative in @(
     'mscerts\authroot.stl',
     'magic\libmagic\libmagic.dll',
     'magic\libmagic\magic.mgc',
-    'experiments\apk_candidate\v030\apk_candidate_v0.3.0.joblib',
+    'models\apk_candidate_v0.3.0.joblib',
+    'models\apk_candidate_v0.3.0.json',
     'experiments\apk_lamda_parity\tools\apktool.jar',
-    'experiments\exp-009-script-model\powershell_candidate_v0.1.0.joblib',
+    'models\powershell_candidate_v0.1.0.joblib',
+    'models\powershell_candidate_v0.1.0.sidecar.json',
     'experiments\security_intelligence\operational_verification\enterprise-attack.json'
 )) {
     Check "bundle $relative" (Test-Path (Join-Path $Internal $relative)) ''
