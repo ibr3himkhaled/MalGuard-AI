@@ -195,7 +195,14 @@ def validate_elf_structure(
     # a header claim, not a trust decision: an image whose entry point is outside
     # every executable PT_LOAD cannot be run as described, which means the file
     # and its own header disagree.
-    if e_type in (2, 3) and e_phnum:
+    #
+    # A zero entry point is skipped rather than tested. ET_DYN covers both
+    # position-independent executables, which do have an entry point, and shared
+    # objects, which do not: their e_entry is 0 by definition. Limiting the check
+    # to ET_EXEC instead would stop checking PIE executables, which are the
+    # common case on Linux today, so the exemption follows the value that means
+    # "no entry point" rather than the file type that usually carries it.
+    if e_type in (2, 3) and e_phnum and e_entry:
         executable_ranges: list[tuple[int, int]] = []
         for index in range(e_phnum):
             offset = e_phoff + index * e_phentsize

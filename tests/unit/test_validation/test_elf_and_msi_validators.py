@@ -151,3 +151,94 @@ def test_a_non_compound_file_is_invalid(tmp_path: Path) -> None:
 
     assert result.status is StructuralStatus.INVALID
     assert [check.name for check in result.checks if not check.passed] == ["cfb_signature"]
+
+
+# --- The entry-point check applies to executables, not to shared objects -----
+
+
+def test_a_shared_object_with_no_entry_point_validates(tmp_path: Path) -> None:
+    """ET_DYN with e_entry 0 is a shared object, not a broken executable.
+
+    Every .so in the world has a zero entry point. The validator used to require
+    the entry point to fall inside an executable PT_LOAD for both ET_EXEC and
+    ET_DYN, which judged every shared object invalid.
+    """
+    result = validate_elf_structure(
+        _write(tmp_path, "lib.so", _elf(e_type=3, entry=0))
+    )
+
+    assert result.status is StructuralStatus.VALIDATED
+    assert not [check for check in result.checks if check.name == "elf_entry"]
+
+
+def test_a_position_independent_executable_still_has_its_entry_checked(
+    tmp_path: Path,
+) -> None:
+    """ET_DYN with a real entry point is a PIE, and the check still applies."""
+    result = validate_elf_structure(
+        _write(tmp_path, "pie.elf", _elf(e_type=3, entry=0x400100))
+    )
+
+    assert result.status is StructuralStatus.VALIDATED
+    assert any(check.name == "elf_entry" for check in result.checks)
+
+
+def test_an_executable_whose_entry_point_is_outside_its_segments_is_invalid(
+    tmp_path: Path,
+) -> None:
+    """The claim this check exists for: header and segments disagree."""
+    result = validate_elf_structure(
+        _write(tmp_path, "bad.elf", _elf(e_type=2, entry=0x900000))
+    )
+
+    assert result.status is StructuralStatus.INVALID
+    entry = next(check for check in result.checks if check.name == "elf_entry")
+    assert not entry.passed
+    assert "outside every executable" in entry.evidence
+
+
+def _compile(source: str, output: Path, *flags: str) -> Path | None:
+    """Build a real binary when a compiler is present, so the check meets reality."""
+    import shutil
+    import subprocess
+
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc is None:
+        return None
+    source_path = output.with_suffix(".c")
+    source_path.write_text(source, encoding="utf-8")
+    built = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [cc, *flags, str(source_path), "-o", str(output)],
+        capture_output=True,
+        check=False,
+    )
+    return output if built.returncode == 0 else None
+
+
+MAIN_C = "int main(void) { return 0; }\n"
+LIB_C = "int mg_answer(void) { return 42; }\n"
+
+
+def test_a_real_dynamically_linked_executable_validates(tmp_path: Path) -> None:
+    binary = _compile(MAIN_C, tmp_path / "real-exe")
+    if binary is None:
+        import pytest
+
+        pytest.skip("no C compiler in this environment")
+
+    result = validate_elf_structure(binary)
+
+    assert result.status is StructuralStatus.VALIDATED, [c.evidence for c in result.checks]
+
+
+def test_a_real_shared_object_validates(tmp_path: Path) -> None:
+    """The defect this test was written for: a genuine .so was judged invalid."""
+    library = _compile(LIB_C, tmp_path / "libreal.so", "-shared", "-fPIC")
+    if library is None:
+        import pytest
+
+        pytest.skip("no C compiler in this environment")
+
+    result = validate_elf_structure(library)
+
+    assert result.status is StructuralStatus.VALIDATED, [c.evidence for c in result.checks]
