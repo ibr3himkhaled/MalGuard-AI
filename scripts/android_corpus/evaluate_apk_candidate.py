@@ -29,12 +29,12 @@ import joblib
 import numpy as np
 import xgboost as xgb
 
-# Add src to path
-_SRC = Path(__file__).resolve().parents[2] / "src"
-if str(_SRC) not in sys.path:
-    sys.path.insert(0, str(_SRC))
+# Ensure the repo root is importable when run as a script.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
-from mobile.apk_feature_adapter import (  # noqa: E402  # isort:skip
+from malguard.mobile.apk_feature_adapter import (  # noqa: E402  # isort:skip
     ApkFeatureAdapter,
     EXPECTED_V030_FEATURES,
 )

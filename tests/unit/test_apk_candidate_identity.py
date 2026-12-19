@@ -86,7 +86,7 @@ def test_the_loaded_handle_reports_the_candidate_name_and_keeps_the_artifact_lab
 def test_the_worker_refuses_a_loaded_candidate_that_differs_from_the_selection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import mobile.apk_model_loader as loader
+    import malguard.mobile.apk_model_loader as loader
 
     handle = loader.ApkModelHandle(
         model=object(),

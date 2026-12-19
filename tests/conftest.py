@@ -7,16 +7,9 @@ import json
 import os
 import sqlite3
 import struct
-import sys
 import time
 from pathlib import Path
 from typing import Any, Generator
-
-# Add src directory to Python path for module imports
-REPO_ROOT = Path(__file__).resolve().parents[1]
-SRC_ROOT = REPO_ROOT / "src"
-if str(SRC_ROOT) not in sys.path:
-    sys.path.insert(0, str(SRC_ROOT))
 
 # Force legacy Jinja templates for tests that check rendered HTML
 os.environ.setdefault("MALGUARD_FRONTEND_LEGACY", "1")

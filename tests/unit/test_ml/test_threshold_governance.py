@@ -535,7 +535,7 @@ def test_a_bare_dedicated_service_result_is_made_advisory_by_its_sidecar() -> No
 
 
 def test_the_apk_result_carries_its_verified_sidecar_to_the_boundary() -> None:
-    from mobile.apk_inference import ApkInferenceResult
+    from malguard.mobile.apk_inference import ApkInferenceResult
 
     sidecar = {"is_active": True, "experimental": True, "threshold": 0.25}
     result = ApkInferenceResult(

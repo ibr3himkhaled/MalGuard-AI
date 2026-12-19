@@ -289,10 +289,11 @@ class ScriptEngineEvaluator:
     def run_inference_on_pending(self) -> None:
         """Run inference on samples with pending_inference status."""
         import sys
-        sys.path.insert(0, os.path.abspath('src'))
         import tempfile
         from pathlib import Path
-        from mobile.script_inference import ScriptInferenceService
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        from malguard.mobile.script_inference import ScriptInferenceService
 
         svc = ScriptInferenceService()
         pending = [s for s in self.samples if s.processing_status == 'pending_inference']

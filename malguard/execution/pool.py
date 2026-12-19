@@ -437,10 +437,9 @@ class WorkerPool:
             cwd = Path(os.environ.get("MALGUARD_WORKER_CWD", repo_root))
         else:
             repo_root = REPO_ROOT
-            src_root = str(REPO_ROOT / "src")
             # Never inherit an arbitrary PYTHONPATH from the API environment.
             # The worker imports only this checkout and its installed packages.
-            env["PYTHONPATH"] = os.pathsep.join([str(repo_root), src_root])
+            env["PYTHONPATH"] = str(repo_root)
             cwd = REPO_ROOT
         # Popen[bytes] rather than bare Popen: the unparameterised form defaults
         # its streams to Any-ish types that will not match write_frame's

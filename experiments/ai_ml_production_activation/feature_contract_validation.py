@@ -8,10 +8,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, r"D:\MalGuard")
-sys.path.insert(0, r"D:\MalGuard\src")
-
 import malguard.mobile.script_inference as sc  # noqa: E402
-from src.mobile import apk_model_loader as apk  # noqa: E402
+from malguard.mobile import apk_model_loader as apk  # noqa: E402
 
 ACTDIR = Path(r"D:\MalGuard\experiments\ai_ml_production_activation")
 results = []

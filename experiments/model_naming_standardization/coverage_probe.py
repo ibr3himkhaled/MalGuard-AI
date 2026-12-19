@@ -9,7 +9,6 @@ import json
 import sys
 
 sys.path.insert(0, r"D:\MalGuard")
-sys.path.insert(0, r"D:\MalGuard\src")
 
 from malguard.ml.inference import InferenceService
 from malguard.ml.universal_schema import FEATURE_NAMES as UNIV
@@ -56,7 +55,7 @@ rows["route(pe AMD64)"] = pe_probe(34404, 0)
 rows["route(pe managed)"] = pe_probe(332, 5)
 
 # dedicated services
-from src.mobile.apk_model_loader import load_v030_model  # noqa: E402
+from malguard.mobile.apk_model_loader import load_v030_model  # noqa: E402
 h = load_v030_model()
 rows["apk_dedicated"] = {"artifact": h.artifact_path.name, "threshold": h.threshold,
                          "sidecar": {k: h.sidecar.get(k) for k in ("name", "version", "is_active")}}

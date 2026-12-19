@@ -25,7 +25,6 @@ import csv
 import hashlib
 import json
 import os
-import sys
 import tempfile
 import time
 from dataclasses import dataclass
@@ -34,11 +33,6 @@ from pathlib import Path
 from typing import Any
 
 import requests
-
-# Add src to path for APK inference integration
-_SRC = Path(__file__).resolve().parents[2] / "src"
-if str(_SRC) not in sys.path:
-    sys.path.insert(0, str(_SRC))
 
 CORPUS_DIR = Path("E:/MalGuard_External/android/validation_corpus_v1")
 MALWARE_DIR = CORPUS_DIR / "malware"

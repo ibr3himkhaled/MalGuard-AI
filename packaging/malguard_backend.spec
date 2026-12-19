@@ -19,8 +19,6 @@ from PyInstaller.utils.hooks import (
 REPO_ROOT = Path(SPECPATH).resolve().parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-if str(REPO_ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "src"))
 
 
 def modules(package: str) -> list[str]:
@@ -51,7 +49,6 @@ datas: list[tuple[str, str]] = [
     (data("malguard/db/migrations"), "malguard/db/migrations"),
     (data("malguard/report/fonts"), "malguard/report/fonts"),
     (data("frontend/dist"), "frontend/dist"),
-    (data("src/mobile/apktool_3.0.3.jar"), "src/mobile"),
     # APK inference assets (active v0.3.0 artifact, vocabulary, mapping, jar).
     (data(f"{APK}/__init__.py"), APK),
     (data(f"{APK}/tools/apktool.jar"), f"{APK}/tools"),
@@ -117,7 +114,6 @@ for _optional in ("yara", "yara_x", "pymisp"):
 hiddenimports = (
     modules("malguard")
     + modules("config")
-    + modules("mobile")
     + modules("experiments.apk_lamda_parity")
     # scipy._external is a namespace package, so collect_submodules("scipy")
     # misses it; its numpy/__init__ also imports linalg/fft through __import__().
@@ -154,7 +150,6 @@ a = Analysis(
     [str(REPO_ROOT / "packaging" / "backend_entry.py")],
     pathex=[
         str(REPO_ROOT),
-        str(REPO_ROOT / "src"),
         str(REPO_ROOT / "experiments" / "apk_lamda_parity" / "sources"),
     ],
     binaries=binaries,

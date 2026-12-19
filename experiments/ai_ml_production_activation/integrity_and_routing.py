@@ -55,7 +55,7 @@ for r in rows:
     print(" ", r["model"], "| active:", r["is_active"], "| bound:", r["hash_bound"], "|", r["status"])
 
 # --- dedicated serving paths still hash-verified ---
-from src.mobile.apk_model_loader import load_v030_model  # noqa: E402
+from malguard.mobile.apk_model_loader import load_v030_model  # noqa: E402
 from malguard.mobile.script_inference import _load_script_model  # noqa: E402
 
 apk_ok = False

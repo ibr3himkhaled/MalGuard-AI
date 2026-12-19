@@ -24,8 +24,6 @@ import pytest
 REPO = Path(__file__).resolve().parents[3]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
-if str(REPO / "src") not in sys.path:
-    sys.path.insert(0, str(REPO / "src"))
 
 from malguard.analyzers.pe.analyzer import PEAnalyzer  # noqa: E402
 from malguard.core.analyzer_router import analyzer_router  # noqa: E402

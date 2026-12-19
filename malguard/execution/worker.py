@@ -335,14 +335,8 @@ def _apk_result(
     must have. When it is absent, the APK model is withheld instead of falling
     back to a hardcoded candidate.
     """
-    import sys
-
-    if not getattr(sys, "frozen", False):
-        src = str(Path(__file__).resolve().parents[2] / "src")
-        if src not in sys.path:
-            sys.path.insert(0, src)
-    from mobile.apk_inference import ApkInferenceService
-    from mobile.apk_model_loader import ApkModelLoadError, load_v030_model
+    from malguard.mobile.apk_inference import ApkInferenceService
+    from malguard.mobile.apk_model_loader import ApkModelLoadError, load_v030_model
 
     if not path.is_file():
         raise FileNotFoundError(f"upload no longer exists: {path.name}")

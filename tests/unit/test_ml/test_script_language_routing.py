@@ -17,12 +17,11 @@ import pytest
 
 from tests.conftest import requires_model_artifacts
 
-sys.path.insert(0, "src")
 sys.path.insert(0, ".")
 
 try:
     from malguard.ml.script_features import detect_script_type
-    from mobile.script_inference import (
+    from malguard.mobile.script_inference import (
         RESULT_COMPLETED,
         RESULT_INCONCLUSIVE,
         RESULT_LIKELY_BENIGN,

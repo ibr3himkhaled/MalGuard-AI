@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from scipy.sparse import csr_matrix
@@ -26,13 +26,24 @@ EXPECTED_ORIGINAL_FEATURES = 4561
 EXPECTED_V030_FEATURES = 4556
 
 #: Resolved package root for importing the experimental extractor.
-_PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+if getattr(sys, "frozen", False):
+    _PACKAGE_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+else:
+    _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 if str(_PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(_PACKAGE_ROOT))
 
-from experiments.apk_lamda_parity.extractors.apktool_lamda_extractor import (  # noqa: E402  # noqa: E402
-    ApktoolFeatureResult,
-    ApktoolLamdaExtractor,
+if TYPE_CHECKING:
+    from experiments.apk_lamda_parity.extractors.apktool_lamda_extractor import (
+        ApktoolFeatureResult,
+        ApktoolLamdaExtractor,
+    )
+
+#: Stated when the experimental extractor is not installed in this build.
+_UNAVAILABLE_PACKAGE = (
+    "APK feature extraction is unavailable in this build: the LAMDA extractor "
+    "(experiments.apk_lamda_parity) is not installed, so APK features cannot "
+    "be extracted and no APK verdict can be produced"
 )
 
 
@@ -64,13 +75,47 @@ class ApkFeatureAdapter:
     def extractor(self) -> ApktoolLamdaExtractor:
         """Lazily construct the ApktoolLamdaExtractor."""
         if self._extractor is None:
-            self._extractor = ApktoolLamdaExtractor(
+            self._extractor = self._build_extractor()
+        return self._extractor
+
+    def _build_extractor(self) -> ApktoolLamdaExtractor:
+        """Import and build the experimental extractor, or state why it cannot run.
+
+        The LAMDA extractor lives in ``experiments/`` and is not part of the
+        installed package, so the import happens here rather than at module
+        import time: a build without it can still import the APK service and
+        report a reason instead of failing to import at all.
+        """
+        try:
+            from experiments.apk_lamda_parity.extractors.apktool_lamda_extractor import (
+                ApktoolLamdaExtractor,
+            )
+        except ImportError as exc:
+            raise ApkFeatureAdapterError(f"{_UNAVAILABLE_PACKAGE} ({exc})") from exc
+
+        for label, asset in (
+            ("feature mapping", self.mapping_path),
+            ("PScout permission map", self.pscout_mapping_path),
+            ("feature vocabulary", self.vocabulary_path),
+        ):
+            if not Path(asset).is_file():
+                raise ApkFeatureAdapterError(
+                    "APK feature extraction is unavailable in this build: the "
+                    f"LAMDA {label} file is missing ({asset})"
+                )
+
+        try:
+            return ApktoolLamdaExtractor(
                 mapping_path=self.mapping_path,
                 pscout_mapping_path=self.pscout_mapping_path,
                 vocabulary_path=self.vocabulary_path,
                 apktool_jar=self.apktool_jar,
             )
-        return self._extractor
+        except (OSError, ValueError) as exc:
+            raise ApkFeatureAdapterError(
+                "APK feature extraction is unavailable in this build: "
+                f"{type(exc).__name__}: {exc}"
+            ) from exc
 
     @property
     def keep_mask(self) -> np.ndarray:

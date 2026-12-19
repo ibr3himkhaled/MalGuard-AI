@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, r"D:\MalGuard")
-sys.path.insert(0, r"D:\MalGuard\src")
 
 ACTDIR = Path(r"D:\MalGuard\experiments\model_naming_standardization")
 SNAP = json.loads((ACTDIR / "pre_naming_snapshot.json").read_text(encoding="utf-8"))
@@ -124,7 +123,7 @@ routing.append(check("native AMD64 -> win64", (d4.model_label or "").startswith(
 routing.append(check("no universal fallback for dotnet", "universal" not in (d1.model_label or "").lower(), d1.model_label))
 
 # 5. Dedicated serving paths
-from src.mobile.apk_model_loader import load_v030_model  # noqa: E402
+from malguard.mobile.apk_model_loader import load_v030_model  # noqa: E402
 h = load_v030_model()
 check("APK dedicated loader works", h is not None and h.threshold == 0.25,
       f"artifact={h.artifact_path.name} thr={h.threshold}")

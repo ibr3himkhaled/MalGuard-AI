@@ -20,7 +20,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from src.mobile.apk_inference import (  # noqa: E402
+from malguard.mobile.apk_inference import (  # noqa: E402
     RESULT_INCONCLUSIVE,
     RESULT_LIKELY_BENIGN,
     RESULT_SUSPICIOUS,
