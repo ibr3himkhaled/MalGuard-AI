@@ -2,7 +2,16 @@ from __future__ import annotations
 
 import zipfile
 from pathlib import Path
+from typing import Any
 
+from config.settings import settings
+from malguard.analyzers.archive.members import (
+    INSPECTABLE_EXTENSIONS,
+    SKIP_CANNOT_STREAM,
+    SKIP_SIZE,
+    SKIP_UNSUPPORTED_TYPE,
+    MemberInspection,
+)
 from malguard.common.types import FeatureAccumulator, FeatureVector
 from malguard.common.utils.logger import get_logger
 from malguard.security.limits import (
@@ -28,18 +37,6 @@ SUSPICIOUS_FILENAMES: list[str] = [
     "backup", "2024", "2025", "2026",
 ]
 
-from config.settings import settings
-
-from malguard.analyzers.archive.members import (
-    INSPECTABLE_EXTENSIONS,
-    SKIP_BUDGET_COUNT,
-    SKIP_BUDGET_BYTES,
-    SKIP_BUDGET_TIME,
-    SKIP_CANNOT_STREAM,
-    SKIP_SIZE,
-    SKIP_UNSUPPORTED_TYPE,
-    MemberInspection,
-)
 
 ARCHIVE_MEMBER_EXTS: set[str] = {".zip", ".rar", ".7z", ".tar", ".gz"}
 

@@ -139,6 +139,7 @@ def derive_core_analysis(
     ml_reason: str | None = None,
     core_engine_states: dict[str, str] | None = None,
     file_type: str | None = None,
+    archive_member_inspection_complete: bool | None = None,
 ) -> dict[str, Any]:
     """Derive core-analysis completeness from required work only.
 
@@ -191,6 +192,12 @@ def derive_core_analysis(
         ml_failure_label = "artifact_unavailable"
 
     is_archive = str(file_type or "").strip().lower() == "archive"
+    # An archive is only incomplete for its members when the bounded inspection
+    # did not cover them: a completed walk within budget is the whole job this
+    # build does for an archive.
+    archive_members_incomplete = (
+        is_archive and archive_member_inspection_complete is not True
+    )
     known_facts = bool(
         extraction != "unknown"
         or structural != "not_checked"
@@ -219,7 +226,7 @@ def derive_core_analysis(
         reasons.append("core_engine:none_recorded")
     if ml_failure:
         reasons.append(f"ml:{ml_failure_label}")
-    if is_archive:
+    if archive_members_incomplete:
         reasons.append("archive_member_contents_not_inspected")
 
     engine_ok = core_engine_states is None or (
@@ -231,7 +238,7 @@ def derive_core_analysis(
         and model_input not in {"partial", "failed"}
         and engine_ok
         and not ml_failure
-        and not is_archive
+        and not archive_members_incomplete
     )
     if complete:
         status = "complete"
@@ -254,8 +261,10 @@ def derive_core_analysis(
     )
     if ml_reason:
         parts.append(f"ML reason {ml_reason}")
-    if is_archive:
+    if archive_members_incomplete:
         parts.append("archive member contents not inspected (metadata-only walk)")
+    elif is_archive:
+        parts.append("archive members inspected within budget (head reads only)")
     return {
         "status": status,
         "complete": complete,
@@ -273,7 +282,7 @@ def derive_core_analysis(
         "engines_configured_total": configured_total,
         "engine_states": engine_states_out,
         "incomplete_reasons": reasons,
-        "archive_metadata_only": is_archive,
+        "archive_metadata_only": archive_members_incomplete,
     }
 
 

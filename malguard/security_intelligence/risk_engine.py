@@ -571,7 +571,16 @@ class ExtendedRiskEngine:
                 for name, status in engine_states.items()
                 if name in OPTIONAL_ENGINE_INVENTORY
             }
+        member_inspection = (
+            extraction.get("member_inspection") if isinstance(extraction, dict) else None
+        )
+        archive_members_complete = (
+            bool(member_inspection.get("complete"))
+            if isinstance(member_inspection, dict)
+            else None
+        )
         core_analysis = derive_core_analysis(
+            archive_member_inspection_complete=archive_members_complete,
             extraction_status=extraction_status,
             model_input_status=model_input_state,
             structural_status=structural_status,
@@ -621,12 +630,20 @@ class ExtendedRiskEngine:
                 "set for it and the verdict is marked static-only"
             )
         if is_archive:
-            # Archive inspection is a bounded metadata walk; member payloads
-            # are not recursively unpacked or scanned as members. That scope
-            # cannot be promoted to complete inspection coverage.
-            basis += "; archive member contents not inspected (metadata-only walk)"
-            if overall == "complete":
-                overall = "partial"
+            if archive_members_complete is True:
+                inspected = member_inspection.get("members_inspected")
+                listed = member_inspection.get("members_listed")
+                basis += (
+                    f"; archive members inspected within budget "
+                    f"({inspected} of {listed} listed, head reads only, "
+                    "member payloads not recursively unpacked)"
+                )
+            else:
+                # Member contents were not inspected (or the walk ran out of
+                # budget). That scope cannot be promoted to complete coverage.
+                basis += "; archive member contents not inspected (metadata-only walk)"
+                if overall == "complete":
+                    overall = "partial"
         analysis_complete = bool(core_analysis["complete"])
 
         return {

@@ -19,6 +19,8 @@ class ArchiveAnalyzer(BaseAnalyzer):
 
     file_type = "archive"
     supported_extensions = ARCHIVE_EXTENSIONS
+    #: Member-inspection record from the last extraction (see extract_features).
+    last_inspection: dict = {}
     max_file_size = get_max_size_for_analyzer("archive")
 
     def validate(self, file_path: Path) -> ValidationResult:
@@ -41,4 +43,11 @@ class ArchiveAnalyzer(BaseAnalyzer):
         archives (no model is compatible, so there is no contract zero-fill
         channel to classify).
         """
-        return extract_archive_features(file_path, defaults_out=defaults_out)
+        record: dict = {}
+        features = extract_archive_features(
+            file_path, defaults_out=defaults_out, inspection_out=record
+        )
+        # The bounded member-inspection record from this same pass, so the
+        # worker never has to walk the archive twice to report it.
+        self.last_inspection = record
+        return features

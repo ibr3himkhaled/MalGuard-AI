@@ -150,6 +150,7 @@ def run_job(
             structural,
             default_value_names=defaults_out,
             contract_default_value_names=contract_defaults_out,
+            member_inspection=getattr(analyzer, "last_inspection", None),
         )
         send(
             {
@@ -580,6 +581,7 @@ def _extraction_provenance(
     *,
     default_value_names: set[str] | None = None,
     contract_default_value_names: set[str] | None = None,
+    member_inspection: dict | None = None,
 ) -> dict:
     """Feature-provenance envelope for one extraction run.
 
@@ -594,6 +596,10 @@ def _extraction_provenance(
     from malguard.validation.result import StructuralValidationResult
 
     validation = StructuralValidationResult.from_dict(structural)
+    # Bounded member inspection is evidence beside the vector, never part of it:
+    # the archive feature contract is frozen. It rides on the extraction record
+    # so the completeness rule can read what was actually inspected.
+    _inspection = member_inspection if isinstance(member_inspection, dict) else None
     contract = None
     if file_type in _CONTRACT_TYPES:
         contract = UNIVERSAL_SCHEMA
@@ -614,7 +620,7 @@ def _extraction_provenance(
                     contract = PE_SCHEMA
             except Exception:  # pragma: no cover - broken install
                 pass
-    return build_extraction_record(
+    record = build_extraction_record(
         analyzer_type,
         features,
         contract=contract,
@@ -622,6 +628,9 @@ def _extraction_provenance(
         default_value_names=default_value_names or (),
         contract_default_value_names=contract_default_value_names or (),
     ).as_dict()
+    if _inspection:
+        record["member_inspection"] = _inspection
+    return record
 
 
 def serve(proto: int) -> int:
