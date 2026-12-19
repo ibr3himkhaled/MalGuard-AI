@@ -18,12 +18,21 @@ type SignInShellProps = {
  * it. The card is glass, so the light reads through; nothing in the scene
  * ever crosses the card or the type.
  */
-const MOTES = Array.from({ length: 34 }, (_, i) => ({
+const MOTES = Array.from({ length: 46 }, (_, i) => ({
   left: `${(i * 37 + 9) % 100}%`,
   top: `${(i * 53 + 17) % 100}%`,
-  size: i % 7 === 0 ? 3 : i % 3 === 0 ? 2 : 1,
-  delay: `-${((i * 1.7) % 17).toFixed(2)}s`,
-  duration: `${9 + (i % 6) * 2.5}s`,
+  size: [2, 3, 2, 4, 2, 3][i % 6],
+  delay: `-${((i * 1.31) % 13).toFixed(2)}s`,
+  duration: `${5.5 + (i % 5) * 1.4}s`,
+}))
+
+/* A second, softer layer of larger motes for depth. */
+const SOFT_MOTES = Array.from({ length: 10 }, (_, i) => ({
+  left: `${(i * 41 + 23) % 100}%`,
+  top: `${(i * 29 + 11) % 100}%`,
+  size: 10 + (i % 4) * 6,
+  delay: `-${((i * 2.1) % 16).toFixed(2)}s`,
+  duration: `${12 + (i % 4) * 3}s`,
 }))
 
 function Field(): ReactElement {
@@ -32,6 +41,20 @@ function Field(): ReactElement {
       <span className="mg-scene-mesh" />
       <span className="mg-scene-sweep" />
       <span className="mg-scene-band" />
+      {SOFT_MOTES.map((mote, i) => (
+        <span
+          key={`soft-${i}`}
+          className="mg-mote mg-mote-soft"
+          style={{
+            left: mote.left,
+            top: mote.top,
+            width: mote.size,
+            height: mote.size,
+            animationDelay: mote.delay,
+            animationDuration: mote.duration,
+          }}
+        />
+      ))}
       {MOTES.map((mote, i) => (
         <span
           key={i}

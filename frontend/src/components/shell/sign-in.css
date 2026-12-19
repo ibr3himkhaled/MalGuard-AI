@@ -77,11 +77,13 @@
   /* Stage ink: the console accent, at its dark value on the dark theme. */
   --env-line: 95, 212, 232;
   --env-strength: 1;
+  --env-sweep: 0.34;
 }
 
 [data-theme="light"] .mg-entry {
   --env-line: 11, 112, 132;
   --env-strength: 0.95;
+  --env-sweep: 0.2;
 }
 
 .mg-entry-main {
@@ -120,7 +122,7 @@
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: rgba(14, 17, 21, 0.8);
+  background: rgba(14, 17, 21, 0.84);
   backdrop-filter: blur(20px) saturate(130%);
   -webkit-backdrop-filter: blur(20px) saturate(130%);
   box-shadow:
@@ -128,7 +130,7 @@
     0 30px 70px -30px rgba(0, 0, 0, 0.85);
 }
 [data-theme="light"] .mg-entry-card {
-  background: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.84);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.9),
     0 30px 60px -34px rgba(14, 18, 24, 0.35);
@@ -144,7 +146,7 @@
   background: linear-gradient(90deg, transparent 0, rgba(var(--env-line), calc(0.85 * var(--env-strength))) 50%, transparent 100%);
   background-repeat: no-repeat;
   background-size: 42% 100%;
-  animation: mg-card-beam 6.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  animation: mg-card-beam 4.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
 /* The step label, as a pill rather than a bare eyebrow. */
@@ -160,12 +162,12 @@
 .mg-entry-assurance {
   margin: 0;
   font-size: var(--text-meta);
-  color: var(--text-3);
+  color: var(--text-2);
   text-align: center;
 }
-/* On the light field the faintest ink drops under AA, so the line steps up
-   one step in that theme only. */
-[data-theme="light"] .mg-entry-assurance { color: var(--text-2); }
+/* The band of light crosses the page behind this line, so it takes the second
+   ink step in both themes: at the band's peak the faintest step fell to
+   3.6:1 on the dark field, under AA. */
 
 /* --------------------------------------------------------------------------
    The scene. One quiet gesture instead of an instrument: a dark mesh of the
@@ -190,7 +192,7 @@
     radial-gradient(40% 44% at 26% 26%, rgba(var(--env-line), calc(0.26 * var(--env-strength))) 0%, transparent 70%),
     radial-gradient(34% 36% at 74% 18%, rgba(var(--env-line), calc(0.16 * var(--env-strength))) 0%, transparent 72%),
     radial-gradient(52% 44% at 76% 70%, rgba(var(--env-line), calc(0.2 * var(--env-strength))) 0%, transparent 74%);
-  animation: mg-mesh-drift 34s ease-in-out infinite alternate;
+  animation: mg-mesh-drift 18s ease-in-out infinite alternate;
 }
 
 /* A band of light where the wordmark sits, so the type has a source. */
@@ -202,7 +204,7 @@
   height: 46vmin;
   transform: translate(-50%, -50%);
   background: radial-gradient(ellipse 34% 50% at 50% 50%, rgba(var(--env-line), calc(0.26 * var(--env-strength))) 0%, transparent 72%);
-  animation: mg-band-breathe 26s ease-in-out infinite alternate;
+  animation: mg-band-breathe 7.5s ease-in-out infinite alternate;
 }
 
 /* A slow band of light crossing the room, well away from the type. */
@@ -211,10 +213,18 @@
   top: -10%;
   bottom: -10%;
   left: 0;
-  width: 46vmax;
-  background: linear-gradient(90deg, transparent 0%, rgba(var(--env-line), calc(0.1 * var(--env-strength))) 50%, transparent 100%);
-  filter: blur(50px);
-  animation: mg-scene-sweep 22s linear infinite;
+  width: 22vmax;
+  transform: rotate(-8deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(var(--env-line), calc(0.05 * var(--env-strength))) 14%,
+    rgba(var(--env-line), calc(var(--env-sweep) * var(--env-strength))) 50%,
+    rgba(var(--env-line), calc(0.05 * var(--env-strength))) 86%,
+    transparent 100%
+  );
+  filter: blur(26px);
+  animation: mg-scene-sweep 11s linear infinite;
 }
 
 /* Grain: kills the banding a dark gradient always has. */
@@ -242,30 +252,47 @@
 .mg-mote {
   position: absolute;
   border-radius: 50%;
-  background: rgba(var(--env-line), calc(0.8 * var(--env-strength)));
+  background: rgba(var(--env-line), var(--env-strength));
+  box-shadow: 0 0 8px rgba(var(--env-line), calc(0.7 * var(--env-strength)));
   animation-name: mg-mote-rise;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
   opacity: 0;
 }
+/* A few larger, softer motes, for depth. */
+.mg-mote-soft {
+  filter: blur(3px);
+  opacity: 0;
+  box-shadow: none;
+  animation-name: mg-mote-drift;
+}
+/* On the light field a full-strength blob reads as a smudge rather than a
+   light, so the soft layer is tinted down there. */
+[data-theme="light"] .mg-mote-soft { background: rgba(var(--env-line), calc(0.4 * var(--env-strength))); }
 
 @keyframes mg-mesh-drift {
-  from { transform: translate3d(-2%, -1.5%, 0) scale(1.02); }
-  to { transform: translate3d(2%, 2%, 0) scale(1.1); }
+  from { transform: translate3d(-3.5%, -2.5%, 0) scale(1.02); }
+  to { transform: translate3d(3.5%, 3.5%, 0) scale(1.12); }
 }
 @keyframes mg-band-breathe {
-  from { transform: translate(-50%, -50%) scale(1); opacity: 0.8; }
-  to { transform: translate(-47%, -48%) scale(1.12); opacity: 1; }
+  from { transform: translate(-50%, -50%) scale(0.94); opacity: 0.6; }
+  to { transform: translate(-47%, -47%) scale(1.2); opacity: 1; }
 }
 @keyframes mg-scene-sweep {
-  from { transform: translate3d(-52vmax, 0, 0); }
-  to { transform: translate3d(132vw, 0, 0); }
+  from { transform: translate3d(-40vmax, 0, 0) rotate(-8deg); }
+  to { transform: translate3d(128vw, 0, 0) rotate(-8deg); }
 }
 @keyframes mg-mote-rise {
+  0% { transform: translate3d(0, 0, 0) scale(0.6); opacity: 0; }
+  10% { opacity: 1; }
+  70% { opacity: 0.75; }
+  100% { transform: translate3d(18px, -180px, 0) scale(1.1); opacity: 0; }
+}
+@keyframes mg-mote-drift {
   0% { transform: translate3d(0, 0, 0); opacity: 0; }
-  12% { opacity: 0.9; }
-  80% { opacity: 0.55; }
-  100% { transform: translate3d(6px, -120px, 0); opacity: 0; }
+  25% { opacity: 0.5; }
+  75% { opacity: 0.35; }
+  100% { transform: translate3d(-26px, -120px, 0); opacity: 0; }
 }
 @keyframes mg-card-beam {
   0% { background-position: -45% 0; }
@@ -278,7 +305,8 @@
   .mg-scene-mesh { animation: none; transform: translate3d(1%, 1%, 0) scale(1.06); }
   .mg-scene-band { animation: none; }
   .mg-scene-sweep { display: none; }
-  .mg-mote { animation: none; opacity: 0.45; }
+  .mg-mote { animation: none; opacity: 0.5; }
+  .mg-mote-soft { animation: none; opacity: 0.3; }
   .mg-entry-card::after { animation: none; background-position: 22% 0; }
 }
 
