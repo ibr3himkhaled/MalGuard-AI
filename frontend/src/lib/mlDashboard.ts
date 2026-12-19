@@ -9,13 +9,13 @@ export function selectionLabel(route: CapabilityRoute): string {
     return 'Technically unavailable'
   }
   if (gates.length > 0 || route.selection_status === 'degraded') {
-    return 'Degraded (provisional)'
+    return 'Degraded'
   }
   if (route.selection_tier === 'provisional') {
     return 'Provisional'
   }
   if (route.comparison_status && route.comparison_status !== 'comparable') {
-    return 'Insufficient evaluation evidence'
+    return 'Insufficient evidence'
   }
   if (route.selection_tier === 'quality_pass' && route.comparison_status === 'comparable') {
     return 'Quality-approved'

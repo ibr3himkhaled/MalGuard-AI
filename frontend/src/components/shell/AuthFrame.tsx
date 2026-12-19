@@ -55,7 +55,7 @@ export function AuthFrame({
             <motion.h2 variants={riseItem} className="text-[clamp(2.6rem,4.6vw,4.4rem)] font-semibold leading-[0.95] tracking-[-0.055em] text-ink">
               Intelligence,<br />contained.
             </motion.h2>
-            <motion.p variants={riseItem} className="max-w-sm text-[13px] leading-relaxed text-ink-2">
+            <motion.p variants={riseItem} className="max-w-sm text-[14px] leading-relaxed text-ink-2">
               Static-analysis malware triage with route-specific machine-learning scoring. Local by design — no external calls, no fabricated findings.
             </motion.p>
             <motion.div variants={riseItem} className="grid grid-cols-3 gap-px border border-line bg-line">
@@ -65,15 +65,15 @@ export function AuthFrame({
                 ['03', 'Evidence-bound'],
               ].map(([n, label]) => (
                 <div key={n} className="bg-bg-deep p-3">
-                  <div className="mg-num text-[13px] text-signal">{n}</div>
-                  <div className="mt-1 text-[10px] leading-tight text-ink-3">{label}</div>
+                  <div className="mg-num text-[14px] text-signal">{n}</div>
+                  <div className="mt-1 text-[12px] leading-tight text-ink-3">{label}</div>
                 </div>
               ))}
             </motion.div>
           </motion.div>
         </div>
 
-        <div className="relative flex items-center justify-between border-t border-line pt-4 font-mono text-[9px] uppercase tracking-widest text-ink-3">
+        <div className="relative flex items-center justify-between border-t border-line pt-4 font-mono text-[12px] uppercase tracking-widest text-ink-3">
           <span>Local analysis workstation</span>
           <span>© {new Date().getFullYear()} MalGuard</span>
         </div>
@@ -94,21 +94,21 @@ export function AuthFrame({
                 <circle cx="12" cy="12.2" r="2.1" />
               </svg>
             </span>
-            <span className="mg-rail-word text-[13px]">MAL<span>GUARD</span></span>
+            <span className="mg-rail-word text-[14px]">MAL<span>GUARD</span></span>
           </div>
 
           <div className="mg-auth-card">
             <div className="mg-auth-accent" />
             <div className="p-7">
               <div className="mg-eyebrow mb-2 text-signal">{step}</div>
-              <h1 className="text-[24px] font-semibold tracking-[-0.035em] text-ink">{title}</h1>
+              <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-ink">{title}</h1>
               {lede && <p className="mt-2 text-[12px] leading-relaxed text-ink-2">{lede}</p>}
               <div className="mt-6">{children}</div>
             </div>
           </div>
 
-          {footer && <div className="mt-5 text-center text-[11px] text-ink-3">{footer}</div>}
-          <div className="mt-8 flex items-center justify-center gap-3 font-mono text-[9px] uppercase tracking-widest text-ink-3">
+          {footer && <div className="mt-5 text-center text-[12px] text-ink-3">{footer}</div>}
+          <div className="mt-8 flex items-center justify-center gap-3 font-mono text-[12px] uppercase tracking-widest text-ink-3">
             <Link to="/login" className="hover:text-ink">Sign in</Link>
             <span className="h-3 w-px bg-line-strong" />
             <span>Encrypted session</span>

@@ -262,3 +262,6 @@ blob-report/
 
 # Active APK and PowerShell dedicated candidates live in models/ alongside the
 # registry models; their files are covered by the exact exceptions above.
+
+# Screenshot output from the local capture harness (frontend/e2e/review-capture.spec.ts)
+review-shots/

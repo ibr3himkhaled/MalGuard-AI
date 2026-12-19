@@ -25,7 +25,7 @@ function reasonLabel(reason?: string | null) {
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+    <div className="flex flex-wrap items-center gap-2 text-[12px]">
       <span className="mg-mono w-28 shrink-0 text-ink-3">{label}</span>
       <span className="text-ink-2">{children}</span>
     </div>
@@ -96,7 +96,7 @@ export function AuthenticodePanel({ record }: { record: AuthenticodeEvidence | n
           <Row label="Signed at">{new Date(signedAt * 1000).toLocaleString()}</Row>
         ) : null}
       </div>
-      <p className="mt-2 text-[11px] text-ink-3">
+      <p className="mt-2 text-[12px] text-ink-3">
         {present
           ? record.signature_verified
             ? 'The Authenticode signature matches this file\'s digest. Certificate-chain trust and current certificate validity have not been evaluated. A signature is not a malware verdict, and an invalid signature is evidence rather than proof of malware.'

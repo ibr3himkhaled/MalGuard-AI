@@ -23,7 +23,7 @@ const base = {
 
 describe('selection wording', () => {
   it('uses plain language for degraded selections', () => {
-    expect(selectionLabel(base)).toMatch(/provisional/i)
+    expect(selectionLabel(base)).toMatch(/degraded/i)
   })
 
   it('never claims a proven winner for incomparable evidence', () => {

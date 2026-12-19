@@ -53,15 +53,15 @@ function TechniqueTable({ rows }: { rows: AttackCoverageTechnique[] }) {
       <TableBody>
         {rows.slice(0, 200).map((r) => (
           <TableRow key={r.technique_id}>
-            <TableCell className="font-mono text-[11px]">
+            <TableCell className="font-mono text-[12px]">
               <div className="font-medium text-ink">{r.technique_id}</div>
               <div className="text-text-subtle truncate max-w-[320px]" title={r.technique_name ?? ''}>{r.technique_name ?? 'Unknown technique'}</div>
             </TableCell>
-            <TableCell className="text-[11px] text-text-subtle">{r.tactic ?? '—'}</TableCell>
+            <TableCell className="text-[12px] text-text-subtle">{r.tactic ?? '—'}</TableCell>
             <TableCell><StatusBadge tone={stateTone(r.coverage_state)}>{r.coverage_state.replaceAll('_', ' ')}</StatusBadge></TableCell>
-            <TableCell className="text-right font-mono text-[11px]">{r.observed_count}</TableCell>
-            <TableCell className="text-right font-mono text-[11px]">{r.detector_count}</TableCell>
-            <TableCell className="text-[11px] text-text-subtle max-w-[220px] truncate" title={r.sources.join(', ')}>{r.sources.join(', ') || '—'}</TableCell>
+            <TableCell className="text-right font-mono text-[12px]">{r.observed_count}</TableCell>
+            <TableCell className="text-right font-mono text-[12px]">{r.detector_count}</TableCell>
+            <TableCell className="text-[12px] text-text-subtle max-w-[220px] truncate" title={r.sources.join(', ')}>{r.sources.join(', ') || '—'}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -119,11 +119,11 @@ export default function AttackCoverage() {
       />
 
       <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-        <Panel eyebrow="Observed techniques" title={String(metrics.observed_techniques)}><p className="text-[11px] text-text-subtle">Techniques present in stored SI evidence/mappings.</p></Panel>
-        <Panel eyebrow="Covered observed" title={String(metrics.observed_covered_techniques)}><p className="text-[11px] text-text-subtle">Observed techniques with active/partial declared detector coverage.</p></Panel>
-        <Panel eyebrow="Observed gaps" title={String(metrics.observed_gap_techniques)}><p className="text-[11px] text-text-subtle">Observed techniques with inactive/unverified/no declared coverage.</p></Panel>
-        <Panel eyebrow="Coverage rate" title={pct(metrics.coverage_rate_observed)}><p className="text-[11px] text-text-subtle">Numerator/denominator: covered observed / observed techniques.</p></Panel>
-        <Panel eyebrow="Gap rate" title={pct(metrics.gap_rate_observed)}><p className="text-[11px] text-text-subtle">Numerator/denominator: observed gaps / observed techniques.</p></Panel>
+        <Panel eyebrow="Observed techniques" title={String(metrics.observed_techniques)}><p className="text-[12px] text-text-subtle">Techniques present in stored SI evidence/mappings.</p></Panel>
+        <Panel eyebrow="Covered observed" title={String(metrics.observed_covered_techniques)}><p className="text-[12px] text-text-subtle">Observed techniques with active/partial declared detector coverage.</p></Panel>
+        <Panel eyebrow="Observed gaps" title={String(metrics.observed_gap_techniques)}><p className="text-[12px] text-text-subtle">Observed techniques with inactive/unverified/no declared coverage.</p></Panel>
+        <Panel eyebrow="Coverage rate" title={pct(metrics.coverage_rate_observed)}><p className="text-[12px] text-text-subtle">Numerator/denominator: covered observed / observed techniques.</p></Panel>
+        <Panel eyebrow="Gap rate" title={pct(metrics.gap_rate_observed)}><p className="text-[12px] text-text-subtle">Numerator/denominator: observed gaps / observed techniques.</p></Panel>
       </div>
 
       <Card>
@@ -144,7 +144,7 @@ export default function AttackCoverage() {
             <input type="checkbox" checked={observedOnly} onChange={(e) => setObservedOnly(e.target.checked)} />
             Observed only
           </label>
-          <div className="text-[11px] text-text-subtle">
+          <div className="text-[12px] text-text-subtle">
             Scanned analyses: {report.scanned_analyses ?? '—'} / {report.total_available_analyses ?? '—'}
           </div>
         </CardContent>
@@ -161,13 +161,13 @@ export default function AttackCoverage() {
           ) : report.recommendations.slice(0, 20).map((r) => (
             <div key={`${r.technique_id}-${r.coverage_state}`} className="border border-border rounded-md p-3">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-mono text-[11px] font-medium">{r.technique_id}</span>
+                <span className="font-mono text-[12px] font-medium">{r.technique_id}</span>
                 <span className="text-[12px]">{r.technique_name}</span>
                 <StatusBadge tone={stateTone(r.coverage_state)}>{r.coverage_state.replaceAll('_', ' ')}</StatusBadge>
                 <StatusBadge tone={r.priority === 'high' ? 'critical' : r.priority === 'medium' ? 'warning' : 'neutral'}>{r.priority} priority</StatusBadge>
               </div>
               <p className="text-[12px] text-text-subtle mt-1">{r.recommendation}</p>
-              <p className="text-[11px] text-text-subtle mt-1">Observed in {r.observed_count} evidence rows across {r.analysis_count} analyses. Auto-apply: {String(r.auto_apply)}.</p>
+              <p className="text-[12px] text-text-subtle mt-1">Observed in {r.observed_count} evidence rows across {r.analysis_count} analyses. Auto-apply: {String(r.auto_apply)}.</p>
             </div>
           ))}
         </CardContent>

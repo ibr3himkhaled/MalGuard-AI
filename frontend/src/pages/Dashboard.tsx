@@ -1,6 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { motion } from 'motion/react'
 import { ArrowUpRight } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -10,19 +9,16 @@ import {
   LoadingBlock,
   PageHeader,
   Panel,
+  RiskMeter,
   StatusBadge,
-  toneForRisk,
-  toneForVerdict,
   verdictLabel,
+  verdictTone,
 } from '@/components/common'
 import { RiskChart, TrendChart } from '@/components/charts/DashboardCharts'
-import { PanelReveal, Reveal, Stagger } from '@/components/motion/Primitives'
 import { useMotionPreference } from '@/animations/motion-provider'
-import { cn, formatPercent } from '@/lib/utils'
+import { formatDate, formatPercent } from '@/lib/utils'
 
-type Tone = 'neutral' | 'success' | 'warning' | 'high' | 'critical'
-
-const toneVar: Record<Tone, string> = {
+const toneVar: Record<string, string> = {
   neutral: 'var(--text-3)',
   success: 'var(--success)',
   warning: 'var(--warning)',
@@ -56,103 +52,82 @@ function DashboardContent() {
     )
   }
 
-  const segments: Array<{ label: string; value: number; tone: Tone }> = [
+  const segments = [
     { label: 'Malicious', value: stats.malicious, tone: 'critical' },
     { label: 'Suspicious', value: stats.suspicious, tone: 'warning' },
-    { label: 'Low Risk', value: stats.low_risk, tone: 'neutral' },
     { label: 'Benign', value: stats.benign, tone: 'success' },
-    { label: 'Inconclusive', value: stats.inconclusive, tone: 'warning' },
+    { label: 'Low risk', value: stats.low_risk, tone: 'neutral' },
+    { label: 'Inconclusive', value: stats.inconclusive, tone: 'neutral' },
     { label: 'Failed', value: stats.failed, tone: 'high' },
   ]
   const total = stats.total || 1
 
   return (
-    <Stagger>
+    <div>
       <PageHeader
-        index="01"
-        eyebrow="Posture / live"
+        eyebrow="Posture"
         title="Threat overview"
         lede={recent_scope}
         actions={
           <Button variant="outline" size="sm" onClick={() => navigate('/dashboard/upload')}>
-            New analysis <ArrowUpRight className="size-3" aria-hidden="true" />
+            New analysis <ArrowUpRight className="size-3.5" aria-hidden="true" />
           </Button>
         }
       />
 
-      {/* Instrument cluster: one dominant figure, verdict distribution, scorings */}
-      <Reveal>
-        <section className="mg-panel grid grid-cols-1 lg:grid-cols-12">
-          <div className="border-b border-line p-6 lg:col-span-5 lg:border-b-0 lg:border-r">
-            <div className="mg-eyebrow">Total analyses</div>
-            <div className="mg-num mt-3 text-[68px] font-semibold leading-none tracking-[-0.06em] text-ink">
-              {stats.total}
-            </div>
-            <div className="mt-3 flex items-center gap-2 text-[11px] text-ink-2">
-              <span className="mg-live-dot" /> Recorded in this scope
-            </div>
-          </div>
-
-          <div className="p-6 lg:col-span-4 lg:border-r">
-            <div className="mg-eyebrow mb-4">Verdict distribution</div>
-            <div className="space-y-3">
-              {segments.map((segment) => (
-                <div key={segment.label}>
-                  <div className="mb-1 flex items-baseline justify-between font-mono text-[10px]">
-                    <span className="text-ink-2">{segment.label}</span>
-                    <span style={{ color: toneVar[segment.tone] }}>{segment.value}</span>
-                  </div>
-                  <div className="h-[3px] w-full bg-surface-3">
-                    <motion.div
-                      className="h-full"
-                      style={{ background: toneVar[segment.tone] }}
-                      initial={{ width: 0 }}
-                      animate={{ width: `${(segment.value / total) * 100}%` }}
-                      transition={{ duration: reduced ? 0 : 0.6, ease: [0.2, 0.8, 0.2, 1] }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-px bg-line p-px lg:col-span-3">
-            <div className="bg-surface p-4">
+      <section className="mg-panel grid grid-cols-1 lg:grid-cols-12" aria-label="Verdict distribution">
+        <div className="border-b border-line p-6 lg:col-span-4 lg:border-b-0 lg:border-r">
+          <div className="mg-eyebrow">Total analyses</div>
+          <div className="mg-num mt-3 text-[32px] font-semibold leading-none text-ink">{stats.total}</div>
+          <div className="mt-4 space-y-4 border-t border-line pt-4">
+            <div>
               <div className="mg-num text-[22px] font-semibold leading-none text-ink">{formatPercent(data.avg_confidence)}</div>
-              <div className="mt-2 text-[10px] text-ink-3">Avg malicious-class score</div>
+              <div className="mt-1 text-[12px] text-ink-3">Mean malicious-class score</div>
             </div>
-            <div className="bg-surface p-4">
+            <div>
               <div className="mg-num text-[22px] font-semibold leading-none text-ink">{data.confidence_sample}</div>
-              <div className="mt-2 text-[10px] text-ink-3">Scored sample</div>
-            </div>
-            <div className="col-span-2 bg-surface p-4">
-              <div className="mg-eyebrow mb-1">Signal basis</div>
-              <p className="text-[10.5px] leading-relaxed text-ink-2">
-                Static analysis and route-specific models. No external calls, no fabricated findings.
-              </p>
+              <div className="mt-1 text-[12px] text-ink-3">Scored by a model</div>
             </div>
           </div>
-        </section>
-      </Reveal>
-
-      {/* Trend / risk */}
-      <section className="mg-section">
-        <div className="mg-section-head">
-          <h2 className="mg-section-title">Signal history</h2>
-          <span className="mg-eyebrow">Aggregated from completed analyses</span>
         </div>
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <PanelReveal><TrendChart trend={trend} reducedMotion={reduced} /></PanelReveal>
-          <PanelReveal><RiskChart risk={risk} reducedMotion={reduced} /></PanelReveal>
+
+        <div className="p-6 lg:col-span-8">
+          <div className="mg-eyebrow mb-4">Verdict distribution</div>
+          <div className="flex h-3 w-full overflow-hidden rounded" role="presentation">
+            {segments.map((segment) => (
+              <div
+                key={segment.label}
+                style={{
+                  width: `${(segment.value / total) * 100}%`,
+                  background: toneVar[segment.tone],
+                  opacity: segment.value === 0 ? 0 : 1,
+                }}
+              />
+            ))}
+          </div>
+          <dl className="mt-5 grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-3">
+            {segments.map((segment) => (
+              <div key={segment.label} className="flex items-baseline justify-between gap-3 border-b border-line pb-2">
+                <dt className="flex items-center gap-2 text-[14px] text-ink-2">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block size-2 rounded-[2px]"
+                    style={{ background: toneVar[segment.tone] }}
+                  />
+                  {segment.label}
+                </dt>
+                <dd className="mg-num text-[16px] font-semibold text-ink">{segment.value}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </section>
 
-      <PanelReveal>
+      <div className="mg-section">
         <Panel
-          eyebrow="Ledger"
           title="Recent analyses"
-          note={`Confidence sample: n = ${data.confidence_sample}`}
-          actions={<Link to="/dashboard/history" className="mg-btn mg-btn-ghost mg-btn-sm">Full history →</Link>}
+          note={`${recent.length} most recent of ${stats.total} recorded`}
+          actions={<Link to="/dashboard/analyses" className="mg-btn mg-btn-ghost mg-btn-sm">All analyses</Link>}
           flush
         >
           <div className="mg-table-wrap">
@@ -164,24 +139,20 @@ function DashboardContent() {
                   <th scope="col">Verdict</th>
                   <th scope="col">Core analysis</th>
                   <th scope="col">Risk</th>
-                  <th scope="col" className="text-right">Malicious-class score</th>
-                  <th scope="col" className="text-right w-20">Detail</th>
+                  <th scope="col" className="text-right">Score</th>
+                  <th scope="col" className="text-right">Recorded</th>
+                  <th scope="col" className="text-right">Detail</th>
                 </tr>
               </thead>
               <tbody>
-                {/* Backend returns up to 100 rows; the scope label promises 10, and full history is linked. */}
                 {recent.slice(0, 10).map((analysis) => (
                   <tr key={analysis.id}>
-                    <td className="min-w-0">
-                      <div className="max-w-[240px] truncate font-mono text-[11.5px]" title={analysis.file_name}>
-                        {analysis.file_name}
-                      </div>
+                    <td className="max-w-[280px]">
+                      <div className="truncate" title={analysis.file_name}>{analysis.file_name}</div>
                     </td>
-                    <td className="font-mono text-[10.5px] text-ink-3">{analysis.file_type}</td>
+                    <td className="text-ink-3">{analysis.file_type}</td>
                     <td>
-                      <StatusBadge tone={toneForVerdict(analysis.verdict)}>
-                        {verdictLabel(analysis.verdict)}
-                      </StatusBadge>
+                      <StatusBadge tone={verdictTone(analysis.verdict)}>{verdictLabel(analysis.verdict)}</StatusBadge>
                     </td>
                     <td>
                       {analysis.core_analysis_label ? (
@@ -189,22 +160,12 @@ function DashboardContent() {
                           {analysis.core_analysis_label}
                         </StatusBadge>
                       ) : (
-                        <span className="text-[10.5px] text-ink-3">Not recorded</span>
+                        <span className="text-ink-3">Not recorded</span>
                       )}
                     </td>
-                    <td className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <StatusBadge tone={toneForRisk(analysis.risk_level)}>
-                          {analysis.risk_level.charAt(0).toUpperCase() + analysis.risk_level.slice(1)}
-                        </StatusBadge>
-                        <span className={cn('mg-num text-[10.5px] text-ink-3', !analysis.is_scored && 'opacity-40')}>
-                          {analysis.is_scored && analysis.risk_score != null ? analysis.risk_score.toFixed(2) : '—'}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="text-right">
-                      <span className="mg-num text-[11.5px]">{formatPercent(analysis.confidence)}</span>
-                    </td>
+                    <td><RiskMeter level={analysis.risk_level} /></td>
+                    <td className="text-right">{formatPercent(analysis.confidence)}</td>
+                    <td className="whitespace-nowrap text-right text-ink-3">{formatDate(analysis.created_at)}</td>
                     <td className="text-right">
                       <Link
                         to={`/dashboard/analysis/${analysis.id}`}
@@ -219,12 +180,20 @@ function DashboardContent() {
               </tbody>
             </table>
           </div>
-          <p className="border-t border-line px-4 py-3 text-[10.5px] text-ink-3">
-            Average confidence {formatPercent(data.avg_confidence)} across {data.confidence_sample} scored analyses.
-          </p>
         </Panel>
-      </PanelReveal>
-    </Stagger>
+      </div>
+
+      <section className="mg-section">
+        <div className="mg-section-head">
+          <h2 className="mg-section-title">Signal history</h2>
+          <span className="text-[12px] text-ink-3">Aggregated from completed analyses</span>
+        </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <TrendChart trend={trend} reducedMotion={reduced} />
+          <RiskChart risk={risk} />
+        </div>
+      </section>
+    </div>
   )
 }
 

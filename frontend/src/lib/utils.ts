@@ -38,6 +38,31 @@ export function formatBytes(value: number | null | undefined): string {
 }
 
 /**
+ * One date format for the whole console: 18 Dec 2026, 21:12.
+ *
+ * Timestamps arrive as ISO strings from the API and used to be rendered raw,
+ * which put 24 characters of machine time in a table column. Anything that
+ * cannot be parsed is returned as-is rather than turned into "Invalid Date".
+ */
+export function formatDate(value: string | number | Date | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '—'
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return typeof value === 'string' ? value : '—'
+  const day = date.getDate()
+  const month = date.toLocaleString('en-GB', { month: 'short' })
+  const year = date.getFullYear()
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  return `${day} ${month} ${year}, ${hours}:${minutes}`
+}
+
+/** Date without the clock, for dense tables. */
+export function formatDay(value: string | number | Date | null | undefined): string {
+  const full = formatDate(value)
+  return full === '—' ? full : full.split(',')[0]
+}
+
+/**
  * Whether a calibration status names a recorded calibration procedure.
  *
  * The API emits `"calibrated:<method>"` when a procedure is recorded and

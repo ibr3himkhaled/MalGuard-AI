@@ -21,5 +21,5 @@ export function EChart({ option, label }: { option: Record<string, unknown>; lab
     }
   }, [option])
 
-  return <div ref={host} className="mg-chart h-64 w-full" role="img" aria-label={label} />
+  return <div ref={host} className="mg-chart w-full" role="img" aria-label={label} />
 }
