@@ -28,6 +28,7 @@ _PAGE_PATHS = (
     "/dashboard/models",
     "/dashboard/reports",
     "/dashboard/history",
+    "/dashboard/analyses",
     "/dashboard/about",
     "/dashboard/threat-intel",
     "/dashboard/attack-coverage",

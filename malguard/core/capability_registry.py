@@ -95,9 +95,9 @@ class CapabilityRegistry:
                 has_ai_static=True,
                 ai_static_model=(
                     "win32_candidate v0.3.0 (Win32) + win64_candidate v0.3.0 (Win64) "
-                    "+ dotnet_candidate v0.1.0 (.NET, experimental, inactive)"
+                    "+ dotnet_candidate v0.1.0 (.NET, active, experimental, provisional)"
                 ),
-                ai_static_evidence_class="A (Win32), A (Win64), A (Dot_Net) per rebaseline",
+                ai_static_evidence_class="A (Win32), A (Win64), C (Dot_Net)",
                 has_ai_dynamic=False,
                 ai_dynamic_model=None,
                 supports_hybrid=False,
@@ -106,7 +106,8 @@ class CapabilityRegistry:
                 notes=("PE analysis fully operational; ML routing by subtype",
                        "Win32: win32_candidate v0.3.0 (active)",
                        "Win64: win64_candidate v0.3.0 (active)",
-                       ".NET: dotnet_candidate v0.1.0 (validated, activation-gated)",
+                       ".NET: dotnet_candidate v0.1.0 (active, experimental, provisional; "
+                       "served advisory-only, report_only, no enforcement approval)",
                        "Subtype routing gate: ExperimentalCandidateInactive / "
                        "PESubtypeNotValidated / PESubtypeIndeterminate"),
             ),

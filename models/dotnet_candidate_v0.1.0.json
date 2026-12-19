@@ -614,7 +614,8 @@
       "eligible": true,
       "is_active": false,
       "activated_utc": null,
-      "note": "registered inactive; activation is a separate explicit step"
+      "superseded_by": "top-level is_active",
+      "note": "registration-time snapshot, not a statement of current state: the candidate was registered inactive and activation is a separate explicit step. It is now active per the top-level is_active flag; the activation date was not recorded, so none is asserted here."
     }
   }
 }

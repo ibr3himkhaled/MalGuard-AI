@@ -39,6 +39,9 @@ AUXILIARY_PATHS: tuple[str, ...] = (
     "/favicon.ico",
     # SPA deep links exist only when the production bundle is present; policy
     # still declares them so a built deployment is never deny-by-default 404.
+    # The analyses page replaced the separate history and reports views and is
+    # React-only, so it carries the same deep-link declaration as the rest.
+    "/dashboard/analyses",
     "/dashboard/threat-intel",
     "/dashboard/attack-coverage",
     "/dashboard/attribution",
@@ -875,6 +878,7 @@ POLICY: tuple[Rule, ...] = (
     _rule("GET", "/dashboard", "authenticated", "default", "dashboard"),
     _rule("GET", "/dashboard/upload", "authenticated", "default", "upload page"),
     _rule("GET", "/dashboard/history", "authenticated", "default", "history page"),
+    _rule("GET", "/dashboard/analyses", "authenticated", "default", "analyses page"),
     _rule("GET", "/dashboard/reports", "authenticated", "default", "reports page"),
     _rule("GET", "/dashboard/cases", "authenticated", "default", "investigation cases page"),
     _rule("GET", "/dashboard/cases/new", "authenticated", "default", "new investigation case form"),

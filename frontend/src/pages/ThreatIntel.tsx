@@ -198,7 +198,6 @@ function ThreatGraph({
           width={width}
           height={height}
           className="bg-surface-1 rounded-lg border border-border"
-          style={{ pointerEvents: 'none' }}
         >
           {edges.map((edge) => {
             const s = positions[edge.source]
@@ -245,7 +244,13 @@ function ThreatGraph({
                 <foreignObject x={p.x - 56} y={p.y + 16} width={112} height={26}>
                   <div
                     className="text-[12px] font-medium text-ink leading-tight text-center truncate"
-                    style={{ width: 112, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                    style={{
+                      width: 112,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      pointerEvents: 'none',
+                    }}
                   >
                     {label}
                   </div>
@@ -259,48 +264,67 @@ function ThreatGraph({
   )
 }
 
+type CommittedPivot = { type: IndicatorType; value: string }
+
 export default function ThreatIntel() {
   const [searchParams] = useSearchParams()
-  const [indicatorType, setIndicatorType] = useState<IndicatorType>(
-    (searchParams.get('indicator_type') as IndicatorType) || 'domain'
-  )
-  const [value, setValue] = useState(searchParams.get('value') || '')
+  const initialType = (searchParams.get('indicator_type') as IndicatorType) || 'domain'
+  const initialValue = searchParams.get('value') || ''
+  // The form holds a draft; the pivot runs on the committed indicator. Typing
+  // does not pivot, submitting or pressing Enter does, and the table and graph
+  // pivots commit their own indicator directly.
+  const [indicatorType, setIndicatorType] = useState<IndicatorType>(initialType)
+  const [value, setValue] = useState(initialValue)
+  const [committed, setCommitted] = useState<CommittedPivot>({
+    type: initialType,
+    value: initialValue,
+  })
 
-  const doPivot = useCallback(
-    (type: IndicatorType, val: string) => {
-      setIndicatorType(type)
-      setValue(val)
-    },
-    []
-  )
+  const commitPivot = useCallback((type: IndicatorType, val: string) => {
+    setIndicatorType(type)
+    setValue(val)
+    setCommitted({ type, value: val })
+  }, [])
 
   const { data: pivot, isPending: pivotPending, error: pivotError, refetch: refetchPivot } =
     useQuery<PivotResponse>({
-      queryKey: pivotKey(indicatorType, value),
+      queryKey: pivotKey(committed.type, committed.value),
       queryFn: () =>
         api.threatIntel.pivot({
-          indicator_type: indicatorType,
-          value,
+          indicator_type: committed.type,
+          value: committed.value,
           page: 1,
           page_size: 50,
         }),
-      enabled: Boolean(value),
+      enabled: Boolean(committed.value),
     })
 
-  const { data: graph } = useQuery({
-    queryKey: ['threat-intel', 'graph', indicatorType, value],
+  const { data: graph, refetch: refetchGraph } = useQuery({
+    queryKey: ['threat-intel', 'graph', committed.type, committed.value],
     queryFn: () =>
       api.threatIntel.graph({
-        indicator_type: indicatorType,
-        value,
+        indicator_type: committed.type,
+        value: committed.value,
         max_nodes: 60,
         max_depth: 2,
       }),
-    enabled: Boolean(value),
+    enabled: Boolean(committed.value),
   })
 
   const handleSearch = (event: React.FormEvent) => {
     event.preventDefault()
+    commitPivot(indicatorType, value.trim())
+  }
+
+  const handleRefresh = () => {
+    const next: CommittedPivot = { type: indicatorType, value: value.trim() }
+    if (next.type === committed.type && next.value === committed.value) {
+      // Same indicator, so the query key cannot change: ask for it again.
+      void refetchPivot()
+      void refetchGraph()
+      return
+    }
+    commitPivot(next.type, next.value)
   }
 
   const observations = useMemo(() => pivot?.observations ?? [], [pivot])
@@ -362,7 +386,7 @@ export default function ThreatIntel() {
           {value && (
             <div className="flex items-center gap-2 text-[12px] text-text-subtle">
               <Globe className="size-3.5" /> Exact match on normalized value{' '}
-              <Button variant="link" size="sm" onClick={() => doPivot(indicatorType, value)}>
+              <Button variant="link" size="sm" onClick={handleRefresh}>
                 Refresh
               </Button>
             </div>
@@ -370,7 +394,7 @@ export default function ThreatIntel() {
         </CardFooter>
       </Card>
 
-      {value ? (
+      {committed.value ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7">
             <Card>
@@ -389,7 +413,7 @@ export default function ThreatIntel() {
                     onRetry={refetchPivot}
                   />
                 ) : (
-                  <ObservationsTable observations={observations} onPivot={doPivot} />
+                  <ObservationsTable observations={observations} onPivot={commitPivot} />
                 )}
               </CardContent>
             </Card>
@@ -398,7 +422,7 @@ export default function ThreatIntel() {
             <Panel eyebrow="Relationship graph" title="Threat graph">
               <ThreatGraph
                 graph={graph ?? { nodes: [], edges: [], truncated: false }}
-                onPivot={doPivot}
+                onPivot={commitPivot}
               />
             </Panel>
           </div>
