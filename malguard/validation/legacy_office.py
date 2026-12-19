@@ -211,6 +211,82 @@ def _word_clx_check(data: bytes) -> tuple[bool, str]:
     return True, f"{(length - 4) // 12} piece(s)"
 
 
+#: The workbook stream's name by BIFF generation: ``Workbook`` from BIFF8 on,
+#: ``Book`` in Excel 95 and earlier. Either name identifies the same structure.
+#: The directory reader lowercases names, as it does for the other families.
+_EXCEL_WORKBOOK_STREAMS: tuple[str, ...] = ("workbook", "book")
+
+
+def _validate_excel_workbook(
+    window: bytes, checks: list[CheckOutcome]
+) -> StructuralValidationResult:
+    """Check the workbook stream the same way Word and PowerPoint are checked.
+
+    Word and PowerPoint have always required their document stream to exist and
+    carry content, so a hollow stub reads invalid. Excel had no equivalent
+    check: the subtype resolved from the directory alone and the file was
+    stamped validated, which made the same emptiness that fails Word pass
+    Excel. A workbook stream that is absent, empty or unreadable is invalid
+    here for exactly the same reason.
+    """
+    directory = _cfb_directory(window)
+    if directory is None:
+        return _indeterminate(
+            "the compound-file directory could not be re-walked for the "
+            "workbook stream; its record structure is unverified",
+            checks,
+        )
+    streams, _storages, _starts, sizes, _types = directory
+    name = next(
+        (candidate for candidate in _EXCEL_WORKBOOK_STREAMS if candidate in streams),
+        None,
+    )
+    if name is None:
+        return _invalid(
+            CheckOutcome(
+                "excel_workbook",
+                False,
+                "the directory declares an Excel family but has no Workbook or "
+                "Book stream",
+            ),
+            checks,
+        )
+
+    expected = sizes[streams.index(name)]
+    body = _read_cfb_stream(window, directory, name)
+    if not body:
+        if expected > 0:
+            return _indeterminate(
+                "the workbook stream body could not be read; its record "
+                "structure is unverified",
+                checks,
+            )
+        return _invalid(
+            CheckOutcome("excel_workbook", False, f"the {name} stream is empty"),
+            checks,
+        )
+    if expected > len(body):
+        return _indeterminate(
+            f"the {name} stream was not read in full "
+            f"({len(body)} of {expected} byte(s) read); its record structure is "
+            "only partially verified",
+            checks,
+        )
+    checks.append(
+        CheckOutcome(
+            "excel_workbook",
+            True,
+            f"{len(body)} byte(s) read from the {name} stream",
+        )
+    )
+    return StructuralValidationResult(
+        file_type="legacy_office",
+        status=StructuralStatus.VALIDATED,
+        validator=_validator_id(),
+        checks=tuple(checks),
+    )
+
+
 def _validate_word_structure(
     window: bytes, checks: list[CheckOutcome]
 ) -> StructuralValidationResult:
@@ -527,12 +603,17 @@ def validate_legacy_office_structure(
             return _validate_powerpoint_records(window, checks)
         if summary.subtype == "doc":
             return _validate_word_structure(window, checks)
+        if summary.subtype == "xls":
+            return _validate_excel_workbook(window, checks)
 
-        return StructuralValidationResult(
-            file_type="legacy_office",
-            status=StructuralStatus.VALIDATED,
-            validator=_validator_id(),
-            checks=tuple(checks),
+        # No legacy family reaches here without one of the three branches above;
+        # an unhandled subtype must not be stamped validated on the strength of
+        # its directory entry alone.
+        return _indeterminate(
+            "the legacy family resolved to "
+            f"{summary.subtype!r}, which this validator has no structure check "
+            "for; its contents are unverified",
+            checks,
         )
     except Exception as exc:  # noqa: BLE001 - honest boundary, never a pass
         return StructuralValidationResult(

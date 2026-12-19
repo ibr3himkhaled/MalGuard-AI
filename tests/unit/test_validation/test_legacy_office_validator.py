@@ -404,3 +404,45 @@ def test_absent_vba_is_not_a_coverage_gap() -> None:
         )
         is None
     )
+
+
+# ---------------------------------------------------------------------------
+# Excel: the workbook stream is the workbook's own claim that it holds a
+# workbook. Word and PowerPoint have always been checked this way; Excel was
+# not, so a hollow stub stamped validated on the strength of its directory
+# entry alone. These mirror the two Word/PowerPoint tests above.
+# ---------------------------------------------------------------------------
+
+_XLS_STREAM = "Workbook"
+
+
+def _excel(entries: tuple[tuple[str, int], ...] = ((_XLS_STREAM, 2),)) -> bytes:
+    return build_legacy_office_cfb(entries)
+
+
+def test_a_file_with_no_workbook_stream_is_not_called_excel(tmp_path: Path) -> None:
+    # "Book" and "Workbook" are the only names a BIFF workbook stream takes, so
+    # a compound file without either has no Excel evidence at all: the family is
+    # undetermined and the validator says so instead of guessing a subtype.
+    raw = _excel((("SummaryInformation", 2),))
+    result = validate_legacy_office_structure(_write(tmp_path, raw))
+
+    assert result.status is StructuralStatus.INDETERMINATE
+    assert "could not be determined" in (result.reason or "")
+
+
+def test_empty_workbook_stream_is_invalid(tmp_path: Path) -> None:
+    result = validate_legacy_office_structure(_write(tmp_path, _excel()))
+
+    assert result.status is StructuralStatus.INVALID
+    failed = [check for check in result.checks if not check.passed]
+    assert [check.name for check in failed] == ["excel_workbook"]
+    assert "empty" in failed[0].evidence
+
+
+def test_a_workbook_stream_with_content_is_validated(tmp_path: Path) -> None:
+    raw = _attach_stream(_excel(), _XLS_STREAM, b"\x09\x08\x10\x00" + b"\x00" * 12)
+    result = validate_legacy_office_structure(_write(tmp_path, raw))
+
+    assert result.status is StructuralStatus.VALIDATED
+    assert all(check.passed for check in result.checks)
