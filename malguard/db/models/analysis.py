@@ -128,6 +128,10 @@ class Analysis(Base, TimestampMixin, UUIDMixin):
     #: NULL on rows written before this column existed: those rows keep the
     #: verdict they were stored with.
     system_outcome: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    #: 'static_only' when the verdict was decided from static evidence because
+    #: this build has no model for the input's language; NULL otherwise. Kept
+    #: apart from the verdict so a reloaded analysis still says which it was.
+    verdict_basis: Mapped[str | None] = mapped_column(String(32), nullable=True)
     #: Tri-state on purpose. NULL means "no verdict was reached", which is not
     #: the same claim as ``False`` ("scanned and found clean").
     is_malicious: Mapped[bool | None] = mapped_column(Boolean, nullable=True)

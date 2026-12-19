@@ -547,7 +547,7 @@
                             <li><strong>Workflow:</strong> {{ result.completion.workflow_status }} — {{ result.completion.workflow_status_meaning }}</li>
                             <li><strong>Structural validation:</strong> {{ result.completion.structural_validation }} — {{ result.completion.structural_validation_meaning }}</li>
                             <li><strong>Static extraction:</strong> {{ result.completion.static_extraction }}{% if result.completion.static_extraction_reason %} ({{ result.completion.static_extraction_reason }}){% endif %} — {{ result.completion.static_extraction_meaning }}</li>
-                            <li><strong>ML coverage:</strong> {{ result.completion.ml_coverage }}{% if result.completion.ml_status %} · {{ result.completion.ml_status }}{% endif %} — {{ result.completion.ml_status_meaning }}</li>
+                            <li><strong>ML coverage:</strong> {{ result.completion.ml_coverage_label or result.completion.ml_coverage }}{% if result.completion.ml_status %} · {{ result.completion.ml_status }}{% endif %} — {{ result.completion.ml_status_meaning }}</li>
                             {% if core_cov %}
                             <li><strong>Core analysis:</strong> {{ core_cov.label }} ({{ core_cov.status }}) — {{ core_cov.basis }}</li>
                             {% if core_cov.engine_states %}

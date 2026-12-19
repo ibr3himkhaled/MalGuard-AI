@@ -294,6 +294,7 @@ export function VerdictBand({
   score,
   scoreLabel,
   basis,
+  marker,
   tone,
   children,
 }: {
@@ -302,6 +303,8 @@ export function VerdictBand({
   score?: string | null
   scoreLabel?: string
   basis?: string | null
+  /** Small neutral marker beside the verdict word (e.g. a static-only basis). */
+  marker?: string
   tone: Tone
   children?: ReactNode
 }) {
@@ -314,7 +317,17 @@ export function VerdictBand({
       <div className="flex flex-wrap items-start justify-between gap-6">
         <div className="min-w-0">
           {label && <div className="mg-eyebrow mb-2">{label}</div>}
-          <div className="mg-verdict-word">{verdict}</div>
+          <div className="mg-verdict-word">
+            {verdict}
+            {marker && (
+              <span
+                className="ml-3 inline-block rounded border border-line px-2 py-0.5 align-middle text-[12px] font-normal tracking-normal text-ink-3"
+                title="This build has no model for this file's language. The verdict is decided from the static evidence alone."
+              >
+                {marker}
+              </span>
+            )}
+          </div>
           {basis && <p className="mt-3 max-w-[52ch] text-[14px] leading-relaxed text-ink-2">{basis}</p>}
         </div>
         {score && (

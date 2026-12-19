@@ -830,6 +830,7 @@ def build_completion(result: Any, ml_status: str | None) -> dict[str, Any]:
         "ml_status": ml_status,
         "ml_status_meaning": ML_MEANING,
         "ml_coverage": ml_coverage,
+        "ml_coverage_label": ml_coverage_label(ml_coverage),
         "engine_execution": engine_execution,
         "engine_execution_ratio": ratio,
         "engines_completed": completed,

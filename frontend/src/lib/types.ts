@@ -371,6 +371,7 @@ export interface CoreAnalysisSummary {
   model_input: string
   structural_validation: string
   ml_coverage: string
+  ml_coverage_label?: string | null
   ml_status: string | null
   ml_reason: string | null
   engines_completed: number | null
@@ -411,6 +412,8 @@ export interface CompletionSummary {
   ml_status: string | null
   ml_status_meaning: string
   ml_coverage: string
+  /** Human label for the coverage state; render this, not the raw token. */
+  ml_coverage_label?: string | null
   engine_execution: string
   engine_execution_ratio: number | null
   engines_completed: number | null
@@ -460,6 +463,9 @@ export interface AnalysisResult {
   ml_effective_enforcement_mode: string | null
   ml_experimental: boolean | null
   verdict_reason: string | null
+  /** 'static_only' when this build has no model for the file's language, so
+   *  the verdict came from static evidence alone. */
+  verdict_basis: string | null
   model_name: string | null
   model_version: string | null
   feature_schema_id: string | null

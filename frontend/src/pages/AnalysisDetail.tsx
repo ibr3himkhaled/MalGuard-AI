@@ -76,6 +76,9 @@ function VerdictHero({ workspace }: { workspace: AnalysisWorkspace }) {
         score={result.is_scored && result.risk_score != null ? result.risk_score.toFixed(1) : null}
         scoreLabel="Risk score"
         basis={result.verdict_reason}
+        marker={
+          result.verdict_basis === 'static_only' ? 'Static analysis only' : undefined
+        }
       >
         <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line pt-4">
           <RiskMeter level={result.risk_level} score={result.risk_score} />
@@ -1116,8 +1119,11 @@ export function AnalysisCoveragePanel({
             {
               label: 'ML coverage',
               value: (
-                <span className="mg-mono" title={completion?.ml_status_meaning}>
-                  {completion?.ml_coverage ?? completion?.core_analysis?.ml_coverage ?? 'unknown'}
+                <span title={completion?.ml_status_meaning}>
+                  {completion?.ml_coverage_label ??
+                    completion?.ml_coverage ??
+                    completion?.core_analysis?.ml_coverage ??
+                    'unknown'}
                   {completion?.ml_status ? ` · ${completion.ml_status}` : ''}
                 </span>
               ),

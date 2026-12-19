@@ -225,6 +225,8 @@ class CompletionSummary(BaseModel):
     ml_status: str | None = None
     ml_status_meaning: str
     ml_coverage: str
+    #: Human label for the coverage state; the page prints this, never the token.
+    ml_coverage_label: str | None = None
     engine_execution: str
     engine_execution_ratio: float | None = None
     engines_completed: int | None = None
@@ -393,6 +395,13 @@ class AnalysisResponse(BaseModel):
     #: Why the system verdict is what it is (for example, an advisory
     #: prediction awaiting analyst review). ``None`` when self-evident.
     verdict_reason: str | None = None
+    #: 'static_only' when no model exists for this file's language in this
+    #: build, so the verdict was decided from static evidence. ``None`` when a
+    #: model decided it. The page marks it; the API must not drop it.
+    verdict_basis: str | None = None
+    #: Human label for the ML coverage state (for example "No model for this
+    #: language in this build"), so a page never prints the raw token.
+    ml_coverage_label: str | None = None
     model_name: str | None
     model_version: str | None = None
     #: Non-null only when the automatic winner failed and a different verified

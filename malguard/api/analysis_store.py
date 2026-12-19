@@ -1051,6 +1051,7 @@ class AnalysisStore:
         row.status = result.status
         row.verdict = _verdict_for(result)
         row.system_outcome = result.verdict
+        row.verdict_basis = result.verdict_basis
         row.is_malicious = result.is_malicious
         row.explanation = result.explanation or None
         row.error = result.error
@@ -1455,6 +1456,7 @@ class AnalysisStore:
             # a new row keeps ``suspicious`` / ``low_risk``.
             stored_verdict=row.verdict,
             system_outcome=row.system_outcome,
+            verdict_basis=getattr(row, "verdict_basis", None),
         )
         # Re-attach the persisted observability payload (M10 provenance and
         # M11 trace / evidence / diagnostics, plus Authenticode). It survives a
