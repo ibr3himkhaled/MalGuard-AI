@@ -28,7 +28,6 @@ export default function Login(): ReactElement {
   const [bootstrapError, setBootstrapError] = useState<string | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
   const [showPassword, setShowPassword] = useState(false)
-  const buildVersion = bootstrap?.runtime.app_version
 
   // Only same-origin relative paths are navigable; reject scheme-relative
   // URLs such as '//evil.com', which also start with '/'.
@@ -75,8 +74,7 @@ export default function Login(): ReactElement {
 
   if (bootstrapError) {
     return (
-      <SignInShell step="01 / Sign in" title="Sign in to MalGuard"
-      build={buildVersion}>
+      <SignInShell step="01 / Sign in" title="Sign in to MalGuard">
         <ErrorState message={bootstrapError} onRetry={loadBootstrap} />
       </SignInShell>
     )
@@ -84,8 +82,7 @@ export default function Login(): ReactElement {
 
   if (!bootstrap) {
     return (
-      <SignInShell step="01 / Sign in" title="Sign in to MalGuard"
-      build={buildVersion}>
+      <SignInShell step="01 / Sign in" title="Sign in to MalGuard">
         <LoadingBlock rows={3} label="Loading sign-in form" />
       </SignInShell>
     )
@@ -95,7 +92,6 @@ export default function Login(): ReactElement {
     <SignInShell
       step="01 / Sign in"
       title="Sign in to MalGuard"
-      build={buildVersion}
       lede="File analysis is restricted to authenticated users."
       footer={
         bootstrap.signup.open ? (
