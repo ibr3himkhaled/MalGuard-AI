@@ -130,7 +130,7 @@ function DashboardContent() {
           actions={<Link to="/dashboard/analyses" className="mg-btn mg-btn-ghost mg-btn-sm">All analyses</Link>}
           flush
         >
-          <div className="mg-table-wrap">
+          <div className="mg-table-wrap mg-table-wrap--actions">
             <table className="mg-table">
               <thead>
                 <tr>

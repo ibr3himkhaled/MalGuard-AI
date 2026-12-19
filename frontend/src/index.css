@@ -318,6 +318,21 @@ html[data-theme="light"] {
   .mg-table tbody tr { transition: background-color 120ms ease; }
   .mg-table tbody tr:hover { background: var(--surface-2); }
   .mg-table tbody tr:last-child td { border-bottom: 0; }
+  /* Tables that end in a row action: the action column stays pinned to the
+     card's edge when the table is wider than the card, and the horizontal
+     overflow is visible rather than silently clipped. */
+  .mg-table-wrap--actions { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  .mg-table-wrap--actions::-webkit-scrollbar { height: 10px; }
+  .mg-table-wrap--actions::-webkit-scrollbar-track { background: transparent; }
+  .mg-table-wrap--actions::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; }
+  .mg-table-wrap--actions .mg-table th:last-child,
+  .mg-table-wrap--actions .mg-table td:last-child {
+    position: sticky; right: 0; background: var(--surface);
+    box-shadow: -10px 0 12px -10px rgba(4, 6, 9, 0.55);
+  }
+  .mg-table-wrap--actions .mg-table thead th:last-child { z-index: 3; background: var(--surface-2); }
+  .mg-table-wrap--actions .mg-table tbody td:last-child { z-index: 1; }
+  .mg-table-wrap--actions .mg-table tbody tr:hover td:last-child { background: var(--surface-2); }
   .mg-table caption { padding: 12px 16px; color: var(--text-3); font-size: var(--text-meta); text-align: left; }
   .mg-table tbody td.mg-cell-mono { font-family: var(--font-mono); font-size: var(--text-meta); }
 
@@ -449,7 +464,8 @@ html[data-theme="light"] {
   .mg-metarail dd > .mg-trunc { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* ---- Tabs: every label carries a count or a state ---- */
-  .mg-tabbar { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line); }
+  /* Leaves the strip clear of the sticky top bar when a tab scrolls it in. */
+  .mg-tabbar { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line); scroll-margin-top: 72px; }
   .mg-tab {
     display: inline-flex; align-items: center; gap: 8px;
     height: 40px; padding: 0 14px; border: 0; background: none; cursor: pointer;

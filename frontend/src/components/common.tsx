@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, Check, Copy, RefreshCw, ScanSearch, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { disclosureVariants, riseItem } from '@/animations/variants'
@@ -351,12 +351,32 @@ export type TabItem = { id: string; label: string; count?: string | number; stat
  */
 export function TabWorkspace({ tabs, initial, label = 'Analysis sections' }: { tabs: TabItem[]; initial?: string; label?: string }) {
   const [active, setActive] = useState(initial ?? tabs[0]?.id)
+  const barRef = useRef<HTMLDivElement | null>(null)
+  const panelRefs = useRef<Record<string, HTMLDivElement | null>>({})
   useEffect(() => {
     if (!tabs.some((tab) => tab.id === active)) setActive(tabs[0]?.id)
   }, [tabs, active])
+
+  // A tab clicked while its strip sits near the bottom edge must bring the
+  // panel with it, otherwise the click looks like it did nothing.
+  const selectTab = (id: string) => {
+    setActive(id)
+    requestAnimationFrame(() => {
+      const panel = panelRefs.current[id]
+      const bar = barRef.current
+      if (!panel || !bar) return
+      const top = panel.getBoundingClientRect().top
+      if (top > window.innerHeight - 96 || top < 0) {
+        const reduce = typeof window.matchMedia === 'function'
+          && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        bar.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' })
+      }
+    })
+  }
+
   return (
     <div>
-      <div className="mg-tabbar" role="tablist" aria-label={label}>
+      <div className="mg-tabbar" role="tablist" aria-label={label} ref={barRef}>
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -367,7 +387,7 @@ export function TabWorkspace({ tabs, initial, label = 'Analysis sections' }: { t
             aria-controls={`panel-${tab.id}`}
             data-active={active === tab.id}
             className="mg-tab"
-            onClick={() => setActive(tab.id)}
+            onClick={() => selectTab(tab.id)}
           >
             {tab.label}
             {tab.count !== undefined && tab.count !== '' && <span className="mg-tab-count">{tab.count}</span>}
@@ -383,6 +403,7 @@ export function TabWorkspace({ tabs, initial, label = 'Analysis sections' }: { t
           aria-labelledby={`tab-${tab.id}`}
           className="mg-tabpanel pt-6"
           hidden={active !== tab.id}
+          ref={(node) => { panelRefs.current[tab.id] = node }}
         >
           {tab.content}
         </div>

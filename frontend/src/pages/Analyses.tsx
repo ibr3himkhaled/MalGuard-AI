@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
@@ -39,6 +39,10 @@ function pageWindow(pageCount: number, page: number): number[] {
 /** One list of analyses. Search, filters and pagination all run on the server. */
 export default function Analyses() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const committedSearch = searchParams.get('search') ?? ''
+  // The URL holds the committed filter; the field keeps its own text so a
+  // keystroke is never overwritten by the parameter it just wrote.
+  const [searchDraft, setSearchDraft] = useState(committedSearch)
 
   const params = useMemo<HistoryQueryParams>(() => ({
     page: toPageInt(searchParams.get('page'), 1),
@@ -68,6 +72,19 @@ export default function Analyses() {
   }, [searchParams, setSearchParams])
 
   const clearAll = useCallback(() => setSearchParams('', { replace: true }), [setSearchParams])
+
+  // Follow the URL when it changes from somewhere else (a cleared filter, the
+  // back button), never while the field is being typed into.
+  useEffect(() => {
+    setSearchDraft(committedSearch)
+  }, [committedSearch])
+
+  // Push the draft to the URL once typing pauses.
+  useEffect(() => {
+    if (searchDraft === committedSearch) return
+    const timer = window.setTimeout(() => updateFilter('search', searchDraft), 300)
+    return () => window.clearTimeout(timer)
+  }, [searchDraft, committedSearch, updateFilter])
 
   const pageHref = useCallback((page: number) => {
     const next = new URLSearchParams(searchParams)
@@ -104,7 +121,12 @@ export default function Analyses() {
       ) : (
         <>
           <Panel title="Filters" note="Changing any filter returns to the first page.">
-            <form onSubmit={(event) => event.preventDefault()}>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (searchDraft !== committedSearch) updateFilter('search', searchDraft)
+              }}
+            >
               <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-12">
                 <div className="lg:col-span-4">
                   <Label htmlFor="analyses-search">Search</Label>
@@ -113,8 +135,8 @@ export default function Analyses() {
                     type="search"
                     maxLength={128}
                     placeholder="File name or SHA-256"
-                    value={params.search ?? ''}
-                    onChange={(event) => updateFilter('search', event.target.value)}
+                    value={searchDraft}
+                    onChange={(event) => setSearchDraft(event.target.value)}
                   />
                 </div>
                 <div className="lg:col-span-2">
@@ -199,7 +221,7 @@ export default function Analyses() {
                 />
               ) : (
                 <>
-                  <div className="mg-table-wrap">
+                  <div className="mg-table-wrap mg-table-wrap--actions">
                     <table className="mg-table">
                       <thead>
                         <tr>
