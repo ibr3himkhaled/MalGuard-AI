@@ -628,8 +628,9 @@ class ExtendedRiskEngine:
         extraction_basis = extraction_status_for_coverage
         if extraction_status_for_coverage != extraction_status:
             extraction_basis += (
-                f" (recorded {extraction_status}; contract-default accounting "
-                "does not apply to an archive)"
+                f" (recorded {extraction_status}; an archive's feature vector is "
+                "not a model contract, so contract-default accounting does not "
+                "apply to it)"
             )
         basis = (
             f"engine execution {engine_state} ({completed}/{configured_total} "
