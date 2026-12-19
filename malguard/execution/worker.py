@@ -491,7 +491,11 @@ _FORMAT_VALIDATORS = {
 }
 
 #: File types whose analyzers produce universal-contract (EMBER2024) features.
-_CONTRACT_TYPES = frozenset({"pdf", "apk", "pe"})
+#: Formats whose completeness is measured against the universal EMBER2024
+#: contract. The APK is not one of them: that contract is PE-derived, so
+#: measuring an APK against it reports PE header columns as unmeasured. An
+#: APK's completeness is measured against what its own analyzer produces.
+_CONTRACT_TYPES = frozenset({"pdf", "pe"})
 
 #: All file types that have a static analyzer registered in the analyzer router.
 #: This is the authoritative list for capability reporting.

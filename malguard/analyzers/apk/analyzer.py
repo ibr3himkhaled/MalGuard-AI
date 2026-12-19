@@ -25,21 +25,30 @@ class APKAnalyzer(BaseAnalyzer):
         *,
         defaults_out: set[str] | None = None,
         contract_defaults_out: set[str] | None = None,
+        not_applicable_out: set[str] | None = None,
     ) -> FeatureVector:
         """Static APK features plus the complete 231-feature EMBER2024 vector.
 
-        The universal extractor produces all 231 contract features, zero-filling
-        the 38 PE-structural features that are legitimately absent for non-PE
-        inputs. Those 38 names are recorded in ``contract_defaults_out`` so the
-        extraction provenance can distinguish contract zero-fills from extractor
-        fallbacks.
+        The universal space is PE-derived: its PE header and section columns
+        (pe_magic, num_sections, subsystem, size_of_image, ...) describe a
+        Windows image, and no APK can carry them. The universal extractor
+        zero-fills them, and for an APK that zero-fill is not a missing
+        measurement but a column that cannot exist -- so it is recorded as not
+        applicable rather than as a policy default. Recording it as a default
+        made every APK read "extraction partial" with a reason naming PE
+        columns, which is true of the contract and false of the file.
         """
         static = extract_apk_features(file_path, defaults_out=defaults_out)
+        universal_fills: set[str] = set()
         universal = extract_universal_features_complete(
             file_path,
             defaults_out=defaults_out,
-            contract_defaults_out=contract_defaults_out,
+            contract_defaults_out=universal_fills,
         )
+        if contract_defaults_out is not None:
+            contract_defaults_out.update(universal_fills)
+        if not_applicable_out is not None:
+            not_applicable_out.update(universal_fills)
         merged = {**static, **universal}
         # The universal extractor measures whole-file entropy. For a ZIP
         # container that number mostly describes compression, so it is carried
