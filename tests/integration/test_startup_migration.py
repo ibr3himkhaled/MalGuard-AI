@@ -196,3 +196,30 @@ def test_a_database_that_is_not_malguards_is_still_refused(tmp_path: Path, monke
         con.close()
     assert "alembic_version" not in tables
     assert "invoices" in tables
+
+
+def test_the_entrypoint_lets_the_startup_migration_run(
+    as_production_path: Path, monkeypatch
+) -> None:
+    """The path a user actually takes: the launcher, then the startup migration.
+
+    The entrypoint used to force MALGUARD_MIGRATE_ON_STARTUP off for every
+    deployment, so this never ran and an upgraded install met a 500 on its first
+    upload. Nothing here overrides the flag except the test-run check, which is
+    made to answer "not a test" so the deployment path is the one exercised.
+    """
+    from config.settings import settings
+    from malguard.api import server_entry
+    from malguard.db.bootstrap import upgrade_schema
+
+    monkeypatch.setattr(settings, "migrate_on_startup", True)
+    monkeypatch.setattr(server_entry, "_in_test_environment", lambda: False)
+
+    assert server_entry._apply_startup_migration_policy() is False
+    assert settings.migrate_on_startup is True, (
+        "the entrypoint overrode the flag, so the startup migration cannot run"
+    )
+
+    head = _head()
+    assert upgrade_schema() == f"{OLD}->{head}"
+    assert _revision(as_production_path) == head

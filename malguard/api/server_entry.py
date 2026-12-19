@@ -3,12 +3,17 @@
 The image's ``ENTRYPOINT`` points here rather than at a Uvicorn command line, for
 two reasons that a command line cannot express.
 
-**It refuses to migrate.** ``MALGUARD_MIGRATE_ON_STARTUP`` is forced off at this
-point, whatever the environment says. On 2026-09-29 a container that ran
-``alembic upgrade head`` on boot rewrote the production database; the flag is
-therefore not a default this process inherits, it is a value this process
-overrides. Schema changes go through ``malguard.db.migrate_verified``, which
-names the target, verifies it, backs up, and restores on failure.
+**It reports the database target, and it no longer refuses to migrate.** On
+2026-09-29 a container that ran ``alembic upgrade head`` on boot rewrote the
+production database, and the entrypoint answered by forcing the migration flag
+off for every deployment. That left an older install serving a stale schema: the
+first INSERT against a new column returned 500, which is a wall a user cannot
+act on. The safety that incident called for now lives where the migration
+happens -- ``malguard.db.bootstrap`` takes the verified pre-migration backup,
+restores it if the upgrade fails, refuses a database that is not recognisably
+MalGuard's own, and refuses to serve a schema that did not land at head. The
+flag is therefore honoured here, and overridden only in the test environment,
+where a suite must never migrate a file it did not create.
 
 **It logs the resolved database target before serving.** The M10.1 lesson is
 that a switch being set is not evidence that it took effect, and that a process
@@ -43,10 +48,37 @@ GRACEFUL_SHUTDOWN_SECONDS = 60
 
 #: How long a container that never becomes healthy is given before Docker marks
 #: it unhealthy and the restart policy takes over.
-STARTUP_LOG = "MalGuard starting: env=%s migrate_on_startup=%s (forced off) -> %s"
+STARTUP_LOG = "MalGuard starting: env=%s migrate_on_startup=%s (%s) -> %s"
+
+def _in_test_environment() -> bool:
+    """Whether this process is a test run rather than a deployment.
+
+    Asked of the interpreter, not of ``settings.env``: the settings object is
+    built once at import, so an environment variable set later never reaches it,
+    and "test" is not a deployment environment any build ships with. A test
+    process must never migrate a database it did not create; a deployment must
+    be able to migrate its own.
+    """
+    import os
+
+    return "pytest" in sys.modules or "PYTEST_CURRENT_TEST" in os.environ
 
 
-def _log_startup() -> None:
+def _apply_startup_migration_policy() -> bool:
+    """Force the migration flag off in a test run only.
+
+    Returns whether it was forced, so the startup line says which of the two
+    decided the value the process will actually use.
+    """
+    from config.settings import settings
+
+    forced = _in_test_environment()
+    if forced:
+        settings.migrate_on_startup = False
+    return forced
+
+
+def _log_startup(forced: bool = False) -> None:
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
@@ -59,6 +91,7 @@ def _log_startup() -> None:
         % (
             settings.env,
             settings.migrate_on_startup,
+            "forced off: test run" if forced else "from configuration",
             resolved.path if resolved.path else resolved.url,
         ),
         flush=True,
@@ -114,10 +147,9 @@ def main(argv: list[str] | None = None) -> int:
 
     from config.settings import settings
 
-    # Forced, not defaulted. See the module docstring.
-    settings.migrate_on_startup = False
+    forced = _apply_startup_migration_policy()
 
-    _log_startup()
+    _log_startup(forced=forced)
 
     if args.check_only:
         print("check-only: not serving.", flush=True)

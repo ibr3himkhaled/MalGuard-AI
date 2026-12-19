@@ -8,8 +8,11 @@ migrate" -- was only ever verified by hand, once, on one machine.
 
 What is asserted here:
 
-* ``migrate_on_startup`` is *overridden*, not defaulted. The environment is set to
-  true deliberately, and the entrypoint must still refuse.
+* In the test environment ``migrate_on_startup`` is overridden, not defaulted: the
+  environment is set to true deliberately and the entrypoint must still refuse,
+  because a suite must never migrate a database it did not create.
+* In a real deployment it is honoured. The refusal that used to live here moved
+  into the startup migration itself, which backs the database up first.
 * ``--check-only`` resolves and reports the target without importing the app or
   binding a port.
 * The startup line names the resolved database target, because "the switch was set"
@@ -43,10 +46,10 @@ def _isolated_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "migrate_on_startup", settings.migrate_on_startup)
 
 
-class TestMigrationRefusal:
-    """The behaviour the M11 deployment story is built on."""
+class TestMigrationPolicy:
+    """Who decides whether a startup may migrate the database."""
 
-    def test_migrate_on_startup_is_forced_off_even_when_the_env_says_true(
+    def test_the_test_environment_still_overrides_the_flag(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("MALGUARD_MIGRATE_ON_STARTUP", "true")
@@ -54,17 +57,40 @@ class TestMigrationRefusal:
 
         from config.settings import settings
 
-        # Not "we passed the default": overridden, regardless of input.
+        # Not "we passed the default": overridden, because this is a test run.
         assert settings.migrate_on_startup is False
 
-    def test_the_startup_line_reports_the_flag_as_forced_off(
+    def test_the_startup_line_says_who_decided(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         monkeypatch.setenv("MALGUARD_MIGRATE_ON_STARTUP", "true")
         server_entry.main(["--check-only"])
         out = capsys.readouterr().out
-        assert "(forced off)" in out
+        assert "forced off: test run" in out
         assert "migrate_on_startup=False" in out
+
+    def test_a_real_deployment_keeps_the_configured_value(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The regression: an older install must be able to migrate itself.
+
+        The entrypoint used to force the flag off for every deployment, so the
+        startup migration in malguard.db.bootstrap never ran and a user upgrading
+        an install met a 500 on the first upload. The test run is the only
+        process that still overrides it, which is asserted by pretending not to
+        be one.
+        """
+        from config.settings import settings
+
+        monkeypatch.setattr(settings, "migrate_on_startup", True)
+        monkeypatch.setattr(server_entry, "_in_test_environment", lambda: False)
+
+        assert server_entry._apply_startup_migration_policy() is False
+        assert settings.migrate_on_startup is True
+
+        server_entry._log_startup(forced=False)
+        out = capsys.readouterr().out
+        assert "from configuration" in out
 
     def test_check_only_does_not_import_the_application(
         self, capsys: pytest.CaptureFixture[str]
