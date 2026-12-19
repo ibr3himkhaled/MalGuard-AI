@@ -28,6 +28,19 @@ SUSPICIOUS_FILENAMES: list[str] = [
     "backup", "2024", "2025", "2026",
 ]
 
+from config.settings import settings
+
+from malguard.analyzers.archive.members import (
+    INSPECTABLE_EXTENSIONS,
+    SKIP_BUDGET_COUNT,
+    SKIP_BUDGET_BYTES,
+    SKIP_BUDGET_TIME,
+    SKIP_CANNOT_STREAM,
+    SKIP_SIZE,
+    SKIP_UNSUPPORTED_TYPE,
+    MemberInspection,
+)
+
 ARCHIVE_MEMBER_EXTS: set[str] = {".zip", ".rar", ".7z", ".tar", ".gz"}
 
 #: Archives are inspected, never unpacked, so the tree is walked exactly one
@@ -49,6 +62,7 @@ class _Scan:
     def __init__(self, features: FeatureAccumulator) -> None:
         self.features = features
         self.started = False
+        self.inspection = MemberInspection()
         self.suspicious_files: list[str] = []
         self.exts: set[str] = set()
         self.largest = 0
@@ -67,6 +81,39 @@ class _Scan:
         self.observe(name, size)
         self.file_count += 1
         return True
+
+    def inspect_member(self, name: str, size: int, budget: ArchiveBudget, reader) -> None:
+        """Read one member's head within budget, or record why it was skipped.
+
+        ``reader(limit)`` returns at most ``limit`` bytes from the member. Every
+        read is charged, and every skip is counted under its own reason so the
+        record distinguishes a declared limit from a budget that ran out.
+        """
+        self.inspection.members_listed += 1
+        ext = Path(name).suffix.lower() if name else ""
+        if ext not in INSPECTABLE_EXTENSIONS:
+            self.inspection.skip(SKIP_UNSUPPORTED_TYPE)
+            return
+        if size > int(settings.max_archive_member_declared_bytes):
+            self.inspection.skip(SKIP_SIZE)
+            return
+        blocked = budget.member_inspection_blocked()
+        if blocked is not None:
+            self.inspection.skip(blocked)
+            return
+        limit = int(settings.max_archive_member_head_bytes)
+        try:
+            head = reader(limit) or b""
+        except Exception:  # noqa: BLE001 - a reader that fails is a fact, not a crash
+            self.inspection.skip(SKIP_CANNOT_STREAM)
+            return
+        budget.charge_member_inspection(len(head))
+        self.inspection.record(name, size, head, truncated_head=size > len(head))
+
+    def cannot_stream_member(self) -> None:
+        """Record a member the container's reader cannot hand back bytes for."""
+        self.inspection.members_listed += 1
+        self.inspection.skip(SKIP_CANNOT_STREAM)
 
     def account_directory(self, name: str, budget: ArchiveBudget) -> bool:
         """Account for a directory entry: it costs budget but holds no bytes."""
@@ -152,7 +199,10 @@ ARCHIVE_METADATA_KEYS: tuple[str, ...] = ("truncated_reason",)
 
 
 def extract_archive_features(
-    file_path: Path, *, defaults_out: set[str] | None = None
+    file_path: Path,
+    *,
+    defaults_out: set[str] | None = None,
+    inspection_out: dict[str, Any] | None = None,
 ) -> FeatureVector:
     """Archive features with optional origin collection (M14 WS-C).
 
@@ -222,6 +272,19 @@ def extract_archive_features(
             budget.reason = f"{ext.lstrip('.')}_read_error"
 
     scan.finish()
+    if inspection_out is not None:
+        # The member-inspection record is evidence, never a model input: the
+        # archive feature contract is frozen, so it travels beside the vector.
+        inspection_out.update(scan.inspection.to_dict())
+        inspection_out["listing_truncated"] = budget.truncated
+        inspection_out["listing_truncated_reason"] = budget.reason
+        inspection_out["scan_started"] = scan.started
+        # Complete means the walk finished and nothing was skipped for a budget
+        # reason. A listing that stopped early never offered its later members
+        # for inspection at all, so it cannot be called complete either.
+        inspection_out["complete"] = bool(
+            scan.inspection.complete and not budget.truncated and scan.started
+        )
     features["num_files"] = scan.file_count
     features["total_uncompressed_size"] = budget.total_uncompressed
     features["limits_truncated"] = budget.truncated
@@ -260,6 +323,12 @@ def _analyze_zip(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
                 continue
             if not scan.account(info.filename, info.file_size, budget):
                 break
+            scan.inspect_member(
+                info.filename,
+                info.file_size,
+                budget,
+                lambda limit, _info=info: zf.open(_info).read(limit),
+            )
 
 
 class _BudgetStop(Exception):
@@ -337,6 +406,10 @@ def _analyze_7z(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
                     info.filename, int(getattr(info, "uncompressed", 0) or 0), budget
                 ):
                     break
+                # py7zr decodes through a whole-archive stream, so a single
+                # member's head cannot be read without unpacking. Recorded as a
+                # reader limitation, never as a budget decision.
+                scan.cannot_stream_member()
     except ImportError:
         logger.warning("py7zr not installed; skipping 7z analysis")
     except Exception as e:
@@ -361,6 +434,16 @@ def _analyze_tar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
                 # with, so every one is charged to the same budget.
                 if not scan.account(member.name, member.size, budget):
                     break
+                if member.isfile():
+                    scan.inspect_member(
+                        member.name,
+                        member.size,
+                        budget,
+                        lambda limit, _member=member: _read_tar_head(tf, _member, limit),
+                    )
+                else:
+                    # A link, device or FIFO carries no bytes of its own.
+                    scan.cannot_stream_member()
                 # Link targets are never followed, but a target that escapes
                 # the archive root is still an unsafe member path.
                 if (
@@ -374,6 +457,14 @@ def _analyze_tar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
         if not budget.truncated:
             budget.truncated = True
             budget.reason = "tar_read_error"
+
+
+def _read_tar_head(tf, member, limit: int) -> bytes:
+    handle = tf.extractfile(member)
+    if handle is None:
+        return b""
+    with handle:
+        return handle.read(limit)
 
 
 def _is_suspicious_filename(stem: str) -> bool:

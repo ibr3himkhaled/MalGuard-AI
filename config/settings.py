@@ -203,6 +203,17 @@ class Settings(BaseSettings):
 
     # --- M4: archive inspection budgets (truncating, never unbounded) ---
     max_archive_entries: int = 1_000
+    #: Bounded member inspection (archives). The listing walk stays as it is;
+    #: these cap the extra work of reading member heads, so an archive analysis
+    #: cannot be turned into a full extraction by an upload.
+    max_archive_members_inspected: int = 50
+    max_archive_member_head_bytes: int = 65_536
+    max_archive_inspection_bytes: int = 4 * 1024 * 1024
+    max_archive_inspection_seconds: float = 2.0
+    max_archive_member_declared_bytes: int = 32 * 1024 * 1024
+    #: Fixed shape for the member-findings list: a 50-member archive cannot
+    #: grow the record beyond this many entries.
+    max_archive_member_findings: int = 20
     #: An APK is a ZIP container but not a generic archive: a real package
     #: carries thousands of resource entries. The generic 1,000-entry budget
     #: would misclassify a normal APK as an unreadable archive, so the APK

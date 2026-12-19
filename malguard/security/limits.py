@@ -395,6 +395,28 @@ class ArchiveBudget:
         self.unsafe_paths = 0
         self.truncated = False
         self.reason: str | None = None
+        #: Member-head inspection accounting, separate from the listing budget:
+        #: the listing is cheap and must not be starved by the head reads.
+        self.inspected = 0
+        self.inspection_bytes = 0
+        self.inspection_started = time.monotonic()
+
+    def member_inspection_blocked(self) -> str | None:
+        """Why no further member head may be read, or ``None`` when it may."""
+        if self.inspected >= int(settings.max_archive_members_inspected):
+            return "budget_count"
+        if self.inspection_bytes >= int(settings.max_archive_inspection_bytes):
+            return "budget_bytes"
+        if (
+            time.monotonic() - self.inspection_started
+            > float(settings.max_archive_inspection_seconds)
+        ):
+            return "budget_time"
+        return None
+
+    def charge_member_inspection(self, size: int) -> None:
+        self.inspected += 1
+        self.inspection_bytes += max(int(size), 0)
 
     def _spend(self, reason: str) -> bool:
         self.truncated = True
