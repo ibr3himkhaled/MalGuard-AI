@@ -22,6 +22,13 @@
                 <strong class="{% if result.verdict == 'malicious' %}text-red-600{% elif result.verdict == 'benign' or result.verdict == 'low_risk' %}text-green-600{% elif result.verdict == 'failed' %}text-red-600{% else %}text-amber-600{% endif %}">
                     {{ result.verdict|outcome_label }}
                 </strong>
+                {% if result.verdict_basis == 'static_only' %}
+                {# No model exists for this file's language in this build. The
+                   verdict comes from static evidence alone, and the page must
+                   say so where the verdict is read, not only in the API. #}
+                <span class="text-xs rounded border border-surface-300 px-2 py-0.5 text-surface-600 align-middle"
+                      title="This build has no model for this file's language. The verdict is decided from the static evidence alone.">Static analysis only</span>
+                {% endif %}
             </span>
             <span class="text-surface-300">|</span>
             {# Model identity, format and subtype are shown whether or not ML scored

@@ -59,6 +59,11 @@ class SystemOutcome:
     outcome: str
     reason: str
     findings: tuple[str, ...] = ()
+    #: ``"static_only"`` when the outcome was decided from static evidence
+    #: because this build has no model for the input's language. ``None`` for
+    #: every outcome a model or the ordinary rules decided. The result page
+    #: shows it, so a static-only verdict cannot be mistaken for a model verdict.
+    basis: str | None = None
 
 
 def stored_verdict_for(outcome: str) -> str:
@@ -194,6 +199,7 @@ def determine_system_outcome(
     content_gap: str | None = None,
     content_gap_finding: str = "Encrypted content not inspected",
     driver_coverage_gap: str | None = None,
+    static_only_basis: str | None = None,
 ) -> SystemOutcome:
     """Decide the system outcome from recorded evidence.
 
@@ -265,6 +271,46 @@ def determine_system_outcome(
         )
 
     if ml_result is None:
+        if static_only_basis:
+            # A format this build has no model for can still be decided from the
+            # static evidence that was actually collected, provided the verdict
+            # says so. The basis travels with the outcome and is shown on the
+            # result page. Suspicious evidence is never downgraded by this path,
+            # and an unscored file stays inconclusive: the path decides from
+            # evidence, it does not manufacture a clean answer.
+            if level == INCONCLUSIVE or score is None:
+                return SystemOutcome(
+                    INCONCLUSIVE,
+                    "Risk was not scored, so there is no evidence-based outcome "
+                    f"({static_only_basis}).",
+                    findings,
+                    basis="static_only",
+                )
+            if level in _SUSPICIOUS_LEVELS:
+                return SystemOutcome(
+                    SUSPICIOUS,
+                    f"{level.capitalize()} risk from static indicators "
+                    f"(score {score_text}); {static_only_basis}. Analyst review "
+                    "is required.",
+                    findings,
+                    basis="static_only",
+                )
+            if level == "low":
+                return SystemOutcome(
+                    LOW_RISK,
+                    f"Low risk from static indicators only (score {score_text}); "
+                    f"{static_only_basis}. This is an assessment of the static "
+                    "evidence, not a clean bill of health.",
+                    findings,
+                    basis="static_only",
+                )
+            return SystemOutcome(
+                INCONCLUSIVE,
+                "The recorded risk level is not one that supports an outcome "
+                f"({static_only_basis}).",
+                findings,
+                basis="static_only",
+            )
         # No detection model ran. Static risk alone is not a detection outcome;
         # preserve the existing "inconclusive, not clean" contract.
         return SystemOutcome(

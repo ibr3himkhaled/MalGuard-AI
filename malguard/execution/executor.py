@@ -1096,6 +1096,11 @@ class AnalysisExecutor:
             content_gap=content_gap,
             content_gap_finding=content_gap_finding,
             driver_coverage_gap=driver_coverage_gap,
+            static_only_basis=(
+                ml_inference.get("static_only_basis")
+                if isinstance(ml_inference, dict)
+                else None
+            ),
         )
 
         # The envelope is observability metadata; its failure must never turn
@@ -1180,6 +1185,7 @@ class AnalysisExecutor:
             ),
             system_outcome=system.outcome,
             outcome_reason=system.reason,
+            verdict_basis=system.basis,
             outcome_evidence=list(system.findings) or None,
             finding_evidence=risk_result.finding_evidence,
         )
@@ -1996,6 +2002,17 @@ class AnalysisExecutor:
         )
         ml_error = result.error or result.ml_error or "Script analysis produced no verdict"
         outcome = "withheld" if result.status == "completed" else "unavailable"
+        if result.inference_status == "unsupported_language":
+            # The build has no model for this language. The verdict is decided
+            # from the static evidence instead, and says so: the basis travels
+            # to determine_system_outcome and onto the result page.
+            _record_detail(
+                detail_status,
+                static_only_basis=(
+                    "static analysis only: no "
+                    f"{result.detected_language or 'script'} model in this build"
+                ),
+            )
         logger.info("PowerShell withheld for %s: %s", file_name, ml_error)
         return None, ml_error, outcome
 

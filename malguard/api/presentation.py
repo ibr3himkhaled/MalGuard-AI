@@ -176,6 +176,7 @@ def build_analysis_response(analysis_id: str, result: AnalysisResult) -> Analysi
         ml_effective_enforcement_mode=ml.effective_enforcement_mode if ml else None,
         ml_experimental=ml.experimental if ml else None,
         verdict_reason=result.verdict_reason,
+        verdict_basis=result.verdict_basis,
         model_name=ml.model_name if ml else None,
         model_version=ml.model_version if ml else None,
         ml_fallback=dict(ml.fallback) if ml and getattr(ml, "fallback", None) else None,

@@ -300,6 +300,11 @@ class AnalysisResult:
     #: Why that outcome was chosen, in operator-facing words. Persisted in the
     #: observability payload; ``None`` when the outcome is self-evident.
     outcome_reason: str | None = None
+    #: ``"static_only"`` when the verdict came from static evidence alone
+    #: because this build has no model for the input's language. ``None``
+    #: otherwise. The result page marks it so a static-only verdict is never
+    #: mistaken for a model verdict.
+    verdict_basis: str | None = None
     #: The findings that decided the outcome, by name. Persisted alongside the
     #: reason so a reload does not have to re-run the policy against evidence
     #: that was not loaded.

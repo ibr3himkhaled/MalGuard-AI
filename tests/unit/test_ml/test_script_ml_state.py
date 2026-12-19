@@ -29,6 +29,10 @@ BATCH = (
     b"del /f /s /q C:\\*.*\r\n"
     b"shutdown /s /t 0\r\n"
 )
+JAVASCRIPT = (
+    b'var s = WScript.CreateObject("WScript.Shell");\n'
+    b's.Run("cmd.exe /c calc");\n'
+)
 
 
 # ---------------------------------------------------------------------------
@@ -89,7 +93,30 @@ def test_batch_refusal_is_unsupported_language_and_never_loads_the_model(
         "inference_status": STATUS_UNSUPPORTED_LANGUAGE,
         "detected_language": "batch",
         "language_eligible": False,
+        # No batch model exists in this build, so the verdict is decided from
+        # the static evidence and carries that basis to the result page.
+        "static_only_basis": "static analysis only: no batch model in this build",
     }
+
+
+def test_a_language_without_a_model_records_the_static_only_basis(
+    tmp_path: Path,
+) -> None:
+    script = _upload(tmp_path, JAVASCRIPT, "dropper.js")
+    executor = _executor(_resolved(tmp_path))
+    detail: dict = {}
+
+    result, _error, outcome = executor._predict_script(
+        str(script), script.name, detail_out=detail
+    )
+
+    assert result is None
+    assert outcome == "withheld"
+    assert detail["inference_status"] == STATUS_UNSUPPORTED_LANGUAGE
+    assert detail["detected_language"] == "javascript"
+    assert detail["static_only_basis"] == (
+        "static analysis only: no javascript model in this build"
+    )
 
 
 def test_unknown_language_is_recorded_as_such(tmp_path: Path) -> None:
