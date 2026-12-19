@@ -145,6 +145,7 @@ export default function Upload() {
       })
     : null
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const submitRef = useRef<HTMLButtonElement>(null)
   const activeIdRef = useRef<string | null>(null)
   const fileMetaRef = useRef<{ name: string; type: string; size: number } | null>(null)
 
@@ -182,6 +183,19 @@ export default function Upload() {
       if (maxBytes > 0 && file.size > maxBytes) {
         setFileError(`This file exceeds the ${maxUploadMb} MB upload limit. Choose a smaller file.`)
       }
+      // The chosen file's card and the submit button sit just below the fold at
+      // 1366x768, so the picker closing would otherwise look like nothing
+      // happened. Reveal them, moving only as far as needed.
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const button = submitRef.current
+          if (!button) return
+          if (button.getBoundingClientRect().bottom <= window.innerHeight) return
+          const reduce = typeof window.matchMedia === 'function'
+            && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          button.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
+        })
+      })
     },
     [maxBytes, maxUploadMb],
   )
@@ -345,11 +359,26 @@ export default function Upload() {
                   submitting && 'opacity-60 pointer-events-none',
                 )}
               >
-                <UploadCloud className="size-7 shrink-0 text-signal" aria-hidden="true" />
-                <span className="text-[14px] font-semibold text-ink">Drop a file to analyse</span>
-                <span className="mg-mono text-[12px] text-ink-3">
-                  or <span className="text-signal underline underline-offset-2">browse local files</span>
-                </span>
+                {selected ? (
+                  <>
+                    <FileIcon className="size-7 shrink-0 text-primary" aria-hidden="true" />
+                    <span className="max-w-full truncate text-[14px] font-semibold text-ink" title={selected.name}>
+                      {selected.name}
+                    </span>
+                    <span className="mg-mono text-[12px] text-ink-3">
+                      {formatBytes(selected.size)} ·{' '}
+                      <span className="text-signal underline underline-offset-2">choose a different file</span>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <UploadCloud className="size-7 shrink-0 text-signal" aria-hidden="true" />
+                    <span className="text-[14px] font-semibold text-ink">Drop a file to analyse</span>
+                    <span className="mg-mono text-[12px] text-ink-3">
+                      or <span className="text-signal underline underline-offset-2">browse local files</span>
+                    </span>
+                  </>
+                )}
                 <input
                   ref={fileInputRef}
                   id="fileInput"
@@ -396,6 +425,7 @@ export default function Upload() {
                 />
               )}
               <Button
+                ref={submitRef}
                 type="submit"
                 disabled={!ready || !selected || submitting || (maxBytes > 0 && selected.size > maxBytes)}
                 aria-busy={submitting}
