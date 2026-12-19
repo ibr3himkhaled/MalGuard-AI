@@ -401,6 +401,36 @@ def test_14_missing_evidence_payload_stays_unknown():
     assert response.completion.overall_evidence_completeness_basis
 
 
+@pytest.mark.parametrize("workflow_status", ["queued", "processing", "failed"])
+def test_14b_unfinished_workflow_never_reports_complete_evidence(
+    workflow_status: str,
+) -> None:
+    coverage = _coverage_3_of_3(
+        extraction="complete", ml_status="predicted", model_state="advisory"
+    )
+    response = build_analysis_response(
+        f"state-14b-{workflow_status}",
+        _result(
+            status=workflow_status,
+            completed_at=None,
+            ml_result=MLResult(
+                prediction=0,
+                confidence=0.1,
+                model_name="script-model",
+                model_version="1.0",
+            ),
+            structural_validation={"status": "validated", "complete": True},
+            extraction_provenance={"status": "complete"},
+            analysis_evidence={"security_intelligence": _si_coverage(coverage)},
+        ),
+    )
+
+    assert response.completion.workflow_status == workflow_status
+    assert response.completion.overall_evidence_completeness == "partial"
+    assert response.completion.analysis_complete is False
+    assert response.completion.core_analysis.complete is False
+
+
 # ----------------------------------------------------------------- coverage 15-21
 
 

@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
 from malguard.api.analysis_store import analysis_store
 from malguard.api.presentation import (
@@ -588,8 +589,9 @@ def _history_context(
 
 @router.get("/dashboard/reports", response_class=HTMLResponse)
 async def reports_page(request: Request):
-    analyses, page, query = _history_context(request)
-    return templates.TemplateResponse(
+    analyses, page, query = await run_in_threadpool(_history_context, request)
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "reports.html",
         {
@@ -603,8 +605,9 @@ async def reports_page(request: Request):
 
 @router.get("/dashboard/history", response_class=HTMLResponse)
 async def history_page(request: Request):
-    analyses, page, query = _history_context(request)
-    return templates.TemplateResponse(
+    analyses, page, query = await run_in_threadpool(_history_context, request)
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "reports.html",
         {
