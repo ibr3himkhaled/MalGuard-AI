@@ -39,6 +39,7 @@ export default function Signup(): ReactElement {
   const [bootstrapError, setBootstrapError] = useState<string | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
   const [showPassword, setShowPassword] = useState(false)
+  const buildVersion = bootstrap?.runtime.app_version
 
   // Only same-origin relative paths are navigable; reject scheme-relative
   // URLs such as '//evil.com', which also start with '/'.
@@ -79,7 +80,8 @@ export default function Signup(): ReactElement {
 
   if (bootstrapError) {
     return (
-      <SignInShell step="02 / Setup" title="Create account" badge="SETUP / 02">
+      <SignInShell step="02 / Setup" title="Create account"
+      build={buildVersion} badge="SETUP / 02">
         <ErrorState message={bootstrapError} onRetry={loadBootstrap} />
       </SignInShell>
     )
@@ -87,7 +89,8 @@ export default function Signup(): ReactElement {
 
   if (!bootstrap) {
     return (
-      <SignInShell step="02 / Setup" title="Create account" badge="SETUP / 02">
+      <SignInShell step="02 / Setup" title="Create account"
+      build={buildVersion} badge="SETUP / 02">
         <LoadingBlock rows={3} label="Loading sign-up form" />
       </SignInShell>
     )
@@ -99,6 +102,7 @@ export default function Signup(): ReactElement {
       <SignInShell
         step="02 / Setup"
         title={bootstrap.signup.title}
+        build={buildVersion}
         lede={bootstrap.signup.explanation}
         badge="SETUP / 02"
       >
@@ -116,6 +120,7 @@ export default function Signup(): ReactElement {
     <SignInShell
       step="02 / Setup"
       title="Create account"
+      build={buildVersion}
       lede="First-run setup. This creates the administrator account and closes permanently once one exists."
       badge="SETUP / 02"
       footer={<>Already have an account? <Link to="/login" className="mg-auth-link">Sign in</Link></>}
