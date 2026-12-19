@@ -7,6 +7,7 @@ import json
 import os
 import re
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -45,6 +46,13 @@ REQUIRED_PROVENANCE = (
 #: experiment output out of the directory the inference service reads from.
 PRODUCTION_DIRNAME = "models"
 EXPERIMENT_DIRNAME = "experiments"
+
+#: Parsed sidecar listings, keyed by resolved model directory. Shared by every
+#: registry instance on purpose: ``/api/v1/models/`` and ``/api/v1/health`` each
+#: build their own registry, and both must see the same cached listing rather
+#: than re-reading twenty sidecars apiece.
+_INVENTORY_CACHE: dict[str, tuple[tuple[float, int], list[dict[str, Any]]]] = {}
+_INVENTORY_LOCK = threading.Lock()
 
 #: A model name or version becomes part of a filename. Reject anything that is not
 #: a plain identifier so a request cannot walk out of the registry directory with
@@ -420,6 +428,42 @@ class ModelRegistry:
         except OSError:  # pragma: no cover - unresolvable path
             return False
 
+    def _clear_caches(self) -> None:
+        """Drop the loaded records and the cached sidecar listing together.
+
+        Every lifecycle change goes through here, because the listing is keyed
+        on the directory: a write that changes a sidecar's contents without
+        adding or removing a file would otherwise keep serving the old copy.
+        """
+        self._cache.clear()
+        self._invalidate_inventory()
+
+    def _invalidate_inventory(self) -> None:
+        try:
+            root = str(self.model_dir.resolve())
+        except OSError:  # pragma: no cover - unresolvable root
+            return
+        with _INVENTORY_LOCK:
+            _INVENTORY_CACHE.pop(root, None)
+
+    def _inventory_key(self) -> tuple[str, tuple[float, int]] | None:
+        """The directory this registry reads, plus a cheap fingerprint of it.
+
+        The fingerprint is the directory's mtime and its JSON file count:
+        creating, deleting or renaming a sidecar changes both, so a sidecar
+        added by hand still appears on the next request. Editing a sidecar in
+        place changes neither, which is why every write this registry makes
+        clears the cached listing explicitly, and why a restart is still the
+        reliable way to pick up a sidecar edited by hand.
+        """
+        try:
+            root = str(self.model_dir.resolve())
+            stat = self.model_dir.stat()
+            count = sum(1 for _ in self.model_dir.glob("*.json"))
+        except OSError:
+            return None
+        return (root, (stat.st_mtime, count))
+
     def refresh(self) -> None:
         """Drop this registry's loaded-model cache.
 
@@ -429,7 +473,7 @@ class ModelRegistry:
         lifecycle change -- :meth:`InferenceService.refresh` clears the routing
         snapshot too. Both are documented as a pair.
         """
-        self._cache.clear()
+        self._clear_caches()
 
     def validate_registration(
         self,
@@ -671,6 +715,9 @@ class ModelRegistry:
         if subtype_values:
             metadata["supported_pe_subtypes"] = list(subtype_values)
         metadata_path.write_text(json.dumps(metadata, indent=2))
+        # Re-registering a version rewrites the file without changing the
+        # directory's mtime, so the listing is dropped here explicitly.
+        self._invalidate_inventory()
 
         record = ModelRecord(
             name=name,
@@ -1486,7 +1533,7 @@ class ModelRegistry:
                 identity=req,
             )
 
-        self._cache.clear()
+        self._clear_caches()
         return ModelLifecycleResult(
             action="activate_exact",
             status="already_active" if previous_active else "activated",
@@ -1538,7 +1585,7 @@ class ModelRegistry:
                     identity=req,
                 )
 
-        self._cache.clear()
+        self._clear_caches()
         return ModelLifecycleResult(
             action="deactivate_exact",
             status="deactivated" if previous_active else "already_inactive",
@@ -1626,7 +1673,7 @@ class ModelRegistry:
                 f"{sorted(still_active)}"
             )
 
-        self._cache.clear()
+        self._clear_caches()
         detail = (
             f"skipped {len(skipped)} sidecar(s) with invalid subtype metadata"
             if skipped
@@ -1790,7 +1837,7 @@ class ModelRegistry:
                 identity=req,
             )
 
-        self._cache.clear()
+        self._clear_caches()
         return ModelLifecycleResult(
             action="stage_exact",
             status="staged",
@@ -1920,7 +1967,7 @@ class ModelRegistry:
                 f"{sorted(still_active)}"
             )
 
-        self._cache.clear()
+        self._clear_caches()
         return tuple(changed)
 
     def get_active_name(self, target_analyzer: str) -> str | None:
@@ -1947,13 +1994,34 @@ class ModelRegistry:
         return None
 
     def list_models(self, target_analyzer: str | None = None) -> list[dict[str, Any]]:
-        models = []
-        for meta_path in self._iter_sidecar_paths():
-            metadata = json.loads(meta_path.read_text())
-            if target_analyzer and metadata.get("target_analyzer") != target_analyzer:
-                continue
-            models.append(metadata)
-        return models
+        """Every registered model's sidecar metadata.
+
+        The listing is cached against the directory's mtime and JSON file count,
+        so a warm call reads and parses nothing. Each caller gets its own shallow
+        copies: callers add display data to the dictionaries they receive, and
+        that must not leak into the cache or into another caller.
+        """
+        key = self._inventory_key()
+        listing: list[dict[str, Any]] | None = None
+        if key is not None:
+            root, fingerprint = key
+            with _INVENTORY_LOCK:
+                cached = _INVENTORY_CACHE.get(root)
+                if cached is not None and cached[0] == fingerprint:
+                    listing = cached[1]
+        if listing is None:
+            listing = [
+                json.loads(meta_path.read_text()) for meta_path in self._iter_sidecar_paths()
+            ]
+            if key is not None:
+                root, fingerprint = key
+                with _INVENTORY_LOCK:
+                    _INVENTORY_CACHE[root] = (fingerprint, listing)
+        return [
+            dict(metadata)
+            for metadata in listing
+            if not target_analyzer or metadata.get("target_analyzer") == target_analyzer
+        ]
 
     def _load_latest(self, name: str) -> ModelRecord | None:
         """Resolve the latest version without following untrusted sidecar links."""

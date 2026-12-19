@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import math
 from typing import NoReturn
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
@@ -127,6 +129,31 @@ def _refresh_after(result: dict, *, action: str) -> dict:
     return result
 
 
+def _models_body() -> str:
+    """Build the model list response body.
+
+    Encoding is the expensive half of this route: the payload is about 258 KB
+    and serialising it costs roughly 11 ms, which on the event loop is exactly
+    the kind of block the responsiveness check (C6) exists to catch. So the
+    whole body, encoding included, is built in the worker thread.
+    """
+    payload = _json_safe({
+        "models": _present_models(),
+        "caveat": (
+            "Raw 'metrics' are recorded at training time and are NOT verified. "
+            "Use 'display' for anything user-facing: it withholds values that "
+            "have not been independently reproduced. Per-metric evidence is at "
+            "/api/v1/models/provenance."
+        ),
+    })
+    return json.dumps(
+        jsonable_encoder(payload),
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    )
+
+
 @router.get("/")
 async def list_models():
     """List models.
@@ -137,16 +164,8 @@ async def list_models():
     have to know the sidecar layout to avoid presenting an unverified number as
     a result. The top-level ``caveat`` applies to the whole response.
     """
-    models = await run_in_threadpool(_present_models)
-    return _json_safe({
-        "models": models,
-        "caveat": (
-            "Raw 'metrics' are recorded at training time and are NOT verified. "
-            "Use 'display' for anything user-facing: it withholds values that "
-            "have not been independently reproduced. Per-metric evidence is at "
-            "/api/v1/models/provenance."
-        ),
-    })
+    body = await run_in_threadpool(_models_body)
+    return Response(content=body, media_type="application/json")
 
 
 @router.get("/compatibility")
