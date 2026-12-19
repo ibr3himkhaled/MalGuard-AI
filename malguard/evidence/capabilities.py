@@ -204,7 +204,6 @@ ML_ROUTES_BY_EXTENSION: dict[str, tuple[str, ...]] = {
     ".scr": ("pe", "win64"),
     ".cpl": ("pe", "win64"),
     ".ocx": ("pe", "win64"),
-    ".com": ("pe", "win64"),
     ".ps1": ("script",),
     ".bat": ("script",),
     ".cmd": ("script",),
@@ -256,7 +255,7 @@ def _rows(spec: ExtensionCapability, extensions: tuple[str, ...]):
 #: One row per supported extension. The tuple is the single source of truth for
 #: the 9 families / 33 extensions; tests pin both the count and uniqueness.
 EXTENSION_CAPABILITIES: tuple[ExtensionCapability, ...] = (
-    *_rows(_PE, (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com")),
+    *_rows(_PE, (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx")),
     *_rows(_SCRIPT, (".ps1", ".bat", ".cmd", ".js", ".jse", ".vbs", ".wsf")),
     *_rows(_PDF, (".pdf",)),
     *_rows(_OOXML, (".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm")),

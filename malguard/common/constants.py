@@ -69,7 +69,10 @@ class DatasetHealthStatus(str, Enum):
     UNKNOWN = "unknown"
 
 
-PE_EXTENSIONS: set[str] = {".exe", ".dll", ".sys", ".scr", ".ocx", ".cpl", ".com"}
+#: PE images. ``.com`` is deliberately absent: a DOS COM executable is a
+#: flat binary with no MZ/PE header, so the PE analyzer can never parse one.
+#: Advertising it invited uploads that could only ever come back invalid.
+PE_EXTENSIONS: set[str] = {".exe", ".dll", ".sys", ".scr", ".ocx", ".cpl"}
 MSI_EXTENSIONS: set[str] = {".msi"}
 SCRIPT_EXTENSIONS: set[str] = {".ps1", ".bat", ".cmd", ".vbs", ".js", ".jse", ".wsf"}
 ARCHIVE_EXTENSIONS: set[str] = {".zip", ".rar", ".7z", ".tar", ".gz"}

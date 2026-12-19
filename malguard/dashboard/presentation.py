@@ -93,7 +93,7 @@ UPLOAD_TYPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "Windows",
         _types_in_order(
-            (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com"),
+            (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx"),
             PE_EXTENSIONS,
         ),
     ),

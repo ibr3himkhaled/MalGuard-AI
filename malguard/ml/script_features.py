@@ -341,6 +341,38 @@ _EXT_HINT: dict[str, str] = {
 }
 
 
+#: Microsoft Script Encoder header. The body of an encoded script is
+#: ciphertext, so no language marker can match it. The header is the content
+#: evidence that a script exists; the encoder's own extension names the
+#: language it was written in.
+_ENCODED_SCRIPT_PREFIX = "#@~^"
+
+#: WSF jobs declare the engine they host.
+_WSF_LANGUAGE_RE = re.compile(
+    r"language\s*=\s*[\"']\s*(jscript|javascript|vbscript|vbs)\s*[\"']", re.I
+)
+
+#: JScript / Windows Script Host idioms. Classifier-only: consulted by
+#: :func:`detect_script_type` and never by :func:`extract_script_features`, so
+#: the frozen model's feature values cannot drift. Without them a JScript file
+#: is claimed by the vbscript marker set, which matches ``WScript`` and
+#: ``CreateObject`` just as readily -- a .js full of WScript calls was reported
+#: as vbscript.
+_JSCRIPT_MARKERS: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(pattern, re.I)
+    for pattern in (
+        r"\bvar\s+[A-Za-z_$][\w$]*\s*=",
+        r"\bfunction\s+[A-Za-z_$][\w$]*\s*\(",
+        r"\bnew\s+ActiveXObject\s*\(",
+        r"\bWScript\s*\.\s*CreateObject\s*\(",
+        r"\bconsole\s*\.\s*log\s*\(",
+        r"=>\s*\{",
+        r"\bwindow\s*\.",
+        r"\bdocument\s*\.",
+    )
+)
+
+
 def _scores_for(text: str) -> dict[str, float]:
     scores: dict[str, float] = {}
     for kind, markers in _TYPE_MARKERS.items():
@@ -398,6 +430,35 @@ def detect_script_type(raw: bytes, filename: str = "") -> tuple[str, float, str]
     """
     text = _decode(raw)
     scan = text[:SCAN_LIMIT_BYTES]
+    suffix = _suffix_of(filename)
+
+    # An encoded script carries no readable language: report the header and the
+    # extension that names the language, rather than "unknown" for a file whose
+    # format is in fact identified.
+    if scan.lstrip("\ufeff \t\r\n").startswith(_ENCODED_SCRIPT_PREFIX):
+        hinted = _EXT_HINT.get(suffix)
+        if hinted in {"javascript", "vbscript"}:
+            return (
+                hinted,
+                0.5,
+                "Microsoft Script Encoder header (#@~^); body encoded, "
+                f"language from the {suffix} extension",
+            )
+        return (
+            "unknown",
+            0.0,
+            "Microsoft Script Encoder header (#@~^) with no script extension",
+        )
+
+    # A WSF package names its engine; that is stronger evidence than marker
+    # counts, which see only the markup around the hosted code.
+    if suffix == ".wsf":
+        declared = _WSF_LANGUAGE_RE.search(scan)
+        if declared:
+            engine = declared.group(1).lower()
+            language = "javascript" if engine in {"jscript", "javascript"} else "vbscript"
+            return language, 0.6, f'WSF job declares language="{engine}"'
+
     scores = _scores_for(scan)
 
     # PowerShell uses backticks (``) as escape characters. Obfuscated scripts
@@ -439,6 +500,15 @@ def detect_script_type(raw: bytes, filename: str = "") -> tuple[str, float, str]
             f"{ps_matches}/{len(_TYPE_MARKERS['powershell'])}",
         )
 
+    # JScript is JavaScript, but its WSH idioms are also vbscript markers.
+    # Score JavaScript from the classifier-only marker set so a .js file with
+    # WScript/ActiveXObject calls is not reported as vbscript.
+    jscript_hits = sum(1 for marker in _JSCRIPT_MARKERS if marker.search(scan))
+    if jscript_hits:
+        scores["javascript"] = max(
+            scores.get("javascript", 0.0), jscript_hits / len(_JSCRIPT_MARKERS)
+        )
+
     content_best = max(scores.values())
     if content_best <= 0.0:
         suffix = _suffix_of(filename)
@@ -469,12 +539,15 @@ def detect_script_type(raw: bytes, filename: str = "") -> tuple[str, float, str]
         return "unknown", 0.0, "no language markers matched"
 
     scan_for_matching = scan_no_backticks if best == "powershell" else text[:SCAN_LIMIT_BYTES]
-    matched = [
-        pattern.pattern
-        for pattern in _TYPE_MARKERS[best]
-        if pattern.search(scan_for_matching)
-    ]
-    evidence = f"{len(matched)}/{len(_TYPE_MARKERS[best])} {best} markers"
+    if best == "javascript" and jscript_hits:
+        evidence = f"{jscript_hits}/{len(_JSCRIPT_MARKERS)} JScript/WSH markers"
+    else:
+        matched = [
+            pattern.pattern
+            for pattern in _TYPE_MARKERS[best]
+            if pattern.search(scan_for_matching)
+        ]
+        evidence = f"{len(matched)}/{len(_TYPE_MARKERS[best])} {best} markers"
     if best == hinted and scores[best] > content_best:
         evidence += f"; extension hint {suffix} broke a content tie"
     return best, round(scores[best], 6), evidence

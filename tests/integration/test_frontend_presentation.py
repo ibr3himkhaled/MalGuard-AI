@@ -88,7 +88,7 @@ def test_footer_stats_returns_exactly_the_required_keys() -> None:
 
     assert stats["route_count"] == 20
     assert stats["format_count"] == 9
-    assert stats["extension_count"] == 33
+    assert stats["extension_count"] == 32
     assert stats["algorithm_family_count"] == 3
     assert stats["app_version"] == routes.SERVICE_VERSION
 

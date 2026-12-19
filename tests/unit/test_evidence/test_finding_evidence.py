@@ -2,7 +2,7 @@
 
 Pinned properties:
 
-* the capability matrix covers exactly the 9 families / 33 extensions;
+* the capability matrix covers exactly the 9 families / 32 extensions;
 * finding identity is deterministic and not an array index;
 * a finding cites the observed analyzer values that produced it, with running
   score totals, and never a reconstructed claim;
@@ -34,9 +34,9 @@ from malguard.risk.engine import RiskEngine
 
 def test_capability_matrix_covers_all_33_extensions_once() -> None:
     rows = capability_matrix()
-    assert len(rows) == 33
+    assert len(rows) == 32
     extensions = [row["extension"] for row in rows]
-    assert len(set(extensions)) == 33
+    assert len(set(extensions)) == 32
     assert {".exe", ".ps1", ".pdf", ".docm", ".xls", ".so", ".msi", ".7z", ".apk"} <= set(
         extensions
     )
@@ -85,7 +85,7 @@ def test_pe_capabilities_name_both_pe_routes() -> None:
     assert ROUTE_FILE_TYPES["pe"] == "pe"
     assert ROUTE_FILE_TYPES["win64"] == "pe"
     assert set(PE_SUBTYPE_ROUTES.values()) <= set(PRODUCTION_ROUTES)
-    for extension in (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com"):
+    for extension in (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx"):
         row = capability_for(f"sample{extension}")
         assert row is not None
         assert row["ml_routes"] == ["pe", "win64"], extension
