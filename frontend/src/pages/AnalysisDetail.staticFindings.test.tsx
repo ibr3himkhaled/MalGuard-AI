@@ -77,3 +77,20 @@ describe('StaticFindings', () => {
     )
   })
 })
+
+describe('the findings panel names itself by whether a score exists', () => {
+  it('calls stored findings a risk breakdown when the analysis was scored', () => {
+    render(<StaticFindings breakdown={[FINDING]} status="findings" scored />)
+
+    expect(screen.getByText('Risk breakdown')).toBeInTheDocument()
+  })
+
+  it('never presents an unscored analysis findings as a risk breakdown', () => {
+    // The regression this guards: findings written before a crash are evidence,
+    // not a score, so the panel must not label them as a breakdown.
+    render(<StaticFindings breakdown={[FINDING]} status="findings" />)
+
+    expect(screen.queryByText('Risk breakdown')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Static findings').length).toBeGreaterThan(0)
+  })
+})

@@ -126,7 +126,10 @@ def _is_external_endpoint(value: str) -> bool:
 
 
 def extract_script_features(
-    file_path: Path, *, defaults_out: set[str] | None = None
+    file_path: Path,
+    *,
+    defaults_out: set[str] | None = None,
+    not_applicable_out: set[str] | None = None
 ) -> FeatureVector:
     """Script features with optional origin collection (M14 WS-C).
 
@@ -294,11 +297,13 @@ def extract_script_features(
     ]
     _set("has_obfuscation", any(has_obfuscation_checks))
 
-    if defaults_out is not None:
+    if not_applicable_out is not None:
         # Names outside this script family's scan branch keep their fallback
         # initialization (e.g. the PowerShell-specific booleans for a .bat
-        # file): policy artifacts, not measurements.
-        defaults_out.update(set(features) - measured)
+        # file). Those features cannot be expressed by this language at all, so
+        # they are not applicable rather than unmeasured: recording them as
+        # policy fills made a fully scanned .bat report a partial extraction.
+        not_applicable_out.update(set(features) - measured)
 
     return features
 

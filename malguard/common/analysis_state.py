@@ -655,6 +655,11 @@ def build_completion(result: Any, ml_status: str | None) -> dict[str, Any]:
             or "unknown"
         )
     )
+    not_applicable: list[str] = []
+    if isinstance(extraction_record, dict):
+        not_applicable = [
+            str(name) for name in (extraction_record.get("not_applicable_names") or [])
+        ][:8]
     extraction_reason = None
     if isinstance(extraction_record, dict):
         extraction_reason = extraction_record.get("extraction_error")
@@ -827,6 +832,7 @@ def build_completion(result: Any, ml_status: str | None) -> dict[str, Any]:
         "static_extraction": extraction,
         "static_extraction_meaning": EXTRACTION_MEANING,
         "static_extraction_reason": extraction_reason,
+        "static_extraction_not_applicable": not_applicable,
         "ml_status": ml_status,
         "ml_status_meaning": ML_MEANING,
         "ml_coverage": ml_coverage,

@@ -222,6 +222,10 @@ class CompletionSummary(BaseModel):
     static_extraction: str
     static_extraction_meaning: str
     static_extraction_reason: str | None = None
+    #: Feature names the format cannot express. Reported beside the reason so a
+    #: reader can tell "we could not measure this" from "this does not exist
+    #: here", and never counted as a gap.
+    static_extraction_not_applicable: list[str] = Field(default_factory=list)
     ml_status: str | None = None
     ml_status_meaning: str
     ml_coverage: str

@@ -32,6 +32,7 @@ class ScriptAnalyzer(BaseAnalyzer):
         *,
         defaults_out: set[str] | None = None,
         contract_defaults_out: set[str] | None = None,
+        not_applicable_out: set[str] | None = None,
     ) -> FeatureVector:
         """Extract script features with optional origin collection (M14 WS-C).
 
@@ -45,7 +46,11 @@ class ScriptAnalyzer(BaseAnalyzer):
         """
         # No universal/contract layer exists here (M13 WS-C); what this
         # extractor can classify honestly is its own fallback fills.
-        return extract_script_features(file_path, defaults_out=defaults_out)
+        return extract_script_features(
+            file_path,
+            defaults_out=defaults_out,
+            not_applicable_out=not_applicable_out,
+        )
 
     def analyze(self, file_path: Path) -> AnalysisResult:
         result = super().analyze(file_path)

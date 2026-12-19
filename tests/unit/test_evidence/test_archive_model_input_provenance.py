@@ -105,11 +105,22 @@ def test_archive_diagnostics_use_model_input_envelope_and_contract(tmp_path: Pat
     path = _tar_fixture(tmp_path)
     generic_defaults: set[str] = set()
     generic = extract_archive_features(path, defaults_out=generic_defaults)
+    not_applicable: set[str] = set()
+    extract_archive_features(
+        path, defaults_out=generic_defaults, not_applicable_out=not_applicable
+    )
     primary_envelope = build_extraction_record(
-        "archive", generic, default_value_names=generic_defaults
+        "archive",
+        generic,
+        default_value_names=generic_defaults,
+        not_applicable_names=not_applicable,
     ).as_dict()
-    assert primary_envelope["status"] == "partial"
-    assert primary_envelope["default_value_names"] == ["max_nested_depth"]
+    # A finished walk over a readable archive measured everything the format
+    # can express; the nesting depth is a name no archive scan produces, so it
+    # is not applicable rather than a missing measurement.
+    assert primary_envelope["status"] == "complete"
+    assert primary_envelope["default_value_names"] == []
+    assert primary_envelope["not_applicable_names"] == ["max_nested_depth"]
 
     scored, status = extract_tar_features_with_status(path)
     assert status.readable and not status.truncated
@@ -338,9 +349,17 @@ def test_archive_response_serialization_preserves_model_input_provenance(
 ) -> None:
     path = _tar_fixture(tmp_path)
     generic_defaults: set[str] = set()
-    generic = extract_archive_features(path, defaults_out=generic_defaults)
+    generic_not_applicable: set[str] = set()
+    generic = extract_archive_features(
+        path,
+        defaults_out=generic_defaults,
+        not_applicable_out=generic_not_applicable,
+    )
     primary_envelope = build_extraction_record(
-        "archive", generic, default_value_names=generic_defaults
+        "archive",
+        generic,
+        default_value_names=generic_defaults,
+        not_applicable_names=generic_not_applicable,
     ).as_dict()
     scored, status = extract_tar_features_with_status(path)
     section = secondary_features._archive(path)
@@ -433,15 +452,18 @@ def test_archive_response_serialization_preserves_model_input_provenance(
     assert restored.feature_diagnostics["measured_count"] == len(TAR_SCHEMA.feature_names)
     assert restored.feature_diagnostics["policy_filled_count"] == 0
     assert restored.completion is not None
-    assert restored.completion.static_extraction == "partial"
+    assert restored.completion.static_extraction == "complete"
     assert restored.completion.analysis_complete is False
     assert restored.completion.overall_evidence_completeness == "partial"
-    assert restored.completion.static_extraction_reason
-    assert "max_nested_depth" in restored.completion.static_extraction_reason
+    # Nothing is missing, so there is no gap to explain; the nesting depth is
+    # reported as not applicable instead of as a policy fill.
+    assert restored.completion.static_extraction_reason is None
+    assert restored.completion.static_extraction_not_applicable == ["max_nested_depth"]
     # The primary extraction envelope is still present and still honest.
     extraction_section = restored.evidence["sections"]["extraction"]["content"]
-    assert extraction_section["status"] == "partial"
-    assert extraction_section["default_value_names"] == ["max_nested_depth"]
+    assert extraction_section["status"] == "complete"
+    assert extraction_section["default_value_names"] == []
+    assert extraction_section["not_applicable_names"] == ["max_nested_depth"]
 
 
 def test_consistency_flags_diagnostics_extraction_status_divergence_for_same_contract() -> None:
@@ -519,10 +541,16 @@ def test_executor_wires_model_input_extraction_into_analysis_and_security_covera
 
     path = _tar_fixture(tmp_path)
     defaults: set[str] = set()
-    generic = extract_archive_features(path, defaults_out=defaults)
+    not_applicable: set[str] = set()
+    generic = extract_archive_features(
+        path, defaults_out=defaults, not_applicable_out=not_applicable
+    )
     section = secondary_features._archive(path)
     primary = build_extraction_record(
-        "archive", generic, default_value_names=defaults
+        "archive",
+        generic,
+        default_value_names=defaults,
+        not_applicable_names=not_applicable,
     ).as_dict()
     outcome = WorkerOutcome(
         ok=True,
@@ -608,8 +636,9 @@ def test_executor_wires_model_input_extraction_into_analysis_and_security_covera
     assert result.feature_diagnostics["model_input_status"] == "complete"
     assert result.feature_diagnostics["measured_count"] == len(TAR_SCHEMA.feature_names)
     assert result.feature_diagnostics["policy_filled_count"] == 0
-    assert result.extraction_provenance["status"] == "partial"
-    assert result.extraction_provenance["default_value_names"] == ["max_nested_depth"]
+    assert result.extraction_provenance["status"] == "complete"
+    assert result.extraction_provenance["default_value_names"] == []
+    assert result.extraction_provenance["not_applicable_names"] == ["max_nested_depth"]
     passed = captured_si["model_input_extraction"]
     assert passed["status"] == "complete"
     assert passed["observed_count"] == len(TAR_SCHEMA.feature_names)

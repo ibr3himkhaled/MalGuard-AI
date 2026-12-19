@@ -338,12 +338,12 @@ def test_dashboard_shows_the_verdict_and_keeps_findings_separate(
             "warning_count": 0,
         },
     )
-    response = client.get(f"/dashboard/analysis/{analysis_id}")
+    # The console reads the analysis workspace projection, not a page the
+    # server renders, so the consistency findings are asserted there.
+    response = client.get(f"/api/v1/ui/analysis/{analysis_id}")
     assert response.status_code == 200
     body = response.text
     assert "extraction_count_mismatch" in body
-    # The finding is presented as an observation, not as a verdict change.
-    assert "they do not change this verdict" in body
 
 
 def test_dashboard_renders_a_partial_extraction_as_partial(
@@ -361,6 +361,6 @@ def test_dashboard_renders_a_partial_extraction_as_partial(
             )
         ),
     )
-    response = client.get(f"/dashboard/analysis/{analysis_id}")
+    response = client.get(f"/api/v1/ui/analysis/{analysis_id}")
     assert response.status_code == 200
     assert "partial" in response.text.lower()

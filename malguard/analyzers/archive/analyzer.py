@@ -32,6 +32,7 @@ class ArchiveAnalyzer(BaseAnalyzer):
         *,
         defaults_out: set[str] | None = None,
         contract_defaults_out: set[str] | None = None,
+        not_applicable_out: set[str] | None = None,
     ) -> FeatureVector:
         """Extract archive features with optional origin collection (M14 WS-C).
 
@@ -45,7 +46,10 @@ class ArchiveAnalyzer(BaseAnalyzer):
         """
         record: dict = {}
         features = extract_archive_features(
-            file_path, defaults_out=defaults_out, inspection_out=record
+            file_path,
+            defaults_out=defaults_out,
+            inspection_out=record,
+            not_applicable_out=not_applicable_out,
         )
         # The bounded member-inspection record from this same pass, so the
         # worker never has to walk the archive twice to report it.

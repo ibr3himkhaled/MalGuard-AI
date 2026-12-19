@@ -50,6 +50,8 @@ def _current_extraction_payload() -> dict[str, Any]:
         "default_value_count": 0,
         "contract_default_value_names": [],
         "contract_default_value_count": 0,
+        "not_applicable_names": [],
+        "not_applicable_count": 0,
         "extraction_error": None,
         "validation_ref": "pdf:validated",
         "contract_id": "universal-v1",

@@ -89,6 +89,13 @@ class ExtractionRecord:
     #: contract layer ran. Like ``default_value_names`` these are present in
     #: the feature dict but are policy artifacts, not measurements.
     contract_default_value_names: tuple[str, ...] = ()
+    #: Produced names whose value is a policy artifact *because the format
+    #: cannot express the feature at all* (a PowerShell-only boolean in a .bat,
+    #: a nesting depth no archive scan produces). Not applicable is not a
+    #: missing measurement: it never bounds completeness, and it is reported on
+    #: its own line so a reader can tell "we could not measure this" from "this
+    #: does not exist here".
+    not_applicable_names: tuple[str, ...] = ()
     extraction_error: str | None = None
     #: Compact pointer at the structural evidence used for this run, e.g.
     #: ``"pdf:invalid"`` -- never the validation result body itself.
@@ -107,6 +114,7 @@ class ExtractionRecord:
             "extra_names",
             "default_value_names",
             "contract_default_value_names",
+            "not_applicable_names",
         ):
             names = getattr(self, attr)
             if names != tuple(sorted(set(names))):
@@ -122,6 +130,7 @@ class ExtractionRecord:
         for attr in (
             "default_value_names",
             "contract_default_value_names",
+            "not_applicable_names",
         ):
             filled = getattr(self, attr)
             unknown = [name for name in filled if name not in set(self.observed_names)]
@@ -156,6 +165,7 @@ class ExtractionRecord:
                 or self.extraction_error
                 or self.default_value_names
                 or self.contract_default_value_names
+                or self.not_applicable_names
             ):
                 raise ValueError(
                     "PARTIAL requires at least one defaulted/unavailable name "
@@ -198,6 +208,8 @@ class ExtractionRecord:
             "contract_default_value_count": len(
                 self.contract_default_value_names
             ),
+            "not_applicable_names": list(self.not_applicable_names),
+            "not_applicable_count": len(self.not_applicable_names),
             "extraction_error": self.extraction_error,
             "validation_ref": self.validation_ref,
             "contract_id": self.contract_id,
@@ -228,6 +240,7 @@ class ExtractionRecord:
             "extra_names",
             "default_value_names",
             "contract_default_value_names",
+            "not_applicable_names",
         ):
             names = data.get(list_key)
             if isinstance(names, (list, tuple)) and len(names) > MAX_LISTED_NAMES:
@@ -246,6 +259,7 @@ class ExtractionRecord:
                 contract_default_value_names=tuple(
                     data.get("contract_default_value_names", ())
                 ),
+                not_applicable_names=tuple(data.get("not_applicable_names", ())),
                 extraction_error=data.get("extraction_error"),
                 validation_ref=data.get("validation_ref"),
                 contract_id=data.get("contract_id"),
@@ -264,6 +278,7 @@ def build_extraction_record(
     error: str | None = None,
     default_value_names: Iterable[str] = (),
     contract_default_value_names: Iterable[str] = (),
+    not_applicable_names: Iterable[str] = (),
 ) -> ExtractionRecord:
     """Build the record for one extraction run.
 
@@ -291,6 +306,14 @@ def build_extraction_record(
     contract_filled = tuple(
         sorted({str(name) for name in contract_default_value_names})
     )
+    # Not applicable is its own category: the format cannot express the
+    # feature, so nothing was missed. A fill recorded here is removed from the
+    # defaulted set before it can bound completeness.
+    not_applicable = tuple(sorted({str(name) for name in not_applicable_names}))
+    if not_applicable:
+        not_applicable_set = set(not_applicable)
+        default_filled = tuple(n for n in default_filled if n not in not_applicable_set)
+        contract_filled = tuple(n for n in contract_filled if n not in not_applicable_set)
     if contract is not None:
         contract_keyed = [*contract.required_keys, *contract.optional_keys]
         defaulted = tuple(sorted(key for key in contract.required_keys if key not in produced))
@@ -331,6 +354,7 @@ def build_extraction_record(
         extra_names=extra,
         default_value_names=default_filled,
         contract_default_value_names=contract_filled,
+        not_applicable_names=not_applicable,
         extraction_error=error,
         validation_ref=validation_ref,
         contract_id=contract_id,

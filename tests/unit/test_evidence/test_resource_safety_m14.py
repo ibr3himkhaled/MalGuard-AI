@@ -238,7 +238,7 @@ def test_repeated_serialization_is_bounded_and_stable() -> None:
         assert rebuilt is not None
         assert rebuilt.as_dict() == stable
     # The record's own serialization is stable; it does not grow.
-    assert len(stable) == len(payload) + 4  # the four optional fields
+    assert len(stable) == len(payload) + 6  # the optional provenance fields
 
 
 def test_diagnostics_lists_are_bounded() -> None:

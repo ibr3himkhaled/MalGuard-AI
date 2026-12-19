@@ -23,6 +23,7 @@ UID and can read the staged-upload root plus configured analysis assets.
 
 from __future__ import annotations
 
+import inspect
 import os
 import sys
 import traceback
@@ -121,9 +122,20 @@ def run_job(
         # receive feature *names* that are already part of that vector.
         defaults_out: set[str] = set()
         contract_defaults_out: set[str] = set()
+        #: Names the format cannot express at all. Not applicable is reported
+        #: separately from defaulted so a fully measured .bat or .zip does not
+        #: read as a partial extraction for features it could never have.
+        not_applicable_out: set[str] = set()
+        _accepts_applicability = (
+            "not_applicable_out"
+            in inspect.signature(analyzer.extract_features).parameters
+        )
         #: PE-only, display-only evidence (Authenticode), carried beside the
         #: vector. Empty for every other format.
         evidence: dict = {}
+        applicability: dict[str, set[str]] = (
+            {"not_applicable_out": not_applicable_out} if _accepts_applicability else {}
+        )
         if shared_context is not None:
             features = analyzer.extract_features(
                 path,
@@ -131,12 +143,14 @@ def run_job(
                 contract_defaults_out=contract_defaults_out,
                 context=shared_context,  # type: ignore[misc]  # pe-only kwarg
                 evidence_out=evidence,  # type: ignore[misc]  # pe-only kwarg
+                **applicability,  # type: ignore[arg-type]
             )
         else:
             features = analyzer.extract_features(
                 path,
                 defaults_out=defaults_out,
                 contract_defaults_out=contract_defaults_out,
+                **applicability,  # type: ignore[arg-type]
             )
         structural = _structural_validation_evidence(
             job.file_type,
@@ -150,6 +164,7 @@ def run_job(
             structural,
             default_value_names=defaults_out,
             contract_default_value_names=contract_defaults_out,
+            not_applicable_names=not_applicable_out,
             member_inspection=getattr(analyzer, "last_inspection", None),
         )
         send(
@@ -581,6 +596,7 @@ def _extraction_provenance(
     *,
     default_value_names: set[str] | None = None,
     contract_default_value_names: set[str] | None = None,
+    not_applicable_names: set[str] | None = None,
     member_inspection: dict | None = None,
 ) -> dict:
     """Feature-provenance envelope for one extraction run.
@@ -627,6 +643,7 @@ def _extraction_provenance(
         validation=validation,
         default_value_names=default_value_names or (),
         contract_default_value_names=contract_default_value_names or (),
+        not_applicable_names=not_applicable_names or (),
     ).as_dict()
     if _inspection:
         record["member_inspection"] = _inspection

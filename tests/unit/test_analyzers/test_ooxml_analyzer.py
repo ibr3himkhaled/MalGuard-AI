@@ -302,14 +302,22 @@ class TestFrontOfHouse:
         # static-analysis capability, so the planned group is gone entirely.
         assert "Planned (not analysable yet)" not in dict(UPLOAD_TYPE_GROUPS)
 
-    def test_ui_states_static_analysis_and_lists_subtype_specific_ml_routes(
+    def test_the_console_is_told_which_ooxml_routes_are_static_only(
         self, client
     ) -> None:
-        html = client.get("/dashboard/upload").text
-        assert "Office documents (static analysis)" in html
-        assert "static package analysis" in html or "analysed statically" in html
-        for ext in OOXML_EXTENSIONS:
-            assert ext in html
+        """The page is a React view now, so the contract is the JSON it reads."""
+        payload = client.get("/api/v1/ui/bootstrap").json()
+        capabilities = payload["capabilities"]
+        listed = {
+            ext
+            for group in capabilities["formats"]
+            for ext in (group["extensions"] if isinstance(group, dict) else group)
+        } if capabilities.get("formats") else set()
+        assert set(OOXML_EXTENSIONS) <= listed, sorted(listed)[:20]
+        routes = {
+            route.get("route") or route.get("name")
+            for route in capabilities.get("routes", [])
+        }
         for route in (
             "docx_ooxml",
             "docm_ooxml",
@@ -317,5 +325,6 @@ class TestFrontOfHouse:
             "xlsm_ooxml",
             "powerpoint_ooxml",
         ):
-            assert f'data-ml-route="{route}"' in html
-        assert "report-only" in html
+            assert route in routes, sorted(r for r in routes if r)[:20]
+        # The console must be able to say these routes are report-only.
+        assert "report_only" in str(capabilities) or "report-only" in str(capabilities)

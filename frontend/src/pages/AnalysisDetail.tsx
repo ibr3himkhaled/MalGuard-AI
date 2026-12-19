@@ -148,6 +148,7 @@ export function StaticFindings({
   reason,
   analysisId,
   onInspect,
+  scored = false,
 }: {
   breakdown: RiskFinding[]
   status?: string | null
@@ -155,10 +156,19 @@ export function StaticFindings({
   reason?: string | null
   analysisId?: string
   onInspect?: (finding: RiskFinding) => void
+  /**
+   * Whether the analysis carries a risk score. Stored findings are evidence
+   * either way, but only a scored analysis may present them as a risk
+   * breakdown: findings written before a crash are not a score.
+   */
+  scored?: boolean
 }) {
   if (breakdown && breakdown.length > 0) {
     return (
-      <Panel title="Static findings" eyebrow="Risk breakdown">
+      <Panel
+        title="Static findings"
+        eyebrow={scored ? 'Risk breakdown' : 'Static findings'}
+      >
         <div className="mg-table-wrap">
           <Table>
 
@@ -217,7 +227,10 @@ export function StaticFindings({
   }
   const message = label ?? STATIC_STATE_FALLBACK[status ?? 'unavailable']
   return (
-    <Panel title="Static findings" eyebrow="Risk breakdown">
+    <Panel
+      title="Static findings"
+      eyebrow={scored ? 'Risk breakdown' : 'Static findings'}
+    >
       <p className="text-[12px] text-text-subtle">{message}</p>
       {status === 'incomplete' && reason && (
         <p className="mt-1 text-[12px] text-text-subtle">{reason}</p>
@@ -1112,7 +1125,7 @@ export function AnalysisCoveragePanel({
                       }`
                     : modelInputStatus
                       ? `not recorded (${modelInputStatus})`
-                      : completion?.core_analysis?.model_input ?? 'not recorded'}
+                      : completion?.core_analysis?.model_input || 'not recorded'}
                 </span>
               ),
             },
@@ -1683,6 +1696,7 @@ function AnalysisDetailContent() {
                 <div className="space-y-4">
                   <StaticFindings
                     breakdown={result.breakdown}
+                    scored={result.is_scored}
                     status={result.static_analysis_status}
                     label={result.static_analysis_label}
                     reason={result.static_analysis_reason}

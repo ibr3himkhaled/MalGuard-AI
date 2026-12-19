@@ -194,12 +194,19 @@ _POST_SCAN_AGGREGATES: frozenset[str] = frozenset(
 #: must not judge their string values as feature types.
 ARCHIVE_METADATA_KEYS: tuple[str, ...] = ("truncated_reason",)
 
+#: Names this extractor initializes but no archive scan ever produces. They are
+#: not measurements waiting to happen: no code path sets them for any archive
+#: format, so their zero is not applicable rather than unmeasured, and counting
+#: them as policy fills made a fully walked .zip report a partial extraction.
+NEVER_MEASURED_NAMES: tuple[str, ...] = ("max_nested_depth",)
+
 
 def extract_archive_features(
     file_path: Path,
     *,
     defaults_out: set[str] | None = None,
     inspection_out: dict[str, Any] | None = None,
+    not_applicable_out: set[str] | None = None,
 ) -> FeatureVector:
     """Archive features with optional origin collection (M14 WS-C).
 
@@ -211,6 +218,8 @@ def extract_archive_features(
     returned dict is identical with or without the collector.
     """
     measured: set[str] = set()
+    if not_applicable_out is not None:
+        not_applicable_out.update(NEVER_MEASURED_NAMES)
     try:
         raw_size = file_path.stat().st_size
     except OSError:
@@ -297,8 +306,10 @@ def extract_archive_features(
             measured.update(_ENUMERATION_EVALUABLES)
             measured.update(_POST_SCAN_AGGREGATES)
         # Anything left at its fallback initialization (a scan that never
-        # ran, or code paths it never reached) is a policy artifact.
-        defaults_out.update(set(features) - measured)
+        # ran, or code paths it never reached) is a policy artifact -- except
+        # the names no archive scan ever produces, which are not applicable
+        # rather than unmeasured.
+        defaults_out.update(set(features) - measured - set(NEVER_MEASURED_NAMES))
 
     return features
 

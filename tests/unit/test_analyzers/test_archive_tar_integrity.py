@@ -59,12 +59,18 @@ def _sample_tar(tmp_path: Path) -> Path:
 def test_normal_tar_metadata_and_model_input_coverage(tmp_path: Path) -> None:
     path = _sample_tar(tmp_path)
     defaults: set[str] = set()
-    generic = extract_archive_features(path, defaults_out=defaults)
+    not_applicable: set[str] = set()
+    generic = extract_archive_features(
+        path, defaults_out=defaults, not_applicable_out=not_applicable
+    )
     assert generic["num_files"] == 4
     assert generic["num_dirs"] == 1
     assert generic["unsafe_path_count"] == 0
     assert generic["limits_truncated"] is False
-    assert defaults == {"max_nested_depth"}
+    # A finished walk measures everything an archive can express; the nesting
+    # depth is a name no scan produces, so it is not applicable, not a gap.
+    assert defaults == set()
+    assert not_applicable == {"max_nested_depth"}
 
     tar_features, status = extract_tar_features_with_status(path)
     assert status.readable is True

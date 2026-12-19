@@ -41,6 +41,13 @@ def _one_collector(features: dict, defaults: set[str], run, *args, **kwargs):
     return defaults
 
 
+def _one_applicability(run, *args, **kwargs) -> set[str]:
+    """The not-applicable collector, kept separate from the default fills."""
+    not_applicable: set[str] = set()
+    run(*args, not_applicable_out=not_applicable, **kwargs)
+    return not_applicable
+
+
 def _power_shell(body: bytes = b"Get-Process\n" * 6) -> bytes:
     return body
 
@@ -70,10 +77,14 @@ def test_observed_zero_is_never_a_policy_default(tmp_path: Path) -> None:
         extract_script_features,
         target,
     )
-    assert defaults == {"dangerous_function_count"}
+    # A name the language's own scan branch does not write is not applicable
+    # rather than a policy fill: the format cannot express it.
+    not_applicable = _one_applicability(extract_script_features, target)
+    assert not_applicable == {"dangerous_function_count"}
+    assert defaults == set()
     # ... and each such name really is a produced member of the vector.
     produced = extract_script_features(target)
-    assert defaults <= set(produced)
+    assert not_applicable <= set(produced)
 
 
 def test_scan_branch_outside_extension_is_a_policy_default(tmp_path: Path) -> None:
@@ -90,8 +101,11 @@ def test_scan_branch_outside_extension_is_a_policy_default(tmp_path: Path) -> No
         "has_exec",
         "dangerous_function_count",
     }
-    # The PowerShell scan never ran, so its booleans are program fills.
-    assert observed_defaults - {"dangerous_function_count"} <= defaults
+    # The PowerShell scan never ran, so its booleans are not applicable to
+    # this language rather than policy fills.
+    not_applicable = _one_applicability(extract_script_features, target)
+    assert observed_defaults - {"dangerous_function_count"} <= not_applicable
+    assert defaults == set()
     # Branch-evaluated names (THIS family's dangerous count, doc-level
     # aggregates) are measurements: not classified.
     produced = extract_script_features(target)
@@ -175,8 +189,9 @@ def test_archive_enum_zero_is_an_observation_not_a_default(tmp_path: Path) -> No
                  "suspicious_filename_score", "nested_archive_depth",
                  "largest_file_size", "num_dirs", "num_files"):
         assert name not in defaults, name
-    # The one genuinely dormant reserve name remains fallback-origin.
-    assert defaults == {"max_nested_depth"}
+    # The one genuinely dormant reserve name is not applicable, not a gap.
+    assert defaults == set()
+    assert _one_applicability(extract_archive_features, target) == {"max_nested_depth"}
 
 
 def test_corrupt_zip_records_everything_but_file_size(tmp_path: Path) -> None:
@@ -192,8 +207,9 @@ def test_corrupt_zip_records_everything_but_file_size(tmp_path: Path) -> None:
     defaults: set[str] = set()
     _one_collector({}, defaults, extract_archive_features, target)
     produced = extract_archive_features(target)
-    # Nothing was enumerated: everything but the stat is fallback origin.
-    assert defaults == set(produced) - {"file_size"}
+    # Nothing was enumerated: everything but the stat is fallback origin,
+    # except the name no archive scan ever produces.
+    assert defaults == set(produced) - {"file_size", "max_nested_depth"}
     assert produced["num_files"] == 0
 
 
@@ -210,7 +226,7 @@ def test_missing_optional_scanner_yields_policy_defaults(
     defaults: set[str] = set()
     _one_collector({}, defaults, extract_archive_features, target)
     produced = extract_archive_features(target)
-    assert defaults == set(produced) - {"file_size"}
+    assert defaults == set(produced) - {"file_size", "max_nested_depth"}
 
 
 def test_nested_archive_member_count_is_observed(tmp_path: Path) -> None:
@@ -285,18 +301,35 @@ def test_archive_vector_never_carries_garbage_from_failure(tmp_path: Path) -> No
 # ---------------------------------------------------------------------------
 
 
-def test_envelope_records_script_fallback_names(tmp_path: Path) -> None:
-    """The worker-facing contract: analyzer-collected default names land in
-    ``default_value_names`` and bound the envelope at PARTIAL."""
+def test_envelope_records_script_not_applicable_names(tmp_path: Path) -> None:
+    """The worker-facing contract: a name the language cannot express lands in
+    ``not_applicable_names`` and leaves the envelope COMPLETE, because nothing
+    was missed. A genuine fill still bounds it at PARTIAL."""
     bat = tmp_path / "run.bat"
     bat.write_bytes(b"echo doing the job\n")
     defaults: set[str] = set()
-    features = extract_script_features(bat, defaults_out=defaults)
-    record = build_extraction_record(
-        "script", features, default_value_names=defaults
+    not_applicable: set[str] = set()
+    features = extract_script_features(
+        bat, defaults_out=defaults, not_applicable_out=not_applicable
     )
-    assert record.default_value_names == tuple(sorted(defaults))
-    assert record.status.value == "partial"
+    record = build_extraction_record(
+        "script",
+        features,
+        default_value_names=defaults,
+        not_applicable_names=not_applicable,
+    )
+    assert record.not_applicable_names == tuple(sorted(not_applicable))
+    assert record.not_applicable_names
+    assert record.status.value == "complete"
+
+    # A genuine default in the same envelope still reads partial.
+    defaulted = build_extraction_record(
+        "script",
+        features,
+        default_value_names={"file_size"},
+        not_applicable_names=not_applicable,
+    )
+    assert defaulted.status.value == "partial"
     # The classification is name-only: no value can appear in the record.
     for name in record.numerically_unbacked_names:
         assert isinstance(name, str)
