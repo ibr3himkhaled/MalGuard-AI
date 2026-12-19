@@ -216,3 +216,55 @@ def test_a_pe_record_still_reports_its_own_missing_keys_as_defaults() -> None:
 
     assert "checksum" in defaults, "a PE missing a header key is a genuine gap"
     assert "checksum" not in not_applicable
+
+
+def test_a_counted_keyword_that_never_occurs_is_a_measured_zero() -> None:
+    """The string group is not a PE group: it runs for an APK, and its zeros count.
+
+    The strings stage extracts strings and counts a fixed keyword list. A keyword
+    the counter does not carry occurred zero times -- a measurement. Recording it
+    as a policy fill left an APK reading "extraction partial" for str_download,
+    str_encode, str_http://, str_internet, str_password and str_process.
+    """
+    from malguard.ml.universal_features import flatten_features
+
+    raw = _non_pe_raw()
+    raw["strings"]["string_counts"] = {"http://": 3}
+
+    defaults: set[str] = set()
+    not_applicable: set[str] = set()
+    flat = flatten_features(
+        raw,
+        defaults_out=defaults,
+        not_applicable_out=not_applicable,
+        pe_structure_applicable=False,
+    )
+
+    for name in (
+        "str_download",
+        "str_encode",
+        "str_internet",
+        "str_password",
+        "str_process",
+    ):
+        assert name not in defaults, f"{name} was recorded as a policy fill"
+        assert flat[name] == 0.0
+    assert flat["str_http://"] == 3.0
+
+
+def test_a_string_stage_that_did_not_run_still_reports_defaults() -> None:
+    """The other direction: no counter at all means nothing was measured."""
+    from malguard.ml.universal_features import flatten_features
+
+    raw = _non_pe_raw()
+    raw["strings"] = {"numstrings": 12, "avlength": 6.0, "printables": 72, "entropy": 4.2}
+
+    defaults: set[str] = set()
+    flatten_features(
+        raw,
+        defaults_out=defaults,
+        not_applicable_out=set(),
+        pe_structure_applicable=False,
+    )
+
+    assert "str_download" in defaults

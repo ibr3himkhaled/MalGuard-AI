@@ -334,8 +334,18 @@ def flatten_features(
         _scout_absent(
             strings, "string_counts", ("unique_str_count",), defaults_out
         )
+        # A counter that was produced and does not carry a keyword means that
+        # keyword occurred zero times in the strings this run extracted. That is
+        # a measured zero, not a policy fill: recording it as a default made an
+        # APK read "extraction partial" for str_download, str_http://, str_process
+        # and friends, which the strings stage had genuinely counted as absent.
+        counted = "string_counts" in strings
         for kw in _STRING_KEYWORDS:
-            flat[f"str_{kw}"] = safe_float(_scout(counts, kw, f"str_{kw}", defaults_out, 0))
+            name = f"str_{kw}"
+            if counted:
+                flat[name] = safe_float(counts.get(kw, 0))
+            else:
+                flat[name] = safe_float(_scout(counts, kw, name, defaults_out, 0))
         flat["unique_str_count"] = float(len(counts))
 
     datadirs = raw.get("datadirectories", [])

@@ -223,3 +223,33 @@ def test_the_entrypoint_lets_the_startup_migration_run(
     head = _head()
     assert upgrade_schema() == f"{OLD}->{head}"
     assert _revision(as_production_path) == head
+
+
+def test_an_upgrade_on_a_scratch_path_takes_a_backup_too(tmp_path: Path, monkeypatch) -> None:
+    """The regression: a backup that only happened on the protected path.
+
+    The first version tied the backup to the branch that decides whether a
+    database is protected, so an upgrade on any other path ran with no way back.
+    A backup is about the upgrade, not about the path.
+    """
+    from malguard.db.bootstrap import dispose_database, upgrade_schema
+    from malguard.db.session import use_database
+
+    db = tmp_path / "scratch" / "malguard.db"
+    db.parent.mkdir()
+    _alembic(db, "upgrade", OLD)
+    monkeypatch.setenv("MALGUARD_DATABASE_URL", f"sqlite:///{db.as_posix()}")
+    use_database(f"sqlite:///{db.as_posix()}")
+    try:
+        result = upgrade_schema()
+    finally:
+        dispose_database()
+
+    assert result == f"{OLD}->{_head()}"
+    backups = [
+        path
+        for path in db.parent.glob(f"{db.name}.pre-migrate.*")
+        if path.suffix == ".db" and not path.name.endswith(("-wal", "-shm"))
+    ]
+    assert backups, "an upgrade on a non-protected path wrote no backup"
+    assert _revision(backups[0]) == OLD

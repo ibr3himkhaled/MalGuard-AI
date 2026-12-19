@@ -203,8 +203,18 @@ def upgrade_schema() -> str | None:
         return f"{current}->{head} (not applied)"
 
     resolved = resolve_database()
-    if resolved.is_protected_existing and resolved.path is not None:
-        return _migrate_production_on_startup(resolved.path, current, head)
+    if resolved.path is not None:
+        # Every startup upgrade of a SQLite database takes the backup, whatever
+        # path it lives at. Whether a database needs protecting and whether an
+        # upgrade needs a backup are different questions, and answering the
+        # second with the first meant a scratch-path upgrade ran with no way
+        # back.
+        return _migrate_with_backup(
+            resolved.path,
+            current,
+            head,
+            production=resolved.is_protected_existing,
+        )
     logger.info("migrating the database from %s to %s", current, head)
     command.upgrade(_alembic_config(), "head")
     return f"{current}->{head}"
@@ -235,14 +245,19 @@ def _production_migration_allowed():
             os.environ[ALLOW_PRODUCTION_ENV] = previous
 
 
-def _migrate_production_on_startup(path, current: str, head: str) -> str:
-    """Upgrade the default database in place, with the CLI's own safety steps.
+def _migrate_with_backup(path, current: str, head: str, *, production: bool) -> str:
+    """Upgrade a SQLite database in place, with the CLI's own safety steps.
 
     An older install that installs this release must not meet a wall on its
     first upload. The steps are the ones ``malguard.db.migrate_verified``
     takes, because they are the ones that make an in-place migration
     recoverable: a verified backup of the exact revision being replaced, the
     migration itself, and a restore if it fails.
+
+    ``production`` only decides whether the Alembic environment's authorisation
+    is supplied for the duration of the upgrade. The backup is taken either
+    way: an upgrade that cannot be undone is not less dangerous for having run
+    on a scratch path.
     """
     from malguard.db.migrate_verified import back_up, restore
 
@@ -258,7 +273,9 @@ def _migrate_production_on_startup(path, current: str, head: str) -> str:
         digest,
     )
     try:
-        with _production_migration_allowed():
+        with contextlib.ExitStack() as stack:
+            if production:
+                stack.enter_context(_production_migration_allowed())
             command.upgrade(_alembic_config(), "head")
     except Exception:
         logger.error(
