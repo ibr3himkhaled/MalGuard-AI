@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -66,7 +66,11 @@ function RailNav({ collapsed, mobile = false }: { collapsed: boolean; mobile?: b
 
   return (
     <div className="mg-rail">
-      <Link to="/dashboard" className={cn('mg-rail-brand', collapsed && !mobile && 'justify-center px-0')} aria-label="MalGuard overview">
+      <Link
+        to="/dashboard"
+        className={cn('mg-rail-brand', collapsed && !mobile && 'justify-center px-0')}
+        aria-label="MalGuard overview"
+      >
         <BrandMark />
         {(!collapsed || mobile) && <span className="mg-rail-word whitespace-nowrap">MAL<span>GUARD</span></span>}
       </Link>
@@ -115,6 +119,8 @@ function RailNav({ collapsed, mobile = false }: { collapsed: boolean; mobile?: b
 export function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('mg-rail') === 'collapsed')
   const [mobileOpen, setMobileOpen] = useState(false)
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null)
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null)
   const { user, isAdmin, signOut } = useAuth()
   const { theme, toggle } = useTheme()
   const location = useLocation()
@@ -124,6 +130,36 @@ export function AppShell({ children }: { children: ReactNode }) {
     localStorage.setItem('mg-rail', collapsed ? 'collapsed' : 'expanded')
   }, [collapsed])
   useEffect(() => setMobileOpen(false), [location.pathname])
+
+  // The drawer is a dialog: Escape closes it, focus moves into it when it
+  // opens and back to the menu button when it closes.
+  useEffect(() => {
+    if (!mobileOpen) return
+    const menuButton = menuButtonRef.current
+    closeButtonRef.current?.focus()
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        setMobileOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      menuButton?.focus()
+    }
+  }, [mobileOpen])
+
+  // Widening past the drawer breakpoint leaves nothing to dismiss, so the
+  // overlay comes down with it instead of stranding the scrim.
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 1024px)')
+    const onChange = () => {
+      if (query.matches) setMobileOpen(false)
+    }
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  }, [])
 
   return (
     <div className="flex min-h-screen bg-bg">
@@ -153,12 +189,14 @@ export function AppShell({ children }: { children: ReactNode }) {
               initial="hidden"
               animate="show"
               exit="exit"
+              id="mobile-navigation"
               aria-label="Mobile navigation"
             >
               <button
                 type="button"
+                ref={closeButtonRef}
                 onClick={() => setMobileOpen(false)}
-                className="absolute right-3 top-4 z-10 grid size-8 place-items-center rounded border border-line text-ink-2 hover:text-ink"
+                className="absolute right-3 top-4 z-10 grid size-8 place-items-center rounded border border-line text-ink-2 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-signal"
                 aria-label="Close navigation"
               >
                 <X className="size-4" />
@@ -174,9 +212,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
+              ref={menuButtonRef}
               className="mg-btn mg-btn-ghost mg-btn-icon lg:hidden"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Open navigation"
+              onClick={() => setMobileOpen((value) => !value)}
+              aria-expanded={mobileOpen}
+              aria-controls="mobile-navigation"
+              aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'}
             >
               <Menu className="size-4" />
             </button>
