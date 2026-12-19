@@ -64,8 +64,9 @@ Thumbs.db
 /dist/
 /build/
 
-# React frontend build output and installed JavaScript dependencies
-/frontend/dist/
+# Installed JavaScript dependencies. The built console under frontend/dist is
+# tracked on purpose: it ships with the repository so the service can serve a
+# console without a Node toolchain on the host.
 /frontend/node_modules/
 
 # Desktop build output and local build logs

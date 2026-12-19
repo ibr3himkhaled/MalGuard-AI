@@ -307,11 +307,12 @@ def test_archive_metadata_only_scope_is_never_marked_complete() -> None:
     assert coverage["static_extraction"] == "complete"
     assert coverage["model_input"] == "complete"
     assert coverage["structural_validation"] == "validated"
-    # The metadata-only archive walk does not inspect member contents, so the
-    # analysis cannot claim complete inspection coverage.
+    # No member-walk verdict was recorded, so the archive cannot claim complete
+    # inspection coverage. The reason now lives in the core-analysis basis,
+    # which is the dimension that actually decides it.
     assert coverage["overall_evidence_completeness"] == "partial"
     assert coverage["analysis_complete"] is False
-    assert "archive member contents" in coverage["overall_evidence_completeness_basis"].lower()
+    assert "archive member contents" in coverage["core_analysis"]["basis"].lower()
 
     now = datetime.now(timezone.utc)
     result = AnalysisResult(
@@ -339,9 +340,7 @@ def test_archive_metadata_only_scope_is_never_marked_complete() -> None:
     assert completion["engine_execution"] == "full"
     assert completion["overall_evidence_completeness"] == "partial"
     assert completion["analysis_complete"] is False
-    assert "archive member contents" in completion[
-        "overall_evidence_completeness_basis"
-    ].lower()
+    assert "archive member contents" in completion["core_analysis"]["basis"].lower()
 
 
 def test_archive_response_serialization_preserves_model_input_provenance(
@@ -642,3 +641,83 @@ def test_executor_wires_model_input_extraction_into_analysis_and_security_covera
     passed = captured_si["model_input_extraction"]
     assert passed["status"] == "complete"
     assert passed["observed_count"] == len(TAR_SCHEMA.feature_names)
+
+
+def test_a_complete_archive_walk_reaches_the_api_as_complete(
+    tmp_path: Path,
+) -> None:
+    """The regression: the response could not even be constructed.
+
+    A completion that said core analysis complete while a hard-coded archive
+    clause set analysis_complete False failed the response schema, and the API
+    answered 500 for every archive. The page then rendered "Analysis not found".
+    """
+    path = _tar_fixture(tmp_path)
+    generic_defaults: set[str] = set()
+    generic_not_applicable: set[str] = set()
+    generic = extract_archive_features(
+        path,
+        defaults_out=generic_defaults,
+        not_applicable_out=generic_not_applicable,
+    )
+    record = build_extraction_record(
+        "archive",
+        generic,
+        default_value_names=generic_defaults,
+        not_applicable_names=generic_not_applicable,
+    )
+    # The bounded member walk rides on the extraction record, which is where
+    # the coverage envelope reads it from.
+    primary_envelope = {
+        **record.as_dict(),
+        "member_inspection": {"complete": True, "members_listed": 4, "members_inspected": 4},
+    }
+    assessment = ExtendedRiskEngine().assess(
+        features=generic,
+        ml_result=None,
+        engine_statuses={
+            "yara": EngineStatus.COMPLETED_NO_FINDINGS.value,
+            "ioc": EngineStatus.COMPLETED_NO_FINDINGS.value,
+            "capa": EngineStatus.UNSUPPORTED_INPUT.value,
+            "attck": EngineStatus.NOT_APPLICABLE.value,
+            "misp": EngineStatus.NOT_CONFIGURED.value,
+        },
+        extraction=primary_envelope,
+        model_input_extraction=primary_envelope,
+        file_type="archive",
+        structural={"status": "validated"},
+        model_state="advisory",
+        # No model is compatible with this archive format in this build, which
+        # is a coverage state rather than an inference that did not run.
+        ml_inference_status="unsupported_language",
+    )
+    now = datetime.now(timezone.utc)
+    result = AnalysisResult(
+        file_name=path.name,
+        file_type="archive",
+        sha256="d" * 64,
+        file_size=path.stat().st_size,
+        is_malicious=None,
+        ml_result=None,
+        risk_result=RiskResult(score=0.0, level="low", score_basis="static"),
+        explanation="static archive evidence",
+        features=generic,
+        started_at=now,
+        completed_at=now,
+        status="completed",
+        structural_validation={"status": "validated", "complete": True},
+        extraction_provenance=primary_envelope,
+        analysis_evidence={
+            "security_intelligence": {"extended_risk": {"coverage": assessment.coverage}}
+        },
+        system_outcome="low_risk",
+    )
+
+    response = build_analysis_response("archive-complete", result)
+    restored = AnalysisResponse.model_validate(response.model_dump())
+
+    assert restored.completion is not None
+    assert restored.completion.core_analysis is not None
+    assert restored.completion.core_analysis.complete is True
+    assert restored.completion.analysis_complete is True
+    assert restored.completion.static_extraction == "complete"

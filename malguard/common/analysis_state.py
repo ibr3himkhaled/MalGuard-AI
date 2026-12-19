@@ -818,12 +818,17 @@ def build_completion(result: Any, ml_status: str | None) -> dict[str, Any]:
         + f"; static extraction {extraction}; structural validation {structural}; "
         f"ML {ml_coverage}"
     )
+    # analysis_complete is the core-analysis verdict for every format. The
+    # archive-specific downgrade that used to live here predates bounded member
+    # inspection: it forced every archive to incomplete and contradicted a
+    # core_analysis that had just come back complete, which the response schema
+    # refuses and the API answered with a 500.
     analysis_complete = bool(core_analysis["complete"])
-    if str(getattr(result, "file_type", "") or "").strip().lower() == "archive":
-        basis += "; archive member contents not inspected (metadata-only walk)"
-        if overall == "complete":
-            overall = "partial"
-        analysis_complete = False
+    if not analysis_complete and overall == "complete":
+        # Overall evidence completeness cannot exceed the core analysis it is
+        # built from: an archive whose member walk was not recorded is not a
+        # complete evidence envelope, whatever its engines report.
+        overall = "partial"
     return {
         "workflow_status": status,
         "workflow_status_meaning": _WORKFLOW_MEANINGS.get(status, "unrecognised workflow state"),

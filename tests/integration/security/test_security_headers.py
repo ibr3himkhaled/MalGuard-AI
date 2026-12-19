@@ -348,14 +348,49 @@ class TestNoExternalRuntimeReferences:
         assert not offenders, "external runtime reference(s) reintroduced:\n" + "\n".join(offenders)
 
     def test_every_asset_the_build_references_exists(self) -> None:
-        """A 404 on the bundle looks identical to a blocked CDN and reads as "offline works"."""
+        """A 404 on the bundle looks identical to a blocked CDN and reads as "offline works".
+
+        Checks the entry document and every chunk the bundles import, because a
+        build that emits index.html but loses its page chunks serves a shell
+        whose entry script 404s.
+        """
+        import subprocess
+
         frontend = Path(__file__).resolve().parents[3] / "frontend" / "dist"
         index = frontend / "index.html"
         assert index.is_file(), "the committed console build is missing"
-        referenced = set(re.findall(r'["\'](/assets/[^"\']+)["\']', index.read_text(encoding="utf-8")))
+
+        chunk = re.compile(
+            r"(?<![A-Za-z0-9_\-])([A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*-[A-Za-z0-9_\-]{8}\.(?:js|css|woff2))"
+        )
+        on_disk = {path.name for path in (frontend / "assets").iterdir()}
+        referenced: set[str] = set()
+        for path in [index, *(frontend / "assets").glob("*.js"), *(frontend / "assets").glob("*.css")]:
+            referenced |= set(chunk.findall(path.read_text(encoding="utf-8", errors="ignore")))
         assert referenced, "the console build references no assets"
-        for url in sorted(referenced):
-            assert (frontend / url.lstrip("/")).is_file(), f"index.html references {url}, which is not built"
+        missing = sorted(name for name in referenced if name not in on_disk)
+        assert missing == [], f"the build references assets it did not emit: {missing}"
+
+        # And they must be in the commit, not only in the working tree: the
+        # deployed console is the committed build.
+        tracked = set(
+            subprocess.run(  # noqa: S603 - fixed argv, no shell
+                ["git", "ls-tree", "-r", "--name-only", "HEAD", "frontend/dist"],
+                cwd=frontend.parents[1],
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout.split()
+        )
+        if tracked:
+            untracked = sorted(
+                name for name in referenced
+                if f"frontend/dist/assets/{name}" not in tracked
+            )
+            assert untracked == [], (
+                "the committed build is missing assets it references: "
+                f"{untracked}"
+            )
 
 
 @pytest.mark.parametrize("method", ["get", "head", "options"])
