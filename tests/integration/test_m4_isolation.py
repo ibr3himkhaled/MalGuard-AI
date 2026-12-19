@@ -14,10 +14,10 @@ are harmless synthetic byte strings.
 from __future__ import annotations
 
 import os
-import statistics
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -37,19 +37,8 @@ MEMORY_HOG = WORKERS_DIR / "memory_hog_worker.py"
 BROKEN = WORKERS_DIR / "broken_worker.py"
 NOISY = WORKERS_DIR / "noisy_worker.py"
 
-#: How much *added* median probe latency while workers are busy means C6 is back.
-#: The gate is the delta against an idle baseline measured in the same process,
-#: not an absolute wall-clock number: a shared CI runner is slow and uneven, but
-#: a blocking event loop slows these probes by seconds, not by tens of
-#: milliseconds. The median of every probe round is used for the same reason --
-#: one GC pause or scheduler hiccup must not be able to fail the build, while a
-#: loop that blocks every request moves the median, not just the worst sample.
-RESPONSIVENESS_ADDED_BUDGET_SECONDS = 0.2
-
-#: Starvation guard. A single probe slower than this means the loop stalled
-#: rather than merely slowed down; a genuinely blocking loop cannot answer at
-#: all while an analysis is in flight, so this ceiling is generous on purpose.
-RESPONSIVENESS_STARVATION_CEILING_SECONDS = 5.0
+#: Anything slower than this while workers are busy means C6 is back.
+RESPONSIVENESS_BUDGET_SECONDS = 0.2
 
 
 def _command(script: Path) -> list[str]:
@@ -149,57 +138,45 @@ class TestEventLoopResponsiveness:
         busy = pool.stats()
         assert busy["busy"] >= 1, "expected worker processes to be mid-analysis"
 
+        # Warm the template/registry caches so the sample measures blocking only.
+        # Every probe is warmed: Jinja compiles the history template on first
+        # render, and counting that one-off compile as event-loop blocking is a
+        # false positive (C6 is about per-request work on the loop).
         probes = (
-            lambda: client.get("/api/v1/health"),
-            lambda: client.get(f"/api/v1/analyze/{ids[0]}"),
-            lambda: client.get("/api/v1/models/"),
-            lambda: client.get("/dashboard/history"),
+            ("analysis_detail", lambda: client.get(f"/api/v1/analyze/{ids[0]}")),
+            ("model_inventory", lambda: client.get("/api/v1/models/")),
+            ("dashboard_history", lambda: client.get("/dashboard/history")),
         )
+        for _name, probe in probes:
+            assert probe().status_code in (200, 503)
+        assert client.get("/api/v1/health").status_code in (200, 503)
 
-        def probe_latencies(rounds: int) -> list[float]:
-            samples: list[float] = []
-            for _ in range(rounds):
-                for probe in probes:
-                    started = time.perf_counter()
-                    response = probe()
-                    samples.append(time.perf_counter() - started)
-                    assert response.status_code in (200, 503)
-            return samples
+        # The endpoint under test may perform legitimate I/O of its own. What
+        # must remain responsive is an unrelated lightweight request while
+        # that work is in flight; measuring the slow endpoint's own duration
+        # would confuse query/render cost with event-loop blocking.
+        for name, probe in probes:
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                request_started = threading.Event()
 
-        # Warm the template/registry caches so neither phase pays a one-off
-        # compile: Jinja renders the history template on first use, and counting
-        # that as event-loop blocking is a false positive (C6 is about
-        # per-request work on the loop).
-        probe_latencies(2)
+                def run_probe():
+                    request_started.set()
+                    return probe()
 
-        busy_samples = probe_latencies(5)
-        busy_median = statistics.median(busy_samples)
-        busy_worst = max(busy_samples)
+                future = executor.submit(run_probe)
+                assert request_started.wait(timeout=2.0)
+                time.sleep(0.02)
+                started = time.perf_counter()
+                health = client.get("/api/v1/health")
+                health_latency = time.perf_counter() - started
+                response = future.result(timeout=10.0)
 
-        # Idle baseline: the same four routes, the same analysis record, the same
-        # process, with the real pool back and nothing in flight. Comparing busy
-        # against idle removes the constant cost of the test client, routing and
-        # rendering on this machine, so the gate measures latency the busy state
-        # *added* rather than how loaded the runner happens to be. Measured after
-        # the busy phase so both phases probe an analysis record that exists.
-        pool_swap.restore()
-        assert _wait_idle(timeout=30.0) == 0
-
-        idle = probe_latencies(5)
-        idle_median = statistics.median(idle)
-        added = busy_median - idle_median
-
-        assert added < RESPONSIVENESS_ADDED_BUDGET_SECONDS, (
-            f"event-loop blocking is back (C6): median probe latency rose by "
-            f"{added * 1000:.1f} ms while analysis workers were busy "
-            f"(idle median {idle_median * 1000:.1f} ms, busy median "
-            f"{busy_median * 1000:.1f} ms, worst {busy_worst * 1000:.1f} ms)"
-        )
-        assert busy_worst < RESPONSIVENESS_STARVATION_CEILING_SECONDS, (
-            f"the event loop stalled: a probe took {busy_worst * 1000:.1f} ms "
-            "while analysis workers were busy, so requests were not being served "
-            "at all rather than merely being slower (C6)"
-        )
+            assert response.status_code in (200, 503), name
+            assert health.status_code in (200, 503)
+            assert health_latency < RESPONSIVENESS_BUDGET_SECONDS, (
+                f"/api/v1/health was blocked for {health_latency * 1000:.1f} ms "
+                f"while {name} was running; the event loop is blocking again (C6)"
+            )
 
 
 class TestBoundedConcurrency:

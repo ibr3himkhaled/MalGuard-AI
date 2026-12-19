@@ -757,6 +757,13 @@ def build_completion(result: Any, ml_status: str | None) -> dict[str, Any]:
     else:
         overall = "unknown"
 
+    # A complete evidence envelope cannot describe a queued, processing or
+    # failed workflow. Keep the dimensions consistent while a worker is still
+    # running (or after it failed): the caller receives a partial result rather
+    # than a presentation-time validation error.
+    if status in {"failed", "queued", "processing"} and overall == "complete":
+        overall = "partial"
+
     basis = (
         f"engine execution {engine_execution}"
         + (f" ({completed}/{configured} applicable and configured)" if known_engine else "")
