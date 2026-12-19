@@ -509,6 +509,23 @@ ML_COVERAGE_BY_STATUS = {
 }
 
 
+#: How each coverage state reads on a page. A raw token is a database value,
+#: not something a person should have to decode beside a verdict.
+ML_COVERAGE_LABELS = {
+    "executed": "Model scored the file",
+    "not_applicable_no_model": "No model for this language in this build",
+    "withheld_language_undetermined": "Language could not be determined",
+    "withheld": "Model withheld",
+    "unavailable": "Model unavailable",
+    "not_run": "Model did not run",
+    "unknown": "Model coverage not recorded",
+}
+
+
+def ml_coverage_label(state: str | None) -> str:
+    return ML_COVERAGE_LABELS.get(str(state or "unknown"), "Model coverage not recorded")
+
+
 def ml_coverage_state(status: str | None) -> str:
     """Map one structured ML status to a coverage state (never a guess)."""
     if not status:
@@ -716,6 +733,17 @@ def build_completion(result: Any, ml_status: str | None) -> dict[str, Any]:
             model_input = str(diagnostics_record["model_input_status"])
         else:
             model_input = extraction
+    # The archive member-walk verdict travels in the same coverage envelope the
+    # rest of this function reads. Omitting it here made the recomputed
+    # completion contradict the in-run one for the same analysis.
+    _inspection = coverage.get("archive_member_inspection")
+    archive_members_complete = (
+        bool(_inspection.get("complete")) if isinstance(_inspection, dict) else None
+    )
+    if archive_members_complete is None:
+        stored_inspection = (stored_core or {}).get("archive_member_inspection")
+        if isinstance(stored_inspection, dict):
+            archive_members_complete = bool(stored_inspection.get("complete"))
     core_analysis = derive_core_analysis(
         extraction_status=extraction,
         model_input_status=model_input,
@@ -725,6 +753,7 @@ def build_completion(result: Any, ml_status: str | None) -> dict[str, Any]:
         ml_reason=ml_reason,
         core_engine_states=core_engine_states,
         file_type=str(getattr(result, "file_type", "") or "") or None,
+        archive_member_inspection_complete=archive_members_complete,
     )
     if status in {"failed", "queued", "processing"} and core_analysis["complete"]:
         core_analysis = {

@@ -579,9 +579,20 @@ class ExtendedRiskEngine:
             if isinstance(member_inspection, dict)
             else None
         )
+        # An archive's vector is not a model contract (_CONTRACT_TYPES excludes
+        # it), so the contract-default accounting that makes its extraction
+        # "partial" is not a coverage failure: for an archive the extraction is
+        # the member walk, and the walk's own record says whether it covered the
+        # members. Every other format keeps the extraction status it recorded.
+        is_archive = str(file_type or "").strip().lower() == "archive"
+        extraction_status_for_coverage = (
+            "complete"
+            if (is_archive and archive_members_complete is True)
+            else extraction_status
+        )
         core_analysis = derive_core_analysis(
             archive_member_inspection_complete=archive_members_complete,
-            extraction_status=extraction_status,
+            extraction_status=extraction_status_for_coverage,
             model_input_status=model_input_state,
             structural_status=structural_status,
             ml_coverage=ml_coverage,
@@ -599,10 +610,9 @@ class ExtendedRiskEngine:
         # invalid structure still reads partial, and a model withheld for any
         # other reason (inactive candidate, missing artifact) still reads partial.
         model_not_applicable = ml_coverage == "not_applicable_no_model"
-        is_archive = str(file_type or "").strip().lower() == "archive"
         if (
             engine_state == "full"
-            and extraction_status == "complete"
+            and extraction_status_for_coverage == "complete"
             and structural_status == "validated"
             and (ml_coverage == "executed" or model_not_applicable)
         ):
@@ -615,9 +625,15 @@ class ExtendedRiskEngine:
             overall = "unknown"
         else:
             overall = "partial"
+        extraction_basis = extraction_status_for_coverage
+        if extraction_status_for_coverage != extraction_status:
+            extraction_basis += (
+                f" (recorded {extraction_status}; contract-default accounting "
+                "does not apply to an archive)"
+            )
         basis = (
             f"engine execution {engine_state} ({completed}/{configured_total} "
-            f"applicable and configured); static extraction {extraction_status}; "
+            f"applicable and configured); static extraction {extraction_basis}; "
             f"structural validation {structural_status}; ML {ml_coverage}; "
             f"core analysis {core_analysis['status']}; optional enrichment "
             f"{optional_enrichment['status']}"
@@ -663,6 +679,9 @@ class ExtendedRiskEngine:
                 "skips remain in the denominator and are not counted as completed"
             ),
             "core_analysis": core_analysis,
+            "archive_member_inspection": (
+                member_inspection if is_archive and isinstance(member_inspection, dict) else None
+            ),
             "optional_enrichment": optional_enrichment,
             "evidence_collection": evidence_state,
             "static_extraction": extraction_status,

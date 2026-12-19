@@ -69,3 +69,62 @@ def test_an_archive_without_a_record_is_unchanged() -> None:
 
     assert coverage["overall_evidence_completeness"] == "partial"
     assert "metadata-only walk" in coverage["overall_evidence_completeness_basis"]
+
+
+def test_the_in_run_and_recomputed_completion_agree_for_an_archive() -> None:
+    """Two call sites decide the same archive; they must not drift.
+
+    The in-run rule (risk_engine) and the recomputed one (build_completion, used
+    when a stored analysis is read back) both need the member-walk verdict. This
+    test compares them directly, because a missing argument on one path produced
+    an analysis that contradicted itself.
+    """
+    from malguard.common.analysis_state import build_completion
+
+    member_inspection = {
+        "members_listed": 1,
+        "members_inspected": 1,
+        "skipped": {},
+        "complete": True,
+    }
+    extraction = {"status": "partial", "member_inspection": member_inspection}
+    in_run = ExtendedRiskEngine()._determine_coverage(
+        _full_engines(),
+        extraction=extraction,
+        structural={"status": "validated"},
+        has_evidence=True,
+        has_baseline_factors=True,
+        evidence_score=1.0,
+        file_type="archive",
+        model_state="advisory",
+        ml_inference_status="predicted",
+    )
+
+    class _Result:
+        file_type = "archive"
+        status = "completed"
+        system_outcome = None
+        stored_verdict = None
+        ml_result = None
+        ml_governance = None
+        feature_diagnostics = None
+        language_metadata = None
+        structural_validation = {"status": "validated"}
+        analysis_evidence = {
+            "security_intelligence": {
+                "extended_risk": {
+                    "coverage": {
+                        **in_run,
+                        "archive_member_inspection": member_inspection,
+                    }
+                }
+            }
+        }
+
+    recomputed = build_completion(_Result(), "predicted")
+
+    assert (
+        recomputed["core_analysis"]["archive_metadata_only"]
+        == in_run["core_analysis"]["archive_metadata_only"]
+        == False  # noqa: E712 - the value is a bool from the coverage record
+    )

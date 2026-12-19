@@ -1322,6 +1322,10 @@ class AnalysisStore:
                     obs["structural_validation"]["status"].as_string(),
                     obs["ml_governance"]["inference"]["inference_status"].as_string(),
                     obs["ml_governance"]["inference"]["reason"].as_string(),
+                    # The archive member-walk verdict lives in the same coverage
+                    # envelope; the list summary must read it like the in-run
+                    # rule does or the two disagree about one analysis.
+                    coverage_path["archive_member_inspection"]["complete"].as_boolean(),
                 ).where(Analysis.external_id.in_(ids))
             ).all()
         except Exception:  # noqa: BLE001 - history summary is optional metadata
@@ -1361,6 +1365,7 @@ class AnalysisStore:
             structural,
             ml_status,
             ml_reason,
+            archive_members_complete_raw,
         ) in records:
             core_complete = as_bool(core_complete_raw)
             if (
@@ -1387,6 +1392,9 @@ class AnalysisStore:
                     ml_reason=ml_reason,
                     core_engine_states=None,
                     file_type=file_types.get(analysis_id),
+                    archive_member_inspection_complete=as_bool(
+                        archive_members_complete_raw
+                    ),
                 )
             if isinstance(optional_status, str) and optional_status:
                 optional = {
