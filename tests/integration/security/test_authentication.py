@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 
 import pytest
@@ -550,8 +551,6 @@ class TestSignupPage:
 
         monkeypatch.setattr(user_store, "count", lambda: 0)
         assert self._signup_open(anonymous_client) is True
-        # Legacy template has signup form with id="signup-form"
-        assert 'id="signup-form"' in anonymous_client.get("/signup").text
 
     def test_the_form_is_withheld_when_setup_is_disabled(
         self, anonymous_client: TestClient, monkeypatch
@@ -560,8 +559,6 @@ class TestSignupPage:
 
         monkeypatch.setattr(settings, "enable_first_run_setup", False)
         monkeypatch.setattr(user_store, "count", lambda: 0)
-        # Legacy template shows closed message, not the form
-        assert 'id="to-signin"' in anonymous_client.get("/signup").text
         # Two causes, two explanations: claiming an account exists here would
         # be false, and zero accounts is exactly the situation being tested.
         signup = anonymous_client.get("/api/v1/ui/bootstrap").json()["signup"]
@@ -591,10 +588,11 @@ class TestSignupPage:
         monkeypatch.setattr(settings, "enable_first_run_setup", True)
         monkeypatch.setattr(user_store, "count", lambda: 0)
         body = anonymous_client.get("/signup").text
-        # Legacy template loads auth script as external module
-        assert '<script src="/static/js/auth.js" defer></script>' in body
+        # The console shell carries no inline script at all: its only script is
+        # the hashed module the build emitted, so the CSP needs no inline grant.
+        assert re.search(r'<script[^>]+src="/assets/[^"]+"', body), body[:400]
         assert "<script>" not in body
-        assert '<script nonce=' not in body
+        assert "<script nonce=" not in body
 
     def test_login_stops_advertising_the_command_line(
         self, anonymous_client: TestClient, monkeypatch

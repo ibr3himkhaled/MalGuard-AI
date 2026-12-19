@@ -67,9 +67,7 @@ def test_spa_route_serves_build_when_present(monkeypatch) -> None:
     dist = Path(__file__).resolve().parents[2] / "frontend" / "dist" / "index.html"
     if not dist.exists():
         return
-    # conftest pins MALGUARD_FRONTEND_LEGACY=1 so the Jinja rendering tests
-    # keep their templates; the SPA path needs its own app with that unset.
-    monkeypatch.delenv("MALGUARD_FRONTEND_LEGACY", raising=False)
+    # A bare app, so the route table under test is only the console shell.
     app = FastAPI()
     assert register_spa(app) is True
     with TestClient(app) as spa_client:
@@ -93,7 +91,6 @@ def test_build_assets_are_publicly_served(monkeypatch) -> None:
         return
     entry = next(assets.glob("*.js"), None)
     assert entry is not None, "the production build has no JavaScript asset"
-    monkeypatch.delenv("MALGUARD_FRONTEND_LEGACY", raising=False)
     app = FastAPI()
     assert register_spa(app) is True
     with TestClient(app) as spa_client:

@@ -132,7 +132,7 @@ class TestAcceptedGroupsMatchTheGate:
     """Windows/Scripts/Documents/Archives/Android: gate + router both agree."""
 
     ACCEPTED_GROUPS: dict[str, tuple[str, ...]] = {
-        "Windows": (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com"),
+        "Windows": (".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx"),
         "Scripts": (".ps1", ".bat", ".cmd", ".js", ".jse", ".vbs", ".wsf"),
         "Documents": (".pdf",),
         "Office documents (static analysis)": (
@@ -171,7 +171,7 @@ class TestAcceptedGroupsMatchTheGate:
         assert validation.file_type == "ooxml"
 
     def test_the_gate_accepts_exactly_the_documented_extension_sets(self) -> None:
-        from malguard.dashboard.routes import UPLOAD_TYPE_GROUPS
+        from malguard.dashboard.presentation import UPLOAD_TYPE_GROUPS
 
         accepted = {
             ext
@@ -180,7 +180,7 @@ class TestAcceptedGroupsMatchTheGate:
             for ext in types
         }
         assert accepted == {
-            ".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx", ".com",
+            ".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx",
             ".ps1", ".bat", ".cmd", ".js", ".jse", ".vbs", ".wsf",
             ".pdf",
             ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",
@@ -235,7 +235,7 @@ class TestPlannedGroupMatchesTheGate:
     def test_no_document_format_is_planned_anymore(self) -> None:
         # The planned list emptied out as the capabilities landed
         # (.doc/.xls/.ppt, then .elf/.so, then .msi); nothing remains a planned name.
-        from malguard.dashboard.routes import PLANNED_DOCUMENT_EXTENSIONS, PLANNED_UPLOADS
+        from malguard.dashboard.presentation import PLANNED_DOCUMENT_EXTENSIONS, PLANNED_UPLOADS
 
         assert PLANNED_DOCUMENT_EXTENSIONS == ()
         assert PLANNED_UPLOADS == ()

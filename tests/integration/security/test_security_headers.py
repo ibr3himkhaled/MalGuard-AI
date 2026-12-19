@@ -137,23 +137,6 @@ class TestCspDirectives:
                 f"{path}: <style> element without a nonce attribute"
             )
 
-    def test_rendered_detail_page_widths_reach_the_css(self, client: TestClient) -> None:
-        """The computed-width rules must exist in a style block, not an attribute.
-
-        Rendering the page is not enough on its own -- the browser is the thing
-        that decides whether a width applies -- so this asserts the *mechanism*:
-        per-row ``width`` declarations live in a nonce'd block, and no
-        ``style="width`` attribute is left behind to be dropped.
-        """
-        path = (
-            Path(__file__).resolve().parents[3]
-            / "malguard/dashboard/templates/analysis_detail.html"
-        )
-        source = path.read_text(encoding="utf-8")
-        assert 'style="width' not in source
-        assert "mg-contrib-" in source, "additivity bars must keep a per-row class"
-        assert "mg-imp-" in source, "importance bars must keep a per-row class"
-
     def test_wildcard_is_absent_everywhere(self, client: TestClient) -> None:
         assert "*" not in _csp(client.get("/login"))
 
@@ -189,15 +172,22 @@ class TestCspDirectives:
 
 
 class TestNonceBinding:
-    def test_rendered_nonce_matches_the_header(self, client: TestClient) -> None:
-        """An inline block is only authorised if it carries the header's nonce."""
+    def test_the_console_shell_has_no_inline_block_to_authorise(
+        self, client: TestClient
+    ) -> None:
+        """The shell needs no nonce because it carries no inline code.
+
+        While the server rendered pages this test proved the nonce reached the
+        inline blocks. There are none now: the only script is the hashed module
+        the build emitted, so the property worth pinning is that this stays
+        true. A future inline block would need the nonce, and this fails first.
+        """
         response = client.get("/login")
         csp = _csp(response)
-        match = NONCE_RE.search(_directive(csp, "script-src"))
-        assert match, "script-src must advertise a nonce"
-        nonce = match.group(1)
-        assert f'nonce="{nonce}"' in response.text, (
-            "inline <script> blocks in the rendered page must carry the CSP nonce"
+        assert NONCE_RE.search(_directive(csp, "script-src")), "script-src must keep a nonce"
+        assert "unsafe-inline" not in _directive(csp, "script-src")
+        assert not re.search(r"<script(?![^>]*\bsrc=)", response.text, re.I), (
+            "the console shell must not introduce an inline script"
         )
 
     def test_every_inline_block_is_nonced(self, client: TestClient) -> None:
@@ -213,10 +203,12 @@ class TestNonceBinding:
             "a reused nonce would let a cached page execute a later injection"
         )
 
-    def test_static_assets_are_nonced_or_external(self, client: TestClient) -> None:
+    def test_scripts_come_from_the_build_or_are_external(self, client: TestClient) -> None:
         body = client.get("/login").text
-        for src in re.findall(r"<script[^>]*\bsrc=\"([^\"]+)\"", body):
-            assert src.startswith("/static/") or src.startswith("https://")
+        sources = re.findall(r"<script[^>]*\bsrc=\"([^\"]+)\"", body)
+        assert sources, "the console shell must load its bundle"
+        for src in sources:
+            assert src.startswith("/assets/") or src.startswith("https://"), src
 
 
 class TestHeadersOnEveryResponseKind:
@@ -355,19 +347,15 @@ class TestNoExternalRuntimeReferences:
                     offenders.append(f"{path.name}:{lineno}: {match.group(0)}")
         assert not offenders, "external runtime reference(s) reintroduced:\n" + "\n".join(offenders)
 
-    def test_local_assets_referenced_by_the_templates_exist(self) -> None:
-        """A 404 on app.css looks identical to a blocked CDN, and reads as 'offline works'."""
-        static = Path(__file__).resolve().parents[3] / "malguard/dashboard/static"
-        referenced = set()
-        for path in self._runtime_sources():
-            text = path.read_text(encoding="utf-8")
-            for match in re.finditer(r"[\"'](/static/[^\"']+)[\"']", text):
-                referenced.add(match.group(1))
-        assert referenced, "expected the templates to reference local static assets"
+    def test_every_asset_the_build_references_exists(self) -> None:
+        """A 404 on the bundle looks identical to a blocked CDN and reads as "offline works"."""
+        frontend = Path(__file__).resolve().parents[3] / "frontend" / "dist"
+        index = frontend / "index.html"
+        assert index.is_file(), "the committed console build is missing"
+        referenced = set(re.findall(r'["\'](/assets/[^"\']+)["\']', index.read_text(encoding="utf-8")))
+        assert referenced, "the console build references no assets"
         for url in sorted(referenced):
-            relative = url.removeprefix("/static/")
-            candidate = static / relative
-            assert candidate.is_file(), f"template references {url} but {candidate} does not exist"
+            assert (frontend / url.lstrip("/")).is_file(), f"index.html references {url}, which is not built"
 
 
 @pytest.mark.parametrize("method", ["get", "head", "options"])

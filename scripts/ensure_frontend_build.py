@@ -83,7 +83,7 @@ def main() -> int:
     _run_npm(npm, ["run", "build"])
     if not DIST_INDEX.is_file():
         raise RuntimeError(
-            "React build did not produce frontend/dist/index.html; refusing to start the legacy GUI."
+            "React build did not produce frontend/dist/index.html; refusing to start without a console."
         )
 
     print(f"React console build is ready: {DIST_INDEX}", flush=True)

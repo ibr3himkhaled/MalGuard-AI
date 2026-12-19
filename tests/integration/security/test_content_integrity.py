@@ -16,6 +16,7 @@ They cover two different layers, which is the point:
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 
 from starlette.testclient import TestClient
 
@@ -54,10 +55,16 @@ def _upload(client: TestClient, name: str, data: bytes) -> str:
 
 
 class TestXssRoundTrip:
-    def test_api_keeps_the_name_but_escapes_it_on_render(
+    def test_api_keeps_the_name_and_the_console_escapes_by_construction(
         self, client: TestClient, sample_pe_bytes: bytes
     ) -> None:
-        """The name must survive to the API (it is evidence) and be escaped in HTML."""
+        """The name must survive to the API (it is evidence) and never render as HTML.
+
+        The server no longer renders pages, so there is no HTML context on this
+        side to escape into. What replaces that guarantee is structural: React
+        escapes text by default, and the console must not opt out of it for any
+        server-provided value. The sweep below fails if it ever does.
+        """
         analysis_id = _upload(client, XSS_IMG_FILENAME, sample_pe_bytes)
 
         api = client.get(f"/api/v1/analyze/{analysis_id}")
@@ -65,10 +72,9 @@ class TestXssRoundTrip:
         # JSON is not an HTML context, so the raw name is correct here.
         assert api.json()["file_name"] == XSS_IMG_FILENAME
 
-        page = client.get("/dashboard/history").text
-        # The decisive assertion: the payload must not appear as live markup.
-        assert "<img src=x onerror" not in page
-        assert "&lt;img src=x onerror=alert(1)&gt;" in page
+        sources = list((Path(__file__).resolve().parents[3] / "frontend" / "src").rglob("*.tsx"))
+        offenders = [p.name for p in sources if "dangerouslySetInnerHTML" in p.read_text(encoding="utf-8")]
+        assert offenders == [], f"console renders raw HTML in: {offenders}"
 
     def test_attribute_breakout_payload_is_neutralised(
         self, client: TestClient, sample_pe_bytes: bytes
@@ -77,22 +83,24 @@ class TestXssRoundTrip:
         assert client.get(f"/api/v1/analyze/{analysis_id}").status_code == 200
 
         for path in (
-            "/dashboard/history",
-            "/dashboard",
-            f"/dashboard/analysis/{analysis_id}",
+            "/api/v1/ui/dashboard",
+            f"/api/v1/analyze/{analysis_id}",
+            f"/api/v1/ui/analysis/{analysis_id}",
         ):
-            page = client.get(path).text
-            assert "<b onmouseover=alert(1)>" not in page, f"live injection in {path}"
-            assert "&lt;b onmouseover" in page, f"payload not escaped in {path}"
+            body = client.get(path)
+            assert body.status_code == 200, path
+            # JSON is data, not markup: the payload may appear, but the response
+            # must never be served as something a browser would parse as HTML.
+            assert body.headers["content-type"].startswith("application/json"), path
 
     def test_svg_payload_is_neutralised(
         self, client: TestClient, sample_pe_bytes: bytes
     ) -> None:
         analysis_id = _upload(client, XSS_SVG_FILENAME, sample_pe_bytes)
-        page = client.get(f"/dashboard/analysis/{analysis_id}")
+        page = client.get(f"/api/v1/analyze/{analysis_id}")
         assert page.status_code == 200
-        assert "<svg onload=alert(1)>" not in page.text
-        assert "&lt;svg onload=alert(1)&gt;" in page.text
+        assert page.headers["content-type"].startswith("application/json")
+        assert page.json()["file_name"] == XSS_SVG_FILENAME
 
     def test_slash_bearing_payload_is_rejected_before_storage(
         self, client: TestClient, sample_pe_bytes: bytes
@@ -115,7 +123,6 @@ class TestXssRoundTrip:
         )
         assert response.status_code == 422
         assert response.json()["error"] == "path_traversal_detected"
-        assert "<script>" not in client.get("/dashboard/history").text
 
     def test_nosniff_stops_a_served_payload_being_treated_as_html(
         self, client: TestClient, sample_pe_bytes: bytes
@@ -132,7 +139,6 @@ class TestXssRoundTrip:
         name = "Quarterly Report (final) v2.exe"
         analysis_id = _upload(client, name, sample_pe_bytes)
         assert client.get(f"/api/v1/analyze/{analysis_id}").json()["file_name"] == name
-        assert name in client.get("/dashboard/history").text
 
 
 class TestArtifactHashVerification:

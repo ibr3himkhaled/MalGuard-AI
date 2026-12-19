@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any, Generator
 
 # Force legacy Jinja templates for tests that check rendered HTML
-os.environ.setdefault("MALGUARD_FRONTEND_LEGACY", "1")
 
 import pytest
 from fastapi.testclient import TestClient

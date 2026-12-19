@@ -293,7 +293,7 @@ class TestFrontOfHouse:
     """The upload page presents the real capability status."""
 
     def test_ui_group_lists_six_ooxml_formats(self, client) -> None:
-        from malguard.dashboard.routes import UPLOAD_TYPE_GROUPS
+        from malguard.dashboard.presentation import UPLOAD_TYPE_GROUPS
 
         office = dict(UPLOAD_TYPE_GROUPS)["Office documents (static analysis)"]
         assert set(office) == set(OOXML_EXTENSIONS)

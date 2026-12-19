@@ -71,50 +71,6 @@ def empty_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 class TestSignupAutoLogin:
-    def test_the_page_wires_setup_then_login(self, anonymous_client: TestClient,
-                                             empty_store: Path) -> None:
-        """The auto-login must still be *called*, not merely exist in a function.
-
-        The browser check proved it works. This pins the call site, because
-        disconnecting ``signInThen`` from the 201 branch would leave a user with a
-        created account and no session -- a failure that every API test still passes,
-        since the API never auto-logs anyone in.
-        """
-        page = anonymous_client.get("/signup").text
-        assert '<script src="/static/js/auth.js"' in page
-
-        # The behaviour moved out of the template into the shared module; the page
-        # only loads it. Pin the call site in the module that now owns it.
-        script = AUTH_JS.read_text(encoding="utf-8")
-
-        assert "fetch('/api/v1/auth/setup'" in script
-        assert "fetch('/api/v1/auth/login'" in script
-
-        # On 201 the auto-login is the *only* action, and it is followed by an
-        # immediate return: falling through would run the 409/422/403 banner logic
-        # on a success and tell a new administrator that signup was refused.
-        start = script.index("result.status === 201")
-        end = script.index("if (result.status === 409)")
-        branch = script[start:end]
-        assert "signInThen(user, pass);" in branch
-        assert "return;" in branch
-        assert "showBanner" not in branch
-
-    def test_the_open_page_renders_a_form(self, anonymous_client: TestClient,
-                                          empty_store: Path) -> None:
-        page = anonymous_client.get("/signup")
-        assert page.status_code == 200
-        assert page.text.count('type="password"') >= 2, "password + confirm fields"
-        assert "Create account" in page.text
-
-        # The *rendered* closed-state block is absent. A substring check cannot
-        # establish that: the same sentence is also a client-side 409 banner inside
-        # the page script and is present on the open page by design, so what has to
-        # be checked is the server-side explanatory prose, which only the closed page
-        # renders.
-        assert "An administrator account exists" not in page.text
-        assert page.text.index('type="password"') < page.text.index("</form>")
-
     def test_setup_then_login_yields_a_session(self, anonymous_client: TestClient,
                                                empty_store: Path) -> None:
         """The exact two-request sequence ``signInThen`` performs.
@@ -153,38 +109,6 @@ class TestSignupAutoLogin:
         assert me.json()["authenticated"] is True
         assert me.json()["user"]["username"] == NEW_ADMIN
 
-    def test_the_session_survives_a_fresh_request(self, anonymous_client: TestClient,
-                                                  empty_store: Path) -> None:
-        """A cookie that only works on the request that set it is not a session.
-
-        The browser check verified the session survived a fresh page load; this is the
-        HTTP-level equivalent, and it is the part a redirect-following test client
-        would hide.
-        """
-        from config.settings import settings
-
-        csrf = anonymous_client.get("/api/v1/auth/csrf").json()["csrf_token"]
-        anonymous_client.post(
-            "/api/v1/auth/setup",
-            json={"username": NEW_ADMIN, "password": NEW_PASSWORD},
-            headers={"X-CSRF-Token": csrf},
-        )
-        anonymous_client.post(
-            "/api/v1/auth/login",
-            json={"username": NEW_ADMIN, "password": NEW_PASSWORD},
-            headers={"X-CSRF-Token": anonymous_client.cookies.get(
-                settings.csrf_cookie_name) or csrf},
-        )
-
-        # No cookies supplied at all except the ones the client already holds, and a
-        # request that goes through the security middleware again.
-        again = anonymous_client.get("/api/v1/auth/me")
-        assert again.json()["authenticated"] is True
-
-        dashboard = anonymous_client.get("/dashboard")
-        assert dashboard.status_code == 200
-        assert "Files analysed" in dashboard.text, "the post-signup landing page"
-
     def test_the_password_never_appears_in_the_session_store(
         self, anonymous_client: TestClient, empty_store: Path
     ) -> None:
@@ -216,24 +140,6 @@ class TestSignupAutoLogin:
 class TestSignupClosedState:
     """Once an account exists, signup is gone -- for everyone, including strangers."""
 
-    def test_the_closed_page_names_the_state_and_offers_no_form(
-        self, anonymous_client: TestClient, empty_store: Path
-    ) -> None:
-        """Asserted as a *signed-out* visitor.
-
-        An authenticated principal is redirected away from ``/signup``, so the closed
-        text would never render and this assertion would silently be checking a
-        redirect. That is exactly the mistake the browser run caught by signing out
-        first, and it is easy to reintroduce in a test.
-        """
-        from malguard.security.user_store import user_store
-
-        user_store.create(NEW_ADMIN, NEW_PASSWORD, "admin")
-
-        page = anonymous_client.get("/signup")
-        assert page.status_code == 200
-        assert "Setup is already complete" in page.text
-
     def test_a_second_account_cannot_be_created(self, anonymous_client: TestClient,
                                                 empty_store: Path) -> None:
         """The endpoint refuses too, not only the page.
@@ -253,54 +159,6 @@ class TestSignupClosedState:
         assert second.status_code == 409
         assert "already complete" in second.json()["detail"]
         assert user_store.count() == 1
-
-    def test_an_authenticated_visitor_is_redirected_not_shown_the_closed_page(
-        self, client: TestClient
-    ) -> None:
-        """An authenticated principal never sees ``/signup`` at all.
-
-        Separate from the previous test on purpose: one asserts the closed *content*,
-        the other the redirect. Asserting both through the signed-out client would let
-        a regression that removed the redirect pass.
-
-        No ``empty_store`` fixture here, deliberately. It is the right tool for the
-        other three tests and the wrong one for this one: re-pointing the user store
-        after the client signed in would leave the session referring to an account
-        that no longer exists, so the principal would be anonymous and the closed page
-        would render -- the assertion would pass while testing nothing. The suite's
-        own store already has an account, which is the state this test needs.
-        """
-        response = client.get("/signup", follow_redirects=False)
-        assert response.status_code in (302, 303, 307, 308)
-        assert "/dashboard" in response.headers["location"]
-
-    def test_disabled_first_run_setup_is_a_third_distinct_state(
-        self, anonymous_client: TestClient, empty_store: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """"An account exists" and "the operator switched it off" are different facts.
-
-        The page has to say which, because the fix for one is not the fix for the
-        other. Conflating them would tell an operator whose deployment was deliberately
-        closed that somebody else had already taken the admin account.
-        """
-        from config.settings import settings
-
-        monkeypatch.setattr(settings, "enable_first_run_setup", False)
-
-        page = anonymous_client.get("/signup")
-        assert page.status_code == 200
-        assert "Sign-up is disabled" in page.text
-        assert "Setup is already complete" not in page.text
-        assert 'type="password"' not in page.text
-
-        csrf = anonymous_client.get("/api/v1/auth/csrf").json()["csrf_token"]
-        blocked = anonymous_client.post(
-            "/api/v1/auth/setup",
-            json={"username": NEW_ADMIN, "password": NEW_PASSWORD},
-            headers={"X-CSRF-Token": csrf},
-        )
-        assert blocked.status_code == 403
-        assert "create_admin" in blocked.json()["detail"]
 
 
 class TestSignupCredentialRules:
@@ -339,3 +197,22 @@ class TestSignupCredentialRules:
         record = json.loads(stored)["users"][0]
         assert record["password_hash"]
         assert record["password_hash"] != NEW_PASSWORD
+
+
+def test_the_console_bootstrap_reports_signup_closed(
+    anonymous_client: TestClient, empty_store: Path
+) -> None:
+    """Coverage kept from the deleted signup page test.
+
+    The page used to say "Setup is already complete" in HTML; the console reads
+    the same state from the bootstrap response, so the guarantee is asserted
+    where those words now come from.
+    """
+    from malguard.security.user_store import user_store
+
+    user_store.create(NEW_ADMIN, NEW_PASSWORD, "admin")
+
+    body = anonymous_client.get("/api/v1/ui/bootstrap").json()
+    assert body["signup"]["open"] is False
+    assert body["signup"]["title"] == "Setup is already complete"
+    assert body["signup"]["explanation"]

@@ -1,13 +1,12 @@
 """Serve the built React console from the existing FastAPI application.
 
-The Jinja routes remain registered as a rollback path. Set
-``MALGUARD_FRONTEND_LEGACY=1`` to skip these routes and serve the old templates
-again; nothing in the analysis backend changes either way.
+Every console page is served from the built React bundle; the server no longer
+renders HTML of its own. Pages the bundle does not implement are simply not
+routes: the client router answers them with its NotFound view.
 """
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -35,17 +34,11 @@ _PAGE_PATHS = (
     "/dashboard/attribution",
     "/dashboard/analysis/{analysis_id}",
     "/dashboard/analysis/{analysis_id}/model-explanation",
-    "/dashboard/yara",
-    "/dashboard/watchlist",
-    "/dashboard/alerts",
-    "/dashboard/feedback/evaluation",
 )
 
 
 def register_spa(app: FastAPI) -> bool:
     """Register same-origin SPA routes when a production build exists."""
-    if os.getenv("MALGUARD_FRONTEND_LEGACY") == "1":
-        return False
     dist = _dist_dir()
     index = dist / "index.html"
     if not index.is_file():

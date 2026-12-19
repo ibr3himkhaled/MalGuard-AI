@@ -880,15 +880,8 @@ POLICY: tuple[Rule, ...] = (
     _rule("GET", "/dashboard/history", "authenticated", "default", "history page"),
     _rule("GET", "/dashboard/analyses", "authenticated", "default", "analyses page"),
     _rule("GET", "/dashboard/reports", "authenticated", "default", "reports page"),
-    _rule("GET", "/dashboard/cases", "authenticated", "default", "investigation cases page"),
-    _rule("GET", "/dashboard/cases/new", "authenticated", "default", "new investigation case form"),
-    _rule("POST", "/dashboard/cases", "authenticated", "default", "create investigation case"),
-    _rule(
-        "GET", "/dashboard/cases/{case_id}", "authenticated", "default", "investigation case page"
-    ),
     _rule("GET", "/dashboard/about", "authenticated", "default", "about page"),
     _rule("GET", "/dashboard/models", "authenticated", "default", "models page"),
-    _rule("GET", "/dashboard/yara", "authenticated", "default", "YARA workbench page"),
     _rule(
         "GET", "/dashboard/threat-intel", "authenticated", "default", "threat intelligence page"
     ),
@@ -912,29 +905,6 @@ POLICY: tuple[Rule, ...] = (
         "authenticated",
         "default",
         "risk finding evidence page",
-    ),
-    _rule(
-        "POST",
-        "/dashboard/analysis/{analysis_id}/cases",
-        "authenticated",
-        "default",
-        "link analysis to a case",
-    ),
-    _rule("GET", "/dashboard/watchlist", "authenticated", "default", "watchlist page"),
-    _rule("GET", "/dashboard/alerts", "authenticated", "default", "alerts page"),
-    _rule(
-        "GET",
-        "/dashboard/feedback/evaluation",
-        "authenticated",
-        "default",
-        "feedback evaluation page",
-    ),
-    _rule(
-        "POST",
-        "/dashboard/analysis/{analysis_id}/feedback",
-        "authenticated",
-        "default",
-        "submit analyst feedback from dashboard",
     ),
     # -- authenticated: analyst feedback --------------------------------------
     _rule(

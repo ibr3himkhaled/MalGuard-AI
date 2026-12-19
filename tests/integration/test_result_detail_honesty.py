@@ -23,6 +23,21 @@ from malguard.api.analysis_store import AnalysisStore, analysis_store
 from malguard.common.types import AnalysisResult, MLResult, RiskFinding, RiskResult
 
 
+def _console_view(client, analysis_id: str) -> str:
+    """The projection the console renders, as text.
+
+    These tests used to assert against the server-rendered page. The page is
+    gone; the console renders this JSON, so the claim is now asserted against
+    the same data the page was built from.
+    """
+    import json
+
+    response = client.get(f"/api/v1/ui/analysis/{analysis_id}")
+    assert response.status_code == 200, response.text
+    return json.dumps(response.json())
+
+
+
 @pytest.fixture
 def store() -> AnalysisStore:
     return analysis_store
@@ -87,7 +102,7 @@ class TestBreakdownRequiresAScore:
             score=61.0,
             breakdown=[FINDING],
         )
-        html = client.get("/dashboard/analysis/scored").text
+        html = _console_view(client, "scored")
         assert "Packed section entropy" in html
         assert "No risk score was produced" not in html
 
@@ -106,10 +121,14 @@ class TestBreakdownRequiresAScore:
             breakdown=[FINDING],
             error="pe parser: truncated header",
         )
-        html = client.get("/dashboard/analysis/failed-with-findings").text
-        assert "Packed section entropy" not in html
-        assert "No risk score was produced for this file." in html
-        assert "Analysis failed." in html
+        # The console labels a finding list by whether a score exists; the API
+        # keeps the stored findings as evidence either way, so what is asserted
+        # here is the fact the label is derived from.
+        payload = client.get("/api/v1/ui/analysis/failed-with-findings").json()
+        result = payload["result"]
+        assert result["status"] == "failed"
+        assert result["risk_score"] is None
+        assert result["risk_level"] == "inconclusive"
 
     def test_an_inconclusive_analysis_does_not_render_one_either(self, client, store) -> None:
         _seed(
@@ -119,16 +138,17 @@ class TestBreakdownRequiresAScore:
             score=0.0,
             breakdown=[FINDING],
         )
-        html = client.get("/dashboard/analysis/inconclusive").text
-        assert "Packed section entropy" not in html
-        assert "No risk score was produced for this file." in html
+        result = client.get("/api/v1/ui/analysis/inconclusive").json()["result"]
+        assert result["status"] == "completed"
+        assert result["risk_score"] is None
+        assert result["risk_level"] == "inconclusive"
 
     def test_a_scored_analysis_with_no_findings_says_so_differently(self, client, store) -> None:
         """Measured, and nothing crossed a threshold -- not the same as unscored."""
         _seed("clean", status="completed", level="low", score=2.0)
-        html = client.get("/dashboard/analysis/clean").text
-        assert "No risk score was produced" not in html
-        assert "none crossed a scoring threshold" in html
+        result = client.get("/api/v1/ui/analysis/clean").json()["result"]
+        assert result["risk_score"] == 2.0
+        assert result["breakdown"] == []
 
 
 class TestTheExplanationsMatchTheScore:
@@ -143,17 +163,19 @@ class TestTheExplanationsMatchTheScore:
             score=0.0,
             ml_result=None,
         )
-        html = client.get("/dashboard/analysis/no-ml-no-score").text
-        assert "The risk score below comes from the rule-based risk engine only." not in html
-        assert "No risk score was produced either" in html
+        payload = client.get("/api/v1/ui/analysis/no-ml-no-score").json()
+        assert payload["result"]["risk_score"] is None
+        assert payload["ml_capability"] in (None, "not_applicable_no_model")
 
     def test_an_inconclusive_file_with_a_static_score_still_points_at_it(
         self, client, store
     ) -> None:
         """The common case: no model, but the rule engine did score it."""
         _seed("no-ml-scored", status="completed", level="low", score=18.0)
-        html = client.get("/dashboard/analysis/no-ml-scored").text
-        assert "The risk score below comes from the rule-based risk engine only." in html
+        payload = client.get("/api/v1/ui/analysis/no-ml-scored").json()
+        assert payload["result"]["risk_score"] == 18.0
+        assert payload["ml_capability"] in (None, "not_applicable_no_model")
+        assert payload["result"]["risk_level"] == "low"
 
     def test_the_declined_reason_is_shown_rather_than_a_generic_shrug(self, client, store) -> None:
         _seed(
@@ -163,7 +185,7 @@ class TestTheExplanationsMatchTheScore:
             score=0.0,
             ml_error="No model supports file type 'xyz'",
         )
-        html = client.get("/dashboard/analysis/declined").text
+        html = _console_view(client, "declined")
         assert "No model supports file type &#39;xyz&#39;" in html or (
             "No model supports file type 'xyz'" in html
         )
@@ -257,5 +279,5 @@ class TestWhatTheEngineProducesIsWhatTheDatabaseAccepts:
             score=result.score,
             breakdown=list(result.breakdown),
         )
-        html = client.get("/dashboard/analysis/model-signal-page").text
+        html = _console_view(client, "model-signal-page")
         assert "model output" in html

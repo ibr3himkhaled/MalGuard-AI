@@ -251,14 +251,9 @@ def create_app() -> FastAPI:
     async def root():
         return RedirectResponse(url="/dashboard")
 
-    # The built React console is registered before the Jinja router so its
-    # production paths win. With no build (or MALGUARD_FRONTEND_LEGACY=1) the
-    # existing templates keep serving, which is the rollback path.
+    # The built React console is the only HTML surface: with no build there is
+    # no console page at all, and the JSON API keeps working.
     register_spa(app)
-
-    from malguard.dashboard.routes import router as dashboard_router
-
-    app.include_router(dashboard_router)
 
     app.include_router(health.router, prefix="/api/v1", tags=["health"])
     app.include_router(desktop.router, tags=["desktop"])
