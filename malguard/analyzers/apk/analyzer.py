@@ -44,6 +44,8 @@ class APKAnalyzer(BaseAnalyzer):
             file_path,
             defaults_out=defaults_out,
             contract_defaults_out=universal_fills,
+            not_applicable_out=not_applicable_out,
+            pe_structure_applicable=False,
         )
         if contract_defaults_out is not None:
             contract_defaults_out.update(universal_fills)

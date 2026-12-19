@@ -210,8 +210,52 @@ def _scout_absent(
         defaults_out.update(names)
 
 
+#: Raw-record groups that describe a PE image and cannot exist for any other
+#: format: the COFF/optional headers, the section table, the data directories,
+#: the import and export tables, the Authenticode certificate table, the rich
+#: header and the parser's own warnings. When a whole group is absent from a
+#: non-PE record, every name it feeds is not applicable rather than unmeasured.
+PE_ONLY_GROUPS: tuple[str, ...] = (
+    "header",
+    "section",
+    "datadirectories",
+    "imports",
+    "exports",
+    "authenticode",
+    "richheader",
+    "pefilewarnings",
+)
+
+
+def _pe_group_collector(
+    raw: dict,
+    group: str,
+    defaults_out: set[str] | None,
+    not_applicable_out: set[str] | None,
+    pe_structure_applicable: bool,
+) -> set[str] | None:
+    """Which collector the names of one raw group belong in.
+
+    A PE-only group that is entirely absent from a record that is not a PE
+    image describes features the file cannot have. Recording those as policy
+    defaults made a fully analysed APK read "extraction partial" with a reason
+    naming pe_magic, num_sections and the rest -- true of the contract, false of
+    the file. A group that is present but missing one key inside it is still a
+    genuine gap, and keeps going to ``defaults_out``.
+    """
+    if not pe_structure_applicable and not raw.get(group):
+        # Absent, or present but empty: either way this record carries no PE
+        # structure, so the names the group feeds cannot be measured for it.
+        return not_applicable_out
+    return defaults_out
+
+
 def flatten_features(
-    raw: dict, *, defaults_out: set[str] | None = None
+    raw: dict,
+    *,
+    defaults_out: set[str] | None = None,
+    not_applicable_out: set[str] | None = None,
+    pe_structure_applicable: bool = True,
 ) -> dict[str, float]:
     """Flatten raw ``thrember`` features into the training feature space.
 
@@ -295,99 +339,123 @@ def flatten_features(
         flat["unique_str_count"] = float(len(counts))
 
     datadirs = raw.get("datadirectories", [])
+    _dd_out = _pe_group_collector(
+        raw, "datadirectories", defaults_out, not_applicable_out, pe_structure_applicable
+    )
     if isinstance(datadirs, list):
         flat["num_datadirs"] = float(len(datadirs))
-        if "datadirectories" not in raw and defaults_out is not None:
-            defaults_out.add("num_datadirs")
+        if "datadirectories" not in raw and _dd_out is not None:
+            _dd_out.add("num_datadirs")
         for i, dd in enumerate(datadirs[:16]):
             if isinstance(dd, dict):
                 flat[f"dd_{i}_size"] = safe_float(
-                    _scout(dd, "size", f"dd_{i}_size", defaults_out, 0)
+                    _scout(dd, "size", f"dd_{i}_size", _dd_out, 0)
                 )
                 flat[f"dd_{i}_virtual"] = safe_float(
-                    _scout(dd, "virtual_address", f"dd_{i}_virtual", defaults_out, 0)
+                    _scout(dd, "virtual_address", f"dd_{i}_virtual", _dd_out, 0)
                 )
 
     header = raw.get("header", {})
+    _hdr_out = _pe_group_collector(
+        raw, "header", defaults_out, not_applicable_out, pe_structure_applicable
+    )
     coff = header.get("coff", {}) if isinstance(header, dict) else {}
     if isinstance(coff, dict):
-        flat["machine"] = safe_float(_scout(coff, "machine", "machine", defaults_out, 0))
+        flat["machine"] = safe_float(_scout(coff, "machine", "machine", _hdr_out, 0))
         flat["num_sections"] = safe_float(
-            _scout(coff, "number_of_sections", "num_sections", defaults_out, 0)
+            _scout(coff, "number_of_sections", "num_sections", _hdr_out, 0)
         )
         flat["timestamp"] = safe_float(
-            _scout(coff, "time_date_stamp", "timestamp", defaults_out, 0)
+            _scout(coff, "time_date_stamp", "timestamp", _hdr_out, 0)
         )
     optional = header.get("optional", {}) if isinstance(header, dict) else {}
     if isinstance(optional, dict):
         for key, flat_key in _OPTIONAL_HEADER_KEYS:
-            flat[flat_key] = safe_float(_scout(optional, key, flat_key, defaults_out, 0))
+            flat[flat_key] = safe_float(_scout(optional, key, flat_key, _hdr_out, 0))
 
     section = raw.get("section", {})
+    _sec_out = _pe_group_collector(
+        raw, "section", defaults_out, not_applicable_out, pe_structure_applicable
+    )
     if isinstance(section, dict):
         entries = section.get("sections", [])
         flat["num_sections_real"] = float(len(entries))
-        if "sections" not in section and defaults_out is not None:
-            defaults_out.add("num_sections_real")
+        if "sections" not in section and _sec_out is not None:
+            _sec_out.add("num_sections_real")
         if isinstance(entries, list):
             for i, s in enumerate(entries[:5]):
                 if isinstance(s, dict):
                     flat[f"sec_{i}_size"] = safe_float(
-                        _scout(s, "size", f"sec_{i}_size", defaults_out, 0)
+                        _scout(s, "size", f"sec_{i}_size", _sec_out, 0)
                     )
                     flat[f"sec_{i}_entropy"] = safe_float(
-                        _scout(s, "entropy", f"sec_{i}_entropy", defaults_out, 0)
+                        _scout(s, "entropy", f"sec_{i}_entropy", _sec_out, 0)
                     )
                     flat[f"vc_{i}_size"] = safe_float(
-                        _scout(s, "virtual_size", f"vc_{i}_size", defaults_out, 0)
+                        _scout(s, "virtual_size", f"vc_{i}_size", _sec_out, 0)
                     )
         overlay = section.get("overlay", {})
         if isinstance(overlay, dict):
             flat["overlay_size"] = safe_float(
-                _scout(overlay, "size", "overlay_size", defaults_out, 0)
+                _scout(overlay, "size", "overlay_size", _sec_out, 0)
             )
 
+    _imp_out = _pe_group_collector(
+        raw, "imports", defaults_out, not_applicable_out, pe_structure_applicable
+    )
     imports = raw.get("imports", {})
     if not isinstance(imports, dict):
-        _scout_absent(raw, "imports", ("num_imports", "num_import_functions"), defaults_out)
+        _scout_absent(raw, "imports", ("num_imports", "num_import_functions"), _imp_out)
     if isinstance(imports, dict):
         flat["num_imports"] = float(len(imports))
         total = sum(len(v) if isinstance(v, list) else 0 for v in imports.values())
         flat["num_import_functions"] = float(total)
-        if "imports" not in raw and defaults_out is not None:
-            defaults_out.update(("num_imports", "num_import_functions"))
+        if "imports" not in raw and _imp_out is not None:
+            _imp_out.update(("num_imports", "num_import_functions"))
 
+    _exp_out = _pe_group_collector(
+        raw, "exports", defaults_out, not_applicable_out, pe_structure_applicable
+    )
     exports = raw.get("exports", [])
     if not isinstance(exports, list):
-        _scout_absent(raw, "exports", ("num_exports",), defaults_out)
+        _scout_absent(raw, "exports", ("num_exports",), _exp_out)
     flat["num_exports"] = float(len(exports)) if isinstance(exports, list) else 0.0
-    if "exports" not in raw and defaults_out is not None:
-        defaults_out.add("num_exports")
+    if "exports" not in raw and _exp_out is not None:
+        _exp_out.add("num_exports")
 
+    _auth_out = _pe_group_collector(
+        raw, "authenticode", defaults_out, not_applicable_out, pe_structure_applicable
+    )
     auth = raw.get("authenticode", {})
     if isinstance(auth, dict):
         flat["ac_num_certs"] = safe_float(
-            _scout(auth, "num_certs", "ac_num_certs", defaults_out, 0)
+            _scout(auth, "num_certs", "ac_num_certs", _auth_out, 0)
         )
         flat["ac_self_signed"] = safe_float(
-            _scout(auth, "self_signed", "ac_self_signed", defaults_out, 0)
+            _scout(auth, "self_signed", "ac_self_signed", _auth_out, 0)
         )
         flat["ac_parse_error"] = safe_float(
-            _scout(auth, "parse_error", "ac_parse_error", defaults_out, 0)
+            _scout(auth, "parse_error", "ac_parse_error", _auth_out, 0)
         )
 
+    _rich_out = _pe_group_collector(
+        raw, "richheader", defaults_out, not_applicable_out, pe_structure_applicable
+    )
     rich = raw.get("richheader", [])
     if not isinstance(rich, list):
-        _scout_absent(raw, "richheader", ("num_rich_entries",), defaults_out)
+        _scout_absent(raw, "richheader", ("num_rich_entries",), _rich_out)
     flat["num_rich_entries"] = float(len(rich)) if isinstance(rich, list) else 0.0
-    if "richheader" not in raw and defaults_out is not None:
-        defaults_out.add("num_rich_entries")
+    if "richheader" not in raw and _rich_out is not None:
+        _rich_out.add("num_rich_entries")
+    _pf_out = _pe_group_collector(
+        raw, "pefilewarnings", defaults_out, not_applicable_out, pe_structure_applicable
+    )
     pf = raw.get("pefilewarnings", [])
     if not isinstance(pf, list):
-        _scout_absent(raw, "pefilewarnings", ("num_pe_warnings",), defaults_out)
+        _scout_absent(raw, "pefilewarnings", ("num_pe_warnings",), _pf_out)
     flat["num_pe_warnings"] = float(len(pf)) if isinstance(pf, list) else 0.0
-    if "pefilewarnings" not in raw and defaults_out is not None:
-        defaults_out.add("num_pe_warnings")
+    if "pefilewarnings" not in raw and _pf_out is not None:
+        _pf_out.add("num_pe_warnings")
 
     return flat
 
@@ -1177,6 +1245,8 @@ def extract_universal_features(
     bytez: bytes,
     *,
     defaults_out: set[str] | None = None,
+    not_applicable_out: set[str] | None = None,
+    pe_structure_applicable: bool = True,
     context: PEExtractionContext | None = None,
 ) -> FeatureVector:
     """Produce the EMBER2024 feature space from raw file bytes.
@@ -1204,7 +1274,15 @@ def extract_universal_features(
     # or float()), so this is a widening cast from dict[str, float] to the wider
     # FeatureVector union -- safe in the read direction, and a plain annotation
     # would not be accepted because dict is invariant in its value type.
-    return cast("FeatureVector", flatten_features(raw, defaults_out=defaults_out))
+    return cast(
+        "FeatureVector",
+        flatten_features(
+            raw,
+            defaults_out=defaults_out,
+            not_applicable_out=not_applicable_out,
+            pe_structure_applicable=pe_structure_applicable,
+        ),
+    )
 
 
 def extract_universal_features_from_path(
@@ -1224,6 +1302,8 @@ def extract_universal_features_complete(
     *,
     defaults_out: set[str] | None = None,
     contract_defaults_out: set[str] | None = None,
+    not_applicable_out: set[str] | None = None,
+    pe_structure_applicable: bool = True,
 ) -> FeatureVector:
     """Produce the complete 231-feature EMBER2024 vector from a file on disk.
 
@@ -1259,7 +1339,12 @@ def extract_universal_features_complete(
     contract = TrainingSchemaContract.current()
     check_record_coverage(raw, contract)
 
-    flat = flatten_features(raw, defaults_out=defaults_out)
+    flat = flatten_features(
+        raw,
+        defaults_out=defaults_out,
+        not_applicable_out=not_applicable_out,
+        pe_structure_applicable=pe_structure_applicable,
+    )
 
     # Fill in all contract features; zero-fill those the contract permits to be missing.
     complete: dict[str, float] = {}
@@ -1270,7 +1355,14 @@ def extract_universal_features_complete(
             # Feature absent from flattened raw record. If it's a required key,
             # check_record_coverage would have raised. So it must be optional.
             complete[name] = 0.0
-            if contract_defaults_out is not None:
-                contract_defaults_out.add(name)
+            # The contract's own zero-fills follow the same rule: a column a
+            # non-PE input cannot carry is not applicable, not unmeasured.
+            target = (
+                not_applicable_out
+                if (not pe_structure_applicable and not_applicable_out is not None)
+                else contract_defaults_out
+            )
+            if target is not None:
+                target.add(name)
 
     return cast(FeatureVector, complete)
