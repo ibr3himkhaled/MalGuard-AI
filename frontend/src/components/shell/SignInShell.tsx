@@ -13,32 +13,41 @@ type SignInShellProps = {
 }
 
 /**
- * The scan stage: the page is the instrument's specimen table. A fine dot
- * grid, three concentric reticles with a tick ring, a crosshair, corner
- * brackets, a sweep that walks the dial, two pinging rings and one scan line.
- * The still frame is drawn to stand on its own: with motion reduced the sweep
- * and the scan line drop out, leaving the symmetric face - grid, glow,
- * reticles, ticks, crosshair, two fixed rings, brackets.
+ * The scene: a dark mesh of the product's accent drifting behind a band of
+ * light, grain over it so the gradients never band, and dust rising through
+ * it. The card is glass, so the light reads through; nothing in the scene
+ * ever crosses the card or the type.
  */
-function ScanStage(): ReactElement {
+const MOTES = Array.from({ length: 34 }, (_, i) => ({
+  left: `${(i * 37 + 9) % 100}%`,
+  top: `${(i * 53 + 17) % 100}%`,
+  size: i % 7 === 0 ? 3 : i % 3 === 0 ? 2 : 1,
+  delay: `-${((i * 1.7) % 17).toFixed(2)}s`,
+  duration: `${9 + (i % 6) * 2.5}s`,
+}))
+
+function Field(): ReactElement {
   return (
-    <div className="mg-stage" aria-hidden="true">
-      <span className="mg-stage-glow" />
-      <div className="mg-stage-dial">
-        <span className="mg-stage-ring mg-stage-ring-outer" />
-        <span className="mg-stage-ring mg-stage-ring-mid" />
-        <span className="mg-stage-ring mg-stage-ring-inner" />
-        <span className="mg-stage-ticks" />
-        <span className="mg-stage-cross" />
-        <span className="mg-stage-sweep" />
-        <span className="mg-stage-ping" />
-        <span className="mg-stage-ping mg-stage-ping-b" />
-      </div>
-      <span className="mg-stage-scan" />
-      <span className="mg-stage-corner mg-stage-corner-tl" />
-      <span className="mg-stage-corner mg-stage-corner-tr" />
-      <span className="mg-stage-corner mg-stage-corner-bl" />
-      <span className="mg-stage-corner mg-stage-corner-br" />
+    <div className="mg-scene" aria-hidden="true">
+      <span className="mg-scene-mesh" />
+      <span className="mg-scene-sweep" />
+      <span className="mg-scene-band" />
+      {MOTES.map((mote, i) => (
+        <span
+          key={i}
+          className="mg-mote"
+          style={{
+            left: mote.left,
+            top: mote.top,
+            width: mote.size,
+            height: mote.size,
+            animationDelay: mote.delay,
+            animationDuration: mote.duration,
+          }}
+        />
+      ))}
+      <span className="mg-scene-vignette" />
+      <span className="mg-scene-grain" />
     </div>
   )
 }
@@ -50,7 +59,7 @@ function ScanStage(): ReactElement {
 export function SignInShell({ step, title, lede, badge, children, footer }: SignInShellProps): ReactElement {
   return (
     <div className="mg-entry">
-      <ScanStage />
+      <Field />
 
       <main className="mg-entry-main">
         <div className="mg-entry-brand">
@@ -69,12 +78,12 @@ export function SignInShell({ step, title, lede, badge, children, footer }: Sign
 
         <motion.div
           className="mg-panel mg-entry-card"
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.32, ease: EASE.enter }}
+          initial={{ opacity: 0, y: 18, scale: 0.994 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.45, ease: EASE.enter }}
         >
-          <div className="mg-eyebrow mb-2">{step}</div>
-          <h1 className="text-[22px] font-semibold leading-tight text-ink">{title}</h1>
+          <div className="mg-eyebrow mg-entry-step mb-3">{step}</div>
+          <h1 className="text-[26px] font-semibold leading-[1.15] tracking-[-0.01em] text-ink">{title}</h1>
           {lede && <p className="mt-2 text-[14px] leading-relaxed text-ink-2">{lede}</p>}
           <div className="mt-6">{children}</div>
           {footer && <div className="mt-6 border-t border-line pt-4 text-[12px] leading-relaxed text-ink-3">{footer}</div>}

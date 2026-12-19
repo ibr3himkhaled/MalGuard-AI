@@ -71,7 +71,8 @@
   display: grid;
   place-items: center;
   min-height: 100vh;
-  padding: 40px 20px;
+  padding: 44px 20px;
+  overflow: hidden;
   background: var(--bg);
   /* Stage ink: the console accent, at its dark value on the dark theme. */
   --env-line: 95, 212, 232;
@@ -79,8 +80,8 @@
 }
 
 [data-theme="light"] .mg-entry {
-  --env-line: 7, 104, 122;
-  --env-strength: 0.85;
+  --env-line: 11, 112, 132;
+  --env-strength: 0.95;
 }
 
 .mg-entry-main {
@@ -88,23 +89,73 @@
   z-index: 1;
   display: grid;
   justify-items: center;
-  gap: 20px;
+  gap: 22px;
   width: 100%;
-  max-width: 400px;
+  max-width: 560px;
 }
 
-.mg-entry-brand { display: flex; align-items: center; gap: 11px; }
-.mg-entry-mark { width: 34px; height: 34px; flex: 0 0 34px; }
-.mg-entry-mark svg { width: 18px; height: 18px; }
-.mg-entry-word { font-size: var(--text-heading); letter-spacing: 0.06em; line-height: 1; }
+.mg-entry-brand { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 16px; }
+.mg-entry-mark { width: 60px; height: 60px; flex: 0 0 60px; }
+.mg-entry-mark svg { width: 32px; height: 32px; }
+.mg-entry-word { font-size: clamp(36px, 5.4vw, 70px); letter-spacing: 0.06em; line-height: 1; }
+/* The setup badge never fights the wordmark for width: it takes its own line
+   under it, centred. */
 .mg-entry-badge {
-  margin-left: 2px;
-  font-size: var(--text-meta);
-  letter-spacing: 0.06em;
+  flex: 0 0 100%;
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
   color: var(--text-3);
 }
 
-.mg-entry-card { width: 100%; padding: 24px; }
+/* The card is the instrument's slab: a solid surface, a hairline edge, and a
+   light that travels the top edge. Solid, so text contrast never depends on
+   what the field is doing behind it. */
+.mg-entry-card {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  padding: 26px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(14, 17, 21, 0.8);
+  backdrop-filter: blur(20px) saturate(130%);
+  -webkit-backdrop-filter: blur(20px) saturate(130%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 30px 70px -30px rgba(0, 0, 0, 0.85);
+}
+[data-theme="light"] .mg-entry-card {
+  background: rgba(255, 255, 255, 0.8);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 30px 60px -34px rgba(14, 18, 24, 0.35);
+}
+
+.mg-entry-card::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0, rgba(var(--env-line), calc(0.85 * var(--env-strength))) 50%, transparent 100%);
+  background-repeat: no-repeat;
+  background-size: 42% 100%;
+  animation: mg-card-beam 6.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* The step label, as a pill rather than a bare eyebrow. */
+.mg-entry-step {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
 
 .mg-entry-assurance {
   margin: 0;
@@ -112,183 +163,138 @@
   color: var(--text-3);
   text-align: center;
 }
+/* On the light field the faintest ink drops under AA, so the line steps up
+   one step in that theme only. */
+[data-theme="light"] .mg-entry-assurance { color: var(--text-2); }
 
 /* --------------------------------------------------------------------------
-   The stage. Decorative only, behind the card, faded out where the wordmark
-   and the assurance line sit so no motion ever crosses text.
+   The scene. One quiet gesture instead of an instrument: a dark mesh of the
+   product's accent, fine grain so the gradients never band, a soft band of
+   light behind the wordmark, and dust drifting through it. The card is glass,
+   so the light reads through it. Nothing crosses the card or the type.
    -------------------------------------------------------------------------- */
 
-.mg-stage {
+.mg-scene {
   position: fixed;
   inset: 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
-  --stage: clamp(560px, 92vmin, 1040px);
-  background-image: radial-gradient(rgba(var(--env-line), calc(0.2 * var(--env-strength))) 1px, transparent 1.3px);
-  background-size: 24px 24px;
-  background-position: center;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 15%, #000 84%, transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 15%, #000 84%, transparent 100%);
 }
 
-/* A soft pool of light under the card, so the stage reads as lit from its
-   subject rather than as a flat field. */
-.mg-stage-glow {
+/* The mesh: three washes of one hue, drifting very slowly. */
+.mg-scene-mesh {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: calc(var(--stage) * 0.92);
-  height: calc(var(--stage) * 0.92);
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: radial-gradient(circle at center, rgba(var(--env-line), calc(0.09 * var(--env-strength))) 0%, transparent 62%);
-}
-
-.mg-stage-dial {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: var(--stage);
-  height: var(--stage);
-  transform: translate(-50%, -50%);
-  /* The reticle fades out where the wordmark and the assurance line sit, so
-     nothing in it ever runs behind text. */
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0 14%, #000 30% 82%, transparent 96%);
-  mask-image: linear-gradient(to bottom, transparent 0 14%, #000 30% 82%, transparent 96%);
-}
-
-.mg-stage-ring {
-  position: absolute;
-  border: 1px solid rgba(var(--env-line), calc(0.3 * var(--env-strength)));
-  border-radius: 50%;
-}
-.mg-stage-ring-outer { inset: 0; }
-.mg-stage-ring-mid { inset: 11%; border-color: rgba(var(--env-line), calc(0.22 * var(--env-strength))); }
-.mg-stage-ring-inner { inset: 24%; border-color: rgba(var(--env-line), calc(0.17 * var(--env-strength))); }
-
-/* Tick ring on the outer reticle. */
-.mg-stage-ticks {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: repeating-conic-gradient(
-    from 0deg,
-    rgba(var(--env-line), calc(0.5 * var(--env-strength))) 0deg 0.55deg,
-    transparent 0.55deg 4.5deg
-  );
-  -webkit-mask-image: radial-gradient(circle at center, transparent 0 93.5%, #000 94% 100%);
-  mask-image: radial-gradient(circle at center, transparent 0 93.5%, #000 94% 100%);
-}
-
-.mg-stage-cross {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
+  inset: -22%;
   background:
-    linear-gradient(90deg, transparent calc(50% - 0.5px), rgba(var(--env-line), calc(0.13 * var(--env-strength))) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
-    linear-gradient(0deg, transparent calc(50% - 0.5px), rgba(var(--env-line), calc(0.13 * var(--env-strength))) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px));
-  -webkit-mask-image: radial-gradient(circle at center, transparent 0 22%, #000 30% 100%);
-  mask-image: radial-gradient(circle at center, transparent 0 22%, #000 30% 100%);
+    radial-gradient(40% 44% at 26% 26%, rgba(var(--env-line), calc(0.26 * var(--env-strength))) 0%, transparent 70%),
+    radial-gradient(34% 36% at 74% 18%, rgba(var(--env-line), calc(0.16 * var(--env-strength))) 0%, transparent 72%),
+    radial-gradient(52% 44% at 76% 70%, rgba(var(--env-line), calc(0.2 * var(--env-strength))) 0%, transparent 74%);
+  animation: mg-mesh-drift 34s ease-in-out infinite alternate;
 }
 
-/* The sweep: the one thing that walks the dial. Parks at a fixed angle when
-   motion is reduced, so the frozen frame keeps its wedge. */
-.mg-stage-sweep {
+/* A band of light where the wordmark sits, so the type has a source. */
+.mg-scene-band {
   position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  /* A comet, not a blade: the tail ramps up and the leading edge fades, so a
-     frozen frame reads as a sweep of light rather than a hard polygon. */
-  background: conic-gradient(
-    from 0deg,
-    transparent 0deg 286deg,
-    rgba(var(--env-line), calc(0.02 * var(--env-strength))) 296deg,
-    rgba(var(--env-line), calc(0.06 * var(--env-strength))) 318deg,
-    rgba(var(--env-line), calc(0.15 * var(--env-strength))) 340deg,
-    rgba(var(--env-line), calc(0.3 * var(--env-strength))) 356deg,
-    transparent 360deg
-  );
-  -webkit-mask-image: radial-gradient(circle at center, transparent 0 26%, #000 34% 100%);
-  mask-image: radial-gradient(circle at center, transparent 0 26%, #000 34% 100%);
-  animation: mg-stage-sweep 26s linear infinite;
+  left: 50%;
+  top: 33%;
+  width: 130vmax;
+  height: 46vmin;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(ellipse 34% 50% at 50% 50%, rgba(var(--env-line), calc(0.26 * var(--env-strength))) 0%, transparent 72%);
+  animation: mg-band-breathe 26s ease-in-out infinite alternate;
 }
 
-/* Pings: two rings leaving the centre. Frozen as two fixed rings when reduced. */
-.mg-stage-ping {
+/* A slow band of light crossing the room, well away from the type. */
+.mg-scene-sweep {
   position: absolute;
-  inset: 0;
-  border: 1px solid rgba(var(--env-line), calc(0.5 * var(--env-strength)));
-  border-radius: 50%;
-  opacity: 0;
-  animation: mg-stage-ping 8s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
-}
-.mg-stage-ping-b { animation-delay: 4s; }
-
-/* Scan line: one pass across the stage. Hidden when reduced. */
-.mg-stage-scan {
-  position: absolute;
+  top: -10%;
+  bottom: -10%;
   left: 0;
-  right: 0;
-  top: 50%;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent 0,
-    rgba(var(--env-line), calc(0.28 * var(--env-strength))) 18%,
-    rgba(var(--env-line), calc(0.55 * var(--env-strength))) 50%,
-    rgba(var(--env-line), calc(0.28 * var(--env-strength))) 82%,
-    transparent 100%
-  );
-  animation: mg-stage-scan 14s linear infinite;
+  width: 46vmax;
+  background: linear-gradient(90deg, transparent 0%, rgba(var(--env-line), calc(0.1 * var(--env-strength))) 50%, transparent 100%);
+  filter: blur(50px);
+  animation: mg-scene-sweep 22s linear infinite;
 }
 
-/* Corner brackets: the instrument's frame, static in every state. */
-.mg-stage-corner {
+/* Grain: kills the banding a dark gradient always has. */
+.mg-scene-grain {
   position: absolute;
-  width: 22px;
-  height: 22px;
-  border: 0 solid rgba(var(--env-line), calc(0.55 * var(--env-strength)));
+  inset: 0;
+  opacity: 0.055;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
 }
-.mg-stage-corner-tl { top: 22px; left: 22px; border-top-width: 1px; border-left-width: 1px; }
-.mg-stage-corner-tr { top: 22px; right: 22px; border-top-width: 1px; border-right-width: 1px; }
-.mg-stage-corner-bl { bottom: 22px; left: 22px; border-bottom-width: 1px; border-left-width: 1px; }
-.mg-stage-corner-br { bottom: 22px; right: 22px; border-bottom-width: 1px; border-right-width: 1px; }
+[data-theme="light"] .mg-scene-grain { opacity: 0.07; mix-blend-mode: multiply; }
 
-@keyframes mg-stage-sweep { to { transform: rotate(360deg); } }
-
-@keyframes mg-stage-ping {
-  0% { transform: scale(0.2); opacity: 0; }
-  8% { opacity: 0.45; }
-  60% { opacity: 0.16; }
-  100% { transform: scale(0.94); opacity: 0; }
+/* Vignette: pulls the eye to the middle without a visible edge. */
+.mg-scene-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 78% 70% at 50% 46%, transparent 0%, rgba(4, 6, 9, 0.55) 100%);
 }
-
-@keyframes mg-stage-scan {
-  0% { transform: translateY(-34vmin); opacity: 0; }
-  12% { opacity: 1; }
-  88% { opacity: 1; }
-  100% { transform: translateY(34vmin); opacity: 0; }
+[data-theme="light"] .mg-scene-vignette {
+  background: radial-gradient(ellipse 78% 70% at 50% 46%, transparent 0%, rgba(120, 132, 148, 0.14) 100%);
 }
 
-/* Reduced motion is a state he actually sees: freeze to a composed still. */
+/* Dust. */
+.mg-mote {
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(var(--env-line), calc(0.8 * var(--env-strength)));
+  animation-name: mg-mote-rise;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  opacity: 0;
+}
+
+@keyframes mg-mesh-drift {
+  from { transform: translate3d(-2%, -1.5%, 0) scale(1.02); }
+  to { transform: translate3d(2%, 2%, 0) scale(1.1); }
+}
+@keyframes mg-band-breathe {
+  from { transform: translate(-50%, -50%) scale(1); opacity: 0.8; }
+  to { transform: translate(-47%, -48%) scale(1.12); opacity: 1; }
+}
+@keyframes mg-scene-sweep {
+  from { transform: translate3d(-52vmax, 0, 0); }
+  to { transform: translate3d(132vw, 0, 0); }
+}
+@keyframes mg-mote-rise {
+  0% { transform: translate3d(0, 0, 0); opacity: 0; }
+  12% { opacity: 0.9; }
+  80% { opacity: 0.55; }
+  100% { transform: translate3d(6px, -120px, 0); opacity: 0; }
+}
+@keyframes mg-card-beam {
+  0% { background-position: -45% 0; }
+  55%, 100% { background-position: 145% 0; }
+}
+
+/* Motion off: the scene holds its still frame. The mesh keeps a lit corner,
+   the band stays where it is, the dust settles at a low opacity. */
 @media (prefers-reduced-motion: reduce) {
-  /* No frozen wedge: a stopped sweep reads as a light leak, not a dial. The
-     still keeps the symmetric face - grid, glow, reticles, ticks, crosshair,
-     two fixed ping rings, brackets - which stands on its own. */
-  .mg-stage-sweep,
-  .mg-stage-scan { display: none; }
-  .mg-stage-ping { animation: none; opacity: 0.26; transform: scale(0.58); }
-  .mg-stage-ping-b { animation: none; opacity: 0.15; transform: scale(0.84); }
+  .mg-scene-mesh { animation: none; transform: translate3d(1%, 1%, 0) scale(1.06); }
+  .mg-scene-band { animation: none; }
+  .mg-scene-sweep { display: none; }
+  .mg-mote { animation: none; opacity: 0.45; }
+  .mg-entry-card::after { animation: none; background-position: 22% 0; }
+}
+
+@media (min-width: 1600px) {
+  .mg-entry-main { max-width: 600px; }
+  .mg-entry-card { max-width: 460px; }
+  .mg-entry-word { font-size: 76px; }
 }
 
 @media (max-width: 560px) {
-  .mg-entry { padding: 28px 16px; }
-  .mg-entry-main { gap: 16px; }
-  .mg-stage { --stage: 620px; }
-  .mg-stage-corner { width: 16px; height: 16px; }
-  .mg-stage-corner-tl { top: 14px; left: 14px; }
-  .mg-stage-corner-tr { top: 14px; right: 14px; }
-  .mg-stage-corner-bl { bottom: 14px; left: 14px; }
-  .mg-stage-corner-br { bottom: 14px; right: 14px; }
+  .mg-entry { padding: 32px 16px; }
+  .mg-entry-main { gap: 18px; }
+  .mg-entry-brand { gap: 12px; }
+  .mg-entry-mark { width: 40px; height: 40px; flex: 0 0 40px; }
+  .mg-entry-mark svg { width: 22px; height: 22px; }
+  .mg-entry-word { font-size: 32px; letter-spacing: 0.06em; }
+  .mg-entry-card { padding: 22px; }
+  .mg-scene-band { top: 30%; height: 34vmin; }
 }
