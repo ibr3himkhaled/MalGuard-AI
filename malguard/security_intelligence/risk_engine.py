@@ -589,7 +589,7 @@ class ExtendedRiskEngine:
         # the basis says so in words. An engine error, a failed extraction or an
         # invalid structure still reads partial, and a model withheld for any
         # other reason (inactive candidate, missing artifact) still reads partial.
-        model_not_applicable = str(ml_inference_status or "") == "unsupported_language"
+        model_not_applicable = ml_coverage == "not_applicable_no_model"
         is_archive = str(file_type or "").strip().lower() == "archive"
         if (
             engine_state == "full"

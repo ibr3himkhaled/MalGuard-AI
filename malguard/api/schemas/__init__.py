@@ -256,12 +256,13 @@ class CompletionSummary(BaseModel):
             self.static_extraction != "complete"
             or self.structural_validation != "validated"
             or self.engine_execution != "full"
-            or self.ml_coverage != "executed"
+            or self.ml_coverage not in {"executed", "not_applicable_no_model"}
         ):
             raise ValueError(
                 "overall evidence completeness 'complete' requires complete "
-                "extraction, validated structure, full engine execution and an "
-                "executed model"
+                "extraction, validated structure, full engine execution and "
+                "either an executed model or a language this build has no model "
+                "for"
             )
         if (
             self.workflow_status in {"failed", "queued", "processing"}

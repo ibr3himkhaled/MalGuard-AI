@@ -68,3 +68,40 @@ def test_a_format_with_a_model_is_unchanged() -> None:
 
     assert coverage["overall_evidence_completeness"] == "complete"
     assert coverage["model_not_applicable"] is False
+
+
+def test_the_api_accepts_complete_for_a_language_with_no_model() -> None:
+    """The completion schema must allow what the coverage rule now produces.
+
+    The schema used to require ml_coverage == "executed" for a complete
+    overall badge. Once a language with no model counts as complete coverage,
+    the schema has to accept that state - and still refuse "withheld", which is
+    a model that exists and was not applied.
+    """
+    import pytest
+
+    from malguard.api.schemas import CompletionSummary
+
+    common = dict(
+        workflow_status="completed",
+        workflow_status_meaning="",
+        structural_validation="validated",
+        structural_validation_meaning="",
+        static_extraction="complete",
+        static_extraction_meaning="",
+        ml_status="unsupported_language",
+        ml_status_meaning="",
+        engine_execution="full",
+        engines_completed=3,
+        engines_configured_total=3,
+        engine_execution_meaning="",
+        overall_evidence_completeness="complete",
+        overall_evidence_completeness_basis="",
+        analysis_complete=True,
+        analysis_complete_meaning="",
+    )
+    accepted = CompletionSummary(ml_coverage="not_applicable_no_model", **common)
+    assert accepted.overall_evidence_completeness == "complete"
+
+    with pytest.raises(ValueError):
+        CompletionSummary(ml_coverage="withheld", **common)

@@ -484,9 +484,14 @@ OPTIONAL_EXCLUDED_STATUSES = frozenset(
 
 ML_COVERAGE_BY_STATUS = {
     "predicted": "executed",
-    "unsupported_language": "withheld_unsupported_language",
-    "unknown_language": "withheld_unsupported_language",
-    "ambiguous_language": "withheld_unsupported_language",
+    # A language this build has no model for is not a withheld model: there is
+    # no candidate that could have been used. "Withheld" describes a model that
+    # exists and was not applied, so the two states must not share a name.
+    "unsupported_language": "not_applicable_no_model",
+    # A language the classifier could not determine is a different fact again:
+    # something was expected to decide it and did not.
+    "unknown_language": "withheld_language_undetermined",
+    "ambiguous_language": "withheld_language_undetermined",
     "withheld": "withheld",
     "model_inactive": "withheld",
     "inference_error": "unavailable",

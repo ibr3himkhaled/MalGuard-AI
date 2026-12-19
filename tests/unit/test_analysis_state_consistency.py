@@ -331,7 +331,7 @@ def test_10_static_analysis_with_ml_withheld_is_not_a_failure():
 
     assert response.completion.workflow_status == "completed"
     assert response.completion.ml_status == "unsupported_language"
-    assert response.completion.ml_coverage == "withheld_unsupported_language"
+    assert response.completion.ml_coverage == "not_applicable_no_model"
     assert response.completion.overall_evidence_completeness == "partial"
     assert "policy-filled" in (response.completion.static_extraction_reason or "")
     assert response.static_analysis_status != "unavailable"
@@ -559,7 +559,7 @@ def test_21_ml_withheld_while_static_inspection_succeeds():
     )
 
     assert response.completion.engine_execution == "full"
-    assert response.completion.ml_coverage == "withheld_unsupported_language"
+    assert response.completion.ml_coverage == "not_applicable_no_model"
     assert response.completion.engine_execution_ratio == 1.0
 
 
@@ -772,7 +772,7 @@ def test_22_batch_fixture_rerun_reports_language_and_completion(monkeypatch):
     assert response.completion.analysis_complete is False
     assert response.completion.overall_evidence_completeness == "partial"
     assert response.completion.ml_status == "unsupported_language"
-    assert response.completion.ml_coverage == "withheld_unsupported_language"
+    assert response.completion.ml_coverage == "not_applicable_no_model"
 
 
 def test_23_language_metadata_is_persisted_in_observability(monkeypatch):
