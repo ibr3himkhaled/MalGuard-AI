@@ -37,10 +37,21 @@ sys.path.insert(0, str(REPO_ROOT))
 
 M8 = "8c1d4f2a9b30"
 M10 = "f1a7c93be204"
-#: Wherever the chain currently ends. These tests are about the *gap* between a
-#: database and head, so they must name head; naming the newest revision they were
-#: written against makes every later migration look like a startup regression.
-HEAD = "r14s2s3t4u5v6w7x8y9z0"
+def _head_revision() -> str:
+    """Wherever the chain currently ends, read rather than written down.
+
+    These tests are about the *gap* between a database and head, so naming the
+    newest revision they were written against turns every later migration into a
+    startup "regression" that is nothing of the sort.
+    """
+    from alembic.script import ScriptDirectory
+
+    from malguard.db.bootstrap import _alembic_config
+
+    return str(ScriptDirectory.from_config(_alembic_config()).get_current_head())
+
+
+HEAD = _head_revision()
 PYTHON = sys.executable
 
 

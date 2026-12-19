@@ -21,13 +21,17 @@ application, because SQLite blocks and the FastAPI event loop must not.
 
 from __future__ import annotations
 
+import contextlib
+import os
+from datetime import datetime, timezone
+
 from alembic import command
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import inspect
 
-from config.database import resolve_engine_url
+from config.database import ALLOW_PRODUCTION_ENV, resolve_database, resolve_engine_url
 from config.settings import settings
 from malguard.common.utils.logger import get_logger
 
@@ -61,6 +65,14 @@ def _alembic_config() -> Config:
     return config
 
 
+#: Tables that identify a database as MalGuard's own. A file at the default
+#: path that carries other tables and none of these belongs to some other
+#: application, and stamping it would hand it a schema it never had.
+MALGUARD_TABLES = frozenset(
+    {"alembic_version", "analyses", "risk_findings", "detection_results", "users", "cases"}
+)
+
+
 def _is_empty_database() -> bool:
     """Whether the target database has no application tables yet.
 
@@ -69,6 +81,13 @@ def _is_empty_database() -> bool:
     """
     inspector = inspect(get_engine())
     return not inspector.has_table("alembic_version") and not inspector.has_table("analyses")
+
+
+def _belongs_to_another_application() -> bool:
+    """Whether the target holds tables and none of them are MalGuard's."""
+    inspector = inspect(get_engine())
+    tables = set(inspector.get_table_names())
+    return bool(tables) and not (tables & MALGUARD_TABLES)
 
 
 def _current_revision() -> str | None:
@@ -140,6 +159,15 @@ def upgrade_schema() -> str | None:
     # absent SQLite file creates it.
     preexisting = _target_preexisting()
     if _is_empty_database():
+        if _belongs_to_another_application():
+            resolved = resolve_database()
+            where = f" at {resolved.path}" if resolved.path is not None else ""
+            raise SchemaTooOld(
+                f"the database{where} exists and holds tables, but none of them "
+                "belong to MalGuard. Refusing to stamp a database that is not "
+                "this application's own; point MALGUARD_DATABASE_URL at the "
+                "MalGuard database, or move the other file out of the way."
+            )
         create_schema_if_absent(preexisting=preexisting)
         return "created"
 
@@ -174,8 +202,88 @@ def upgrade_schema() -> str | None:
         )
         return f"{current}->{head} (not applied)"
 
+    resolved = resolve_database()
+    if resolved.is_protected_existing and resolved.path is not None:
+        return _migrate_production_on_startup(resolved.path, current, head)
     logger.info("migrating the database from %s to %s", current, head)
     command.upgrade(_alembic_config(), "head")
+    return f"{current}->{head}"
+
+
+@contextlib.contextmanager
+def _production_migration_allowed():
+    """Permit this one startup migration of the default database.
+
+    The Alembic environment refuses to migrate the protected production
+    database unless the operator authorises it, which is the right default for
+    a *tool*: a script pointed at the wrong file must not rewrite real history.
+    An application upgrading the database it is about to serve is a different
+    act, and it is the act the release needs to survive. It is allowed here
+    only for a database that is recognisably MalGuard's own, only after the
+    verified pre-migration backup below, and only for the duration of the
+    upgrade -- the environment is restored immediately afterwards, so nothing
+    else in the process inherits the permission.
+    """
+    previous = os.environ.get(ALLOW_PRODUCTION_ENV)
+    os.environ[ALLOW_PRODUCTION_ENV] = "1"
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(ALLOW_PRODUCTION_ENV, None)
+        else:
+            os.environ[ALLOW_PRODUCTION_ENV] = previous
+
+
+def _migrate_production_on_startup(path, current: str, head: str) -> str:
+    """Upgrade the default database in place, with the CLI's own safety steps.
+
+    An older install that installs this release must not meet a wall on its
+    first upload. The steps are the ones ``malguard.db.migrate_verified``
+    takes, because they are the ones that make an in-place migration
+    recoverable: a verified backup of the exact revision being replaced, the
+    migration itself, and a restore if it fails.
+    """
+    from malguard.db.migrate_verified import back_up, restore
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    backup, digest = back_up(path, stamp, current)
+    logger.warning(
+        "database %s is at %s but head is %s; wrote pre-migration backup %s "
+        "(sha256 %s) and migrating on startup",
+        path,
+        current,
+        head,
+        backup,
+        digest,
+    )
+    try:
+        with _production_migration_allowed():
+            command.upgrade(_alembic_config(), "head")
+    except Exception:
+        logger.error(
+            "migration of %s failed; restoring it from %s and stopping startup",
+            path,
+            backup,
+        )
+        restore(backup, path)
+        raise
+    landed = _current_revision()
+    if landed != head:
+        logger.error(
+            "migration of %s finished at %s, not %s; refusing to serve a schema "
+            "that is not the one this build expects",
+            path,
+            landed,
+            head,
+        )
+        raise SchemaTooOld(
+            f"the database at {path} is at {landed} after migrating, but this "
+            f"build expects {head}. Refusing to start."
+        )
+    logger.info(
+        "migrated %s -> %s on startup (backup %s)", current, landed, backup
+    )
     return f"{current}->{head}"
 
 

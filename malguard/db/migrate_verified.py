@@ -37,7 +37,7 @@ import hashlib
 import os
 import shutil
 import sys
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from config.database import (
@@ -120,6 +120,14 @@ def back_up(path: Path, stamp: str, expect_revision: str | None) -> tuple[Path, 
     import sqlite3
 
     dest = path.with_name(f"{path.name}{BACKUP_SUFFIX}.{stamp}{path.suffix}")
+    if dest.exists():
+        # Two migrations inside the same second must not share a filename: the
+        # second copy would overwrite the first, and the surviving backup would
+        # no longer describe the state the first migration replaced.
+        raise SystemExit(
+            f"backup {dest} already exists; refusing to overwrite a backup of a "
+            "different state"
+        )
     source = sqlite3.connect(str(path))
     try:
         target = sqlite3.connect(str(dest))
@@ -243,7 +251,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"already at head ({head}); nothing to do.")
         return 0
 
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     print("=== backup ===")
     backup, digest = back_up(resolved.path, stamp, current)
     print(f"  backup  : {backup}")

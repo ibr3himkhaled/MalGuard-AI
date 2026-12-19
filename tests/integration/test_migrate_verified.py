@@ -22,15 +22,22 @@ from pathlib import Path
 import pytest
 
 from malguard.db import migrate_verified as mv
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+
 from malguard.db.bootstrap import bootstrap_database
 from malguard.db.session import reset_database, use_database
 from tests.conftest import requires_production_state
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROD_REVISION = "8c1d4f2a9b30"
-#: Head. This file is about migrating a stale database *to head*, so it names
-#: head rather than the revision it was last edited against.
-TARGET_REVISION = "r14s2s3t4u5v6w7x8y9z0"
+#: Head. This file is about migrating a stale database *to head*, so it reads
+#: head rather than naming the revision it was last edited against.
+TARGET_REVISION = str(
+    ScriptDirectory.from_config(
+        Config(str(REPO_ROOT / "alembic.ini"))
+    ).get_current_head()
+)
 
 
 @pytest.fixture(autouse=True)

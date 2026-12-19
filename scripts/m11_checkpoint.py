@@ -27,7 +27,7 @@ import platform
 import sqlite3
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -186,7 +186,7 @@ def take(out_dir: Path, *, full: bool = True) -> dict:
         corpora = {"present": False, "skipped": "--fast"}
     return {
         "schema": "malguard.m11.checkpoint/1",
-        "taken_utc": datetime.now(UTC).isoformat(timespec="seconds"),
+        "taken_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "full": full,
         "git_head": git_describe(),
         "python": sys.version.split()[0],

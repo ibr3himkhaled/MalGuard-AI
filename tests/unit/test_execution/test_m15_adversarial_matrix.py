@@ -694,7 +694,9 @@ def test_matrix_23_dashboard_renders_a_legacy_identity_record(client) -> None:
             consistency_report=check_consistency(result, analysis_id).as_dict(),
         ),
     )
-    response = client.get(f"/dashboard/analysis/{analysis_id}")
+    # The console reads the analysis workspace projection; the page itself is
+    # the SPA shell now, so the observation code is asserted where it lives.
+    response = client.get(f"/api/v1/ui/analysis/{analysis_id}")
     assert response.status_code == 200, response.text[:400]
     body = response.text
     assert "analysis" in body.lower()
@@ -731,8 +733,10 @@ def test_matrix_25_m15_created_no_migration() -> None:
         Config(str(Path(bootstrap.__file__).parents[2] / "alembic.ini"))
     ).get_current_head()
     # M15 itself added no revision (Path 2); later reviewed migrations
-    # (durable SI evidence, observability) moved the head past it.
-    assert head == "r14s2s3t4u5v6w7x8y9z0", "unreviewed schema head change"
+    # (durable SI evidence, observability, the verdict-basis column) moved the
+    # head past it. Updating this line is the review: a migration that adds a
+    # revision must be read before it is accepted.
+    assert head == "vb1s2b3s4i5s6v7b8", "unreviewed schema head change"
 
 
 # ---------------------------------------------------------------------------
