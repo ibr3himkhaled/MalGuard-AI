@@ -207,13 +207,18 @@ class DeobfuscationEngine:
         result.embedded_interpreters = []
         result.vba_inspection = "inspected"
         if extraction.incomplete_reason:
-            result.status = DeobfuscationStatus.FAILED
+            # The package proves a VBA project is there; only its source could
+            # not be read. That is a limitation of this build, not a failure of
+            # the file: report it as unsupported with the reason attached, so a
+            # .docm/.xlsm/.pptm does not read as an engine error on exactly the
+            # formats that carry macros.
+            result.status = DeobfuscationStatus.UNSUPPORTED
             # A parser that never ran is a missing dependency, not a partial
             # reading of the project: the record must say which one happened.
             result.vba_inspection = (
                 "incomplete" if extraction.inspected else "parser_unavailable"
             )
-            result.errors.append(extraction.incomplete_reason)
+            result.warnings.append(extraction.incomplete_reason)
             result.processing_ms = (time.monotonic() - start) * 1000
             return result
         streams = extraction.streams

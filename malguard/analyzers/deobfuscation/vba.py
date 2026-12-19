@@ -166,6 +166,15 @@ def _ole_vba_project_present(file_path: Path) -> bool | None:
     )
 
 
+def _project_present(file_path: Path, *, prefix: str) -> bool:
+    """Whether the container itself names a VBA project."""
+    probe = _ooxml_vba_project_present if prefix == "ooxml" else _ole_vba_project_present
+    try:
+        return probe(file_path) is True
+    except Exception:  # noqa: BLE001 - membership is best effort
+        return False
+
+
 def _extract(file_path: Path, *, prefix: str) -> VbaExtraction:
     """Extract VBA source without executing it.
 
@@ -193,6 +202,21 @@ def _extract(file_path: Path, *, prefix: str) -> VbaExtraction:
         except Exception as exc:
             raise VbaExtractionUnavailable("VBA macro detection failed") from exc
         if not macros_present:
+            # The parser found nothing, but it is not the only witness: an OOXML
+            # package or a compound file names its VBA project as a member. When
+            # membership says a project is there and the parser could not read
+            # it, the honest answer is "present, source unreadable" -- not
+            # "absent", which is a false statement about the file.
+            present = _project_present(file_path, prefix=prefix)
+            if present:
+                return VbaExtraction(
+                    macros_present=True,
+                    incomplete_reason=(
+                        "VBA project is present in the package but the parser "
+                        "could not read its source"
+                    ),
+                    inspected=True,
+                )
             return VbaExtraction(macros_present=False, inspected=True)
 
         streams: list[tuple[str, str]] = []

@@ -194,8 +194,12 @@ def test_engine_records_a_missing_parser_as_parser_unavailable(
     )
 
     assert result is not None
-    assert result.status is DeobfuscationStatus.FAILED
+    # A macro format whose project cannot be read is a stated limitation, not an
+    # engine error: the file is not at fault for the build's missing parser.
+    assert result.status is DeobfuscationStatus.UNSUPPORTED
     assert result.vba_inspection == "parser_unavailable"
+    assert result.errors == []
+    assert any("could not be inspected" in warning for warning in result.warnings)
 
 
 def test_engine_keeps_incomplete_when_the_parser_ran_without_source(
