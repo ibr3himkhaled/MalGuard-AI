@@ -7,10 +7,10 @@ from fastapi import APIRouter, Response
 
 from config.settings import settings
 from malguard.api.analysis_store import analysis_store
+from malguard.api.routes.models import registry as model_registry
 from malguard.common.utils.file_utils import safe_ensure_dir
 from malguard.common.utils.logger import get_logger
 from malguard.db.bootstrap import database_status
-from malguard.ml.registry.model_registry import ModelRegistry
 
 router = APIRouter(tags=["health"])
 
@@ -40,10 +40,12 @@ def _check_model() -> dict:
     every active model so an operator can see what is actually serving.
     """
     try:
-        registry = ModelRegistry()
+        # The models route's registry, not a fresh one: a new ModelRegistry()
+        # re-reads every sidecar on every health request, which is a directory
+        # scan this check does not need and the models route already caches.
         active = [
             (record.get("name"), record.get("version"), record.get("target_analyzer"))
-            for record in registry.list_models()
+            for record in model_registry.list_models()
             if record.get("is_active")
         ]
     except Exception as exc:

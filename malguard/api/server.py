@@ -59,6 +59,30 @@ SHUTDOWN_DRAIN_SECONDS = 30.0
 static_dir = Path(__file__).parent.parent / "dashboard" / "static"
 
 
+def _warm_route_fields(app: FastAPI) -> None:
+    """Force FastAPI's lazy per-route pydantic work to happen at startup.
+
+    Touching ``response_field`` on a route that has not built it yet builds it,
+    and ``openapi()`` walks every route and its dependant. Both are cheap here
+    and expensive on the event loop, which is the whole point. Never raises: a
+    warm-up that can stop the application starting is worse than a slow first
+    request.
+    """
+    try:
+        for route in app.routes:
+            for attribute in ("response_field", "stream_item_field"):
+                getattr(route, attribute, None)
+            for field in (getattr(route, "response_fields", None) or {}).values():
+                getattr(field, "validate", None)
+            dependant = getattr(route, "dependant", None)
+            if dependant is not None:
+                getattr(dependant, "body_params", None)
+                getattr(dependant, "dependencies", None)
+        app.openapi()
+    except Exception:  # pragma: no cover - warm-up must never break startup
+        logger.debug("route field warm-up skipped", exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     setup_logging()
@@ -108,6 +132,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     if removed:
         logger.info("Removed %d orphaned upload(s) on startup", len(removed))
     analysis_pool.start()
+    # Build every route's response field and the OpenAPI schema now, on a worker
+    # thread. FastAPI constructs a pydantic TypeAdapter for a response model
+    # lazily, and that construction was measured taking 176 ms on the event loop
+    # the first time a route was used (C6, traced on CI). Paying it at startup
+    # keeps the first request of a run from blocking the loop.
+    await run_in_threadpool(_warm_route_fields, app)
     try:
         from malguard.forensics.rescan_store import rescan_store
         rescan_store.recover_interrupted()

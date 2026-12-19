@@ -157,7 +157,8 @@ async def login_page(request: Request):
     principal = getattr(request.state, "principal", None)
     if principal is not None:
         return RedirectResponse(url=safe_next_redirect(request.query_params.get("next")))
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "login.html",
         {
@@ -233,7 +234,8 @@ async def signup_page(request: Request):
     if principal is not None:
         return RedirectResponse(url=safe_next_redirect(request.query_params.get("next")))
     state = signup_state()
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "signup.html",
         {
@@ -483,7 +485,8 @@ async def dashboard_index(request: Request):
             if r.verdict == "malicious":
                 per_day[day]["malicious"] += 1
 
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "index.html",
         {
@@ -510,7 +513,8 @@ async def dashboard_index(request: Request):
 async def upload_page(request: Request):
     from config.settings import settings
 
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "upload.html",
         {
@@ -646,7 +650,8 @@ async def about_page(request: Request):
     accuracy = metric_display.generic_accuracy(prov_metrics)
     auc = metric_display.resolve(prov_metrics, "test_auc_roc")
 
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "about.html",
         {
@@ -665,8 +670,14 @@ async def about_page(request: Request):
     )
 
 
-@router.get("/dashboard/models", response_class=HTMLResponse)
-async def models_page(request: Request):
+def _render_models_page(request: Request):
+    """Build and render the models page in a worker thread.
+
+    Both halves are expensive: the registry scan reads every sidecar, and the
+    template render compiles on first use. On the event loop they were measured
+    blocking it for 104 ms while a concurrent request waited (C6, traced on CI),
+    so the whole page is built off the loop, the way the history page already is.
+    """
     registry = ModelRegistry()
     all_models = registry.list_models()
     all_models.sort(key=lambda m: (m.get("name", ""), m.get("version", "")))
@@ -687,6 +698,11 @@ async def models_page(request: Request):
             "capabilities": caps,
         },
     )
+
+
+@router.get("/dashboard/models", response_class=HTMLResponse)
+async def models_page(request: Request):
+    return await run_in_threadpool(_render_models_page, request)
 
 
 @router.get("/dashboard/analysis/{analysis_id}", response_class=HTMLResponse)
@@ -759,7 +775,8 @@ async def analysis_detail(request: Request, analysis_id: str):
         )
     ) if ml_declined else ""
 
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "analysis_detail.html",
         {
@@ -941,7 +958,8 @@ def _cases_visible(request: Request, *, status: str | None = None):
 @router.get("/dashboard/cases/new", response_class=HTMLResponse)
 async def new_case_page(request: Request):
     """Create investigation case form."""
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "cases_new.html",
         {},
@@ -966,7 +984,8 @@ async def create_case_page(request: Request):
             owner=principal,
         )
     except ValueError as exc:
-        return templates.TemplateResponse(
+        return await run_in_threadpool(
+            templates.TemplateResponse,
             request,
             "cases_new.html",
             {"error": str(exc), "title": title, "description": description, "status": status},
@@ -979,7 +998,8 @@ async def create_case_page(request: Request):
 async def cases_page(request: Request):
     """Investigation cases listing."""
     cases = _cases_visible(request)
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "cases.html",
         {
@@ -1011,7 +1031,8 @@ async def case_detail_page(request: Request, case_id: str):
         analyses_evidence[analysis_id] = list((page or {}).get("items") or [])
 
     timeline = case_store.timeline(case_id, owner=principal)
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "case_detail.html",
         {
@@ -1038,7 +1059,8 @@ async def yara_workbench_page(request: Request):
     )
     ruleset = yara_rule_store.get_ruleset()
 
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "yara.html",
         {
@@ -1063,7 +1085,8 @@ async def watchlist_page(request: Request):
         offset=0,
     )
 
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "watchlist.html",
         {
@@ -1087,7 +1110,8 @@ async def alerts_page(request: Request):
         offset=0,
     )
 
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "alerts.html",
         {
@@ -1168,7 +1192,8 @@ async def feedback_evaluation_page(request: Request):
 
     evaluation_rows.sort(key=lambda r: r["total_reviewed"], reverse=True)
 
-    return templates.TemplateResponse(
+    return await run_in_threadpool(
+        templates.TemplateResponse,
         request,
         "feedback_evaluation.html",
         {
