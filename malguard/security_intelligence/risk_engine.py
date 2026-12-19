@@ -583,12 +583,19 @@ class ExtendedRiskEngine:
         )
         optional_enrichment = derive_optional_enrichment(optional_states)
 
+        # A language this build has no model for is not a coverage failure: the
+        # static evidence is the whole evidence set that exists for it. That is
+        # the only case in which a withheld model still counts as complete, and
+        # the basis says so in words. An engine error, a failed extraction or an
+        # invalid structure still reads partial, and a model withheld for any
+        # other reason (inactive candidate, missing artifact) still reads partial.
+        model_not_applicable = str(ml_inference_status or "") == "unsupported_language"
         is_archive = str(file_type or "").strip().lower() == "archive"
         if (
             engine_state == "full"
             and extraction_status == "complete"
             and structural_status == "validated"
-            and ml_coverage == "executed"
+            and (ml_coverage == "executed" or model_not_applicable)
         ):
             overall = "complete"
         elif (
@@ -606,6 +613,13 @@ class ExtendedRiskEngine:
             f"core analysis {core_analysis['status']}; optional enrichment "
             f"{optional_enrichment['status']}"
         )
+        if model_not_applicable:
+            basis += (
+                "; model not applicable: this build has no model for the "
+                "detected language, so the static evidence (findings, strings, "
+                "entropy and the structural checks) is the complete evidence "
+                "set for it and the verdict is marked static-only"
+            )
         if is_archive:
             # Archive inspection is a bounded metadata walk; member payloads
             # are not recursively unpacked or scanned as members. That scope
@@ -639,6 +653,7 @@ class ExtendedRiskEngine:
             "model_input": model_input_state,
             "risk_scoring": scoring_state,
             "ml_coverage": ml_coverage,
+            "model_not_applicable": model_not_applicable,
             "overall_evidence_completeness": overall,
             "overall_evidence_completeness_basis": basis,
             "analysis_complete": analysis_complete,
