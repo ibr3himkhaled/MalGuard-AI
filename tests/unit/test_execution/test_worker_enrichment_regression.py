@@ -192,10 +192,28 @@ class ValidatorStatusTests(unittest.TestCase):
             return worker._structural_validation_evidence(file_type, path)
 
     def test_missing_validator_module_is_not_checked(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            result = self._validation("msi", Path(tmp) / "sample.msi")
+        # Every supported type now has a validator module, so this exercises the
+        # registry mechanism itself: a type whose module cannot be imported is
+        # "not checked", never a fabricated verdict. Patching the registry keeps
+        # the test independent of which modules happen to exist.
+        import malguard.execution.worker as worker_module
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(
+            worker_module._FORMAT_VALIDATORS,
+            {"not_a_real_type": "malguard.validation.does_not_exist:validate"},
+            clear=False,
+        ):
+            result = self._validation("not_a_real_type", Path(tmp) / "sample.bin")
         self.assertEqual(result["status"], "not_checked")
         self.assertEqual(result["checks"], [])
+
+    def test_a_validator_that_cannot_read_the_file_is_indeterminate(self) -> None:
+        # The MSI validator exists now; a path it cannot open must read
+        # indeterminate with a reason rather than not_checked or validated.
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._validation("msi", Path(tmp) / "missing.msi")
+        self.assertEqual(result["status"], "indeterminate")
+        self.assertTrue(result["reason"])
 
     def test_missing_parser_dependency_is_unsupported(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
