@@ -86,11 +86,18 @@ def _announce(url: str) -> None:
     from config.database import assert_disposable_run
 
     resolved = resolve_database(environ={**os.environ, "MALGUARD_DATABASE_URL": url})
+    # ``bootstrap.create_schema_if_absent`` creates an absent database and then
+    # stamps it, so by the time this runs the file exists. It passes the state
+    # from before it created the file, because creating an absent database
+    # destroys nothing and the file being stamped is the one it just made. A
+    # database that already existed when the run started is still protected.
+    preexisting = getattr(config, "attributes", {}).get("database_preexisting")
     assert_disposable_run(
         "run alembic migrations",
         expect_path=resolved.path,
         stream=sys.stderr,
         resolved=resolved,
+        preexisting=preexisting,
     )
 
 

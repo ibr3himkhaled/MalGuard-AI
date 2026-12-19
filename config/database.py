@@ -350,6 +350,7 @@ def require_disposable(
     purpose: str,
     expect_path: Path | None = None,
     environ: Mapping[str, str] | None = None,
+    preexisting: bool | None = None,
 ) -> ResolvedDatabase:
     """Fail closed unless this run may write to the resolved database.
 
@@ -361,8 +362,20 @@ def require_disposable(
     original class of failure -- the caller believes it redirected, the
     configuration disagrees, and the mismatch is detected *before* a write
     rather than after.
+
+    ``preexisting`` is the state of the target *before this run created it*.
+    Protection is about destroying something that is already there, so a
+    bootstrap that created an absent file and then stamps it is not touching a
+    protected database -- the file it stamps is the one it just made. Callers
+    that created the file themselves pass ``False``; everything else leaves
+    this ``None`` and the live filesystem decides.
     """
     env = os.environ if environ is None else environ
+    protected_existing = (
+        resolved.is_protected_existing
+        if preexisting is None
+        else resolved.is_production_default and resolved.path is not None and preexisting
+    )
 
     if expect_path is not None and resolved.path is not None:
         if _canonical(expect_path) != resolved.path:
@@ -374,7 +387,7 @@ def require_disposable(
                 f"  Fix the configuration; do not bypass this check."
             )
 
-    if resolved.is_protected_existing and not _truthy(env.get(ALLOW_PRODUCTION_ENV)):
+    if protected_existing and not _truthy(env.get(ALLOW_PRODUCTION_ENV)):
         raise UnsafeDatabaseTargetError(
             f"refusing to {purpose} on the protected production database:\n"
             f"  {resolved.path}  (exists, holds real analysis history)\n"
@@ -411,6 +424,7 @@ def assert_disposable_run(
     expect_path: Path | None = None,
     stream: Any = None,
     resolved: ResolvedDatabase | None = None,
+    preexisting: bool | None = None,
 ) -> ResolvedDatabase:
     """Resolve, print, verify -- the standard preamble for a destructive run.
 
@@ -435,7 +449,9 @@ def assert_disposable_run(
     # new file and is unaffected; a deployment that rewrites the production
     # database must say so explicitly. That is the fail-closed behaviour -- the
     # default answer to "may I touch the production database?" is no.
-    return require_disposable(target, purpose=purpose, expect_path=expect_path)
+    return require_disposable(
+        target, purpose=purpose, expect_path=expect_path, preexisting=preexisting
+    )
 
 
 #: Files that hold credentials and are *not* in the database. These follow

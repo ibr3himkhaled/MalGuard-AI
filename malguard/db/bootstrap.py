@@ -81,7 +81,19 @@ def _head_revision() -> str | None:
     return ScriptDirectory.from_config(_alembic_config()).get_current_head()
 
 
-def create_schema_if_absent() -> str:
+def _target_preexisting() -> bool:
+    """Whether the resolved database file exists *right now*.
+
+    Must be read before anything connects: opening an absent SQLite file
+    creates it, so a check made after the first connection always answers
+    "existed" and the guard then treats a database this run just made as
+    somebody else's production data.
+    """
+    resolved = resolve_engine_url(effective_url())
+    return resolved.path is not None and resolved.path.exists()
+
+
+def create_schema_if_absent(*, preexisting: bool | None = None) -> str:
     """Create the schema on a clean database; leave an existing one alone.
 
     The new database is stamped at ``head`` immediately. Stamping is not
@@ -92,11 +104,25 @@ def create_schema_if_absent() -> str:
     ``alembic check`` compares them and finds no difference.
 
     Returns what was done, for the startup log line.
+
+    The stamp is the second half of a two-step creation, and the database guard
+    runs inside it. By then the file exists -- this function just created it --
+    so the guard has to be told what the filesystem looked like *before*
+    ``init_db``, otherwise a first run on the default data path creates its own
+    database and then refuses to stamp the protected file it just made. The
+    pre-state is passed through the Alembic config, which is the only channel
+    ``env.py`` can read at stamp time.
+
+    ``preexisting`` is that pre-state. A caller that has already inspected the
+    database passes it, because its own inspection may have created the file.
     """
+    existed_before = _target_preexisting() if preexisting is None else preexisting
     if not _is_empty_database():
         return "existing"
     init_db()
-    command.stamp(_alembic_config(), "head")
+    config = _alembic_config()
+    config.attributes["database_preexisting"] = existed_before
+    command.stamp(config, "head")
     logger.info("created and stamped the database schema on a clean database")
     return "created"
 
@@ -110,8 +136,11 @@ def upgrade_schema() -> str | None:
     and which is why ``docs/database/RECOVERY_AND_BACKUP.md`` asks for a file
     backup before upgrading a populated database.
     """
+    # Read before inspecting: the inspection connects, and connecting to an
+    # absent SQLite file creates it.
+    preexisting = _target_preexisting()
     if _is_empty_database():
-        create_schema_if_absent()
+        create_schema_if_absent(preexisting=preexisting)
         return "created"
 
     current = _current_revision()

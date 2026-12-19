@@ -347,3 +347,88 @@ def test_unused_engine_machinery_does_not_hide_a_production_target() -> None:
     # live target, so this succeeds even though the engine was dropped.
     _restore_session_engine()
     assert current_url() is not None
+
+
+# --- fresh install on the protected path -------------------------------------
+#
+# A first run at the default data location has no database file. The bootstrap
+# creates one and stamps it, and the stamp is guarded -- so by then the file
+# exists and, on the default path, it *is* the protected database. Judging the
+# guard on the state after creation made every clean install refuse to start on
+# the database it had just made itself. Protection is about destroying what is
+# already there, so the bootstrap reports the state from before it created the
+# file. These two tests pin both halves of that rule.
+
+
+def _protect(monkeypatch: pytest.MonkeyPatch, target: Path) -> Path:
+    """Make ``target`` the protected production database for this test.
+
+    The real protected file is never involved: the property reads the module
+    global at call time, so pointing it at a temporary path exercises the same
+    branch with nothing at stake. The session's engine-target guard keeps its
+    own cached set, computed before this ran, so the temporary path is still a
+    legal engine target.
+    """
+    import config.database as database
+
+    resolved = target.resolve()
+    monkeypatch.setattr(database, "PRODUCTION_DB", resolved)
+    # A normal first run is not a declared destructive run: MALGUARD_REQUIRE_
+    # DISPOSABLE_DB is what the test session sets, and it refuses the protected
+    # path on its own. The scenario under test is the plain application start.
+    monkeypatch.delenv("MALGUARD_REQUIRE_DISPOSABLE_DB", raising=False)
+    monkeypatch.delenv(ALLOW_PRODUCTION_ENV, raising=False)
+    return resolved
+
+
+def test_fresh_bootstrap_creates_and_stamps_a_database_on_the_protected_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A clean install on the default path must start, not refuse its own file."""
+    from malguard.db.bootstrap import create_schema_if_absent
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    target = data_dir / "malguard.db"
+    assert not target.exists()
+    protected = _protect(monkeypatch, target)
+
+    use_database(f"sqlite:///{target.as_posix()}")
+    try:
+        assert create_schema_if_absent() == "created"
+        assert target.exists(), "the bootstrap created the database"
+        import sqlite3
+
+        with sqlite3.connect(f"file:{target.as_posix()}?mode=ro", uri=True) as con:
+            row = con.execute("SELECT version_num FROM alembic_version").fetchone()
+        assert row is not None, "the new database is stamped at head"
+        assert protected.exists()
+    finally:
+        _restore_session_engine()
+
+
+def test_a_database_that_already_existed_on_the_protected_path_is_still_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pre-state rule must not become a way in to an existing production file."""
+    from malguard.db.bootstrap import create_schema_if_absent
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    target = data_dir / "malguard.db"
+    # An empty SQLite file: the bootstrap would create the schema in it, and it
+    # is the case where "existed before" is the only thing separating it from a
+    # clean install. An empty file at the production path is still the
+    # production database's path.
+    target.write_bytes(b"")
+    assert target.exists()
+    _protect(monkeypatch, target)
+
+    use_database(f"sqlite:///{target.as_posix()}")
+    try:
+        with pytest.raises(UnsafeDatabaseTargetError) as excinfo:
+            create_schema_if_absent()
+        assert "protected production database" in str(excinfo.value)
+        assert "exists" in str(excinfo.value)
+    finally:
+        _restore_session_engine()
