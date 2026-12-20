@@ -83,7 +83,16 @@ class TestWorkerAttachesEvidence:
         extraction = result["extraction"]
         assert extraction["analyzer"] == "pdf"
         assert extraction["validation_ref"] == "pdf:invalid"
-        assert extraction["status"] == "partial"
+        # The two verdicts are independent, and this file shows why: a header-only
+        # PDF is structurally invalid *and* fully extracted (every feature group
+        # the PDF route measures was measured). Extraction used to read partial
+        # here only because the contract's PE columns were counted as policy
+        # fills; those are not applicable to a PDF, so they no longer bound it.
+        # Structural invalidity is carried by validation_ref, not by pretending
+        # the extraction was incomplete.
+        assert extraction["status"] == "complete"
+        assert extraction["not_applicable_names"]
+        assert list(extraction["default_value_names"]) == []
         # provenance, not values: nothing here is a number
         for value in (
             extraction["defaulted_names"]
