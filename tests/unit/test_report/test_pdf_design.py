@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 
 from malguard.report import design
@@ -69,10 +70,18 @@ def _arabic_glyph_count(text: str) -> int:
 
 
 def test_palette_matches_gui_identity() -> None:
-    assert design.PALETTE["ink"] == "#0B0E14"
-    assert design.PALETTE["accent"] == "#245BD8"
-    assert design.PALETTE["critical"] == "#C0272D"
-    assert design.PALETTE["success"] == "#0D8259"
+    """The report's tokens are the console's own (frontend/src/index.css, v3).
+
+    A value that drifts from that stylesheet is a second visual identity, which
+    is exactly what the report is not allowed to have.
+    """
+    assert design.PALETTE["ink"] == "#08090B"  # --bg (dark)
+    assert design.PALETTE["accent"] == "#07687A"  # --accent (light theme)
+    assert design.PALETTE["accent_on_dark"] == "#5FD4E8"  # --accent (dark theme)
+    assert design.PALETTE["critical"] == "#B01F28"
+    assert design.PALETTE["success"] == "#0A7350"
+    assert design.PALETTE["text"] == "#0E1218"
+    assert design.PALETTE["line"] == "#D5DAE2"
 
 
 def test_fonts_register_and_arabic_is_available() -> None:
@@ -86,8 +95,41 @@ def test_missing_font_assets_do_not_break_registration(tmp_path, monkeypatch) ->
 
     monkeypatch.setattr(design, "FONT_DIR", tmp_path)
     monkeypatch.setattr(design, "_FONT_FILES", {"MGTestFallback": "missing.ttf"})
+    monkeypatch.setattr(design, "FONT_FALLBACKS", [])
     design.register_fonts()
     assert "MGTestFallback" in pdfmetrics.getRegisteredFontNames()
+
+
+def test_a_missing_font_asset_is_reported_not_silent(tmp_path, monkeypatch, caplog) -> None:
+    """A missing asset must not quietly change the report's typeface.
+
+    The substitution is recorded on the module, logged by name, and written into
+    the PDF's metadata, so a report rendered in a base font can be identified
+    instead of being spotted by eye.
+    """
+    monkeypatch.setattr(design, "FONT_DIR", tmp_path)
+    monkeypatch.setattr(design, "_FONT_FILES", {"MGMissing": "missing.ttf"})
+    monkeypatch.setattr(design, "FONT_FALLBACKS", [])
+
+    with caplog.at_level(logging.WARNING, logger="malguard.report.design"):
+        design.register_fonts()
+
+    assert design.FONT_FALLBACKS == [("MGMissing", "Helvetica")]
+    assert "missing.ttf" in caplog.text
+    assert design.font_status_subject().startswith("font-fallback: MGMissing->Helvetica")
+
+
+def test_the_report_ships_the_console_typefaces() -> None:
+    """The assets are committed, and a normal report says it used them."""
+    for name in ("Inter-Regular.ttf", "Inter-Bold.ttf", "JetBrainsMono-Regular.ttf"):
+        assert (design.FONT_DIR / name).is_file(), name
+    # The SIL OFL requires the licence text to travel with the font software, so
+    # the three texts sit beside the fonts and go wherever the fonts go.
+    for name in ("OFL-Inter.txt", "OFL-JetBrainsMono.txt", "OFL-NotoNaskhArabic.txt"):
+        text = (design.FONT_DIR / name).read_text(encoding="utf-8")
+        assert "SIL OPEN FONT LICENSE" in text.upper(), name
+        assert len(text) > 3000, name
+    assert design.font_status_subject() == "fonts: console typefaces (Inter, JetBrains Mono)"
 
 
 def test_escape_still_blocks_markup() -> None:

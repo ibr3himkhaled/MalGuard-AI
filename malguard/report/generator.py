@@ -6,9 +6,8 @@ from xml.sax.saxutils import escape as _xml_escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
-from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import inch
-from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
 from config.settings import settings
 from malguard.common.analysis_state import (
@@ -84,19 +83,41 @@ def _text(value: object) -> str:
     made reportlab attempt to load an image and the entire report 500'd. Escaping
     keeps the name visible as literal text, which is what a report should show.
     """
-    return _xml_escape(redact_host_paths(str(value)))
+    # A stored explanation carries its own line structure; keep it. ReportLab
+    # collapses a newline inside a Paragraph, so the break is expressed as the
+    # markup ReportLab does honour. This is layout only: not a character of the
+    # text changes.
+    return _xml_escape(redact_host_paths(str(value))).replace("\n", "<br/>")
 
 
 class ReportGenerator:
     def __init__(self, report_dir: Path | None = None) -> None:
         self.report_dir = report_dir or settings.report_path
         safe_ensure_dir(self.report_dir)
-        self.styles = getSampleStyleSheet()
+        # One visual source: the same design tokens the console is built from.
+        # Every body paragraph in this module picks its style from here, so the
+        # report's prose, labels and headings share the console's type scale
+        # instead of falling back to ReportLab's sample stylesheet.
+        self.styles = {
+            "Normal": design.body_style(spaceAfter=2.5),
+            "Italic": design.sans(
+                "regular",
+                design.TYPE["body"],
+                textColor=colors.HexColor(design.PALETTE["muted"]),
+                spaceAfter=2.5,
+            ),
+            "Heading2": design.subhead_style(spaceBefore=10, spaceAfter=4),
+            "Heading3": design.sans(
+                "semibold", design.TYPE["body"] + 0.4, spaceBefore=8, spaceAfter=3
+            ),
+            "Title": design.heading_style(),
+            "Code": design.mono("regular", design.TYPE["meta"]),
+        }
 
     def _shap_section(self, result: AnalysisResult) -> Spacer | list:
         """Per-prediction SHAP contributions, or an explicit statement of absence."""
         story: list = [
-            Paragraph("Why This Prediction (per-prediction SHAP)", self.styles["Heading2"])
+            *design.SectionHeader("06", "Why This Prediction (per-prediction SHAP)")
         ]
         ml = result.ml_result
         explanation = ml.local_explanation if ml else None
@@ -139,19 +160,7 @@ class ReportGenerator:
         data = [["Feature", "Contribution"]]
         for name, value in explanation.contributions:
             data.append([_text(name), f"{value:+.4f}"])
-        table = Table(data, colWidths=[3.6 * inch, 1.4 * inch])
-        table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.grey),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
-                    ("ALIGN", (1, 1), (1, -1), "RIGHT"),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 9),
-                    ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-                ]
-            )
-        )
+        table = design.DataTable(data, [3.6 * inch, 1.4 * inch], right_cols=(1,))
         story.append(table)
         story.append(Spacer(1, 0.1 * inch))
         omitted = (
@@ -196,7 +205,7 @@ class ReportGenerator:
           the problem, which is the only actionable half of that message.
         """
         story: list = [
-            Paragraph("Detection Result", self.styles["Heading2"]),
+            *design.SectionHeader("02", "Detection Result"),
             Paragraph(
                 "Verdict: " + outcome_label(result.verdict),
                 self.styles["Normal"],
@@ -410,7 +419,7 @@ class ReportGenerator:
         """
         if result.file_type != "pe":
             return []
-        story: list = [Paragraph("Authenticode Signature", self.styles["Heading2"])]
+        story: list = [*design.SectionHeader("04", "Authenticode Signature")]
         record = result.authenticode
         if not isinstance(record, dict):
             story.append(
@@ -576,7 +585,7 @@ class ReportGenerator:
         assert_no_paths(list(ctx.values()) + list(ctx["limitations"]), where="report capability")
         assert_no_universal_claims(view.generated_claims(), where="report capability")
 
-        story: list = [Paragraph("Model Capability", self.styles["Heading2"])]
+        story: list = [*design.SectionHeader("05", "Model Capability")]
 
         if not ctx["model"]:
             # Keep the actual format and the shared refusal sentence visible.
@@ -638,19 +647,7 @@ class ReportGenerator:
                 _text(ctx["supported_subtypes"]),
             ],
         ]
-        table = Table(rows, colWidths=[1.6 * inch, 2.0 * inch, 2.4 * inch])
-        table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.grey),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 8),
-                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                    ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-                ]
-            )
-        )
+        table = design.DataTable(rows, [1.55 * inch, 2.35 * inch, design.CONTENT_W - 3.9 * inch])
         story.append(table)
         story.append(Spacer(1, 0.1 * inch))
 
@@ -690,16 +687,9 @@ class ReportGenerator:
                         capability.evaluation_subtypes_state.value,
                     ]
                 )
-            coverage = Table(coverage_rows, colWidths=[1.2 * inch, 3.0 * inch, 1.4 * inch])
-            coverage.setStyle(
-                TableStyle(
-                    [
-                        ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
-                        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                        ("FONTSIZE", (0, 0), (-1, -1), 8),
-                        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-                    ]
-                )
+            coverage = design.DataTable(
+                coverage_rows,
+                [1.25 * inch, 3.1 * inch, design.CONTENT_W - 4.35 * inch],
             )
             story.append(coverage)
 
@@ -868,7 +858,7 @@ class ReportGenerator:
             f"{'yes' if optional.get('complete') else 'no'} — "
             f"{_text(optional.get('basis', ''))}"
         )
-        story: list = [Paragraph("Analysis Completion", self.styles["Heading2"])]
+        story: list = [*design.SectionHeader("10", "Analysis Completion")]
         story.extend(Paragraph(line, self.styles["Normal"]) for line in lines)
         story.append(Spacer(1, 0.15 * inch))
         return story
@@ -882,7 +872,7 @@ class ReportGenerator:
         if not isinstance(deob, dict):
             return []
 
-        story = [Paragraph("Deobfuscation Analysis", self.styles["Heading2"])]
+        story = [*design.SectionHeader("11", "Deobfuscation Analysis")]
         status = str(deob.get("status") or "not_detected")
         techniques = ", ".join(str(t) for t in (deob.get("techniques_applied") or [])[:8]) or "none"
         file_type = str(deob.get("file_type") or result.file_type or "")
@@ -974,7 +964,7 @@ class ReportGenerator:
     def _global_importance_section(self, result: AnalysisResult) -> Spacer | list:
         """Model-wide importance, kept explicitly separate from the local view."""
         story: list = [
-            Paragraph("Global Feature Importance (model-wide)", self.styles["Heading2"])
+            *design.SectionHeader("07", "Global Feature Importance (model-wide)"),
         ]
         ml = result.ml_result
         if ml is None or not ml.feature_importance:
@@ -1007,19 +997,7 @@ class ReportGenerator:
         data = [["Feature", f"Global importance ({kind})"]]
         for name, value in list(ml.feature_importance.items())[:15]:
             data.append([_text(name), f"{value:.4f}"])
-        table = Table(data, colWidths=[3.6 * inch, 1.4 * inch])
-        table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.grey),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
-                    ("ALIGN", (1, 1), (1, -1), "RIGHT"),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 9),
-                    ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-                ]
-            )
-        )
+        table = design.DataTable(data, [3.6 * inch, 1.4 * inch], right_cols=(1,))
         story.append(table)
         story.append(Spacer(1, 0.15 * inch))
         return story
@@ -1030,7 +1008,7 @@ class ReportGenerator:
 
         correlation = correlate(result)
         story: list = [
-            Paragraph("Static + ML Evidence Correlation", self.styles["Heading2"])
+            *design.SectionHeader("03", "Static + ML Evidence Correlation")
         ]
         story.append(
             Paragraph(f"Status: {_text(correlation.status)}", self.styles["Normal"])
@@ -1067,6 +1045,8 @@ class ReportGenerator:
             str(output_path),
             pagesize=letter,
             title=f"MalGuard AI Report - {result.file_name}",
+            subject=design.font_status_subject(),
+            **design.doc_margins(),
         )
 
         from datetime import timezone
@@ -1082,7 +1062,7 @@ class ReportGenerator:
                 timestamp.strftime("%Y-%m-%d %H:%M UTC"),
             )
         )
-        story.append(design.SectionHeader("01", "Executive Summary")[0])
+        story.extend(design.SectionHeader("01", "Executive Summary"))
         story.append(design.VerdictPanel(result))
         story.append(
             design.RiskGauge(
@@ -1125,7 +1105,7 @@ class ReportGenerator:
         story.extend(self._shap_section(result))
         story.extend(self._global_importance_section(result))
 
-        story.append(Paragraph("Risk Assessment", self.styles["Heading2"]))
+        story.extend(design.SectionHeader("08", "Risk Assessment"))
         if _is_scored(result):
             story.append(
                 Paragraph(
@@ -1152,7 +1132,7 @@ class ReportGenerator:
         story.append(Spacer(1, 0.15 * inch))
 
         if _is_scored(result) and result.risk_result.breakdown:
-            story.append(Paragraph("Risk Breakdown", self.styles["Heading2"]))
+            story.append(design.SubHeader("Risk Breakdown"))
             story.append(
                 Paragraph(
                     "An 'observed' factor is a property read out of the file. A 'model "
@@ -1179,18 +1159,10 @@ class ReportGenerator:
                         ),
                     ]
                 )
-            table = Table(data, colWidths=[2.3 * inch, 1 * inch, 0.9 * inch, 1.5 * inch])
-            table.setStyle(
-                TableStyle(
-                    [
-                        ("BACKGROUND", (0, 0), (-1, 0), colors.grey),
-                        ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
-                        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                        ("FONTSIZE", (0, 0), (-1, -1), 9),
-                        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-                    ]
-                )
+            table = design.DataTable(
+                data,
+                [2.55 * inch, 1.05 * inch, 0.95 * inch, design.CONTENT_W - 4.55 * inch],
+                right_cols=(1,),
             )
             story.append(table)
             story.append(Spacer(1, 0.15 * inch))
@@ -1206,7 +1178,7 @@ class ReportGenerator:
                 story.append(Paragraph(_text(static_reason), self.styles["Italic"]))
             story.append(Spacer(1, 0.15 * inch))
 
-        story.append(Paragraph("Explanation", self.styles["Heading2"]))
+        story.extend(design.SectionHeader("09", "Explanation"))
         story.append(Paragraph(_text(result.explanation), self.styles["Normal"]))
         story.append(Spacer(1, 0.15 * inch))
 
@@ -1246,11 +1218,17 @@ class ReportGenerator:
             str(output_path),
             pagesize=letter,
             title="MalGuard AI - Summary Report",
+            subject=design.font_status_subject(),
+            **design.doc_margins(),
         )
 
         story = []
-        story.append(Paragraph("MalGuard AI - Summary Report", self.styles["Title"]))
-        story.append(Spacer(1, 0.25 * inch))
+        story.extend(
+            design.SummaryMasthead(
+                "MalGuard AI - Summary Report",
+                f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+            )
+        )
 
         total = len(results)
         counts = {"malicious": 0, "benign": 0, "inconclusive": 0, "failed": 0}
@@ -1288,13 +1266,7 @@ class ReportGenerator:
                     self.styles["Italic"],
                 )
             )
-        story.append(
-            Paragraph(
-                f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
-                self.styles["Normal"],
-            )
-        )
-        story.append(Spacer(1, 0.25 * inch))
+        story.append(Spacer(1, 0.10 * inch))
 
         story.append(Paragraph("Scan Results", self.styles["Heading2"]))
         data = [["File Name", "Type", "Verdict", "Risk Score", "Date"]]
@@ -1310,28 +1282,10 @@ class ReportGenerator:
                 ]
             )
 
-        table = Table(
+        table = design.DataTable(
             data,
-            colWidths=[2.2 * inch, 0.8 * inch, 1 * inch, 0.8 * inch, 1.2 * inch],
-            repeatRows=1,
-        )
-        table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.grey),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
-                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 8),
-                    ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-                    (
-                        "ROWBACKGROUNDS",
-                        (0, 1),
-                        (-1, -1),
-                        [colors.white, colors.Color(0.95, 0.95, 0.95)],
-                    ),
-                ]
-            )
+            [2.15 * inch, 0.75 * inch, 1.0 * inch, 1.25 * inch, 1.1 * inch],
+            right_cols=(3,),
         )
         story.append(table)
 

@@ -108,6 +108,18 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["malguard*"]
 
+# The report's font assets are committed (see malguard/report/fonts/NOTICE.md).
+# Without this they are absent from a wheel and every installed report silently
+# renders in a base font.
+# The repository's third-party licence texts (font OFLs, vendored JS licences)
+# ship inside the distribution metadata as well as next to the fonts, so a
+# compliance check finds them without unpacking the package data.
+[tool.setuptools]
+license-files = ["LICENSES/*"]
+
+[tool.setuptools.package-data]
+"malguard.report" = ["fonts/*.ttf", "fonts/*.md", "fonts/*.txt"]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 100

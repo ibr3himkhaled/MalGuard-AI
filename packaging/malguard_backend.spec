@@ -48,6 +48,10 @@ datas: list[tuple[str, str]] = [
     (data("malguard/dashboard/static"), "malguard/dashboard/static"),
     (data("malguard/db/migrations"), "malguard/db/migrations"),
     (data("malguard/report/fonts"), "malguard/report/fonts"),
+    # Third-party font licences. The copies inside the fonts folder travel with
+    # the fonts themselves; the repo-root set is bundled too, so the shipped
+    # licence folder matches the repository exactly.
+    (data("LICENSES"), "LICENSES"),
     (data("frontend/dist"), "frontend/dist"),
     # APK inference assets (active v0.3.0 artifact, vocabulary, mapping, jar).
     (data(f"{APK}/__init__.py"), APK),
