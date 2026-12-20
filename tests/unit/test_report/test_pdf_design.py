@@ -346,6 +346,34 @@ def test_no_evidence_no_empty_appendix_heading(tmp_path) -> None:
     assert "Technical Appendix" not in "\n".join(pages)
 
 
+def test_completion_time_reads_like_the_header_and_is_never_invented(tmp_path) -> None:
+    """The stored ISO stamp is for machines; the page prints the header's form."""
+    from malguard.report.generator import ReportGenerator
+
+    pages = _report_pages(_rich_result(), tmp_path)
+    text = "\n".join(pages)
+    assert re.search(r"Analysis completed: \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC", text)
+    assert "+00:00" not in text
+
+    out = tmp_path / "failed.pdf"
+    ReportGenerator(tmp_path / "r").generate_pdf(_sample_result("FAILED"), out)
+    failed_text = "\n".join(_pages_text(out))
+    # No completion time means no date on the page, not today's date.
+    assert "Analysis completed: not completed" in failed_text
+
+
+def test_an_advisory_reason_without_a_full_stop_does_not_run_on() -> None:
+    from malguard.report.generator import ReportGenerator
+
+    result = _rich_result()
+    result.ml_result.enforcement_eligible = False
+    result.ml_result.enforcement_reason = "this model is experimental"
+    section = ReportGenerator()._ml_section(result)
+    text = "\n".join(getattr(item, "text", "") for item in section)
+    assert "this model is experimental. The prediction is recorded" in text
+    assert "experimental The prediction" not in text
+
+
 def test_summary_has_chrome_contract_strings_and_repeated_header(tmp_path) -> None:
     from malguard.report.generator import ReportGenerator
 

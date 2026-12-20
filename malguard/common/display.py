@@ -44,6 +44,24 @@ def outcome_label(value: object) -> str:
     return raw.replace("_", " ").strip().capitalize()
 
 
+#: File types whose machine spelling is not what a reader should see. A narrow
+#: table cell renders ``LEGACY_OFFICE`` by breaking mid-word; the label keeps the
+#: same word readable and the wrap happens between words.
+FILE_TYPE_LABELS = {
+    "legacy_office": "Legacy Office",
+    "ooxml": "OOXML",
+}
+
+
+def file_type_label(value: object) -> str:
+    """Human label for a routed file type, never a mid-word break."""
+    raw = str(value or "").strip()
+    label = FILE_TYPE_LABELS.get(raw.lower())
+    if label is not None:
+        return label
+    return raw.replace("_", " ").upper() if "_" in raw else raw.upper()
+
+
 def static_analysis_label(status: str | None) -> str | None:
     return STATIC_ANALYSIS_LABELS.get(str(status or ""))
 

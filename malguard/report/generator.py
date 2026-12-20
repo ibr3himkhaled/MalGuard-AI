@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from xml.sax.saxutils import escape as _xml_escape
 
@@ -17,6 +17,7 @@ from malguard.common.analysis_state import (
 )
 from malguard.common.constants import EVIDENCE_MODEL_SIGNAL
 from malguard.common.display import (
+    file_type_label,
     format_score_percent,
     outcome_label,
     static_analysis,
@@ -88,6 +89,54 @@ def _text(value: object) -> str:
     # markup ReportLab does honour. This is layout only: not a character of the
     # text changes.
     return _xml_escape(redact_host_paths(str(value))).replace("\n", "<br/>")
+
+
+#: The verdict vocabulary a summary reports, in the order a reader expects. Every
+#: one is printed even at zero, so "Benign: 0" next to "Low Risk: 1" cannot be
+#: read as the two being the same thing.
+_SUMMARY_VERDICTS = (
+    "malicious",
+    "suspicious",
+    "low_risk",
+    "benign",
+    "inconclusive",
+    "failed",
+)
+
+
+def _verdict_key(value: object) -> str:
+    """The machine spelling of a verdict, whether it arrives as enum or string."""
+    return str(getattr(value, "value", value) or "").strip().lower()
+
+
+def _verdict_tally(results: list[AnalysisResult]) -> dict[str, int]:
+    """Count every verdict under the same label the result rows print.
+
+    The previous tally seeded four buckets and then wrote whatever key a result
+    carried, so ``low_risk`` and ``suspicious`` were counted into keys that were
+    never printed: an export of two files reported "Total 2" above four zeroes
+    while its own rows read Low Risk and Suspicious. Counting by label keeps the
+    overview and the rows from disagreeing, and a verdict outside the documented
+    vocabulary still gets its own line instead of disappearing.
+    """
+    tally: dict[str, int] = {}
+    for result in results:
+        key = _verdict_key(result.verdict)
+        tally[key] = tally.get(key, 0) + 1
+    return tally
+
+
+def _verdict_lines(tally: dict[str, int], total: int) -> list[tuple[str, int]]:
+    """Overview lines in reading order, reconciling with the total."""
+    lines = [(outcome_label(key), tally.get(key, 0)) for key in _SUMMARY_VERDICTS]
+    extras = sorted(key for key in tally if key not in _SUMMARY_VERDICTS)
+    lines.extend(
+        (outcome_label(key) or "Unrecorded", tally[key]) for key in extras
+    )
+    listed = sum(count for _, count in lines)
+    if listed != total:  # pragma: no cover - the tally cannot lose a row
+        lines.append(("Unrecorded", total - listed))
+    return lines
 
 
 class ReportGenerator:
@@ -333,13 +382,16 @@ class ReportGenerator:
                     )
                 )
             if not result.ml_result.enforcement_eligible:
+                reason = (
+                    result.ml_result.enforcement_reason
+                    or "This model is not approved for enforcement."
+                ).strip()
+                if not reason.endswith((".", "!", "?")):
+                    reason += "."
                 story.append(
                     Paragraph(
                         "<b>Advisory model output (report-only).</b> "
-                        + _text(
-                            result.ml_result.enforcement_reason
-                            or "This model is not approved for enforcement."
-                        )
+                        + _text(reason)
                         + " The prediction is recorded for analyst review and is "
                         "not the system verdict.",
                         self.styles["Normal"],
@@ -1049,8 +1101,6 @@ class ReportGenerator:
             **design.doc_margins(),
         )
 
-        from datetime import timezone
-
         story = []
         timestamp = (result.completed_at or result.started_at).astimezone(timezone.utc)
         report_id = f"MG-{result.sha256[:12].upper()}"
@@ -1183,8 +1233,10 @@ class ReportGenerator:
         story.append(Spacer(1, 0.15 * inch))
 
         # completed_at is Optional: failed and still-running analyses have none.
+        # Same readable UTC form the masthead prints. A record with no completion
+        # time keeps saying so; the report does not invent one.
         completed_at = (
-            result.completed_at.isoformat()
+            result.completed_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
             if result.completed_at
             else "not completed"
         )
@@ -1231,21 +1283,15 @@ class ReportGenerator:
         )
 
         total = len(results)
-        counts = {"malicious": 0, "benign": 0, "inconclusive": 0, "failed": 0}
-        for r in results:
-            counts[r.verdict] = counts.get(r.verdict, 0) + 1
+        tally = _verdict_tally(results)
         scored = [r for r in results if _is_scored(r)]
         unscored = total - len(scored)
         avg_risk = sum(r.risk_result.score for r in scored) / len(scored) if scored else 0
 
         story.append(Paragraph("Overview", self.styles["Heading2"]))
         story.append(Paragraph(f"Total Files Analyzed: {total}", self.styles["Normal"]))
-        story.append(Paragraph(f"Malicious: {counts['malicious']}", self.styles["Normal"]))
-        story.append(Paragraph(f"Benign: {counts['benign']}", self.styles["Normal"]))
-        story.append(
-            Paragraph(f"Inconclusive: {counts['inconclusive']}", self.styles["Normal"])
-        )
-        story.append(Paragraph(f"Failed: {counts['failed']}", self.styles["Normal"]))
+        for label, count in _verdict_lines(tally, total):
+            story.append(Paragraph(f"{label}: {count}", self.styles["Normal"]))
         if scored:
             story.append(
                 Paragraph(
@@ -1269,13 +1315,19 @@ class ReportGenerator:
         story.append(Spacer(1, 0.10 * inch))
 
         story.append(Paragraph("Scan Results", self.styles["Heading2"]))
-        data = [["File Name", "Type", "Verdict", "Risk Score", "Date"]]
+        # The zone belongs in the heading, not repeated on every row: "UTC" in a
+        # 21-character cell pushed the stamp onto a second line.
+        data = [["File Name", "Type", "Verdict", "Risk Score", "Date (UTC)"]]
         for r in sorted(results, key=lambda x: x.completed_at or x.started_at, reverse=True):
-            date_str = r.completed_at.strftime("%Y-%m-%d %H:%M") if r.completed_at else "N/A"
+            date_str = (
+                r.completed_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M")
+                if r.completed_at
+                else "N/A"
+            )
             data.append(
                 [
                     r.file_name[:30],
-                    r.file_type.upper(),
+                    file_type_label(r.file_type),
                     outcome_label(r.verdict),
                     f"{r.risk_result.score:.0f}" if _is_scored(r) else NOT_SCORED,
                     date_str,
@@ -1284,7 +1336,7 @@ class ReportGenerator:
 
         table = design.DataTable(
             data,
-            [2.15 * inch, 0.75 * inch, 1.0 * inch, 1.25 * inch, 1.1 * inch],
+            [2.45 * inch, 1.15 * inch, 1.0 * inch, 1.15 * inch, 1.1 * inch],
             right_cols=(3,),
         )
         story.append(table)

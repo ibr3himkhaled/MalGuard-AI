@@ -159,10 +159,13 @@ def _result(
     error: str | None = None,
     ml_error: str | None = None,
     file_name: str = "sample.exe",
+    file_type: str = "pe",
+    system_outcome: str | None = None,
 ) -> AnalysisResult:
     return AnalysisResult(
         file_name=file_name,
-        file_type="pe",
+        file_type=file_type,
+        system_outcome=system_outcome,
         sha256="a" * 64,
         file_size=4096,
         is_malicious=is_malicious,
@@ -428,6 +431,78 @@ class TestReportExplanationContract:
         assert "Amissingscoreisnotalowscore" in text
         # The unscored row must not print a 0 that reads as a measured result.
         assert "--notscored--" in text
+
+    def test_summary_tallies_the_verdicts_its_own_rows_print(self, tmp_path: Path) -> None:
+        """A real low_risk and a real suspicious file must reach the overview.
+
+        The tally seeded four buckets and then wrote whatever key a result
+        carried, so ``low_risk`` and ``suspicious`` were counted into keys that
+        were never printed: the export said "Total Files Analyzed: 2" above four
+        zeroes while its own rows read Low Risk and Suspicious.
+        """
+        results = [
+            _result(
+                ml=None,
+                risk=RiskResult(12.0, "low", score_basis="static indicators"),
+                is_malicious=None,
+                system_outcome="low_risk",
+                file_name="invoice.doc",
+                file_type="legacy_office",
+            ),
+            _result(
+                ml=None,
+                risk=RiskResult(64.0, "high", score_basis="static indicators"),
+                is_malicious=None,
+                system_outcome="suspicious",
+                file_name="setup.exe",
+            ),
+        ]
+        out = tmp_path / "summary.pdf"
+        ReportGenerator(tmp_path / "r").generate_summary_pdf(results, out)
+        text = _flat(_summary_text(out))
+
+        assert "TotalFilesAnalyzed:2" in text
+        # Each verdict keeps its own line: Low Risk is not folded into Benign.
+        assert "LowRisk:1" in text
+        assert "Suspicious:1" in text
+        assert "Malicious:0" in text
+        assert "Benign:0" in text
+        assert "Inconclusive:0" in text
+        assert "Failed:0" in text
+
+        # The printed buckets reconcile with the total instead of contradicting it.
+        counts = [
+            int(value)
+            for value in re.findall(
+                r"(?:Malicious|Suspicious|LowRisk|Benign|Inconclusive|Failed):(\d+)",
+                text,
+            )
+        ]
+        assert len(counts) == 6
+        assert sum(counts) == 2
+
+        # The rows carry the same two labels the overview counted, so the two
+        # halves of the page agree.
+        assert text.count("LowRisk") >= 2
+        assert text.count("Suspicious") >= 2
+
+    def test_summary_type_column_does_not_break_a_two_word_type(self, tmp_path: Path) -> None:
+        out = tmp_path / "summary.pdf"
+        ReportGenerator(tmp_path / "r").generate_summary_pdf(
+            [
+                _result(
+                    ml=None,
+                    risk=RiskResult(12.0, "low"),
+                    is_malicious=None,
+                    system_outcome="low_risk",
+                    file_type="legacy_office",
+                )
+            ],
+            out,
+        )
+        text = _flat(_summary_text(out))
+        assert "LegacyOffice" in text
+        assert "LEGACY_OFFICE" not in text
 
     def test_summary_with_nothing_scored_reports_no_average(
         self, tmp_path: Path
