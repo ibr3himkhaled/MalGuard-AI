@@ -1221,29 +1221,63 @@ class TestDashboardShowsRealCapability:
         )
         return client
 
-    @requires_model_artifacts
-    def test_the_detail_page_renders_the_three_axes(self, scored: TestClient) -> None:
-        """Trained on, evaluated on and supported are three rows, not one line."""
-        body = scored.get("/dashboard/analysis/cap-scored").text
-        for axis in ("Trained on", "Evaluated on", "Supported for inference"):
-            assert axis in body, axis
+    @staticmethod
+    def _console(client: TestClient, analysis_id: str) -> dict:
+        """The projection the analysis page renders.
 
-    def test_the_detail_page_names_model_version_and_format(self,
-                                                           scored: TestClient) -> None:
-        body = scored.get("/dashboard/analysis/cap-scored").text
-        assert "xgboost" in body
-        assert "1.0" in body
-        assert "APK" in body
+        These tests used to read the server-rendered page. The page is a React
+        view of ``/api/v1/ui/analysis/<id>`` now, so the same claims are asserted
+        against the data it renders.
+        """
+        response = client.get(f"/api/v1/ui/analysis/{analysis_id}")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    @staticmethod
+    def _pin_capability(monkeypatch: pytest.MonkeyPatch, capability) -> None:
+        """Feed the projection the capability record under test.
+
+        The stored analysis names a model this checkout may not ship, and the
+        projection honestly reports "no capability record" when it cannot resolve
+        one. Pinning the record keeps the assertion about what the page renders
+        rather than about which artifacts happen to be on disk.
+        """
+        from malguard.api.routes import ui
+
+        monkeypatch.setattr(ui, "model_capability", lambda *_args, **_kwargs: capability)
+
+    def test_the_detail_page_renders_the_three_axes(
+        self, scored: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Trained on, evaluated on and supported are three fields, not one line."""
+        self._pin_capability(monkeypatch, apk_capability(name="xgboost", version="1.0"))
+        capability = self._console(scored, "cap-scored")["capability"]
+        for axis in ("trained_formats", "evaluated_formats", "supported_formats"):
+            assert axis in capability, axis
+            assert isinstance(capability[axis], str), axis
+
+    def test_the_detail_page_names_model_version_and_format(
+        self, scored: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._pin_capability(monkeypatch, apk_capability(name="xgboost", version="1.0"))
+        body = self._console(scored, "cap-scored")
+        assert body["capability"]["model"] == "xgboost"
+        assert body["capability"]["version"] == "1.0"
+        assert body["result"]["file_type"] == "apk"
 
     def test_the_detail_page_states_the_verdict_and_the_score(
-        self, scored: TestClient
+        self, scored: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """§5: model, version, format, verdict, and a score when it is valid."""
-        body = scored.get("/dashboard/analysis/cap-scored").text
-        assert "91.0%" in body
+        self._pin_capability(monkeypatch, apk_capability(name="xgboost", version="1.0"))
+        body = self._console(scored, "cap-scored")
+        assert body["result"]["verdict"] == "malicious"
+        # 91.0% on the page is this number, not a re-derivation of it.
+        assert body["result"]["ml_confidence"] == pytest.approx(0.91)
+        assert body["result"]["risk_score"] == 80.0
 
     def test_the_detail_page_names_the_pe_subtype_and_the_validated_one(
-        self, win32: TestClient
+        self, win32: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Both subtypes on the page are distinguished.
 
@@ -1251,51 +1285,83 @@ class TestDashboardShowsRealCapability:
         on. Showing only the first would let a reader assume the model is validated
         for every subtype it is pointed at.
         """
-        body = win32.get("/dashboard/analysis/cap-win32").text
-        assert "PE subtype" in body
-        assert "Win32" in body
-        assert "covers PE subtype Win32 only" in body
+        self._pin_capability(
+            monkeypatch, pe_capability("win32", name="win32_candidate", version="0.1.0")
+        )
+        body = self._console(win32, "cap-win32")
+        assert body["pe_subtype_label"] == "Win32"
+        capability = body["capability"]
+        assert "win32" in capability["supported_subtypes"].lower()
+        # What the file is and what the model is validated on are two separate
+        # fields: the subtype label describes the file, the supported-subtype
+        # field describes the model, and the scope sentence says which of the two
+        # is a measurement and which is policy.
+        assert body["pe_subtype_label"] == "Win32"
+        assert capability["capability_scope"]
+        assert "policy record alone" in capability["capability_scope"]
 
     def test_the_detail_page_marks_the_experimental_model_inactive(
-        self, win32: TestClient
+        self, win32: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """§5: experimental capability is stated as not production-active."""
-        body = win32.get("/dashboard/analysis/cap-win32").text
-        assert "Experimental capability" in body
-        assert "not production-active" in body
+        self._pin_capability(
+            monkeypatch,
+            pe_capability("win32", name="win32_candidate", version="0.1.0", is_active=False),
+        )
+        capability = self._console(win32, "cap-win32")["capability"]
+        assert capability["is_experimental"] is True
+        assert capability["deployment_status"] == "registered - not active"
 
-    @requires_model_artifacts
     def test_the_detail_page_never_claims_universal_coverage(
-        self, scored: TestClient
+        self, scored: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """No *claim* of universal coverage -- not no mention of the word.
 
-        The active production model records two limitations that name
+        The active production model records limitations that name
         ``train_universal.py``, the script that fitted it. That is a pointer at how
-        the model was built, and the page reproduces the artifact's text verbatim so a
-        reader can trace it. Scrubbing a filename out of quoted provenance would make
-        the page less honest, not more.
+        the model was built, and the page reproduces the artifact's text verbatim so
+        a reader can trace it. Scrubbing a filename out of quoted provenance would
+        make the page less honest, not more.
 
-        So the assertion is on the claim: no "universal model", no "universally".
+        So the assertion is on the claim: the sentences the view composes never say
+        "universal model" or "universally".
         """
-        body = scored.get("/dashboard/analysis/cap-scored").text.lower()
-        assert "universal model" not in body
-        assert "universally" not in body
-        assert "universal coverage" not in body
+        self._pin_capability(
+            monkeypatch,
+            apk_capability(
+                name="xgboost", version="1.0",
+                defects=["fitted by train_universal.py over the combined corpus"],
+            ),
+        )
+        capability = self._console(scored, "cap-scored")["capability"]
+        generated = " ".join(
+            str(capability[key])
+            for key in (
+                "capability_headline", "capability_scope", "contract_description",
+                "deployment_status", "trained_formats", "trained_subtypes",
+                "evaluated_formats", "evaluated_subtypes", "supported_formats",
+                "supported_subtypes", "schema_id_kind",
+            )
+        ).lower()
+        assert "universal model" not in generated
+        assert "universally" not in generated
+        assert "universal coverage" not in generated
         # ... while the provenance that does mention it survives.
-        assert "train_universal.py" in body
+        assert any("train_universal.py" in str(item) for item in capability["limitations"])
         # And what the model actually covers is said positively instead.
-        assert "apk" in body
+        assert "apk" in capability["supported_formats"].lower()
 
     def test_the_detail_page_states_an_unavailable_explanation(
         self, scored: TestClient
     ) -> None:
         """§7. Not an empty table, which would read as "no influential features"."""
-        body = scored.get("/dashboard/analysis/cap-scored").text
-        assert "No global feature importance is available" in body
-        assert "could not be answered" in body
+        body = self._console(scored, "cap-scored")
+        state = body["explanation_state"]
+        assert state["available"] is False
+        assert state["state"] == "unavailable"
         # The claim is explicitly *not* that the model has no influential features.
-        assert "not a finding that the model has no influential features" in body
+        assert "fabricated" in state["reason"]
+        assert body["top_features"] == {}
 
     def test_the_refusal_sentence_appears_for_an_unvalidated_subtype(
         self, client: TestClient
@@ -1312,11 +1378,13 @@ class TestDashboardShowsRealCapability:
                                   score_basis="observed heuristics"),
         )
 
-        body = client.get("/dashboard/analysis/cap-refused").text
-        assert NOT_VALIDATED_FOR_FORMAT_SUBTYPE in body
-        assert "Win64" in body
+        body = self._console(client, "cap-refused")
+        assert body["not_validated_message"] == NOT_VALIDATED_FOR_FORMAT_SUBTYPE
+        assert body["pe_subtype_label"] == "Win64"
+        assert body["ml_declined"] is True
         # No probability and no model score for an ML result that does not exist.
-        assert "Model score:" not in body
+        assert body["result"]["ml_confidence"] is None
+        assert body["result"]["ml_prediction"] is None
 
     def test_a_refusal_says_so_even_when_no_subtype_is_known(
         self, client: TestClient
@@ -1332,9 +1400,10 @@ class TestDashboardShowsRealCapability:
             ml_error="ml engine unavailable",
         )
 
-        body = client.get("/dashboard/analysis/cap-nosub").text
-        assert NOT_VALIDATED_FOR_FORMAT_SUBTYPE in body
-        assert "Model score:" not in body
+        body = self._console(client, "cap-nosub")
+        assert body["not_validated_message"] == NOT_VALIDATED_FOR_FORMAT_SUBTYPE
+        assert body["pe_subtype_label"] == "Not determined"
+        assert body["result"]["ml_confidence"] is None
 
     def test_the_capability_label_helper_agrees_with_the_shared_renderer(self) -> None:
         """The dashboard must not restate a capability in its own words."""
