@@ -23,6 +23,7 @@ from __future__ import annotations
 import itertools
 import logging
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from xml.sax.saxutils import escape as _xml_escape
 
@@ -995,7 +996,9 @@ def RiskGauge(score: float | None, level: str, scored: bool = True) -> Flowable:
     )
 
 
-def MetricGrid(items: list[tuple[object, object]], *, upper: bool = True) -> Flowable:
+def MetricGrid(
+    items: Sequence[tuple[object, object]], *, upper: bool = True
+) -> Flowable:
     """``.mg-metarail``: the one dense strip under the verdict band."""
     label = _style(
         "metric-label",
@@ -1050,7 +1053,7 @@ def MetricGrid(items: list[tuple[object, object]], *, upper: bool = True) -> Flo
     return _Surface(row, fill="paper", edges=("left", "right", "bottom"), padding=(0, 0, 0, 0))
 
 
-def KeyValueGrid(items: list[tuple[object, object]]) -> Table:
+def KeyValueGrid(items: Sequence[tuple[object, object]]) -> Table:
     """``.mg-def``: a two-column definition list."""
     label = _style(
         "kv-label",
@@ -1124,8 +1127,8 @@ def FindingCard(finding) -> Table:
 
 
 def DataTable(
-    rows: list[list[object]],
-    col_widths: list[float],
+    rows: Sequence[Sequence[object]],
+    col_widths: Sequence[float],
     *,
     repeat_header: bool = True,
     right_cols: tuple[int, ...] = (),
