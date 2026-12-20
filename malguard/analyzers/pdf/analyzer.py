@@ -25,19 +25,39 @@ class PDFAnalyzer(BaseAnalyzer):
         *,
         defaults_out: set[str] | None = None,
         contract_defaults_out: set[str] | None = None,
+        not_applicable_out: set[str] | None = None,
     ) -> FeatureVector:
         """Static PDF features plus the complete 231-feature EMBER2024 vector.
 
-        The universal extractor produces all 231 contract features, zero-filling
-        the 38 PE-structural features that are legitimately absent for non-PE
-        inputs. Those 38 names are recorded in ``contract_defaults_out`` so the
-        extraction provenance can distinguish contract zero-fills from extractor
-        fallbacks.
+        The universal space is PE-derived: its PE header, section, import,
+        export, datadirectory and Authenticode columns describe a Windows image,
+        and no PDF can carry them. The universal extractor zero-fills them, and
+        for a PDF that zero-fill is not a missing measurement but a column that
+        cannot exist -- so the PE-structural names among them are recorded as not
+        applicable rather than as policy defaults.
+
+        Recording them as defaults made every fully analysed PDF read "extraction
+        partial" with a reason naming ac_num_certs, ac_parse_error, checksum,
+        dll_chars, file_align, image_base and machine: true of the contract, false
+        of the file. Only the documented PE-structural names are reclassified; any
+        other zero-fill stays a genuine default, so a PDF whose extraction really
+        did miss something still reads Incomplete.
         """
         static = extract_pdf_features(file_path)
+        universal_fills: set[str] = set()
         universal = extract_universal_features_complete(
             file_path,
             defaults_out=defaults_out,
-            contract_defaults_out=contract_defaults_out,
+            contract_defaults_out=universal_fills,
+            not_applicable_out=not_applicable_out,
+            pe_structure_applicable=False,
         )
+        if contract_defaults_out is not None:
+            contract_defaults_out.update(universal_fills)
+        if not_applicable_out is not None:
+            from malguard.ml.training_entrypoint import PE_STRUCTURAL_OPTIONAL
+
+            not_applicable_out.update(
+                name for name in universal_fills if name in PE_STRUCTURAL_OPTIONAL
+            )
         return {**static, **universal}
