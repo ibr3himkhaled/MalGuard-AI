@@ -15,7 +15,25 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PREVIOUS = "q13o1b2s3e4r5v6a7"
-HEAD = "r14s2s3t4u5v6w7x8y9z0"
+
+
+def _head_revision() -> str:
+    """Wherever the chain ends now, read rather than written down.
+
+    Naming the newest revision this file was written against turned every later
+    migration into a failure of "a fresh database starts at head", which is the
+    opposite of what the assertion is for.
+    """
+    from alembic.script import ScriptDirectory
+
+    from malguard.db.bootstrap import _alembic_config
+
+    head = ScriptDirectory.from_config(_alembic_config()).get_current_head()
+    assert head is not None, "the installed revision chain has no head"
+    return str(head)
+
+
+HEAD = _head_revision()
 
 _LEGACY_ROWS = (
     ("legacy-malicious", "malicious", 1, "completed"),

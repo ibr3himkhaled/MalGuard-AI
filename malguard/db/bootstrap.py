@@ -183,6 +183,14 @@ def upgrade_schema() -> str | None:
         )
 
     head = _head_revision()
+    if head is None:
+        # No revision chain means no migration scripts are installed. There is
+        # nothing to upgrade *to*, and running Alembic against a database with
+        # no head would leave it in whatever state the environment produced.
+        raise SchemaTooOld(
+            "no alembic revision scripts are installed, so this build has no "
+            "schema to migrate to; the installation is incomplete."
+        )
     if current == head:
         return None
 
@@ -202,7 +210,14 @@ def upgrade_schema() -> str | None:
         )
         return f"{current}->{head} (not applied)"
 
-    resolved = resolve_database()
+    # Resolve the database from the engine URL this process is serving, not
+    # from configuration. ``current`` was just read through the engine, so the
+    # backup has to be taken of that same file: resolving configuration again
+    # can name a different database (a harness redirects the engine, an
+    # operator passes MALGUARD_DATABASE_URL), and the backup's revision check
+    # then compares two unrelated files and refuses to migrate -- or, worse,
+    # backs up a database the upgrade is not about to touch.
+    resolved = resolve_engine_url(effective_url())
     if resolved.path is not None:
         # Every startup upgrade of a SQLite database takes the backup, whatever
         # path it lives at. Whether a database needs protecting and whether an
