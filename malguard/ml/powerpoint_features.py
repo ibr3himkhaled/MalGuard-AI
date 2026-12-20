@@ -50,6 +50,12 @@ _OLE_ENTRY_STREAM = 2
 _OLE_ENTRY_STORAGE = 1
 _OLE_ENTRY_ROOT = 5
 
+#: Hard cap on how much of the mini stream is materialised when reading one small
+#: stream. Mini streams only hold streams below the 4 KiB cutoff, so this bounds
+#: the work a hostile directory can ask for without truncating a real document's
+#: allocation table.
+_MINI_STREAM_CAP = 2 * 1024 * 1024
+
 _IPV4_RE = re.compile(rb"\d{1,3}(?:\.\d{1,3}){3}")
 _LONG_NUMERIC_RE = re.compile(rb"(?<!\d)\d{8,}(?!\d)")
 _BASE64_LONG_RE = re.compile(rb"[A-Za-z0-9+/]{80,}={0,2}")
@@ -393,6 +399,92 @@ def cfb_object_entries(window: bytes, *, limit: int = 64) -> list[dict[str, Any]
     ]
 
 
+def _read_cfb_chain(
+    window: bytes, fat: list[int], sector_size: int, start: int, want: int
+) -> bytes:
+    """Read up to ``want`` bytes of a regular-FAT sector chain from ``start``."""
+    out = bytearray()
+    sector_id = start
+    steps = 0
+    while 0 <= sector_id < len(fat) and sector_id < 0xFFFFFFFA and len(out) < want:
+        offset = (sector_id + 1) * sector_size
+        if offset < 0 or offset + sector_size > len(window):
+            break
+        out += window[offset : offset + sector_size]
+        sector_id = fat[sector_id]
+        steps += 1
+        if steps > len(fat):
+            break
+    return bytes(out[:want])
+
+
+def _read_mini_stream(
+    window: bytes, start: int, size: int, cap: int
+) -> bytes:
+    """Read a stream stored in the mini-stream, through the mini FAT.
+
+    A stream smaller than the header's mini-stream cutoff is not stored in
+    regular sectors: its bytes live in 64-byte mini sectors inside the root
+    entry's own stream, addressed by a second allocation table (the mini FAT).
+    Walking the regular FAT from the entry's start sector therefore reads
+    unrelated sectors and, for a small enough stream, nothing at all -- which is
+    why every small Word or Excel document reported "the WordDocument stream
+    body could not be read" while a large PowerPoint document, whose stream is
+    over the cutoff, validated.
+    """
+    parts = _cfb_parts(window)
+    if parts is None:
+        return b""
+    directory_bytes, fat, sector_size = parts
+    want = min(size, cap)
+
+    root_start = root_size = None
+    for entry in _cfb_entry_records(directory_bytes):
+        if entry["type"] == _OLE_ENTRY_ROOT:
+            root_start = entry["start"]
+            root_size = entry["size"]
+            break
+    if root_start is None or not root_size:
+        return b""
+
+    # The mini stream itself is a regular-FAT stream belonging to the root entry,
+    # and it holds every small stream in the container -- not only this one. It
+    # is therefore read whole (bounded by its declared size and a hard cap),
+    # because this stream's mini sectors can sit anywhere inside it.
+    mini_stream = _read_cfb_chain(
+        window, fat, sector_size, root_start, min(root_size, _MINI_STREAM_CAP)
+    )
+    if not mini_stream:
+        return b""
+
+    mini_fat_start = int.from_bytes(window[60:64], "little")
+    if mini_fat_start >= 0xFFFFFFFA:
+        return b""
+    mini_fat_bytes = _read_cfb_chain(window, fat, sector_size, mini_fat_start, sector_size * 16)
+    mini_fat = [
+        int.from_bytes(mini_fat_bytes[index : index + 4], "little")
+        for index in range(0, len(mini_fat_bytes) - 3, 4)
+    ]
+
+    out = bytearray()
+    sector_id = start
+    steps = 0
+    while (
+        0 <= sector_id < len(mini_fat)
+        and sector_id < 0xFFFFFFFA
+        and len(out) < want
+        and steps <= (want // 64) + 8
+    ):
+        offset = sector_id * 64
+        if offset + 64 > len(mini_stream):
+            out += mini_stream[offset:]
+            break
+        out += mini_stream[offset : offset + 64]
+        sector_id = mini_fat[sector_id]
+        steps += 1
+    return bytes(out[:want])
+
+
 def _read_cfb_stream(
     window: bytes,
     directory,
@@ -424,8 +516,12 @@ def _read_cfb_stream(
     # ``streams`` only ever holds stream entries, so its parallel arrays are
     # aligned. Zipping ``types`` in as well misaligned the tuple whenever a
     # storage entry appeared earlier in the directory.
+    mini_cutoff = int.from_bytes(window[56:60], "little")
     for sname, start, size in zip(streams, starts, sizes):
         if sname == name_lower:
+            if 0 < size < mini_cutoff:
+                # Small streams live in the mini-stream, a second address space.
+                return _read_mini_stream(window, start, size, cap)
             want = min(size, cap)
             out = bytearray()
             s = start
