@@ -498,7 +498,6 @@ def _analyze_gzip(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
     that is what is enumerated and inspected here, under the same budget.
     """
     import gzip
-    import struct
 
     try:
         name = _gzip_payload_name(path)
@@ -532,8 +531,6 @@ def _gzip_payload_name(path: Path) -> str:
     never treated as a path: only its suffix is used, by the same suspicious-name
     accounting every other member goes through.
     """
-    import gzip
-
     # ``GzipFile.name`` is the filename handed to it, not the header's FNAME
     # field, so the original name is read from the header itself: byte 3 holds
     # the flags, and FNAME is the first optional field when its bit is set.
