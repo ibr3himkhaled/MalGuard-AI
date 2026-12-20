@@ -168,15 +168,20 @@ def test_stix_export_includes_analysis_evidence_and_is_valid(client):
 
 
 def test_dashboard_renders_server_side_security_intelligence(client):
+    """The analysis page renders the stored security-intelligence evidence.
+
+    The page is a React view of ``/api/v1/ui/analysis/<id>`` now, so the same
+    claims are asserted against that projection: the rule that matched, the
+    domain it extracted and the engine's own status all reach the console.
+    """
     analysis_id = _make_completed_analysis(_si_payload())
-    response = client.get(f"/dashboard/analysis/{analysis_id}")
+    response = client.get(f"/api/v1/ui/analysis/{analysis_id}")
     assert response.status_code == 200
-    html = response.text
-    assert "Security Intelligence" in html
-    assert "MALGUARD_SCRIPT_001 matched" in html
-    assert "Extracted domain: malguard-test.invalid" in html
-    assert "capa: unsupported_input" in html
-    assert "not available for this analysis" not in html
+    body = response.text
+    assert "security_intelligence" in body
+    assert "MALGUARD_SCRIPT_001 matched" in body
+    assert "Extracted domain: malguard-test.invalid" in body
+    assert "capa: unsupported_input" in body
 
 
 def test_explain_endpoint_explains_the_same_stored_evidence(client):

@@ -350,9 +350,18 @@ class TestCompatibilityEndpoint:
         assert apk["file_types"]["pdf"] == "unsupported"
 
     def test_dashboard_models_page_shows_the_matrix(self, client: TestClient) -> None:
-        html = client.get("/dashboard/models").text
-        assert "Route selection matrix" in html
-        assert "Selected candidate" in html
-        assert "Enforcement" in html
-        assert "pdf" in html
-        assert "zip" in html
+        """The models page renders the matrix the API publishes.
+
+        The page itself is a React view of ``/api/v1/models/compatibility``;
+        what the server still owns is the matrix, and every route in it.
+        """
+        assert client.get("/dashboard/models").status_code == 200
+        matrix = client.get("/api/v1/models/compatibility")
+        assert matrix.status_code == 200
+        body = matrix.text
+        assert "pdf" in body
+        assert "zip" in body
+        routes = matrix.json()["matrix"]
+        assert routes, "the compatibility matrix is empty"
+        first = routes[0] if isinstance(routes, list) else next(iter(routes.values()))
+        assert first, "a route without a selection is not a matrix"

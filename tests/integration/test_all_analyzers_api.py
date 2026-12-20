@@ -82,14 +82,23 @@ class TestAllAnalyzersAPI:
         assert "MalGuard" in response.text
 
     def test_dashboard_upload_page(self, client: TestClient) -> None:
-        response = client.get("/dashboard/upload")
-        assert response.status_code == 200
-        assert "Upload" in response.text
+        # The console serves the upload page; the groups it offers come from the
+        # bootstrap projection, which is where the server still owns the answer.
+        assert client.get("/dashboard/upload").status_code == 200
+        bootstrap = client.get("/api/v1/ui/bootstrap")
+        assert bootstrap.status_code == 200
+        body = bootstrap.json()
+        # The groups the upload page offers are the capabilities the server
+        # publishes, plus the size limit it will enforce.
+        assert body["capabilities"], "the upload page has no formats to offer"
+        assert body["max_upload_mb"] > 0
+        assert body["extension_count"] > 0
 
     def test_dashboard_history(self, client: TestClient) -> None:
-        response = client.get("/dashboard/history")
-        assert response.status_code == 200
-        assert "History" in response.text
+        assert client.get("/dashboard/analyses").status_code == 200
+        history = client.get("/api/v1/analyze")
+        assert history.status_code == 200
+        assert "items" in history.json()
 
     def test_models_endpoint(self, client: TestClient) -> None:
         response = client.get("/api/v1/models/")

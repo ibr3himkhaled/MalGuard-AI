@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import time
 from datetime import datetime, timezone
 
@@ -235,36 +237,64 @@ def test_dashboard_stats_distinguish_benign_from_inconclusive(
     _store("m2-stats-benign", status="completed", ml_result=_ml(0, 0.7))
     _store("m2-stats-inconclusive", status="completed", ml_result=None)
 
-    html = client.get("/dashboard").text
+    # The dashboard is a React view of this payload: the tiles are the keys the
+    # console renders, so a benign row and an inconclusive row are two separate
+    # numbers and neither can be folded into a "safe" one.
+    stats = client.get("/api/v1/ui/dashboard").json()["stats"]
 
-    assert "Inconclusive" in html
-    assert "Failed" in html
-    assert "Safe Files" not in html
-    assert "stats.clean" not in html
+    assert stats["benign"] == 1
+    assert stats["inconclusive"] == 1
+    assert "failed" in stats
+    assert not any(
+        key in stats for key in ("clean", "safe", "safe_files")
+    ), "the dashboard must not invent a clean/safe bucket"
 
 
 def test_upload_progress_panel_has_no_html_injection_sink(client: TestClient) -> None:
-    """Gate G2: the progress panel must not build DOM from attacker-controlled text."""
-    html = client.get("/dashboard/upload").text
+    """Gate G2: the progress panel must not build DOM from attacker-controlled text.
 
-    assert "innerHTML" not in html
-    assert "insertAdjacentHTML" not in html
-    assert "textContent" in html
+    The panel is React now, so the page the server returns carries no rendering
+    code at all; the injection sink would be in the console source. React escapes
+    text by default, so the guarantee holds as long as no component opts out.
+    """
+    root = Path(__file__).resolve().parents[2] / "frontend" / "src"
+    sources = [*root.rglob("*.tsx"), *root.rglob("*.ts")]
+    assert sources, "the console sources should be present"
+
+    sinks = {
+        "dangerouslySetInnerHTML": [],
+        "insertAdjacentHTML": [],
+        ".innerHTML": [],
+    }
+    for source in sources:
+        text = source.read_text(encoding="utf-8")
+        for marker in sinks:
+            if marker in text:
+                sinks[marker].append(source.name)
+
+    assert sinks["dangerouslySetInnerHTML"] == [], sinks
+    assert sinks["insertAdjacentHTML"] == [], sinks
+    assert sinks[".innerHTML"] == [], sinks
 
 
 def test_malicious_filename_renders_as_literal_text(client: TestClient) -> None:
     """Gate G2: ``<img src=x onerror=alert(1)>.exe`` must never become live markup."""
-    payload = '<img src=x onerror=alert(1)>.exe'
+    payload_name = '<img src=x onerror=alert(1)>.exe'
     response = client.post(
         "/api/v1/analyze/analyze",
-        files={"file": (payload, b"MZ" + b"\x00" * 200, "application/x-msdownload")},
+        files={"file": (payload_name, b"MZ" + b"\x00" * 200, "application/x-msdownload")},
     )
     assert response.status_code == 200
 
-    page = client.get(f"/dashboard/analysis/{response.json()['analysis_id']}")
-    assert page.status_code == 200
-    assert "<img src=x onerror" not in page.text
-    assert "&lt;img" in page.text
+    analysis_id = response.json()["analysis_id"]
+    # The name is evidence, so the API keeps it verbatim -- in JSON, which is not
+    # an HTML context. The console renders it as text, which React escapes; the
+    # no-raw-HTML sweep in test_upload_progress_panel_has_no_html_injection_sink
+    # is what keeps that structural guarantee honest.
+    payload = client.get(f"/api/v1/ui/analysis/{analysis_id}")
+    assert payload.status_code == 200
+    assert payload.headers["content-type"].startswith("application/json")
+    assert payload.json()["result"]["file_name"] == payload_name
 
 
 def test_templates_do_not_hardcode_metrics_counts_or_limits(client: TestClient) -> None:
