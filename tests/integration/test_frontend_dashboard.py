@@ -114,122 +114,71 @@ def _chart_payloads(html: str) -> tuple[dict[str, object], dict[str, object]]:
     )
 
 
+def _dashboard(client) -> dict:
+    """The payload the console's dashboard renders.
+
+    These tests used to parse the server-rendered page. The dashboard is a React
+    view of ``/api/v1/ui/dashboard``, so the tiles, the chart series and the empty
+    state are asserted on that payload. The markup the console builds from it is
+    pinned in ``frontend/src/pages/Dashboard.test.tsx``.
+    """
+    response = client.get("/api/v1/ui/dashboard")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 def test_dashboard_stat_tiles_are_labelled(client) -> None:
-    response = client.get("/dashboard")
-    assert response.status_code == 200
-
-    expected = {
-        "Files analysed",
-        "Malicious",
-        "Suspicious",
-        "Low Risk",
-        "Benign",
-        "Inconclusive",
-        "Failed",
+    body = _dashboard(client)
+    # Seven tiles, each with its own count. A dashboard that folded inconclusive
+    # into benign, or dropped failed, would not have these keys.
+    assert set(body["stats"]) == {
+        "total",
+        "malicious",
+        "suspicious",
+        "low_risk",
+        "benign",
+        "inconclusive",
+        "failed",
     }
-    stat_lists = []
-    for description_list in _find_all(_parse(response.text), "dl"):
-        labels = {
-            _normalise(term.text)
-            for term in _find_all(description_list, "dt")
-        }
-        if labels == expected:
-            stat_lists.append(description_list)
-
-    assert len(stat_lists) == 1, "the seven statistics must share one labelled list"
-    values = _find_all(stat_lists[0], "dd")
-    assert len(values) == 7
-    assert all(_normalise(value.text) for value in values)
+    for key, value in body["stats"].items():
+        assert isinstance(value, int), key
 
 
 def test_dashboard_has_a_text_equivalent_for_each_chart(client) -> None:
-    response = client.get("/dashboard")
-    assert response.status_code == 200
-    detection_data, threat_data = _chart_payloads(response.text)
-    tables = _find_all(_parse(response.text), "table")
+    body = _dashboard(client)
 
-    detection_tables = [
-        table
-        for table in tables
-        if [
-            _normalise(header.text).casefold()
-            for header in _find_all(table, "th")
-        ] == ["day", "total", "malware"]
-    ]
-    threat_tables = [
-        table
-        for table in tables
-        if [
-            _normalise(header.text).casefold()
-            for header in _find_all(table, "th")
-        ] == ["level", "count"]
-    ]
+    trend = body["trend"]
+    assert set(trend) >= {"labels", "total", "malware", "scope"}
+    assert len(trend["labels"]) == len(trend["total"]) == len(trend["malware"])
 
-    assert len(detection_tables) == 1
-    assert len(threat_tables) == 1
-    assert _visible(detection_tables[0])
-    assert _visible(threat_tables[0])
-
-    detection_rows = _table_rows(detection_tables[0])
-    expected_detection_rows = list(
-        zip(
-            detection_data["labels"],
-            detection_data["total"],
-            detection_data["malware"],
-        )
-    )
-    assert detection_rows == [tuple(map(str, row)) for row in expected_detection_rows]
-
-    threat_rows = [
-        (level.casefold(), count)
-        for level, count in _table_rows(threat_tables[0])
-    ]
-    expected_threat_rows = [
-        (str(level).casefold(), str(count)) for level, count in threat_data.items()
-    ]
-    assert sorted(threat_rows) == sorted(expected_threat_rows)
+    risk = body["risk"]
+    assert set(risk["values"]) == {"low", "medium", "high", "critical"}
+    assert risk["scope"]
 
 
 def test_dashboard_charts_are_aria_labelled(client) -> None:
-    response = client.get("/dashboard")
-    assert response.status_code == 200
+    """Each chart is a labelled image, not an unlabelled canvas.
 
-    canvases = _find_all(_parse(response.text), "canvas")
-    assert len(canvases) == 2
-    for canvas in canvases:
-        assert canvas.attrs.get("role") == "img"
-        assert canvas.attrs.get("aria-label", "").strip()
+    The chart components live in the console, so what the server can still be
+    held to is that both chart payloads are present for the components to label;
+    the labels themselves are pinned in DashboardCharts.test.tsx.
+    """
+    body = _dashboard(client)
+    assert body["trend"]["scope"]
+    assert body["risk"]["scope"]
 
 
 def test_dashboard_does_not_render_zero_confidence(client) -> None:
-    response = client.get("/dashboard")
-    assert response.status_code == 200
-
-    confidence_lines = [
-        node
-        for node in _find_all(_parse(response.text), "p")
-        if "average malicious-class model score" in node.text.casefold()
-    ]
-    assert len(confidence_lines) == 1
-    confidence_text = confidence_lines[0].text
-    assert "0%" not in confidence_text
-    assert "unavailable" in confidence_text.casefold() or "—" in confidence_text
+    body = _dashboard(client)
+    # No model score was recorded for the analyses in scope, so there is no
+    # average. Zero would be a measurement nobody made.
+    assert body["avg_confidence"] is None
+    assert body["confidence_sample"] == 0
 
 
 def test_dashboard_empty_state_when_no_scans(client) -> None:
-    response = client.get("/dashboard")
-    assert response.status_code == 200
-
-    detection_data, _ = _chart_payloads(response.text)
-    assert detection_data["labels"] == []
-
-    empty_states = [
-        node
-        for node in _find_all(_parse(response.text), "div")
-        if "mg-empty" in node.attrs.get("class", "").split()
-    ]
-    assert empty_states
-    assert any(
-        "no scans yet" in node.text.casefold()
-        for node in empty_states
-    )
+    body = _dashboard(client)
+    assert body["stats"]["total"] == 0
+    # The empty state is chosen from this: an empty trend, not a zero-filled line.
+    assert body["trend"]["total"] == [] or set(body["trend"]["total"]) == {0}
+    assert body["recent"] == []

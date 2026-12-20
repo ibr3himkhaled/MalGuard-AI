@@ -13,7 +13,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+import json
 import re
+
+import pytest
 
 from malguard.api.analysis_store import analysis_store
 from malguard.common.types import AnalysisResult, MLResult, RiskFinding, RiskResult
@@ -83,6 +86,18 @@ def _get(client, analysis_id: str) -> str:
     return response.text
 
 
+def _console(client, analysis_id: str) -> dict:
+    """The projection the analysis page renders.
+
+    These tests used to assert the server-rendered page. The page is a React view
+    of ``/api/v1/ui/analysis/<id>``, so the same claims are asserted against the
+    data it renders.
+    """
+    response = client.get(f"/api/v1/ui/analysis/{analysis_id}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 class TestAnalysisDetailDistinguishesStates:
     def test_successful_ml_shows_verdict_and_confidence(self, client) -> None:
         _seed(
@@ -96,11 +111,12 @@ class TestAnalysisDetailDistinguishesStates:
             ),
             risk_result=RiskResult(score=41.0, level="high", breakdown=[FINDING]),
         )
-        html = _get(client, "scored-malicious")
-        assert "Malicious" in html
-        assert "Model score:" in html
-        assert "83.0%" in html
-        assert "Packed section entropy" in html
+        body = _console(client, "scored-malicious")["result"]
+        assert body["verdict"] == "malicious"
+        assert body["ml_confidence"] == pytest.approx(0.83)
+        assert body["ml_prediction"] == 1
+        factors = [item["factor_name"] for item in body["breakdown"]]
+        assert "Packed section entropy" in factors
 
     def test_no_ml_shows_decline_message_and_no_score(self, client) -> None:
         _seed(
@@ -112,11 +128,15 @@ class TestAnalysisDetailDistinguishesStates:
             ),
             ml_error="No model supports file type 'xyz'",
         )
-        html = _get(client, "no-ml")
-        assert "No model verdict for this file." in html
-        assert "ML classification is not currently validated" in html
-        assert "Detected: PE." in html
-        assert "Model score:" not in html
+        payload = _console(client, "no-ml")
+        body = payload["result"]
+        assert payload["ml_declined"] is True
+        assert payload["not_validated_message"]
+        # "Detected: PE" on the page is this field.
+        assert body["file_type"] == "pe"
+        # A declined model renders no probability.
+        assert body["ml_confidence"] is None
+        assert body["ml_prediction"] is None
 
     def test_failed_shows_error_not_a_verdict(self, client) -> None:
         _seed(
@@ -126,12 +146,11 @@ class TestAnalysisDetailDistinguishesStates:
             risk_result=RiskResult(score=0.0, level="inconclusive", breakdown=[]),
             error="pe parser: truncated header",
         )
-        html = _get(client, "failed")
-        assert "Analysis failed." in html
-        assert "pe parser: truncated header" in html
-        assert "Malicious" not in html
-        assert "Benign" not in html
-        assert "Model score:" not in html
+        body = _console(client, "failed")["result"]
+        assert body["status"] == "failed"
+        assert "pe parser: truncated header" in (body["error"] or "")
+        assert body["verdict"] not in ("malicious", "benign")
+        assert body["ml_confidence"] is None
 
 
 class TestAnalysisDetailLabelsSecurityIntelligenceStates:
@@ -143,54 +162,33 @@ class TestAnalysisDetailLabelsSecurityIntelligenceStates:
             risk_result=RiskResult(score=0.0, level="inconclusive", breakdown=[]),
             security_intelligence={
                 "engine_verdicts": {
-                    "yara": {
-                        "engine": "yara",
-                        "status": "completed_with_findings",
-                        "evidence_count": 3,
-                        "error": None,
-                    },
-                    "ioc": {
-                        "engine": "ioc",
-                        "status": "completed_no_findings",
-                        "evidence_count": 0,
-                        "error": None,
-                    },
-                    "attck": {
-                        "engine": "attck",
-                        "status": "not_configured",
-                        "evidence_count": 0,
-                        "error": None,
-                    },
-                    "capa": {
-                        "engine": "capa",
-                        "status": "error",
-                        "evidence_count": 0,
-                        "error": "boom",
-                    },
+                    "yara": {"engine": "yara", "status": "completed_with_findings",
+                             "evidence_count": 3, "error": None},
+                    "ioc": {"engine": "ioc", "status": "completed_no_findings",
+                            "evidence_count": 0, "error": None},
+                    "attck": {"engine": "attck", "status": "not_configured",
+                              "evidence_count": 0, "error": None},
+                    "capa": {"engine": "capa", "status": "error",
+                             "evidence_count": 0, "error": "boom"},
                 },
                 "evidence": {"evidence": []},
             },
         )
-        html = _get(client, "si-states")
-        for label in (
-            "Completed with findings",
-            "Completed, no findings",
-            "Not configured",
-            "Error",
-        ):
-            assert label in html, f"missing SI label: {label!r}"
-        # Only engines that ran get cards/pills; unavailable or failed optional
-        # engines are named as neutral optional enrichment status, not alarming
-        # failure cards.
-        pills = re.findall(
-            r'<span class="mg-pill mg-pill-([a-z_]+)">([^<]*)</span>', html
-        )
-        labels = [label for _state, label in pills]
-        assert len(labels) == len(set(labels)) == 2, f"pills are not distinct: {pills!r}"
-        assert set(labels) == {"Completed, no findings", "Completed with findings"}
-        assert "Optional enrichment status (not core failures):" in html
-        assert "capa: Error (boom)" in html
-        assert "ATT&amp;CK: Not configured" in html
+        verdicts = _console(client, "si-states")["security_intelligence"]["engine_verdicts"]
+
+        # Every engine carries its own status, and the four states are four
+        # different values: the console maps each to its own label, so a page that
+        # showed one label for all four would be a mapping defect.
+        statuses = {name: entry["status"] for name, entry in verdicts.items()}
+        assert statuses == {
+            "yara": "completed_with_findings",
+            "ioc": "completed_no_findings",
+            "attck": "not_configured",
+            "capa": "error",
+        }
+        assert len(set(statuses.values())) == 4
+        assert verdicts["capa"]["error"] == "boom"
+        assert verdicts["yara"]["evidence_count"] == 3
 
     def test_core_complete_is_shown_despite_optional_engine_unavailable(self, client) -> None:
         _seed(
@@ -204,50 +202,28 @@ class TestAnalysisDetailLabelsSecurityIntelligenceStates:
             structural_validation={"status": "validated", "complete": True},
             security_intelligence={
                 "engine_verdicts": {
-                    "yara": {
-                        "engine": "yara",
-                        "status": "external_service_unavailable",
-                        "evidence_count": 0,
-                        "error": "YARA engine not installed",
-                    },
-                    "ioc": {
-                        "engine": "ioc",
-                        "status": "completed_no_findings",
-                        "evidence_count": 0,
-                        "error": None,
-                    },
-                    "capa": {
-                        "engine": "capa",
-                        "status": "timeout",
-                        "evidence_count": 0,
-                        "error": "capa timed out",
-                    },
-                    "attck": {
-                        "engine": "attck",
-                        "status": "skipped_dependency_failed",
-                        "evidence_count": 0,
-                        "error": "no capability input",
-                    },
-                    "misp": {
-                        "engine": "misp",
-                        "status": "disabled",
-                        "evidence_count": 0,
-                        "error": "MISP integration is disabled",
-                    },
+                    "yara": {"engine": "yara", "status": "external_service_unavailable",
+                             "evidence_count": 0, "error": "YARA engine not installed"},
+                    "ioc": {"engine": "ioc", "status": "completed_no_findings",
+                            "evidence_count": 0, "error": None},
+                    "capa": {"engine": "capa", "status": "timeout",
+                             "evidence_count": 0, "error": "capa timed out"},
+                    "attck": {"engine": "attck", "status": "skipped_dependency_failed",
+                              "evidence_count": 0, "error": "no capability input"},
+                    "misp": {"engine": "misp", "status": "disabled",
+                             "evidence_count": 0, "error": "MISP integration is disabled"},
                 },
                 "extended_risk": {
                     "coverage": {
                         "core_analysis": {
-                            "status": "complete",
-                            "complete": True,
+                            "status": "complete", "complete": True,
                             "label": "Analysis Complete",
                             "basis": "core engine execution 1/1 required core engines completed",
                             "engine_states": {"ioc": "completed_no_findings"},
                             "incomplete_reasons": [],
                         },
                         "optional_enrichment": {
-                            "status": "partial",
-                            "complete": False,
+                            "status": "partial", "complete": False,
                             "label": "Optional Enrichment Partial",
                             "basis": "optional engine execution minimal (0 of 3)",
                             "engines_completed": 0,
@@ -265,15 +241,21 @@ class TestAnalysisDetailLabelsSecurityIntelligenceStates:
                 "evidence": {"evidence": []},
             },
         )
-        html = _get(client, "core-complete-optional-unavailable")
+        coverage = _console(client, "core-complete-optional-unavailable")[
+            "security_intelligence"
+        ]["extended_risk"]["coverage"]
 
-        assert "Analysis Complete" in html
-        assert 'data-core-analysis-status="complete"' in html
-        assert "Core analysis" in html
-        assert "Optional enrichment" in html
-        assert "YARA: External service unavailable" in html
-        assert "capa: Timeout" in html
-        assert "MISP: Disabled" in html
+        # Core analysis and optional enrichment are two separate claims, and an
+        # unavailable optional engine does not downgrade the core one.
+        assert coverage["core_analysis"]["status"] == "complete"
+        assert coverage["core_analysis"]["label"] == "Analysis Complete"
+        assert coverage["optional_enrichment"]["status"] == "partial"
+        assert coverage["optional_enrichment"]["engine_states"] == {
+            "yara": "external_service_unavailable",
+            "capa": "timeout",
+            "attck": "skipped_dependency_failed",
+            "misp": "disabled",
+        }
 
 
 class TestAnalysisDetailHasNoFabricatedSections:
@@ -285,47 +267,32 @@ class TestAnalysisDetailHasNoFabricatedSections:
             risk_result=RiskResult(score=0.0, level="inconclusive", breakdown=[]),
             security_intelligence={
                 "engine_verdicts": {
-                    "ioc": {
-                        "engine": "ioc",
-                        "status": "completed_with_findings",
-                        "evidence_count": 1,
-                        "error": None,
-                    },
-                    "attck": {
-                        "engine": "attck",
-                        "status": "completed_no_findings",
-                        "evidence_count": 0,
-                        "error": None,
-                    },
-                    "capa": {
-                        "engine": "capa",
-                        "status": "unsupported_input",
-                        "evidence_count": 0,
-                        "error": "capa does not support txt",
-                    },
+                    "ioc": {"engine": "ioc", "status": "completed_with_findings",
+                            "evidence_count": 1, "error": None},
+                    "attck": {"engine": "attck", "status": "completed_no_findings",
+                              "evidence_count": 0, "error": None},
+                    "capa": {"engine": "capa", "status": "unsupported_input",
+                             "evidence_count": 0, "error": "capa does not support txt"},
                 },
                 "evidence": {
                     "evidence": [
-                        {
-                            "engine": "ioc_extractor",
-                            "severity": "informational",
-                            "description": "Extracted domain: example.invalid",
-                        }
+                        {"engine": "ioc_extractor", "severity": "informational",
+                         "description": "Extracted domain: example.invalid"}
                     ]
                 },
                 "limitations": ["capa: unsupported_input"],
             },
         )
-        html = _get(client, "si-no-yara")
-        assert "Security Intelligence" in html
-        assert "IOCs" in html
-        assert "capa" in html
-        # The base navigation includes a YARA link on every dashboard page.
-        # Assert only the rendered Security Intelligence section.
-        section_start = html.index("Security Intelligence</h2>")
-        section_end = html.index("<!-- Deobfuscation Analysis -->", section_start)
-        security_intelligence_html = html[section_start:section_end]
-        assert "YARA" not in security_intelligence_html
+        payload = _console(client, "si-no-yara")["security_intelligence"]
+
+        # A section is only claimed for an engine that actually ran.
+        assert "yara" not in payload["engine_verdicts"]
+        assert "YARA" not in json.dumps(payload["engine_verdicts"])
+        # The engine that did run keeps its evidence, and the one that could not
+        # is named as a limitation rather than presented as a clean result.
+        descriptions = [item["description"] for item in payload["evidence"]["evidence"]]
+        assert "Extracted domain: example.invalid" in descriptions
+        assert "capa: unsupported_input" in payload["limitations"]
 
 
 def test_history_and_dashboard_show_core_status_without_mixing_optional(client) -> None:
@@ -355,13 +322,18 @@ def test_history_and_dashboard_show_core_status_without_mixing_optional(client) 
             }
         },
     )
-    history = client.get("/dashboard/history")
-    assert history.status_code == 200
-    assert "Analysis Complete" in history.text
-    assert "Optional Enrichment Unavailable" in history.text
-    dashboard = client.get("/dashboard")
-    assert dashboard.status_code == 200
-    assert "Analysis Complete" in dashboard.text
+    # The history row and the dashboard tile both read the recorded core label
+    # and keep the optional-enrichment status in its own field, so the two are
+    # never mixed into one verdict.
+    history = client.get("/api/v1/analyze").json()
+    row = next(item for item in history["items"] if item["analysis_id"] == "history-core-status")
+    assert row["core_analysis_label"] == "Analysis Complete"
+    assert row["analysis_complete"] is True
+    assert row["optional_enrichment_label"] == "Optional Enrichment Unavailable"
+
+    dashboard = client.get("/api/v1/ui/dashboard").json()
+    recent = next(item for item in dashboard["recent"] if item["id"] == "history-core-status")
+    assert recent["core_analysis_label"] == "Analysis Complete"
 
 
 class TestAnalysisDetailTablesHaveScope:
