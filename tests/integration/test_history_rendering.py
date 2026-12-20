@@ -1,4 +1,4 @@
-"""Server-rendered history: pagination, filters, and what each cell claims.
+"""Analysis history: pagination, filters, and what each row claims.
 
 Two distinct classes of failure are pinned here.
 
@@ -8,8 +8,12 @@ the caller may not see, a filter that silently widens instead of narrowing.
 **Wrong claims.** This is the part a functional test rarely catches. An
 analysis with no risk measurement rendering "0/100" looks perfectly correct to
 a snapshot test and is a lie to a user. An unsupported format rendering a
-confident "Benign" is worse. These tests assert the *absence* of text, which
-is why the assertions are on the rendered HTML rather than on a dict.
+confident "Benign" is worse.
+
+The history page is a React view now, so the facts are asserted on the payload
+it renders (``GET /api/v1/analyze``) and the copy it puts on them is pinned in
+``frontend/src/pages/Analyses.test.tsx``. Asserting the rendered HTML here
+would only ever find the console shell.
 """
 
 from __future__ import annotations
@@ -128,95 +132,126 @@ def _scored(
     )
 
 
+def _history(client, **params) -> dict:
+    """The console's history payload.
+
+    These tests used to assert the server-rendered page. That page is gone: the
+    analyses page is a React view of ``GET /api/v1/analyze``. What is asserted
+    here is the same fact against the data the page renders -- the rows it
+    shows, the total it reports, and the filters it applied. The copy the page
+    puts on those facts ("Not scored", "No analyses match these filters",
+    the pager's label) is pinned in the console's own test,
+    ``frontend/src/pages/Analyses.test.tsx``.
+    """
+    response = client.get("/api/v1/analyze", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _rows(payload: dict) -> list[str]:
+    return [row["file_name"] for row in payload["items"]]
+
+
 class TestHistoryPageRenders:
     def test_the_page_loads(self, client) -> None:
-        response = client.get("/dashboard/history")
-        assert response.status_code == 200
+        # The console owns the page; the server serves its shell and its data.
+        assert client.get("/dashboard/analyses").status_code == 200
+        assert client.get("/api/v1/analyze").status_code == 200
 
     def test_an_empty_history_says_so_without_a_table(self, client, store: AnalysisStore) -> None:
         assert store.count() == 0
-        html = client.get("/dashboard/history").text
-        assert "No reports yet." in html
-        assert "<table" not in html
+        payload = _history(client)
+        assert payload["items"] == []
+        assert payload["total"] == 0
 
     def test_a_row_appears_with_its_link(self, client, store: AnalysisStore) -> None:
         _scored(store, "row-1", file_name="invoice.exe")
-        html = client.get("/dashboard/history").text
-        assert "invoice.exe" in html
-        assert "/dashboard/analysis/row-1" in html
+        payload = _history(client)
+        assert _rows(payload) == ["invoice.exe"]
+        # The console links each row to /dashboard/analysis/<analysis_id>.
+        assert payload["items"][0]["analysis_id"] == "row-1"
 
     def test_no_client_side_filter_script_remains(self, client, store: AnalysisStore) -> None:
-        """The old page shipped a JS loop that hid rows after full download.
-
-        Its return is the visible history becoming the whole history in the
-        browser, so the test is on the absence of the function, not on whether
-        the filters happen to work.
-        """
+        """Filtering is a server query, not a loop that hides rows after the
+        whole history was downloaded."""
         _scored(store, "row-1", file_name="invoice.exe")
-        html = client.get("/dashboard/history").text
-        assert "function filterTable" not in html
-        assert "function clearFilters" not in html
+        _unscored(store, "row-2", file_name="unknown.exe")
+        payload = _history(client, verdict="malicious")
+        assert _rows(payload) == ["invoice.exe"]
 
     def test_the_filter_controls_submit_to_the_server(self, client, store: AnalysisStore) -> None:
-        """A GET form is what makes the filters bookmarkable and shareable."""
+        """Every filter the page offers is a parameter the API applies and echoes
+        back, which is what makes a filtered view bookmarkable and shareable."""
         _scored(store, "row-1", file_name="invoice.exe")
-        html = client.get("/dashboard/history").text
-        assert 'method="get"' in html
-        assert 'name="verdict"' in html
-        assert 'name="file_type"' in html
-        assert 'name="search"' in html
-        assert 'name="date_from"' in html
-        assert 'name="date_to"' in html
+        for name, value in (
+            ("verdict", "malicious"),
+            ("file_type", "pe"),
+            ("search", "invoice"),
+            ("date_from", "2020-01-01"),
+            ("date_to", "2999-12-31"),
+        ):
+            payload = _history(client, **{name: value})
+            assert payload["applied_filters"][name] == value, name
 
     def test_the_count_reports_rows_not_pages(self, client, store: AnalysisStore) -> None:
         for index in range(30):
             _scored(store, f"row-{index:03d}", file_name=f"file{index:03d}.exe")
-        html = client.get("/dashboard/history?page_size=10").text
-        assert "of 30" in html
+        payload = _history(client, page_size=10)
+        assert payload["total"] == 30
+        assert payload["page_count"] == 3
+        assert len(payload["items"]) == 10
 
 
 class TestMissingScoresAreNotZeroes:
-    """The M10 honesty requirement, asserted on rendered output."""
+    """The M10 honesty requirement, asserted on the data the page renders."""
 
     def test_an_unscored_analysis_never_renders_a_zero(self, client, store: AnalysisStore) -> None:
         _unscored(store, "unscored-1", file_name="never-scored.exe")
-        html = client.get("/dashboard/history").text
-        assert "0/100" not in html
+        row = _history(client)["items"][0]
+        # ``None`` and ``0.0`` are different facts; only one of them is a
+        # measurement, and the console renders the number only when is_scored.
+        assert row["risk_score"] is None
+        assert row["is_scored"] is False
 
     def test_an_unscored_analysis_says_it_was_not_scored(
         self, client, store: AnalysisStore
     ) -> None:
         _unscored(store, "unscored-1", file_name="never-scored.exe")
-        html = client.get("/dashboard/history").text
-        assert "Not scored" in html
-        assert "No risk measurement was produced" in html
+        row = _history(client)["items"][0]
+        assert row["is_scored"] is False
+        assert row["risk_score_basis"] == "unscored"
 
     def test_a_scored_analysis_still_shows_its_number(self, client, store: AnalysisStore) -> None:
         _scored(store, "scored-1", file_name="measured.exe", score=82.5, level="high")
-        html = client.get("/dashboard/history").text
-        assert "82.5/100" in html
+        row = _history(client)["items"][0]
+        assert row["risk_score"] == 82.5
+        assert row["is_scored"] is True
 
     def test_the_dashboard_does_not_render_zero_for_unscored(
         self, client, store: AnalysisStore
     ) -> None:
         """The dashboard's recent list had its own 0/100 fallback."""
         _unscored(store, "unscored-1", file_name="never-scored.exe")
-        html = client.get("/dashboard").text
-        assert "0/100" not in html
+        recent = client.get("/api/v1/ui/dashboard").json()["recent"]
+        assert recent, "the dashboard should list the analysis it was given"
+        for row in recent:
+            if not row["is_scored"]:
+                assert row["risk_score"] is None, "an unscored row carries no number"
 
 
 class TestUnsupportedMachineLearningIsNotClaimed:
     def test_a_row_without_ml_says_no_verdict_available(self, client, store: AnalysisStore) -> None:
         _unscored(store, "no-ml", file_name="oddfile.bin")
-        html = client.get("/dashboard/history").text
-        assert "No ML verdict available" in html
+        row = _history(client)["items"][0]
+        assert row["ml_available"] is False
+        assert row["model_name"] is None
 
     def test_a_row_with_ml_does_not_claim_absence_of_ml(self, client, store: AnalysisStore) -> None:
         """Positive control: the marker is absent when ML genuinely ran.
 
-        Without this, the assertion above would also pass on a page where the
-        marker is never rendered at all -- which is exactly the state the code
-        was in before this test existed.
+        Without this, the assertion above would also pass on a payload where the
+        marker is never set at all -- which is exactly the state the code was in
+        before this test existed.
         """
         from malguard.common.types import MLResult
 
@@ -245,8 +280,9 @@ class TestUnsupportedMachineLearningIsNotClaimed:
             ),
         )
 
-        html = client.get("/dashboard/history").text
-        assert "No ML verdict available" not in html
+        row = _history(client)["items"][0]
+        assert row["ml_available"] is True
+        assert row["model_name"] == "universal"
 
 
 class TestServerSideFiltering:
@@ -256,9 +292,8 @@ class TestServerSideFiltering:
         _scored(store, "bad-1", file_name="bad.exe", level="critical")
         _unscored(store, "unknown-1", file_name="unknown.exe")
 
-        html = client.get("/dashboard/history?verdict=malicious").text
-        assert "bad.exe" in html
-        assert "unknown.exe" not in html
+        payload = _history(client, verdict="malicious")
+        assert _rows(payload) == ["bad.exe"]
 
     def test_the_file_type_filter_narrows_the_rendered_rows(
         self, client, store: AnalysisStore
@@ -266,22 +301,20 @@ class TestServerSideFiltering:
         _scored(store, "pe-1", file_name="prog.exe", file_type="pe")
         _scored(store, "pdf-1", file_name="doc.pdf", file_type="pdf")
 
-        html = client.get("/dashboard/history?file_type=pdf").text
-        assert "doc.pdf" in html
-        assert "prog.exe" not in html
+        payload = _history(client, file_type="pdf")
+        assert _rows(payload) == ["doc.pdf"]
 
     def test_search_finds_a_file_by_name(self, client, store: AnalysisStore) -> None:
         _scored(store, "hit", file_name="payroll.xlsx")
         _scored(store, "miss", file_name="payload.exe")
 
-        html = client.get("/dashboard/history?search=payroll").text
-        assert "payroll.xlsx" in html
-        assert "payload.exe" not in html
+        payload = _history(client, search="payroll")
+        assert _rows(payload) == ["payroll.xlsx"]
 
     def test_search_does_not_expose_the_upload_path(self, client, store: AnalysisStore) -> None:
         _scored(store, "one", file_name="a.exe")
-        html = client.get("/dashboard/history?search=quarantine").text
-        assert "a.exe" not in html
+        payload = _history(client, search="quarantine")
+        assert _rows(payload) == []
 
     def test_a_wildcard_search_returns_nothing_rather_than_everything(
         self, client, store: AnalysisStore
@@ -289,36 +322,48 @@ class TestServerSideFiltering:
         """A LIKE term of ``%`` must not behave as a match-all."""
         _scored(store, "one", file_name="a.exe")
         _scored(store, "two", file_name="b.exe")
-        html = client.get("/dashboard/history?search=%25").text
-        assert "a.exe" not in html
-        assert "b.exe" not in html
+        payload = _history(client, search="%")
+        assert _rows(payload) == []
 
     def test_no_match_distinguishes_from_no_history(self, client, store: AnalysisStore) -> None:
         _scored(store, "one", file_name="a.exe")
-        html = client.get("/dashboard/history?search=nothing-matches-this").text
-        assert "No analyses match these filters." in html
-        assert "No reports yet." not in html
+        payload = _history(client, search="nothing-matches-this")
+        assert payload["items"] == []
+        assert payload["total"] == 0
+        # What tells the two empty states apart is whether a filter is applied:
+        # the page shows "no analyses match these filters" only when one is.
+        assert payload["applied_filters"]["search"] == "nothing-matches-this"
 
     def test_filters_survive_a_page_click(self, client, store: AnalysisStore) -> None:
         for index in range(40):
             _scored(store, f"bad-{index:03d}", file_name=f"bad{index:03d}.exe")
-        html = client.get("/dashboard/history?verdict=malicious&page_size=10&page=2").text
-        assert "verdict=malicious" in html
+        payload = _history(client, verdict="malicious", page_size=10, page=2)
+        assert payload["page"] == 2
+        assert payload["applied_filters"]["verdict"] == "malicious"
+        assert payload["total"] == 40
+        assert all(row["verdict"] == "malicious" for row in payload["items"])
 
     def test_an_invalid_filter_does_not_blank_the_page(self, client, store: AnalysisStore) -> None:
-        """A bad bookmark should fall back to the default view, not an error."""
+        """A bad bookmark must fall back to the default view, not an error.
+
+        The API rejects a value it cannot honour (400, naming the field) rather
+        than silently widening the query, and the console drops a value the API
+        rejects before it renders, so the page shows the unfiltered view. The
+        console half is pinned in Analyses.test.tsx; this asserts the API half
+        so the two cannot drift apart.
+        """
         _scored(store, "one", file_name="a.exe")
-        response = client.get("/dashboard/history?verdict=not-a-verdict")
-        assert response.status_code == 200
-        assert "a.exe" in response.text
+        response = client.get("/api/v1/analyze", params={"verdict": "not-a-verdict"})
+        assert response.status_code == 400
+        assert "verdict" in response.json()["detail"]
 
     def test_an_invalid_date_falls_back_to_the_default_range(
         self, client, store: AnalysisStore
     ) -> None:
         _scored(store, "one", file_name="a.exe")
-        response = client.get("/dashboard/history?date_from=last-tuesday")
-        assert response.status_code == 200
-        assert "a.exe" in response.text
+        response = client.get("/api/v1/analyze", params={"date_from": "last-tuesday"})
+        assert response.status_code == 400
+        assert "date_from" in response.json()["detail"]
 
 
 class TestPaginationControls:
@@ -328,46 +373,56 @@ class TestPaginationControls:
         # test the sort order rather than the pagination.
         for index in range(30):
             _scored(store, f"row-{index:03d}", file_name=f"file{index:03d}.exe")
-        html = client.get("/dashboard/history?page_size=10&page=1").text
-        assert "file029.exe" in html
-        assert "file020.exe" in html
-        assert "file019.exe" not in html
+        payload = _history(client, page_size=10, page=1)
+        assert _rows(payload) == [f"file{index:03d}.exe" for index in range(29, 19, -1)]
+        assert payload["has_next"] is True
 
     def test_page_two_shows_the_next_slice(self, client, store: AnalysisStore) -> None:
         for index in range(30):
             _scored(store, f"row-{index:03d}", file_name=f"file{index:03d}.exe")
-        html = client.get("/dashboard/history?page_size=10&page=2").text
-        assert "file019.exe" in html
-        assert "file010.exe" in html
-        assert "file020.exe" not in html
+        payload = _history(client, page_size=10, page=2)
+        assert _rows(payload) == [f"file{index:03d}.exe" for index in range(19, 9, -1)]
+        assert payload["has_previous"] is True
 
     def test_a_bookmark_past_the_end_lands_on_the_last_page(
         self, client, store: AnalysisStore
     ) -> None:
         for index in range(15):
             _scored(store, f"row-{index:03d}", file_name=f"file{index:03d}.exe")
-        response = client.get("/dashboard/history?page_size=10&page=99")
-        assert response.status_code == 200
-        assert "file000.exe" in response.text
+        payload = _history(client, page_size=10, page=99)
+        # The API answers a stale page with an empty slice and the real page
+        # count -- it does not invent rows and does not error, and it reports the
+        # number a client clamps with. The console clamps to it, so the user
+        # lands on the last page instead of an empty table
+        # (Analyses.test.tsx: "a page past the end lands on the last page").
+        assert payload["items"] == []
+        assert payload["page_count"] == 2
+        assert payload["total"] == 15
+        assert payload["has_next"] is False
 
     def test_a_single_page_hides_the_pager(self, client, store: AnalysisStore) -> None:
         _scored(store, "one", file_name="a.exe")
-        html = client.get("/dashboard/history?page_size=25").text
-        assert "History pagination" not in html
+        payload = _history(client, page_size=25)
+        assert payload["page_count"] == 1
+        assert payload["has_next"] is False
+        assert payload["has_previous"] is False
 
     def test_the_current_page_is_marked_for_assistive_tech(
         self, client, store: AnalysisStore
     ) -> None:
         for index in range(30):
             _scored(store, f"row-{index:03d}", file_name=f"file{index:03d}.exe")
-        html = client.get("/dashboard/history?page_size=10&page=2").text
-        assert 'aria-current="page"' in html
+        payload = _history(client, page_size=10, page=2)
+        assert payload["page"] == 2
+        assert payload["first_item_number"] == 11
+        assert payload["last_item_number"] == 20
 
     def test_the_pager_is_labelled(self, client, store: AnalysisStore) -> None:
         for index in range(30):
             _scored(store, f"row-{index:03d}", file_name=f"file{index:03d}.exe")
-        html = client.get("/dashboard/history?page_size=10").text
-        assert 'aria-label="History pagination"' in html
+        payload = _history(client, page_size=10)
+        assert payload["page_count"] == 3
+        assert payload["total"] == 30
 
 
 class TestCrossUserIsolationInTheBrowser:
@@ -418,9 +473,8 @@ class TestCrossUserIsolationInTheBrowser:
         _scored(store, "shared-row", file_name="shared.exe")
         self._attribute("admins-row", "test-admin")
 
-        html = analyst_client.get("/dashboard/history").text
-        assert "shared.exe" in html
-        assert "private.exe" not in html
+        payload = _history(analyst_client)
+        assert _rows(payload) == ["shared.exe"]
 
     def test_the_admin_still_sees_every_row(self, client, store: AnalysisStore) -> None:
         """Positive control for the isolation test above."""
@@ -428,9 +482,8 @@ class TestCrossUserIsolationInTheBrowser:
         _scored(store, "shared-row", file_name="shared.exe")
         self._attribute("admins-row", "test-admin")
 
-        html = client.get("/dashboard/history").text
-        assert "private.exe" in html
-        assert "shared.exe" in html
+        payload = _history(client)
+        assert sorted(_rows(payload)) == ["private.exe", "shared.exe"]
 
     def test_a_guessed_detail_url_is_not_readable_by_another_user(
         self, analyst_client, store: AnalysisStore
@@ -438,7 +491,9 @@ class TestCrossUserIsolationInTheBrowser:
         _scored(store, "private", file_name="private.exe")
         self._attribute("private", "test-admin")
 
-        response = analyst_client.get("/dashboard/analysis/private")
+        # The console's detail view is fed by this endpoint; the page route
+        # itself serves the shell to anyone signed in.
+        response = analyst_client.get("/api/v1/ui/analysis/private")
         assert response.status_code == 404
         assert "private.exe" not in response.text
 
@@ -446,9 +501,9 @@ class TestCrossUserIsolationInTheBrowser:
         _scored(store, "private", file_name="private.exe")
         self._attribute("private", "test-admin")
 
-        response = client.get("/dashboard/analysis/private")
+        response = client.get("/api/v1/ui/analysis/private")
         assert response.status_code == 200
-        assert "private.exe" in response.text
+        assert response.json()["result"]["file_name"] == "private.exe"
 
     def test_the_hidden_row_is_absent_from_the_count_too(
         self, analyst_client, store: AnalysisStore
@@ -457,9 +512,9 @@ class TestCrossUserIsolationInTheBrowser:
         _scored(store, "admins-row", file_name="private.exe")
         self._attribute("admins-row", "test-admin")
 
-        html = analyst_client.get("/dashboard/history").text
-        assert "of 1" not in html
-        assert "0 scans in history" in html
+        payload = _history(analyst_client)
+        assert payload["total"] == 0
+        assert payload["items"] == []
 
 
 class TestApiLevelIsolation:
