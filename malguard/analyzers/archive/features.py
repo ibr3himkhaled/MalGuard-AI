@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -269,8 +270,17 @@ def extract_archive_features(
             _analyze_rar(file_path, scan, budget)
         elif ext == ".7z":
             _analyze_7z(file_path, scan, budget)
-        elif ext in (".tar", ".gz"):
+        elif ext == ".tar":
             _analyze_tar(file_path, scan, budget)
+        elif ext == ".gz":
+            # A ``.tar.gz`` is a tar that happens to be compressed: it has a real
+            # member list and the tar walk is the honest reading of it. Only a
+            # single-stream gzip -- one payload, no listing -- takes the gzip
+            # branch.
+            if _is_tar_container(file_path):
+                _analyze_tar(file_path, scan, budget)
+            else:
+                _analyze_gzip(file_path, scan, budget)
     except Exception as e:
         logger.warning(f"Archive analysis error for {file_path}: {e}")
         if not budget.truncated:
@@ -465,6 +475,98 @@ def _analyze_tar(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
         if not budget.truncated:
             budget.truncated = True
             budget.reason = "tar_read_error"
+
+
+def _is_tar_container(path: Path) -> bool:
+    """Whether the decompressed payload is a tar, not a single opaque stream."""
+    import tarfile
+
+    try:
+        return bool(tarfile.is_tarfile(path))
+    except OSError:
+        return False
+
+
+def _analyze_gzip(path: Path, scan: _Scan, budget: ArchiveBudget) -> None:
+    """A single-stream gzip carries exactly one member: the payload it holds.
+
+    A ``.gz`` is not a tar. Opening one through ``tarfile`` fails, so before
+    this branch existed the walk never started, the record said "member
+    contents not inspected", and a plain gzip read as an archive whose members
+    were left unexamined -- while the payload it does carry was never offered to
+    the inspector at all. The member that exists is the decompressed payload, so
+    that is what is enumerated and inspected here, under the same budget.
+    """
+    import gzip
+    import struct
+
+    try:
+        name = _gzip_payload_name(path)
+        with gzip.open(path, "rb") as payload:
+            scan.mark_started()
+            declared = _gzip_payload_size(path)
+            head = payload.read(int(settings.max_archive_member_head_bytes))
+    except Exception as exc:  # noqa: BLE001 - a header we cannot read is a fact
+        logger.warning(f"gzip analysis error for {path}: {exc}")
+        if not budget.truncated:
+            budget.truncated = True
+            budget.reason = "gzip_read_error"
+        return
+
+    if not scan.account(name, declared, budget):
+        return
+    # The payload is what this container holds, so it is inspected whatever its
+    # extension: skipping it as an "unsupported member type" would report an
+    # unexamined member for the one member there is.
+    budget.charge_member_inspection(len(head))
+    scan.inspection.members_listed += 1
+    scan.inspection.record(
+        name, declared, head, truncated_head=declared > len(head)
+    )
+
+
+def _gzip_payload_name(path: Path) -> str:
+    """The payload name from the gzip header, or a name that says it is absent.
+
+    The FNAME field is optional and is a name the *compressor* chose, so it is
+    never treated as a path: only its suffix is used, by the same suspicious-name
+    accounting every other member goes through.
+    """
+    import gzip
+
+    # ``GzipFile.name`` is the filename handed to it, not the header's FNAME
+    # field, so the original name is read from the header itself: byte 3 holds
+    # the flags, and FNAME is the first optional field when its bit is set.
+    try:
+        with path.open("rb") as handle:
+            header = handle.read(1024)
+    except OSError:
+        header = b""
+    if len(header) > 10 and header[3] & 0x08:
+        end = header.find(b"\x00", 10)
+        if end != -1:
+            candidate = header[10:end].decode("latin-1", errors="replace").strip()
+            if candidate:
+                return Path(candidate).name
+    return f"{path.stem}.payload"
+
+
+def _gzip_payload_size(path: Path) -> int:
+    """The uncompressed size from the gzip trailer (ISIZE, modulo 2**32).
+
+    Read from the last four bytes rather than by decompressing: the trailer is
+    the container's own statement about its payload, and reading it costs one
+    seek instead of a full expansion.
+    """
+    import struct
+
+    try:
+        with path.open("rb") as handle:
+            handle.seek(-4, os.SEEK_END)
+            (size,) = struct.unpack("<I", handle.read(4))
+        return int(size)
+    except (OSError, struct.error):
+        return 0
 
 
 def _read_tar_head(tf, member, limit: int) -> bytes:
