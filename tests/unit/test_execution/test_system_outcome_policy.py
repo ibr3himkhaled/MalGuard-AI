@@ -578,11 +578,15 @@ def test_dashboard_and_api_use_the_same_effective_outcome(client) -> None:
     )
 
     payload = client.get("/api/v1/analyze/outcome-dashboard").json()
-    html = client.get("/dashboard/analysis/outcome-dashboard").text
+    # The console renders the analysis page from this projection, so the page and
+    # the API cannot disagree: there is one stored outcome and one place it is
+    # read from.
+    workspace = client.get("/api/v1/ui/analysis/outcome-dashboard")
+    assert workspace.status_code == 200
 
     assert payload["verdict"] == SUSPICIOUS
-    assert "Suspicious" in html
-    assert "Needs review" in html or "needs review" in html
+    assert workspace.json()["result"]["verdict"] == SUSPICIOUS
+    assert payload["risk_level"] == "medium"
 
 
 # ---------------------------------------------------------------------------

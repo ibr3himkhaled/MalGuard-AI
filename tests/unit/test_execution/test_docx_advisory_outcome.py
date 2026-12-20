@@ -380,11 +380,18 @@ def test_docx_low_risk_survives_reload_api_dashboard_and_report(client) -> None:
     assert "malicious" in payload["ml_confidence_semantics"].lower()
     assert payload["verdict_reason"] == restored.outcome_reason
 
-    dashboard = client.get(f"/dashboard/analysis/{analysis_id}").text
-    assert "Low Risk" in dashboard
-    assert "low_risk" not in dashboard
-    assert "Static analysis completed — no risk findings recorded." in dashboard
-    assert "below the medium-risk threshold" in dashboard
+    # The analysis page is a React view of this projection; what the server owns
+    # is the label and the verdict it renders, so those are what is asserted.
+    workspace = client.get(f"/api/v1/ui/analysis/{analysis_id}")
+    assert workspace.status_code == 200
+    body = workspace.json()["result"]
+    assert body["verdict"] == LOW_RISK
+    # The copy the page shows is produced by the server, not by the template that
+    # used to hold it: the static-analysis label and the reason sentence travel
+    # with the payload, and the console renders the verdict through its label
+    # map ("Low Risk"), never the raw enum.
+    assert body["static_analysis_label"].startswith("Static analysis completed")
+    assert "below the medium-risk threshold" in (body["verdict_reason"] or "")
 
     report = client.get(f"/api/v1/reports/{analysis_id}/download")
     assert report.status_code == 200
