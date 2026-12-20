@@ -21,6 +21,7 @@ detail:
 
 from __future__ import annotations
 
+import inspect
 import io
 import json
 import queue as queue_module
@@ -158,12 +159,23 @@ def _worker_outcome(
     analyzer = analyzer_router.get_analyzer(file_type)
     defaults: set[str] = set()
     contract_defaults: set[str] = set()
+    not_applicable: set[str] = set()
+    # Mirrors the worker: an analyzer that can report "this format cannot
+    # express the feature" gets the collector, and the record carries the
+    # result on its own line.
+    applicability: dict[str, set[str]] = (
+        {"not_applicable_out": not_applicable}
+        if "not_applicable_out"
+        in inspect.signature(analyzer.extract_features).parameters
+        else {}
+    )
     target = Path(path)
     if collect:
         features = analyzer.extract_features(
             target,
             defaults_out=defaults,
             contract_defaults_out=contract_defaults,
+            **applicability,  # type: ignore[arg-type]
         )
     else:
         features = analyzer.extract_features(target)
@@ -171,6 +183,7 @@ def _worker_outcome(
         file_type, analyzer.file_type, features, None,
         default_value_names=defaults,
         contract_default_value_names=contract_defaults,
+        not_applicable_names=not_applicable,
     )
     return WorkerOutcome(
         ok=True,
@@ -264,14 +277,53 @@ def test_scenario_01_valid_extraction_with_observed_features(
 def test_scenario_02_valid_extraction_with_policy_defaults(
     samples, stubbed_ml
 ) -> None:
-    """Scenario 2: a policy-filled value is recorded as such and bounds the
-    envelope at partial -- without changing the vector."""
+    """Scenario 2: what the script layer cannot express is recorded as not
+    applicable rather than as a policy fill, so a fully scanned script is not
+    a partial extraction for names it could never have produced -- and a name
+    it *does* fill is still recorded as a fill and still bounds the envelope
+    at partial (the next scenario)."""
     path = samples["script"]
     outcome = _worker_outcome("script", path)
+    not_applicable = outcome.extraction["not_applicable_names"]
     defaults = outcome.extraction["default_value_names"]
-    assert defaults, "the script layer records its fallback-origin names"
-    assert set(defaults) <= set(outcome.extraction["observed_names"])
-    assert outcome.extraction["status"] == "partial"
+    assert "dangerous_function_count" in not_applicable, (
+        "the reserve name no script scan branch writes is not applicable"
+    )
+    assert set(not_applicable) <= set(outcome.extraction["observed_names"])
+    assert defaults == [], "this sample is fully measured; nothing is a fill"
+    assert outcome.extraction["status"] == "complete"
+
+
+def test_scenario_02b_a_genuine_fill_still_bounds_the_envelope(
+    tmp_path: Path,
+) -> None:
+    """A fill the analyzer really did make is still a fill.
+
+    An empty script body leaves ``max_line_length`` at its fallback: that is a
+    measurement the extractor skipped, not a feature the language cannot
+    express, so it must not be reclassified as not applicable -- not-applicable
+    names never bound completeness, and treating this one as inapplicable would
+    turn a real gap into Complete.
+    """
+    from malguard.analyzers.script.features import extract_script_features
+    from malguard.validation.extraction import build_extraction_record
+
+    target = tmp_path / "empty.ps1"
+    target.write_bytes(b"")
+    defaults: set[str] = set()
+    not_applicable: set[str] = set()
+    features = extract_script_features(
+        target, defaults_out=defaults, not_applicable_out=not_applicable
+    )
+    assert "max_line_length" in defaults
+    assert "max_line_length" not in not_applicable
+    record = build_extraction_record(
+        "script",
+        features,
+        default_value_names=defaults,
+        not_applicable_names=not_applicable,
+    )
+    assert record.status.value == "partial"
 
 
 # ===========================================================================
@@ -307,12 +359,19 @@ def test_scenario_04_observed_zero_is_not_a_default(tmp_path: Path) -> None:
     target = tmp_path / "zeros.ps1"
     target.write_bytes(b"Write-Output 1\n")
     defaults: set[str] = set()
-    features = extract_script_features(target, defaults_out=defaults)
-    # The measured zero-valued names are not classified.
+    not_applicable: set[str] = set()
+    features = extract_script_features(
+        target, defaults_out=defaults, not_applicable_out=not_applicable
+    )
+    # The measured zero-valued names are not classified as fills...
     assert "dangerous_cmdlet_count" not in defaults
     assert features["dangerous_cmdlet_count"] == 0
-    # ... while a name that never got a value is.
-    assert "dangerous_function_count" in defaults
+    # ... and they are not dismissed as inapplicable either: they were measured.
+    assert "dangerous_cmdlet_count" not in not_applicable
+    # A name that never got a value is classified, and it is the not-applicable
+    # category rather than a fill: no scan branch produces it for any script.
+    assert "dangerous_function_count" in not_applicable
+    assert "dangerous_function_count" not in defaults
 
 
 # ===========================================================================
@@ -357,11 +416,18 @@ def test_scenario_06_failed_coercion_is_not_a_default() -> None:
 
 
 def test_scenario_07_partial_extraction_is_recorded_as_partial(
-    samples, stubbed_ml
+    tmp_path: Path, stubbed_ml
 ) -> None:
-    """Scenario 7: a partial extraction is recorded as partial end to end."""
-    path = samples["script"]
-    outcome = _worker_outcome("script", path)
+    """Scenario 7: a partial extraction is recorded as partial end to end.
+
+    The sample is a script whose body is empty, so ``max_line_length`` is a
+    genuine policy fill and the extraction is partial. (The fully measured
+    sample in scenario 2 is complete now that inapplicable names no longer
+    count as fills, so it cannot carry this scenario.)
+    """
+    path = tmp_path / "partial.ps1"
+    path.write_bytes(b"")
+    outcome = _worker_outcome("script", str(path))
     assert outcome.extraction["status"] == "partial"
     analysis_id = "m14-m-07"
     job = _store_row(analysis_id)

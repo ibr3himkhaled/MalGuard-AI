@@ -303,7 +303,15 @@ def extract_script_features(
         # file). Those features cannot be expressed by this language at all, so
         # they are not applicable rather than unmeasured: recording them as
         # policy fills made a fully scanned .bat report a partial extraction.
-        not_applicable_out.update(set(features) - measured)
+        #
+        # A name already recorded as a genuine default is never reclassified:
+        # a failed stat leaves file_size at its fallback because the file could
+        # not be read, not because a size does not exist for this format, and
+        # not-applicable names are dropped before completeness is computed. An
+        # empty collector would otherwise turn an unreadable file into a
+        # Complete extraction.
+        recorded_defaults = set(defaults_out) if defaults_out is not None else set()
+        not_applicable_out.update(set(features) - measured - recorded_defaults)
 
     return features
 

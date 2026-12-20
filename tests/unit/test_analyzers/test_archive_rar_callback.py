@@ -71,16 +71,21 @@ def test_universal_extractor_survives_container_headers(
     path = tmp_path / "sample.rar"
     _patch(monkeypatch, path)
     defaults: set[str] = set()
+    not_applicable: set[str] = set()
 
-    features = extract_archive_features(path, defaults_out=defaults)
+    features = extract_archive_features(
+        path, defaults_out=defaults, not_applicable_out=not_applicable
+    )
 
     assert features["num_files"] == 1
     assert features["num_dirs"] == 1
     assert features["has_executable"] is True
-    # Every member-derived name is measured. ``max_nested_depth`` remains the
-    # documented dormant reserve (the walk never descends), so it stays
-    # fallback-origin rather than being presented as an observation.
-    assert defaults == {"max_nested_depth"}
+    # Every member-derived name is measured, so nothing is a policy fill.
+    # ``max_nested_depth`` is the documented dormant reserve (no archive scan
+    # ever descends), so it is not applicable rather than unmeasured: a fully
+    # walked archive is not missing a measurement it never had.
+    assert defaults == set()
+    assert not_applicable == {"max_nested_depth"}
     assert features["max_nested_depth"] == 0
 
 
