@@ -84,7 +84,7 @@ asn1crypto==1.5.1
 ast_serialize==0.11.2
 asttokens==3.0.2
 attrs==26.1.0
-backports.zstd==1.6.0
+backports.zstd==1.8.1
 beautifulsoup4==4.15.0
 billiard==4.2.4
 bleach==6.4.0
