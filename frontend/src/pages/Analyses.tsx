@@ -86,6 +86,29 @@ export default function Analyses() {
     return () => window.clearTimeout(timer)
   }, [searchDraft, committedSearch, updateFilter])
 
+  // A stale bookmark is not an error: a page past the end falls back to the last
+  // page rather than showing an empty table. The API answers such a page with an
+  // empty slice plus the real page count, which is what a client clamps with.
+  useEffect(() => {
+    if (!data) return
+    const last = Math.max(1, data.page_count)
+    if (data.page > last) {
+      const next = new URLSearchParams(searchParams)
+      next.set('page', String(last))
+      setSearchParams(next, { replace: true })
+    }
+  }, [data, searchParams, setSearchParams])
+
+  // A rejected filter is also not an error: the API refuses a value it cannot
+  // honour (400, naming the field) instead of silently widening the query, so a
+  // bookmarked bad filter falls back to the unfiltered view instead of a dead
+  // page.
+  useEffect(() => {
+    if (!(error instanceof ApiError) || error.status !== 400) return
+    if (!searchParams.toString()) return
+    setSearchParams('', { replace: true })
+  }, [error, searchParams, setSearchParams])
+
   const pageHref = useCallback((page: number) => {
     const next = new URLSearchParams(searchParams)
     next.set('page', String(page))
