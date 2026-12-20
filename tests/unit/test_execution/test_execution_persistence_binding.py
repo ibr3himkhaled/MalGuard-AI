@@ -149,7 +149,12 @@ def test_the_durable_schema_carries_no_second_identity_column() -> None:
     """Pinned for M15: the identity column set of ``analyses`` is exactly the
     set at decision time, with ``external_id`` the only execution-scoped key.
     A future change here contradicts the recorded decision and must be made
-    consciously through a reviewed migration, not silently."""
+    consciously through a reviewed migration, not silently.
+
+    ``verdict_basis`` was added that way: revision ``vb1s2b3s4i5s6v7b8`` adds
+    the column, so the pinned set carries it. It records which evidence basis a
+    static-only verdict came from; it is not a second identity column.
+    """
     from malguard.db.models.analysis import Analysis
 
     columns = {column.name for column in Analysis.__table__.columns}
@@ -165,6 +170,7 @@ def test_the_durable_schema_carries_no_second_identity_column() -> None:
         "file_type",
         "status",
         "verdict",
+        "verdict_basis",
         "is_malicious",
         "explanation",
         "error",

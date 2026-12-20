@@ -138,14 +138,14 @@ class TestEventLoopResponsiveness:
         busy = pool.stats()
         assert busy["busy"] >= 1, "expected worker processes to be mid-analysis"
 
-        # Warm the template/registry caches so the sample measures blocking only.
-        # Every probe is warmed: Jinja compiles the history template on first
-        # render, and counting that one-off compile as event-loop blocking is a
-        # false positive (C6 is about per-request work on the loop).
+        # Warm the registry caches so the sample measures blocking only: the
+        # first models request loads every sidecar, and counting that one-off
+        # load as event-loop blocking is a false positive (C6 is about
+        # per-request work on the loop).
         probes = (
             ("analysis_detail", lambda: client.get(f"/api/v1/analyze/{ids[0]}")),
             ("model_inventory", lambda: client.get("/api/v1/models/")),
-            ("dashboard_history", lambda: client.get("/dashboard/history")),
+            ("console_history", lambda: client.get("/dashboard/analyses")),
         )
         for _name, probe in probes:
             assert probe().status_code in (200, 503)
@@ -167,14 +167,22 @@ class TestEventLoopResponsiveness:
                 assert request_started.wait(timeout=2.0)
                 time.sleep(0.02)
                 started = time.perf_counter()
-                health = client.get("/api/v1/health")
+                # ``/health/live`` answers straight from the event loop: it
+                # touches no file, no database and no thread pool. That makes
+                # its latency a measurement of *loop* blocking, which is what C6
+                # is about. The detailed ``/health`` route is deliberately not
+                # the probe: it builds its payload in a worker thread, so its
+                # wall time also carries thread-pool queueing -- a saturated
+                # executor on a two-core runner reads as loop blocking when the
+                # loop was never blocked.
+                health = client.get("/api/v1/health/live")
                 health_latency = time.perf_counter() - started
                 response = future.result(timeout=10.0)
 
             assert response.status_code in (200, 503), name
-            assert health.status_code in (200, 503)
+            assert health.status_code == 200
             assert health_latency < RESPONSIVENESS_BUDGET_SECONDS, (
-                f"/api/v1/health was blocked for {health_latency * 1000:.1f} ms "
+                f"/api/v1/health/live was blocked for {health_latency * 1000:.1f} ms "
                 f"while {name} was running; the event loop is blocking again (C6)"
             )
 

@@ -647,9 +647,13 @@ class ExtendedRiskEngine:
                 "set for it and the verdict is marked static-only"
             )
         if is_archive:
+            # ``archive_members_complete`` is only True when the walk recorded a
+            # dict, so this is the same object; binding it here is what lets the
+            # reader below index it without a second isinstance.
+            members = member_inspection if isinstance(member_inspection, dict) else {}
             if archive_members_complete is True:
-                inspected = member_inspection.get("members_inspected")
-                listed = member_inspection.get("members_listed")
+                inspected = members.get("members_inspected")
+                listed = members.get("members_listed")
                 basis += (
                     f"; archive members inspected within budget "
                     f"({inspected} of {listed} listed, head reads only, "

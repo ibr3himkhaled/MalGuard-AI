@@ -31,7 +31,6 @@ from malguard.security.authorization import (
 )
 
 
-
 def _render_safe_response(response):
     """Return a copy of the response whose observability payloads are shaped
     for the template (M14 WS-L).
